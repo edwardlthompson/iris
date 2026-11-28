@@ -29,7 +29,9 @@ function fakeRunner(script: Array<(p: string) => TurnRun | "interrupted">) {
 
 describe("runClaudeTurn steering", () => {
   it("runs one prompt with no steer and returns its reply", async () => {
-    const r = fakeRunner([() => ({ stopReason: "submitted", sessionId: "sess-1", texts: ["done"] })]);
+    const r = fakeRunner([
+      () => ({ stopReason: "submitted", sessionId: "sess-1", texts: ["done"] }),
+    ]);
     const out = await runClaudeTurn("build it", r.run, r.interrupt);
     expect(out.texts).toEqual(["done"]);
     expect(r.calls).toEqual([{ prompt: "build it" }]);

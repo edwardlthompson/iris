@@ -680,7 +680,12 @@ export function createControlHandler(deps: ControlDeps) {
             const detail = err instanceof Error ? err.message : String(err);
             if (leg === "claude") {
               // Claude Code may already have edited files. Never re-run the prompt on another leg.
-              send(ws, { type: "error", reason: "claude_failed", detail: claudeFailureText(detail), legs: snap.legs });
+              send(ws, {
+                type: "error",
+                reason: "claude_failed",
+                detail: claudeFailureText(detail),
+                legs: snap.legs,
+              });
               sent = true;
               break;
             }

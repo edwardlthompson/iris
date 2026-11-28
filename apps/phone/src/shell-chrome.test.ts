@@ -24,7 +24,9 @@ describe("@iris/phone shell chrome (remote absorb)", () => {
     expect(html).toMatch(/css\/remote-a\.css/);
     expect(html).toMatch(/composer-actions/);
     // Legs, History, New, Routing, Model and Repo moved behind the gear in the header.
-    expect(html).not.toMatch(/id="pickHistory"|id="newChat"|id="pickPreset"|id="pickModel"|id="pickLegs"|id="repoChip"/);
+    expect(html).not.toMatch(
+      /id="pickHistory"|id="newChat"|id="pickPreset"|id="pickModel"|id="pickLegs"|id="repoChip"/,
+    );
     expect(html).toMatch(/id="settingsBtn"/);
     expect(html.indexOf('id="connDot"')).toBeLessThan(html.indexOf('id="settingsBtn"'));
     // The three-dot button is gone: the connection dot opens the same menu.

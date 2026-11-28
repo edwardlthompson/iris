@@ -94,7 +94,9 @@ export async function cdpBusyWindows(port: number): Promise<CdpWindowBusy[]> {
           const session = await connectCdp(p.webSocketDebuggerUrl!, 1500);
           try {
             const busy = (await session.evaluate(BUSY)) === true;
-            const activity = busy ? ((await session.evaluate(WINDOW_STATUS)) as string | null) : null;
+            const activity = busy
+              ? ((await session.evaluate(WINDOW_STATUS)) as string | null)
+              : null;
             return { title, busy, activity: activity || null };
           } finally {
             session.close();

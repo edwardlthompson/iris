@@ -8,7 +8,14 @@ const tool = (t: string): ChatItem => ({ k: "tool", t });
 
 describe("splitTurns", () => {
   it("keeps prompts and each finished turn's last reply; tool steps go to the stream", () => {
-    const items = [h("fix it"), tool("Read a.ts"), a("looking"), tool("Edit a.ts"), a("Fixed."), h("thanks")];
+    const items = [
+      h("fix it"),
+      tool("Read a.ts"),
+      a("looking"),
+      tool("Edit a.ts"),
+      a("Fixed."),
+      h("thanks"),
+    ];
     const out = splitTurns(items, false);
     expect(out.chat.map((i) => i.t)).toEqual(["fix it", "Fixed.", "thanks"]);
     expect(out.stream).toEqual([]);

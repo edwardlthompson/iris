@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { buildBanner, buildEventBlock, buildStreamLine, editVerb, esc } from "../www/live-feed-blocks.js";
+import {
+  buildBanner,
+  buildEventBlock,
+  buildStreamLine,
+  editVerb,
+  esc,
+} from "../www/live-feed-blocks.js";
 
 describe("live feed blocks", () => {
   it("escapes file names and code so the feed cannot inject markup", () => {
@@ -41,7 +47,15 @@ describe("live feed blocks", () => {
   });
 
   it("reports lines held back past the per-block cap", () => {
-    const html = buildEventBlock({ id: 3, at: 0, file: "b.ts", add: 9, del: 0, more: 5, lines: [] });
+    const html = buildEventBlock({
+      id: 3,
+      at: 0,
+      file: "b.ts",
+      add: 9,
+      del: 0,
+      more: 5,
+      lines: [],
+    });
     expect(html).toContain("5 more changed lines");
   });
 

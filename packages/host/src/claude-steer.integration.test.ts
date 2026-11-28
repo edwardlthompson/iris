@@ -15,7 +15,10 @@ afterEach(() => {
 // Prompts here have no spaces on purpose: the Windows .cmd wrapper splits unquoted arguments.
 describe("steer against a real child process (fake claude binary)", () => {
   it("stops the running Claude process and resumes the same session with the steer text", async () => {
-    process.env.CLAUDE_BIN = join(fixtures, process.platform === "win32" ? "fake-claude.cmd" : "fake-claude");
+    process.env.CLAUDE_BIN = join(
+      fixtures,
+      process.platform === "win32" ? "fake-claude.cmd" : "fake-claude",
+    );
     const runOnce = async (prompt: string, resume?: string) => {
       const session = new ClaudeSession({
         runtime: createCliClaudeRuntime(),
