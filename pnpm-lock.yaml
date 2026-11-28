@@ -142,6 +142,9 @@ importers:
         specifier: ^3.24.1
         version: 3.25.76
     devDependencies:
+      '@iris/router':
+        specifier: workspace:*
+        version: link:../router
       '@types/node':
         specifier: ^22.10.2
         version: 22.20.7
@@ -186,6 +189,9 @@ importers:
         specifier: ^3.24.1
         version: 3.25.76
     devDependencies:
+      '@iris/router':
+        specifier: workspace:*
+        version: link:../router
       '@types/node':
         specifier: ^22.10.2
         version: 22.20.7

@@ -71,6 +71,14 @@ fn pair_boot_js() -> String {
 
 fn main() {
     tauri::Builder::default()
+        // One desktop app at a time: a second launch focuses the window that is already open and exits.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.show();
+                let _ = w.unminimize();
+                let _ = w.set_focus();
+            }
+        }))
         .on_page_load(|webview, payload| {
             if payload.event() != PageLoadEvent::Finished {
                 return;

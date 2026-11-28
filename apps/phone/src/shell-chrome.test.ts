@@ -23,14 +23,17 @@ describe("@iris/phone shell chrome (remote absorb)", () => {
     expect(html).toMatch(/id="queueBar"/);
     expect(html).toMatch(/css\/remote-a\.css/);
     expect(html).toMatch(/composer-actions/);
-    expect(html).toMatch(/id="pickHistory"/);
-    expect(html).toMatch(/id="newChat"/);
-    expect(html).toMatch(/id="pickPreset"/);
-    expect(html).toMatch(/id="pickModel"/);
-    expect(html.indexOf("pickPreset")).toBeLessThan(html.indexOf("pickModel"));
-    expect(html).toMatch(/id="pickPreset"/);
-    expect(html).toMatch(/id="pickModel"/);
-    expect(html.indexOf("pickPreset")).toBeLessThan(html.indexOf("pickModel"));
+    // Legs, History, New, Routing, Model and Repo moved behind the gear in the header.
+    expect(html).not.toMatch(/id="pickHistory"|id="newChat"|id="pickPreset"|id="pickModel"|id="pickLegs"|id="repoChip"/);
+    expect(html).toMatch(/id="settingsBtn"/);
+    expect(html.indexOf('id="connDot"')).toBeLessThan(html.indexOf('id="settingsBtn"'));
+    // The three-dot button is gone: the connection dot opens the same menu.
+    expect(html).not.toMatch(/id="menuBtn"/);
+    expect(html).toMatch(/<button[^>]*id="connDot"/);
+    expect(html).not.toMatch(/statusBell/);
+    // Send-mode icon sits in the composer, after the photo and clipboard buttons.
+    expect(html.indexOf('id="clipPull"')).toBeLessThan(html.indexOf('id="sendMode"'));
+    expect(html.indexOf('id="sendMode"')).toBeLessThan(html.indexOf('id="send"'));
   });
 
   it("ports cursor-remote-lite VS Code dark tokens", () => {
@@ -57,8 +60,8 @@ describe("@iris/phone shell chrome (remote absorb)", () => {
     expect(tools).toMatch(/grok-4\.7:xhigh/);
     expect(tools).toMatch(/renderUsageBar/);
     expect(tools).toMatch(/Switch to Manual/);
-    expect(html).toMatch(/id="pickModel"[^>]*class="auto"/);
-    expect(html).not.toMatch(/id="pickModel"[^>]*hidden/);
+    expect(html).not.toMatch(/id="pickModel"/);
+    expect(boot).toMatch(/onModel/);
     expect(boot).toMatch(/Auto-pairing/);
     expect(boot).toMatch(/modelShortLabel\((pickedModel)\)/);
     expect(boot).toMatch(/renderUsageBar/);
@@ -91,20 +94,35 @@ describe("@iris/phone shell chrome (remote absorb)", () => {
     const cost = read("cost-ui.js");
     const boot = read("boot.js");
     const html = read("index.html");
-    expect(html).toMatch(/id="costChip"/);
+    // The estimate row above the message box was removed on request.
+    expect(html).not.toMatch(/id="costChip"|id="chatTools"/);
     expect(cost).toMatch(/~\$/);
-    expect(cost).toMatch(/1\.58/);
-    expect(boot).toMatch(/renderCostChip/);
+    expect(boot).not.toMatch(/renderCostChip/);
   });
 
-  it("overflow sheet covers connection, legs, reload, and unpair", () => {
+  it("overflow sheet covers connection status, reload, and unpair; gear sheet covers legs", () => {
     const shell = read("shell.js");
     const boot = read("boot.js");
+    const gear = read("settings-sheet.js");
     expect(shell).toMatch(/Reload UI/);
     expect(shell).toMatch(/Disconnect/);
-    expect(shell).toMatch(/data-act="legs"/);
+    expect(shell).toMatch(/Legs: \$\{legs\}/);
     expect(shell).toMatch(/Connected/);
+    expect(shell).toMatch(/UI \$\{UI_BUILD\}/);
+    expect(gear).toMatch(/row\("legs"/);
+    expect(gear).toMatch(/row\("repo"/);
     expect(boot).toMatch(/getOverflow/);
+    expect(boot).toMatch(/showSettingsSheet/);
+  });
+
+  it("header status is a green or red dot, not a bell", () => {
+    const shell = read("shell.js");
+    const a = read("css/remote-a.css");
+    expect(shell).toMatch(/connDot/);
+    expect(shell).toMatch(/classList\.toggle\("ok", ok\)/);
+    expect(shell).toMatch(/\$\("connDot"\)\?\.addEventListener\("click"/);
+    expect(a).toMatch(/\.connDot\.ok/);
+    expect(a).not.toMatch(/#statusBell/);
   });
 
   it("registers a service worker and opens approvals from a push deep link", () => {

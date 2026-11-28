@@ -1,4 +1,4 @@
-import en from "./locales/en.json";
+import en from "./locales/en.json" with { type: "json" };
 
 const catalogs: Record<string, Record<string, string>> = { en };
 

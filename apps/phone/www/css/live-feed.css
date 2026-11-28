@@ -1,0 +1,90 @@
+/* Live Feed terminal. Loaded after remote-b.css, so these rules win. */
+
+#paneLiveView {
+  flex: 1 1 0;
+  height: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--feed-bg, #020605);
+}
+
+#paneView.live-mode #paneLiveView { display: flex; flex-direction: column; }
+
+.leHead {
+  background: var(--feed-deep, #04110b);
+  border-bottom: 1px solid var(--feed-line, #0f3b26);
+}
+
+.leFeed {
+  flex: 1 1 0;
+  min-height: 0;
+  height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  padding: 8px 10px 22px;
+  display: block;
+  color: var(--feed-fg, #3dff7a);
+  background:
+    repeating-linear-gradient(to bottom, rgba(0, 0, 0, 0) 0, rgba(0, 0, 0, 0) 2px, rgba(0, 0, 0, 0.22) 3px),
+    var(--feed-bg, #020605);
+  font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  text-shadow: 0 0 6px rgba(61, 255, 122, 0.25);
+}
+
+.fx-banner { color: var(--feed-banner, #49c979); margin: 0 0 10px; opacity: 0.9; }
+.fx-banner div { white-space: pre-wrap; }
+
+.fx-say { display: flex; gap: 8px; color: var(--feed-text, #7fe0a0); padding: 1px 0; animation: fxIn .35s ease-out both; }
+.fx-say .fx-ts { color: var(--feed-dim, #2f8f58); flex: none; }
+.fx-say .fx-txt { min-width: 0; overflow-wrap: anywhere; }
+.fx-say.op .fx-txt::before { content: "> "; color: var(--feed-dim, #2f8f58); }
+
+.fx-block {
+  margin: 8px 0 12px;
+  border: 1px solid var(--feed-line, #0f3b26);
+  border-left: 3px solid var(--feed-fg, #3dff7a);
+  border-radius: 4px;
+  background: var(--feed-block, #03100a);
+  overflow: hidden;
+  animation: fxIn .45s ease-out both;
+}
+.fx-head {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
+  padding: 5px 9px; background: var(--feed-head-bg, #062016); border-bottom: 1px solid var(--feed-line, #0f3b26); color: var(--feed-head, #9dffbb);
+}
+.fx-ts { color: var(--feed-dim, #2f8f58); }
+.fx-verb {
+  color: var(--feed-bg, #020605); background: var(--feed-fg, #3dff7a); padding: 0 6px; border-radius: 2px; font-weight: 700; letter-spacing: .06em;
+}
+.fx-file { color: var(--feed-hi, #eaffef); font-weight: 600; overflow-wrap: anywhere; min-width: 0; }
+.fx-stat { margin-left: auto; white-space: nowrap; }
+.fx-stat em { font-style: normal; font-weight: 700; }
+.fx-stat .add, .fx-ln.add b, .fx-ln.add span { color: var(--feed-fg, #3dff7a); }
+.fx-stat .del, .fx-ln.del b, .fx-ln.del span { color: var(--feed-del, #ff6b6b); }
+
+.fx-body { padding: 4px 0; overflow-x: auto; }
+.fx-ln { display: grid; grid-template-columns: 42px 14px minmax(0, 1fr); white-space: pre; padding: 0 9px 0 0; }
+.fx-ln i { color: var(--feed-num, #2a6b47); font-style: normal; text-align: right; padding-right: 8px; user-select: none; }
+.fx-ln b { font-weight: 700; text-align: center; }
+.fx-ln span { white-space: pre-wrap; overflow-wrap: anywhere; }
+.fx-ln.add { background: rgba(61, 255, 122, 0.07); }
+.fx-ln.del { background: rgba(255, 107, 107, 0.09); }
+.fx-more { padding: 4px 9px 6px; color: var(--feed-dim, #2f8f58); font-style: italic; border-top: 1px dashed var(--feed-line, #0f3b26); }
+
+.fx-think { display: flex; align-items: center; gap: 8px; color: var(--feed-soft, #b8ffd0); margin: 6px 0; }
+.fx-pulse {
+  width: 8px; height: 8px; border-radius: 50%; background: var(--feed-fg, #3dff7a); box-shadow: 0 0 10px var(--feed-fg, #3dff7a);
+  animation: fxPulse 1s ease-in-out infinite; flex: none;
+}
+.fx-caret { color: var(--feed-fg, #3dff7a); animation: fxBlink 1s steps(2, start) infinite; margin-top: 4px; }
+.fx-stamp { color: var(--feed-stamp, #1f5a3a); font-size: 11px; text-align: right; margin-top: 10px; }
+.leEmpty { color: var(--feed-dim, #2f8f58); padding: 12px 0; }
+
+@keyframes fxIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes fxBlink { to { visibility: hidden; } }
+@keyframes fxPulse { 50% { transform: scale(.6); opacity: .45; } }
+@media (prefers-reduced-motion: reduce) {
+  .fx-block, .fx-say, .fx-pulse, .fx-caret { animation: none; }
+}

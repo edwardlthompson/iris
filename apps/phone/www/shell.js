@@ -1,5 +1,5 @@
 /** Shell chrome: mode tabs, sheets, composer (no Screen). UI matches cursor-remote-lite. */
-export const UI_BUILD = 56;
+export const UI_BUILD = 62;
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) =>
@@ -152,11 +152,20 @@ export function setGateOpen(open) {
   $("gate")?.classList.toggle("open", open);
 }
 
+/** Header status dot: green when the host is connected, red when it is not. */
 export function setConnOk(ok) {
-  const bell = $("statusBell");
-  if (!bell) return;
-  bell.classList.toggle("ok", ok);
-  bell.classList.toggle("bad", !ok);
+  const dot = $("connDot");
+  if (!dot) return;
+  dot.classList.toggle("ok", ok);
+  dot.classList.toggle("bad", !ok);
+  const label = ok ? "Connected" : "Disconnected";
+  dot.setAttribute("aria-label", `${label}. Tap for status and menu`);
+  dot.title = label;
+}
+
+/** Unread turn notices mark the connection dot, which is now the menu button. */
+export function setUnread(on) {
+  $("connDot")?.classList.toggle("unread", Boolean(on));
 }
 
 export function setStatusMsg(text, err = false) {
@@ -170,21 +179,16 @@ export function setStatusMsg(text, err = false) {
   if (live) live.textContent = text;
 }
 
-function showStatusSheet(info) {
+/** ⋯ menu: the status that used to live behind the bell, plus reload and disconnect. */
+function showMainMenu(onUnpair, info) {
   const connected = !!info?.connected;
   const legs = info?.legs?.length ? info.legs.map((n) => esc(n)).join(", ") : "none";
   openSheet(
-    `<h3>Status</h3><div class="statusConn ${connected ? "ok" : ""}"><i></i><span>${connected ? "Connected" : "Disconnected"}</span></div><p class="hint">${esc(info?.host || "No host")}</p><p class="hint">Legs: ${legs}</p><p class="hint">UI ${UI_BUILD}</p><button type="button" class="opt" data-close>Close</button>`,
-  );
-}
-
-function showMainMenu(onUnpair, info, onLegs) {
-  const connected = !!info?.connected;
-  const legRows = (info?.legs || [])
-    .map((n) => `<button type="button" class="opt" data-act="legs"><span class="lbl">${esc(n)}</span></button>`)
-    .join("");
-  openSheet(
-    `<h3>Iris</h3><div class="statusConn ${connected ? "ok" : ""}"><i></i><span>${connected ? "Connected" : "Disconnected"}</span></div><p class="hint">${esc(info?.host || "")}</p>${legRows}<button type="button" class="opt" data-act="legs"><span class="lbl">Legs</span></button><button type="button" class="opt" data-act="reload"><span class="lbl">Reload UI</span></button><button type="button" class="opt danger" data-act="unpair"><span class="lbl">Disconnect</span></button><button type="button" class="opt" data-close>Close</button>`,
+    `<h3>Iris</h3><div class="statusConn ${connected ? "ok" : ""}"><i></i><span>${connected ? "Connected" : "Disconnected"}</span></div>` +
+      `<p class="hint">${esc(info?.host || "No host")}</p><p class="hint">Legs: ${legs}</p><p class="hint">UI ${UI_BUILD}</p>` +
+      `<button type="button" class="opt" data-act="reload"><span class="lbl">Reload UI</span></button>` +
+      `<button type="button" class="opt danger" data-act="unpair"><span class="lbl">Disconnect</span></button>` +
+      `<button type="button" class="opt" data-close>Close</button>`,
   );
   const sheet = $("sheet");
   if (!sheet) return;
@@ -193,17 +197,14 @@ function showMainMenu(onUnpair, info, onLegs) {
     if (!t) return;
     if (t.hasAttribute("data-close")) closeSheet();
     else if (t.dataset.act === "reload") location.reload();
-    else if (t.dataset.act === "legs") {
-      closeSheet();
-      onLegs?.();
-    } else if (t.dataset.act === "unpair") {
+    else if (t.dataset.act === "unpair") {
       closeSheet();
       onUnpair?.();
     }
   };
 }
 
-export function bindShell({ onUnpair, getConn, getOverflow, onLegs } = {}) {
+export function bindShell({ onUnpair, getConn, getOverflow, onSettings } = {}) {
   const build = $("uiBuild");
   if (build) build.textContent = `UI ${UI_BUILD}`;
   bindSplit();
@@ -219,11 +220,11 @@ export function bindShell({ onUnpair, getConn, getOverflow, onLegs } = {}) {
   });
   const overflow = () =>
     getOverflow?.() || { connected: getConn?.() ?? false, host: "", legs: [] };
-  $("statusBell")?.addEventListener("click", () => {
-    $("statusBadge")?.classList.remove("on");
-    showStatusSheet(overflow());
+  $("settingsBtn")?.addEventListener("click", () => onSettings?.());
+  $("connDot")?.addEventListener("click", () => {
+    setUnread(false);
+    showMainMenu(onUnpair, overflow());
   });
-  $("menuBtn")?.addEventListener("click", () => showMainMenu(onUnpair, overflow(), onLegs));
   $("composerToggle")?.addEventListener("click", () => {
     setComposerCollapsed(!document.body.classList.contains("composer-collapsed"));
   });

@@ -25,10 +25,10 @@ export type PromptRoute = {
 /** Stage1 + Grok ladder for phone prompts (Manual bypasses classifier). */
 export function routePrompt(opts: {
   text: string;
-  preset?: string;
-  model?: string;
-  fallbackModel?: string;
-  quota?: QuotaInput;
+  preset?: string | undefined;
+  model?: string | undefined;
+  fallbackModel?: string | undefined;
+  quota?: QuotaInput | undefined;
 }): PromptRoute {
   const quota = opts.quota ?? OPEN;
   if (opts.preset === "manual") {

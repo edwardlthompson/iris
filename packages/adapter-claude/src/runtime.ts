@@ -12,20 +12,21 @@ export type CanUseTool = (
 export type ClaudeMessage =
   | { type: "assistant"; text: string }
   | { type: "tool_use"; toolUseID: string; name: string; input: Record<string, unknown> }
-  | { type: "result"; stopReason: string }
+  | { type: "result"; stopReason: string; text?: string }
+  | { type: "session"; sessionId: string }
   | { type: "rate_limits"; limits: Record<string, unknown> };
 
 export type QueryOptions = {
-  canUseTool?: CanUseTool;
-  resume?: string;
+  canUseTool?: CanUseTool | undefined;
+  resume?: string | undefined;
   /** Pool mode: override Anthropic/LiteLLM base URL (maps to ANTHROPIC_BASE_URL). */
-  baseUrl?: string;
+  baseUrl?: string | undefined;
   /** When true, allow a PTY/screen path; default headless (no PTY). */
-  screen?: boolean;
-  signal?: AbortSignal;
-  env?: NodeJS.ProcessEnv;
+  screen?: boolean | undefined;
+  signal?: AbortSignal | undefined;
+  env?: NodeJS.ProcessEnv | undefined;
   /** CLI alias (`haiku`, `sonnet`, `opus`, `fable`). */
-  model?: string;
+  model?: string | undefined;
 };
 
 /**

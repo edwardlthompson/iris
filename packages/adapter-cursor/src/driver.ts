@@ -6,20 +6,26 @@ export type CursorBridge = {
   send(opts: {
     prompt: string;
     model: string;
-    effort?: string;
-    pickerLabel?: string;
-    signal?: AbortSignal;
-    images?: { data: string; name?: string; type?: string }[];
-  }): Promise<{ text: string; stopReason: string; modelSelect?: string }>;
+    effort?: string | undefined;
+    pickerLabel?: string | undefined;
+    repoPath?: string | undefined;
+    repoName?: string | undefined;
+    newChat?: boolean | undefined;
+    signal?: AbortSignal | undefined;
+    images?: { data: string; name?: string; type?: string }[] | undefined;
+  }): Promise<{ text: string; stopReason: string; modelSelect?: string; newChatDetail?: string }>;
 };
 
 export type CursorRunOpts = {
   prompt: string;
-  model?: string;
-  effort?: string;
-  pickerLabel?: string;
-  signal?: AbortSignal;
-  images?: { data: string; name?: string; type?: string }[];
+  model?: string | undefined;
+  effort?: string | undefined;
+  pickerLabel?: string | undefined;
+  repoPath?: string | undefined;
+  repoName?: string | undefined;
+  newChat?: boolean | undefined;
+  signal?: AbortSignal | undefined;
+  images?: { data: string; name?: string; type?: string }[] | undefined;
 };
 
 export class CursorDriver {
@@ -46,6 +52,9 @@ export class CursorDriver {
       model,
       effort: opts.effort,
       pickerLabel: opts.pickerLabel,
+      repoPath: opts.repoPath,
+      repoName: opts.repoName,
+      newChat: opts.newChat,
       signal: opts.signal ?? signal,
       images: opts.images,
     });

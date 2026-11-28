@@ -59,9 +59,8 @@ describe("@iris/plutus B9 acceptance", () => {
     expect(
       detectDominance({ a, b, windowDays: SIGNAL_DAYS - 1, keysPresent: new Set(["b"]) }).ok,
     ).toBe(false);
-    expect(
-      detectDominance({ a, b, windowDays: SIGNAL_DAYS, keysPresent: new Set(["a"]) }).reason,
-    ).toBe("no_key_for_winner");
+    const noKey = detectDominance({ a, b, windowDays: SIGNAL_DAYS, keysPresent: new Set(["a"]) });
+    expect(noKey.ok ? null : noKey.reason).toBe("no_key_for_winner");
     const win = detectDominance({
       a,
       b,

@@ -44,6 +44,16 @@ function unquote(v: unknown): string {
   return s;
 }
 
+function parseModelSetting(content: string): { model: string; effort?: string } | null {
+  const m = /Model Selection`\s+from\s+[^\n]+?\s+to\s+([^\n.(]+?)(?:\s*\(([^)]+)\))?\./i.exec(
+    content,
+  );
+  if (!m?.[1]) return null;
+  const model = m[1].trim();
+  const effort = m[2]?.trim().toLowerCase();
+  return effort ? { model, effort } : { model };
+}
+
 function listBrainFiles(): BrainConv[] {
   const base = brainDir();
   if (!existsSync(base)) return [];
@@ -56,7 +66,7 @@ function listBrainFiles(): BrainConv[] {
       const { lines, mtimeMs } = readTail(file, 32_768);
       let title = `Antigravity ${ent.name.slice(0, 8)}`;
       for (let i = lines.length - 1; i >= 0; i--) {
-        const m = /<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/.exec(lines[i]);
+        const m = /<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/.exec(lines[i] ?? "");
         if (m?.[1]) {
           title = `Antigravity: ${m[1].replace(/\s+/g, " ").slice(0, 48)}`;
           break;
@@ -80,6 +90,8 @@ function parseBrainFile(file: string, seqBase: number): UnifiedEvent[] {
   const { lines, mtimeMs } = readTail(file);
   const events: UnifiedEvent[] = [];
   const queue: QueuedCall[] = [];
+  let activeModel: string | undefined;
+  let activeEffort: string | undefined;
   let seq = seqBase;
   for (const line of lines) {
     if (!line.startsWith("{")) continue;
@@ -96,10 +108,24 @@ function parseBrainFile(file: string, seqBase: number): UnifiedEvent[] {
     }
     const ts = Date.parse(d.created_at || "") || mtimeMs;
     if (d.type === "USER_INPUT" && typeof d.content === "string") {
+      const ms = parseModelSetting(d.content);
+      if (ms) {
+        activeModel = ms.model;
+        activeEffort = ms.effort;
+      }
       const m = /<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/.exec(d.content);
       const t = (m?.[1] || d.content).trim();
-      if (t)
-        events.push({ k: "human", t: t.slice(0, 4000), source: "Antigravity", ts, seq: seq++ });
+      if (t) {
+        events.push({
+          k: "human",
+          t: t.slice(0, 4000),
+          source: "Antigravity",
+          ...(activeModel ? { model: activeModel } : {}),
+          ...(activeEffort ? { effort: activeEffort } : {}),
+          ts,
+          seq: seq++,
+        });
+      }
     } else if (d.type === "MODEL") {
       for (const tc of d.tool_calls || []) {
         const name = tc.name || "";
@@ -115,6 +141,8 @@ function parseBrainFile(file: string, seqBase: number): UnifiedEvent[] {
           k: "assistant",
           t: d.content.trim().slice(0, 8000),
           source: "Antigravity",
+          ...(activeModel ? { model: activeModel } : {}),
+          ...(activeEffort ? { effort: activeEffort } : {}),
           ts,
           seq: seq++,
         });
@@ -128,12 +156,14 @@ function parseBrainFile(file: string, seqBase: number): UnifiedEvent[] {
           body,
         );
       const tail = outMatch
-        ? outMatch[1].trim().split(/\r?\n/).slice(0, 6).join("\n").slice(0, 320)
+        ? (outMatch[1] ?? "").trim().split(/\r?\n/).slice(0, 6).join("\n").slice(0, 320)
         : "";
       events.push({
         k: "tool",
         t: tail ? `${call.target}\n→ ${tail}` : call.target,
         source: "Antigravity",
+        ...(activeModel ? { model: activeModel } : {}),
+        ...(activeEffort ? { effort: activeEffort } : {}),
         ts,
         seq: seq++,
       });
@@ -145,6 +175,8 @@ function parseBrainFile(file: string, seqBase: number): UnifiedEvent[] {
           k: "tool",
           t: `Background command → ${tail}`,
           source: "Antigravity",
+          ...(activeModel ? { model: activeModel } : {}),
+          ...(activeEffort ? { effort: activeEffort } : {}),
           ts,
           seq: seq++,
         });
@@ -166,18 +198,101 @@ export function readAntigravityThreadEvents(id: string): { title: string; events
   return { title: hit.title, events: parseBrainFile(hit.file, 0) };
 }
 
-export function antigravityBrainBusy(): boolean {
-  const latest = listBrainFiles()[0];
-  if (!latest || Date.now() - latest.mtimeMs > 15_000) return false;
-  const { lines } = readTail(latest.file, 16_384);
-  for (let i = lines.length - 1; i >= 0; i--) {
-    if (!lines[i].startsWith("{")) continue;
+/** Pure transcript-busy evaluator: stays true across >15s tool runs and active background tasks. */
+export function isBrainTranscriptBusy(lines: string[], ageMs: number): boolean {
+  if (ageMs > 600_000) return false;
+  const runningTasks = new Set<string>();
+  let lastRecord: { type?: string; tool_calls?: unknown[] } | null = null;
+  for (const line of lines) {
+    if (!line.startsWith("{")) continue;
+    let d: { type?: string; content?: string; tool_calls?: unknown[] };
     try {
-      const d = JSON.parse(lines[i]) as { type?: string; tool_calls?: unknown[] };
-      return !(d.type === "MODEL" && !(d.tool_calls && d.tool_calls.length));
+      d = JSON.parse(line) as typeof d;
     } catch {
       continue;
     }
+    lastRecord = d;
+    const text = String(d.content || "");
+    for (const m of text.matchAll(/Tool is running as a background task with task id:\s*(\S+)/g)) {
+      if (m[1]) runningTasks.add(m[1]);
+    }
+    for (const m of text.matchAll(/Task id "([^"]+)" finished with result:/g)) {
+      if (m[1]) runningTasks.delete(m[1]);
+    }
+    if (/All your subagents and background tasks have been stopped/i.test(text)) {
+      runningTasks.clear();
+    }
   }
-  return false;
+  if (!lastRecord) return false;
+  if (runningTasks.size > 0) return true;
+  const isFinalReply =
+    lastRecord.type === "MODEL" && !(lastRecord.tool_calls && lastRecord.tool_calls.length > 0);
+  if (isFinalReply) return false;
+  return ageMs < 180_000;
+}
+
+export function antigravityBrainBusy(now = Date.now()): boolean {
+  const latest = listBrainFiles()[0];
+  if (!latest) return false;
+  const ageMs = Math.max(0, now - latest.mtimeMs);
+  if (ageMs > 600_000) return false;
+  const { lines } = readTail(latest.file, 65_536);
+  return isBrainTranscriptBusy(lines, ageMs);
+}
+
+/** Latest human-readable focus or active tool step from Antigravity's live transcript. */
+export function latestAntigravityActivity(): string | null {
+  const latest = listBrainFiles()[0];
+  if (!latest || Date.now() - latest.mtimeMs > 600_000) return null;
+  const { lines } = readTail(latest.file, 32_768);
+  let focus: string | null = null;
+  for (const line of lines) {
+    if (!line.startsWith("{")) continue;
+    try {
+      const d = JSON.parse(line) as {
+        tool_calls?: Array<{ name?: string; args?: Record<string, unknown> }>;
+      };
+      for (const tc of d.tool_calls || []) {
+        if (tc.name === "update_focus" && tc.args?.focus) focus = unquote(tc.args.focus);
+        else if ((tc.name === "edit_file" || tc.name === "write_file") && tc.args?.Path)
+          focus = `Editing ${basename(unquote(tc.args.Path))}`;
+        else if (tc.name === "run_command" && tc.args?.toolSummary)
+          focus = unquote(tc.args.toolSummary);
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+  return focus;
+}
+
+/** Start timestamp and model/effort of the current Antigravity turn. */
+export function latestAntigravityTurnMeta(): { startedAt: number | null; label: string | null } {
+  const latest = listBrainFiles()[0];
+  if (!latest || Date.now() - latest.mtimeMs > 600_000) return { startedAt: null, label: null };
+  const { lines } = readTail(latest.file, 65_536);
+  let startedAt: number | null = null;
+  let activeModel: string | undefined;
+  let activeEffort: string | undefined;
+  for (const line of lines) {
+    if (!line.startsWith("{")) continue;
+    try {
+      const d = JSON.parse(line) as { type?: string; created_at?: string; content?: string };
+      if (d.type === "USER_INPUT") {
+        const ts = Date.parse(d.created_at || "");
+        if (Number.isFinite(ts)) startedAt = ts;
+        if (typeof d.content === "string") {
+          const ms = parseModelSetting(d.content);
+          if (ms) {
+            activeModel = ms.model;
+            activeEffort = ms.effort;
+          }
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+  const label = ["Antigravity", activeModel, activeEffort].filter(Boolean).join(" · ");
+  return { startedAt, label: label || null };
 }

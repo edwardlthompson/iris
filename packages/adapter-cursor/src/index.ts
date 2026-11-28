@@ -17,7 +17,8 @@ export {
   type CdpTarget,
 } from "./cdp.js";
 export { createCdpCursorBridge, type CdpBridgeOpts } from "./bridge-cdp.js";
-export { cursorAgentBusy, cdpAgentBusy } from "./busy-cdp.js";
+export { cursorAgentBusy, cdpAgentBusy, cdpBusyWindows, type CdpWindowBusy } from "./busy-cdp.js";
+export { openCursorRepoNewChat, matchCursorProjectRow, slugRepo } from "./workspace-cdp.js";
 export {
   selectCursorModelEffort,
   listCursorModels,

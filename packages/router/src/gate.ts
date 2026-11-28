@@ -5,11 +5,11 @@ export type LegCandidacy = {
   hasCredentials: boolean;
   quotaOk: boolean;
   /** From chrysaor health: healthy | degraded */
-  poolHealth?: "healthy" | "degraded";
+  poolHealth?: "healthy" | "degraded" | undefined;
   /** IDE/runtime availability; omit or true = eligible. False excludes the leg. */
-  available?: boolean;
+  available?: boolean | undefined;
   /** Why available is false (e.g. ide_closed). Ignored by the filter. */
-  disabledReason?: string;
+  disabledReason?: string | undefined;
 };
 
 export type GateResult = { ok: true; legs: string[] } | { ok: false; reason: string };

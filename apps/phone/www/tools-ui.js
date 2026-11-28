@@ -123,7 +123,8 @@ export function showHistorySheet(conversations, activeId, { onPick, loading = fa
       : rows || "<p class='hint'>No chats for this repo.</p>";
   const title = repo ? `History · ${repo}` : "History";
   openSheet(`<h3>${esc(title)}</h3>${body}<button type="button" class="opt" data-close>Close</button>`);
-  if (!loading) bindSheet("data-id", onPick);
+  // Bind while loading too, so Close and stale handlers never swallow taps.
+  bindSheet("data-id", onPick);
 }
 
 export function showRepoSheet(repos, currentPath, { onPick } = {}) {

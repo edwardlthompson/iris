@@ -47,9 +47,10 @@ describe("@iris/thread store", () => {
     expect(replayed).toHaveLength(3);
     expect(replayed.map((e) => e.seq)).toEqual([0, 1, 2]);
     expect(replayed[1]).toMatchObject({ type: "user.prompt" });
-    if (replayed[1]!.type === "user.prompt") {
-      expect(replayed[1].text).not.toMatch(/sk-/);
-      expect(replayed[1].text).toContain("[REDACTED_API_KEY]");
+    const prompt = replayed[1]!;
+    if (prompt.type === "user.prompt") {
+      expect(prompt.text).not.toMatch(/sk-/);
+      expect(prompt.text).toContain("[REDACTED_API_KEY]");
     }
 
     const raw = await readFile(path.join(dir, "t1.ndjson"), "utf8");

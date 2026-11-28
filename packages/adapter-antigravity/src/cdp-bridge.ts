@@ -1,4 +1,5 @@
 import { selectAntigravityModel } from "./model-picker-cdp.js";
+import { openAntigravityRepoNewChat, slugAgRepo } from "./workspace-cdp.js";
 
 /** Drive Antigravity's composer over CDP. The IDE must be launched with --remote-debugging-port=9000. */
 
@@ -51,7 +52,8 @@ async function listPages(cdpHttp: string): Promise<{ ws: string; title: string }
       (t) =>
         t.type === "page" &&
         t.webSocketDebuggerUrl &&
-        (/antigravity/i.test(t.title || "") || /:7881|workbench/i.test(t.url || "")),
+        !String(t.url || "").startsWith("data:") &&
+        (/antigravity/i.test(t.title || "") || /:7881|:13\d{3}|workbench/i.test(t.url || "")),
     )
     .map((t) => ({ ws: t.webSocketDebuggerUrl!, title: t.title || "Antigravity" }));
 }
@@ -217,16 +219,50 @@ export async function scrapeAntigravityUsage(cdpHttp = CDP_HTTP): Promise<AgProd
   }
 }
 
-/** Select model (when provided), type a prompt into the Antigravity composer, and submit it. */
+/** Select repo/new-chat when requested, pick model, type a prompt into Antigravity's composer, and submit it. */
 export async function submitAntigravityPrompt(
   prompt: string,
   optsOrHttp:
     | string
-    | { cdpHttp?: string; pickerLabel?: string; effort?: string; expectRepo?: string } = CDP_HTTP,
-): Promise<{ text: string; stopReason: string; modelSelect?: string }> {
+    | {
+        cdpHttp?: string;
+        pickerLabel?: string;
+        effort?: string;
+        expectRepo?: string;
+        repoPath?: string;
+        newChat?: boolean;
+      } = CDP_HTTP,
+): Promise<{ text: string; stopReason: string; modelSelect?: string; newChatDetail?: string }> {
   const cdpHttp = typeof optsOrHttp === "string" ? optsOrHttp : optsOrHttp.cdpHttp || CDP_HTTP;
   const pickerLabel = typeof optsOrHttp === "string" ? undefined : optsOrHttp.pickerLabel;
   const effort = typeof optsOrHttp === "string" ? undefined : optsOrHttp.effort;
+  const expectRepo = typeof optsOrHttp === "string" ? undefined : optsOrHttp.expectRepo;
+  const repoPath = typeof optsOrHttp === "string" ? undefined : optsOrHttp.repoPath;
+  const wantNewChat = typeof optsOrHttp === "string" ? false : Boolean(optsOrHttp.newChat);
+
+  let pages = await listPages(cdpHttp);
+  if (!pages.length) throw new Error("antigravity disabled: ide_closed");
+  let page =
+    (expectRepo
+      ? pages.find((p) => slugAgRepo(p.title).includes(slugAgRepo(expectRepo)))
+      : undefined) ?? pages[0]!;
+  let newChatDetail: string | undefined;
+  const repoMismatch = Boolean(
+    expectRepo && !slugAgRepo(page.title).includes(slugAgRepo(expectRepo)),
+  );
+
+  if (expectRepo && (wantNewChat || repoMismatch)) {
+    const opened = await openAntigravityRepoNewChat({
+      repoPath: repoPath || "",
+      repoName: expectRepo,
+      cdpHttp,
+    });
+    newChatDetail = opened.detail;
+    pages = await listPages(cdpHttp);
+    page =
+      pages.find((p) => slugAgRepo(p.title).includes(slugAgRepo(expectRepo))) ?? pages[0] ?? page;
+  }
+
   let modelSelect: string | undefined;
   if (pickerLabel) {
     const sel = await selectAntigravityModel(
@@ -235,11 +271,11 @@ export async function submitAntigravityPrompt(
     );
     modelSelect = sel.ok ? sel.detail : `soft_fail:${sel.detail}`;
   }
-  const expectRepo = typeof optsOrHttp === "string" ? undefined : optsOrHttp.expectRepo;
-  const pages = await listPages(cdpHttp);
-  const page = pages[0];
-  if (!page) throw new Error("antigravity disabled: ide_closed");
-  if (expectRepo && !page.title.toLowerCase().includes(expectRepo.toLowerCase())) {
+  if (
+    expectRepo &&
+    !slugAgRepo(page.title).includes(slugAgRepo(expectRepo)) &&
+    !newChatDetail?.startsWith("new_conversation:")
+  ) {
     throw new Error(
       `Antigravity is open on "${page.title}", not ${expectRepo}. Prompt was not sent.`,
     );
@@ -250,7 +286,12 @@ export async function submitAntigravityPrompt(
     if (!found) throw new Error("antigravity composer not found");
     await session.send("Input.insertText", { text: prompt });
     await pressEnter(session);
-    return { text: "", stopReason: "submitted", ...(modelSelect ? { modelSelect } : {}) };
+    return {
+      text: "",
+      stopReason: "submitted",
+      ...(modelSelect ? { modelSelect } : {}),
+      ...(newChatDetail ? { newChatDetail } : {}),
+    };
   } finally {
     session.close();
   }

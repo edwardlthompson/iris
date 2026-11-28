@@ -14,9 +14,9 @@ export type UnifiedEvent = {
   k: "human" | "assistant" | "tool";
   t: string;
   source: string;
-  model?: string;
-  effort?: string;
-  project?: string;
+  model?: string | undefined;
+  effort?: string | undefined;
+  project?: string | undefined;
   ts: number;
   seq: number;
 };
@@ -64,12 +64,13 @@ export function parseCursorTimestamp(raw: string): number | null {
       raw,
     );
   if (!m) return null;
-  const mon = MONTHS[m[1].slice(0, 3).toLowerCase()];
+  const mon = MONTHS[(m[1] ?? "").slice(0, 3).toLowerCase()];
   if (mon === undefined) return null;
   let hr = Number(m[4]);
-  if (m[6].toUpperCase() === "PM" && hr < 12) hr += 12;
-  if (m[6].toUpperCase() === "AM" && hr === 12) hr = 0;
-  const [oh, om = "0"] = m[7].split(":");
+  const ampm = (m[6] ?? "").toUpperCase();
+  if (ampm === "PM" && hr < 12) hr += 12;
+  if (ampm === "AM" && hr === 12) hr = 0;
+  const [oh = "0", om = "0"] = (m[7] ?? "0").split(":");
   const offMin = (Number(oh) < 0 ? -1 : 1) * (Math.abs(Number(oh)) * 60 + Number(om));
   return Date.UTC(Number(m[3]), mon, Number(m[2]), hr, Number(m[5])) - offMin * 60_000;
 }
@@ -99,13 +100,13 @@ function readTerminals(projDir: string): TermEntry[] {
       const raw = readFileSync(join(dir, name), "utf8");
       const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(raw);
       if (!m) continue;
-      const hdr = m[1];
+      const hdr = m[1] ?? "";
       const cmd = /command:\s*"?([^\r\n"]+)"?/.exec(hdr)?.[1]?.trim() || "";
       const started = /started_at:\s*([^\r\n]+)/.exec(hdr)?.[1]?.trim() || "";
       const exitCode = /exit_code:\s*([^\r\n]+)/.exec(hdr)?.[1]?.trim() || "";
       const status = /status:\s*([^\r\n]+)/.exec(hdr)?.[1]?.trim() || "";
       const ts = Date.parse(started) || statSync(join(dir, name)).mtimeMs;
-      const tail = m[2].trim().split(/\r?\n/).slice(-5).join("\n").slice(0, 320);
+      const tail = (m[2] ?? "").trim().split(/\r?\n/).slice(-5).join("\n").slice(0, 320);
       if (cmd) out.push({ cmd, ts, status: exitCode ? `exit ${exitCode}` : status, tail });
     } catch {
       /* skip */
@@ -122,7 +123,7 @@ function formatTool(
   if (/^(Shell|Bash|RunTerminalCmd)$/i.test(name)) {
     const cmd = String(input.command || "").trim();
     const hit = terms.find((t) => cmd && (t.cmd === cmd || cmd.startsWith(t.cmd.slice(0, 40))));
-    const first = cmd.split(/\r?\n/)[0].slice(0, 140);
+    const first = (cmd.split(/\r?\n/)[0] ?? "").slice(0, 140);
     if (!hit) return { text: `$ ${first}` };
     const info = [hit.status, hit.tail].filter(Boolean).join("\n");
     return { text: info ? `$ ${first}\n→ ${info}` : `$ ${first}`, matchedCmd: hit.cmd };

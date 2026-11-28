@@ -160,8 +160,8 @@ describe("unified multi-source chat compilation", () => {
     // Loading ag:<id> directly returns valid { k, t } items
     const agView = loadChatView("ag:conv-ag-1");
     expect(agView.items.length).toBe(3);
-    expect(agView.items[0].k).toBe("human");
-    expect(agView.items[1].k).toBe("tool");
-    expect(agView.items[2].k).toBe("assistant");
+    expect(agView.items[0]!.k).toBe("human");
+    expect(agView.items[1]!.k).toBe("tool");
+    expect(agView.items[2]!.k).toBe("assistant");
   });
 });

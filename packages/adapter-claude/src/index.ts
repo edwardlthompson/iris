@@ -10,6 +10,8 @@ export {
 export { StubClaudeRuntime, type StubScript } from "./stub.js";
 export {
   createCliClaudeRuntime,
+  buildClaudeArgs,
+  interruptActiveClaude,
   claudeCliStatus,
   claudeCommand,
   claudeOauthUsage,

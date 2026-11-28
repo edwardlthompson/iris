@@ -6,6 +6,22 @@ import { processNameProbe, REASON_IDE_CLOSED, type IdeProbe } from "./ide.js";
 import { AntigravitySession } from "./session.js";
 import { candidacyFlags, probeLegStatus } from "./status.js";
 import { readAntigravityActiveModel, selectAntigravityModel } from "./model-picker-cdp.js";
+import { matchAntigravityProject, slugAgRepo } from "./workspace-cdp.js";
+
+describe("@iris/adapter-antigravity workspace project matcher", () => {
+  it("matches sidebar project headers across punctuation and casing", () => {
+    const projects = [
+      { name: "Iris" },
+      { name: "trendalgo-bot" },
+      { name: "Antigravity-Remote" },
+      { name: "Argus Runner" },
+    ];
+    expect(slugAgRepo("Argus Runner")).toBe("argusrunner");
+    expect(matchAntigravityProject(projects, "iris")).toBe(0);
+    expect(matchAntigravityProject(projects, "argus-runner")).toBe(3);
+    expect(matchAntigravityProject(projects, "missing")).toBe(-1);
+  });
+});
 
 function fixedProbe(running: boolean): IdeProbe {
   return { isRunning: () => running };

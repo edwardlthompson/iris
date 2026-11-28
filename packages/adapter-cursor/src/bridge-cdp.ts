@@ -5,6 +5,7 @@ import type { CursorBridge } from "./driver.js";
 import { connectCdp, listWorkbenchTargets, pickAgentsTarget } from "./cdp.js";
 import { selectCursorModelEffort } from "./model-picker-cdp.js";
 import type { GrokEffort } from "./models.js";
+import { openCursorRepoNewChat, slugRepo } from "./workspace-cdp.js";
 
 const FOCUS_COMPOSER = `(() => {
   const visible = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
@@ -124,10 +125,40 @@ export function createCdpCursorBridge(opts: CdpBridgeOpts = {}): CursorBridge {
   const submit = opts.submit !== false;
 
   return {
-    async send({ prompt, model, effort, pickerLabel, signal, images }) {
+    async send({
+      prompt,
+      model,
+      effort,
+      pickerLabel,
+      repoPath,
+      repoName,
+      newChat,
+      signal,
+      images,
+    }) {
       if (signal?.aborted) throw new Error("aborted");
+      let newChatDetail: string | undefined;
+      if (repoName && (newChat || repoPath)) {
+        const targets0 = await listWorkbenchTargets(cdpHttp);
+        const win0 = pickAgentsTarget(targets0);
+        const mismatch =
+          Boolean(win0) &&
+          !/^cursor agents$/i.test(win0!.title.trim()) &&
+          !slugRepo(win0!.title).includes(slugRepo(repoName));
+        if (newChat || mismatch) {
+          const opened = await openCursorRepoNewChat({
+            repoPath: repoPath || "",
+            repoName,
+            cdpHttp,
+          });
+          newChatDetail = opened.detail;
+        }
+      }
       const targets = await listWorkbenchTargets(cdpHttp);
-      const target = pickAgentsTarget(targets);
+      const target =
+        (repoName
+          ? targets.find((t) => slugRepo(t.title).includes(slugRepo(repoName)))
+          : undefined) ?? pickAgentsTarget(targets);
       if (!target) {
         throw new Error(
           "Cannot reach Cursor CDP workbench. Start Cursor with --remote-debugging-port=9222 (start-cursor.ps1).",
@@ -160,6 +191,7 @@ export function createCdpCursorBridge(opts: CdpBridgeOpts = {}): CursorBridge {
             : `Drafted in Cursor composer (${model})`,
           stopReason: submit ? "submitted" : "drafted",
           modelSelect,
+          ...(newChatDetail ? { newChatDetail } : {}),
         };
       } finally {
         session.close();

@@ -74,7 +74,7 @@ export class CostChipController {
   build(input: CostChipInput): CostChipSnapshot {
     const pinned = this.pins.get();
     const preset = pinned ?? input.suggestedPreset;
-    const policy = PRESET_POLICIES[preset];
+    const policy = PRESET_POLICIES[preset] ?? PRESET_POLICIES.balanced;
     const model = input.model ?? policy.default;
     const effort = input.effort ?? policy.effort_start;
     return {
@@ -111,7 +111,7 @@ export class CostChipController {
 }
 
 export function budgetTone(preset: PresetId, estimateUsd: number): BudgetTone {
-  const p = PRESET_POLICIES[preset];
+  const p = PRESET_POLICIES[preset] ?? PRESET_POLICIES.balanced;
   const hard = p.hard_cap_usd ?? p.cap_usd ?? Infinity;
   const warn = p.warn_usd ?? (p.cap_usd !== undefined ? p.cap_usd * 0.8 : Infinity);
   if (estimateUsd >= hard) return "over";

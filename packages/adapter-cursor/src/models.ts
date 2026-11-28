@@ -70,7 +70,8 @@ export function parseModelId(id: string): CursorModelPick | null {
   if (hit) return hit;
   const m = /^grok-4\.7:(low|medium|high|xhigh)$/i.exec(id.trim());
   if (!m) return null;
-  return GROK_EFFORT_LADDER.find((row) => row.effort === m[1].toLowerCase()) ?? null;
+  const effort = (m[1] ?? "").toLowerCase();
+  return GROK_EFFORT_LADDER.find((row) => row.effort === effort) ?? null;
 }
 
 /** Cap Stage1 suggestion so it never exceeds the user's Performance chip. */

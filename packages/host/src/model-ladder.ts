@@ -225,6 +225,7 @@ export function ladderInventory(q: Quota): LadderModel[] {
         poolModels: q.poolModels,
         defaultModel: q.poolModel ?? "default",
         remainingPct: q.poolLeft ?? 100,
+        // poolModels is optional; the quota object always carries it when the pool is on.
       }),
     );
   }

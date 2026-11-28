@@ -12,6 +12,8 @@ export type SessionResult = {
   stopReason: string;
   quota: ReturnType<QuotaStore["get"]>;
   baseUrlUsed: string | null;
+  /** Claude session id, for `--resume` on a steer. */
+  sessionId?: string | undefined;
 };
 
 export type ClaudeSessionOptions = {
@@ -73,12 +75,20 @@ export class ClaudeSession {
       model: this.model,
     };
 
+    let finalText: string | undefined;
+    let sessionId: string | undefined;
     for await (const msg of this.runtime.query(prompt, options)) {
-      if (msg.type === "assistant") texts.push(msg.text);
+      if (msg.type === "session") sessionId = msg.sessionId;
+      else if (msg.type === "assistant") texts.push(msg.text);
       else if (msg.type === "rate_limits") this.quota.record(msg.limits);
-      else if (msg.type === "result") stopReason = msg.stopReason;
+      else if (msg.type === "result") {
+        stopReason = msg.stopReason;
+        if (msg.text) finalText = msg.text;
+      }
     }
+    // The closing result carries the whole final reply; intermediate narration is not the answer.
+    const out = finalText ? [finalText] : texts;
 
-    return { texts, stopReason, quota: this.quota.get(), baseUrlUsed };
+    return { texts: out, stopReason, quota: this.quota.get(), baseUrlUsed, sessionId };
   }
 }

@@ -2,14 +2,16 @@ import { connectCdp, listWorkbenchTargets, pickAgentsTarget } from "./cdp.js";
 
 export type UsageProduct = {
   id: string;
+  /** Which program the figure belongs to (cursor, antigravity, claude, …). */
+  program?: string;
   label: string;
   name: string;
   models?: string;
   h5Left: number | null;
   d7Left: number | null;
-  reset5h?: string;
-  reset7d?: string;
-  h5Disabled?: boolean;
+  reset5h?: string | null | undefined;
+  reset7d?: string | null | undefined;
+  h5Disabled?: boolean | undefined;
 };
 
 export type UsageSnapshot = {

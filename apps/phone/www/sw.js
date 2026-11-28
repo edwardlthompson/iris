@@ -1,13 +1,18 @@
 /** Shell cache plus notification taps that open the approval sheet. */
-const CACHE = "iris-shell-v56";
+const CACHE = "iris-shell-v62";
 const ASSETS = [
   "./",
   "./index.html",
   "./manifest.webmanifest",
   "./shell.js",
   "./boot.js",
+  "./live-edit-ui.js",
+  "./live-feed-blocks.js",
+  "./settings-sheet.js",
+  "./css/themes.css",
   "./css/remote-a.css",
   "./css/remote-b.css",
+  "./css/live-feed.css",
   "./css/iris-gate.css",
 ];
 

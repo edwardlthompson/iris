@@ -5,7 +5,7 @@ export type ShadowPair = {
   suggested: { leg: string; preset: PresetId };
   actual: { leg: string; preset: PresetId };
   matched: boolean;
-  note?: string;
+  note?: string | undefined;
 };
 
 /** Paired shadow row: what proteus would pick vs what ran. */

@@ -162,19 +162,20 @@ export async function selectCursorModelEffort(
       }
     }
 
-    let row: {
+    type PickRow = {
       x: number;
       y: number;
       id?: string;
       label?: string;
       params?: boolean;
       checked?: boolean;
-    } | null = null;
+    };
+    let row: PickRow | null = null;
     for (let i = 0; i < 12 && !row; i++) {
       await sleep(100);
       row = (await session.evaluate(
         `${HELPERS}.rowAt(${JSON.stringify(opts.pickerLabel)})`,
-      )) as typeof row;
+      )) as PickRow | null;
     }
     if (!row) {
       const rows = await session.evaluate(`${HELPERS}.rows()`);
@@ -207,7 +208,7 @@ export async function selectCursorModelEffort(
         for (const want of EFFORT_LABELS[opts.effort]) {
           param = (await session.evaluate(
             `${HELPERS}.paramAt(${JSON.stringify(want)})`,
-          )) as typeof param;
+          )) as { x: number; y: number } | null;
           if (param) break;
         }
         if (param) {

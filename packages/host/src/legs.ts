@@ -42,7 +42,7 @@ export const LEG_CATALOG = [
     setup: "Install Antigravity IDE; Iris adapter probes when running.",
   },
   { id: "codex", label: "Codex", setup: "Configure OpenAI Codex credentials on the host." },
-] as const;
+] as { id: string; label: string; setup: string }[];
 
 export async function listProcessNames(): Promise<string[]> {
   try {
@@ -109,7 +109,7 @@ export async function snapshotLegs() {
   const claudeAuthed = claude.loggedIn || hasClaudeCredentials() || Boolean(shown);
   const cursor = await probeCursorLeg(ide, cursorCredits());
   const flags = candidacyFlags(cursor);
-  const credits = cursorCredits().snapshot();
+  const credits = await cursorCredits().snapshot();
   const legs = LEG_CATALOG.map((meta) => {
     if (meta.id === "cursor") {
       return {
@@ -135,7 +135,7 @@ export async function snapshotLegs() {
         hasCredentials: claudeAuthed,
         quotaOk: on,
         available: on,
-        disabledReason: on ? null : claude.installed ? "login_required" : "not_configured",
+        disabledReason: on ? undefined : claude.installed ? "login_required" : "not_configured",
         model: on ? "claude.ai" : null,
         rank: on ? 25 : 0,
         enabled: on,
@@ -150,7 +150,7 @@ export async function snapshotLegs() {
         hasCredentials: antiUp,
         quotaOk: antiUp,
         available: antiUp,
-        disabledReason: antiUp ? null : "ide_closed",
+        disabledReason: antiUp ? undefined : "ide_closed",
         model: antiUp ? antiModel || "Claude Sonnet 5.5" : null,
         rank: antiUp ? 30 : 0,
         enabled: antiUp,

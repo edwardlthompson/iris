@@ -172,7 +172,7 @@ export function readIrisLogEvents(limit = 80): UnifiedEvent[] {
     const events: UnifiedEvent[] = [];
     for (let i = 0; i < slice.length; i++) {
       try {
-        const d = JSON.parse(slice[i]) as {
+        const d = JSON.parse(slice[i] ?? "") as {
           leg?: string;
           role?: string;
           text?: string;

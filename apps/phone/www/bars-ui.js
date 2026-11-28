@@ -59,16 +59,9 @@ export function renderQuestions(bar, qs, onSend) {
   };
 }
 
-export function renderQueue(bar, { busy = false, queued = [] } = {}, onAction) {
+export function renderQueue(bar, { queued = [] } = {}, onAction) {
   if (!bar) return;
   let html = "";
-  if (busy) {
-    html += `<div class="run"><i></i><span>${
-      queued.length
-        ? "Agent is running; the messages below are sent in order when this turn ends"
-        : "Agent is running; new messages will be queued"
-    }</span><button type="button" data-stop class="stop-gen">Stop</button></div>`;
-  }
   if (queued.length) {
     html += `<div class="qh">Queued: ${queued.length}</div>`;
     html += queued

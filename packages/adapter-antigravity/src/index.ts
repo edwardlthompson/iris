@@ -11,6 +11,11 @@ export {
 } from "./cdp-bridge.js";
 export { readAntigravityActiveModel, selectAntigravityModel } from "./model-picker-cdp.js";
 export {
+  openAntigravityRepoNewChat,
+  matchAntigravityProject,
+  slugAgRepo,
+} from "./workspace-cdp.js";
+export {
   AntigravitySession,
   type AntigravitySessionOptions,
   type SessionResult,

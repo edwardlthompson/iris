@@ -2,20 +2,30 @@ import type { WebSocket } from "ws";
 import {
   createCdpCursorBridge,
   cdpAgentBusy,
+  cdpBusyWindows,
   CursorDriver,
   focusEditorTab,
   listEditorTabs,
+  openCursorRepoNewChat,
   processNameProbe as cursorProcessProbe,
 } from "@iris/adapter-cursor";
 import {
   focusAntigravityEditor,
   listAntigravityEditors,
+  openAntigravityRepoNewChat,
   selectAntigravityModel,
   submitAntigravityPrompt,
 } from "@iris/adapter-antigravity";
-import { ClaudeSession, createCliClaudeRuntime } from "@iris/adapter-claude";
+import { ClaudeSession, createCliClaudeRuntime, interruptActiveClaude } from "@iris/adapter-claude";
+import { runClaudeTurn, steerClaudeTurn } from "./claude-turn.js";
+import { splitTurns } from "./chat-turns.js";
+
+/** Most recent stream steps sent with each live-feed poll. */
+const LIVE_STREAM_MAX = 200;
+import { ClaudeRunError, claudeFailureText } from "./claude-failure.js";
 import type { PairingService } from "./pairing.js";
 import { cursorCredits, listProcessNames, snapshotLegs } from "./legs.js";
+import { buildRunnerTally } from "./run-tally.js";
 import { routePrompt } from "./route-prompt.js";
 import { fallbackOrder, findLadderModel } from "./model-ladder.js";
 import { randomUUID } from "node:crypto";
@@ -27,7 +37,7 @@ import { publishTurnNotice } from "./turn-notice.js";
 import { readPrefs, savePrefs } from "./prefs.js";
 import { lockedRepo, setLockedRepo } from "./workspace-lock.js";
 import { listRepoCatalog } from "./repo-catalog.js";
-import { ideWindowTitles, repoMismatches, blockingTitle } from "./ide-windows.js";
+import { ideWindowTitles, repoMismatches } from "./ide-windows.js";
 import {
   listChanges,
   listRepoFiles,
@@ -36,7 +46,13 @@ import {
   searchRepoFiles,
 } from "./workspace-file.js";
 import { runPoolTurn } from "./pool-runtime.js";
-import { antigravityBrainBusy } from "./sources-antigravity.js";
+import {
+  antigravityBrainBusy,
+  latestAntigravityActivity,
+  latestAntigravityTurnMeta,
+} from "./sources-antigravity.js";
+import { liveFeedHead, liveFeedSince, readLiveEditSnapshot } from "./live-edit.js";
+import { watchIdeTurnCompletion } from "./turn-watcher.js";
 import { listAllHistory, loadChatView } from "./unified-chat.js";
 
 export type ControlDeps = {
@@ -53,6 +69,8 @@ type InMsg =
   | { type: "editor_focus"; name: string; leg?: string }
   | { type: "file"; name: string }
   | { type: "changes" }
+  | { type: "live_edit"; file?: string; since?: number }
+  | { type: "new_chat" }
   | { type: "file_index" }
   | { type: "diff"; name: string }
   | {
@@ -61,6 +79,9 @@ type InMsg =
       model?: string;
       preset?: string;
       leg?: string;
+      newChat?: boolean;
+      /** Sent while a run is going (phone "steer" mode). Submitted as a normal prompt. */
+      steer?: boolean;
       images?: { data: string; name?: string; type?: string }[];
     }
   | { type: "approval"; id?: string; decision: string }
@@ -75,20 +96,64 @@ function send(ws: WebSocket, obj: unknown): void {
 
 let turnsInFlight = 0;
 
-async function pushChat(ws: WebSocket, id?: string): Promise<void> {
-  const busy =
+async function isAnyIdeBusy(): Promise<boolean> {
+  return (
     turnsInFlight > 0 ||
     antigravityBrainBusy() ||
     (await cdpAgentBusy(9222)) ||
-    (await cdpAgentBusy(9000));
+    (await cdpAgentBusy(9000))
+  );
+}
+
+function latestAssistantBody(items: Array<{ k: string; body?: string; t: string }>): string | null {
+  for (let i = items.length - 1; i >= 0; i--) {
+    if (items[i]?.k === "assistant") return items[i]!.body || items[i]!.t;
+  }
+  return null;
+}
+
+function latestToolSummary(items: Array<{ k: string; body?: string; t: string }>): string | null {
+  for (let i = items.length - 1; i >= 0; i--) {
+    if (items[i]?.k === "tool") {
+      const raw = (items[i]!.body || items[i]!.t).split("\n")[0] || "";
+      return raw.slice(0, 100);
+    }
+  }
+  return null;
+}
+
+async function pushChat(ws: WebSocket, id?: string): Promise<void> {
+  const agBusy = antigravityBrainBusy() || (await cdpAgentBusy(9000));
+  const windows = await cdpBusyWindows(9222);
+  const curBusy = windows.some((w) => w.busy);
+  const busy = turnsInFlight > 0 || agBusy || curBusy;
   const view = loadChatView(id);
+  const agMeta = agBusy ? latestAntigravityTurnMeta() : { startedAt: null, label: null };
+  const activity = busy ? latestAntigravityActivity() || latestToolSummary(view.items) : null;
+  const activeLabel = agMeta.label || (curBusy ? "Cursor Agent" : null);
+  const runners = buildRunnerTally({
+    windows,
+    antigravity: {
+      busy: agBusy,
+      activity: agBusy ? latestAntigravityActivity() : null,
+      since: agMeta.startedAt,
+    },
+    fallback: { busy, label: activeLabel || "Agent", activity, since: agMeta.startedAt },
+    cursorFallback: latestToolSummary(view.items),
+  });
+  const split = splitTurns(view.items, busy);
   send(ws, {
     type: "chat",
     source: view.source,
     id: view.id,
     title: view.title,
-    items: view.items,
+    items: split.chat,
+    stream: split.stream,
     busy,
+    busySince: agMeta.startedAt,
+    activeLabel,
+    activity,
+    runners,
   });
 }
 
@@ -96,6 +161,7 @@ export function createControlHandler(deps: ControlDeps) {
   const paired = new WeakMap<WebSocket, string>();
   const sockets = new Set<WebSocket>();
   const activeChat = new WeakMap<WebSocket, string | undefined>();
+  let pendingNewChat = false;
   const broadcast = (obj: unknown) => {
     for (const sock of sockets) send(sock, obj);
   };
@@ -155,6 +221,8 @@ export function createControlHandler(deps: ControlDeps) {
         msg.type === "file" ||
         msg.type === "file_index" ||
         msg.type === "changes" ||
+        msg.type === "live_edit" ||
+        msg.type === "new_chat" ||
         msg.type === "diff"
       ) {
         send(ws, { type: "error", reason: "not_paired" });
@@ -234,6 +302,39 @@ export function createControlHandler(deps: ControlDeps) {
       return;
     }
 
+    if (msg.type === "live_edit") {
+      const snap = await readLiveEditSnapshot(msg.file);
+      const events = liveFeedSince(Number(msg.since) || 0);
+      const view = loadChatView(activeChat.get(ws));
+      const busyNow = await isAnyIdeBusy();
+      // The live stream gets every step of the turn in progress; the chat only gets prompts and replies.
+      const ops = splitTurns(view.items, busyNow)
+        .stream.slice(-LIVE_STREAM_MAX)
+        .map((it) => ({
+          summary: (it.body || it.t).split("\n")[0]?.slice(0, 160) || "",
+          program: it.program || "",
+          time: it.time || "",
+        }));
+      send(ws, {
+        type: "live_edit",
+        ...snap,
+        events,
+        feedHead: liveFeedHead(),
+        ops,
+        busy: busyNow,
+        activity: latestAntigravityActivity() || latestToolSummary(view.items),
+      });
+      return;
+    }
+
+    if (msg.type === "new_chat") {
+      pendingNewChat = true;
+      activeChat.delete(ws);
+      const lock = lockedRepo();
+      send(ws, { type: "new_chat_ack", repo: lock.name });
+      return;
+    }
+
     if (msg.type === "diff") {
       const text = await readDiff(msg.name);
       send(
@@ -269,14 +370,31 @@ export function createControlHandler(deps: ControlDeps) {
 
     if (msg.type === "repos") {
       const lock = lockedRepo();
-      send(ws, { type: "repos", lock, repos: listRepoCatalog(lock) });
+      send(ws, { type: "repos", lock, repos: await listRepoCatalog(lock) });
       return;
     }
 
     if (msg.type === "repo_lock") {
       try {
+        const prev = lockedRepo().path;
         const lock = setLockedRepo(msg.path);
-        send(ws, { type: "repos", lock, repos: listRepoCatalog(lock) });
+        if (prev !== lock.path) {
+          pendingNewChat = true;
+          activeChat.delete(ws);
+          void (async () => {
+            if (!(await cdpAgentBusy(9222))) {
+              await openCursorRepoNewChat({ repoPath: lock.path, repoName: lock.name }).catch(
+                () => null,
+              );
+            }
+            if (!(await cdpAgentBusy(9000)) && !antigravityBrainBusy()) {
+              await openAntigravityRepoNewChat({ repoPath: lock.path, repoName: lock.name }).catch(
+                () => null,
+              );
+            }
+          })();
+        }
+        send(ws, { type: "repos", lock, repos: await listRepoCatalog(lock) });
       } catch (err) {
         send(ws, {
           type: "error",
@@ -305,6 +423,16 @@ export function createControlHandler(deps: ControlDeps) {
     }
 
     if (msg.type === "prompt") {
+      if (msg.steer && steerClaudeTurn(msg.text)) {
+        send(ws, {
+          type: "prompt_result",
+          leg: "claude",
+          stopReason: "submitted",
+          detail: "Steering Claude Code: stopping this step and resuming with your message.",
+        });
+        return;
+      }
+      const turnStartedAt = Date.now();
       const snap = await snapshotLegs();
       if (!snap.bestLeg) {
         send(ws, {
@@ -362,14 +490,27 @@ export function createControlHandler(deps: ControlDeps) {
           const model = pick.id;
           const leg = pick.leg;
           try {
-            if (leg === "pool") throw new Error("Venice and LiteLLM are disabled");
             if (leg === "claude") {
-              const session = new ClaudeSession({
-                runtime: createCliClaudeRuntime(),
-                model: pick.id.slice(pick.id.indexOf(":") + 1),
-              });
-              const out = await session.run(prompt);
+              const model = pick.id.slice(pick.id.indexOf(":") + 1);
+              // Steer messages stop the run and resume the same Claude session with the new text.
+              const out = await runClaudeTurn(
+                prompt,
+                async (text, resume) => {
+                  const session = new ClaudeSession({
+                    runtime: createCliClaudeRuntime(),
+                    model,
+                    ...(resume ? { resume } : {}),
+                  });
+                  const run = await session.run(text);
+                  if (run.stopReason.startsWith("error:")) {
+                    throw new ClaudeRunError(run.stopReason, run.texts.join("\n"));
+                  }
+                  return { stopReason: run.stopReason, sessionId: run.sessionId, texts: run.texts };
+                },
+                () => interruptActiveClaude(),
+              );
               rememberTurn("claude", msg.text, out.texts[0] || out.stopReason, {
+                startedAt: turnStartedAt,
                 model: pick.label,
                 effort: pick.effort || pick.level,
               });
@@ -381,7 +522,14 @@ export function createControlHandler(deps: ControlDeps) {
                 stopReason: out.stopReason,
                 detail: out.texts.join("\n").slice(0, 4000) || "Submitted to Claude Code (cloud)",
               });
+              // The final reply is the notification moment: tray balloon here, phone and desktop via turn_complete.
               publishTurnNotice("Iris · Claude Code", out.texts[0]?.slice(0, 180) || "Reply ready");
+              broadcast({
+                type: "turn_complete",
+                leg: "claude",
+                model: pick.label,
+                text: (out.texts[0] || "Reply ready").slice(0, 180),
+              });
               void pushChat(ws, activeChat.get(ws));
               setTimeout(() => void pushChat(ws, activeChat.get(ws)), 1500);
               sent = true;
@@ -398,7 +546,7 @@ export function createControlHandler(deps: ControlDeps) {
                     }).then((decision) => resolve(/allow|accept|yes/i.test(decision)));
                   }),
               });
-              rememberTurn("pool", msg.text, out.text);
+              rememberTurn("pool", msg.text, out.text, { startedAt: turnStartedAt });
               send(ws, {
                 type: "prompt_result",
                 leg: "pool",
@@ -409,23 +557,28 @@ export function createControlHandler(deps: ControlDeps) {
                 detail: out.text.slice(0, 4000),
               });
               publishTurnNotice("Iris · Pool", out.text.slice(0, 180) || "Reply ready");
+              broadcast({
+                type: "turn_complete",
+                leg: "pool",
+                model: out.model,
+                text: (out.text || "Reply ready").slice(0, 180),
+              });
               void pushChat(ws, activeChat.get(ws));
               sent = true;
               break;
             }
             if (leg === "antigravity") {
-              const antiBlock = blockingTitle(titles.antigravity, lock.name);
-              if (antiBlock) {
-                throw new Error(
-                  `Antigravity is open on "${antiBlock}", not ${lock.name}. Prompt was not sent.`,
-                );
-              }
+              const wantFresh = Boolean(msg.newChat || pendingNewChat);
               const out = await submitAntigravityPrompt(prompt, {
                 pickerLabel: pick.pickerLabel || "Claude Sonnet 5.5",
                 effort: pick.effort || "medium",
                 expectRepo: lock.name,
+                repoPath: lock.path,
+                newChat: wantFresh,
               });
+              pendingNewChat = false;
               rememberTurn("antigravity", msg.text, out.stopReason, {
+                startedAt: turnStartedAt,
                 model: pick.label,
                 effort: pick.effort || pick.level,
               });
@@ -435,23 +588,29 @@ export function createControlHandler(deps: ControlDeps) {
                 model,
                 pickedModel: model,
                 modelSelect: out.modelSelect ?? null,
+                newChatDetail: out.newChatDetail ?? null,
                 stopReason: out.stopReason,
                 detail: "Submitted to Antigravity on CDP :9000",
                 effort: pick.effort,
               });
-              publishTurnNotice("Iris · Antigravity", "Reply ready");
+              watchIdeTurnCompletion({
+                leg: "antigravity",
+                title: "Iris · Antigravity",
+                modelLabel: `${pick.label}${pick.effort ? ` · ${pick.effort}` : ""}`,
+                isBusy: async () => antigravityBrainBusy() || (await cdpAgentBusy(9000)),
+                readLatestAssistantReply: () => latestAssistantBody(loadChatView().items),
+                onSettled: (done) => {
+                  broadcast({ type: "turn_complete", ...done });
+                  void pushChat(ws, activeChat.get(ws));
+                },
+              });
               void pushChat(ws, activeChat.get(ws));
               setTimeout(() => void pushChat(ws, activeChat.get(ws)), 1500);
               setTimeout(() => void pushChat(ws, activeChat.get(ws)), 4500);
               sent = true;
               break;
             }
-            const cursorBlock = blockingTitle(titles.cursor, lock.name);
-            if (cursorBlock) {
-              throw new Error(
-                `Cursor is open on "${cursorBlock}", not ${lock.name}. Prompt was not sent.`,
-              );
-            }
+            const wantFreshCursor = Boolean(msg.newChat || pendingNewChat);
             const driver = new CursorDriver(
               cursorProcessProbe(listProcessNames),
               cursorCredits(),
@@ -463,6 +622,9 @@ export function createControlHandler(deps: ControlDeps) {
                 model,
                 effort: pick.effort,
                 pickerLabel: pick.pickerLabel,
+                repoPath: lock.path,
+                repoName: lock.name,
+                newChat: wantFreshCursor,
                 images: msg.images,
               }),
               new Promise<never>((_, reject) => {
@@ -472,7 +634,9 @@ export function createControlHandler(deps: ControlDeps) {
                 );
               }),
             ]);
+            pendingNewChat = false;
             rememberTurn("cursor", msg.text, out.text || out.stopReason, {
+              startedAt: turnStartedAt,
               model: pick.label,
               effort: pick.effort || pick.level,
             });
@@ -496,15 +660,32 @@ export function createControlHandler(deps: ControlDeps) {
               pickedModel: out.model ?? model,
               usage: snap.usage,
             });
-            publishTurnNotice("Iris · Cursor", (out.text || "Reply ready").slice(0, 180));
+            watchIdeTurnCompletion({
+              leg: "cursor",
+              title: "Iris · Cursor",
+              modelLabel: `${pick.label}${pick.effort ? ` · ${pick.effort}` : ""}`,
+              isBusy: () => cdpAgentBusy(9222),
+              readLatestAssistantReply: () => latestAssistantBody(loadChatView().items),
+              onSettled: (done) => {
+                broadcast({ type: "turn_complete", ...done });
+                void pushChat(ws, activeChat.get(ws));
+              },
+            });
             const chatId = activeChat.get(ws);
-            pushChat(ws, chatId);
-            setTimeout(() => pushChat(ws, chatId), 2000);
+            void pushChat(ws, chatId);
+            setTimeout(() => void pushChat(ws, chatId), 2000);
             sent = true;
             break;
           } catch (err) {
+            const detail = err instanceof Error ? err.message : String(err);
+            if (leg === "claude") {
+              // Claude Code may already have edited files. Never re-run the prompt on another leg.
+              send(ws, { type: "error", reason: "claude_failed", detail: claudeFailureText(detail), legs: snap.legs });
+              sent = true;
+              break;
+            }
             dead.add(leg);
-            lastErr = err instanceof Error ? err.message : String(err);
+            lastErr = detail;
           }
         }
         if (!sent) {

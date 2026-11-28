@@ -10,7 +10,17 @@ import {
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 
-export type ChatItem = { k: "human" | "assistant" | "tool"; t: string };
+export type ChatItem = {
+  k: "human" | "assistant" | "tool";
+  t: string;
+  body?: string;
+  program?: string;
+  model?: string;
+  effort?: string;
+  project?: string;
+  time?: string;
+  ts?: number;
+};
 export type ConversationRef = {
   id: string;
   title: string;

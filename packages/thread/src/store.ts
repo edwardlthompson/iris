@@ -3,6 +3,9 @@ import path from "node:path";
 import { ThreadEventSchema, type ThreadEvent } from "@iris/protocol";
 import { redactValue } from "./redact.js";
 
+/** Omit that keeps each union member's own fields (plain Omit merges the union and drops them). */
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+
 export const ROTATION_TURNS = 500;
 
 export type ThreadStoreOptions = {
@@ -38,7 +41,9 @@ export class ThreadStore {
     }
   }
 
-  async append(event: Omit<ThreadEvent, "seq"> & { seq?: number }): Promise<ThreadEvent> {
+  async append(
+    event: DistributiveOmit<ThreadEvent, "seq"> & { seq?: number },
+  ): Promise<ThreadEvent> {
     const withSeq = { ...event, seq: event.seq ?? this.seq } as ThreadEvent;
     const redacted = redactValue(withSeq) as ThreadEvent;
     const parsed = ThreadEventSchema.parse(redacted);

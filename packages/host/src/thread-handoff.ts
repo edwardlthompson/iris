@@ -1,15 +1,38 @@
-import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { repoLockLine } from "./workspace-lock.js";
+import { invalidateChatView } from "./chat-view-cache.js";
 import { homedir } from "node:os";
 import { join } from "node:path";
+
+/** The live chat log keeps this many lines. Older rows move to the archive, not the hot path. */
+export const CHAT_LOG_KEEP_LINES = 300;
+
+/** Split log text into the last `keep` non-empty lines and everything older. Pure. */
+export function splitChatLog(
+  text: string,
+  keep = CHAT_LOG_KEEP_LINES,
+): { kept: string[]; archived: string[] } {
+  const lines = text.split(/\n/).filter((l) => l.trim().length > 0);
+  if (lines.length <= keep) return { kept: lines, archived: [] };
+  return { kept: lines.slice(-keep), archived: lines.slice(0, lines.length - keep) };
+}
+
+function rotateChatLog(): void {
+  const file = logFile();
+  if (!existsSync(file)) return;
+  const { kept, archived } = splitChatLog(readFileSync(file, "utf8"));
+  if (!archived.length) return;
+  appendFileSync(join(irisDir(), "chat-log.archive.jsonl"), `${archived.join("\n")}\n`);
+  writeFileSync(file, `${kept.join("\n")}\n`);
+}
 
 type Turn = {
   leg: string;
   role: "user" | "assistant";
   text: string;
-  ts?: number;
-  model?: string;
-  effort?: string;
+  ts?: number | undefined;
+  model?: string | undefined;
+  effort?: string | undefined;
 };
 
 const turns: Turn[] = [];
@@ -71,16 +94,18 @@ export function rememberTurn(
   leg: string,
   text: string,
   detail = "",
-  meta?: { model?: string; effort?: string },
+  meta?: { model?: string; effort?: string; startedAt?: number },
 ): void {
   const saidRaw = clean(text);
   const replyRaw = clean(detail) === "submitted" ? "" : clean(detail);
   const said = saidRaw.slice(0, 400);
   const reply = replyRaw.slice(0, 400);
   const ts = Date.now();
+  // The prompt is stamped when the turn started, so it sorts before the reply it produced.
+  const promptTs = meta?.startedAt ?? ts;
   const model = meta?.model;
   const effort = meta?.effort;
-  if (said) turns.push({ leg, role: "user", text: said, ts, model, effort });
+  if (said) turns.push({ leg, role: "user", text: said, ts: promptTs, model, effort });
   if (reply && reply !== "submitted")
     turns.push({ leg, role: "assistant", text: reply, ts, model, effort });
   if (turns.length > 24) turns.splice(0, turns.length - 24);
@@ -89,7 +114,7 @@ export function rememberTurn(
     if (saidRaw) {
       appendFileSync(
         logFile(),
-        `${JSON.stringify({ leg, role: "user", text: saidRaw.slice(0, 4000), ts, model, effort })}\n`,
+        `${JSON.stringify({ leg, role: "user", text: saidRaw.slice(0, 4000), ts: promptTs, model, effort })}\n`,
       );
     }
     if (replyRaw) {
@@ -98,9 +123,11 @@ export function rememberTurn(
         `${JSON.stringify({ leg, role: "assistant", text: replyRaw.slice(0, 8000), ts, model, effort })}\n`,
       );
     }
+    rotateChatLog();
   } catch {
     /* the in-memory copy still hands off this session */
   }
+  invalidateChatView();
 }
 
 export function withHandoff(text: string): string {

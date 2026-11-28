@@ -1,0 +1,151 @@
+/*
+ * Themes. The base (:root) is "Professional": the original VS Code-dark palette, so a page with
+ * no theme set looks the same as before. Every surface reads these variables, so a theme only
+ * has to redefine them. Picked in Settings → Theme and stored per device.
+ */
+:root {
+  --bg: #1e1e1e;
+  --panel: #252526;
+  --ctl: #2d2d2d;
+  --line: #3c3c3c;
+  --line2: #282c34;
+  --accent: #0e639c;
+  --accent2: #1177bb;
+  --text: #eee;
+  --text2: #ddd;
+  --muted: #aaa;
+  --deep: #111;
+  --on-accent: #fff;
+  --link: #9cc8ff;
+  --warn: #e5c07b;
+  --ok: #6c6;
+  --bad: #f77;
+  --glow: none;
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --feed-bg: #020605;
+  --feed-deep: #04110b;
+  --feed-line: #0f3b26;
+  --feed-fg: #3dff7a;
+  --feed-text: #7fe0a0;
+  --feed-dim: #2f8f58;
+  --feed-head: #9dffbb;
+  --feed-head-bg: #062016;
+  --feed-block: #03100a;
+  --feed-soft: #b8ffd0;
+  --feed-banner: #49c979;
+  --feed-hi: #eaffef;
+  --feed-num: #2a6b47;
+  --feed-stamp: #1f5a3a;
+  --feed-del: #ff6b6b;
+}
+
+/* Hacker: the green-on-black terminal look, with the same sans UI as Professional. */
+:root[data-theme="hacker"] {
+  --bg: #030806;
+  --panel: #061209;
+  --ctl: #0a1d12;
+  --line: #134a2c;
+  --line2: #0f3b26;
+  --accent: #14703c;
+  --accent2: #1f9650;
+  --text: #d2ffe1;
+  --text2: #b8f5cc;
+  --muted: #5fa27a;
+  --deep: #020604;
+  --on-accent: #eafff1;
+  --link: #6dffa0;
+  --warn: #e5d26b;
+  --ok: #3dff7a;
+  --bad: #ff6b6b;
+  --feed-bg: #020605;
+  --feed-deep: #04110b;
+  --feed-line: #0f3b26;
+  --feed-fg: #3dff7a;
+  --feed-text: #7fe0a0;
+  --feed-dim: #2f8f58;
+  --feed-head: #9dffbb;
+  --feed-head-bg: #062016;
+  --feed-block: #03100a;
+  --feed-soft: #b8ffd0;
+  --feed-banner: #49c979;
+  --feed-hi: #eaffef;
+  --feed-num: #2a6b47;
+  --feed-stamp: #1f5a3a;
+  --feed-del: #ff6b6b;
+}
+
+/*
+ * Cyberpunk: deep violet-black, neon blue and purple, with yellow used sparingly for tabs,
+ * unread and headings. Monospace everywhere, so the whole program reads like a terminal.
+ */
+:root[data-theme="cyberpunk"] {
+  --bg: #07060f;
+  --panel: #0c0a1c;
+  --ctl: #161132;
+  --line: #3a2a78;
+  --line2: #2a1f5c;
+  --accent: #0a7fb0;
+  --accent2: #7a3cff;
+  --text: #eaf6ff;
+  --text2: #c9d6ff;
+  --muted: #8089c8;
+  --deep: #05040b;
+  --on-accent: #ffffff;
+  --link: #3ef0ff;
+  --warn: #ffe600;
+  --ok: #3dffb4;
+  --bad: #ff2d7a;
+  --glow: 0 0 10px rgba(0, 212, 255, 0.35);
+  --font: ui-monospace, "Cascadia Mono", "Cascadia Code", Consolas, "SF Mono", Menlo, "DejaVu Sans Mono", monospace;
+  --feed-bg: #05040b;
+  --feed-deep: #0a0819;
+  --feed-line: #3a2a78;
+  --feed-fg: #00e5ff;
+  --feed-text: #9ff6ff;
+  --feed-dim: #5b6fc0;
+  --feed-head: #ffe600;
+  --feed-head-bg: #14102e;
+  --feed-block: #08061a;
+  --feed-soft: #b9e9ff;
+  --feed-banner: #ffe600;
+  --feed-hi: #ffffff;
+  --feed-num: #5b4aa8;
+  --feed-stamp: #5b4aa8;
+  --feed-del: #ff2d7a;
+}
+
+/* Monospace across the whole program, including inputs, buttons and sheets. */
+:root[data-theme="cyberpunk"] *,
+:root[data-theme="cyberpunk"] *::before,
+:root[data-theme="cyberpunk"] *::after {
+  font-family: var(--font) !important;
+}
+
+/* Neon accents: glowing tab and status, a yellow underline on the active tab, a yellow unread mark. */
+:root[data-theme="cyberpunk"] .seg button.on {
+  box-shadow: inset 0 -2px 0 var(--warn), var(--glow);
+  text-shadow: 0 0 6px rgba(0, 212, 255, 0.6);
+}
+:root[data-theme="cyberpunk"] .connDot.ok .connCore {
+  box-shadow: 0 0 0 3px rgba(61, 255, 180, 0.2), 0 0 10px rgba(61, 255, 180, 0.7);
+}
+:root[data-theme="cyberpunk"] .connDot.unread::after {
+  background: var(--warn);
+  box-shadow: 0 0 0 2px var(--bg), 0 0 8px var(--warn);
+}
+:root[data-theme="cyberpunk"] header,
+:root[data-theme="cyberpunk"] #composerPanel {
+  border-bottom-color: var(--line);
+  box-shadow: 0 1px 0 rgba(0, 212, 255, 0.18);
+}
+:root[data-theme="cyberpunk"] #sheet {
+  border-top: 1px solid var(--accent);
+  box-shadow: 0 -6px 24px rgba(122, 60, 255, 0.25);
+}
+:root[data-theme="cyberpunk"] #sheet h3,
+:root[data-theme="cyberpunk"] .fx-head .fx-verb {
+  color: var(--warn);
+}
+:root[data-theme="cyberpunk"] #send {
+  box-shadow: var(--glow);
+}

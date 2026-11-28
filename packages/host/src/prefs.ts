@@ -3,9 +3,9 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
 export type UiPrefs = {
-  preset?: string;
-  model?: string;
-  leg?: string;
+  preset?: string | undefined;
+  model?: string | undefined;
+  leg?: string | undefined;
 };
 
 const MODES = new Set(["auto", "manual", "savings", "balanced", "performance", "max"]);

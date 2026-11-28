@@ -1,0 +1,20 @@
+import { describe, expect, it } from "vitest";
+import { buildClaudeArgs } from "./cli-runtime.js";
+
+describe("buildClaudeArgs", () => {
+  it("streams JSON and skips permission prompts", () => {
+    const args = buildClaudeArgs("do it");
+    expect(args).toContain("stream-json");
+    expect(args).toContain("--verbose");
+    expect(args).toContain("--dangerously-skip-permissions");
+    expect(args).not.toContain("--resume");
+  });
+
+  it("adds --resume with the session id for a steer", () => {
+    const args = buildClaudeArgs("change course", "claude:opus", "sess-1");
+    const i = args.indexOf("--resume");
+    expect(i).toBeGreaterThan(-1);
+    expect(args[i + 1]).toBe("sess-1");
+    expect(args).toContain("opus");
+  });
+});

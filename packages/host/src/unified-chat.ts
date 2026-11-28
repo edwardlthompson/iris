@@ -17,6 +17,7 @@ import {
   readIrisLogEvents,
 } from "./sources-claude-iris.js";
 import { lockedRepo } from "./workspace-lock.js";
+import { cachedChatView } from "./chat-view-cache.js";
 
 function normKey(k: string, text: string): string {
   return `${k}:${text.replace(/\s+/g, " ").trim().toLowerCase().slice(0, 120)}`;
@@ -38,7 +39,17 @@ function formatItem(ev: UnifiedEvent): ChatItem {
     ev.k === "tool" && !ev.t.includes("\n") && ev.t.length < 140
       ? `[${tag}] ${ev.t}`
       : `[${tag}]\n${ev.t}`;
-  return { k: ev.k, t: text };
+  return {
+    k: ev.k,
+    t: text,
+    body: ev.t,
+    program: ev.source,
+    ...(ev.model ? { model: ev.model } : {}),
+    ...(ev.effort ? { effort: ev.effort } : {}),
+    ...(ev.project ? { project: ev.project } : {}),
+    ...(time ? { time } : {}),
+    ts: ev.ts,
+  };
 }
 
 export function buildUnifiedChat(limit = 180): { id: string; title: string; items: ChatItem[] } {
@@ -48,13 +59,19 @@ export function buildUnifiedChat(limit = 180): { id: string; title: string; item
     ...readClaudeUnifiedEvents(),
   ];
   const irisEvents = readIrisLogEvents();
+  // Index once: the old per-event find() was O(IDE events × Iris rows) on every poll.
+  const modelByKey = new Map<string, UnifiedEvent>();
+  for (const row of irisEvents) {
+    if (row.model) {
+      const key = normKey(row.k, row.t);
+      if (!modelByKey.has(key)) modelByKey.set(key, row);
+    }
+  }
   for (const ev of ideEvents) {
-    const hit = irisEvents.find(
-      (row) => row.model && normKey(row.k, row.t) === normKey(ev.k, ev.t),
-    );
+    const hit = modelByKey.get(normKey(ev.k, ev.t));
     if (!hit) continue;
-    ev.model = hit.model;
-    ev.effort = hit.effort;
+    if (hit.model) ev.model = hit.model;
+    if (hit.effort) ev.effort = hit.effort;
   }
   const seen = new Set(ideEvents.map((e) => normKey(e.k, e.t)));
   const extra = irisEvents.filter((e) => !seen.has(normKey(e.k, e.t)));
@@ -65,6 +82,15 @@ export function buildUnifiedChat(limit = 180): { id: string; title: string; item
 }
 
 export function loadChatView(id?: string): {
+  source: string;
+  id: string;
+  title: string;
+  items: ChatItem[];
+} {
+  return cachedChatView(id || "unified", () => readChatView(id));
+}
+
+function readChatView(id?: string): {
   source: string;
   id: string;
   title: string;

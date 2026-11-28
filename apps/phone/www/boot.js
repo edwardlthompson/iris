@@ -6,11 +6,13 @@ import {
   setMode,
   setComposerCollapsed,
   setStatusMsg,
+  setUnread,
 } from "./shell.js";
 import { renderActionBar, renderQuestions, renderQueue } from "./bars-ui.js";
-import { renderCostChip } from "./cost-ui.js";
 import { renderChat } from "./chat-ui.js";
 import { renderChangedFiles, renderEditorTabs, renderFileHits, showDiff, showWorkspaceFile, hideWorkspaceFile } from "./files-ui.js";
+import { liveFeedLastId, renderLiveEditPane } from "./live-edit-ui.js";
+import { SEND_MODES, THEMES, showSendModeSheet, showSettingsSheet } from "./settings-sheet.js";
 import {
   autoModelForPreset,
   isManual,
@@ -42,9 +44,38 @@ let sawBusy = false;
 let holdSince = 0;
 let queued = [];
 let qSeq = 0;
+let idlePollCount = 0;
+let lastTurnNotifiedAt = 0;
+let liveEditOn = localStorage.getItem("iris.liveEdit") !== "off";
+let pinnedLiveFile = null;
+let lastLiveData = null;
+
+/** Live-edit request. `since` is the newest feed block already on screen, so the host sends only new ones. */
+function liveRequest() {
+  return JSON.stringify({ type: "live_edit", file: pinnedLiveFile || undefined, since: liveFeedLastId() });
+}
+
+/** The one place the live flag changes. Remembers the choice, so a reload does not bring the feed back. */
+function setLiveMode(on) {
+  liveEditOn = Boolean(on);
+  try {
+    localStorage.setItem("iris.liveEdit", liveEditOn ? "on" : "off");
+  } catch {
+    /* private mode: the choice holds for this visit */
+  }
+  syncLiveModeUi();
+}
+
+function syncLiveModeUi() {
+  const pane = document.getElementById("paneView");
+  const btn = document.getElementById("paneLiveBtn");
+  pane?.classList.toggle("live-mode", liveEditOn);
+  btn?.classList.toggle("on", liveEditOn);
+  if (liveEditOn && ws?.readyState === WebSocket.OPEN) ws.send(liveRequest());
+}
 
 function paintQueue() {
-  renderQueue(queueBar, { busy: sending || holdRun, queued }, (act) => {
+  renderQueue(queueBar, { queued }, (act) => {
     if (act.action === "stop") {
       sending = false;
       holdRun = false;
@@ -66,8 +97,6 @@ function flushQueue() {
   paintQueue();
   sendPrompt(next.t);
 }
-const pickPreset = document.getElementById("pickPreset");
-const pickModel = document.getElementById("pickModel");
 
 let ws = null;
 let chatPoll = null;
@@ -184,21 +213,6 @@ function activeModelId() {
 }
 
 function syncChips() {
-  renderCostChip(document.getElementById("costChip"), preset, activeModelId());
-  if (pickPreset) {
-    pickPreset.textContent = presetLabel(preset);
-    pickPreset.title = "Performance mode";
-  }
-  if (pickModel) {
-    const manual = isManual(preset);
-    pickModel.hidden = !manual;
-    pickModel.style.display = manual ? "" : "none";
-    if (manual) {
-      pickModel.textContent = modelShortLabel(pickedModel);
-      pickModel.title = "Manual model";
-      pickModel.classList.remove("auto");
-    }
-  }
 }
 
 function refreshUsage() {
@@ -221,8 +235,9 @@ function startChatPoll() {
     if (ws?.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({ type: "chat", id: activeChatId || undefined }));
       ws.send(JSON.stringify({ type: "changes" }));
+      if (liveEditOn) ws.send(liveRequest());
     }
-  }, 2500);
+  }, 2000);
 }
 
 function focusEditor(name) {
@@ -234,6 +249,7 @@ function focusEditor(name) {
 
 function applySnap(payload) {
   legs = payload.legs || [];
+  if (document.querySelector("#sheet h3")?.textContent === "Legs") paintLegs();
   models = payload.models || models;
   if (payload.usage) usage = payload.usage;
   // Do not let host credit-best overwrite Performance→model mapping.
@@ -298,13 +314,13 @@ function shrinkImage(file) {
   });
 }
 
-function sendPrompt(text) {
+function sendPrompt(text, extra = {}) {
   sending = true;
   holdRun = true;
   sawBusy = false;
   holdSince = Date.now();
   paintQueue();
-  const payload = { type: "prompt", text, preset, leg: activeLeg };
+  const payload = { type: "prompt", text, preset, leg: activeLeg, ...extra };
   if (pendingPhotos.length) {
     payload.images = pendingPhotos.map(({ data, name, mime }) => ({ data, name, type: mime }));
     pendingPhotos.length = 0;
@@ -364,8 +380,7 @@ let lockedRepo = null;
 function paintRepo(lock) {
   const prev = repoKey();
   lockedRepo = lock || lockedRepo;
-  const chip = document.getElementById("repoChip");
-  if (!chip || !lockedRepo?.name) return;
+  if (!lockedRepo?.name) return;
   const next = normKey(lockedRepo.path);
   const all = workspaceMap();
   if (prev === "default" && next !== "default" && !all[next]?.files?.length && all.default?.files?.length) {
@@ -374,9 +389,6 @@ function paintRepo(lock) {
   }
   localStorage.setItem("iris.repoKey", next);
   localStorage.setItem("iris.repoName", lockedRepo.name);
-  chip.hidden = false;
-  chip.textContent = lockedRepo.name;
-  chip.title = lockedRepo.path || lockedRepo.name;
   const saved = workspace();
   if (saved.mode) setMode(saved.mode);
   if (saved.composer) setComposerCollapsed(saved.composer === "collapsed");
@@ -425,8 +437,39 @@ function bindSocket(socket) {
       setStatusMsg(msg.error ? msg.error : msg.path || msg.name);
     } else if (msg.type === "changes") {
       renderChangedFiles(msg.files || [], {
-        onOpen: (name) => ws?.send(JSON.stringify({ type: "file", name })),
+        onOpen: (name) => {
+          setLiveMode(false);
+          ws?.send(JSON.stringify({ type: "file", name }));
+        },
       });
+    } else if (msg.type === "live_edit") {
+      lastLiveData = msg;
+      renderLiveEditPane(document.getElementById("paneLiveView"), msg, {
+        pinnedFile: pinnedLiveFile,
+        onPinFile: (next) => {
+          pinnedLiveFile = next || null;
+          ws?.send(liveRequest());
+        },
+        onOpenFull: (name) => {
+          if (!name) return;
+          setLiveMode(false);
+          ws?.send(JSON.stringify({ type: "file", name }));
+        },
+      });
+    } else if (msg.type === "turn_complete") {
+      holdRun = false;
+      sawBusy = false;
+      sending = false;
+      holdSince = 0;
+      idlePollCount = 0;
+      paintQueue();
+      flushQueue();
+      if (Date.now() - lastTurnNotifiedAt > 3000) {
+        lastTurnNotifiedAt = Date.now();
+        const dest = legLabel(msg.leg);
+        // Fires only on the final reply: the host sends turn_complete when a turn settles.
+        notifyShade(`Iris · ${dest}`, msg.text || `${msg.model || dest} replied`);
+      }
     } else if (msg.type === "diff") {
       showDiff(msg);
     } else if (msg.type === "editors") {
@@ -478,23 +521,51 @@ function bindSocket(socket) {
       });
     } else if (msg.type === "chat") {
       if (msg.id) activeChatId = msg.id;
-      renderChat(msg.items || [], itemsEl, emptyEl);
+      const activeLabel = msg.activeLabel || modelShortLabel(lastAutoModel || pickedModel || "Agent");
+      renderChat(msg.items || [], itemsEl, emptyEl, {
+        busy: Boolean(msg.busy),
+        busySince: msg.busySince || null,
+        activity: msg.activity || "",
+        activeLabel,
+        onOpenFile: (name) => {
+          if (!name) return;
+          setMode("pane");
+          pinnedLiveFile = name;
+          setLiveMode(true);
+        },
+        onStop: () => {
+          sending = false;
+          holdRun = false;
+          sawBusy = false;
+          queued = [];
+          ws?.send(JSON.stringify({ type: "stop" }));
+          paintQueue();
+          setStatusMsg("Stop requested");
+        },
+        runners: msg.runners,
+      });
       if (msg.busy) {
         holdRun = true;
         sawBusy = true;
+        idlePollCount = 0;
         paintQueue();
       } else if (holdRun && sawBusy) {
+        idlePollCount += 1;
+        // Require 3 consecutive idle polls (~6s) before clearing local queue; host turn_complete owns notifications.
+        if (idlePollCount >= 3) {
+          holdRun = false;
+          sawBusy = false;
+          sending = false;
+          holdSince = 0;
+          idlePollCount = 0;
+          paintQueue();
+          flushQueue();
+        }
+      } else if (holdRun && holdSince && Date.now() - holdSince > 25000) {
         holdRun = false;
-        sawBusy = false;
         sending = false;
         holdSince = 0;
-        paintQueue();
-        flushQueue();
-        notifyShade("Iris", "Agent finished");
-      } else if (holdRun && holdSince && Date.now() - holdSince > 20000) {
-        holdRun = false;
-        sending = false;
-        holdSince = 0;
+        idlePollCount = 0;
         paintQueue();
         flushQueue();
       }
@@ -530,13 +601,16 @@ function bindSocket(socket) {
       setStatusMsg(doneText);
       if (msg.stopReason === "submitted") {
         holdRun = true;
+        idlePollCount = 0;
         if (!holdSince) holdSince = Date.now();
         paintQueue();
       } else {
         holdRun = false;
         sawBusy = false;
         holdSince = 0;
-        notifyShade("Iris", doneText);
+        idlePollCount = 0;
+        lastTurnNotifiedAt = Date.now();
+        // No notification here: a submitted prompt is not a reply. turn_complete notifies on the final reply.
         sending = false;
         paintQueue();
         flushQueue();
@@ -590,8 +664,13 @@ function bindSocket(socket) {
   });
 }
 
+/** Legs sheet. Painted again when a fresh status arrives, so it never stays on an empty first paint. */
 function openLegs() {
   ws?.send(JSON.stringify({ type: "status" }));
+  paintLegs();
+}
+
+function paintLegs() {
   showLegsSheet(legs, {
     activeLeg,
     onAdd: (id) => {
@@ -631,38 +710,28 @@ function openApproval() {
 
 if (new URLSearchParams(location.search).has("approval")) openApproval();
 
-bindShell({
-  onUnpair: unpair,
-  getConn: () => !!ws && ws.readyState === WebSocket.OPEN,
-  onLegs: openLegs,
-  getOverflow: () => ({
-    connected: !!ws && ws.readyState === WebSocket.OPEN,
-    host: hostEl?.value || "",
-    legs: (legs || []).map((l) => l.label || l.id || l.name).filter(Boolean),
-  }),
-});
-syncChips();
-refreshUsage();
+function currentTheme() {
+  const t = document.documentElement.dataset.theme || "cyberpunk";
+  return THEMES[t] ? t : "cyberpunk";
+}
 
-document.getElementById("pickLegs")?.addEventListener("click", openLegs);
-
-document.getElementById("repoChip")?.addEventListener("click", () => {
-  if (!ws || ws.readyState !== WebSocket.OPEN) return;
-  pendingRepos = true;
-  ws.send(JSON.stringify({ type: "repos" }));
-});
-
-document.getElementById("pickHistory")?.addEventListener("click", () => {
-  if (!ws || ws.readyState !== WebSocket.OPEN) {
-    showHistorySheet([], null, { error: "Not paired. Pair with the host, then open History again." });
-    return;
+/** Apply and remember a theme, and match the browser chrome color to it. */
+function applyTheme(id) {
+  if (!THEMES[id]) return;
+  document.documentElement.dataset.theme = id;
+  try {
+    localStorage.setItem("iris.theme", id);
+  } catch {
+    /* private mode: the theme still applies for this visit */
   }
-  pendingHistory = true;
-  showHistorySheet([], activeChatId, { loading: true, repo: lockedRepo?.name || "" });
-  ws.send(JSON.stringify({ type: "history", leg: activeLeg }));
-});
+  const meta = document.querySelector('meta[name="theme-color"]');
+  const color = { cyberpunk: "#07060f", hacker: "#030806", professional: "#1e1e1e" }[id];
+  if (meta && color) meta.setAttribute("content", color);
+  setStatusMsg(`Theme · ${THEMES[id].label}`);
+}
 
-pickPreset?.addEventListener("click", () => {
+/** Gear sheet: repo, legs, history, new chat, routing and model all live here now. */
+function openPresetPicker() {
   showPresetSheet(preset, {
     onPick: (id) => {
       if (!["auto", "manual", "savings", "balanced", "performance", "max"].includes(id || "")) return;
@@ -673,32 +742,109 @@ pickPreset?.addEventListener("click", () => {
       syncChips();
     },
   });
-});
-
-pickModel?.addEventListener("click", () => {
-  if (!isManual(preset)) return;
-  openModelSheet();
-});
-
-function markUnread() {
-  document.getElementById("statusBadge")?.classList.add("on");
 }
 
+function openHistory() {
+  if (!ws || ws.readyState !== WebSocket.OPEN) {
+    showHistorySheet([], null, { error: "Not paired. Pair with the host, then open History again." });
+    return;
+  }
+  pendingHistory = true;
+  showHistorySheet([], activeChatId, { loading: true, repo: lockedRepo?.name || "" });
+  ws.send(JSON.stringify({ type: "history", leg: activeLeg }));
+}
+
+function openSettings() {
+  showSettingsSheet({
+    repoName: lockedRepo?.name || localStorage.getItem("iris.repoName") || "",
+    presetName: presetLabel(preset),
+    manual: isManual(preset),
+    modelName: modelShortLabel(pickedModel),
+    onRepo: () => {
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      pendingRepos = true;
+      ws.send(JSON.stringify({ type: "repos" }));
+    },
+    onLegs: openLegs,
+    onHistory: openHistory,
+    onNew: startNewChat,
+    onPreset: openPresetPicker,
+    themeId: currentTheme(),
+    themeName: THEMES[currentTheme()]?.label || "Cyberpunk",
+    onTheme: applyTheme,
+    onModel: () => {
+      if (isManual(preset)) openModelSheet();
+    },
+  });
+}
+
+bindShell({
+  onUnpair: unpair,
+  getConn: () => !!ws && ws.readyState === WebSocket.OPEN,
+  onSettings: openSettings,
+  getOverflow: () => ({
+    connected: !!ws && ws.readyState === WebSocket.OPEN,
+    host: hostEl?.value || "",
+    legs: (legs || []).map((l) => l.label || l.id || l.name).filter(Boolean),
+  }),
+});
+syncChips();
+refreshUsage();
+
+let sendMode = localStorage.getItem("iris.sendMode") === "steer" ? "steer" : "queue";
+function paintSendMode() {
+  const btn = document.getElementById("sendMode");
+  if (!btn) return;
+  btn.dataset.mode = sendMode;
+  btn.setAttribute("aria-label", `Send mode: ${SEND_MODES[sendMode].label.toLowerCase()} while the agent runs`);
+  btn.title = SEND_MODES[sendMode].hint;
+}
+paintSendMode();
+document.getElementById("sendMode")?.addEventListener("click", () => {
+  showSendModeSheet(sendMode, (mode) => {
+    if (!SEND_MODES[mode]) return;
+    sendMode = mode;
+    localStorage.setItem("iris.sendMode", mode);
+    paintSendMode();
+  });
+});
+
+function legLabel(leg) {
+  return leg === "antigravity" ? "Antigravity" : leg === "claude" ? "Claude Code" : leg === "pool" ? "Venice Pool" : "Cursor";
+}
+
+function markUnread() {
+  setUnread(true);
+}
+
+/** Turn-finished notification. Android WebView cannot construct Notification, so use the service worker when there is one. */
 function notifyShade(title, body) {
   markUnread();
   if (typeof Notification === "undefined") return;
+  const opts = { body, tag: "iris-turn", icon: "./icon-512.png", badge: "./icon-512.png" };
   const fire = () => {
     if (Notification.permission !== "granted") return;
-    const note = new Notification(title, {
-      body,
-      tag: "iris-turn",
-      icon: "./icon-512.png",
-      badge: "./icon-512.png",
-    });
-    note.onclick = () => {
-      window.focus();
-      document.getElementById("statusBadge")?.classList.remove("on");
-    };
+    if ("serviceWorker" in navigator && navigator.serviceWorker.controller) {
+      navigator.serviceWorker.ready
+        .then((reg) => reg.showNotification(title, opts))
+        .catch(() => {
+          try {
+            new Notification(title, opts);
+          } catch {
+            /* no notification surface here */
+          }
+        });
+      return;
+    }
+    try {
+      const note = new Notification(title, opts);
+      note.onclick = () => {
+        window.focus();
+        setUnread(false);
+      };
+    } catch {
+      /* Android WebView without a service worker: the unread dot still shows */
+    }
   };
   if (Notification.permission === "granted") fire();
   else if (Notification.permission !== "denied") Notification.requestPermission().then(fire);
@@ -937,24 +1083,37 @@ document.getElementById("send")?.addEventListener("click", () => {
   promptEl.value = "";
   promptEl.dispatchEvent(new Event("input"));
   closeSheet();
-  if (sending) {
+  if (sending && sendMode === "queue") {
     queued.push({ id: `q${++qSeq}`, t: text });
     paintQueue();
     setStatusMsg("Queued");
     return;
   }
+  // Steer: send into the run already going. The host forwards it as a follow-up turn.
+  if (sending) {
+    sendPrompt(text, { steer: true });
+    setStatusMsg("Steering…");
+    return;
+  }
   sendPrompt(text);
 });
 
-document.getElementById("newChat")?.addEventListener("click", () => {
+function startNewChat() {
   activeChatId = null;
   renderChat([], itemsEl, emptyEl);
   sending = false;
   holdRun = false;
+  idlePollCount = 0;
   queued = [];
   paintQueue();
   renderQuestions(qnBar, null);
   renderActionBar(actionBar, []);
+  ws?.send(JSON.stringify({ type: "new_chat" }));
+  setStatusMsg(`New chat ready in ${lockedRepo?.name || "locked repo"}`);
+}
+
+document.getElementById("paneLiveBtn")?.addEventListener("click", () => {
+  setLiveMode(!liveEditOn);
 });
 
 promptEl?.addEventListener("keydown", (ev) => {
@@ -965,6 +1124,10 @@ promptEl?.addEventListener("keydown", (ev) => {
 });
 
 document.getElementById("paneOpen")?.addEventListener("click", () => {
+  // Open… always lands on the file picker: leave the live feed and any open diff, and show the pane.
+  setLiveMode(false);
+  hideWorkspaceFile();
+  if (document.body.classList.contains("files-only") === false && !document.body.classList.contains("dual-pane")) setMode("pane");
   document.getElementById("panePicker")?.classList.add("show");
   document.getElementById("panePickInput")?.focus();
   paintPicker();
@@ -992,20 +1155,17 @@ document.getElementById("panePickCancel")?.addEventListener("click", () => {
 document.getElementById("paneDiffBack")?.addEventListener("click", () => hideWorkspaceFile());
 document.getElementById("tabFiles")?.addEventListener("click", () => {
   paintOpenFiles();
+  syncLiveModeUi();
   ws?.send(JSON.stringify({ type: "file_index" }));
   ws?.send(JSON.stringify({ type: "changes" }));
 });
 document.getElementById("tabPane")?.addEventListener("click", () => {
   paintOpenFiles();
+  syncLiveModeUi();
   ws?.send(JSON.stringify({ type: "file_index" }));
   ws?.send(JSON.stringify({ type: "changes" }));
 });
 
+syncLiveModeUi();
 globalThis.__IRIS_PHONE_BOOT__ = true;
-const savedRepoName = localStorage.getItem("iris.repoName");
-const savedChip = document.getElementById("repoChip");
-if (savedChip && savedRepoName) {
-  savedChip.hidden = false;
-  savedChip.textContent = savedRepoName;
-}
 paintOpenFiles();

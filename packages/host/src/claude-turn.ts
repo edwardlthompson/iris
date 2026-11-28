@@ -1,0 +1,62 @@
+/**
+ * One Claude Code turn that can be steered. Steering stops the run in progress, then resumes the
+ * same Claude session with the new message, so the agent keeps its context and the files it
+ * already changed. Claude `-p` cannot take input mid-run, so this is the closest real steer.
+ */
+
+export type TurnRun = { stopReason: string; sessionId?: string | undefined; texts: string[] };
+
+type Active = { pending: string[]; interrupt: () => boolean };
+let active: Active | null = null;
+
+export function claudeTurnActive(): boolean {
+  return active !== null;
+}
+
+/**
+ * Queue a steer message and stop the current run. Returns false when no Claude turn is running,
+ * so the caller can treat the message as a normal prompt.
+ */
+export function steerClaudeTurn(text: string): boolean {
+  if (!active) return false;
+  active.pending.push(text);
+  active.interrupt();
+  return true;
+}
+
+const MAX_STEERS_PER_TURN = 20;
+
+/**
+ * Run `prompt`. Each steer that arrives during the turn starts a new run that resumes the
+ * session. Returns the last run, which carries the final reply.
+ */
+export async function runClaudeTurn(
+  prompt: string,
+  runOnce: (prompt: string, resume?: string) => Promise<TurnRun>,
+  interrupt: () => boolean,
+): Promise<TurnRun> {
+  const state: Active = { pending: [], interrupt };
+  active = state;
+  let next = prompt;
+  let resume: string | undefined;
+  let last: TurnRun | null = null;
+  try {
+    for (let i = 0; i <= MAX_STEERS_PER_TURN; i += 1) {
+      const out = await runOnce(next, resume);
+      last = out;
+      if (out.sessionId) resume = out.sessionId;
+      const follow = state.pending.shift();
+      if (follow === undefined) break;
+      next = follow;
+    }
+  } finally {
+    active = null;
+  }
+  if (!last) throw new Error("Claude turn produced no run");
+  return last;
+}
+
+/** Test hook: reset module state between tests. */
+export function resetClaudeTurnForTests(): void {
+  active = null;
+}

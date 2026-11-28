@@ -110,7 +110,7 @@ export async function probePoolStatus(): Promise<PoolStatus> {
   try {
     const res = await fetch(`${base}/v1/models`, {
       signal: ctrl.signal,
-      headers: key ? { authorization: `Bearer ${key}` } : undefined,
+      ...(key ? { headers: { authorization: `Bearer ${key}` } } : {}),
     });
     if (!res.ok) {
       return {
@@ -171,7 +171,7 @@ type ChatMessage = {
 export async function runPoolTurn(
   prompt: string,
   modelId?: string,
-  opts?: { images?: PoolImage[]; onApproval?: (summary: string) => Promise<boolean> },
+  opts?: { images?: PoolImage[] | undefined; onApproval?: ((summary: string) => Promise<boolean>) | undefined },
 ): Promise<{ text: string; model: string; stopReason: string; steps: string[] }> {
   const cfg = readPoolConfig();
   if (!cfg || cfg.enabled === false) throw new Error("LiteLLM pool is not configured");

@@ -1,8 +1,9 @@
-import { spawn } from "node:child_process";
+import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { claudeOauthUsage, hasClaudeCredentials } from "./oauth-usage.js";
+import { parseStreamOutput } from "./stream-json.js";
 import type { ClaudeMessage, ClaudeRuntime } from "./runtime.js";
 
 export { claudeOauthUsage, hasClaudeCredentials };
@@ -114,28 +115,117 @@ function run(
   });
 }
 
+/** Agentic runs take minutes; only a hung process should be killed. */
+export const CLAUDE_RUN_LIMIT_MS = 60 * 60 * 1000;
+
+let activeChild: ChildProcess | null = null;
+let interruptRequested = false;
+
+/** Kill the whole process tree. On Windows `claude` is a .cmd wrapper, and killing only the wrapper leaves the real process editing. */
+function killTree(child: ChildProcess): void {
+  if (process.platform === "win32" && child.pid) {
+    execFile("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true }, () => {});
+  } else {
+    child.kill();
+  }
+}
+
+/** Stop the Claude run in progress (for steer). Returns false when none is running. */
+export function interruptActiveClaude(): boolean {
+  if (!activeChild) return false;
+  interruptRequested = true;
+  killTree(activeChild);
+  return true;
+}
+
+/** Arguments for one headless run. Pure, so tests can check resume and model handling. */
+export function buildClaudeArgs(prompt: string, model?: string, resume?: string): string[] {
+  const args = [
+    "-p",
+    prompt,
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--permission-mode",
+    "bypassPermissions",
+    "--allow-dangerously-skip-permissions",
+    "--dangerously-skip-permissions",
+  ];
+  if (model) args.splice(1, 0, "--model", claudeModelArg(model));
+  if (resume) args.push("--resume", resume);
+  return args;
+}
+
+function runToEnd(
+  cmd: string,
+  args: string[],
+  env?: NodeJS.ProcessEnv,
+  signal?: AbortSignal,
+): Promise<{ stdout: string; stderr: string; code: number | null; interrupted: boolean }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(cmd, args, {
+      windowsHide: true,
+      shell: process.platform === "win32" && !cmd.toLowerCase().endsWith(".exe"),
+      stdio: ["ignore", "pipe", "pipe"],
+      env: env ?? process.env,
+    });
+    activeChild = child;
+    interruptRequested = false;
+    let stdout = "";
+    let stderr = "";
+    const timer = setTimeout(() => killTree(child), CLAUDE_RUN_LIMIT_MS);
+    const onAbort = () => killTree(child);
+    signal?.addEventListener("abort", onAbort, { once: true });
+    child.stdout?.on("data", (b) => {
+      stdout += String(b);
+    });
+    child.stderr?.on("data", (b) => {
+      stderr += String(b);
+    });
+    const done = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+      if (activeChild === child) activeChild = null;
+    };
+    child.on("error", (err) => {
+      done();
+      reject(err);
+    });
+    child.on("close", (code) => {
+      done();
+      const interrupted = interruptRequested;
+      interruptRequested = false;
+      resolve({ stdout, stderr, code, interrupted });
+    });
+  });
+}
+
 /** Headless `claude -p`. Uses the signed-in claude.ai account, not ANTHROPIC_API_KEY. */
 export function createCliClaudeRuntime(): ClaudeRuntime {
   return {
     async *query(prompt, options): AsyncIterable<ClaudeMessage> {
-      const args = [
-        "-p",
-        prompt,
-        "--output-format",
-        "text",
-        "--permission-mode",
-        "bypassPermissions",
-        "--allow-dangerously-skip-permissions",
-        "--dangerously-skip-permissions",
-      ];
-      if (options?.model) args.splice(1, 0, "--model", claudeModelArg(options.model));
-      const text = (await run(claudeCommand(), args, 120_000, options?.env))
-        .split(/\r?\n/)
-        .filter((line) => !/no stdin data received|not logged in/i.test(line))
-        .join("\n");
-      const body = text.trim();
-      if (body) yield { type: "assistant", text: body };
-      yield { type: "result", stopReason: "submitted" };
+      const args = buildClaudeArgs(prompt, options?.model, options?.resume);
+      const { stdout, stderr, code, interrupted } = await runToEnd(
+        claudeCommand(),
+        args,
+        options?.env,
+        options?.signal,
+      );
+      const messages = parseStreamOutput(stdout);
+      const finished = messages.some((m) => m.type === "result");
+      if (!finished && interrupted) {
+        // Stopped on purpose for a steer. Keep the session id so the follow-up can resume it.
+        yield* messages;
+        yield { type: "result", stopReason: "interrupted" };
+        return;
+      }
+      if (!finished) {
+        const tail = (stderr || stdout).replace(/\s+$/, "").slice(-600);
+        throw new Error(
+          `Claude Code exited ${code ?? "without a code"} before it finished${tail ? `: ${tail}` : ""}`,
+        );
+      }
+      for (const m of messages) yield m;
     },
   };
 }

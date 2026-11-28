@@ -131,8 +131,8 @@ function inferSpec(id: string): Spec {
 }
 
 export function buildPoolLadderModels(opts: {
-  poolModels?: string[];
-  defaultModel?: string | null;
+  poolModels?: string[] | undefined;
+  defaultModel?: string | null | undefined;
   remainingPct: number;
 }): LadderModel[] {
   const raw = (opts.poolModels ?? []).filter((m) => m && !m.endsWith("/*"));
