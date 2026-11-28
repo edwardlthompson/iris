@@ -88,15 +88,6 @@
       }
     },
     {
-      "id": "lightroom-plugin",
-      "title": "Lightroom Classic plugin",
-      "spec": "docs/features/lightroom-lua-lint.md",
-      "stacks": ["lightroom"],
-      "detect": {
-        "lightroom": ["examples/lightroom/Info.lua", "examples/lightroom"]
-      }
-    },
-    {
       "id": "icon-factory",
       "title": "Photoreal icon factory",
       "spec": "docs/features/icon-factory.md",

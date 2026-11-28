@@ -38,7 +38,6 @@ WORDS: dict[str, tuple[str, ...]] = {
     "python": ("python", "mypy", "--feedback"),
     "rust": ("rust", "cargo.toml"),
     "go": (" go", "golang", "/module"),
-    "lightroom": ("lightroom", "lua", "lr*"),
     "blender": ("blender", "cycles", "optix", "icon-factory"),
     "docs": (
         "docs/",

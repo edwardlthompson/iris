@@ -8,6 +8,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+* Live Feed is a scrolling terminal: each edit is a block with file, verb, and +/- lines in order
+* Gear icon (top right) holds Repo, Legs, History, New chat, Routing, and Model
+* Send-mode icon in the composer: queue or steer while the agent is running
+
+### Changed
+
+* Header status is a green or red dot; the status details moved into the ⋯ menu
+* Claude Code runs stream JSON and are no longer killed after 120 seconds
+
+### Fixed
+
+* Claude Code runs that quit silently: the 120-second kill cut the run mid-edit, then the prompt fell through to another leg
+* Chat and live view were slow: IDE transcripts are now read once per 1.5 s, and the Iris chat log is kept to 300 lines (older rows go to `chat-log.archive.jsonl`)
+
 ## [0.3.0] — Dual Antigravity dials, predictive file search, and pool runtime (2026-11-28)
 
 ### Added

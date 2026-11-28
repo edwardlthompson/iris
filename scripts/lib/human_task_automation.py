@@ -45,7 +45,6 @@ from human_task_rows import (
 from human_task_release_please import automate_release_please_merge
 from git_min_version import automate_git_min_version
 from human_task_waiting_docs import (
-    automate_lightroom_smoke,
     automate_openssf_gap_list,
     automate_winget_checklist,
 )
@@ -75,7 +74,6 @@ HUMAN_RULES: list[tuple[re.Pattern[str], str, object]] = [
     (re.compile(r"Dependabot interval|disable automerge", re.I), "human", automate_dependabot_weekly),
     (re.compile(r"CODEOWNERS|Watch repo Issues", re.I), "human", automate_codeowners_about),
     (re.compile(r"Release Please|Approve/merge Release", re.I), "human", automate_release_please_merge),
-    (re.compile(r"Lightroom", re.I), "human", automate_lightroom_smoke),
     (re.compile(r"Private vulnerability reporting", re.I), "human", automate_private_vuln_reporting),
     (re.compile(r"Baseline-1|OpenSSF gap", re.I), "human", automate_openssf_gap_list),
     (re.compile(r"Winget submission checklist", re.I), "human", automate_winget_checklist),

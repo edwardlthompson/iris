@@ -152,7 +152,7 @@
   "OSPS-QA-02.01_status": "Met",
   "OSPS-QA-02.01_justification": "Lockfiles: package-lock.json, uv.lock, Cargo.lock, go.sum, Gradle libs.",
   "OSPS-QA-04.01_status": "Met",
-  "OSPS-QA-04.01_justification": "Subprojects are examples/{web,python,android,node,rust,go,lightroom} and modules/*.",
+  "OSPS-QA-04.01_justification": "Subprojects are examples/{web,python,android,node,rust,go} and modules/*.",
   "OSPS-QA-05.01_status": "Met",
   "OSPS-QA-05.01_justification": "dist/build/target are gitignored; CI publishes artifacts, does not commit them.",
   "OSPS-QA-05.02_status": "Met",

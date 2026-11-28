@@ -29,7 +29,6 @@ body:
         - Python
         - Android
         - Node
-        - Lightroom
         - Template (general)
     validations:
       required: true

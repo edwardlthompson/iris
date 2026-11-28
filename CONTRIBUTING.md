@@ -35,7 +35,7 @@ Thank you for helping. Read [`docs/BEST_PRACTICES.md`](docs/BEST_PRACTICES.md) i
 
 ## Subprojects
 
-Runnable Golden Path code lives under `examples/{web,python,android,node,rust,go,lightroom}`. Stack guides are `modules/{stack}/MODULE.md`. Optional rust/go/lightroom: [`docs/OPTIONAL_STACKS.md`](docs/OPTIONAL_STACKS.md).
+Runnable Golden Path code lives under `examples/{web,python,android,node,rust,go}`. Stack guides are `modules/{stack}/MODULE.md`. Optional rust/go: [`docs/OPTIONAL_STACKS.md`](docs/OPTIONAL_STACKS.md).
 
 ## Recommended branching (GitHub Flow)
 

@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 4 · LOCAL 4 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 1 · **5 open**
+**Remaining:** AGENT 3 · LOCAL 3 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 1 · **4 open**
 <!-- /remaining-tally -->
 
 
@@ -29,12 +29,6 @@ Not the next sprint. These rows are what would make Iris edit like Cursor while 
 - 🔲 Terminal output from the allowlisted commands comes back into the same turn — scope: packages/host
 - 🔲 Language diagnostics for the locked repo, without an extension host — scope: packages/host
 - 🔲 Rebuild the phone shell after a UI edit so desktop, PWA, and Android match the file — scope: apps/phone
-
-## Backlog — switch project and new chat
-
-Not the next sprint. A remote user must be able to point Cursor and Antigravity at the locked repo and start a fresh chat before a prompt is sent. Do not start this unless a sprint says so.
-
-- 🔲 [AGENT][LOCAL] From the phone, open the locked repo in Cursor and Antigravity, then start a new chat in that window before the prompt is submitted — scope: packages/adapter-cursor, packages/adapter-antigravity
 
 ---
 

@@ -31,7 +31,7 @@ Usage: scripts/init-project.sh [options]
   --prune                Force prune (default when a primary stack is decided)
   --no-prune             Keep all examples/modules (skip golden-path prune)
   --non-interactive      Skip prompts (requires --stack, --project-name, --purpose)
-  --keep-optional        When pruning, keep rust/go/lightroom/blender examples and modules
+  --keep-optional        When pruning, keep rust/go/blender examples and modules
   --prune-optional       When pruning, also remove optional stacks (default with golden-path prune)
   --distribution-tier T  foss|commercial (default foss)
   --license SPDX         MIT|Apache-2.0 (default MIT)
@@ -117,7 +117,7 @@ prune_optional_stacks() {
   if [ "$KEEP_OPTIONAL" = true ]; then
     return 0
   fi
-  rm -rf examples/rust examples/go examples/lightroom examples/blender modules/rust modules/go modules/lightroom modules/blender 2>/dev/null || true
+  rm -rf examples/rust examples/go examples/blender modules/rust modules/go modules/blender 2>/dev/null || true
 }
 
 prune_primary_stack() {

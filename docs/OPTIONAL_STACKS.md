@@ -1,10 +1,9 @@
 # Optional Stack Modules
 
-The init script stack picker (`web` / `python` / `android` / `node` / `multi` / `none`) does **not** include optional ecosystems (rust, go, lightroom, blender). Enable them manually when needed. `schemas/golden-path/feature-catalog.json` lists Lightroom as `lightroom-plugin` and Blender as `icon-factory` so `/upgrade` gap reports skip them on web/Android-only children. `check-template-gaps` also emits `optional_stacks` rows for rust, go, lightroom, and blender. Those rows are informational (`required: false`) unless the child's selected stack is that ecosystem.
+The init script stack picker (`web` / `python` / `android` / `node` / `multi` / `none`) does **not** include optional ecosystems (rust, go, blender). Enable them manually when needed. `schemas/golden-path/feature-catalog.json` lists Blender as `icon-factory` so `/upgrade` gap reports skip it on web/Android-only children. `check-template-gaps` also emits `optional_stacks` rows for rust, go, and blender. Those rows are informational (`required: false`) unless the child's selected stack is that ecosystem.
 
 | Module | Guide | Example | When to keep |
 |--------|-------|---------|--------------|
-| Lightroom plugin | `modules/lightroom/MODULE.md` | `examples/lightroom/` | Adobe Lightroom Classic plugin work |
 | Blender icon factory | `modules/blender/MODULE.md` | `examples/blender/` | Cycles/OptiX icon batch (host runtime) |
 | Rust | `modules/rust/MODULE.md` | `examples/rust/` | Rust CLI, services, or libraries |
 | Go | `modules/go/MODULE.md` | `examples/go/` | Go CLI, services, or libraries |
@@ -24,9 +23,9 @@ Health check: groups stay weekly; majors still need a human. Prefer local `/upda
 When the init script asks to prune unused examples, answer **no** (or choose `multi`) if you need optional stacks. Then delete stacks you do **not** need:
 
 ```bash
-# Example: web-only project, drop Rust/Go/Lightroom/Blender
-rm -rf examples/rust examples/go examples/lightroom examples/blender
-rm -rf modules/rust modules/go modules/lightroom modules/blender
+# Example: web-only project, drop Rust/Go/Blender
+rm -rf examples/rust examples/go examples/blender
+rm -rf modules/rust modules/go modules/blender
 
 ```
 
@@ -37,7 +36,7 @@ When a **primary** stack is decided (`web` / `python` / `android` / `node`), ini
 | Flag | Effect |
 |------|--------|
 | `--no-prune` | Keep all examples/modules (skip golden-path prune) |
-| `--keep-optional` | When pruning, retain `rust` / `go` / `lightroom` / `blender` |
+| `--keep-optional` | When pruning, retain `rust` / `go` / `blender` |
 | `--prune-optional` | Explicit alias: drop optional stacks (**default** with golden-path prune) |
 | `--prune` | Force prune (redundant for primary stacks; kept for scripts) |
 
@@ -68,7 +67,7 @@ Init copies `templates/linguist/child.gitattributes` onto `.gitattributes` (appe
 
 ## CI behavior
 
-Optional example CI jobs (`rust`, `go`, `lightroom`) and the instrumented Android job run when:
+Optional example CI jobs (`rust`, `go`) and the instrumented Android job run when:
 
 1. The corresponding `examples/{stack}/` directory **exists** (skipped after you delete the folder), and
 2. Files under that directory **changed** on the push/PR (or on `workflow_dispatch`, which runs all present optional jobs).

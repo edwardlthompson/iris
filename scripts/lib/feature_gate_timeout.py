@@ -11,7 +11,6 @@ DEFAULTS = {
     "node": 240,
     "rust": 300,
     "go": 180,
-    "lightroom": 120,
     "blender": 240,
     "docs": 180,
     "multi": 900,
@@ -24,7 +23,6 @@ STAGE_PREFIXES = (
     "node",
     "rust",
     "go",
-    "lightroom",
     "blender",
 )
 

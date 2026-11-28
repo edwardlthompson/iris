@@ -63,12 +63,8 @@ class TemplateGapTests(unittest.TestCase):
             self.assertIn("crash-capture", ids_web)
             self.assertIn("navigation", ids_web)
             self.assertNotIn("display-refresh", ids_web)
-            self.assertNotIn("lightroom-plugin", ids_web)
             gaps_android = feature_gaps(root, self.catalog, "android")
             self.assertIn("display-refresh", {g["id"] for g in gaps_android})
-            gaps_lr = feature_gaps(root, self.catalog, "lightroom")
-            self.assertIn("lightroom-plugin", {g["id"] for g in gaps_lr})
-            self.assertNotIn("navigation", {g["id"] for g in gaps_lr})
 
     def test_present_feature_is_not_a_gap(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -142,9 +138,8 @@ class TemplateGapTests(unittest.TestCase):
             )
             data = report(root, compare=lambda *_a, **_k: ([], ""), latest_fn=lambda _u: ("0.26.0", ""))
             rows = data["optional_stacks"]
-            self.assertEqual({r["id"] for r in rows}, {"rust", "go", "lightroom", "blender"})
+            self.assertEqual({r["id"] for r in rows}, {"rust", "go", "blender"})
             self.assertTrue(all(r["required"] is False for r in rows))
-            self.assertNotIn("lightroom-plugin", {g["id"] for g in data["features"]})
 
     def test_optional_stack_required_when_selected(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

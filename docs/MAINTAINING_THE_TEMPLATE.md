@@ -83,7 +83,7 @@ The [README.md](../README.md) uses [shields.io](https://shields.io/) static badg
 | `HUMAN` | `#0969da` (blue) | Human-only gates |
 | `ADB` | `#bf8700` (amber) | Android device / F-Droid |
 | `AUTO` | `#656d76` (gray) | CI, bots, scripts |
-Stack badge colors: Web `#646cff`, Python `#3776AB`, Android `#3DDC84`, Lightroom `#31A8FF`. Optional stacks use neutral gray badges and link to `docs/OPTIONAL_STACKS.md`.
+Stack badge colors: Web `#646cff`, Python `#3776AB`, Android `#3DDC84`,. Optional stacks use neutral gray badges and link to `docs/OPTIONAL_STACKS.md`.
 
 When adding a new **default** stack to the init picker:
 

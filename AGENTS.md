@@ -174,7 +174,6 @@ Router reads `distribution_tier` from `.cursor/stack-selection.json` (set by `in
 - **Android:** FOSS only; reproducible builds with `SOURCE_DATE_EPOCH`
 - **Web/PWA:** Offline-first service workers; Lighthouse budget gates
 - **Python:** Strict typing (mypy), ruff lint/format, locked dependencies
-- **Lightroom:** Adobe SDK Lua API only (`Lr*` namespaces)
 
 ## Session rules
 

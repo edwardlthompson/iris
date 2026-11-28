@@ -1,10 +1,10 @@
 # Feature: template-gap-optional-stacks
 
-> Gap reports list rust/go/lightroom as optional, never required on a web child.
+> Gap reports list rust/go as optional, never required on a web child.
 
 ## Acceptance criteria
 
-- ✅ `check-template-gaps` JSON includes `optional_stacks` for rust, go, and lightroom
+- ✅ `check-template-gaps` JSON includes `optional_stacks` for rust and go
 - ✅ Web (and other default stacks) mark those rows `required: false`
 - ✅ A child with `stack: rust` marks only rust as required
 
@@ -12,7 +12,7 @@
 
 1. _Given_ a web child checkout
 2. _When_ `python3 scripts/lib/template_gap.py` runs
-3. _Then_ rust/go/lightroom appear under `optional_stacks` and not as required feature gaps
+3. _Then_ rust/go appear under `optional_stacks` and not as required feature gaps
 
 ## Container map
 

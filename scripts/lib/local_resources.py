@@ -9,12 +9,11 @@ from pathlib import Path
 
 GIB = 1024**3
 OLLAMA_URL = "http://127.0.0.1:11434/api/tags"
-SINGLE_STACKS = ("android", "blender", "go", "lightroom", "node", "python", "rust", "web")
+SINGLE_STACKS = ("android", "blender", "go", "node", "python", "rust", "web")
 MARKERS = {
     "android": "examples/android/gradlew",
     "blender": "examples/blender/blender.toml",
     "go": "examples/go/go.mod",
-    "lightroom": "examples/lightroom/Info.lua",
     "node": "examples/node/package.json",
     "python": "examples/python/pyproject.toml",
     "rust": "examples/rust/Cargo.toml",

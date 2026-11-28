@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-STACKS = ("android", "blender", "go", "lightroom", "node", "python", "rust", "web")
+STACKS = ("android", "blender", "go", "node", "python", "rust", "web")
 HINTS = tuple((f"examples/{s}/", (s,)) for s in STACKS) + (
     ("design-tokens/", ("web", "android")),
     ("branding/", ("web", "android")),

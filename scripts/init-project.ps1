@@ -42,7 +42,7 @@ function Write-Utf8NoBom {
 
 function Remove-OptionalStacks {
     if ($KeepOptional) { return }
-    @("examples/rust", "examples/go", "examples/lightroom", "examples/blender", "modules/rust", "modules/go", "modules/lightroom", "modules/blender") | ForEach-Object {
+    @("examples/rust", "examples/go", "examples/blender", "modules/rust", "modules/go", "modules/blender") | ForEach-Object {
         $target = Join-Path $Root $_
         if (Test-Path $target) { Remove-Item -Recurse -Force $target }
     }

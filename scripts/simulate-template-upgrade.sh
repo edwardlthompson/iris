@@ -142,7 +142,7 @@ bash scripts/init-project.sh \
   --purpose "Prune optional validation" \
   --profile full
 
-for path in examples/rust examples/go examples/lightroom examples/blender modules/rust modules/go modules/lightroom modules/blender; do
+for path in examples/rust examples/go examples/blender modules/rust modules/go modules/blender; do
   if [ -e "$path" ]; then
     echo "FAIL: $path still present after golden-path prune"
     exit 1

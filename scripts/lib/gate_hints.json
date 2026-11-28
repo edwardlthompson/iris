@@ -277,24 +277,6 @@
         "run blender-icons --limit 1"
       ]
     },
-    "lightroom-sdk-playbook": {
-      "means": "Lightroom SDK playbook is missing or Info.lua versions drifted from the README table.",
-      "run": "bash scripts/check-lightroom-sdk-playbook.sh",
-      "why": "Classic SDK bumps must stay documented and HUMAN-tested.",
-      "suggested": [
-        "keep Info.lua versions matching examples/lightroom/README.md",
-        "run bash scripts/check-lightroom-sdk-playbook.sh"
-      ]
-    },
-    "lightroom-lua-lint": {
-      "means": "Lightroom Lua used generic require() or a non-Lr* import.",
-      "run": "bash scripts/check-lightroom-lua.sh",
-      "why": "Module D allows only Adobe Lr* SDK imports.",
-      "suggested": [
-        "keep Lr* imports only in examples/lightroom",
-        "run bash scripts/check-lightroom-lua.sh"
-      ]
-    },
     "node-lint": {
       "means": "Lint failed in the Node Golden Path.",
       "run": "Fix lint in examples/node (then npm run format if that script exists)",

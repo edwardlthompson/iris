@@ -2,6 +2,10 @@
 
 > Archive of finished BUILD_PLAN items.
 
+## Switch project and new chat (2026-11-28)
+
+- ✅ [AGENT][LOCAL] From the phone, open the locked repo in Cursor and Antigravity, then start a new chat in that window before the prompt is submitted — scope: packages/adapter-cursor, packages/adapter-antigravity
+
 ## Real-device testing (Cursor first) (2026-11-28)
 
 1. ✅ [AGENT][LOCAL] Cursor IDE bridge — drive Composer/Agent from host (replace bridge_pending ack) — scope: packages/adapter-cursor

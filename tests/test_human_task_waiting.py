@@ -12,7 +12,6 @@ if str(LIB) not in sys.path:
     sys.path.insert(0, str(LIB))
 
 from human_task_waiting_docs import (  # noqa: E402
-    automate_lightroom_smoke,
     automate_openssf_gap_list,
     automate_winget_checklist,
 )
@@ -26,7 +25,6 @@ ROOT = Path(__file__).resolve().parent.parent
 
 WAITING = (
     ("HUMAN", "Approve/merge Release Please 1.3.0 when workflows allow (#4)"),
-    ("HUMAN", "Lightroom Plug-in Manager load smoke (#29)"),
     ("HUMAN", "Private vulnerability reporting dry-run (#42)"),
     ("HUMAN", "Baseline-1 / Silver OpenSSF gap list (no fake claims) (#79)"),
     ("HUMAN", "Winget submission checklist (never auto-submit) (#153)"),
@@ -98,11 +96,6 @@ class WaitingAutomationTests(unittest.TestCase):
         result = automate_winget_checklist(ROOT, {})
         self.assertEqual(result.exit_code, 0, result.reason)
 
-    def test_lightroom_smoke_without_adobe(self) -> None:
-        with mock.patch("human_task_waiting_docs.run_cmd", return_value=(0, "ok")):
-            result = automate_lightroom_smoke(ROOT, {})
-        self.assertEqual(result.exit_code, 0, result.reason)
-        self.assertFalse(result.backlog)
 
 
 if __name__ == "__main__":

@@ -92,7 +92,7 @@ class ShellContractTests(unittest.TestCase):
                 "scripts/feature-gate.sh",
                 "--skip-preamble",
                 "--stack",
-                "lightroom",
+                "web",
                 "--json",
             ],
             cwd=ROOT,

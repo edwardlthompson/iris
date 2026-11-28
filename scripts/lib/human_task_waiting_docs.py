@@ -118,23 +118,3 @@ def automate_winget_checklist(root: Path, _cfg: dict) -> AttemptResult:
     )
 
 
-def automate_lightroom_smoke(root: Path, _cfg: dict) -> AttemptResult:
-    """Lua/SDK gates replace Adobe Plug-in Manager load for the Golden Path stub."""
-    for rel in (
-        "scripts/verify-lightroom.sh",
-        "scripts/check-lightroom-lua.sh",
-        "scripts/check-lightroom-sdk-playbook.sh",
-        "scripts/check-lightroom-tagset-fuzz.sh",
-    ):
-        if not (root / rel).is_file():
-            continue
-        code, tail = run_cmd(root, bash_script(root, rel))
-        if code != 0:
-            return AttemptResult(1, "lightroom", tail or f"{rel} exit {code}", True)
-    return AttemptResult(
-        0,
-        "lightroom",
-        "Lightroom stub gates passed (Lua/SDK); Adobe host not required",
-        False,
-    )
-
