@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 3 · LOCAL 3 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 1 · **4 open**
+**Remaining:** AGENT 3 · LOCAL 3 · CLOUD 0 · AUTO 1 · HUMAN 0 · ADB 1 · **5 open**
 <!-- /remaining-tally -->
 
 
@@ -60,7 +60,7 @@ Keywords: iris, remote, pwa, routing, acp, e2ee, litellm, pool, proteus, chrysao
 
 
 <!-- open-prs-sync:begin -->
-_No open Dependabot or Release Please PRs._
+- 🔲 [AUTO] Merge Dependabot [#26](https://github.com/edwardlthompson/iris/pull/26) (chore(deps): bump the npm_and_yarn group across 16 directories with 1 update)
 <!-- open-prs-sync:end -->
 
 
