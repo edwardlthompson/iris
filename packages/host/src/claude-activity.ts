@@ -9,7 +9,12 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { basename, join } from "node:path";
+import { join } from "node:path";
+
+/** Last path segment of a working directory, for either separator, on any OS. */
+function folderName(cwd: string): string {
+  return cwd.split(/[\\/]/).filter(Boolean).pop() ?? "";
+}
 
 /** A session stays busy this long after its last hook event or transcript write. */
 export const ACTIVE_WINDOW_MS = 10 * 60_000;
@@ -168,7 +173,7 @@ export function applyHookEvent(
   const previous = existsSync(file) ? readRecord(file) : null;
   const common: Common = {
     session,
-    folder: basename(text(input.cwd) ?? "") || "Claude Code",
+    folder: folderName(text(input.cwd) ?? "") || "Claude Code",
     transcript: text(input.transcript_path),
     origin,
   };
