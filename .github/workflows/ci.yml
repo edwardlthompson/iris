@@ -366,6 +366,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
+      - run: pnpm --filter @iris/usage build
       - run: pnpm test
 
   android-structure:

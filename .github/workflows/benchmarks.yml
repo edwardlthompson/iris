@@ -21,13 +21,13 @@ jobs:
       - name: Refresh benchmarks
         id: refresh
         run: |
-          set +e
-          OUT="$(node scripts/refresh-benchmarks.mjs)"
-          CODE=$?
+          OUT="$(node scripts/refresh-benchmarks.mjs)" || true
           echo "$OUT"
-          echo "result<<EOF" >> "$GITHUB_OUTPUT"
-          echo "$OUT" >> "$GITHUB_OUTPUT"
-          echo "EOF" >> "$GITHUB_OUTPUT"
+          {
+            echo "result<<EOF"
+            echo "$OUT"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
           exit 0
       - name: Open needs-review PR when guardrails fail
         if: hashFiles('docs/BENCHMARKS.needs-review.md') != ''

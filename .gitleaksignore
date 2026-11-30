@@ -1,0 +1,9 @@
+# Historical fixture and documented-public hits (Gitleaks ignores exact fingerprints only).
+# Synthetic sanitizer-test tokens and the public Cursor OAuth client ID (see .gitleaks.toml, R-4).
+6f5a946707bb483a4c5314d490285042e8a1f098:packages/usage/src/session-db.ts:generic-api-key:94
+91391a0a0be1390e3dc45d946757610ad46de192:docs/BUILD_PLAN.md:generic-api-key:284
+fa46d6ccd4743b0a66d394be983946ffcf38dc91:docs/BUILD_PLAN.md:generic-api-key:284
+9065ecd288c2405ac539377d8a79da993330d8eb:examples/android/app/src/test/resources/sanitize-fixtures.json:generic-api-key:2
+9065ecd288c2405ac539377d8a79da993330d8eb:examples/web/src/privacy-report/sanitize-fixtures.json:generic-api-key:2
+9065ecd288c2405ac539377d8a79da993330d8eb:schemas/golden-path/sanitize-fixtures.json:generic-api-key:2
+9065ecd288c2405ac539377d8a79da993330d8eb:tests/privacy_report/test_sanitize.py:generic-api-key:20

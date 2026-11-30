@@ -45,7 +45,7 @@ When you opt into pool topology, `chrysaor` fronts LiteLLM on `127.0.0.1` only. 
 Each leg is a way Iris runs a prompt. The phone's routing picks the leg; the table shows what each one reports.
 
 | Leg | How Iris runs it | Phone approvals | Usage per turn | Plan allowance left |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | Claude Code | `claude` CLI, no window | Runs without phone approvals | Not recorded by Iris | 5-hour and weekly percentages, from Anthropic's usage endpoint |
 | Cursor | `agent acp` (Cursor CLI), no window | Turbo, Auto, Ask, Ultra safe | Not reported by the CLI | Not reported by the CLI |
 | Antigravity | `agy acp`, no window | Turbo, Auto, Ask, Ultra safe | Input, output, cached, and total tokens | Not reported by the CLI |
