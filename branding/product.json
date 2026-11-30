@@ -18,6 +18,7 @@
   ],
   "install": "Node 22+ and pnpm. `pnpm install` at the repo root. Optional LiteLLM for pool topology binds to 127.0.0.1 only — see docs/BUILD_PLAN.md.",
   "usage": "Start the host daemon, pair the phone PWA over LAN, send prompts with the cost chip visible. Choose direct or pool per repo. Agents: one sprint per session from docs/BUILD_PLAN.md.",
+  "openssf_best_practices_id": "14564",
   "urls": {
     "docs": "docs/START_HERE.md",
     "contributing": "CONTRIBUTING.md",

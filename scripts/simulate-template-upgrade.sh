@@ -54,7 +54,11 @@ child_quick
 bash scripts/validate-template-index.sh
 
 echo "==> Non-interactive init smoke (web stack, no prune)"
-cp -f AGENT.md.example AGENT.md
+# Keep a product's own brief when the clone already has one; the example stub
+# carries placeholder keywords that a product-mode About surface will not echo.
+if [ ! -f AGENT.md ]; then
+  cp -f AGENT.md.example AGENT.md
+fi
 SACRED_AGENT="upgrade-sim-sacred-agent-md"
 printf '\n<!-- %s -->\n' "$SACRED_AGENT" >> AGENT.md
 bash scripts/init-project.sh \
@@ -134,7 +138,9 @@ child_quick
 echo "==> Non-interactive init smoke (golden-path prune default)"
 git clone --quiet "file://$ROOT" "$WORKDIR/child-prune"
 cd "$WORKDIR/child-prune"
-cp -f AGENT.md.example AGENT.md
+if [ ! -f AGENT.md ]; then
+  cp -f AGENT.md.example AGENT.md
+fi
 bash scripts/init-project.sh \
   --non-interactive \
   --stack web \
@@ -180,7 +186,9 @@ if ! command -v pwsh >/dev/null 2>&1; then
 else
   git clone --quiet "file://$ROOT" "$WORKDIR/child-ps"
   cd "$WORKDIR/child-ps"
-  cp -f AGENT.md.example AGENT.md
+  if [ ! -f AGENT.md ]; then
+    cp -f AGENT.md.example AGENT.md
+  fi
 
   PYTHON_BASIC_REPL=1 PYTHONUNBUFFERED=1 PYTHONIOENCODING=utf-8 \
     pwsh -NoProfile -File scripts/init-project.ps1 \
