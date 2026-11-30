@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] — Headless usage, live feed and gear menu (2026-11-30)
+
 ### Added
 
 * Headless usage package (`@iris/usage` / `iris-usage`): Cursor remaining via Admin API or local session, xAI prepaid via Management API, Antigravity via `agy`; host polls automatically with CDP as Cursor fallback
