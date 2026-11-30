@@ -1,3 +1,5 @@
+import type { TokenUsage } from "./usage.js";
+
 /** Permission result shaped like Agent SDK canUseTool (FOSS interface only). */
 export type PermissionResult =
   | { behavior: "allow"; updatedInput?: Record<string, unknown> }
@@ -12,7 +14,7 @@ export type CanUseTool = (
 export type ClaudeMessage =
   | { type: "assistant"; text: string }
   | { type: "tool_use"; toolUseID: string; name: string; input: Record<string, unknown> }
-  | { type: "result"; stopReason: string; text?: string }
+  | { type: "result"; stopReason: string; text?: string; usage?: TokenUsage }
   | { type: "session"; sessionId: string }
   | { type: "rate_limits"; limits: Record<string, unknown> };
 

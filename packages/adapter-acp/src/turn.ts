@@ -1,0 +1,226 @@
+import type { JsonRpcId } from "./rpc.js";
+import {
+  AcpClient,
+  type PermissionRequest,
+  type SessionResult,
+  type SessionUpdate,
+} from "./client.js";
+import type { PermissionDecision } from "./permission.js";
+import { MessageText } from "./message-text.js";
+import { killTree, spawnAcp, type AcpLaunch } from "./spawn.js";
+import type { ChildProcessWithoutNullStreams } from "node:child_process";
+
+export type TurnPermission = { title: string; kind: string | null; decision: PermissionDecision };
+
+export type AcpTurnOptions = {
+  launch: AcpLaunch;
+  prompt: string;
+  cwd: string;
+  resumeSessionId?: string | null;
+  mode?: string | null;
+  /** Shorthand for a session/set_config_option with configId "model". */
+  model?: string | null;
+  /** Other session config options, such as reasoning effort. Each one the agent refuses is reported. */
+  configOptions?: Array<{ configId: string; value: string }>;
+  /** Picks config options from what the new session offers, e.g. the model ids the agent lists. */
+  configFor?: (session: SessionResult) => Array<{ configId: string; value: string }>;
+  authMethodId?: string | null;
+  /** Ends a turn that has produced nothing for this long. Paused while a permission waits for the phone. */
+  idleTimeoutMs: number;
+  /** How long the agent has to honour a cancel before its process tree is killed. */
+  cancelGraceMs?: number;
+  /** Answers each permission request. A throw or a missing answer means reject. */
+  decide: (request: PermissionRequest) => Promise<PermissionDecision>;
+  onUpdate?: (update: SessionUpdate) => void;
+};
+
+export type AcpTurnResult = {
+  stopReason: string;
+  sessionId: string | null;
+  resumed: boolean;
+  text: string;
+  usage: unknown;
+  configErrors: string[];
+  permissions: TurnPermission[];
+};
+
+export type AcpTurnHandle = {
+  result: Promise<AcpTurnResult>;
+  cancel: () => void;
+  pid: number | undefined;
+};
+
+const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
+/** Starts one prompt turn on its own agent process. The process tree is gone when the result settles. */
+export function startAcpTurn(opts: AcpTurnOptions): AcpTurnHandle {
+  const child = spawnAcp(opts.launch);
+  const client = new AcpClient(child.stdin, child.stdout);
+  const replyText = new MessageText();
+  const permissions: TurnPermission[] = [];
+  let usage: unknown = null;
+  let openApprovals = 0;
+  let idle: ReturnType<typeof setTimeout> | undefined;
+  let grace: ReturnType<typeof setTimeout> | undefined;
+  let stopOverride: string | null = null;
+  let finished = false;
+  let sessionId: string | null = null;
+  let resumed = false;
+  // session/load replays the earlier conversation as updates before it answers. Only updates after the
+  // prompt is sent belong to this turn, so the replay is not counted as the reply or shown as live steps.
+  let promptSent = false;
+  const configErrors: string[] = [];
+  let stopWith: (reason: string) => void = () => {};
+  const stopped = new Promise<string>((resolve) => {
+    stopWith = resolve;
+  });
+  const failure = new Promise<never>((_, reject) => {
+    child.on("error", reject);
+    child.on("exit", (code, signal) =>
+      reject(new Error(`agent exited (${code ?? signal ?? "unknown"})`)),
+    );
+  });
+  failure.catch(() => {});
+
+  const armIdle = (): void => {
+    clearTimeout(idle);
+    if (finished || openApprovals > 0 || stopOverride) return;
+    idle = setTimeout(() => beginStop("timeout"), opts.idleTimeoutMs);
+  };
+
+  const beginStop = (reason: string): void => {
+    if (finished || stopOverride) return;
+    stopOverride = reason;
+    clearTimeout(idle);
+    try {
+      client.cancel();
+    } catch {
+      /* the session has not started yet */
+    }
+    grace = setTimeout(() => stopWith(reason), opts.cancelGraceMs ?? 5_000);
+  };
+
+  client.on("update", (u: SessionUpdate) => {
+    if (!promptSent) return;
+    const update = u.update;
+    replyText.add(update);
+    if (update.sessionUpdate === "usage_update") usage = update;
+    try {
+      opts.onUpdate?.(u);
+    } catch {
+      /* a broken listener must not stop the turn */
+    }
+    armIdle();
+  });
+
+  client.on("permission", (req: PermissionRequest) => {
+    openApprovals += 1;
+    clearTimeout(idle);
+    const title = req.toolCall.title;
+    const kind = req.toolCall.kind ?? null;
+    void opts
+      .decide(req)
+      .catch((): PermissionDecision => "reject")
+      .then((decision) => {
+        client.answerPermission(req, decision);
+        permissions.push({ title, kind, decision });
+      })
+      .catch(() => {})
+      .finally(() => {
+        openApprovals -= 1;
+        armIdle();
+      });
+  });
+
+  client.on("request", (msg: { id?: JsonRpcId | null; method?: string }) => {
+    if (msg.id !== undefined && msg.id !== null) {
+      client.rejectRequest(msg.id, -32601, `Iris does not support ${msg.method ?? "this request"}`);
+    }
+  });
+
+  const result = (stopReason: string): AcpTurnResult => ({
+    stopReason,
+    sessionId,
+    resumed,
+    text: replyText.text(),
+    usage,
+    configErrors: [...configErrors],
+    permissions: [...permissions],
+  });
+
+  const run = async (): Promise<AcpTurnResult> => {
+    await client.initialize();
+    if (opts.authMethodId) await client.authenticate(opts.authMethodId);
+    if (opts.resumeSessionId && client.agentSupportsLoad) {
+      try {
+        await client.loadSession(opts.resumeSessionId, opts.cwd);
+        sessionId = opts.resumeSessionId;
+        resumed = true;
+      } catch {
+        /* the agent does not know this session: start a new one below */
+      }
+    }
+    if (!sessionId) sessionId = await client.newSession(opts.cwd);
+    if (opts.mode) await client.setMode(opts.mode);
+    const wanted = [
+      ...(opts.model ? [{ configId: "model", value: opts.model }] : []),
+      ...(opts.configOptions ?? []),
+      ...(opts.configFor?.(client.sessionInfo ?? {}) ?? []),
+    ];
+    for (const option of wanted) {
+      try {
+        await client.setConfig(option.configId, option.value);
+      } catch (err) {
+        configErrors.push(`${option.configId}=${option.value}: ${errorText(err)}`);
+      }
+    }
+    if (stopOverride) return result(stopOverride);
+    armIdle();
+    promptSent = true;
+    const reply = client.prompt(opts.prompt).then(
+      (r) => {
+        const reported = r.usage ?? r._meta?.usage ?? null;
+        if (reported) usage = reported;
+        return r.stopReason;
+      },
+      (err: unknown) => `error:${errorText(err)}`,
+    );
+    const reason = await Promise.race([reply, stopped]);
+    return result(stopOverride ?? reason);
+  };
+
+  const done = (async (): Promise<AcpTurnResult> => {
+    try {
+      return await Promise.race([run(), failure]);
+    } catch (err) {
+      return result(`error:${errorText(err)}`);
+    } finally {
+      finished = true;
+      clearTimeout(idle);
+      clearTimeout(grace);
+      client.close();
+      await shutdown(child);
+    }
+  })();
+
+  return { result: done, cancel: () => beginStop("cancelled"), pid: child.pid };
+}
+
+/** Closes the agent's input so it can exit cleanly, then kills whatever is still running. */
+async function shutdown(child: ChildProcessWithoutNullStreams): Promise<void> {
+  if (child.exitCode === null && child.signalCode === null) {
+    try {
+      child.stdin.end();
+    } catch {
+      /* already closed */
+    }
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, 1_500);
+      child.once("exit", () => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+  }
+  killTree(child.pid);
+}

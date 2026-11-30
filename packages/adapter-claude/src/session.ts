@@ -2,6 +2,7 @@ import { CLAUDE_CAPABILITIES } from "./capabilities.js";
 import { QuotaStore } from "./quota.js";
 import type { ClaudeRuntime, CanUseTool, QueryOptions } from "./runtime.js";
 import type { Capabilities } from "@iris/protocol";
+import type { TokenUsage } from "./usage.js";
 
 export type ApprovalChannel = {
   request(toolName: string, input: Record<string, unknown>, toolUseID: string): Promise<boolean>;
@@ -14,6 +15,10 @@ export type SessionResult = {
   baseUrlUsed: string | null;
   /** Claude session id, for `--resume` on a steer. */
   sessionId?: string | undefined;
+  /** Tool calls the run requested, approved or not. Zero means nothing ran. */
+  toolUses: number;
+  /** Tokens the run read and wrote, when Claude Code reported them. */
+  usage?: TokenUsage | undefined;
 };
 
 export type ClaudeSessionOptions = {
@@ -77,18 +82,30 @@ export class ClaudeSession {
 
     let finalText: string | undefined;
     let sessionId: string | undefined;
+    let toolUses = 0;
+    let usage: TokenUsage | undefined;
     for await (const msg of this.runtime.query(prompt, options)) {
       if (msg.type === "session") sessionId = msg.sessionId;
       else if (msg.type === "assistant") texts.push(msg.text);
+      else if (msg.type === "tool_use") toolUses += 1;
       else if (msg.type === "rate_limits") this.quota.record(msg.limits);
       else if (msg.type === "result") {
         stopReason = msg.stopReason;
         if (msg.text) finalText = msg.text;
+        if (msg.usage) usage = msg.usage;
       }
     }
     // The closing result carries the whole final reply; intermediate narration is not the answer.
     const out = finalText ? [finalText] : texts;
 
-    return { texts: out, stopReason, quota: this.quota.get(), baseUrlUsed, sessionId };
+    return {
+      texts: out,
+      stopReason,
+      quota: this.quota.get(),
+      baseUrlUsed,
+      sessionId,
+      toolUses,
+      ...(usage ? { usage } : {}),
+    };
   }
 }

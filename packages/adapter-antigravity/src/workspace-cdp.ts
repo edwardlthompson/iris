@@ -48,7 +48,9 @@ function launchAntigravityFolder(repoPath: string): boolean {
 }
 
 async function listAgPages(cdpHttp: string): Promise<Array<{ ws: string; title: string }>> {
-  const res = await fetch(`${cdpHttp}/json/list`).catch(() => null);
+  const res = await fetch(`${cdpHttp}/json/list`, { signal: AbortSignal.timeout(1500) }).catch(
+    () => null,
+  );
   if (!res?.ok) return [];
   const rows = (await res.json()) as Array<{
     type?: string;

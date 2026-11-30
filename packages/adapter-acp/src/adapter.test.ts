@@ -4,7 +4,10 @@ import { AcpClient } from "./client.js";
 import { FixtureAgent } from "./fixture.js";
 import { ACP_CAPABILITIES } from "./capabilities.js";
 
-function pair(opts?: ConstructorParameters<typeof FixtureAgent>[2]): {
+function pair(
+  opts?: ConstructorParameters<typeof FixtureAgent>[2],
+  timeoutsMs?: Record<string, number>,
+): {
   client: AcpClient;
   agent: FixtureAgent;
 } {
@@ -13,7 +16,7 @@ function pair(opts?: ConstructorParameters<typeof FixtureAgent>[2]): {
   // agent→client
   const a2c = new PassThrough();
   const agent = new FixtureAgent(c2a, a2c, opts);
-  const client = new AcpClient(c2a, a2c);
+  const client = new AcpClient(c2a, a2c, timeoutsMs);
   return { client, agent };
 }
 
@@ -34,12 +37,12 @@ describe("@iris/adapter-acp session", () => {
     client.on("update", (u) => updates.push(u));
     client.on("permission", (p) => {
       permissions.push(p);
-      client.allowTool(p.id);
+      client.answerPermission(p, "allow");
     });
 
     const init = await client.initialize();
-    expect(init.info.name).toBe("iris-fixture-agent");
-    expect((init.capabilities as { baseUrlOverride?: boolean }).baseUrlOverride).toBe(true);
+    expect(init.agentInfo?.name).toBe("iris-fixture-agent");
+    expect(init.agentCapabilities?.baseUrlOverride).toBe(true);
 
     const sessionId = await client.newSession(process.cwd());
     expect(sessionId).toMatch(/^sess_/);
@@ -48,6 +51,9 @@ describe("@iris/adapter-acp session", () => {
     expect(result.stopReason).toBe("end_turn");
     expect(updates.length).toBeGreaterThanOrEqual(2);
     expect(permissions).toHaveLength(1);
+    expect(agent.lastPermissionOutcome).toEqual({
+      outcome: { outcome: "selected", optionId: "allow-once" },
+    });
 
     client.close();
     agent.close();
@@ -64,7 +70,7 @@ describe("@iris/adapter-acp session", () => {
       client.cancel();
       client.answerElicitation(e.id, "no");
     });
-    client.on("permission", (p) => client.allowTool(p.id));
+    client.on("permission", (p) => client.answerPermission(p, "allow"));
 
     await client.initialize();
     await client.newSession(process.cwd());
@@ -73,5 +79,64 @@ describe("@iris/adapter-acp session", () => {
 
     client.close();
     agent.close();
+  });
+
+  it("answers a permission with the option whose kind matches the decision", async () => {
+    const { client, agent } = pair({ requireApproval: true, streamDelayMs: 1 });
+    client.on("permission", (p) => client.answerPermission(p, "reject"));
+
+    await client.initialize();
+    await client.newSession(process.cwd());
+    await client.prompt("run it");
+
+    expect(agent.lastPermissionOutcome).toEqual({
+      outcome: { outcome: "selected", optionId: "reject-once" },
+    });
+    client.close();
+    agent.close();
+  });
+
+  it("loads a session the agent knows, then sets the mode and the model", async () => {
+    const { client, agent } = pair({ streamDelayMs: 1 });
+    await client.initialize();
+    const sessionId = await client.newSession(process.cwd());
+
+    await client.loadSession(sessionId, process.cwd());
+    expect(client.activeSessionId).toBe(sessionId);
+    await client.setMode("ask");
+    await client.setConfig("model", "fixture-model");
+    expect(agent.lastConfig).toEqual({ configId: "model", value: "fixture-model" });
+    expect(agent.lastMode).toBe("ask");
+
+    client.close();
+    agent.close();
+  });
+
+  it("rejects a load for a session the agent does not know", async () => {
+    const { client, agent } = pair({ streamDelayMs: 1 });
+    await client.initialize();
+    await expect(client.loadSession("sess_missing", process.cwd())).rejects.toThrow(
+      /unknown session/,
+    );
+    client.close();
+    agent.close();
+  });
+
+  it("times out a request that gets no reply", async () => {
+    const c2a = new PassThrough();
+    const a2c = new PassThrough();
+    const client = new AcpClient(c2a, a2c, { initialize: 20 });
+    await expect(client.initialize()).rejects.toThrow(/initialize timed out after 20 ms/);
+    client.close();
+  });
+
+  it("rejects pending requests when stdin fails instead of crashing", async () => {
+    const c2a = new PassThrough();
+    const a2c = new PassThrough();
+    const client = new AcpClient(c2a, a2c);
+    const pending = client.initialize();
+    c2a.destroy(new Error("EPIPE"));
+    await expect(pending).rejects.toThrow(/EPIPE/);
+    client.close();
   });
 });

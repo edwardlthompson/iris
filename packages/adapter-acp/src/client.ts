@@ -2,6 +2,11 @@ import type { Readable, Writable } from "node:stream";
 import { EventEmitter } from "node:events";
 import { NdjsonRpc, type JsonRpcId, type JsonRpcMessage } from "./rpc.js";
 import { ACP_CAPABILITIES } from "./capabilities.js";
+import {
+  pickPermissionOption,
+  type PermissionDecision,
+  type PermissionOption,
+} from "./permission.js";
 import type { Capabilities } from "@iris/protocol";
 
 export type SessionUpdate = {
@@ -13,6 +18,7 @@ export type PermissionRequest = {
   id: JsonRpcId;
   sessionId: string;
   toolCall: { toolCallId: string; title: string; kind?: string };
+  options: PermissionOption[];
 };
 
 export type ElicitationRequest = {
@@ -21,22 +27,49 @@ export type ElicitationRequest = {
   message: string;
 };
 
-type InitResult = {
+export type InitResult = {
   protocolVersion: number;
-  capabilities: Record<string, unknown>;
-  info: { name: string; version: string };
+  agentInfo?: { name: string; version: string };
+  agentCapabilities?: { loadSession?: boolean; [key: string]: unknown };
+  authMethods?: Array<{ id: string; name?: string }>;
 };
 
-/** ACP client: initialise → session → prompt / cancel; surfaces tools + elicitation. */
+/** What session/new, session/load and session/set_* return. Each agent fills different keys. */
+export type SessionResult = {
+  sessionId?: string;
+  modes?: unknown;
+  models?: unknown;
+  configOptions?: unknown;
+};
+
+/** Some agents report usage at the top level of the reply; Grok reports it under `_meta`. */
+export type PromptResult = { stopReason: string; usage?: unknown; _meta?: { usage?: unknown } };
+
+/** Per-method reply limits. session/prompt has none: a turn can run for minutes, so the caller watches for idleness. */
+export const ACP_TIMEOUTS_MS: Record<string, number> = {
+  initialize: 30_000,
+  authenticate: 60_000,
+  "session/new": 60_000,
+  "session/load": 60_000,
+  "session/set_mode": 15_000,
+  "session/set_config_option": 15_000,
+};
+
+/** ACP client: initialise → session → prompt / cancel; surfaces tools, permissions and unknown agent requests. */
 export class AcpClient extends EventEmitter {
   readonly capabilities: Capabilities = ACP_CAPABILITIES;
   private readonly rpc: NdjsonRpc;
   private sessionId: string | null = null;
-  private initialized = false;
+  private session: SessionResult | null = null;
+  private init: InitResult | null = null;
 
-  constructor(stdin: Writable, stdout: Readable) {
+  constructor(
+    stdin: Writable,
+    stdout: Readable,
+    timeoutsMs: Record<string, number> = ACP_TIMEOUTS_MS,
+  ) {
     super();
-    this.rpc = new NdjsonRpc(stdin, stdout);
+    this.rpc = new NdjsonRpc(stdin, stdout, timeoutsMs);
     this.rpc.on("message", (msg: JsonRpcMessage) => this.onAgentMessage(msg));
   }
 
@@ -44,10 +77,19 @@ export class AcpClient extends EventEmitter {
     const result = (await this.rpc.request("initialize", {
       protocolVersion: 1,
       clientInfo: { name: "iris-adapter-acp", version: "0.0.0" },
-      capabilities: { elicitation: {} },
+      clientCapabilities: {},
     })) as InitResult;
-    this.initialized = true;
+    this.init = result;
     return result;
+  }
+
+  get agentSupportsLoad(): boolean {
+    return this.init?.agentCapabilities?.loadSession === true;
+  }
+
+  async authenticate(methodId: string): Promise<void> {
+    this.requireInit();
+    await this.rpc.request("authenticate", { methodId });
   }
 
   async newSession(cwd: string): Promise<string> {
@@ -55,18 +97,49 @@ export class AcpClient extends EventEmitter {
     const result = (await this.rpc.request("session/new", {
       cwd,
       mcpServers: [],
-    })) as { sessionId: string };
+    })) as SessionResult;
+    if (!result?.sessionId) throw new Error("session/new returned no sessionId");
     this.sessionId = result.sessionId;
+    this.session = result;
     return result.sessionId;
   }
 
-  async prompt(text: string): Promise<{ stopReason: string }> {
+  async loadSession(sessionId: string, cwd: string): Promise<void> {
+    this.requireInit();
+    const result = (await this.rpc.request("session/load", {
+      sessionId,
+      cwd,
+      mcpServers: [],
+    })) as SessionResult | null;
+    this.sessionId = sessionId;
+    this.session = result ?? {};
+  }
+
+  /** The last session/new or session/load result: modes, models and config options. */
+  get sessionInfo(): SessionResult | null {
+    return this.session;
+  }
+
+  async setMode(modeId: string): Promise<void> {
     this.requireSession();
-    const result = (await this.rpc.request("session/prompt", {
+    await this.rpc.request("session/set_mode", { sessionId: this.sessionId, modeId });
+  }
+
+  async setConfig(configId: string, value: string): Promise<void> {
+    this.requireSession();
+    await this.rpc.request("session/set_config_option", {
+      sessionId: this.sessionId,
+      configId,
+      value,
+    });
+  }
+
+  async prompt(text: string): Promise<PromptResult> {
+    this.requireSession();
+    return (await this.rpc.request("session/prompt", {
       sessionId: this.sessionId,
       prompt: [{ type: "text", text }],
-    })) as { stopReason: string };
-    return result;
+    })) as PromptResult;
   }
 
   cancel(): void {
@@ -74,12 +147,17 @@ export class AcpClient extends EventEmitter {
     this.rpc.notify("session/cancel", { sessionId: this.sessionId });
   }
 
-  allowTool(requestId: JsonRpcId): void {
-    this.rpc.respond(requestId, { outcome: { outcome: "selected", optionId: "allow" } });
+  /** Answers with the option the agent offered for this decision. No match cancels the request. */
+  answerPermission(request: PermissionRequest, decision: PermissionDecision): void {
+    const option = pickPermissionOption(request.options, decision);
+    const outcome = option
+      ? { outcome: "selected", optionId: option.optionId }
+      : { outcome: "cancelled" };
+    this.rpc.respond(request.id, { outcome });
   }
 
-  denyTool(requestId: JsonRpcId): void {
-    this.rpc.respond(requestId, { outcome: { outcome: "selected", optionId: "reject" } });
+  rejectRequest(id: JsonRpcId, code: number, message: string): void {
+    this.rpc.respondError(id, code, message);
   }
 
   answerElicitation(requestId: JsonRpcId, text: string): void {
@@ -95,12 +173,12 @@ export class AcpClient extends EventEmitter {
   }
 
   private requireInit(): void {
-    if (!this.initialized) throw new Error("call initialize first");
+    if (!this.init) throw new Error("call initialize first");
   }
 
   private requireSession(): void {
     this.requireInit();
-    if (!this.sessionId) throw new Error("call newSession first");
+    if (!this.sessionId) throw new Error("call newSession or loadSession first");
   }
 
   private onAgentMessage(msg: JsonRpcMessage): void {
@@ -112,11 +190,13 @@ export class AcpClient extends EventEmitter {
       const p = msg.params as {
         sessionId: string;
         toolCall: PermissionRequest["toolCall"];
+        options?: PermissionOption[];
       };
       this.emit("permission", {
         id: msg.id,
         sessionId: p.sessionId,
         toolCall: p.toolCall,
+        options: p.options ?? [],
       } satisfies PermissionRequest);
       return;
     }
@@ -127,6 +207,10 @@ export class AcpClient extends EventEmitter {
         sessionId: p.sessionId,
         message: p.message,
       } satisfies ElicitationRequest);
+      return;
+    }
+    if (msg.method && msg.id !== undefined && msg.id !== null) {
+      this.emit("request", msg);
     }
   }
 }
