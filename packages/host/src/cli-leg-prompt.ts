@@ -1,0 +1,66 @@
+import type { AcpTurnResult, PermissionRequest } from "@iris/adapter-acp";
+import type { ApprovalLevel } from "./approval-ladder.js";
+import type { CliSessionStore } from "./cli-sessions.js";
+import type { CliLegSpec } from "./cli-leg-specs.js";
+import { eventsFromUpdate } from "./cli-leg-events.js";
+import { runCliLegTurn, type CliConfigFor } from "./cli-leg-run.js";
+import type { CliRunRecord } from "./cli-run-registry.js";
+
+export type CliStreamEvent = { kind: string; at: number; [key: string]: unknown };
+
+export type CliPromptInput = {
+  spec: CliLegSpec;
+  level: ApprovalLevel;
+  text: string;
+  cwd: string;
+  /** The chat this prompt belongs to. Each chat resumes its own ACP session. */
+  chatKey: string;
+  /** A new chat starts a new session instead of resuming the last one. */
+  newChat: boolean;
+  sessions: CliSessionStore;
+  configOptions?: Array<{ configId: string; value: string }>;
+  configFor?: CliConfigFor;
+  askPhone: (summary: string, request: PermissionRequest) => Promise<boolean>;
+  /** Receives the live-feed events of this turn, as they happen. */
+  stream: (event: CliStreamEvent) => void;
+  /** Registers the turn's cancel so the phone's Stop can end it. Returns the function that forgets it. */
+  trackRun?: (cancel: () => void) => () => void;
+  /** Records the turn's process while it runs, so a host that dies mid-run can end it when it starts again. */
+  runs?: { add: (record: CliRunRecord) => void; remove: (pid: number) => void };
+  now?: () => number;
+};
+
+/**
+ * Runs one prompt on a command-line leg and keeps the chat's session for the next prompt.
+ * The result is the same shape the Claude leg returns, so the caller reports it the same way.
+ */
+export async function runCliPrompt(input: CliPromptInput): Promise<AcpTurnResult> {
+  const now = input.now ?? Date.now;
+  const resume = input.newChat ? null : input.sessions.get(input.spec.id, input.chatKey);
+  const handle = runCliLegTurn({
+    spec: input.spec,
+    level: input.level,
+    prompt: input.text,
+    cwd: input.cwd,
+    resumeSessionId: resume,
+    configOptions: input.configOptions ?? [],
+    ...(input.configFor ? { configFor: input.configFor } : {}),
+    askPhone: input.askPhone,
+    onUpdate: (update) => {
+      for (const event of eventsFromUpdate(update.update, now())) input.stream(event);
+    },
+  });
+  const untrack = input.trackRun?.(handle.cancel) ?? (() => undefined);
+  const pid = handle.pid;
+  if (pid !== undefined) {
+    input.runs?.add({ pid, leg: input.spec.id, command: input.spec.command, startedAt: now() });
+  }
+  try {
+    const result = await handle.result;
+    if (result.sessionId) input.sessions.set(input.spec.id, input.chatKey, result.sessionId);
+    return result;
+  } finally {
+    untrack();
+    if (pid !== undefined) input.runs?.remove(pid);
+  }
+}

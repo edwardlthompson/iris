@@ -1,0 +1,30 @@
+import { ClaudeRunError } from "./claude-failure.js";
+
+/**
+ * Thrown when a leg may already have received the prompt, for example when the Cursor window takes
+ * too long to report that it accepted it. Sending the prompt to another leg then would run it twice.
+ */
+export class AmbiguousSubmitError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "AmbiguousSubmitError";
+  }
+}
+
+/**
+ * True only when the prompt was certainly not sent, so another leg may take it. A command-line run that
+ * has started counts as sent, whatever error it ends with.
+ */
+export function mayFailOver(err: unknown, runStarted = false): boolean {
+  return !runStarted && !(err instanceof AmbiguousSubmitError);
+}
+
+const CREDITS_REFUSAL = /requires usage credits/i;
+
+/**
+ * True when Claude Code refused the model before it ran a single tool, for example Fable 5.2 without
+ * usage credits. Nothing was done, so the next model in the order may take the prompt.
+ */
+export function refusedBeforeRun(err: unknown): boolean {
+  return err instanceof ClaudeRunError && err.toolUses === 0 && CREDITS_REFUSAL.test(err.partial);
+}

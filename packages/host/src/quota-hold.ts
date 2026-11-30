@@ -1,0 +1,76 @@
+import { LIMIT_COOLDOWN_MS } from "./cli-usage.js";
+import { ladderInventory, type LadderModel, type Quota } from "./model-ladder.js";
+
+/**
+ * A reply that only says a model's quota is spent, such as Antigravity's "⚠ Third-party quota reached.
+ * ... Resets in 129h49m5s." Such a reply is not an answer. The models that share the quota are held
+ * until it resets, and when no tool ran, the prompt goes on to the next model in the ladder.
+ */
+
+const NOTICE_CHARS = 300;
+const MINUTE_MS = 60_000;
+const QUOTA_SPENT = /\bquota (?:reached|exceeded|exhausted)\b/i;
+const RESET_IN =
+  /\bresets? in\s+(?:(\d+)\s*d\s*)?(?:(\d+)\s*h\s*)?(?:(\d+)\s*m\s*)?(?:(\d+)\s*s)?/i;
+
+export type QuotaNotice = { retryAt: number };
+
+/**
+ * The time a quota notice says the quota returns, or null when the reply is not a notice. A notice is short,
+ * says the quota is spent, and is marked by a warning sign or by "please switch to". Without a reset time it
+ * waits the default cooldown.
+ */
+export function quotaNoticeIn(text: string, now: number): QuotaNotice | null {
+  const flat = text.trim();
+  if (flat.length === 0 || flat.length > NOTICE_CHARS) return null;
+  const marked = flat.startsWith("⚠") || /please switch to /i.test(flat);
+  if (!marked || !QUOTA_SPENT.test(flat)) return null;
+  const m = RESET_IN.exec(flat);
+  const hours = Number(m?.[1] ?? 0) * 24 + Number(m?.[2] ?? 0);
+  const ms = (hours * 60 + Number(m?.[3] ?? 0)) * MINUTE_MS + Number(m?.[4] ?? 0) * 1000;
+  return { retryAt: now + (ms > 0 ? ms : LIMIT_COOLDOWN_MS.exhausted) };
+}
+
+/** Every row of the ladder on this model's leg and quota, the model included. */
+export function quotaGroupIds(model: LadderModel, quota: Quota): string[] {
+  return ladderInventory(quota)
+    .filter((row) => row.leg === model.leg && row.quota === model.quota)
+    .map((row) => row.id);
+}
+
+export type CliReplyCheck =
+  | { kind: "answer" }
+  | { kind: "retry"; holdIds: string[]; retryAt: number; note: string }
+  | { kind: "report"; holdIds: string[]; retryAt: number; note: string };
+
+/**
+ * What a finished command-line reply means. A quota notice with no tool run is a refusal: nothing ran, so the
+ * next model may take the prompt. Once a tool has run, the notice is the reply and the prompt is not run again
+ * on another model, because the first run may already have changed files.
+ */
+export function checkCliReply(input: {
+  text: string;
+  ranTools: boolean;
+  pick: LadderModel;
+  quota: Quota;
+  now: number;
+}): CliReplyCheck {
+  const notice = quotaNoticeIn(input.text, input.now);
+  if (!notice) return { kind: "answer" };
+  const holdIds = quotaGroupIds(input.pick, input.quota);
+  const until = new Date(notice.retryAt).toLocaleString();
+  if (input.ranTools) {
+    return {
+      kind: "report",
+      holdIds,
+      retryAt: notice.retryAt,
+      note: `${input.pick.label} is out of quota until ${until}. The work so far is in the repo; send the prompt again to continue on another model.`,
+    };
+  }
+  return {
+    kind: "retry",
+    holdIds,
+    retryAt: notice.retryAt,
+    note: `${input.pick.label} is out of quota until ${until}, so the prompt moves to the next model.`,
+  };
+}

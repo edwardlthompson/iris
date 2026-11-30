@@ -17,7 +17,14 @@ import {
   type ClaudeUsageSnapshot,
 } from "@iris/adapter-claude";
 import { readAntigravityActiveModel, scrapeAntigravityUsage } from "@iris/adapter-antigravity";
-import { ladderInventory } from "./model-ladder.js";
+import { readCursorQuota, readGrokQuota, type UsageResult } from "@iris/usage";
+import { antigravityGroups } from "./antigravity-meters.js";
+import { readAntigravityQuota, type AgQuotaResult } from "./antigravity-quota.js";
+import { applyCliMeters } from "./cli-meters.js";
+import { cliLegReadiness } from "./cli-leg-shared.js";
+import { ladderInventory, ladderLabel } from "./model-ladder.js";
+import { creditHolds } from "./credit-memory.js";
+import { applyUsageHolds, familyOf } from "./quota-holds.js";
 import { readActionsMinutes } from "./actions-minutes.js";
 import { pickBestAvailable } from "@iris/router";
 
@@ -28,7 +35,7 @@ export const LEG_CATALOG = [
   {
     id: "cursor",
     label: "Cursor",
-    setup: "Open Cursor with --remote-debugging-port=9222 (start-cursor.ps1).",
+    setup: "Install the Cursor CLI and sign in. Setup sheet does both for you.",
   },
   {
     id: "claude",
@@ -39,7 +46,12 @@ export const LEG_CATALOG = [
   {
     id: "antigravity",
     label: "Antigravity",
-    setup: "Install Antigravity IDE; Iris adapter probes when running.",
+    setup: "Install the Antigravity CLI and sign in. Setup sheet does both for you.",
+  },
+  {
+    id: "grok",
+    label: "Grok Build",
+    setup: "Install Grok Build and sign in. Setup sheet does both for you.",
   },
   { id: "codex", label: "Codex", setup: "Configure OpenAI Codex credentials on the host." },
 ] as { id: string; label: string; setup: string }[];
@@ -81,7 +93,9 @@ export function cursorCredits(): CreditProbe {
 
 async function antigravityReachable(): Promise<boolean> {
   try {
-    const res = await fetch("http://127.0.0.1:9000/json/version");
+    const res = await fetch("http://127.0.0.1:9000/json/version", {
+      signal: AbortSignal.timeout(1500),
+    });
     return res.ok;
   } catch {
     return false;
@@ -92,6 +106,9 @@ let usageCache: {
   at: number;
   live: Awaited<ReturnType<typeof scrapeCursorUsageChip>>;
   anti: Awaited<ReturnType<typeof scrapeAntigravityUsage>>;
+  agy: AgQuotaResult | null;
+  cursorQuota: UsageResult | null;
+  grokQuota: UsageResult | null;
 } | null = null;
 let lastClaudeUse: ClaudeUsageSnapshot | null = null;
 
@@ -110,20 +127,24 @@ export async function snapshotLegs() {
   const cursor = await probeCursorLeg(ide, cursorCredits());
   const flags = candidacyFlags(cursor);
   const credits = await cursorCredits().snapshot();
+  // Cursor and Antigravity answer through their command-line tools now. An open window is not needed.
+  const cursorCli = await cliLegReadiness("cursor");
+  const antigravityCli = await cliLegReadiness("antigravity");
+  const grokCli = await cliLegReadiness("grok");
   const legs = LEG_CATALOG.map((meta) => {
     if (meta.id === "cursor") {
       return {
         id: meta.id,
         label: meta.label,
         setup: meta.setup,
-        hasCredentials: true,
-        quotaOk: flags.quotaOk,
-        available: flags.available,
-        disabledReason: flags.disabledReason,
-        model: flags.model ?? null,
-        rank: 40,
-        enabled: cursor.enabled,
-        connected: cursor.enabled,
+        hasCredentials: cursorCli.ready,
+        quotaOk: cursorCli.ready,
+        available: cursorCli.ready,
+        disabledReason: cursorCli.ready ? undefined : "cli_not_ready",
+        model: cursorCli.ready ? "Auto" : null,
+        rank: cursorCli.ready ? 40 : 0,
+        enabled: cursorCli.ready,
+        connected: cursorCli.ready,
       };
     }
     if (meta.id === "claude") {
@@ -147,14 +168,29 @@ export async function snapshotLegs() {
         id: meta.id,
         label: meta.label,
         setup: meta.setup,
-        hasCredentials: antiUp,
-        quotaOk: antiUp,
-        available: antiUp,
-        disabledReason: antiUp ? undefined : "ide_closed",
-        model: antiUp ? antiModel || "Claude Sonnet 5.5" : null,
-        rank: antiUp ? 30 : 0,
-        enabled: antiUp,
-        connected: antiUp,
+        hasCredentials: antigravityCli.ready,
+        quotaOk: antigravityCli.ready,
+        available: antigravityCli.ready,
+        disabledReason: antigravityCli.ready ? undefined : "cli_not_ready",
+        model: antigravityCli.ready ? antiModel || "Claude Sonnet 5.5" : null,
+        rank: antigravityCli.ready ? 30 : 0,
+        enabled: antigravityCli.ready,
+        connected: antigravityCli.ready,
+      };
+    }
+    if (meta.id === "grok") {
+      return {
+        id: meta.id,
+        label: meta.label,
+        setup: meta.setup,
+        hasCredentials: grokCli.ready,
+        quotaOk: grokCli.ready,
+        available: grokCli.ready,
+        disabledReason: grokCli.ready ? undefined : "cli_not_ready",
+        model: grokCli.ready ? "Grok 4.7" : null,
+        rank: grokCli.ready ? 35 : 0,
+        enabled: grokCli.ready,
+        connected: grokCli.ready,
       };
     }
     return {
@@ -175,12 +211,51 @@ export async function snapshotLegs() {
   const best = pickBestAvailable(ranked);
   const now = Date.now();
   if (!usageCache || now - usageCache.at > 30_000) {
-    const live = await scrapeCursorUsageChip().catch(() => null);
+    // Headless Cursor account first; CDP chip only as fallback when that fails.
+    const cursorQuota = await readCursorQuota().catch(() => null);
+    const liveChip =
+      cursorQuota?.ok && cursorQuota.d7Left !== null
+        ? null
+        : await scrapeCursorUsageChip().catch(() => null);
     const antiProducts = antiUp ? await scrapeAntigravityUsage().catch(() => []) : [];
-    usageCache = { at: now, live, anti: antiProducts };
+    // Antigravity's own usage command. The reader keeps its answer for ten minutes.
+    const agyPath = antigravityCli.ready ? antigravityCli.tool?.path : null;
+    const agy = agyPath ? await readAntigravityQuota(agyPath).catch(() => null) : null;
+    const grokQuota = grokCli.ready ? await readGrokQuota().catch(() => null) : null;
+    usageCache = {
+      at: now,
+      live: liveChip,
+      anti: antiProducts,
+      agy,
+      cursorQuota,
+      grokQuota,
+    };
   }
   const live = usageCache.live;
-  const base = live ?? stubUsage(0);
+  const agyQuota = usageCache.agy;
+  const cursorQuota = usageCache.cursorQuota;
+  const grokQuota = usageCache.grokQuota;
+  const base =
+    live ??
+    (cursorQuota?.ok && cursorQuota.d7Left !== null
+      ? {
+          mode: "left" as const,
+          source: "chip" as const,
+          products: [
+            {
+              id: "cursor",
+              program: "cursor",
+              label: "Cursor",
+              name: "Cursor",
+              models: "From Cursor account",
+              h5Left: cursorQuota.h5Left,
+              d7Left: cursorQuota.d7Left,
+              reset7d: cursorQuota.reset7d ?? "period",
+              h5Disabled: true,
+            },
+          ],
+        }
+      : stubUsage(0));
   const usage = { ...base, products: base.products.map((p) => ({ ...p })) };
   const antiProducts = usageCache.anti;
   for (const product of antiProducts) usage.products.push(product);
@@ -190,9 +265,15 @@ export async function snapshotLegs() {
       program: "claude",
       label: "Claude Code",
       name: "Claude Code",
-      models: shown
-        ? `Session ${shown.sessionLeft}% left · week ${shown.weekLeft}% left`
-        : "Pro · sign in with the Claude Code CLI to load remaining tokens",
+      models: [
+        shown
+          ? `Session ${shown.sessionLeft}% left · week ${shown.weekLeft}% left`
+          : "Pro · sign in with the Claude Code CLI to load remaining tokens",
+        // A model that Claude Code refused for lack of credits is held for a while; say so here.
+        ...Object.entries(creditHolds(Date.now()))
+          .filter(([id]) => id.startsWith("claude:"))
+          .map(([id, minutes]) => `${ladderLabel(id)} out of credits, retry in ${minutes} min`),
+      ].join(" · "),
       h5Left: shown?.sessionLeft ?? null,
       d7Left: shown?.weekLeft ?? null,
       reset5h: shown?.reset5h ?? null,
@@ -215,24 +296,36 @@ export async function snapshotLegs() {
       h5Disabled: true,
     });
   }
+  applyCliMeters({
+    usage,
+    live,
+    cursorReady: cursorCli.ready,
+    antigravityReady: antigravityCli.ready,
+    grokReady: grokCli.ready,
+    antiProducts,
+    agyQuota,
+    cursorQuota,
+    grokQuota,
+    now: Date.now(),
+  });
   usage.source = usage.products.length > 1 ? "chip" : usage.source;
-  const cursorLeft = usage.products.find((p) => p.id === "cursor")?.d7Left ?? null;
-  const groups: Record<string, number | null> = {};
-  for (const p of usage.products) {
-    if (String(p.id).startsWith("ag-")) groups[p.id] = p.h5Left ?? p.d7Left;
+  // A family whose 5-hour or weekly window is empty is held until that window resets. The note goes on its meter.
+  const holds = applyUsageHolds(usage.products, now);
+  for (const product of usage.products) {
+    const note = holds.find((hold) => hold.quota === familyOf(product.id))?.note;
+    if (note) product.models = `${product.models} · ${note}`;
   }
+  const cursorLeft = usage.products.find((p) => p.id === "cursor")?.d7Left ?? null;
+  const antiGroups = antigravityGroups(usage.products, agyQuota?.ok ? agyQuota.quota : null);
   const inventory = ladderInventory({
     cursorLeft,
-    groups,
+    groups: antiGroups,
     claudeOn: claude.loggedIn || Boolean(claudeUse),
-    antiOn: antiUp,
+    antiOn: antigravityCli.ready,
+    grokOn: grokCli.ready,
     poolOn: false,
+    creditsOut: creditHolds(Date.now()),
   });
-  if (!live) {
-    usage.products[0]!.models = "Usage chip unavailable — open Cursor Agents";
-    usage.products[0]!.h5Left = null;
-    usage.products[0]!.d7Left = null;
-  }
   return {
     legs,
     bestLeg: best,
@@ -240,6 +333,7 @@ export async function snapshotLegs() {
     models: inventory,
     poolModels: [],
     usage,
+    antiGroups,
     pickedModel: flags.model ?? credits.bestModel ?? pickForPreset("balanced").id,
   };
 }

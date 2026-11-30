@@ -1,11 +1,14 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { parseApprovalLevel } from "./approval-ladder.js";
 
 export type UiPrefs = {
   preset?: string | undefined;
   model?: string | undefined;
   leg?: string | undefined;
+  /** The approval ladder level for command-line legs: turbo, auto, ask or ultra. */
+  approval?: string | undefined;
 };
 
 const MODES = new Set(["auto", "manual", "savings", "balanced", "performance", "max"]);
@@ -31,6 +34,8 @@ export async function savePrefs(patch: UiPrefs, file?: string): Promise<UiPrefs>
   if (patch.preset && MODES.has(patch.preset)) next.preset = patch.preset;
   if (patch.model && typeof patch.model === "string") next.model = patch.model;
   if (patch.leg && typeof patch.leg === "string") next.leg = patch.leg;
+  const level = parseApprovalLevel(patch.approval);
+  if (level) next.approval = level;
   await mkdir(dirname(path), { recursive: true });
   await writeFile(path, JSON.stringify(next), "utf8");
   return next;

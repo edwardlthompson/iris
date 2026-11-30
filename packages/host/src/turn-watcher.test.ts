@@ -71,4 +71,34 @@ describe("antigravity busy detection and final-reply turn watcher", () => {
       vi.useRealTimers();
     }
   });
+
+  it("gives each run its own completion, so a second run on the same leg does not cancel the first", async () => {
+    vi.useFakeTimers();
+    try {
+      let busy = true;
+      let reply = "old reply";
+      const settled: string[] = [];
+      const watch = (model: string) =>
+        watchIdeTurnCompletion({
+          leg: "antigravity",
+          title: "Iris · Antigravity",
+          modelLabel: model,
+          pollMs: 500,
+          isBusy: async () => busy,
+          readLatestAssistantReply: () => reply,
+          onSettled: (p) => settled.push(p.model),
+        });
+
+      watch("first run");
+      await vi.advanceTimersByTimeAsync(1000);
+      watch("second run");
+      busy = false;
+      reply = "Final agent answer ready.";
+
+      await vi.advanceTimersByTimeAsync(12_000);
+      expect(settled.sort()).toEqual(["first run", "second run"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

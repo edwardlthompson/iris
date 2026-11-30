@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { CHAT_LOG_KEEP_LINES, rememberTurn, splitChatLog } from "./thread-handoff.js";
+import { CHAT_LOG_KEEP_LINES, rememberTurn, splitChatLog, tidyReply } from "./thread-handoff.js";
 import { claudeFailureText } from "./claude-failure.js";
 
 describe("splitChatLog", () => {
@@ -50,6 +50,36 @@ describe("rememberTurn ordering", () => {
       expect(reply.ts).toBeGreaterThan(prompt.ts);
     } finally {
       process.env.IRIS_HOME = before;
+    }
+  });
+});
+
+describe("reply formatting", () => {
+  it("keeps paragraphs, lists and code, and drops only the noise", () => {
+    const raw = "## Result\r\n\r\n\r\n\r\n- one  \r\n- two\r\n\r\n```ts\r\nconst a = 1;\r\n```\r\n";
+    expect(tidyReply(raw)).toBe("## Result\n\n- one\n- two\n\n```ts\nconst a = 1;\n```");
+  });
+
+  it("still removes a pairing code", () => {
+    expect(tidyReply("Open it.\n\nPairing code: 123456\nDone.")).toBe("Open it.\n\nDone.");
+  });
+
+  it("stores the reply with its line breaks, so the chat can show paragraphs", () => {
+    const dir = mkdtempSync(join(tmpdir(), "iris-handoff-"));
+    const before = process.env.IRIS_HOME;
+    process.env.IRIS_HOME = dir;
+    try {
+      rememberTurn("claude", "explain", "First part.\n\nSecond part:\n- a\n- b");
+      const rows = readFileSync(join(dir, "chat-log.jsonl"), "utf8")
+        .trim()
+        .split("\n")
+        .map((l) => JSON.parse(l) as { role: string; text: string });
+      expect(rows.find((r) => r.role === "assistant")!.text).toBe(
+        "First part.\n\nSecond part:\n- a\n- b",
+      );
+    } finally {
+      if (before === undefined) delete process.env.IRIS_HOME;
+      else process.env.IRIS_HOME = before;
     }
   });
 });

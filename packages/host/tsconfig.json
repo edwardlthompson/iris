@@ -10,6 +10,9 @@
   "references": [
     { "path": "../protocol" },
     { "path": "../relay-core" },
+    { "path": "../adapter-acp" },
+    { "path": "../adapter-antigravity" },
+    { "path": "../adapter-claude" },
     { "path": "../adapter-cursor" },
     { "path": "../router" }
   ]

@@ -1,0 +1,59 @@
+import {
+  startAcpTurn,
+  minimalEnv,
+  type AcpTurnHandle,
+  type AcpTurnOptions,
+  type PermissionRequest,
+  type SessionUpdate,
+} from "@iris/adapter-acp";
+import { needsPhoneApproval, type ApprovalLevel } from "./approval-ladder.js";
+import type { CliLegSpec } from "./cli-leg-specs.js";
+
+/** A turn that goes quiet this long is stopped. Pauses while a permission waits for the phone. */
+export const CLI_IDLE_TIMEOUT_MS = 5 * 60_000;
+
+export type CliConfigFor = NonNullable<AcpTurnOptions["configFor"]>;
+
+export type CliLegRunInput = {
+  spec: CliLegSpec;
+  level: ApprovalLevel;
+  prompt: string;
+  cwd: string;
+  resumeSessionId?: string | null;
+  configOptions?: Array<{ configId: string; value: string }>;
+  configFor?: CliConfigFor;
+  idleTimeoutMs?: number;
+  /** Asks the phone about one permission. True means allow. A timeout or a throw means deny. */
+  askPhone: (summary: string, request: PermissionRequest) => Promise<boolean>;
+  onUpdate?: (update: SessionUpdate) => void;
+};
+
+/** One line for the phone's approval prompt: the tool kind and what it will do. */
+export function summarizeRequest(request: PermissionRequest): string {
+  const kind = request.toolCall.kind ?? "tool";
+  return `${kind}: ${request.toolCall.title}`.slice(0, 300);
+}
+
+/**
+ * Runs one turn on a command-line leg. The leg's own permission requests pass through the approval
+ * ladder: a request the level does not ask about is allowed, and every other one waits for the phone.
+ */
+export function runCliLegTurn(input: CliLegRunInput): AcpTurnHandle {
+  const { spec, level } = input;
+  return startAcpTurn({
+    launch: { command: spec.command, args: spec.args, cwd: input.cwd, env: minimalEnv() },
+    prompt: input.prompt,
+    cwd: input.cwd,
+    resumeSessionId: input.resumeSessionId ?? null,
+    mode: spec.modeFor(level),
+    configOptions: input.configOptions ?? [],
+    ...(input.configFor ? { configFor: input.configFor } : {}),
+    authMethodId: spec.authMethodId,
+    idleTimeoutMs: input.idleTimeoutMs ?? CLI_IDLE_TIMEOUT_MS,
+    decide: async (request) => {
+      if (!needsPhoneApproval(level, request.toolCall.kind)) return "allow";
+      return (await input.askPhone(summarizeRequest(request), request)) ? "allow" : "reject";
+    },
+    ...(input.onUpdate ? { onUpdate: input.onUpdate } : {}),
+  });
+}

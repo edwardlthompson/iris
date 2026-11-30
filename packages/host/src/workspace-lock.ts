@@ -1,9 +1,14 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 export type RepoLock = { path: string; name: string; branch: string | null };
+
+/** The lock is read again after this long, so git is not asked on every request. */
+const LOCK_TTL_MS = 10_000;
+
+let cached: { key: string; at: number; lock: RepoLock } | null = null;
 
 function file(): string {
   return join(process.env.IRIS_HOME || join(homedir(), ".iris"), "workspace.json");
@@ -28,8 +33,9 @@ export function setLockedRepo(path: string): RepoLock {
   const root = git(path, ["rev-parse", "--show-toplevel"]);
   if (!root || !existsSync(root)) throw new Error("Not a local git repository");
   const saved = file();
-  mkdirSync(join(saved, ".."), { recursive: true });
+  mkdirSync(dirname(saved), { recursive: true });
   writeFileSync(saved, JSON.stringify({ path: root }, null, 2));
+  cached = null;
   return {
     path: root,
     name: basename(root),
@@ -37,8 +43,7 @@ export function setLockedRepo(path: string): RepoLock {
   };
 }
 
-/** The one repository Iris is allowed to edit. Created once from the host's git root. */
-export function lockedRepo(): RepoLock {
+function readLock(): RepoLock {
   const saved = file();
   if (existsSync(saved)) {
     try {
@@ -55,17 +60,29 @@ export function lockedRepo(): RepoLock {
     }
   }
   const root = git(process.cwd(), ["rev-parse", "--show-toplevel"]) || process.cwd();
-  const lock = {
+  const lock: RepoLock = {
     path: root,
     name: basename(root),
     branch: git(root, ["branch", "--show-current"]),
   };
   try {
-    mkdirSync(join(homedir(), ".iris"), { recursive: true });
+    mkdirSync(dirname(saved), { recursive: true });
     writeFileSync(saved, JSON.stringify({ path: lock.path }, null, 2));
   } catch {
     /* still return the lock for this process */
   }
+  return lock;
+}
+
+/**
+ * The one repository Iris is allowed to edit. Created once from the host's git root. It is read again every
+ * few seconds, so the git calls behind it do not block every request.
+ */
+export function lockedRepo(): RepoLock {
+  const key = `${file()}|${process.cwd()}`;
+  if (cached && cached.key === key && Date.now() - cached.at < LOCK_TTL_MS) return cached.lock;
+  const lock = readLock();
+  cached = { key, at: Date.now(), lock };
   return lock;
 }
 

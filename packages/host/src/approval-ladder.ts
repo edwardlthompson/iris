@@ -1,0 +1,59 @@
+/**
+ * The approval ladder for command-line legs: how much an agent may do before the phone is asked.
+ * Turbo is the most autonomous level, Ultra safe the most careful. Pure rules, no I/O.
+ */
+export const APPROVAL_LEVELS = ["turbo", "auto", "ask", "ultra"] as const;
+export type ApprovalLevel = (typeof APPROVAL_LEVELS)[number];
+
+export const DEFAULT_APPROVAL_LEVEL: ApprovalLevel = "ask";
+
+export const APPROVAL_LABELS: Record<ApprovalLevel, string> = {
+  turbo: "Turbo (YOLO)",
+  auto: "Auto",
+  ask: "Ask",
+  ultra: "Ultra safe",
+};
+
+export const APPROVAL_HINTS: Record<ApprovalLevel, string> = {
+  turbo: "Runs everything without asking.",
+  auto: "Runs reads and edits. Asks before commands, network, delete, move and other tools.",
+  ask: "Runs reads. Asks before edits, commands, network, delete, move and other tools.",
+  ultra: "Asks before every tool use, reads included.",
+};
+
+/** Tool kinds as the Agent Client Protocol names them. Anything else counts as "other". */
+const KNOWN_KINDS = [
+  "read",
+  "search",
+  "think",
+  "edit",
+  "delete",
+  "move",
+  "execute",
+  "fetch",
+  "other",
+] as const;
+export type ToolKind = (typeof KNOWN_KINDS)[number];
+
+const ASKED: Record<ApprovalLevel, ReadonlySet<ToolKind>> = {
+  turbo: new Set<ToolKind>(),
+  auto: new Set<ToolKind>(["execute", "fetch", "delete", "move", "other"]),
+  ask: new Set<ToolKind>(["edit", "execute", "fetch", "delete", "move", "other"]),
+  ultra: new Set<ToolKind>(KNOWN_KINDS),
+};
+
+export function toolKind(raw: string | undefined | null): ToolKind {
+  return (KNOWN_KINDS as readonly string[]).includes(raw ?? "") ? (raw as ToolKind) : "other";
+}
+
+/** True when the phone must answer before this tool request runs. */
+export function needsPhoneApproval(
+  level: ApprovalLevel,
+  rawKind: string | undefined | null,
+): boolean {
+  return ASKED[level].has(toolKind(rawKind));
+}
+
+export function parseApprovalLevel(value: unknown): ApprovalLevel | null {
+  return (APPROVAL_LEVELS as readonly unknown[]).includes(value) ? (value as ApprovalLevel) : null;
+}

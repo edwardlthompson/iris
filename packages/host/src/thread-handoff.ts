@@ -45,11 +45,26 @@ function logFile(): string {
   return join(irisDir(), "chat-log.jsonl");
 }
 
-function clean(text: string): string {
+function stripPairing(text: string): string {
   return text
     .replace(/pairing code\s*[:*]+\s*\**\d{6}\**\.?/gi, "")
-    .replace(/\bcode\s+\**\d{6}\**/gi, "")
-    .replace(/\s+/g, " ")
+    .replace(/\bcode\s+\**\d{6}\**/gi, "");
+}
+
+/** One line, for the short handoff preface and for comparing replies. */
+function clean(text: string): string {
+  return stripPairing(text).replace(/\s+/g, " ").trim();
+}
+
+/**
+ * A reply as it is stored and shown: paragraphs, lists and code keep their line breaks.
+ * Only the noise goes: carriage returns, trailing spaces, and runs of three or more blank lines.
+ */
+export function tidyReply(text: string): string {
+  return stripPairing(text)
+    .replace(/\r\n?/g, "\n")
+    .replace(/[ \t]+$/gm, "")
+    .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
 
@@ -86,7 +101,7 @@ export function handoffPreface(): string {
     })
     .slice(-2);
   if (!rows.length) return "";
-  const lines = rows.map((t) => `${t.leg} ${t.role}: ${t.text.slice(0, 180)}`);
+  const lines = rows.map((t) => `${t.leg} ${t.role}: ${clean(t.text).slice(0, 180)}`);
   return `Earlier Iris chat:\n${lines.join("\n")}`;
 }
 
@@ -96,8 +111,8 @@ export function rememberTurn(
   detail = "",
   meta?: { model?: string; effort?: string; startedAt?: number },
 ): void {
-  const saidRaw = clean(text);
-  const replyRaw = clean(detail) === "submitted" ? "" : clean(detail);
+  const saidRaw = tidyReply(text);
+  const replyRaw = clean(detail) === "submitted" ? "" : tidyReply(detail);
   const said = saidRaw.slice(0, 400);
   const reply = replyRaw.slice(0, 400);
   const ts = Date.now();

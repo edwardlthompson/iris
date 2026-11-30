@@ -33,6 +33,48 @@ function readTail(file: string, maxBytes = 200_000): { lines: string[]; mtimeMs:
   }
 }
 
+/** The Claude desktop app stamps this on each line of a session it writes. Iris and terminal runs do not. */
+const DESKTOP_ENTRYPOINT = "claude-desktop";
+const ENTRYPOINT = /"entrypoint"\s*:\s*"([^"]*)"/;
+/** How far into a transcript to look for the entrypoint, so one very long first line does not hide it. */
+const ENTRYPOINT_SCAN_BYTES = 1_048_576;
+const desktopByFile = new Map<string, { mtimeMs: number; desktop: boolean }>();
+
+/** The entrypoint named on the first line that carries one, or null when no line does. */
+function firstEntrypoint(file: string): string | null {
+  const fd = openSync(file, "r");
+  try {
+    const chunk = Buffer.alloc(65_536);
+    let text = "";
+    let at = 0;
+    while (at < ENTRYPOINT_SCAN_BYTES) {
+      const n = readSync(fd, chunk, 0, chunk.length, at);
+      if (n === 0) break;
+      at += n;
+      text += chunk.toString("utf8", 0, n);
+      const hit = ENTRYPOINT.exec(text);
+      if (hit) return hit[1] ?? null;
+    }
+    return null;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** True when the Claude desktop app wrote this transcript. Those sessions stay out of the phone chat. */
+function isDesktopTranscript(file: string, mtimeMs: number): boolean {
+  const known = desktopByFile.get(file);
+  if (known && known.mtimeMs === mtimeMs) return known.desktop;
+  let desktop = false;
+  try {
+    desktop = firstEntrypoint(file) === DESKTOP_ENTRYPOINT;
+  } catch {
+    /* unreadable here: the parser reports the problem when it reads the file */
+  }
+  desktopByFile.set(file, { mtimeMs, desktop });
+  return desktop;
+}
+
 function listClaudeFiles(): { id: string; proj: string; file: string; mtimeMs: number }[] {
   const base = claudeDir();
   if (!existsSync(base)) return [];
@@ -56,7 +98,10 @@ function listClaudeFiles(): { id: string; proj: string; file: string; mtimeMs: n
       }
     }
   }
-  return out.sort((a, b) => b.mtimeMs - a.mtimeMs);
+  // Filter before the callers take the newest few, or desktop sessions would push Iris's runs out.
+  return out
+    .filter((f) => !isDesktopTranscript(f.file, f.mtimeMs))
+    .sort((a, b) => b.mtimeMs - a.mtimeMs);
 }
 
 function noise(text: string): boolean {

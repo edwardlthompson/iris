@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { routePrompt } from "./route-prompt.js";
+import { fallbackOrder } from "./model-ladder.js";
+import { routePrompt, type QuotaInput } from "./route-prompt.js";
+
+const FULL_QUOTA: QuotaInput = {
+  cursorLeft: 100,
+  groups: {},
+  claudeOn: true,
+  antiOn: true,
+  grokOn: true,
+};
+const TRIVIAL_PROMPT = "Reply with exactly one word: pong. Do not use any tools.";
 
 describe("routePrompt", () => {
   it("pins Manual model without Stage1", () => {
@@ -187,5 +197,86 @@ describe("routePrompt", () => {
     });
     expect(r.pick.leg).toBe("pool");
     expect(r.pick.id).toBe("pool:venice/claude-opus-5-5");
+  });
+
+  it("keeps the Max tier when Max is picked, even for a trivial prompt", () => {
+    const r = routePrompt({ text: TRIVIAL_PROMPT, preset: "max", quota: FULL_QUOTA });
+    expect(r.pick.id).toBe("claude:fable-5.2");
+    expect(r.preset).toBe("max");
+  });
+
+  it("falls back to Antigravity Opus 5.5 High after Fable when Max is picked", () => {
+    const r = routePrompt({ text: TRIVIAL_PROMPT, preset: "max", quota: FULL_QUOTA });
+    const fallbacks = fallbackOrder(r.preset ?? "max", FULL_QUOTA).filter(
+      (m) => m.id !== r.pick.id,
+    );
+    expect(fallbacks[0]?.id).toBe("ag:claude-opus-5.5:high");
+  });
+
+  it("runs a Max prompt on Antigravity when Claude is not signed in and Cursor is out", () => {
+    const r = routePrompt({
+      text: TRIVIAL_PROMPT,
+      preset: "max",
+      quota: {
+        cursorLeft: 0,
+        groups: { "ag-claudegpt": 100 },
+        claudeOn: false,
+        antiOn: true,
+        grokOn: true,
+      },
+    });
+    expect(r.pick.leg).toBe("antigravity");
+    expect(r.pick.remainingPct).toBeGreaterThan(0);
+  });
+
+  it("runs a savings prompt on Antigravity when Cursor is out", () => {
+    const r = routePrompt({
+      text: TRIVIAL_PROMPT,
+      preset: "savings",
+      quota: {
+        cursorLeft: 0,
+        groups: { "ag-claudegpt": 80 },
+        claudeOn: false,
+        antiOn: true,
+        grokOn: false,
+      },
+    });
+    expect(r.pick.leg).toBe("antigravity");
+  });
+
+  it("says when no model it could run has quota left", () => {
+    const r = routePrompt({
+      text: TRIVIAL_PROMPT,
+      preset: "savings",
+      quota: {
+        cursorLeft: 0,
+        groups: { "ag-claudegpt": 0, "ag-gemini": 0 },
+        claudeOn: false,
+        antiOn: true,
+        grokOn: false,
+      },
+    });
+    expect(r.nothingFunded).toBe(true);
+  });
+
+  it("does not flag a route that has a model with quota left", () => {
+    expect(
+      routePrompt({ text: TRIVIAL_PROMPT, preset: "savings", quota: FULL_QUOTA }).nothingFunded,
+    ).toBe(false);
+  });
+  it("sends a savings turn to Claude Haiku when Antigravity Claude is out", () => {
+    const r = routePrompt({
+      text: TRIVIAL_PROMPT,
+      preset: "savings",
+      quota: {
+        cursorLeft: 24,
+        groups: { "ag-claudegpt": 0, "ag-gemini": 66 },
+        claudeOn: true,
+        antiOn: true,
+        grokOn: true,
+      },
+    });
+    expect(r.pick.leg).toBe("claude");
+    expect(r.pick.id).toBe("claude:haiku-5.5");
   });
 });

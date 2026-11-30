@@ -6,7 +6,7 @@ import { lockedRepo } from "./workspace-lock.js";
 
 const execFileAsync = promisify(execFile);
 
-function lockPath(): string {
+export function lockPath(): string {
   try {
     return lockedRepo().path;
   } catch {

@@ -2,6 +2,9 @@
 
 type Waiter = (decision: string) => void;
 
+/** How long a tool waits for the phone before it is denied. */
+export const PHONE_APPROVAL_TIMEOUT_MS = 2 * 60_000;
+
 const pending = new Map<string, Waiter>();
 
 export function requestPhoneApproval(
@@ -15,10 +18,37 @@ export function requestPhoneApproval(
   });
 }
 
+/**
+ * Like requestPhoneApproval, but an answer that never comes counts as the last label (Deny).
+ * The phone is not always reachable, and a tool must not stay blocked waiting for it.
+ */
+export function requestTimedPhoneApproval(
+  id: string,
+  send: (labels: string[]) => void,
+  timeoutMs: number,
+  labels = ["Allow", "Deny"],
+): Promise<string> {
+  const timeoutDecision = labels[labels.length - 1] ?? "Deny";
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      if (pending.delete(id)) resolve(timeoutDecision);
+    }, timeoutMs);
+    requestPhoneApproval(id, send, labels).then((decision) => {
+      clearTimeout(timer);
+      resolve(decision);
+    });
+  });
+}
+
 export function settleApproval(id: string, decision: string): boolean {
   const wait = pending.get(id);
   if (!wait) return false;
   pending.delete(id);
   wait(decision);
   return true;
+}
+
+/** True while an approval with this id is waiting for the phone. */
+export function approvalPending(id: string): boolean {
+  return pending.has(id);
 }
