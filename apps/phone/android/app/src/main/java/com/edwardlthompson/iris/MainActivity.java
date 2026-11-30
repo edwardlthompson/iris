@@ -1,10 +1,38 @@
 package com.edwardlthompson.iris;
 
+import android.os.Bundle;
 import android.view.View;
 import android.webkit.WebView;
+import androidx.activity.OnBackPressedCallback;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
+
+  @Override
+  public void onCreate(Bundle savedInstanceState) {
+    registerPlugin(IrisLinkPlugin.class);
+    super.onCreate(savedInstanceState);
+    // The back button closes an open sheet first, the same as the sheet's close button. The page answers
+    // true when it closed one. With no sheet open the press goes on to the system, and the app leaves.
+    OnBackPressedCallback sheetBack =
+        new OnBackPressedCallback(true) {
+          @Override
+          public void handleOnBackPressed() {
+            WebView webView = getBridge() == null ? null : getBridge().getWebView();
+            if (webView == null) {
+              leaveApp(this);
+              return;
+            }
+            webView.evaluateJavascript(
+                "(window.irisBack && window.irisBack()) === true",
+                (value) -> {
+                  if (!"true".equals(value)) leaveApp(this);
+                });
+          }
+        };
+    getOnBackPressedDispatcher().addCallback(this, sheetBack);
+  }
+
   @Override
   public void onStart() {
     super.onStart();
@@ -12,5 +40,35 @@ public class MainActivity extends BridgeActivity {
     if (webView == null) return;
     webView.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_YES);
     webView.getSettings().setSaveFormData(true);
+  }
+
+  /** Hands a back press to the system's own handling, which leaves the app as it always did. */
+  private void leaveApp(OnBackPressedCallback sheetBack) {
+    sheetBack.setEnabled(false);
+    getOnBackPressedDispatcher().onBackPressed();
+    sheetBack.setEnabled(true);
+  }
+
+  @Override
+  public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+    super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+    if (requestCode == IrisLinkPlugin.REQ_NOTIFY && IrisLinkPlugin.current != null) {
+      IrisLinkPlugin.current.onNotificationResult();
+    }
+    if (requestCode == IrisLinkPlugin.REQ_MIC && IrisLinkPlugin.current != null) {
+      IrisLinkPlugin.current.onMicResult();
+    }
+  }
+
+  @Override
+  public void onResume() {
+    super.onResume();
+    IrisLinkService.setAppForeground(true);
+  }
+
+  @Override
+  public void onPause() {
+    IrisLinkService.setAppForeground(false);
+    super.onPause();
   }
 }
