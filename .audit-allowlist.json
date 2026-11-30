@@ -1,0 +1,35 @@
+{
+  "_comment": "Advisories suppressed from `upd audit` (scripts/lib/audit_allowlist.py). Each entry matches one id + package and stops suppressing after review_by. Do not add real vulnerabilities here; fix them.",
+  "suppressions": [
+    {
+      "id": "RUSTSEC-2026-0543",
+      "package": "chrono",
+      "reason": "Unmaintained-crate notice, no vulnerability or fixed_version. Lockfile-only entry: cargo tree finds no path in the active build graph.",
+      "review_by": "2027-05-31"
+    },
+    {
+      "id": "RUSTSEC-2024-0370",
+      "package": "proc-macro-error",
+      "reason": "Unmaintained-crate notice, no vulnerability or fixed_version. Build-time dependency of the GTK 0.18 chain (Linux only, via tauri -> gtk -> glib-macros).",
+      "review_by": "2027-05-31"
+    },
+    {
+      "id": "RUSTSEC-2026-0371",
+      "package": "zbus_names",
+      "reason": "Unmaintained-crate notice, no vulnerability or fixed_version. Via tauri-plugin-single-instance -> zbus (D-Bus).",
+      "review_by": "2027-05-31"
+    },
+    {
+      "id": "RUSTSEC-2026-0370",
+      "package": "zvariant",
+      "reason": "Unmaintained-crate notice, no vulnerability or fixed_version. Via tauri-plugin-single-instance -> zbus (D-Bus).",
+      "review_by": "2027-05-31"
+    },
+    {
+      "id": "RUSTSEC-2026-0372",
+      "package": "zvariant_derive",
+      "reason": "Unmaintained-crate notice, no vulnerability or fixed_version. Via tauri-plugin-single-instance -> zbus (D-Bus).",
+      "review_by": "2027-05-31"
+    }
+  ]
+}

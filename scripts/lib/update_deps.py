@@ -119,10 +119,14 @@ def pre_release_steps(local: bool) -> list[str]:
     return steps
 
 
+UPD_AUDIT_ARGS = ["audit", "--format", "json", "--no-fail"]
+
+
 def audit_jobs(root: Path) -> list[tuple[list[str], Path | None]]:
     jobs: list[tuple[list[str], Path | None]] = []
     if shutil.which("uvx"):
-        jobs.append((upd_base() + ["audit", "--check"], None))
+        # Filtered by audit_allowlist.split_findings in update_deps_cli.run_upd_audit.
+        jobs.append((upd_base() + UPD_AUDIT_ARGS, None))
     for sub in ("examples/web", "examples/node"):
         if (root / sub / "package-lock.json").is_file() and shutil.which("npm"):
             jobs.append((["npm", "audit", "--audit-level=high"], root / sub))

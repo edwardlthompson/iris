@@ -9,7 +9,9 @@ import sys
 from pathlib import Path
 
 from gradle_apply import HINT as GRADLE_PIN_HINT, apply_env_pins
+from upd_audit_run import run_upd_audit
 from update_deps import (
+    UPD_AUDIT_ARGS,
     audit_jobs,
     discover_langs,
     gradle_fallback_message,
@@ -76,6 +78,8 @@ def main(argv: list[str] | None = None, root: Path | None = None) -> int:
             cmd, cwd = item
             label = " ".join(cmd)
             print(f"=== audit: {label} ===", flush=True)
+            if cmd[-len(UPD_AUDIT_ARGS):] == UPD_AUDIT_ARGS:
+                return label, run_upd_audit(cmd, timeout, root)
             return label, run_cmd(cmd, timeout, cwd)
 
         with ThreadPoolExecutor(max_workers=workers) as pool:
