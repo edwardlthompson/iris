@@ -1,8 +1,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::fs;
+use std::io::{Read, Write};
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{channel, Sender};
+use std::sync::Mutex;
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 use tauri::Manager;
 use tauri::webview::PageLoadEvent;
 
@@ -18,8 +23,14 @@ fn script(name: &str) -> PathBuf {
     repo_root().join("packaging").join("linux").join(name.replace(".ps1", ".sh"))
 }
 
+/// The only scripts the webview may start. A name outside this list never reaches the filesystem.
+const LAUNCHABLE_SCRIPTS: [&str; 2] = ["start-cursor.ps1", "start-antigravity.ps1"];
+
 #[tauri::command]
 fn launch_script(name: String) -> Result<String, String> {
+    if !LAUNCHABLE_SCRIPTS.contains(&name.as_str()) {
+        return Err("script not allowed".into());
+    }
     let path = script(&name);
     if !path.exists() {
         return Err(format!("missing {}", path.display()));
@@ -54,7 +65,7 @@ fn pair_boot_js() -> String {
         .split("\"code\"")
         .nth(1)
         .and_then(|s| s.split('"').nth(1))
-        .filter(|s| s.len() == 6)
+        .filter(|s| s.len() == 6 && s.bytes().all(|b| b.is_ascii_digit()))
         .unwrap_or("692817");
     format!(
         r#"(() => {{
@@ -67,6 +78,123 @@ fn pair_boot_js() -> String {
           }}
         }})()"#
     )
+}
+
+/// One dictation: the Windows recognizer process, the queue of audio chunks, and the thread that writes them.
+struct DictationSession {
+    child: Child,
+    audio: Option<Sender<Vec<u8>>>,
+    writer: Option<JoinHandle<()>>,
+}
+
+#[derive(Default)]
+struct Dictation(Mutex<Option<DictationSession>>);
+
+/// Starts the recognizer. Audio then arrives through `dictate_push` until `dictate_stop`.
+#[tauri::command]
+fn dictate_start(state: tauri::State<'_, Dictation>) -> Result<(), String> {
+    let path = script("dictate.ps1");
+    if !path.exists() {
+        return Err(format!("missing {}", path.display()));
+    }
+    let mut cmd = Command::new("powershell");
+    cmd.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", &path.display().to_string()])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: no console window flashes up
+    }
+    let mut child = cmd.spawn().map_err(|e| e.to_string())?;
+    let mut stdin = child.stdin.take().ok_or("no audio pipe")?;
+    // A thread writes the audio in order, so a slow pipe never holds up the window.
+    let (tx, rx) = channel::<Vec<u8>>();
+    let writer = std::thread::spawn(move || {
+        for chunk in rx {
+            if stdin.write_all(&chunk).is_err() {
+                break;
+            }
+        }
+        // stdin is dropped here: the recognizer sees the end of the audio
+    });
+    let mut slot = state.0.lock().map_err(|e| e.to_string())?;
+    if let Some(mut old) = slot.take() {
+        old.audio.take();
+        let _ = old.child.kill();
+        let _ = old.child.wait();
+        if let Some(w) = old.writer.take() {
+            let _ = w.join();
+        }
+    }
+    *slot = Some(DictationSession { child, audio: Some(tx), writer: Some(writer) });
+    Ok(())
+}
+
+/// Queues one chunk of 16 kHz, 16-bit mono audio for the recognizer.
+#[tauri::command]
+fn dictate_push(state: tauri::State<'_, Dictation>, data: Vec<u8>) -> Result<(), String> {
+    let slot = state.0.lock().map_err(|e| e.to_string())?;
+    let tx = slot
+        .as_ref()
+        .and_then(|session| session.audio.as_ref())
+        .ok_or("not listening")?;
+    tx.send(data).map_err(|_| "the recognizer stopped".to_string())
+}
+
+/// Ends the audio, waits for the recognizer, and returns the words it heard.
+#[tauri::command]
+async fn dictate_stop(state: tauri::State<'_, Dictation>) -> Result<String, String> {
+    let session = {
+        let mut slot = state.0.lock().map_err(|e| e.to_string())?;
+        slot.take()
+    };
+    let Some(session) = session else {
+        return Ok(String::new());
+    };
+    // Waiting and reading block, so they run on a blocking thread instead of the async runtime.
+    tauri::async_runtime::spawn_blocking(move || finish_dictation(session))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Ends the audio, waits up to 30 s for the recognizer, and returns the words it printed.
+fn finish_dictation(mut session: DictationSession) -> Result<String, String> {
+    session.audio.take(); // no more audio: the writer finishes and closes the pipe
+    // Read the output while the recognizer runs, so a full output pipe cannot stall it.
+    let reader = session.child.stdout.take().map(|mut stdout| {
+        std::thread::spawn(move || {
+            let mut out = String::new();
+            let _ = stdout.read_to_string(&mut out);
+            out
+        })
+    });
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        match session.child.try_wait().map_err(|e| e.to_string())? {
+            Some(_) => break,
+            None if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(50)),
+            None => {
+                let _ = session.child.kill();
+                let _ = session.child.wait();
+                break;
+            }
+        }
+    }
+    if let Some(writer) = session.writer.take() {
+        let _ = writer.join();
+    }
+    let out = reader.and_then(|r| r.join().ok()).unwrap_or_default();
+    for line in out.lines() {
+        if let Some(text) = line.strip_prefix("IRIS_DICTATE_TEXT:") {
+            return Ok(text.trim().to_string());
+        }
+        if let Some(message) = line.strip_prefix("IRIS_DICTATE_ERROR:") {
+            return Err(message.trim().to_string());
+        }
+    }
+    Err("the recognizer returned nothing".into())
 }
 
 fn main() {
@@ -122,9 +250,23 @@ fn main() {
                 tray = tray.icon(icon.clone());
             }
             let _ = tray.build(app);
+            // Turn-finished balloons come from the Windows tray notifier. It exits at once if one is already running.
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                let notifier = script("iris-tray.ps1");
+                if notifier.exists() {
+                    let _ = Command::new("powershell")
+                        .args(["-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File"])
+                        .arg(notifier.display().to_string())
+                        .creation_flags(0x0800_0000)
+                        .spawn();
+                }
+            }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![launch_script])
+        .manage(Dictation::default())
+        .invoke_handler(tauri::generate_handler![launch_script, dictate_start, dictate_push, dictate_stop])
         .run(tauri::generate_context!())
         .expect("iris desktop");
 }
