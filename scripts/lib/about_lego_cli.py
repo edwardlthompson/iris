@@ -101,10 +101,12 @@ def strip(root: Path) -> None:
     write_lf(root / "examples/rust/src/lib.rs", lib.replace("pub mod about;\n", ""))
     _copy_stub("rust-main.rs", root / "examples/rust/src/main.rs")
     _cut(root / "examples/rust/src/log.rs", '    let _ = writeln!(stdout, "{}", crate::about::summary());\n')
-    _copy_stub("go-main.go", root / "examples/go/main.go")
-    _cut(root / "examples/go/log.go", "\tfmt.Fprintln(stdout, AboutSummary())\n")
-    go_test = root / "examples/go/about_test.go"
-    write_lf(go_test, _drop_all(go_test.read_text(encoding="utf-8"), r"\nfunc TestAbout[A-Za-z0-9]*\([\s\S]*?\n\}\n"))
+    # The Go stack is optional: skip its strip steps when examples/go was removed.
+    if (root / "examples/go").is_dir():
+        _copy_stub("go-main.go", root / "examples/go/main.go")
+        _cut(root / "examples/go/log.go", "\tfmt.Fprintln(stdout, AboutSummary())\n")
+        go_test = root / "examples/go/about_test.go"
+        write_lf(go_test, _drop_all(go_test.read_text(encoding="utf-8"), r"\nfunc TestAbout[A-Za-z0-9]*\([\s\S]*?\n\}\n"))
     _unlink(root, "examples/node/src/about.ts", "examples/node/src/about.test.ts", "examples/node/src/openapi.test.ts")
     _copy_stub("node-app.ts", root / "examples/node/src/app.ts")
     node_test = root / "examples/node/src/app.test.ts"

@@ -248,7 +248,8 @@ cli_gate() {
   local step="$2"
   case "$stack" in
     rust) command -v cargo >/dev/null 2>&1 || { echo "SKIP rust About $step (cargo not found)"; return 0; } ;;
-    go) command -v go >/dev/null 2>&1 || { echo "SKIP go About $step (go not found)"; return 0; } ;;
+    go) [ -d examples/go ] || { echo "SKIP go About $step (examples/go removed)"; return 0; }
+        command -v go >/dev/null 2>&1 || { echo "SKIP go About $step (go not found)"; return 0; } ;;
     node) command -v npm >/dev/null 2>&1 || { echo "SKIP node About $step (npm not found)"; return 0; } ;;
     python) command -v uv >/dev/null 2>&1 || { echo "SKIP python About $step (uv not found)"; return 0; } ;;
   esac
