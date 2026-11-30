@@ -28,7 +28,7 @@
     "@iris/relay-core": "workspace:*",
     "@iris/router": "workspace:*",
     "@iris/usage": "workspace:*",
-    "zod": "^3.24.1"
+    "zod": "^4.6.6"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
