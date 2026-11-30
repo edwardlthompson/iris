@@ -24,3 +24,12 @@ export {
   type SessionResult,
   type ClaudeSessionOptions,
 } from "./session.js";
+
+export {
+  createAgentParser,
+  describeTool,
+  editEvents,
+  emitAgentEvent,
+  onAgentEvent,
+} from "./agent-events.js";
+export type { AgentEvent, AgentParser } from "./agent-events.js";

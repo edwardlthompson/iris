@@ -6,6 +6,7 @@ export type CdpSession = {
   send(method: string, params?: Record<string, unknown>): Promise<unknown>;
   evaluate(expression: string): Promise<unknown>;
   close(): void;
+  isOpen(): boolean;
 };
 
 type Pending = {
@@ -16,7 +17,9 @@ type Pending = {
 export async function listWorkbenchTargets(
   cdpHttp = "http://127.0.0.1:9222",
 ): Promise<CdpTarget[]> {
-  const res = await fetch(`${cdpHttp.replace(/\/$/, "")}/json/list`);
+  const res = await fetch(`${cdpHttp.replace(/\/$/, "")}/json/list`, {
+    signal: AbortSignal.timeout(1500),
+  });
   if (!res.ok) throw new Error(`CDP list failed: ${res.status}`);
   const targets = (await res.json()) as Array<{
     id: string;
@@ -71,6 +74,9 @@ export function connectCdp(wsUrl: string, timeoutMs = 8000): Promise<CdpSession>
           throw new Error(r.exceptionDetails.exception?.description || "evaluate failed");
         }
         return r.result?.value;
+      },
+      isOpen() {
+        return ws.readyState === ws.OPEN;
       },
       close() {
         try {

@@ -1,0 +1,75 @@
+import { describe, expect, it } from "vitest";
+import { fallbackOrder, ladderInventory, pickDownLadder } from "./model-ladder.js";
+
+// The quota the live status showed: Cursor 24% left, Antigravity Gemini 99.9%, Claude and GPT 59.8%.
+const LIVE_QUOTA = {
+  cursorLeft: 24,
+  groups: { "ag-gemini": 99.87, "ag-claudegpt": 59.8 },
+  claudeOn: true,
+  antiOn: true,
+  grokOn: true,
+  poolOn: false,
+};
+
+describe("max fallback order", () => {
+  it("tries Fable first, then Antigravity's Claude Opus 5.5 High", () => {
+    const ids = fallbackOrder("max", LIVE_QUOTA).map((m) => m.id);
+    expect(ids.slice(0, 2)).toEqual(["claude:fable-5.2", "ag:claude-opus-5.5:high"]);
+  });
+});
+
+const LEVELS = ["max", "performance", "balanced", "savings"] as const;
+const rank = (level: string) => LEVELS.indexOf(level as (typeof LEVELS)[number]);
+const quotas: [string, typeof LIVE_QUOTA][] = [
+  ["live", LIVE_QUOTA],
+  [
+    "everything funded",
+    { ...LIVE_QUOTA, cursorLeft: 100, groups: { "ag-gemini": 100, "ag-claudegpt": 100 } },
+  ],
+  ["Antigravity Claude drained", { ...LIVE_QUOTA, groups: { "ag-gemini": 80, "ag-claudegpt": 0 } }],
+  ["Cursor drained", { ...LIVE_QUOTA, cursorLeft: 0 }],
+  ["Claude Code off", { ...LIVE_QUOTA, claudeOn: false }],
+  ["only Cursor", { ...LIVE_QUOTA, claudeOn: false, antiOn: false, grokOn: false }],
+];
+
+describe("fallback chain", () => {
+  for (const [name, quota] of quotas) {
+    for (const level of LEVELS) {
+      const chain = fallbackOrder(level, quota);
+
+      it(`skips every drained model (${name}, ${level})`, () => {
+        expect(chain.every((m) => m.remainingPct > 0)).toBe(true);
+        const drainedIds = ladderInventory(quota)
+          .filter((m) => m.remainingPct <= 0)
+          .map((m) => m.id);
+        expect(chain.filter((m) => drainedIds.includes(m.id))).toEqual([]);
+      });
+
+      it(`lists each model once (${name}, ${level})`, () => {
+        const ids = chain.map((m) => m.id);
+        expect(new Set(ids).size).toBe(ids.length);
+      });
+
+      it(`descends by score inside the band, then each cheaper band (${name}, ${level})`, () => {
+        const start = rank(level);
+        const exact = chain.filter((m) => rank(m.level) === start);
+        const cheaper = chain.filter((m) => rank(m.level) > start);
+        const richer = chain.filter((m) => rank(m.level) < start);
+        const scores = (list: typeof chain) => list.map((m) => m.score ?? 0);
+        const desc = (xs: number[]) => xs.every((x, i) => i === 0 || xs[i - 1]! >= x);
+        expect(desc(scores(exact))).toBe(true);
+        expect(desc(scores(cheaper))).toBe(true);
+        // Bands never interleave: exact first, then cheaper, then richer.
+        expect(chain).toEqual([...exact, ...cheaper, ...richer]);
+        // A richer model is a last resort, so it climbs from the cheapest up.
+        expect(scores(richer).every((x, i, xs) => i === 0 || xs[i - 1]! <= x)).toBe(true);
+      });
+    }
+  }
+
+  it("picks the first funded model and never a drained one when something is funded", () => {
+    const picked = pickDownLadder("max", { ...LIVE_QUOTA, claudeOn: false });
+    expect(picked.remainingPct).toBeGreaterThan(0);
+    expect(picked.id).toBe("ag:claude-opus-5.5:high");
+  });
+});

@@ -21,7 +21,9 @@ export async function ideWindowTitles(): Promise<IdeTitles> {
     /* Cursor CDP is down */
   }
   try {
-    const res = await fetch("http://127.0.0.1:9000/json/list");
+    const res = await fetch("http://127.0.0.1:9000/json/list", {
+      signal: AbortSignal.timeout(1500),
+    });
     if (res.ok) {
       const rows = (await res.json()) as { type?: string; title?: string; url?: string }[];
       antigravity = rows

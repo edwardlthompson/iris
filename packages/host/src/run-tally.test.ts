@@ -68,6 +68,17 @@ describe("buildRunnerTally", () => {
     });
     expect(two.map((r) => r.activity)).toEqual([null, null]);
   });
+
+  it("adds Claude Code sessions run outside Iris after the other runners", () => {
+    const out = buildRunnerTally({
+      windows: [{ title: "Iris — Cursor", busy: true, activity: null }],
+      antigravity: idle,
+      fallback: { busy: false, label: "Agent", activity: null, since: null },
+      cursorFallback: null,
+      claude: [{ label: "Claude Code · Iris", activity: null, since: 7 }],
+    });
+    expect(out.map((r) => r.label)).toEqual(["Cursor · Iris", "Claude Code · Iris"]);
+  });
 });
 
 describe("cleanWindowTitle", () => {

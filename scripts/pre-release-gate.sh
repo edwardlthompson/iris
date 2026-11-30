@@ -57,28 +57,25 @@ if [ ! -f .template-version ]; then
   echo "MISSING: .template-version"
   ERRORS=$((ERRORS + 1))
 else
-  VERSION="$(tr -d '[:space:]' < .template-version)"
-  echo "OK   .template-version = ${VERSION}"
-  if [ -f .release-please-manifest.json ]; then
-    MANIFEST_VERSION="$(python3 - <<'PY'
+  echo "OK   parent template version = $(tr -d '[:space:]' < .template-version)"
+fi
+
+if [ -f .release-please-manifest.json ]; then
+  RELEASE_VERSION="$(python3 - <<'PY'
 import json
 with open(".release-please-manifest.json", encoding="utf-8") as f:
     print(json.load(f).get(".", "").strip())
 PY
 )"
-    if [ -z "$MANIFEST_VERSION" ]; then
-      echo "FAIL: .release-please-manifest.json missing \".\" version"
-      ERRORS=$((ERRORS + 1))
-    elif [ "$VERSION" != "$MANIFEST_VERSION" ]; then
-      echo "FAIL: .template-version (${VERSION}) != release-please manifest (${MANIFEST_VERSION})"
-      ERRORS=$((ERRORS + 1))
-    else
-      echo "OK   release-please manifest matches .template-version"
-    fi
-  else
-    echo "FAIL: .release-please-manifest.json not found"
+  if [ -z "$RELEASE_VERSION" ]; then
+    echo "FAIL: .release-please-manifest.json missing \".\" version"
     ERRORS=$((ERRORS + 1))
+  else
+    echo "OK   release version = ${RELEASE_VERSION} (release-please manifest)"
   fi
+else
+  echo "FAIL: .release-please-manifest.json not found"
+  ERRORS=$((ERRORS + 1))
 fi
 
 if ! bash scripts/check-license-compliance.sh; then
@@ -105,8 +102,8 @@ echo ""
 echo "REMINDER: Before tagging, trigger the Release workflow via workflow_dispatch:"
 echo "  GitHub -> Actions -> Release -> Run workflow"
 echo "  (.github/workflows/release.yml)"
-if [ -n "$VERSION" ]; then
-  echo "  Confirm CHANGELOG.md [${VERSION}] section and tag match .template-version"
+if [ -n "${RELEASE_VERSION:-}" ]; then
+  echo "  Confirm CHANGELOG.md [${RELEASE_VERSION}] section and tag match the release version"
 fi
 
 if [ "$ERRORS" -gt 0 ]; then

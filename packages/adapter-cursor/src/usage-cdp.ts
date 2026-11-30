@@ -12,6 +12,12 @@ export type UsageProduct = {
   reset5h?: string | null | undefined;
   reset7d?: string | null | undefined;
   h5Disabled?: boolean | undefined;
+  /** The figures are an old reading kept from when the app was open, not a live one. */
+  stale?: boolean | undefined;
+  /** When the kept reading was taken, in milliseconds. */
+  asOf?: number | null | undefined;
+  /** Kept in the list for routing, but not shown on the phone. */
+  hidden?: boolean | undefined;
 };
 
 export type UsageSnapshot = {

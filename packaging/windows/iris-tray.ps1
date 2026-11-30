@@ -3,6 +3,10 @@
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
+# One notifier at a time: the desktop app starts this script, and a second copy exits at once.
+$instance = New-Object System.Threading.Mutex($false, "Global\IrisTrayNotifier")
+if (-not $instance.WaitOne(0)) { exit 0 }
+
 $pairFile = Join-Path $env:USERPROFILE ".iris\pair-code.json"
 $code = "------"
 if (Test-Path $pairFile) {
@@ -36,7 +40,12 @@ $icon = New-Object System.Windows.Forms.NotifyIcon
 Set-TrayIcon $false
 $icon.Visible = $true
 $icon.Text = "Iris $code"
+# Only notices written after this copy started are shown; an old notice from yesterday stays quiet.
 $script:seenNotice = 0
+$noticeFile = Join-Path $env:USERPROFILE ".iris\notify.json"
+if (Test-Path $noticeFile) {
+  try { $script:seenNotice = [double]((Get-Content $noticeFile -Raw | ConvertFrom-Json).at) } catch { }
+}
 $timer = New-Object System.Windows.Forms.Timer
 $timer.Interval = 1500
 $timer.add_Tick({

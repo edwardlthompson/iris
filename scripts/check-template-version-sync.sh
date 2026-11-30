@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Fail when .template-version drifts from .release-please-manifest.json
+# Fail when the parent-template version fields drift from .template-version.
+# The release version in .release-please-manifest.json is separate and is not compared here.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -10,19 +11,12 @@ if [ ! -f .release-please-manifest.json ] || [ ! -f .template-version ]; then
   exit 1
 fi
 
-MANIFEST="$(python3 -c "import json; print(json.load(open('.release-please-manifest.json'))['.'].strip())")"
 VERSION="$(tr -d '[:space:]' < .template-version)"
-
-if [ "$MANIFEST" != "$VERSION" ]; then
-  echo "FAIL: .template-version ($VERSION) != manifest ($MANIFEST)"
-  echo "Fix: bash scripts/sync-template-version.sh"
-  exit 1
-fi
 
 IDX="$(python3 -c "import json; print(json.load(open('TEMPLATE_INDEX.json'))['template_version'])")"
 if [ "$IDX" != "$VERSION" ]; then
   echo "FAIL: TEMPLATE_INDEX template_version ($IDX) != .template-version ($VERSION)"
-  echo "Fix: bash scripts/sync-template-version.sh"
+  echo "Fix: set it to the value in .template-version"
   exit 1
 fi
 
@@ -35,7 +29,7 @@ print(m.group(1) if m else '')
 ")"
 if [ -z "$CFF" ] || [ "$CFF" != "$VERSION" ]; then
   echo "FAIL: CITATION.cff version ($CFF) != .template-version ($VERSION)"
-  echo "Fix: bash scripts/sync-template-version.sh"
+  echo "Fix: set it to the value in .template-version"
   exit 1
 fi
 
@@ -48,28 +42,14 @@ print(m.group(1) if m else '')
 ")"
 if [ -z "$CFF_DATE" ]; then
   echo "FAIL: CITATION.cff missing date-released: YYYY-MM-DD"
-  echo "Fix: bash scripts/sync-template-version.sh"
+  echo "Fix: set it to the value in .template-version"
   exit 1
 fi
 
 PLUGIN="$(python3 -c "import json; print(json.load(open('.cursor-plugin/plugin.json', encoding='utf-8')).get('version',''))")"
 if [ "$PLUGIN" != "$VERSION" ]; then
   echo "FAIL: .cursor-plugin/plugin.json version ($PLUGIN) != .template-version ($VERSION)"
-  echo "Fix: bash scripts/sync-template-version.sh"
-  exit 1
-fi
-
-RP_PLUGIN="$(python3 -c "
-import json
-cfg = json.load(open('release-please-config.json', encoding='utf-8'))
-ok = False
-for item in cfg['packages']['.']['extra-files']:
-    if isinstance(item, dict) and item.get('path') == '.cursor-plugin/plugin.json' and item.get('jsonpath') == '\$.version':
-        ok = True
-print('ok' if ok else '')
-")"
-if [ "$RP_PLUGIN" != "ok" ]; then
-  echo "FAIL: release-please-config extra-files must bump .cursor-plugin/plugin.json \$.version"
+  echo "Fix: set it to the value in .template-version"
   exit 1
 fi
 

@@ -24,9 +24,9 @@ class GitleaksBaselineTests(unittest.TestCase):
 
     def test_allowlist_excludes_sdk_paths(self) -> None:
         text = (ROOT / ".gitleaks.toml").read_text(encoding="utf-8")
-        block = text.split("[allowlist]", 1)[1].split("\n[", 1)[0]
+        allowlists = text.split("[[allowlists]]", 1)[1]
         for banned in ("Android/Sdk", "micromamba", ".local/android", "keystore"):
-            self.assertNotIn(banned, block)
+            self.assertNotIn(banned, allowlists)
 
 
 if __name__ == "__main__":

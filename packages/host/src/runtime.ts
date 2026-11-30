@@ -62,9 +62,12 @@ export async function startHostRuntime(
     // use fingerprint string as key material for the demo relay.
     new TextEncoder().encode(`iris-relay:${fingerprint}`),
   );
+  // The handler answers a failed message with host_error itself, so the relay never sees a rejection.
   const onText = createControlHandler({
     pairing: daemon.pairing,
     fingerprint,
+    // Read at pairing time, so IRIS_TUNNEL_WS as it is now reaches the phone.
+    rungs: () => listTransportRungs(opts?.port ?? 7842),
   });
   const relay = new RelayServer({
     key,

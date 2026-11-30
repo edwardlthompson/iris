@@ -4,7 +4,7 @@ import { buildPoolLadderModels, formatPoolLabel } from "./pool-models.js";
 
 export type LadderModel = {
   id: string;
-  leg: "cursor" | "antigravity" | "claude" | "pool";
+  leg: "cursor" | "antigravity" | "claude" | "pool" | "grok";
   level: "max" | "performance" | "balanced" | "savings";
   rank: number;
   label: string;
@@ -13,6 +13,8 @@ export type LadderModel = {
   score?: number;
   pickerLabel?: string;
   remainingPct: number;
+  /** Minutes until a model that refused for usage credits is tried again. */
+  heldMinutes?: number;
 };
 
 /** Rank is efficiency on the CursorBench frontier (higher first). Dominated rows, including every Grok effort, sit last. */
@@ -178,6 +180,50 @@ const ROWS: Omit<LadderModel, "remainingPct">[] = [
     pickerLabel: "Grok 4.7",
   },
   {
+    id: "grok-build:low",
+    leg: "grok",
+    level: "savings",
+    rank: 40,
+    label: "Grok Build · Grok 4.7 · low",
+    quota: "grok",
+    effort: "low",
+    score: 33.1,
+    pickerLabel: "Grok 4.7",
+  },
+  {
+    id: "grok-build:medium",
+    leg: "grok",
+    level: "balanced",
+    rank: 39,
+    label: "Grok Build · Grok 4.7 · medium",
+    quota: "grok",
+    effort: "medium",
+    score: 34.6,
+    pickerLabel: "Grok 4.7",
+  },
+  {
+    id: "grok-build:high",
+    leg: "grok",
+    level: "performance",
+    rank: 38,
+    label: "Grok Build · Grok 4.7 · high",
+    quota: "grok",
+    effort: "high",
+    score: 36.2,
+    pickerLabel: "Grok 4.7",
+  },
+  {
+    id: "grok-build:xhigh",
+    leg: "grok",
+    level: "performance",
+    rank: 37,
+    label: "Grok Build · Grok 4.7 · xhigh",
+    quota: "grok",
+    effort: "xhigh",
+    score: 37,
+    pickerLabel: "Grok 4.7",
+  },
+  {
     id: "ag:flash",
     leg: "antigravity",
     level: "savings",
@@ -192,19 +238,25 @@ const ROWS: Omit<LadderModel, "remainingPct">[] = [
 
 const LEVELS = ["max", "performance", "balanced", "savings"] as const;
 
-type Quota = {
+export type Quota = {
   cursorLeft: number | null;
   groups: Record<string, number | null>;
   claudeOn: boolean;
   antiOn: boolean;
+  /** The Grok Build command-line leg is ready (installed and signed in). */
+  grokOn?: boolean;
   poolOn?: boolean;
   poolLeft?: number | null;
   poolModel?: string | null;
   poolModels?: string[];
+  /** Models on credit hold, with the minutes until each is tried again. */
+  creditsOut?: Record<string, number>;
 };
 
 function leftOf(row: (typeof ROWS)[number], q: Quota): number {
+  if (q.creditsOut?.[row.id] !== undefined) return 0;
   if (row.leg === "cursor") return q.cursorLeft == null ? 100 : q.cursorLeft;
+  if (row.leg === "grok") return q.grokOn ? 100 : 0;
   if (row.leg === "antigravity") {
     if (!q.antiOn) return 0;
     const named = q.groups[row.quota];
@@ -217,8 +269,25 @@ function leftOf(row: (typeof ROWS)[number], q: Quota): number {
   return q.claudeOn ? 100 : 0;
 }
 
+/** The ids of every ladder model that draws on one quota family, such as "ag-claudegpt". */
+export function rowIdsForQuota(quota: string): string[] {
+  return ROWS.filter((row) => row.quota === quota).map((row) => row.id);
+}
+
+/** The name a ladder model is shown under, or its id when the ladder does not list it. */
+export function ladderLabel(id: string): string {
+  return ROWS.find((row) => row.id === id)?.label ?? id;
+}
+
 export function ladderInventory(q: Quota): LadderModel[] {
-  const base = ROWS.map((row) => ({ ...row, remainingPct: leftOf(row, q) }));
+  const base = ROWS.map((row) => {
+    const held = q.creditsOut?.[row.id];
+    return {
+      ...row,
+      remainingPct: leftOf(row, q),
+      ...(held === undefined ? {} : { heldMinutes: held }),
+    };
+  });
   if (q.poolOn) {
     base.push(
       ...buildPoolLadderModels({
@@ -269,8 +338,20 @@ export function fallbackOrder(level: string, q: Quota): LadderModel[] {
   return [...exact, ...cheaper, ...richer];
 }
 
-/** Best funded model for this band. Same model on two programs follows remaining tokens. */
-export function pickDownLadder(level: string, q: Quota): LadderModel {
-  const models = ladderInventory(q);
-  return fallbackOrder(level, q)[0] ?? models[models.length - 1]!;
+/**
+ * Best funded model for this band among the models `keep` allows. Same model on two programs follows
+ * remaining tokens. When no allowed model has tokens left, the last allowed one comes back, with none.
+ */
+export function pickDownLadder(
+  level: string,
+  q: Quota,
+  keep: (model: LadderModel) => boolean = () => true,
+): LadderModel {
+  const inventory = ladderInventory(q);
+  const allowed = inventory.filter(keep);
+  return (
+    fallbackOrder(level, q).find(keep) ??
+    allowed[allowed.length - 1] ??
+    inventory[inventory.length - 1]!
+  );
 }

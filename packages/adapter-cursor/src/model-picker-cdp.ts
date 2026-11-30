@@ -206,9 +206,10 @@ export async function selectCursorModelEffort(
         await sleep(280);
         let param: { x: number; y: number } | null = null;
         for (const want of EFFORT_LABELS[opts.effort]) {
-          param = (await session.evaluate(
-            `${HELPERS}.paramAt(${JSON.stringify(want)})`,
-          )) as { x: number; y: number } | null;
+          param = (await session.evaluate(`${HELPERS}.paramAt(${JSON.stringify(want)})`)) as {
+            x: number;
+            y: number;
+          } | null;
           if (param) break;
         }
         if (param) {

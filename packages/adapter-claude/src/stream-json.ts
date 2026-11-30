@@ -1,4 +1,5 @@
 import type { ClaudeMessage } from "./runtime.js";
+import { parseTokenUsage } from "./usage.js";
 
 type Block = { type?: string; text?: unknown; id?: unknown; name?: unknown; input?: unknown };
 
@@ -12,6 +13,7 @@ export function parseStreamLine(line: string): ClaudeMessage[] {
     is_error?: boolean;
     result?: unknown;
     session_id?: unknown;
+    usage?: unknown;
     message?: { content?: Block[] };
   };
   try {
@@ -44,9 +46,15 @@ export function parseStreamLine(line: string): ClaudeMessage[] {
     const stopReason = d.is_error || subtype !== "success" ? `error:${subtype}` : "submitted";
     const text = typeof d.result === "string" ? d.result : undefined;
     const sessionId = typeof d.session_id === "string" ? d.session_id : undefined;
+    const usage = parseTokenUsage(d.usage);
     return [
       ...(sessionId ? [{ type: "session" as const, sessionId }] : []),
-      { type: "result", stopReason, ...(text !== undefined ? { text } : {}) },
+      {
+        type: "result",
+        stopReason,
+        ...(text !== undefined ? { text } : {}),
+        ...(usage ? { usage } : {}),
+      },
     ];
   }
   return [];

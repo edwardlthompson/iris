@@ -29,7 +29,7 @@ Optional billed CLI when `CURSOR_API_KEY` is set (never commit it):
 
 ```bash
 # After local install — deny git push in the prompt
-cursor agent --print "Run python3 scripts/agent-run.py watch-agent-gates --once --autofix --scope auto. Do not git push."
+agent -p "Run python3 scripts/agent-run.py watch-agent-gates --once --autofix --scope auto. Do not git push."
 ```
 
 Do not add `push` workflow triggers for this loop. Do not skip hooks.

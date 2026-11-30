@@ -34,6 +34,29 @@ describe("parseStreamOutput (claude -p --output-format stream-json)", () => {
     ]);
   });
 
+  it("reads the token usage a run reports on its closing result", () => {
+    const line = JSON.stringify({
+      type: "result",
+      subtype: "success",
+      is_error: false,
+      result: "Done.",
+      usage: {
+        input_tokens: 2,
+        cache_creation_input_tokens: 100,
+        cache_read_input_tokens: 900,
+        output_tokens: 50,
+      },
+    });
+    expect(parseStreamLine(line)).toEqual([
+      {
+        type: "result",
+        stopReason: "submitted",
+        text: "Done.",
+        usage: { inputTokens: 1002, outputTokens: 50 },
+      },
+    ]);
+  });
+
   it("skips banners, blank lines and partial JSON", () => {
     expect(parseStreamOutput("no stdin data received\n\n{not json\n")).toEqual([]);
   });

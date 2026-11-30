@@ -39,7 +39,7 @@ async function connect(wsUrl: string): Promise<Session> {
 }
 
 async function listPages(cdpHttp: string): Promise<{ ws: string; title: string }[]> {
-  const res = await fetch(`${cdpHttp}/json/list`);
+  const res = await fetch(`${cdpHttp}/json/list`, { signal: AbortSignal.timeout(1500) });
   if (!res.ok) throw new Error(`Antigravity CDP list failed: ${res.status}`);
   const rows = (await res.json()) as Array<{
     type?: string;

@@ -3,6 +3,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { claudeOauthUsage, hasClaudeCredentials } from "./oauth-usage.js";
+import { createAgentParser, emitAgentEvent } from "./agent-events.js";
 import { parseStreamOutput } from "./stream-json.js";
 import type { ClaudeMessage, ClaudeRuntime } from "./runtime.js";
 
@@ -118,6 +119,12 @@ function run(
 /** Agentic runs take minutes; only a hung process should be killed. */
 export const CLAUDE_RUN_LIMIT_MS = 60 * 60 * 1000;
 
+/**
+ * A run that prints nothing this long has most likely lost its model call (the request never returns), so Iris
+ * stops it instead of waiting out the whole hour. Long tool runs print when their result comes back.
+ */
+export const CLAUDE_IDLE_LIMIT_MS = 20 * 60 * 1000;
+
 let activeChild: ChildProcess | null = null;
 let interruptRequested = false;
 
@@ -146,6 +153,7 @@ export function buildClaudeArgs(prompt: string, model?: string, resume?: string)
     "--output-format",
     "stream-json",
     "--verbose",
+    "--include-partial-messages",
     "--permission-mode",
     "bypassPermissions",
     "--allow-dangerously-skip-permissions",
@@ -156,12 +164,24 @@ export function buildClaudeArgs(prompt: string, model?: string, resume?: string)
   return args;
 }
 
-function runToEnd(
+/**
+ * Runs one command to its end. `onLine` gets each stdout line as it arrives. A run that prints nothing for
+ * `idleMs` is stopped, and the result says so (`stalled`).
+ */
+export function runToEnd(
   cmd: string,
   args: string[],
   env?: NodeJS.ProcessEnv,
   signal?: AbortSignal,
-): Promise<{ stdout: string; stderr: string; code: number | null; interrupted: boolean }> {
+  onLine?: (line: string) => void,
+  idleMs = CLAUDE_IDLE_LIMIT_MS,
+): Promise<{
+  stdout: string;
+  stderr: string;
+  code: number | null;
+  interrupted: boolean;
+  stalled: boolean;
+}> {
   return new Promise((resolve, reject) => {
     const child = spawn(cmd, args, {
       windowsHide: true,
@@ -173,17 +193,47 @@ function runToEnd(
     interruptRequested = false;
     let stdout = "";
     let stderr = "";
+    let pending = "";
+    const emitLines = (chunk: string) => {
+      if (!onLine) return;
+      pending += chunk;
+      let cut = pending.indexOf("\n");
+      while (cut >= 0) {
+        const line = pending.slice(0, cut);
+        pending = pending.slice(cut + 1);
+        try {
+          onLine(line);
+        } catch {
+          /* a bad line never stops the run */
+        }
+        cut = pending.indexOf("\n");
+      }
+    };
     const timer = setTimeout(() => killTree(child), CLAUDE_RUN_LIMIT_MS);
+    let stalled = false;
+    const stall = () => {
+      stalled = true;
+      killTree(child);
+    };
+    let idle = setTimeout(stall, idleMs);
+    const rearm = () => {
+      clearTimeout(idle);
+      idle = setTimeout(stall, idleMs);
+    };
     const onAbort = () => killTree(child);
     signal?.addEventListener("abort", onAbort, { once: true });
     child.stdout?.on("data", (b) => {
-      stdout += String(b);
+      const chunk = String(b);
+      stdout += chunk;
+      rearm();
+      emitLines(chunk);
     });
     child.stderr?.on("data", (b) => {
       stderr += String(b);
     });
     const done = () => {
       clearTimeout(timer);
+      clearTimeout(idle);
       signal?.removeEventListener("abort", onAbort);
       if (activeChild === child) activeChild = null;
     };
@@ -193,9 +243,10 @@ function runToEnd(
     });
     child.on("close", (code) => {
       done();
+      if (pending) emitLines("\n");
       const interrupted = interruptRequested;
       interruptRequested = false;
-      resolve({ stdout, stderr, code, interrupted });
+      resolve({ stdout, stderr, code, interrupted, stalled });
     });
   });
 }
@@ -205,12 +256,22 @@ export function createCliClaudeRuntime(): ClaudeRuntime {
   return {
     async *query(prompt, options): AsyncIterable<ClaudeMessage> {
       const args = buildClaudeArgs(prompt, options?.model, options?.resume);
-      const { stdout, stderr, code, interrupted } = await runToEnd(
+      const parser = createAgentParser();
+      const { stdout, stderr, code, interrupted, stalled } = await runToEnd(
         claudeCommand(),
         args,
-        options?.env,
+        // Marks these runs as Iris's own, so the Claude Code hook does not report them a second time.
+        { ...(options?.env ?? process.env), IRIS_ORIGIN: "iris" },
         options?.signal,
+        (line) => {
+          for (const event of parser.line(line)) emitAgentEvent(event);
+        },
       );
+      if (stalled) {
+        throw new Error(
+          `Claude Code printed nothing for ${Math.round(CLAUDE_IDLE_LIMIT_MS / 60_000)} minutes, so Iris stopped it.`,
+        );
+      }
       const messages = parseStreamOutput(stdout);
       const finished = messages.some((m) => m.type === "result");
       if (!finished && interrupted) {

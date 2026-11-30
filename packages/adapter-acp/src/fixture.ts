@@ -8,7 +8,7 @@ export type FixtureOptions = {
   elicit?: boolean;
 };
 
-/** In-process ACP fixture: streams, elicits, tool approval, cancel. */
+/** In-process ACP fixture: streams, elicits, permission options, cancel, load, mode and config. */
 export class FixtureAgent {
   private readonly rpc: NdjsonRpc;
   private readonly sessions = new Map<string, { cancelled: boolean }>();
@@ -16,6 +16,10 @@ export class FixtureAgent {
   private readonly streamDelayMs: number;
   private readonly requireApproval: boolean;
   private readonly elicit: boolean;
+  /** The outcome the client answered the last permission request with. */
+  lastPermissionOutcome: unknown = null;
+  lastMode: string | null = null;
+  lastConfig: { configId: string; value: string } | null = null;
 
   constructor(stdin: Readable, stdout: Writable, opts: FixtureOptions = {}) {
     this.streamDelayMs = opts.streamDelayMs ?? 5;
@@ -49,8 +53,8 @@ export class FixtureAgent {
       this.ready = true;
       this.rpc.respond(id, {
         protocolVersion: 1,
-        capabilities: { session: { prompt: {}, mcp: {} }, baseUrlOverride: true },
-        info: { name: "iris-fixture-agent", version: "0.0.0" },
+        agentCapabilities: { loadSession: true, baseUrlOverride: true },
+        agentInfo: { name: "iris-fixture-agent", version: "0.0.0" },
         authMethods: [],
       });
       return;
@@ -59,10 +63,38 @@ export class FixtureAgent {
       this.rpc.respondError(id, -32600, "not initialized");
       return;
     }
+    const params = (msg.params ?? {}) as {
+      sessionId?: string;
+      modeId?: string;
+      configId?: string;
+      value?: string;
+    };
+    if (method === "authenticate") {
+      this.rpc.respond(id, {});
+      return;
+    }
     if (method === "session/new") {
       const sessionId = `sess_${randomUUID().slice(0, 8)}`;
       this.sessions.set(sessionId, { cancelled: false });
       this.rpc.respond(id, { sessionId });
+      return;
+    }
+    if (method === "session/load") {
+      if (!params.sessionId || !this.sessions.has(params.sessionId)) {
+        this.rpc.respondError(id, -32002, "unknown session");
+        return;
+      }
+      this.rpc.respond(id, {});
+      return;
+    }
+    if (method === "session/set_mode") {
+      this.lastMode = params.modeId ?? null;
+      this.rpc.respond(id, {});
+      return;
+    }
+    if (method === "session/set_config_option") {
+      this.lastConfig = { configId: params.configId ?? "", value: params.value ?? "" };
+      this.rpc.respond(id, {});
       return;
     }
     if (method === "session/prompt") {
@@ -103,9 +135,14 @@ export class FixtureAgent {
         title: "run_tests",
         status: "pending",
       });
-      await this.rpc.request("session/request_permission", {
+      this.lastPermissionOutcome = await this.rpc.request("session/request_permission", {
         sessionId: params.sessionId,
         toolCall: { toolCallId, title: "run_tests", kind: "execute" },
+        options: [
+          { optionId: "allow-once", name: "Allow once", kind: "allow_once" },
+          { optionId: "allow-always", name: "Always allow", kind: "allow_always" },
+          { optionId: "reject-once", name: "Reject", kind: "reject_once" },
+        ],
       });
     }
     if (await this.stopIfCancelled(id, session)) return;

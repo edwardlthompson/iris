@@ -1,8 +1,9 @@
 /**
  * Short-lived cache for chat views. The phone polls chat, changes and live edits every 2s, and
  * each poll used to re-read every IDE transcript. One read now serves all three within the TTL.
+ * An Iris turn clears the cache at once (invalidateChatView), so the TTL only delays changes made outside Iris.
  */
-export const CHAT_VIEW_TTL_MS = 1500;
+export const CHAT_VIEW_TTL_MS = 4000;
 
 type Entry<T> = { at: number; value: T };
 const entries = new Map<string, Entry<unknown>>();

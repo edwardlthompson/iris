@@ -1,4 +1,5 @@
 /** Mirror Cursor editor tabs into the Files strip + search. */
+import { sortAlpha } from "./list-sort.js";
 
 const esc = (s) =>
   String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -391,9 +392,10 @@ export function renderFileHits(tabs, query, { onFocus, inventory = [] } = {}) {
   if (!box) return;
   const q = (query || "").trim();
   const open = new Map((tabs || []).map((t) => [t.name, t]));
-  const names = q || !inventory.length
+  // Typing ranks by match; with no query the list is alphabetical.
+  const names = q
     ? [...new Set([...rankFiles([...open.keys()], q), ...rankFiles(inventory, q)])].slice(0, 60)
-    : [...open.keys(), ...inventory.filter((f) => !open.has(f))].slice(0, 60);
+    : sortAlpha([...new Set([...open.keys(), ...inventory])]).slice(0, 60);
   box.classList.toggle("show", names.length > 0);
   box.innerHTML = (inventory.length ? `<div class="dh"><span>${names.length} of ${inventory.length} files</span></div>` : "") + names
     .map((name) => {

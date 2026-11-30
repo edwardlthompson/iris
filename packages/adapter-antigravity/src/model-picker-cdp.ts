@@ -7,7 +7,9 @@ type CdpSession = {
 };
 
 async function openMainPage(cdpHttp: string): Promise<CdpSession | null> {
-  const res = await fetch(`${cdpHttp}/json/list`).catch(() => null);
+  const res = await fetch(`${cdpHttp}/json/list`, { signal: AbortSignal.timeout(1500) }).catch(
+    () => null,
+  );
   if (!res?.ok) return null;
   const rows = (await res.json()) as Array<{
     type?: string;

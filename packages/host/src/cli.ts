@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { HostDaemon } from "./daemon.js";
 import { FileKeyStore } from "./keystore.js";
+import { configureHoldFile } from "./credit-memory.js";
 import { createLogger } from "./logger.js";
 import { listTransportRungs, startHostRuntime } from "./runtime.js";
 
@@ -23,6 +24,8 @@ async function publishPairCode(fingerprint: string, port: number): Promise<void>
 
 async function main(): Promise<void> {
   const log = createLogger();
+  // Models that ran out stay held until their quota resets, and that survives a restart.
+  configureHoldFile(join(process.env.IRIS_HOME || join(homedir(), ".iris"), "quota-holds.json"));
   const daemon = new HostDaemon({ logger: log, keyStore: new FileKeyStore() });
   const rt = await startHostRuntime(daemon);
   await publishPairCode(rt.fingerprint, rt.port).catch((e) =>

@@ -171,7 +171,10 @@ type ChatMessage = {
 export async function runPoolTurn(
   prompt: string,
   modelId?: string,
-  opts?: { images?: PoolImage[] | undefined; onApproval?: ((summary: string) => Promise<boolean>) | undefined },
+  opts?: {
+    images?: PoolImage[] | undefined;
+    onApproval?: ((summary: string) => Promise<boolean>) | undefined;
+  },
 ): Promise<{ text: string; model: string; stopReason: string; steps: string[] }> {
   const cfg = readPoolConfig();
   if (!cfg || cfg.enabled === false) throw new Error("LiteLLM pool is not configured");

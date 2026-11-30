@@ -1,7 +1,5 @@
 import { publishTurnNotice } from "./turn-notice.js";
 
-const activeTimers = new Map<string, ReturnType<typeof setInterval>>();
-
 export interface WatchTurnOptions {
   leg: "antigravity" | "cursor";
   title: string;
@@ -16,11 +14,9 @@ export interface WatchTurnOptions {
 /**
  * Waits until an async IDE agent (Antigravity or Cursor) has genuinely finished its final reply
  * (3 consecutive non-busy checks after work started) before emitting a single completion notice.
+ * Each call watches one run with its own timer, so a second run on the same leg does not cancel it.
  */
 export function watchIdeTurnCompletion(opts: WatchTurnOptions): void {
-  const prev = activeTimers.get(opts.leg);
-  if (prev) clearInterval(prev);
-
   const pollMs = opts.pollMs ?? 2000;
   const maxWaitMs = opts.maxWaitMs ?? 20 * 60_000;
   const startedAt = Date.now();
@@ -29,11 +25,7 @@ export function watchIdeTurnCompletion(opts: WatchTurnOptions): void {
   let idleStreak = 0;
   let polling = false;
 
-  const stop = () => {
-    const cur = activeTimers.get(opts.leg);
-    if (cur === timer) activeTimers.delete(opts.leg);
-    clearInterval(timer);
-  };
+  const stop = () => clearInterval(timer);
 
   const timer = setInterval(() => {
     if (polling) return;
@@ -71,6 +63,4 @@ export function watchIdeTurnCompletion(opts: WatchTurnOptions): void {
         polling = false;
       });
   }, pollMs);
-
-  activeTimers.set(opts.leg, timer);
 }

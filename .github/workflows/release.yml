@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag for SBOM upload (e.g. v0.9.0); defaults to v.template-version
+        description: Release tag for SBOM upload (e.g. v0.9.0); defaults to v plus the release-please manifest version
         required: false
         type: string
   release:
@@ -31,12 +31,12 @@ jobs:
           GITHUB_REF_NAME: ${{ github.ref_name }}
         run: bash scripts/check-ci-refs.sh --release
 
-      - name: Verify tag matches .template-version
+      - name: Verify tag matches the release version
         run: |
           TAG="${GITHUB_REF#refs/tags/v}"
-          VERSION=$(tr -d '[:space:]' < .template-version)
+          VERSION="$(python3 -c "import json; print(json.load(open('.release-please-manifest.json'))['.'].strip())")"
           if [ "$TAG" != "$VERSION" ]; then
-            echo "Tag v$TAG does not match .template-version ($VERSION)"
+            echo "Tag v$TAG does not match .release-please-manifest.json ($VERSION)"
             exit 1
           fi
 
@@ -80,12 +80,14 @@ jobs:
           INPUT_TAG: ${{ inputs.tag }}
         run: bash scripts/check-ci-refs.sh --release
 
-      - name: Finalize release tag from .template-version
+      - name: Finalize release tag from the release version
         if: steps.tag.outputs.tag == ''
         id: tag_ver
-        run: echo "tag=v$(tr -d '[:space:]' < .template-version)" >> "$GITHUB_OUTPUT"
+        run: |
+          VERSION="$(python3 -c "import json; print(json.load(open('.release-please-manifest.json'))['.'].strip())")"
+          echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
 
-      - name: Verify tag matches .template-version
+      - name: Verify tag matches the release version
         env:
           INPUT_TAG: ${{ inputs.tag }}
           STEP_TAG: ${{ steps.tag.outputs.tag }}
@@ -97,9 +99,9 @@ jobs:
             EFFECTIVE="${STEP_TAG:-$STEP_TAG_VER}"
           fi
           TAG="${EFFECTIVE#v}"
-          VERSION=$(tr -d '[:space:]' < .template-version)
+          VERSION="$(python3 -c "import json; print(json.load(open('.release-please-manifest.json'))['.'].strip())")"
           if [ "$TAG" != "$VERSION" ]; then
-            echo "Tag v$TAG does not match .template-version ($VERSION)"
+            echo "Tag v$TAG does not match .release-please-manifest.json ($VERSION)"
             exit 1
           fi
           echo "EFFECTIVE_TAG=v${VERSION}" >> "$GITHUB_ENV"

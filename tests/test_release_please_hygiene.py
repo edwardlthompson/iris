@@ -26,28 +26,22 @@ class ReleasePleaseHygieneTests(unittest.TestCase):
         self.assertIn("checks: write", text)
         self.assertIn("name='Dependency Review'", text)
 
-    def test_extra_files_include_template_version_and_plugin(self) -> None:
+    def test_release_please_leaves_template_version_files_alone(self) -> None:
+        # The app's release version (manifest) is separate from the parent template version (.template-version).
         cfg = json.loads((ROOT / "release-please-config.json").read_text(encoding="utf-8"))
-        extras = cfg["packages"]["."]["extra-files"]
-        by_path = {
-            (item if isinstance(item, str) else item.get("path")): item for item in extras
-        }
-        tv = by_path.get(".template-version")
-        self.assertIsInstance(tv, dict)
-        self.assertEqual(tv.get("type"), "generic")
-        idx = by_path.get("TEMPLATE_INDEX.json")
-        self.assertIsInstance(idx, dict)
-        self.assertEqual(idx.get("type"), "json")
-        self.assertEqual(idx.get("jsonpath"), "$.template_version")
-        plugin = by_path.get(".cursor-plugin/plugin.json")
-        self.assertIsInstance(plugin, dict)
-        self.assertEqual(plugin.get("type"), "json")
-        self.assertEqual(plugin.get("jsonpath"), "$.version")
+        self.assertNotIn("extra-files", cfg["packages"]["."])
+        manifest = json.loads((ROOT / ".release-please-manifest.json").read_text(encoding="utf-8"))
+        self.assertRegex(manifest["."], r"^\d+\.\d+\.\d+$")
         workflow = (ROOT / ".github" / "workflows" / "release-please.yml").read_text(
             encoding="utf-8"
         )
-        self.assertIn(".cursor-plugin/plugin.json", workflow)
-        self.assertIn(".template-version", workflow)
+        self.assertNotIn("sync-template-version.sh", workflow)
+        self.assertNotIn("git add .template-version", workflow)
+        self.assertIn("changelog_unreleased.py", workflow)
+
+    def test_release_tag_gates_read_the_release_version(self) -> None:
+        text = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+        self.assertGreaterEqual(text.count(".release-please-manifest.json"), 3)
 
     def test_session_state_json_gitignored(self) -> None:
         text = (ROOT / ".gitignore").read_text(encoding="utf-8")
