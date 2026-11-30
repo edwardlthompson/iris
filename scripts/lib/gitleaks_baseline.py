@@ -7,7 +7,7 @@ CONFIG = Path(".gitleaks.toml")
 REQUIRED = (
     "useDefault",
     "sanitize-fixtures",
-    "[allowlist]",
+    "[[allowlists]]",
     "android-local-properties-sdk-dir",
     "sdk\\.dir",
 )
