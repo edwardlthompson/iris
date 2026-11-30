@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+* Headless usage package (`@iris/usage` / `iris-usage`): Cursor remaining via Admin API or local session, xAI prepaid via Management API, Antigravity via `agy`; host polls automatically with CDP as Cursor fallback
 * Live Feed is a scrolling terminal: each edit is a block with file, verb, and +/- lines in order
 * Gear icon (top right) holds Repo, Legs, History, New chat, Routing, and Model
 * Send-mode icon in the composer: queue or steer while the agent is running
@@ -17,10 +18,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 * Header status is a green or red dot; the status details moved into the ⋯ menu
+* Command-line replies are asked for short paragraphs, headings and bullet lists, and stored with their line breaks
+* Turn-complete on the live stream shows a command-line leg's total tokens with the elapsed time
+* Slash commands in `.claude/commands` no longer point at Cursor-only files: the session checkpoint is `.agent/session-state.md`
 * Claude Code runs stream JSON and are no longer killed after 120 seconds
 
 ### Fixed
 
+* The run card stays up from the moment a prompt is sent until the turn ends: it shows the stage (sending, routing, the leg starting, working) and no longer drops for a few seconds
+* The Antigravity usage dial reads "Claude/GPT" for the Claude and GPT group, including GPT-only rows
+* `/save-state` called a script command that does not exist; it now writes the checkpoint by hand
 * Claude Code runs that quit silently: the 120-second kill cut the run mid-edit, then the prompt fell through to another leg
 * Chat and live view were slow: IDE transcripts are now read once per 1.5 s, and the Iris chat log is kept to 300 lines (older rows go to `chat-log.archive.jsonl`)
 
