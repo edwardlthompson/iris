@@ -35,3 +35,12 @@ export function normalizeRunners(runners, fallback) {
   }
   return [];
 }
+
+/** The run card's title: the stage the host reports (for example "Routing to …"), or the idle wording. */
+export function runTitle(stage) {
+  const text = String(stage || "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 80);
+  return text || "Agent is running";
+}

@@ -1,5 +1,5 @@
 /** Shell chrome: mode tabs, sheets, composer (no Screen). UI matches cursor-remote-lite. */
-export const UI_BUILD = 62;
+export const UI_BUILD = 84;
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) =>
@@ -42,11 +42,41 @@ export function applyViews() {
   }
 }
 
+/** Separator position is remembered per device and per orientation (rows in portrait, columns in landscape). */
+const SPLIT_MIN = 28;
+const SPLIT_MAX = 72;
+function splitKey() {
+  return `iris.dualSplit.${isLandscape() ? "landscape" : "portrait"}`;
+}
+function savedSplit() {
+  try {
+    const n = Number(localStorage.getItem(splitKey()));
+    return Number.isFinite(n) && n >= SPLIT_MIN && n <= SPLIT_MAX ? n : null;
+  } catch {
+    return null;
+  }
+}
+function storeSplit(pct) {
+  try {
+    localStorage.setItem(splitKey(), String(pct));
+  } catch {
+    /* storage unavailable: the position lasts for this session only */
+  }
+}
+/** Put the remembered separator back for the current orientation (default when none is saved). */
+export function restoreSplit() {
+  const pct = savedSplit();
+  if (pct === null) document.documentElement.style.removeProperty("--dual-split");
+  else document.documentElement.style.setProperty("--dual-split", `${pct}%`);
+}
+
 function bindSplit() {
   const split = $("paneSplit");
   const main = document.querySelector("main");
   if (!split || !main || split.dataset.bound) return;
   split.dataset.bound = "1";
+  restoreSplit();
+  window.addEventListener("resize", restoreSplit);
   split.addEventListener("pointerdown", (ev) => {
     if (ev.button != null && ev.button !== 0) return;
     split.setPointerCapture(ev.pointerId);
@@ -55,9 +85,10 @@ function bindSplit() {
       const box = main.getBoundingClientRect();
       const land = isLandscape();
       const ratio = land ? (e.clientX - box.left) / box.width : (e.clientY - box.top) / box.height;
-      const pct = Math.round(Math.min(72, Math.max(28, ratio * 100)));
+      const pct = Math.round(Math.min(SPLIT_MAX, Math.max(SPLIT_MIN, ratio * 100)));
       document.documentElement.style.setProperty("--dual-split", `${pct}%`);
       split.setAttribute("aria-valuenow", String(pct));
+      storeSplit(pct);
     };
     const up = (e) => {
       split.classList.remove("dragging");
@@ -88,20 +119,34 @@ function bindToBottom() {
   sync();
 }
 
+/**
+ * Runs a layout change (the composer grows or shrinks, the keyboard opens) and keeps every pane that was at its
+ * end at its end, so the newest chat line and live line rise with the text box instead of sliding under it.
+ */
+export function keepEndWhile(change) {
+  const panes = [$("list"), document.querySelector("#paneLiveView .leFeed")].filter(Boolean);
+  const atEnd = panes.map((el) => el.scrollHeight - el.scrollTop - el.clientHeight < 80);
+  change();
+  panes.forEach((el, i) => {
+    if (atEnd[i]) el.scrollTop = el.scrollHeight;
+  });
+}
+
 function bindComposerGrow() {
   const ta = $("text");
   if (!ta || ta.dataset.grow) return;
   ta.dataset.grow = "1";
-  const fit = () => {
-    const room = Math.round(window.innerHeight * 0.42);
-    if (!ta.value) {
-      ta.style.height = "34px";
-      return;
-    }
-    ta.style.height = "0px";
-    const next = Math.min(Math.max(ta.scrollHeight, 34), room);
-    ta.style.height = `${next}px`;
-  };
+  const fit = () =>
+    keepEndWhile(() => {
+      const room = Math.round(window.innerHeight * 0.42);
+      if (!ta.value) {
+        ta.style.height = "34px";
+        return;
+      }
+      ta.style.height = "0px";
+      const next = Math.min(Math.max(ta.scrollHeight, 34), room);
+      ta.style.height = `${next}px`;
+    });
   ta.addEventListener("input", fit);
   fit();
 }
@@ -114,7 +159,7 @@ export function setMode(next) {
 }
 
 export function setComposerCollapsed(collapsed) {
-  document.body.classList.toggle("composer-collapsed", Boolean(collapsed));
+  keepEndWhile(() => document.body.classList.toggle("composer-collapsed", Boolean(collapsed)));
   $("composerToggle")?.setAttribute("aria-expanded", collapsed ? "false" : "true");
   store.set("composer", collapsed ? "collapsed" : "open");
   saveRepoState({ composer: collapsed ? "collapsed" : "open" });
@@ -132,6 +177,11 @@ function saveRepoState(patch) {
   localStorage.setItem("iris.workspace", JSON.stringify(all));
 }
 
+// The open sheet owns one history entry. The Android back button and desktop back navigation then close
+// the sheet, the same as its close button, instead of leaving the app.
+let sheetOpen = false;
+let entryOnStack = false;
+
 export function openSheet(html) {
   const sheet = $("sheet");
   const shade = $("shade");
@@ -140,13 +190,59 @@ export function openSheet(html) {
   sheet.innerHTML = html;
   sheet.classList.add("open");
   shade.classList.add("open");
+  sheetOpen = true;
+  if (!entryOnStack) {
+    entryOnStack = true;
+    try {
+      history.pushState({ irisSheet: true }, "");
+    } catch {
+      /* no history API: the close button still works */
+    }
+  }
+}
+
+function hideSheet() {
+  $("sheet")?.classList.remove("open", "top");
+  $("shade")?.classList.remove("open");
 }
 
 export function closeSheet() {
-  const sheet = $("sheet");
-  sheet?.classList.remove("open", "top");
-  $("shade")?.classList.remove("open");
+  hideSheet();
+  sheetOpen = false;
+  if (!entryOnStack) return;
+  // The entry is dropped a tick later, so a sheet opened from this one in the same tick keeps it.
+  setTimeout(() => {
+    if (sheetOpen || !entryOnStack) return;
+    entryOnStack = false;
+    try {
+      history.back();
+    } catch {
+      /* nothing more to undo */
+    }
+  }, 0);
 }
+
+// Back on Android, or back navigation on the desktop app, pops the sheet's entry: that closes the sheet.
+window.addEventListener("popstate", () => {
+  // Our own history.back() lands here after its entry is already cleared, so it is ignored.
+  if (!entryOnStack) return;
+  entryOnStack = false;
+  sheetOpen = false;
+  hideSheet();
+});
+
+// Escape closes an open sheet on the desktop app.
+document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape" && sheetOpen) closeSheet();
+});
+
+// The Android back button asks the page first (MainActivity). An open sheet closes and this answers true.
+// With no sheet open it answers false, and the app leaves as it did before.
+window.irisBack = () => {
+  if (!sheetOpen) return false;
+  closeSheet();
+  return true;
+};
 
 export function setGateOpen(open) {
   $("gate")?.classList.toggle("open", open);
@@ -235,10 +331,15 @@ export function bindShell({ onUnpair, getConn, getOverflow, onSettings } = {}) {
 
   const vv = window.visualViewport;
   if (vv) {
-    const fit = () => {
-      document.body.style.height = `${vv.height}px`;
-    };
+    // When the keyboard opens, iOS and Android scroll the visual viewport: the app follows its top as well as its height,
+    // so the composer and the chat above it stay on screen together.
+    const fit = () =>
+      keepEndWhile(() => {
+        document.body.style.top = `${vv.offsetTop}px`;
+        document.body.style.height = `${vv.height}px`;
+      });
     vv.addEventListener("resize", fit);
+    vv.addEventListener("scroll", fit);
     fit();
   }
 }

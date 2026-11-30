@@ -1,5 +1,14 @@
 /** Composer tool sheets: Legs, History, Preset, Model, Usage. */
+import { agDialLabel } from "./ag-dial.js";
 import { closeSheet, openSheet } from "./shell.js";
+import {
+  PROGRAM_SORT_OPTIONS,
+  loadProgramSort,
+  remainingPct,
+  saveProgramSort,
+  sortAlpha,
+  sortPrograms,
+} from "./list-sort.js";
 
 const PRESETS = [
   { id: "auto", label: "Auto", hint: "Pick the model from the task" },
@@ -87,7 +96,7 @@ export function autoModelForPreset(preset, lastAuto, _activeLeg, models) {
 }
 
 export function showLegsSheet(legs, { activeLeg, onAdd }) {
-  const rows = (legs || [])
+  const rows = sortAlpha(legs || [], (l) => l.label || l.id)
     .map((l) => {
       const on = l.connected || l.enabled;
       const isCur = l.id === activeLeg;
@@ -128,7 +137,7 @@ export function showHistorySheet(conversations, activeId, { onPick, loading = fa
 }
 
 export function showRepoSheet(repos, currentPath, { onPick } = {}) {
-  const rows = (repos || [])
+  const rows = sortAlpha(repos || [], (r) => r.name)
     .map((r) => {
       const cur = r.path && currentPath && r.path === currentPath ? " cur" : "";
       const sub = r.cloned ? (r.branch || r.path || "") : "On GitHub, not cloned";
@@ -158,7 +167,7 @@ export function showPresetSheet(current, { onPick }) {
  */
 export function showModelSheet(models, picked, { locked = false, activeLeg = "", onPick, onUnlockManual } = {}) {
   const list = (models || []).length ? models : GROK_MODELS;
-  const ranked = [...list].sort((a, b) => (b.rank ?? 0) - (a.rank ?? 0) || (b.score ?? 0) - (a.score ?? 0));
+  const ranked = sortAlpha(list, (m) => m.label || modelShortLabel(m.id || m));
   const rowHtml = (m) => {
     const id = m.id || m;
     const label = m.label || modelShortLabel(id);
@@ -168,7 +177,8 @@ export function showModelSheet(models, picked, { locked = false, activeLeg = "",
     if (m.leg) parts.push(m.leg);
     if (m.level) parts.push(m.level);
     if (m.effort) parts.push(m.effort);
-    if (m.remainingPct === 0) parts.push("no quota");
+    if (m.heldMinutes) parts.push(`no credits · retry in ${m.heldMinutes} min`);
+    else if (m.remainingPct === 0) parts.push("no quota");
     const sub = locked
       ? on
         ? `${parts.join(" · ")} · active`
@@ -273,7 +283,7 @@ function appMark(key) {
       ? `<path d="M6 5l13 5-5.2 1.2L11 17z" fill="currentColor"/>`
       : k === "claude"
         ? `<path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="12" cy="12" r="2.4" fill="currentColor"/>`
-        : k === "antigravity"
+        : (k === "antigravity" || k === "antigravity-cli")
           ? `<circle cx="12" cy="12" r="2" fill="currentColor"/><ellipse cx="12" cy="12" rx="8" ry="3.2" fill="none" stroke="currentColor" stroke-width="1.5" transform="rotate(28 12 12)"/><ellipse cx="12" cy="12" rx="8" ry="3.2" fill="none" stroke="currentColor" stroke-width="1.5" transform="rotate(-28 12 12)"/>`
           : k === "actions"
             ? `<circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 8.5v7l6-3.5z" fill="currentColor"/>`
@@ -292,21 +302,29 @@ export function renderUsageBar(el, usage, { onOpen } = {}) {
   el.hidden = false;
   const groups = [];
   for (const p of products) {
-    // Antigravity: two dials (Gemini, Claude); the Argon group stays in the sheet only.
-    const ag = p.program === "antigravity";
-    if (ag && !/gemini|claude/i.test(p.id)) continue;
-    const key = ag ? p.id : p.program || p.id;
+    if (p.hidden) continue;
+    // Antigravity: a dial for each model family (Gemini, Claude). Its other figures stay in the sheet only.
+    const ag = p.program === "antigravity" || p.program === "antigravity-cli";
+    const single = p.id === "agy-cli";
+    const dial = ag && !single ? agDialLabel(p) : null;
+    if (ag && !single && !dial) continue;
+    const key = dial ? p.id : p.program || p.id;
     let g = groups.find((row) => row.key === key);
     if (!g) {
-      const label = ag ? (/gemini/i.test(p.id) ? "Gemini" : "Claude") : p.label || key;
-      g = { key, mark: p.program || key, label, items: [] };
+      g = { key, mark: p.program || key, label: dial || p.label || key, items: [] };
       groups.push(g);
     }
     g.items.push(p);
   }
-  el.innerHTML = groups
+  lastBar = { el, usage, onOpen };
+  const repOf = (g) => g.items.slice().sort((a, b) => (a.d7Left ?? 101) - (b.d7Left ?? 101))[0];
+  const ordered = sortPrograms(groups, loadProgramSort(), {
+    label: (g) => g.label,
+    left: (g) => remainingPct(repOf(g)),
+  });
+  el.innerHTML = ordered
     .map((g) => {
-      const p = g.items.slice().sort((a, b) => (a.d7Left ?? 101) - (b.d7Left ?? 101))[0];
+      const p = repOf(g);
       const has5 = p.h5Left != null && Number.isFinite(Number(p.h5Left));
       const h5Dis = Boolean(p.h5Disabled);
       const n5 = has5 ? Math.max(0, Math.min(100, Math.round(p.h5Left))) : null;
@@ -327,7 +345,7 @@ export function renderUsageBar(el, usage, { onOpen } = {}) {
           ? `<span class="uSep">—</span><span class="uSep">/</span><span class="${c7.cls}">${n7}</span>`
           : `<span class="${c5.cls}">${n5}</span><span class="uSep">/</span><span class="${c7.cls}">${n7}</span>`
         : `<span class="${c7.cls}">${n7}%</span>`;
-      return `<button type="button" class="uChip" data-usage-chip="${esc(g.key)}" title="${esc(title)}" aria-label="${esc(title)}">${appMark(g.mark)}${quotaRingSvg(n5, n7, h5Dis)}<span class="uMeta"><span class="uName">${esc(g.label)}</span><span class="uNums">${nums}</span></span></button>`;
+      return `<button type="button" class="uChip${p.stale ? " uStale" : ""}" data-usage-chip="${esc(g.key)}" title="${esc(title)}" aria-label="${esc(title)}">${appMark(g.mark)}${quotaRingSvg(n5, n7, h5Dis)}<span class="uMeta"><span class="uName">${esc(g.label)}</span><span class="uNums">${nums}</span></span></button>`;
     })
     .join("");
   el.onclick = (ev) => {
@@ -336,14 +354,35 @@ export function renderUsageBar(el, usage, { onOpen } = {}) {
   };
 }
 
+/** Last usage bar and usage data, so a sort change can repaint both without a host round trip. */
+let lastBar = null;
+let lastUsageForSort = null;
+
+function onProgramSortClick(ev) {
+  const btn = ev.target.closest?.("[data-program-sort]");
+  if (!btn) return;
+  saveProgramSort(btn.getAttribute("data-program-sort"));
+  if (lastBar) renderUsageBar(lastBar.el, lastBar.usage, { onOpen: lastBar.onOpen });
+  if (lastUsageForSort) showUsageSheet(lastUsageForSort);
+}
+
 export function showUsageSheet(usage) {
   const products = usage?.products || [];
+  lastUsageForSort = usage;
   if (!products.length) {
     openSheet(`<p class="hint">No usage data yet. Pair with the host.</p><button type="button" class="opt" data-close>Close</button>`);
     document.getElementById("sheet")?.classList.add("top");
     return;
   }
-  const cards = products
+  const mode = loadProgramSort();
+  const sortRow = `<div class="sortRow" role="group" aria-label="Sort programs">${PROGRAM_SORT_OPTIONS.map(
+    ([id, label]) =>
+      `<button type="button" class="sortBtn${id === mode ? " on" : ""}" data-program-sort="${id}" aria-pressed="${id === mode}">${label}</button>`,
+  ).join("")}</div>`;
+  const cards = sortPrograms(
+    products.filter((p) => !p.hidden),
+    mode,
+  )
     .map((p) => {
       const has5 = p.h5Left != null && Number.isFinite(Number(p.h5Left));
       const h5Dis = Boolean(p.h5Disabled);
@@ -362,6 +401,9 @@ export function showUsageSheet(usage) {
       return `<div class="uSheetCard"><div class="uSheetHead">${quotaRingSvg(n5, n7, h5Dis)}<div><div class="uSheetTitle">${esc(p.name || p.label)}</div><div class="uSheetSub">${esc(p.models || "Cursor")}</div></div></div>${row7}${row5}</div>`;
     })
     .join("");
-  openSheet(`${cards}<button type="button" class="opt" data-close>Close</button>`);
-  document.getElementById("sheet")?.classList.add("top");
+  openSheet(`${sortRow}${cards}<button type="button" class="opt" data-close>Close</button>`);
+  const sheet = document.getElementById("sheet");
+  sheet?.removeEventListener("click", onProgramSortClick);
+  sheet?.addEventListener("click", onProgramSortClick);
+  sheet?.classList.add("top");
 }

@@ -9,10 +9,27 @@ import {
   setUnread,
 } from "./shell.js";
 import { renderActionBar, renderQuestions, renderQueue } from "./bars-ui.js";
-import { renderChat } from "./chat-ui.js";
+import {
+  isNativeApp,
+  isNativeLinkRunning,
+  pairedRungs,
+  startNativeLink,
+  stopNativeLink,
+} from "./native-link.js";
+import {
+  openOnboarding,
+  receiveCliInstallResult,
+  receiveCliProgress,
+  receiveCliStatus,
+  setCliSender,
+} from "./onboarding.js";
+import { singleFlight } from "./single-flight.js";
+import { renderChat, setRunBusy, setRunStage } from "./chat-ui.js";
+import { bindVoice } from "./voice-ui.js";
 import { renderChangedFiles, renderEditorTabs, renderFileHits, showDiff, showWorkspaceFile, hideWorkspaceFile } from "./files-ui.js";
-import { liveFeedLastId, renderLiveEditPane } from "./live-edit-ui.js";
-import { SEND_MODES, THEMES, showSendModeSheet, showSettingsSheet } from "./settings-sheet.js";
+import { liveFeedLastId, pushAgentEvents, renderLiveEditPane, showStreamHistory } from "./live-edit-ui.js";
+import { SEND_MODES, THEMES, showApprovalSheet, showSendModeSheet, showSettingsSheet } from "./settings-sheet.js";
+import { APPROVAL_LABELS, DEFAULT_APPROVAL, parseApprovalLevel } from "./approval-model.js";
 import {
   autoModelForPreset,
   isManual,
@@ -27,6 +44,8 @@ import {
   showRepoSheet,
   showUsageSheet,
 } from "./tools-ui.js";
+
+bindVoice();
 
 const form = document.getElementById("pair-form");
 const codeEl = document.getElementById("gateInput");
@@ -45,6 +64,7 @@ let holdSince = 0;
 let queued = [];
 let qSeq = 0;
 let idlePollCount = 0;
+let activeRunners = [];
 let lastTurnNotifiedAt = 0;
 let liveEditOn = localStorage.getItem("iris.liveEdit") !== "off";
 let pinnedLiveFile = null;
@@ -74,8 +94,16 @@ function syncLiveModeUi() {
   if (liveEditOn && ws?.readyState === WebSocket.OPEN) ws.send(liveRequest());
 }
 
+/** The pinned run card follows the run state at once: up on send, down on the final reply. */
+function refreshRunPin() {
+  // The stage belongs to one turn: once the turn is over, the next one starts from "Sending…".
+  if (!holdRun) setRunStage("");
+  setRunBusy(holdRun);
+}
+
 function paintQueue() {
-  renderQueue(queueBar, { queued }, (act) => {
+  refreshRunPin();
+  renderQueue(queueBar, { queued, busy: false, runners: activeRunners }, (act) => {
     if (act.action === "stop") {
       sending = false;
       holdRun = false;
@@ -178,6 +206,8 @@ let editorPoll = null;
 let pendingHistory = false;
 let pendingRepos = false;
 let activeLeg = localStorage.getItem("iris.leg") || "cursor";
+/** Approval ladder for command-line legs: turbo, auto, ask (default) or ultra. The host keeps the copy that counts. */
+let approval = parseApprovalLevel(localStorage.getItem("iris.approval")) ?? DEFAULT_APPROVAL;
 let activeRung = "lan";
 
 const saved = localStorage.getItem("iris.ws");
@@ -200,6 +230,11 @@ function applyShared(prefs) {
   if (prefs.leg) {
     activeLeg = prefs.leg;
     localStorage.setItem("iris.leg", activeLeg);
+  }
+  const level = parseApprovalLevel(prefs.approval);
+  if (level) {
+    approval = level;
+    localStorage.setItem("iris.approval", approval);
   }
   syncChips();
 }
@@ -315,10 +350,15 @@ function shrinkImage(file) {
 }
 
 function sendPrompt(text, extra = {}) {
+  // Follow the new prompt down the chat, so the run card and the reply are in view.
+  const chatList = document.getElementById("list");
+  if (chatList) chatList.scrollTop = chatList.scrollHeight;
   sending = true;
   holdRun = true;
   sawBusy = false;
   holdSince = Date.now();
+  // Shown at once, before the host has reported anything, so the card never looks idle after a send.
+  setRunStage("Sending your prompt…");
   paintQueue();
   const payload = { type: "prompt", text, preset, leg: activeLeg, ...extra };
   if (pendingPhotos.length) {
@@ -333,6 +373,7 @@ function sendPrompt(text, extra = {}) {
 
 function unpair() {
   localStorage.removeItem("iris.deviceToken");
+  void stopNativeLink();
   stopChatPoll();
   const old = ws;
   ws = null;
@@ -401,12 +442,26 @@ function paintRepo(lock) {
 
 function applyPaired(msg) {
   if (msg.token) localStorage.setItem("iris.deviceToken", msg.token);
+  // The host's current rungs (a tunnel URL changes when cloudflared restarts): remember them for the next walk.
+  const fresh = pairedRungs(msg);
+  if (fresh) localStorage.setItem("iris.rungs", JSON.stringify(fresh));
   setGateOpen(false);
+  // Android: the foreground service keeps its own socket so turn notifications arrive in the background.
+  // Start it only if it is not already running, so a resume does not drop a working native socket.
+  if (!isNativeLinkRunning()) void startNativeLink(savedRungs(), localStorage.getItem("iris.deviceToken") || "");
+  // Host preferences always apply, so a leg or model changed on the desktop is picked up on reconnect.
   applyShared(msg.prefs);
-  setStatusMsg(`Paired · ${activeRung}`);
-  if (typeof Notification !== "undefined" && Notification.permission === "default") {
-    Notification.requestPermission().catch(() => {});
+  // A device that joins in the middle of a prompt asks for the recent activity, so it can scroll back.
+  ws?.send(JSON.stringify({ type: "stream_history", limit: 2 }));
+  if (!quietResume) {
+    // A fresh pairing: ask for web notifications and offer the Android onboarding if it is unfinished.
+    if (typeof Notification !== "undefined" && Notification.permission === "default") {
+      Notification.requestPermission().catch(() => {});
+    }
+    void openOnboarding();
   }
+  // A quiet resume keeps the screen, the draft and the chosen repo/leg/model exactly as they were.
+  setStatusMsg(`Paired · ${activeRung}`);
   startChatPoll();
   ws?.send(JSON.stringify({ type: "chat" }));
   ws?.send(JSON.stringify({ type: "repos" }));
@@ -416,6 +471,7 @@ function applyPaired(msg) {
 
 function bindSocket(socket) {
   ws = socket;
+  setCliSender((msg) => ws?.send(JSON.stringify(msg)));
   setConnOk(true);
   ws.addEventListener("message", (ev) => {
     let msg;
@@ -428,6 +484,12 @@ function bindSocket(socket) {
       applyPaired(msg);
     } else if (msg.type === "setup_result") {
       setStatusMsg(msg.detail || "Setting up leg");
+    } else if (msg.type === "cli_status_result") {
+      receiveCliStatus(msg);
+    } else if (msg.type === "cli_progress") {
+      receiveCliProgress(msg);
+    } else if (msg.type === "cli_install_result") {
+      receiveCliInstallResult(msg);
     } else if (msg.type === "prefs") {
       applyShared(msg);
     } else if (msg.type === "status") {
@@ -442,6 +504,10 @@ function bindSocket(socket) {
           ws?.send(JSON.stringify({ type: "file", name }));
         },
       });
+    } else if (msg.type === "stream_history") {
+      showStreamHistory(msg.turns);
+    } else if (msg.type === "agent_events") {
+      pushAgentEvents(msg.events);
     } else if (msg.type === "live_edit") {
       lastLiveData = msg;
       renderLiveEditPane(document.getElementById("paneLiveView"), msg, {
@@ -519,11 +585,20 @@ function bindSocket(socket) {
           setStatusMsg("Loading chat…");
         },
       });
+    } else if (msg.type === "run_stage") {
+      // Live stage from the host (Sending, Routing, Starting, working). Each one keeps the card up until turn_complete.
+      if (msg.stage) {
+        setRunStage(msg.stage);
+        holdRun = true;
+        if (!holdSince) holdSince = Date.now();
+        paintQueue();
+      }
     } else if (msg.type === "chat") {
       if (msg.id) activeChatId = msg.id;
       const activeLabel = msg.activeLabel || modelShortLabel(lastAutoModel || pickedModel || "Agent");
       renderChat(msg.items || [], itemsEl, emptyEl, {
-        busy: Boolean(msg.busy),
+        // Up from the moment the prompt is sent until the final reply (turn_complete clears holdRun).
+        busy: Boolean(msg.busy) || holdRun,
         busySince: msg.busySince || null,
         activity: msg.activity || "",
         activeLabel,
@@ -544,6 +619,8 @@ function bindSocket(socket) {
         },
         runners: msg.runners,
       });
+      activeRunners = Array.isArray(msg.runners) ? msg.runners : [];
+      if (msg.runStage) setRunStage(msg.runStage);
       if (msg.busy) {
         holdRun = true;
         sawBusy = true;
@@ -551,8 +628,8 @@ function bindSocket(socket) {
         paintQueue();
       } else if (holdRun && sawBusy) {
         idlePollCount += 1;
-        // Require 3 consecutive idle polls (~6s) before clearing local queue; host turn_complete owns notifications.
-        if (idlePollCount >= 3) {
+        // Only a long quiet stretch clears the run here (about two minutes of idle polls). The host's turn_complete ends it normally.
+        if (idlePollCount >= 60) {
           holdRun = false;
           sawBusy = false;
           sending = false;
@@ -595,9 +672,10 @@ function bindSocket(socket) {
         msg.leg === "antigravity" ? "Antigravity"
           : msg.leg === "pool" ? "Venice Pool"
           : msg.leg === "claude" ? "Claude Code"
+          : msg.leg === "grok" ? "Grok Build"
           : "Cursor";
       const effort = msg.effort ? ` · ${msg.effort}` : "";
-      const doneText = `${modelShortLabel(msg.pickedModel || msg.model || "Auto")}${effort} · ${dest}`;
+      const doneText = `${modelShortLabel(msg.pickedModel || msg.model || "Auto")}${effort} · ${dest}${msg.turnUsage?.totalTokens ? ` · ${msg.turnUsage.totalTokens.toLocaleString()} tokens incl. cache` : ""}${msg.turnUsage?.costUsd ? ` · $${msg.turnUsage.costUsd.toFixed(3)}` : ""}`;
       setStatusMsg(doneText);
       if (msg.stopReason === "submitted") {
         holdRun = true;
@@ -656,7 +734,7 @@ function bindSocket(socket) {
     setStatusMsg("Reconnecting…");
     const again = () => {
       if (ws) return;
-      void walkRungs(savedRungs(), "", token).then((ok) => {
+      void resumeWalk(token).then((ok) => {
         if (!ok && !ws) setTimeout(again, 3000);
       });
     };
@@ -754,6 +832,16 @@ function openHistory() {
   ws.send(JSON.stringify({ type: "history", leg: activeLeg }));
 }
 
+function openApprovalSheet() {
+  showApprovalSheet(approval, activeLeg, (level) => {
+    const next = parseApprovalLevel(level);
+    if (!next) return;
+    approval = next;
+    localStorage.setItem("iris.approval", approval);
+    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "prefs", approval }));
+  });
+}
+
 function openSettings() {
   showSettingsSheet({
     repoName: lockedRepo?.name || localStorage.getItem("iris.repoName") || "",
@@ -772,6 +860,9 @@ function openSettings() {
     themeId: currentTheme(),
     themeName: THEMES[currentTheme()]?.label || "Cyberpunk",
     onTheme: applyTheme,
+    onPermissions: isNativeApp() ? () => void openOnboarding({ force: true }) : null,
+    approvalName: APPROVAL_LABELS[approval],
+    onApproval: openApprovalSheet,
     onModel: () => {
       if (isManual(preset)) openModelSheet();
     },
@@ -810,16 +901,47 @@ document.getElementById("sendMode")?.addEventListener("click", () => {
 });
 
 function legLabel(leg) {
-  return leg === "antigravity" ? "Antigravity" : leg === "claude" ? "Claude Code" : leg === "pool" ? "Venice Pool" : "Cursor";
+  return leg === "antigravity"
+    ? "Antigravity"
+    : leg === "claude"
+      ? "Claude Code"
+      : leg === "pool"
+        ? "Venice Pool"
+        : leg === "grok"
+          ? "Grok Build"
+          : "Cursor";
 }
 
 function markUnread() {
   setUnread(true);
 }
 
+/** Coming back to the app, or the network returning, reconnects at once instead of waiting for the retry timer. */
+/** True while a reconnect runs in the background: pairing must not open onboarding or repaint the screen. */
+let quietResume = false;
+/** One reconnect walk at a time: every caller (resume, network, retry loop) shares the walk in flight. */
+const resumeWalk = singleFlight((token) => {
+  quietResume = true;
+  return walkRungs(savedRungs(), "", token).finally(() => {
+    quietResume = false;
+  });
+});
+function reconnectNow() {
+  if (ws) return;
+  const token = localStorage.getItem("iris.deviceToken") || "";
+  if (!token) return;
+  void resumeWalk(token);
+}
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) reconnectNow();
+});
+window.addEventListener("online", reconnectNow);
+
 /** Turn-finished notification. Android WebView cannot construct Notification, so use the service worker when there is one. */
 function notifyShade(title, body) {
   markUnread();
+  // Backgrounded with the native link up: IrisLinkService posts this notification itself.
+  if (isNativeLinkRunning() && document.hidden) return;
   if (typeof Notification === "undefined") return;
   const opts = { body, tag: "iris-turn", icon: "./icon-512.png", badge: "./icon-512.png" };
   const fire = () => {
@@ -914,12 +1036,18 @@ function isTunnel(rung) {
   return rung?.rung === "tunnel" || String(rung?.ws || "").startsWith("wss://");
 }
 
-/** Phones stay on the tunnel, then LAN. 127.0.0.1 is the USB reverse and dies when the cable comes out. */
+/** A Tailscale address (100.x): private and stable, so it is tried before the tunnel. */
+function isTailscale(rung) {
+  return rung?.rung === "tailscale" || String(rung?.ws || "").startsWith("ws://100.");
+}
+
+/** Phones try Tailscale first, then the tunnel, then LAN. 127.0.0.1 is the USB reverse and dies when the cable comes out. */
 function remoteOrder(rungs) {
   const usable = rungs.filter((r) => r?.ws && !String(r.ws).includes("172.31.") && !String(r.ws).includes("127.0.0.1"));
-  const tunnel = usable.filter(isTunnel);
-  const lan = usable.filter((r) => !isTunnel(r));
-  return [...tunnel, ...lan];
+  const tailscale = usable.filter(isTailscale);
+  const tunnel = usable.filter((r) => !isTailscale(r) && isTunnel(r));
+  const lan = usable.filter((r) => !isTailscale(r) && !isTunnel(r));
+  return [...tailscale, ...tunnel, ...lan];
 }
 
 function openPaired(wsUrl, code, token, timeoutMs) {
@@ -984,6 +1112,12 @@ async function walkRungs(rungs, code, token) {
   localStorage.setItem("iris.rungs", JSON.stringify(rungs));
   const order = isDesktop() ? rungs.filter((r) => r?.ws) : remoteOrder(rungs);
   if (!isDesktop()) {
+    // Tailscale first. It is already the best path, so no background upgrade is needed after it connects.
+    const tailnet = order.find(isTailscale);
+    if (tailnet) {
+      activeRung = "tailscale";
+      if (await tryPair(code, tailnet.ws, { silent: true, token })) return true;
+    }
     const tunnel = order.find(isTunnel);
     if (tunnel) {
       activeRung = "tunnel";
@@ -1011,8 +1145,9 @@ async function walkRungs(rungs, code, token) {
   let code = (localStorage.getItem("iris.pairCode") || codeEl?.value || "").trim();
   let wsUrl = (localStorage.getItem("iris.ws") || hostEl?.value || "ws://127.0.0.1:7842").trim();
   try {
-    const res = await fetch(`/pair-code.json?t=${Date.now()}`, { cache: "no-store" });
-    if (res.ok) {
+    // The Android bundle ships a pair-code.json from build time with a stale tunnel: never read it as live.
+    const res = isNativeApp() ? null : await fetch(`/pair-code.json?t=${Date.now()}`, { cache: "no-store" });
+    if (res?.ok) {
       const live = await res.json();
       if (/^\d{6}$/.test(String(live.code || ""))) {
         code = String(live.code);

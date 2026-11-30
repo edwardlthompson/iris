@@ -1,5 +1,5 @@
 /** Shell cache plus notification taps that open the approval sheet. */
-const CACHE = "iris-shell-v62";
+const CACHE = "iris-shell-v95";
 const ASSETS = [
   "./",
   "./index.html",
@@ -9,6 +9,25 @@ const ASSETS = [
   "./live-edit-ui.js",
   "./live-feed-blocks.js",
   "./settings-sheet.js",
+  "./bars-ui.js",
+  "./chat-ui.js",
+  "./run-card-model.js",
+  "./list-sort.js",
+  "./onboarding.js",
+  "./onboarding-state.js",
+  "./cli-setup-model.js",
+  "./cli-install-model.js",
+  "./approval-model.js",
+  "./single-flight.js",
+  "./native-link.js",
+  "./voice.js",
+  "./voice-ui.js",
+  "./voice-desktop.js",
+  "./agent-stream.js",
+  "./stream-reveal.js",
+  "./ag-dial.js",
+  "./tools-ui.js",
+  "./files-ui.js",
   "./css/themes.css",
   "./css/remote-a.css",
   "./css/remote-b.css",

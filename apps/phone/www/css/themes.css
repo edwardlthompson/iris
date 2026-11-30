@@ -121,6 +121,14 @@
   font-family: var(--font) !important;
 }
 
+/* Placeholder text in fields, and the markdown preview's own box, follow the same monospace. */
+:root[data-theme="cyberpunk"] ::placeholder {
+  font-family: var(--font) !important;
+}
+:root[data-theme="cyberpunk"] #paneDiffBody.md-preview {
+  font-family: var(--font) !important;
+}
+
 /* Neon accents: glowing tab and status, a yellow underline on the active tab, a yellow unread mark. */
 :root[data-theme="cyberpunk"] .seg button.on {
   box-shadow: inset 0 -2px 0 var(--warn), var(--glow);

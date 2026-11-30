@@ -1,5 +1,5 @@
 /** Agent-native chat thread renderer with program/model/effort/timestamp headers, markdown, tool cards, and live turn pulse. */
-import { formatElapsed, normalizeRunners, runCountLabel } from "./run-card-model.js";
+import { formatElapsed, normalizeRunners, runCountLabel, runTitle } from "./run-card-model.js";
 
 const esc = (s) =>
   String(s ?? "").replace(
@@ -155,6 +155,16 @@ function renderToolCard(meta) {
 let liveTickTimer = 0;
 let liveStartedAt = 0;
 let runCardOpen = false;
+/** The stage the run card shows right now ("Sending…", "Routing to …"). Empty when the card is not in a turn. */
+let runStageText = "";
+
+/** Sets what the run card says. The page calls this at send, and the host's stage on each poll. */
+export function setRunStage(text) {
+  const next = String(text || "");
+  if (next === runStageText) return;
+  runStageText = next;
+  if (lastRender) renderChat(lastRender.items, lastRender.itemsEl, lastRender.emptyEl, lastRender.opts);
+}
 
 function runRowHtml(r) {
   const age =
@@ -171,7 +181,7 @@ function renderRunCard(runners, activeHint) {
     `<div class="liveShimmer"></div>` +
     `<div class="runHead" data-run-toggle role="button" aria-expanded="${runCardOpen}">` +
     `<span class="liveOrb"></span>` +
-    `<span class="runTitle">Agent is running</span>` +
+    `<span class="runTitle">${esc(runTitle(runStageText))}</span>` +
     `<span class="liveElapsed" data-live-elapsed>0:00</span>` +
     `<span class="runCount">${esc(runCountLabel(runners.length))}</span>` +
     `<span class="runChevron" aria-hidden="true">▾</span>` +
@@ -205,8 +215,12 @@ function syncLiveTimer(itemsEl, busy, busySince) {
   if (!liveTickTimer) liveTickTimer = setInterval(paint, 1000);
 }
 
+/** The last chat the page drew, so the run card can be updated on its own (for example, when a prompt is sent). */
+let lastRender = null;
+
 export function renderChat(items, itemsEl, emptyEl, opts = {}) {
   if (!itemsEl) return;
+  lastRender = { items, itemsEl, emptyEl, opts };
   const busy = Boolean(opts.busy);
   const activity = opts.activity || "";
   const activeHint = opts.activeLabel || "";
@@ -218,7 +232,7 @@ export function renderChat(items, itemsEl, emptyEl, opts = {}) {
   });
   const sig =
     (items || []).map((it) => `${it.k}\u0001${it.t}`).join("\u0002") +
-    `\u0003${busy ? 1 : 0}\u0003${activity}\u0003${activeHint}\u0003${runners.map((r) => r.label).join("|")}`;
+    `\u0003${busy ? 1 : 0}\u0003${activity}\u0003${activeHint}\u0003${runners.map((r) => r.label).join("|")}\u0003${runStageText}`;
   if (itemsEl.dataset.sig === sig) return;
   itemsEl.dataset.sig = sig;
   const list = itemsEl.closest("#list");
@@ -227,6 +241,11 @@ export function renderChat(items, itemsEl, emptyEl, opts = {}) {
   itemsEl.replaceChildren();
 
   if (!items?.length && !busy) {
+    const pin0 = document.getElementById("runPin");
+    if (pin0) {
+      pin0.replaceChildren();
+      pin0.hidden = true;
+    }
     emptyEl?.removeAttribute("hidden");
     syncLiveTimer(itemsEl, false);
     return;
@@ -247,10 +266,16 @@ export function renderChat(items, itemsEl, emptyEl, opts = {}) {
     itemsEl.appendChild(row);
   }
 
-  if (busy) itemsEl.appendChild(renderRunCard(runners, activeHint));
-  syncLiveTimer(itemsEl, busy, opts.busySince);
+  // The run card is pinned above the composer: it stays in view from the send until the final reply.
+  const pin = document.getElementById("runPin");
+  if (pin) {
+    pin.replaceChildren();
+    if (busy) pin.appendChild(renderRunCard(runners, activeHint));
+    pin.hidden = !busy;
+  }
+  syncLiveTimer(pin || itemsEl, busy, opts.busySince);
 
-  itemsEl.onclick = (ev) => {
+  const onRunClick = (ev) => {
     if (ev.target.closest("[data-stop]")) {
       opts.onStop?.();
       return;
@@ -266,6 +291,8 @@ export function renderChat(items, itemsEl, emptyEl, opts = {}) {
     const file = ev.target.closest("[data-open-file]");
     if (file) opts.onOpenFile?.(file.getAttribute("data-open-file"));
   };
+  itemsEl.onclick = onRunClick;
+  if (pin) pin.onclick = onRunClick;
 
   if (!list) return;
   list.scrollTop = nearBottom ? list.scrollHeight : keep;
@@ -282,4 +309,10 @@ export function setQueue(queueBar, running) {
   queueBar.innerHTML =
     '<div class="run"><i></i><span>Agent is running; new messages will be queued.</span>' +
     '<button type="button" data-stop class="stop-gen">Stop</button></div>';
+}
+
+/** Shows or hides the pinned run card at once, from the page's own run state. */
+export function setRunBusy(busy) {
+  if (!lastRender) return;
+  renderChat(lastRender.items, lastRender.itemsEl, lastRender.emptyEl, { ...lastRender.opts, busy: Boolean(busy) });
 }

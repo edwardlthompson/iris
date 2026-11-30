@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { formatElapsed, normalizeRunners, runCountLabel } from "../www/run-card-model.js";
+import { runningLabel } from "../www/bars-ui.js";
+import { formatElapsed, normalizeRunners, runCountLabel, runTitle } from "../www/run-card-model.js";
 
 const www = join(dirname(fileURLToPath(import.meta.url)), "..", "www");
 
@@ -52,11 +53,46 @@ describe("run card model", () => {
     expect(chat).toMatch(/data-stop/);
     expect(chat).toMatch(/data-run-toggle/);
     expect(chat).toMatch(/data-live-elapsed/);
-    expect(chat).toMatch(/Agent is running/);
+    expect(chat).toMatch(/runTitle\(runStageText\)/);
   });
 
-  it("queue bar no longer renders its own running row", () => {
+  it("titles the card with the stage the turn is in, so it never looks idle", () => {
+    expect(runTitle("")).toBe("Agent is running");
+    expect(runTitle("Sending your prompt…")).toBe("Sending your prompt…");
+    expect(runTitle("  Routing to   Claude Opus 5.5…\n")).toBe("Routing to Claude Opus 5.5…");
+    expect(runTitle("x".repeat(200))).toHaveLength(80);
+  });
+
+  it("keeps the card up from the send: the page sets a stage and clears it only when the turn ends", () => {
+    const boot = readFileSync(join(www, "boot.js"), "utf8");
+    expect(boot).toMatch(/setRunStage\("Sending your prompt…"\)/);
+    expect(boot).toMatch(/if \(!holdRun\) setRunStage\(""\)/);
+    expect(boot).toMatch(/if \(msg\.runStage\) setRunStage\(msg\.runStage\)/);
+  });
+
+  it("the host pushes every stage change live, and the phone keeps the card up on each one", () => {
+    const host = readFileSync(
+      join(www, "..", "..", "..", "packages", "host", "src", "control.ts"),
+      "utf8",
+    );
+    expect(host).toMatch(/stageSink = \(stage\) => broadcast\(\{ type: "run_stage", stage/);
+    expect(host).toMatch(/setPromptStage\(text: string \| null\)|const setPromptStage = \(text/);
+    const boot = readFileSync(join(www, "boot.js"), "utf8");
+    expect(boot).toMatch(/msg\.type === "run_stage"/);
+    expect(boot).toMatch(/setRunStage\(msg\.stage\)/);
+  });
+
+  it("queue bar shows the running bubble above the composer, with a pulse and Stop", () => {
     const bars = readFileSync(join(www, "bars-ui.js"), "utf8");
-    expect(bars).not.toMatch(/Agent is running/);
+    expect(bars).toMatch(/<i><\/i>/);
+    expect(bars).toMatch(/data-stop class="stop-gen"/);
+  });
+
+  it("the bubble names the agent that is working", () => {
+    expect(runningLabel([])).toBe("Agent is running");
+    expect(runningLabel([{ label: "Claude Code", activity: "Read a.ts" }])).toBe(
+      "Claude Code is working: Read a.ts",
+    );
+    expect(runningLabel([{ label: "Claude" }, { label: "Cursor" }])).toBe("2 agents running");
   });
 });

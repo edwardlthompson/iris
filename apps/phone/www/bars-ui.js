@@ -59,9 +59,26 @@ export function renderQuestions(bar, qs, onSend) {
   };
 }
 
-export function renderQueue(bar, { queued = [] } = {}, onAction) {
+/** What the running bubble says: which agent is working, and what it is doing. */
+export function runningLabel(runners = []) {
+  const first = runners.find((r) => r && r.label);
+  if (!first) return "Agent is running";
+  if (runners.length > 1) return `${runners.length} agents running`;
+  const activity = String(first.activity || "").replace(/\s+/g, " ").trim();
+  const short = activity.length > 60 ? `${activity.slice(0, 59)}…` : activity;
+  return `${first.label} is working${short ? `: ${short}` : ""}`;
+}
+
+export function renderQueue(bar, { queued = [], busy = false, runners = [] } = {}, onAction) {
   if (!bar) return;
   let html = "";
+  // The running bubble above the composer: a pulsing dot, which agent is working, and a Stop button.
+  if (busy) {
+    const tail = queued.length
+      ? "the messages below are sent in order when this turn ends"
+      : "new messages will be queued";
+    html += `<div class="run"><i></i><span>${esc(runningLabel(runners))}; ${tail}</span><button type="button" data-stop class="stop-gen">Stop</button></div>`;
+  }
   if (queued.length) {
     html += `<div class="qh">Queued: ${queued.length}</div>`;
     html += queued
