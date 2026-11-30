@@ -20,6 +20,8 @@ class FeatureGateTimeoutTests(unittest.TestCase):
         self.assertEqual(stack_for_stage("android-compile-androidtest"), "android")
         self.assertEqual(stack_for_stage("web-lint"), "web")
         self.assertEqual(stack_for_stage("hygiene"), "docs")
+        self.assertEqual(stack_for_stage("about-feature-gate"), "about")
+        self.assertEqual(timeout_seconds("about", {}), 900)
         self.assertEqual(timeout_seconds("android", {}), 600)
         self.assertEqual(timeout_seconds("web", {"FEATURE_GATE_TIMEOUT": "10"}), 10)
         self.assertEqual(

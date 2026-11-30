@@ -13,6 +13,8 @@ DEFAULTS = {
     "go": 180,
     "blender": 240,
     "docs": 180,
+    # about-feature-gate runs the web gate twice plus every CLI stack twice.
+    "about": 900,
     "multi": 900,
 }
 
@@ -24,6 +26,7 @@ STAGE_PREFIXES = (
     "rust",
     "go",
     "blender",
+    "about",
 )
 
 
