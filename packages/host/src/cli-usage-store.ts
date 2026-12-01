@@ -49,7 +49,7 @@ const LimitSchema = z.object({
 });
 
 const StateSchema = z.object({
-  legs: z.record(z.object({ usage: UsageSchema, limit: LimitSchema.nullable() })),
+  legs: z.record(z.string(), z.object({ usage: UsageSchema, limit: LimitSchema.nullable() })),
   events: z
     .array(
       z.object({

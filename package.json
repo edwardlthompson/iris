@@ -39,5 +39,10 @@
   },
   "dependencies": {
     "@noble/ciphers": "^2.4.0"
+  },
+  "pnpm": {
+    "overrides": {
+      "esbuild": "^0.28.1"
+    }
   }
 }
