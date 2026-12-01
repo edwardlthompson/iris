@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 7 · LOCAL 7 · CLOUD 0 · AUTO 2 · HUMAN 0 · ADB 1 · **10 open**
+**Remaining:** AGENT 7 · LOCAL 7 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 1 · **8 open**
 <!-- /remaining-tally -->
 
 
@@ -60,8 +60,7 @@ Keywords: iris, remote, pwa, routing, acp, e2ee, litellm, pool, proteus, chrysao
 
 
 <!-- open-prs-sync:begin -->
-- 🔲 [AUTO] Merge Dependabot [#27](https://github.com/edwardlthompson/iris/pull/27) (chore(deps): bump zod from 3.25.76 to 4.6.6 in the npm_and_yarn group across 1 directory)
-- 🔲 [AUTO] Merge Dependabot [#26](https://github.com/edwardlthompson/iris/pull/26) (chore(deps): bump the npm_and_yarn group across 16 directories with 1 update)
+_No open Dependabot or Release Please PRs._
 <!-- open-prs-sync:end -->
 
 
