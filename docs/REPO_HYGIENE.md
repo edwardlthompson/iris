@@ -19,6 +19,7 @@
 | Vulnerability scanning | CI (`security.yml`: Trivy, CodeQL) |
 | Dependency updates | Dependabot weekly + PR dependency-review |
 | Large files (>500 KB) | Pre-commit (staged) + `check-large-tracked-files.sh` (full tree) |
+| Large-file exemption | `apps/phone/www/ladder-snapshot.json` only: generated LLM benchmark snapshot bundled into the phone app; exempted by exact path in `.pre-commit-config.yaml` and `scripts/check-large-tracked-files.sh` |
 | Tracked build artifacts | `check-tracked-artifacts.sh` |
 | UTF-8 encoding | Pre-commit + CI `encoding-check` |
 | Merge conflicts / private keys | Pre-commit hooks |
@@ -45,6 +46,17 @@ Windows: use `scripts/purge-ephemeral.ps1` and `scripts/check-repo-hygiene.ps1`.
 ## Purge safety
 
 `purge-ephemeral.sh --apply` runs `git clean -fdX` — **only gitignored untracked** files. Tracked source is never deleted.
+
+## Repository rulesets (set at init)
+
+- **Restrict deletions** ruleset on the default branch, so a force push or branch delete needs a human.
+- **Path restriction** on `.github/workflows/**`, so workflow changes get a required review.
+
+Child repos set both at init. Check them with `gh api repos/{owner}/{repo}/rulesets`.
+
+## Container build context
+
+Every image build uses a `.dockerignore` that excludes `.env*`, credential files (`*.pem`, `*.key`, `credentials.json`) and agent config (`.cursor/`, `.claude/`, `.agent/`). `/verify` flags a build without one, or a `.dockerignore` that does not exclude those paths.
 
 ## Policies
 

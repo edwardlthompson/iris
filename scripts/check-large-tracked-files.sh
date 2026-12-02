@@ -26,6 +26,8 @@ while IFS= read -r line; do
   case "$size" in
     ''|*[!0-9]*) continue ;;
   esac
+  # Generated benchmark snapshot bundled into the phone app (docs/REPO_HYGIENE.md); exact path only.
+  if [ "$path" = "apps/phone/www/ladder-snapshot.json" ]; then continue; fi
   if [ "$size" -gt "$MAX_BYTES" ]; then
     kb=$((size / 1024))
     echo "LARGE TRACKED FILE: $path (${kb} KB > ${MAX_KB} KB)"
