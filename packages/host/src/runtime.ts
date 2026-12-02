@@ -1,13 +1,15 @@
-import { createHash } from "node:crypto";
-import { networkInterfaces } from "node:os";
+import { homedir, networkInterfaces } from "node:os";
+import { join } from "node:path";
 import { LanDiscovery, RelayServer } from "@iris/relay-core";
-import { createControlHandler } from "./control.js";
+import { createControlHandler, sendToPhone } from "./control.js";
+import { createReleaseDelivery } from "./release-delivery.js";
+import { startReleaseWatch } from "./release-runtime.js";
+import { createReleaseWatchSwitch } from "./release-watch-switch.js";
+import { onRepoIdle, repoTurnBusy } from "./repo-turns.js";
 import type { HostDaemon } from "./daemon.js";
-
-/** Derive a 32-byte relay session key from the host keypair material. */
-export function relayKeyFromPublic(publicKey: Uint8Array): Uint8Array {
-  return new Uint8Array(createHash("sha256").update(publicKey).digest());
-}
+import { pairedTokens } from "./devices.js";
+import { createRemoteAccess, type RemoteAccess } from "./remote-access.js";
+import { createGistPublisher } from "./tunnel-publish.js";
 
 export function lanIpv4(): string {
   const nets = networkInterfaces();
@@ -19,23 +21,47 @@ export function lanIpv4(): string {
   return "127.0.0.1";
 }
 
-export type TransportRung = { rung: "lan" | "tailscale" | "tunnel"; ws: string };
+export type NetworkInterfaces = ReturnType<typeof networkInterfaces>;
 
-/** LAN first, then a Tailscale 100.x address, then IRIS_TUNNEL_WS if set. */
-export function listTransportRungs(port: number, env = process.env): TransportRung[] {
-  const rungs: TransportRung[] = [{ rung: "lan", ws: `ws://127.0.0.1:${port}` }];
-  const nets = networkInterfaces();
-  for (const entries of Object.values(nets)) {
+export type TransportRung = {
+  rung: "loopback" | "lan" | "cf-tunnel" | "custom-tunnel";
+  ws: string;
+};
+
+export type RungOpts = {
+  /** The interfaces to list. Unset: the machine's own. */
+  interfaces?: NetworkInterfaces;
+  /** The Cloudflare quick tunnel's WebSocket URL, while the tunnel is up. */
+  tunnelUrl?: string | undefined;
+};
+
+/** 100.64.0.0/10 (RFC 6598): the range VPN overlays such as Tailscale use. Never a LAN rung. */
+function isOverlayRange(address: string): boolean {
+  const [a, b] = address.split(".").map(Number);
+  return a === 100 && b !== undefined && b >= 64 && b <= 127;
+}
+
+/**
+ * The host's transport rungs: loopback (the USB reverse), each LAN address, the Cloudflare quick tunnel while it is up,
+ * then IRIS_TUNNEL_WS when it is set. Overlay-range addresses are left out, so no Tailscale rung is sent.
+ */
+export function listTransportRungs(
+  port: number,
+  env = process.env,
+  opts: RungOpts = {},
+): TransportRung[] {
+  const rungs: TransportRung[] = [{ rung: "loopback", ws: `ws://127.0.0.1:${port}` }];
+  for (const entries of Object.values(opts.interfaces ?? networkInterfaces())) {
     for (const e of entries ?? []) {
-      if (e.family !== "IPv4" || e.internal) continue;
-      const rung = e.address.startsWith("100.") ? "tailscale" : "lan";
+      if (e.family !== "IPv4" || e.internal || isOverlayRange(e.address)) continue;
       const ws = `ws://${e.address}:${port}`;
-      if (!rungs.some((r) => r.ws === ws)) rungs.push({ rung, ws });
+      if (!rungs.some((r) => r.ws === ws)) rungs.push({ rung: "lan", ws });
     }
   }
-  const tunnel = env.IRIS_TUNNEL_WS;
-  if (tunnel && (tunnel.startsWith("ws://") || tunnel.startsWith("wss://"))) {
-    rungs.push({ rung: "tunnel", ws: tunnel });
+  if (opts.tunnelUrl) rungs.push({ rung: "cf-tunnel", ws: opts.tunnelUrl });
+  const custom = env.IRIS_TUNNEL_WS;
+  if (custom && (custom.startsWith("ws://") || custom.startsWith("wss://"))) {
+    rungs.push({ rung: "custom-tunnel", ws: custom });
   }
   return rungs;
 }
@@ -46,38 +72,88 @@ export type HostRuntime = {
   advertiseHost: string;
   port: number;
   wsUrl: string;
+  /** Remote access, the opt-in Cloudflare quick tunnel. */
+  remoteAccess: RemoteAccess;
+  /** Stops the tunnel and waits until its address is withdrawn from the gist. Call before the host exits. */
+  closeRemote: () => Promise<void>;
 };
 
 /** Attach LAN WebSocket relay so phones can pair and talk to the host. */
 export async function startHostRuntime(
   daemon: HostDaemon,
-  opts?: { port?: number; bind?: string },
+  opts?: { port?: number; bind?: string; log?: (line: string) => void },
 ): Promise<HostRuntime> {
   await daemon.start();
   const fingerprint = daemon.pairing.hostFingerprint();
   const bind = opts?.bind ?? "0.0.0.0";
   const advertiseHost = lanIpv4();
-  const key = relayKeyFromPublic(
-    // PairingService doesn't export raw pubkey; re-fingerprint via store path —
-    // use fingerprint string as key material for the demo relay.
-    new TextEncoder().encode(`iris-relay:${fingerprint}`),
-  );
+  const listenPort = opts?.port ?? 7842;
+  const home = process.env.IRIS_HOME || join(homedir(), ".iris");
+  // The secret gist that holds each paired phone's sealed tunnel address. Only the tunnel's address writes to it.
+  const publisher = createGistPublisher({
+    stateFile: join(home, "tunnel-gist.json"),
+    deviceTokens: () => pairedTokens(),
+  });
+  // Remote access is an opt-in Cloudflare quick tunnel to this port. It is off unless the saved choice says on.
+  const remoteAccess = createRemoteAccess({
+    stateFile: join(home, "remote-access.json"),
+    port: listenPort,
+    onAddress: (url) => {
+      void publisher.publish(url).then((result) => {
+        if (!result.ok && result.reason !== "no_devices") {
+          opts?.log?.(`address not published: ${result.reason}`);
+        }
+      });
+    },
+    log: opts?.log,
+  });
+  // Stops the tunnel and waits until the address it had is withdrawn from the gist, before the host exits.
+  const closeRemote = async () => {
+    remoteAccess.close();
+    await publisher.drain();
+  };
+  // Release celebrations wait here until a phone is paired and the repo has no turn running. At most five are kept.
+  const releases = createReleaseDelivery({ cap: 5, busy: repoTurnBusy });
+  onRepoIdle(() => releases.flush());
   // The handler answers a failed message with host_error itself, so the relay never sees a rejection.
-  const onText = createControlHandler({
+  // The release watch is a Settings switch now: off unless the owner turns it on (row 52).
+  const releaseWatch = createReleaseWatchSwitch({
+    stateFile: join(home, "release-watch.json"),
+    start: () =>
+      startReleaseWatch({
+        home,
+        emit: (event, repoPath) => releases.add(event, repoPath),
+        log: opts?.log,
+      }),
+    log: opts?.log,
+  });
+
+  const control = createControlHandler({
     pairing: daemon.pairing,
     fingerprint,
-    // Read at pairing time, so IRIS_TUNNEL_WS as it is now reaches the phone.
-    rungs: () => listTransportRungs(opts?.port ?? 7842),
+    // Read at pairing time, so IRIS_TUNNEL_WS and the tunnel as they are now reach the phone.
+    rungs: () =>
+      listTransportRungs(listenPort, process.env, {
+        tunnelUrl: remoteAccess.tunnelUrl() ?? undefined,
+      }),
+    remoteAccess,
+    releaseWatch,
+    remotePublisher: publisher,
+    onPhonePaired: (ws) => releases.attach(ws, (event) => sendToPhone(ws, event)),
   });
   const relay = new RelayServer({
-    key,
     discovery: new LanDiscovery(),
     fingerprint,
-    port: opts?.port ?? 7842,
+    port: listenPort,
     host: bind,
-    onText,
+    onOpen: control.open,
+    onText: control,
+    onBinary: control.binary,
   });
   await relay.start();
+  // The relay is listening now, so a tunnel that is saved as on can forward to it.
+  remoteAccess.resume();
+  releaseWatch.resume();
   const port = relay.port;
   return {
     relay,
@@ -85,5 +161,7 @@ export async function startHostRuntime(
     advertiseHost,
     port,
     wsUrl: `ws://${advertiseHost}:${port}`,
+    remoteAccess,
+    closeRemote,
   };
 }

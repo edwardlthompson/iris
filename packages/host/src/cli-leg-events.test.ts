@@ -61,6 +61,15 @@ describe("eventsFromUpdate", () => {
     ).toEqual([]);
   });
 
+  it("keeps a long tool title whole", () => {
+    const title = `npm run build -- ${"--flag ".repeat(60)}`.trimEnd();
+    const [ev] = eventsFromUpdate(
+      { sessionUpdate: "tool_call", toolCallId: "t4", title, kind: "execute" },
+      7,
+    );
+    expect(ev).toMatchObject({ kind: "tool", target: title });
+  });
+
   it("ignores updates it does not show", () => {
     expect(eventsFromUpdate({ sessionUpdate: "usage_update", used: 1, size: 2 }, 1)).toEqual([]);
   });

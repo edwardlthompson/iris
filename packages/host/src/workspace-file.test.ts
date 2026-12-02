@@ -25,7 +25,7 @@ describe("readNamedFile", () => {
   it("reads an untracked markdown file by name", async () => {
     const file = await readNamedFile("MODEL_LADDER.md", resolve(root, "packages/host"));
     expect(file?.path.replace(/\\/g, "/")).toBe("docs/MODEL_LADDER.md");
-    expect(file?.text).toMatch(/Model ladder/);
+    expect(file?.text).toMatch(/Model Ladder/);
   });
   it("searches the locked checkout by name", async () => {
     const hits = await searchRepoFiles("MODEL_LADDER", resolve(root, "packages/host"));

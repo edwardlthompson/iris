@@ -107,7 +107,6 @@ describe("agent parser", () => {
         mode: "rewrite",
         removed: ["let a = 1"],
         added: ["const a = 1", "export { a }"],
-        more: 0,
         at: 1000,
       },
     ]);
@@ -161,7 +160,7 @@ describe("agent parser", () => {
     expect(bad).toEqual([{ kind: "result", id: "t10", ok: false, text: "boom", at: 1000 }]);
   });
 
-  it("keeps the lines of a tool result, dropping blank ones and cutting long lines short", () => {
+  it("keeps the lines of a tool result, dropping blank ones and keeping long lines whole", () => {
     const p = createAgentParser(clock);
     const out = p.line(
       line({
@@ -183,12 +182,11 @@ describe("agent parser", () => {
     const lines = ev.text.split("\n");
     expect(lines).toHaveLength(3);
     expect(lines[0]).toBe("1  import a");
-    expect(lines[1]!.length).toBe(160);
-    expect(lines[1]!.endsWith("…")).toBe(true);
+    expect(lines[1]).toBe(`2  ${"x".repeat(300)}`);
     expect(lines[2]).toBe("3  end");
   });
 
-  it("caps a long tool result at 40 lines", () => {
+  it("keeps every line of a long tool result", () => {
     const p = createAgentParser(clock);
     const body = Array.from({ length: 100 }, (_, i) => `row ${i + 1}`).join("\n");
     const out = p.line(
@@ -201,8 +199,8 @@ describe("agent parser", () => {
     );
     const ev = out[0] as { text: string };
     const lines = ev.text.split("\n");
-    expect(lines).toHaveLength(40);
-    expect(lines[39]).toBe("row 40");
+    expect(lines).toHaveLength(100);
+    expect(lines[99]).toBe("row 100");
   });
 
   it("does not repeat text it already streamed when the full message arrives", () => {
@@ -365,10 +363,15 @@ describe("agent parser", () => {
     expect(createAgentParser(clock).line("warming up…")).toEqual([]);
   });
 
-  it("keeps long edits short and counts what it left out", () => {
-    const many = Array.from({ length: 100 }, (_, i) => `line ${i}`).join("\n");
+  it("keeps every line of a long edit, with nothing held back", () => {
+    const many = Array.from({ length: 5000 }, (_, i) => `line ${i}`).join("\n");
     const [e] = editEvents("t2", "Write", { file_path: "big.txt", content: many }, 1000);
-    expect(e).toMatchObject({ kind: "edit", mode: "create", more: 20 });
-    expect((e as { added: string[] }).added).toHaveLength(80);
+    expect(e).toMatchObject({ kind: "edit", mode: "create" });
+    expect((e as { added: string[] }).added).toHaveLength(5000);
+  });
+
+  it("shows a long command in full", () => {
+    const command = `echo ${"y".repeat(400)}`;
+    expect(describeTool("Bash", { command })).toEqual({ verb: "running", target: command });
   });
 });

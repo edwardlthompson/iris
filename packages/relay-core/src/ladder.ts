@@ -1,11 +1,14 @@
-/** Transport ladder — sprint 3 ships rank 1 (LAN) only. */
-export type TransportRung = "lan" | "tailscale" | "cf-tunnel" | "custom-tunnel";
+/**
+ * Transport ladder, in the order a client tries the rungs: the LAN, the Cloudflare quick tunnel, a custom tunnel
+ * (IRIS_TUNNEL_WS), then loopback (the USB reverse). There is no Tailscale rung (Sprint 26, row 19).
+ */
+export type TransportRung = "lan" | "cf-tunnel" | "custom-tunnel" | "loopback";
 
 export const LADDER_ORDER: readonly TransportRung[] = [
   "lan",
-  "tailscale",
   "cf-tunnel",
   "custom-tunnel",
+  "loopback",
 ] as const;
 
 export interface ActiveRung {
@@ -19,7 +22,7 @@ export function rankOf(rung: TransportRung): number {
   return LADDER_ORDER.indexOf(rung) + 1;
 }
 
-/** First working path wins; only LAN is implemented in sprint 3. */
+/** First working path wins: the pinned rung when it is offered, else the first offered rung in ladder order. */
 export function selectActiveRung(
   available: Partial<Record<TransportRung, string>>,
   pin?: TransportRung,

@@ -55,25 +55,35 @@ describe("@iris/relay-core paired WSS", () => {
     await server.stop();
   });
 
-  it("delivers a sealed JSON control frame to the host handler", async () => {
-    const key = randomBytes(32);
-    const seen: string[] = [];
+  it("passes the handshake headers to onOpen, text frames to onText and binary frames to onBinary", async () => {
     const discovery = new MemoryDiscovery();
+    const opened: Array<{ cfRay: unknown; remote: unknown }> = [];
+    const texts: string[] = [];
+    const binaries: number[] = [];
     const server = await new RelayServer({
-      key,
+      key: randomBytes(32),
       discovery,
       fingerprint: "123456",
+      onOpen: (_ws, info) => {
+        opened.push({ cfRay: info.headers["cf-ray"], remote: info.remote });
+      },
       onText: (_ws, text) => {
-        seen.push(text);
+        texts.push(text);
+      },
+      onBinary: (_ws, bytes) => {
+        binaries.push(bytes.length);
       },
     }).start();
-    const ws = new WebSocket(`ws://127.0.0.1:${server.port}`);
+    const ws = new WebSocket(`ws://127.0.0.1:${server.port}`, {
+      headers: { "cf-ray": "abc-SJC" },
+    });
     await new Promise<void>((resolve) => ws.once("open", () => resolve()));
-    ws.send(
-      encodeFrame(key, { v: 1, kind: "data", seq: 1, body: JSON.stringify({ type: "status" }) }),
-    );
+    ws.send(JSON.stringify({ type: "status" }));
+    ws.send(Buffer.from([1, 2, 3, 4, 5]));
     await new Promise((r) => setTimeout(r, 80));
-    expect(seen[0]).toContain('"type":"status"');
+    expect(opened).toEqual([{ cfRay: "abc-SJC", remote: expect.any(String) }]);
+    expect(texts).toEqual(['{"type":"status"}']);
+    expect(binaries).toEqual([5]);
     ws.close();
     await server.stop();
   });

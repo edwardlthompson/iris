@@ -14,7 +14,7 @@ describe("@iris/adapter-claude oauth usage math", () => {
     expect(leftPct({ utilization: 100 })).toBe(0);
   });
 
-  it("parses session/weekly buckets with limits fallback and reset timers", () => {
+  it("parses session/weekly buckets with limits fallback and absolute reset times", () => {
     const now = Date.parse("2026-11-28T12:00:00Z");
     const parsed = parseClaudeUsageBody(
       {
@@ -27,8 +27,9 @@ describe("@iris/adapter-claude oauth usage math", () => {
     expect(parsed).toEqual({
       sessionLeft: 99,
       weekLeft: 88,
-      reset5h: "3h 30m",
-      reset7d: "2d 0h",
+      reset5h: "2026-11-28T15:30:00.000Z",
+      reset7d: "2026-11-30T12:00:00.000Z",
+      fetchedAt: now,
     });
   });
 });

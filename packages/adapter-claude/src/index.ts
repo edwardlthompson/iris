@@ -17,7 +17,13 @@ export {
   claudeOauthUsage,
   hasClaudeCredentials,
 } from "./cli-runtime.js";
-export { leftPct, parseClaudeUsageBody, type ClaudeUsageSnapshot } from "./oauth-usage.js";
+export {
+  leftPct,
+  parseClaudeUsageBody,
+  resetIn,
+  type ClaudeUsageReading,
+  type ClaudeUsageSnapshot,
+} from "./oauth-usage.js";
 export {
   ClaudeSession,
   type ApprovalChannel,

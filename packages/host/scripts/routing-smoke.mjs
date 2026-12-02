@@ -14,6 +14,8 @@
  * It has no unit test: its check is the run itself, against a live host and a live model.
  */
 
+import { openText, proofFor, sealText, sessionKeyFor } from "@iris/relay-core";
+
 const PRESETS = ["savings", "balanced", "performance", "max"];
 const PROMPT = "Reply with exactly one word: pong. Do not use any tools.";
 const URL = process.env.IRIS_URL || "ws://127.0.0.1:7842";
@@ -24,25 +26,41 @@ if (typeof WebSocket !== "function") {
   process.exit(2);
 }
 
-/** Opens the socket, and resolves once it is open. */
+/** The session key, once pairing has set one. Until then the host speaks in plain JSON. */
+let sessionKey = null;
+
+/** Opens the socket, and resolves once it is open. Sealed frames arrive as binary, so ask for ArrayBuffers. */
 function open(url) {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(url);
+    ws.binaryType = "arraybuffer";
     ws.addEventListener("open", () => resolve(ws), { once: true });
     ws.addEventListener("error", () => reject(new Error(`could not reach ${url}`)), { once: true });
   });
+}
+
+/** Reads one frame: plain text before the session key, a sealed binary frame after it. Null when it is neither. */
+function decode(event) {
+  try {
+    if (typeof event.data === "string") return JSON.parse(event.data);
+    if (sessionKey) return JSON.parse(openText(sessionKey, new Uint8Array(event.data)));
+  } catch {
+    /* a frame that does not open or parse is not an answer */
+  }
+  return null;
+}
+
+/** Sends one control message, sealed once the session key is set. */
+function send(ws, msg) {
+  ws.send(sessionKey ? sealText(sessionKey, JSON.stringify(msg)) : JSON.stringify(msg));
 }
 
 /** Resolves with the first message that `pick` accepts, or rejects after `ms`. */
 function nextMessage(ws, pick, ms, what) {
   return new Promise((resolve, reject) => {
     const onMessage = (event) => {
-      let msg;
-      try {
-        msg = JSON.parse(String(event.data));
-      } catch {
-        return;
-      }
+      const msg = decode(event);
+      if (!msg) return;
       const hit = pick(msg);
       if (!hit) return;
       clearTimeout(timer);
@@ -100,7 +118,19 @@ async function main() {
     return 2;
   }
   const ws = await open(URL);
-  ws.send(JSON.stringify(token ? { type: "pair", token } : { type: "pair", code }));
+  // The host opens with a challenge. A token answers it with a proof, so the token never crosses the wire.
+  const challenge = await nextMessage(
+    ws,
+    (m) => (m.type === "challenge" ? m : null),
+    15_000,
+    "the challenge",
+  );
+  if (token) {
+    sessionKey = sessionKeyFor(token, challenge.nonce);
+    ws.send(JSON.stringify({ type: "pair", proof: proofFor(token, challenge.nonce) }));
+  } else {
+    ws.send(JSON.stringify({ type: "pair", code }));
+  }
   const paired = await nextMessage(
     ws,
     (m) => (m.type === "paired" || m.type === "error" ? m : null),
@@ -112,10 +142,12 @@ async function main() {
     ws.close();
     return 2;
   }
+  // A code pairing gets its token in the plain paired reply, and the session starts after it.
+  if (!sessionKey) sessionKey = sessionKeyFor(String(paired.token), challenge.nonce);
   const rows = [];
   for (const preset of PRESETS) {
     const started = Date.now();
-    ws.send(JSON.stringify({ type: "prompt", text: PROMPT, preset, newChat: true }));
+    send(ws, { type: "prompt", text: PROMPT, preset, newChat: true });
     try {
       const answer = await nextMessage(
         ws,

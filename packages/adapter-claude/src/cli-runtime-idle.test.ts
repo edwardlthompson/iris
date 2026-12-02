@@ -20,9 +20,11 @@ describe("runToEnd idle limit", () => {
   }, 20_000);
 
   it("keeps a run that keeps printing, even when it runs past the idle limit in total", async () => {
+    // Ticks every 200 ms for 2.4 s in total, against a 1.5 s idle limit. The limit is wide enough that Node's
+    // own startup under a loaded test run cannot count as idle time.
     const script =
-      "let n = 0; const t = setInterval(() => { console.log('tick ' + n); n += 1; if (n === 6) { clearInterval(t); } }, 100);";
-    const result = await runToEnd(node, ["-e", script], undefined, undefined, undefined, 500);
+      "let n = 0; const t = setInterval(() => { console.log('tick ' + n); n += 1; if (n === 12) { clearInterval(t); } }, 200);";
+    const result = await runToEnd(node, ["-e", script], undefined, undefined, undefined, 1_500);
     expect(result.stalled).toBe(false);
     expect(result.code).toBe(0);
   }, 20_000);

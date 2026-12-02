@@ -10,12 +10,8 @@ import {
   stubUsage,
   type CreditProbe,
 } from "@iris/adapter-cursor";
-import {
-  claudeCliStatus,
-  claudeOauthUsage,
-  hasClaudeCredentials,
-  type ClaudeUsageSnapshot,
-} from "@iris/adapter-claude";
+import { claudeCliStatus, claudeOauthUsage, hasClaudeCredentials } from "@iris/adapter-claude";
+import { claudeHasRoom } from "./leg-room.js";
 import { readAntigravityActiveModel, scrapeAntigravityUsage } from "@iris/adapter-antigravity";
 import { readCursorQuota, readGrokQuota, type UsageResult } from "@iris/usage";
 import { antigravityGroups } from "./antigravity-meters.js";
@@ -26,12 +22,20 @@ import { ladderInventory, ladderLabel } from "./model-ladder.js";
 import { creditHolds } from "./credit-memory.js";
 import { applyUsageHolds, familyOf } from "./quota-holds.js";
 import { readActionsMinutes } from "./actions-minutes.js";
+import { claudeUsageRow } from "./claude-usage-row.js";
+import { fetchVeniceLiveInventory } from "./venice-featured.js";
 import { pickBestAvailable } from "@iris/router";
 
 const execFileAsync = promisify(execFile);
 
 /** All product legs — connected ones get green dots; others open Add wizard. */
 export const LEG_CATALOG = [
+  {
+    id: "venice",
+    label: "Venice (LiteLLM + OpenCode)",
+    setup:
+      "Featured: paste VENICE_API_KEY in Setup, start local LiteLLM proxy (:4000), and run OpenCode headless.",
+  },
   {
     id: "cursor",
     label: "Cursor",
@@ -53,7 +57,26 @@ export const LEG_CATALOG = [
     label: "Grok Build",
     setup: "Install Grok Build and sign in. Setup sheet does both for you.",
   },
-  { id: "codex", label: "Codex", setup: "Configure OpenAI Codex credentials on the host." },
+  {
+    id: "codex",
+    label: "OpenAI Codex",
+    setup: "npm i -g @openai/codex && codex login (or set OPENAI_API_KEY). Runs headless on CLI.",
+  },
+  {
+    id: "opencode",
+    label: "OpenCode (DeepSeek)",
+    setup: "npm i -g opencode-ai && set DEEPSEEK_API_KEY. Runs headless via `opencode acp`.",
+  },
+  {
+    id: "aider",
+    label: "Aider (DeepSeek)",
+    setup: "pip install aider-chat && set DEEPSEEK_API_KEY. Runs headless via `aider --yes`.",
+  },
+  {
+    id: "cline",
+    label: "Cline CLI (DeepSeek)",
+    setup: "npm i -g cline && set DEEPSEEK_API_KEY. Runs headless via CLI.",
+  },
 ] as { id: string; label: string; setup: string }[];
 
 export async function listProcessNames(): Promise<string[]> {
@@ -110,7 +133,6 @@ let usageCache: {
   cursorQuota: UsageResult | null;
   grokQuota: UsageResult | null;
 } | null = null;
-let lastClaudeUse: ClaudeUsageSnapshot | null = null;
 
 export async function snapshotLegs() {
   const ide = processNameProbe(listProcessNames);
@@ -121,9 +143,7 @@ export async function snapshotLegs() {
     loggedIn: hasClaudeCredentials(),
   }));
   const claudeUse = await claudeOauthUsage().catch(() => null);
-  if (claudeUse) lastClaudeUse = claudeUse;
-  const shown = claudeUse ?? lastClaudeUse;
-  const claudeAuthed = claude.loggedIn || hasClaudeCredentials() || Boolean(shown);
+  const claudeAuthed = claude.loggedIn || hasClaudeCredentials() || Boolean(claudeUse);
   const cursor = await probeCursorLeg(ide, cursorCredits());
   const flags = candidacyFlags(cursor);
   const credits = await cursorCredits().snapshot();
@@ -155,6 +175,8 @@ export async function snapshotLegs() {
         setup: meta.setup,
         hasCredentials: claudeAuthed,
         quotaOk: on,
+        // The 5-hour and weekly windows both have some left; no reading means no room is known.
+        quotaRoom: on && claudeHasRoom(claudeUse),
         available: on,
         disabledReason: on ? undefined : claude.installed ? "login_required" : "not_configured",
         model: on ? "claude.ai" : null,
@@ -176,6 +198,56 @@ export async function snapshotLegs() {
         rank: antigravityCli.ready ? 30 : 0,
         enabled: antigravityCli.ready,
         connected: antigravityCli.ready,
+      };
+    }
+    if (meta.id === "venice") {
+      const on = Boolean(process.env.VENICE_API_KEY?.trim());
+      return {
+        id: meta.id,
+        label: meta.label,
+        setup: meta.setup,
+        hasCredentials: on,
+        quotaOk: on,
+        available: on,
+        disabledReason: on ? undefined : "not_configured",
+        model: on ? "Venice Pool (LiteLLM)" : null,
+        rank: on ? 40 : 0,
+        enabled: on,
+        connected: on,
+      };
+    }
+    if (meta.id === "codex") {
+      const on = Boolean(process.env.OPENAI_API_KEY?.trim());
+      return {
+        id: meta.id,
+        label: meta.label,
+        setup: meta.setup,
+        hasCredentials: on,
+        quotaOk: on,
+        available: on,
+        disabledReason: on ? undefined : "not_configured",
+        model: on ? "OpenAI Codex" : null,
+        rank: on ? 20 : 0,
+        enabled: on,
+        connected: on,
+      };
+    }
+    if (meta.id === "opencode" || meta.id === "aider" || meta.id === "cline") {
+      const on = Boolean(
+        process.env.DEEPSEEK_API_KEY?.trim() || process.env.VENICE_API_KEY?.trim(),
+      );
+      return {
+        id: meta.id,
+        label: meta.label,
+        setup: meta.setup,
+        hasCredentials: on,
+        quotaOk: on,
+        available: on,
+        disabledReason: on ? undefined : "not_configured",
+        model: on ? "DeepSeek / Venice" : null,
+        rank: on ? 18 : 0,
+        enabled: on,
+        connected: on,
       };
     }
     if (meta.id === "grok") {
@@ -234,7 +306,6 @@ export async function snapshotLegs() {
   const live = usageCache.live;
   const agyQuota = usageCache.agy;
   const cursorQuota = usageCache.cursorQuota;
-  const grokQuota = usageCache.grokQuota;
   const base =
     live ??
     (cursorQuota?.ok && cursorQuota.d7Left !== null
@@ -259,28 +330,16 @@ export async function snapshotLegs() {
   const usage = { ...base, products: base.products.map((p) => ({ ...p })) };
   const antiProducts = usageCache.anti;
   for (const product of antiProducts) usage.products.push(product);
-  if (claudeAuthed || shown) {
-    usage.products.push({
-      id: "claude",
-      program: "claude",
-      label: "Claude Code",
-      name: "Claude Code",
-      models: [
-        shown
-          ? `Session ${shown.sessionLeft}% left · week ${shown.weekLeft}% left`
-          : "Pro · sign in with the Claude Code CLI to load remaining tokens",
-        // A model that Claude Code refused for lack of credits is held for a while; say so here.
-        ...Object.entries(creditHolds(Date.now()))
-          .filter(([id]) => id.startsWith("claude:"))
-          .map(([id, minutes]) => `${ladderLabel(id)} out of credits, retry in ${minutes} min`),
-      ].join(" · "),
-      h5Left: shown?.sessionLeft ?? null,
-      d7Left: shown?.weekLeft ?? null,
-      reset5h: shown?.reset5h ?? null,
-      reset7d: shown?.reset7d ?? null,
-      h5Disabled: !shown,
-    });
-  }
+  // A model that Claude Code refused for lack of credits is held for a while; say so in its row.
+  const claudeRow = claudeUsageRow({
+    reading: claudeUse,
+    claudeAuthed,
+    holds: Object.entries(creditHolds(Date.now()))
+      .filter(([id]) => id.startsWith("claude:"))
+      .map(([id, minutes]) => `${ladderLabel(id)} out of credits, retry in ${minutes} min`),
+    now: Date.now(),
+  });
+  if (claudeRow) usage.products.push(claudeRow);
   const actions = await readActionsMinutes();
   if (actions) {
     const left = Math.max(0, actions.included - actions.used);
@@ -296,18 +355,42 @@ export async function snapshotLegs() {
       h5Disabled: true,
     });
   }
+  const veniceKey = process.env.VENICE_API_KEY?.trim() || "";
+  const veniceLive = veniceKey ? await fetchVeniceLiveInventory(veniceKey).catch(() => null) : null;
+  if (veniceKey) {
+    const usd =
+      veniceLive?.usdBalance != null ? `$${veniceLive.usdBalance.toFixed(2)} USD` : "Connected";
+    const cnt = veniceLive?.models?.length ? ` · ${veniceLive.models.length} models` : "";
+    const reset = veniceLive?.nextEpochBegins ? veniceLive.nextEpochBegins.slice(0, 10) : "credits";
+    usage.products.push({
+      id: "venice",
+      program: "venice",
+      label: "Venice",
+      name: "Venice",
+      models: `${usd}${cnt}`,
+      h5Left: null,
+      d7Left:
+        veniceLive?.usdBalance != null
+          ? Math.min(100, Math.round(veniceLive.usdBalance * 10))
+          : 100,
+      reset7d: reset,
+      h5Disabled: true,
+    });
+  }
   applyCliMeters({
     usage,
     live,
     cursorReady: cursorCli.ready,
     antigravityReady: antigravityCli.ready,
-    grokReady: grokCli.ready,
+    grokReady: false,
     antiProducts,
     agyQuota,
     cursorQuota,
-    grokQuota,
+    grokQuota: null,
     now: Date.now(),
   });
+  // Hide Grok Build dial when the user does not use Grok Build.
+  usage.products = usage.products.filter((p) => p.id !== "grok" && p.program !== "grok");
   usage.source = usage.products.length > 1 ? "chip" : usage.source;
   // A family whose 5-hour or weekly window is empty is held until that window resets. The note goes on its meter.
   const holds = applyUsageHolds(usage.products, now);
@@ -323,7 +406,7 @@ export async function snapshotLegs() {
     claudeOn: claude.loggedIn || Boolean(claudeUse),
     antiOn: antigravityCli.ready,
     grokOn: grokCli.ready,
-    poolOn: false,
+    poolOn: true,
     creditsOut: creditHolds(Date.now()),
   });
   return {
@@ -331,7 +414,10 @@ export async function snapshotLegs() {
     bestLeg: best,
     cursor,
     models: inventory,
-    poolModels: [],
+    poolModels:
+      veniceLive && veniceLive.models.length > 0
+        ? veniceLive.models.map((id) => `venice/${id}`)
+        : ["venice/zai-org-glm-5.3", "venice/deepseek-v4.1-flash", "venice/qwen-3.6-plus"],
     usage,
     antiGroups,
     pickedModel: flags.model ?? credits.bestModel ?? pickForPreset("balanced").id,

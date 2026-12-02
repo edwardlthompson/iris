@@ -20,3 +20,13 @@ export function decodeFrame(key: Uint8Array, sealed: Uint8Array): RelayFrame {
   }
   return parsed;
 }
+
+/** Seals one control message (UTF-8 JSON text) under a session key. The bytes are the binary frame on the wire. */
+export function sealText(key: Uint8Array, text: string): Uint8Array {
+  return seal(key, new TextEncoder().encode(text));
+}
+
+/** Opens a sealed control message. Throws when the key is wrong or any byte was changed. */
+export function openText(key: Uint8Array, sealed: Uint8Array): string {
+  return new TextDecoder().decode(open(key, sealed));
+}

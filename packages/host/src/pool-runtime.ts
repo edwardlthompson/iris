@@ -16,6 +16,8 @@ export type PoolConfigFile = {
   monthlyCapUsd?: number;
   defaultModel?: string;
   pools?: string[];
+  /** Provider retention per pool id; OpenRouter's setting is `openrouter`. Absent means the default. */
+  privacy?: Record<string, unknown>;
 };
 
 export type PoolStatus = {

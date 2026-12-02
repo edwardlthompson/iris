@@ -17,7 +17,6 @@ export type AgentEvent =
       mode: "create" | "rewrite" | "append" | "purge";
       removed: string[];
       added: string[];
-      more: number;
       at: number;
     }
   | { kind: "result"; id: string; ok: boolean; text: string; at: number }
@@ -44,36 +43,24 @@ export function emitAgentEvent(event: AgentEvent): void {
   }
 }
 
-const LINE_LIMIT = 80;
-const RESULT_LINES = 40;
-const RESULT_LINE_CHARS = 160;
-const TARGET_LIMIT = 200;
-
+/** Every line is kept: the Live view shows the whole of an edit, a result or a command. */
 function splitLines(s: unknown): string[] {
   const text = String(s ?? "");
   return text === "" ? [] : text.replace(/\r\n/g, "\n").split("\n");
 }
 
-function capped(list: string[]): { list: string[]; more: number } {
-  return { list: list.slice(0, LINE_LIMIT), more: Math.max(0, list.length - LINE_LIMIT) };
+/** A command or a path on one line, with its spaces tidied. Nothing is cut short. */
+function flat(s: string): string {
+  return s.replace(/\s+/g, " ").trim();
 }
 
-function clip(s: string, limit: number): string {
-  const flat = s.replace(/\s+/g, " ").trim();
-  return flat.length > limit ? `${flat.slice(0, limit - 1)}…` : flat;
-}
-
-/** A tool result keeps its line breaks, so the stream can show its first lines as they were. */
+/** A tool result keeps its line breaks and every line, so the stream shows the output as it was. */
 function resultLines(s: string): string {
   return s
     .replace(/\r\n/g, "\n")
     .split("\n")
     .map((line) => line.replace(/\s+$/, ""))
     .filter((line) => line.trim() !== "")
-    .slice(0, RESULT_LINES)
-    .map((line) =>
-      line.length > RESULT_LINE_CHARS ? `${line.slice(0, RESULT_LINE_CHARS - 1)}…` : line,
-    )
     .join("\n");
 }
 
@@ -85,28 +72,28 @@ export function describeTool(
   const str = (key: string) => (typeof input[key] === "string" ? (input[key] as string) : "");
   switch (name) {
     case "Read":
-      return { verb: "reading", target: clip(str("file_path"), TARGET_LIMIT) };
+      return { verb: "reading", target: flat(str("file_path")) };
     case "Grep":
     case "Glob":
-      return { verb: "searching", target: clip(str("pattern"), TARGET_LIMIT) };
+      return { verb: "searching", target: flat(str("pattern")) };
     case "Bash": {
       const command = str("command");
       if (/(^|[\s;&|])(mv|move)\s|Move-Item/i.test(command)) {
-        return { verb: "moving", target: clip(command, TARGET_LIMIT) };
+        return { verb: "moving", target: flat(command) };
       }
       if (/(^|[\s;&|])(rm|rmdir|del)\s|Remove-Item/i.test(command)) {
-        return { verb: "removing", target: clip(command, TARGET_LIMIT) };
+        return { verb: "removing", target: flat(command) };
       }
-      return { verb: "running", target: clip(command, TARGET_LIMIT) };
+      return { verb: "running", target: flat(command) };
     }
     case "TodoWrite":
       return { verb: "planning", target: "todo list" };
     case "WebFetch":
-      return { verb: "fetching", target: clip(str("url"), TARGET_LIMIT) };
+      return { verb: "fetching", target: flat(str("url")) };
     case "WebSearch":
-      return { verb: "searching web", target: clip(str("query"), TARGET_LIMIT) };
+      return { verb: "searching web", target: flat(str("query")) };
     case "Task":
-      return { verb: "delegating", target: clip(str("description"), TARGET_LIMIT) };
+      return { verb: "delegating", target: flat(str("description")) };
     default:
       return { verb: "using", target: name };
   }
@@ -121,18 +108,8 @@ export function editEvents(
 ): AgentEvent[] {
   const file = typeof input.file_path === "string" ? input.file_path : "";
   if (name === "Write") {
-    const body = capped(splitLines(input.content));
     return [
-      {
-        kind: "edit",
-        id,
-        file,
-        mode: "create",
-        removed: [],
-        added: body.list,
-        more: body.more,
-        at,
-      },
+      { kind: "edit", id, file, mode: "create", removed: [], added: splitLines(input.content), at },
     ];
   }
   if (name === "Edit" || name === "MultiEdit") {
@@ -142,16 +119,12 @@ export function editEvents(
         : [input];
     let removed: string[] = [];
     let added: string[] = [];
-    let more = 0;
     for (const pair of pairs) {
-      const r = capped(splitLines(pair.old_string));
-      const a = capped(splitLines(pair.new_string));
-      removed = removed.concat(r.list);
-      added = added.concat(a.list);
-      more += r.more + a.more;
+      removed = removed.concat(splitLines(pair.old_string));
+      added = added.concat(splitLines(pair.new_string));
     }
     const mode = removed.length && added.length ? "rewrite" : added.length ? "append" : "purge";
-    return [{ kind: "edit", id, file, mode, removed, added, more, at }];
+    return [{ kind: "edit", id, file, mode, removed, added, at }];
   }
   return [];
 }

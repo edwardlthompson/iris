@@ -1,0 +1,93 @@
+{
+  "description": "Prompt-shaping fixtures for packages/host/src/prompt-shape. Each case names the model family it is sent to, the repo's check commands, the user's text, and what the shaped text must do. The user's text must always survive verbatim.",
+  "cases": [
+    {
+      "name": "a question is sent as typed",
+      "family": "claude",
+      "model": "claude:sonnet-5.5",
+      "verifyCommands": ["pnpm lint", "pnpm test"],
+      "text": "How does the router pick a leg?",
+      "changed": false
+    },
+    {
+      "name": "a fixed reply is sent as typed",
+      "family": "grok",
+      "model": "grok-4.7:low",
+      "verifyCommands": ["pnpm test"],
+      "text": "Reply with exactly one word: pong. Do not use any tools.",
+      "changed": false
+    },
+    {
+      "name": "claude gets a pass-or-fail check and the output asked for",
+      "family": "claude",
+      "model": "claude:sonnet-5.5",
+      "verifyCommands": ["pnpm lint", "pnpm test"],
+      "text": "Fix the typo in the README title.",
+      "changed": true,
+      "placement": "after",
+      "added": ["done", "checks", "evidence", "constraints"],
+      "contains": ["## Done when", "`pnpm lint`, `pnpm test`", "show the command you ran for each check and its output"],
+      "absent": ["IMPORTANT", "NEVER", "ALWAYS"]
+    },
+    {
+      "name": "gpt keeps going and ends with a short summary",
+      "family": "gpt",
+      "model": "ag:gpt-oss-120b",
+      "verifyCommands": ["pnpm test"],
+      "text": "Add a test for parseLeg in packages/host/src/legs.ts.",
+      "changed": true,
+      "placement": "after",
+      "added": ["done", "checks", "evidence", "constraints"],
+      "contains": ["Keep going until the task is done", "short bulleted summary"],
+      "absent": ["IMPORTANT", "NEVER", "ALWAYS"]
+    },
+    {
+      "name": "gemini states the rules before the task",
+      "family": "gemini",
+      "model": "ag:gemini-4-neon",
+      "verifyCommands": ["pnpm test"],
+      "text": "Add a unit test for parseLeg.",
+      "changed": true,
+      "placement": "before",
+      "added": ["constraints", "done", "checks", "evidence"],
+      "contains": ["## Constraints", "for any new code"],
+      "absent": ["IMPORTANT", "NEVER", "ALWAYS"]
+    },
+    {
+      "name": "a model that names no known family gets the generic rules",
+      "family": "generic",
+      "model": "cursor:mystery-1",
+      "verifyCommands": [],
+      "text": "Rename parseLeg to parseLegId in packages/host/src/legs.ts",
+      "changed": true,
+      "placement": "after",
+      "added": ["done", "checks", "evidence", "constraints"],
+      "contains": ["Run the project's own test command and make it pass."],
+      "absent": []
+    },
+    {
+      "name": "grok gets the generic rule",
+      "family": "grok",
+      "model": "grok-build:low",
+      "verifyCommands": [],
+      "text": "Rename parseLeg to parseLegId in packages/host/src/legs.ts",
+      "changed": true,
+      "placement": "after",
+      "added": ["done", "checks", "evidence", "constraints"],
+      "contains": ["Run the project's own test command and make it pass."],
+      "absent": []
+    },
+    {
+      "name": "a Done when section the user wrote is kept",
+      "family": "claude",
+      "model": "claude:sonnet-5.5",
+      "verifyCommands": ["pnpm test"],
+      "text": "Fix the bug in parseLeg.\n\n## Done when\n- parseLeg returns the leg for every id.",
+      "changed": true,
+      "placement": "after",
+      "added": ["checks", "evidence", "constraints"],
+      "contains": ["## Done when"],
+      "absent": []
+    }
+  ]
+}

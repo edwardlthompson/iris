@@ -1,17 +1,32 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { claudeCliVersion } from "./cli-runtime.js";
 
+/**
+ * One reading of the plan's usage. The reset times are absolute (ISO 8601), so the countdown is worked out
+ * from the stored time each time it is shown, and never stored as text.
+ */
 export interface ClaudeUsageSnapshot {
   sessionLeft: number;
   weekLeft: number;
   reset5h: string | null;
   reset7d: string | null;
+  /** When the reading was taken, in epoch milliseconds. */
+  fetchedAt: number;
+}
+
+/** The reading the meter shows: a live one, or the last one kept and marked stale when the live request failed. */
+export interface ClaudeUsageReading extends ClaudeUsageSnapshot {
+  stale: boolean;
 }
 
 const USAGE_TTL_MS = 60_000;
-let memCache: { at: number; value: ClaudeUsageSnapshot } | null = null;
-let inflight: Promise<ClaudeUsageSnapshot | null> | null = null;
+/** The version the usage request has always sent, used when the installed CLI cannot be read. */
+export const FALLBACK_CLAUDE_CODE_VERSION = "2.1.0";
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T/;
+let memCache: ClaudeUsageSnapshot | null = null;
+let inflight: Promise<ClaudeUsageReading | null> | null = null;
 
 function credsPath(): string {
   return join(homedir(), ".claude", ".credentials.json");
@@ -22,19 +37,40 @@ function cacheFilePath(): string {
   return join(base, "claude-usage-cache.json");
 }
 
+/** An absolute time as ISO 8601, or null. Formatted text such as "3h 30m" is not a time and gives null. */
+export function absoluteTime(value: unknown): string | null {
+  if (typeof value !== "string" || !ISO_TIME.test(value)) return null;
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+}
+
+function clampPct(value: number): number {
+  return Math.max(0, Math.min(100, Math.round(value)));
+}
+
+/** A stored reading, or null when the data does not hold one. Older files kept the time as `at`. */
+function snapshotFrom(raw: unknown): ClaudeUsageSnapshot | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const { sessionLeft, weekLeft } = r;
+  if (typeof sessionLeft !== "number" || typeof weekLeft !== "number") return null;
+  if (!Number.isFinite(sessionLeft) || !Number.isFinite(weekLeft)) return null;
+  const at = typeof r.fetchedAt === "number" ? r.fetchedAt : typeof r.at === "number" ? r.at : NaN;
+  if (!Number.isFinite(at)) return null;
+  return {
+    sessionLeft: clampPct(sessionLeft),
+    weekLeft: clampPct(weekLeft),
+    reset5h: absoluteTime(r.reset5h),
+    reset7d: absoluteTime(r.reset7d),
+    fetchedAt: at,
+  };
+}
+
 function readDiskCache(): ClaudeUsageSnapshot | null {
   const file = cacheFilePath();
   if (!existsSync(file)) return null;
   try {
-    const raw = JSON.parse(readFileSync(file, "utf8")) as Partial<ClaudeUsageSnapshot>;
-    if (typeof raw.sessionLeft !== "number" || typeof raw.weekLeft !== "number") return null;
-    if (!Number.isFinite(raw.sessionLeft) || !Number.isFinite(raw.weekLeft)) return null;
-    return {
-      sessionLeft: Math.max(0, Math.min(100, Math.round(raw.sessionLeft))),
-      weekLeft: Math.max(0, Math.min(100, Math.round(raw.weekLeft))),
-      reset5h: typeof raw.reset5h === "string" ? raw.reset5h : null,
-      reset7d: typeof raw.reset7d === "string" ? raw.reset7d : null,
-    };
+    return snapshotFrom(JSON.parse(readFileSync(file, "utf8")));
   } catch {
     return null;
   }
@@ -44,7 +80,7 @@ function writeDiskCache(snapshot: ClaudeUsageSnapshot): void {
   const file = cacheFilePath();
   try {
     mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, JSON.stringify({ at: Date.now(), ...snapshot }), "utf8");
+    writeFileSync(file, JSON.stringify(snapshot), "utf8");
   } catch {
     // Best-effort cache; never fail status snapshots on read-only filesystems.
   }
@@ -81,6 +117,7 @@ export function leftPct(bucket: unknown, fallbackPercentUsed?: unknown): number 
   return Math.max(0, Math.min(100, Math.round(100 - used)));
 }
 
+/** The time left until an absolute reset, as text, counted from `now`. */
 export function resetIn(iso: unknown, now = Date.now()): string | null {
   if (typeof iso !== "string" || !iso) return null;
   const ms = Date.parse(iso) - now;
@@ -110,12 +147,13 @@ export function parseClaudeUsageBody(body: unknown, now = Date.now()): ClaudeUsa
   return {
     sessionLeft: sessionLeft ?? weekLeft ?? 0,
     weekLeft: weekLeft ?? sessionLeft ?? 0,
-    reset5h: resetIn(rec.five_hour?.resets_at ?? limSession?.resets_at, now),
-    reset7d: resetIn(rec.seven_day?.resets_at ?? limWeekly?.resets_at, now),
+    reset5h: absoluteTime(rec.five_hour?.resets_at ?? limSession?.resets_at),
+    reset7d: absoluteTime(rec.seven_day?.resets_at ?? limWeekly?.resets_at),
+    fetchedAt: now,
   };
 }
 
-async function fetchLiveClaudeUsage(): Promise<ClaudeUsageSnapshot | null> {
+async function fetchLiveClaudeUsage(now: number): Promise<ClaudeUsageSnapshot | null> {
   const file = credsPath();
   if (!existsSync(file)) return null;
   let token = "";
@@ -132,29 +170,50 @@ async function fetchLiveClaudeUsage(): Promise<ClaudeUsageSnapshot | null> {
     headers: {
       Authorization: `Bearer ${token}`,
       "anthropic-beta": "oauth-2025-04-20",
-      "User-Agent": "claude-code/2.1.0",
+      "User-Agent": await usageUserAgent(),
       Accept: "application/json",
     },
     signal: AbortSignal.timeout(8_000),
   }).catch(() => null);
   if (!res?.ok) return null;
   const body = await res.json().catch(() => null);
-  return parseClaudeUsageBody(body);
+  return parseClaudeUsageBody(body, now);
 }
 
-/** Remaining plan allowance from Claude Code OAuth, throttled and backed by disk cache so rate-limits never drop the meter. */
-export async function claudeOauthUsage(): Promise<ClaudeUsageSnapshot | null> {
+/** The version in a `claude --version` line ("2.1.331 (Claude Code)"), or null when there is none. */
+export function parseCliVersion(text: string): string | null {
+  return /\b(\d+\.\d+\.\d+)\b/.exec(text)?.[1] ?? null;
+}
+
+let userAgent: Promise<string> | null = null;
+
+/** The usage request's User-Agent: claude-code/<installed version>. Read once per host start, with the fallback. */
+export function usageUserAgent(): Promise<string> {
+  userAgent ??= claudeCliVersion()
+    .then((text) => `claude-code/${parseCliVersion(text) ?? FALLBACK_CLAUDE_CODE_VERSION}`)
+    .catch(() => `claude-code/${FALLBACK_CLAUDE_CODE_VERSION}`);
+  return userAgent;
+}
+
+/**
+ * The plan's remaining allowance, read with Claude Code's OAuth login. Throttled to one request a minute.
+ * When the live request fails, the last reading (kept in memory, or on disk across a restart) is returned
+ * marked stale, with its time, so the meter shows its age rather than a number that looks current.
+ * The login is never refreshed here, and the credentials file is never written.
+ */
+export async function claudeOauthUsage(): Promise<ClaudeUsageReading | null> {
   const now = Date.now();
-  if (memCache && now - memCache.at < USAGE_TTL_MS) return memCache.value;
+  if (memCache && now - memCache.fetchedAt < USAGE_TTL_MS) return { ...memCache, stale: false };
   if (!inflight) {
-    inflight = fetchLiveClaudeUsage()
-      .then((fresh) => {
+    inflight = fetchLiveClaudeUsage(now)
+      .then((fresh): ClaudeUsageReading | null => {
         if (fresh) {
-          memCache = { at: Date.now(), value: fresh };
+          memCache = fresh;
           writeDiskCache(fresh);
-          return fresh;
+          return { ...fresh, stale: false };
         }
-        return memCache?.value ?? readDiskCache();
+        const kept = memCache ?? readDiskCache();
+        return kept ? { ...kept, stale: true } : null;
       })
       .finally(() => {
         inflight = null;

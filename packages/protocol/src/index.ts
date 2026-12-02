@@ -4,6 +4,10 @@ export {
   PoolAuthSchema,
   PoolLimitsSchema,
   PoolSchema,
+  PoolPrivacySchema,
+  type PoolPrivacy,
+  DEFAULT_OPENROUTER_PRIVACY,
+  poolPrivacyLabel,
   ModelCardSchema,
   type Topology,
   type Pool,
@@ -32,6 +36,7 @@ export {
   ThreadEventSchema,
   type ThreadEvent,
 } from "./events.js";
+export { ReleaseEventSchema, type ReleaseEvent } from "./release.js";
 export {
   parseWithPath,
   formatZodFail,

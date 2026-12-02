@@ -1,5 +1,9 @@
 import type { WebSocket } from "ws";
+import { respondSpake2Server, verifySpake2Client, type Spake2ServerState } from "./spake2-pair.js";
 import { killTree } from "@iris/adapter-acp";
+import { checkVeniceStackStatus, runVeniceAutomatedSetup } from "./venice-featured.js";
+import { getLiveAaCategoryLadders } from "./benchmark-ladder.js";
+import { smartTriagePrompt } from "./smart-triage.js";
 import {
   cdpAgentBusy,
   cdpBusyWindows,
@@ -55,7 +59,13 @@ import type { PairingService } from "./pairing.js";
 import { snapshotLegs } from "./legs.js";
 import { keyedTtlSingleFlight, ttlSingleFlight } from "./ttl-single-flight.js";
 import { buildRunnerTally } from "./run-tally.js";
+import { planEscalation, type LastRun } from "./escalate.js";
 import { routePrompt } from "./route-prompt.js";
+import { repoVerifyCommands } from "./prompt-shape/repo-checks.js";
+import { sentAsStep } from "./sent-as.js";
+import { repoCommandFiles, resolveSlashPrompt } from "./slash-prompt.js";
+import { commandList } from "./slash-commands.js";
+import { repoTurnEnded, repoTurnStarted } from "./repo-turns.js";
 import { legFilter, pinnedLeg } from "./leg-scope.js";
 import { withHostErrorReply } from "./host-error.js";
 import { fallbackOrder } from "./model-ladder.js";
@@ -67,7 +77,20 @@ import {
   requestTimedPhoneApproval,
   settleApproval,
 } from "./approvals.js";
-import { deviceTokenOk, issueDeviceToken } from "./devices.js";
+import { deviceTokenOk, issueDeviceToken, matchDeviceProof } from "./devices.js";
+import {
+  clientAddress,
+  createFailureLimiter,
+  createPendingGate,
+  legacyPlainPairAllowed,
+  viaTunnel,
+  type ConnInfo,
+} from "./control-auth.js";
+import type { RemoteAccess } from "./remote-access.js";
+import type { ReleaseWatchSwitch } from "./release-watch-switch.js";
+import type { GistPublisher } from "./tunnel-publish.js";
+import { newChallenge, openText, sessionKeyFor } from "@iris/relay-core";
+import { sendJson, setSessionKey, sessionKeyOf } from "./control-channel.js";
 import { setupLeg } from "./leg-setup.js";
 import { rememberTurn, withHandoff } from "./thread-handoff.js";
 import { outOfTokens, tokenHandoffPrompt, type TokenHandoff } from "./token-handoff.js";
@@ -83,13 +106,15 @@ import {
   readNamedFile,
   searchRepoFiles,
 } from "./workspace-file.js";
-import { runPoolTurn } from "./pool-runtime.js";
+import { openRouterPrivacyFrom } from "./pool-privacy.js";
+import { readPoolConfig, runPoolTurn } from "./pool-runtime.js";
 import {
   antigravityBrainBusy,
   latestAntigravityActivity,
   latestAntigravityTurnMeta,
 } from "./sources-antigravity.js";
 import { liveFeedHead, liveFeedSince, readLiveEditSnapshot } from "./live-edit.js";
+import { legReplyEvent } from "./leg-reply.js";
 import {
   beginStreamTurn,
   endLegTurn,
@@ -110,6 +135,16 @@ export type ControlDeps = {
   rungs?: () => unknown[];
   /** Where the paired-device list, the prefs and the CLI sessions are kept. Unset: the files under ~/.iris. */
   stateDir?: string;
+  /** Accept the legacy plaintext token pairing. Unset: IRIS_LEGACY_PLAINTEXT_PAIR=1 decides. */
+  legacyPlainPair?: boolean;
+  /** Remote access (the Cloudflare quick tunnel): its status, and the switch the phone sends. Unset: not offered. */
+  remoteAccess?: Pick<RemoteAccess, "status" | "set">;
+  /** The release watch switch the phone sends. Unset: not offered. */
+  releaseWatch?: Pick<ReleaseWatchSwitch, "status" | "set">;
+  /** The gist that holds the sealed tunnel addresses. A new pairing republishes so the phone gets its own file. */
+  remotePublisher?: Pick<GistPublisher, "gistId" | "refresh">;
+  /** Called once a phone has paired and been sent its pairing reply. Release events are sent from here. */
+  onPhonePaired?: (ws: WebSocket) => void;
 };
 
 function stateFile(dir: string | undefined, name: string): string | undefined {
@@ -117,7 +152,8 @@ function stateFile(dir: string | undefined, name: string): string | undefined {
 }
 
 type InMsg =
-  | { type: "pair"; code?: string; token?: string }
+  | { type: "pair"; code?: string; token?: string; proof?: string }
+  | { type: "pair_spake2"; shareP?: string; confirmP?: string }
   | { type: "status" }
   | { type: "stream_history"; limit?: number }
   | { type: "chat"; id?: string }
@@ -125,6 +161,10 @@ type InMsg =
   | { type: "editors"; leg?: string; query?: string }
   | { type: "editor_focus"; name: string; leg?: string }
   | { type: "cli_status" }
+  | { type: "venice_status" }
+  | { type: "venice_setup"; apiKey?: string }
+  | { type: "save_leg_key"; envVar?: string; apiKey?: string }
+  | { type: "logout_leg"; leg?: string; envVar?: string }
   | { type: "stop" }
   | { type: "cli_install"; confirmed?: boolean; tools?: string[] }
   | { type: "cli_signin"; confirmed?: boolean; tool: string }
@@ -143,16 +183,28 @@ type InMsg =
       newChat?: boolean;
       /** Sent while a run is going (phone "steer" mode). Submitted as a normal prompt. */
       steer?: boolean;
+      /** "Run on a stronger model": re-run the last prompt once on the next preset (escalate.ts). */
+      escalate?: boolean;
       images?: { data: string; name?: string; type?: string }[];
     }
   | { type: "approval"; id?: string; decision: string }
   | { type: "prefs"; preset?: string; model?: string; leg?: string; approval?: string }
   | { type: "setup"; leg?: string }
   | { type: "repos" }
-  | { type: "repo_lock"; path: string };
+  | { type: "repo_lock"; path: string }
+  | { type: "remote_access"; enabled?: boolean }
+  | { type: "release_watch"; enabled?: boolean }
+  | { type: "slash_commands" };
 
 function send(ws: WebSocket, obj: unknown): void {
-  if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(obj));
+  if (ws.readyState === ws.OPEN) sendJson(ws, obj);
+}
+
+/** Sends one message to a paired phone. False when its socket is no longer open. */
+export function sendToPhone(ws: WebSocket, obj: unknown): boolean {
+  if (ws.readyState !== ws.OPEN) return false;
+  sendJson(ws, obj);
+  return true;
 }
 
 /** Legs that run as a command-line agent over ACP, not through an open desktop window. */
@@ -270,6 +322,12 @@ const CHANGES_TTL_MS = 6_000;
 
 export function createControlHandler(deps: ControlDeps) {
   const paired = new WeakMap<WebSocket, string>();
+  const spake2Pending = new WeakMap<WebSocket, Spake2ServerState>();
+  // Each socket's challenge (its nonce, handshake headers and address), from the moment it opened.
+  const challenges = new WeakMap<WebSocket, { hex: string; info: ConnInfo }>();
+  const pending = createPendingGate();
+  const failures = createFailureLimiter();
+  const legacyPlainPair = deps.legacyPlainPair ?? legacyPlainPairAllowed();
   // Callers within the time to live share one status snapshot and one change list (see ttl-single-flight.ts).
   const legsSnapshot = ttlSingleFlight(() => snapshotLegs(), LEGS_SNAPSHOT_TTL_MS);
   const changesFor = keyedTtlSingleFlight((cwd: string) => listChanges(cwd), CHANGES_TTL_MS);
@@ -309,7 +367,7 @@ export function createControlHandler(deps: ControlDeps) {
   ) => {
     const at = Date.now();
     if (text) {
-      streamLegStep(turnId, { kind: "thought", part: "text", text: text.slice(0, 4000), at });
+      streamLegStep(turnId, legReplyEvent(text, at));
     }
     // The end carries the turn's tokens, so the live stream can show them with the elapsed time.
     streamLegStep(turnId, { kind: "end", stopReason, at, ...(usage ? { usage } : {}) });
@@ -364,8 +422,145 @@ export function createControlHandler(deps: ControlDeps) {
     .catch(() => undefined);
   const installer = createCliInstaller({ broadcast, deps: createInstallRuntime() });
 
+  /** Brings a phone into the paired state and sends the paired reply: the snapshot, the rungs and the prefs. */
+  const admitPhone = async (
+    ws: WebSocket,
+    startedAt: number,
+    opts: { byToken: boolean; token?: string; sealWith?: Uint8Array },
+  ) => {
+    const result = deps.pairing.pair(deps.fingerprint);
+    if (!result.ok) {
+      send(ws, { type: "error", reason: result.reason });
+      return;
+    }
+    paired.set(ws, result.sessionId);
+    sockets.add(ws);
+    pending.release(ws);
+    // The phone gives a pairing a few seconds to answer, and a fresh snapshot can take longer. So the reply goes
+    // out now with the last snapshot (empty before the first one), and a fresh snapshot follows as a status.
+    const snap = legsSnapshot.peek();
+    const prefs = await readPrefs(files.prefs);
+    recordPairTiming({ reply: "paired", ms: Date.now() - startedAt, byToken: opts.byToken });
+    // A proof's reply is sealed: the phone already holds the token. A code's reply carries the new token, so it goes
+    // plain, and the session starts after it.
+    if (opts.sealWith && !opts.token) setSessionKey(ws, opts.sealWith);
+    send(ws, {
+      type: "paired",
+      sessionId: result.sessionId,
+      fingerprint: deps.fingerprint,
+      // Only the first pairing by code, and a legacy token, carry a token. A proof never does.
+      ...(opts.token ? { token: opts.token } : {}),
+      rungs: deps.rungs?.() ?? [],
+      remoteAccess: deps.remoteAccess?.status() ?? null,
+      releaseWatch: deps.releaseWatch?.status() ?? null,
+      remote: { gist: deps.remotePublisher?.gistId() ?? null },
+      prefs,
+      bestLeg: snap?.bestLeg ?? null,
+      legs: snap?.legs ?? [],
+      models: snap?.models ?? [],
+      usage: snap?.usage ?? null,
+      pickedModel: snap?.pickedModel ?? null,
+    });
+    if (opts.sealWith && opts.token) setSessionKey(ws, opts.sealWith);
+    deps.onPhonePaired?.(ws);
+    // The new phone needs its own file in the gist. Not awaited: the reply above is already on its way.
+    void deps.remotePublisher?.refresh().catch(() => undefined);
+    void legsSnapshot()
+      .then((fresh) => {
+        if (!sockets.has(ws)) return;
+        send(ws, {
+          type: "status",
+          paired: true,
+          fingerprint: deps.fingerprint,
+          bestLeg: fresh.bestLeg,
+          legs: fresh.legs,
+          models: fresh.models,
+          poolModels: fresh.poolModels,
+          usage: fresh.usage,
+          pickedModel: fresh.pickedModel,
+          remoteAccess: deps.remoteAccess?.status() ?? null,
+          releaseWatch: deps.releaseWatch?.status() ?? null,
+        });
+      })
+      .catch(() => undefined);
+    pushChat(ws);
+  };
+
+  /** A proof is checked against each stored token. A six-digit code works on the LAN only, never through a tunnel. */
+  const handlePair = async (ws: WebSocket, msg: Extract<InMsg, { type: "pair" }>) => {
+    const startedAt = Date.now();
+    const challenge = challenges.get(ws);
+    const remote = challenge ? clientAddress(challenge.info) : "";
+    const refuse = (reason: string, byToken: boolean) => {
+      failures.fail(remote);
+      recordPairTiming({ reply: "error", reason, ms: Date.now() - startedAt, byToken });
+      send(ws, { type: "error", reason });
+    };
+    if (failures.blocked(remote)) {
+      send(ws, { type: "error", reason: "too_many_attempts" });
+      return;
+    }
+    if (typeof msg.proof === "string") {
+      if (!challenge) {
+        send(ws, { type: "error", reason: "no_challenge" });
+        return;
+      }
+      const device = await matchDeviceProof(msg.proof, challenge.hex, files.devices);
+      if (!device) {
+        refuse("proof_mismatch", true);
+        return;
+      }
+      failures.clear(remote);
+      await admitPhone(ws, startedAt, {
+        byToken: true,
+        sealWith: sessionKeyFor(device.token, challenge.hex),
+      });
+      return;
+    }
+    if (typeof msg.code === "string") {
+      if (viaTunnel(challenge?.info.headers ?? {})) {
+        send(ws, { type: "error", reason: "code_needs_lan" });
+        return;
+      }
+      const result = deps.pairing.pair(msg.code);
+      if (!result.ok) {
+        refuse(result.reason, false);
+        return;
+      }
+      if (!challenge) {
+        send(ws, { type: "error", reason: "no_challenge" });
+        return;
+      }
+      failures.clear(remote);
+      const token = await issueDeviceToken(files.devices);
+      await admitPhone(ws, startedAt, {
+        byToken: false,
+        token,
+        sealWith: sessionKeyFor(token, challenge.hex),
+      });
+      return;
+    }
+    if (typeof msg.token === "string") {
+      // Legacy: a plaintext token. Refused unless IRIS_LEGACY_PLAINTEXT_PAIR=1, because the token would cross the wire.
+      if (!legacyPlainPair) {
+        send(ws, { type: "error", reason: "legacy_pair_disabled" });
+        return;
+      }
+      if (!(await deviceTokenOk(msg.token, files.devices))) {
+        refuse("fingerprint_mismatch", true);
+        return;
+      }
+      failures.clear(remote);
+      await admitPhone(ws, startedAt, { byToken: true, token: msg.token });
+      return;
+    }
+    send(ws, { type: "error", reason: "bad_pair" });
+  };
+
   // A message that fails inside is answered with host_error (see host-error.ts), never left to reject.
-  const handle = async (ws: WebSocket, text: string) => {
+  // The last prompt this host routed, for "Run on a stronger model".
+  let lastRun: LastRun | null = null;
+  const dispatch = async (ws: WebSocket, text: string) => {
     let msg: InMsg;
     try {
       msg = JSON.parse(text) as InMsg;
@@ -374,88 +569,63 @@ export function createControlHandler(deps: ControlDeps) {
       return;
     }
 
-    if (msg.type === "approval") {
+    if (msg.type === "approval" && paired.has(ws)) {
       const ok = msg.id ? settleApproval(msg.id, msg.decision) : false;
       send(ws, { type: "approval_result", id: msg.id ?? null, ok, decision: msg.decision });
       return;
     }
 
-    if (msg.type === "pair") {
-      const pairStartedAt = Date.now();
-      const byToken = msg.token ? await deviceTokenOk(msg.token, files.devices) : false;
-      const result = byToken
-        ? deps.pairing.pair(deps.fingerprint)
-        : deps.pairing.pair(msg.code ?? "");
-      if (!result.ok) {
-        recordPairTiming({
-          reply: "error",
-          reason: result.reason,
-          ms: Date.now() - pairStartedAt,
-          byToken,
-        });
-        send(ws, { type: "error", reason: result.reason });
+    if (msg.type === "pair_spake2") {
+      const challenge = challenges.get(ws);
+      const remote = clientAddress(challenge?.info ?? { headers: {}, remote: undefined });
+      if (failures.blocked(remote)) {
+        send(ws, { type: "error", reason: "rate_limited" });
         return;
       }
-      paired.set(ws, result.sessionId);
-      sockets.add(ws);
-      const token = byToken && msg.token ? msg.token : await issueDeviceToken(files.devices);
-      // The phone gives a pairing a few seconds to answer, and a fresh snapshot can take longer. So the reply goes
-      // out now with the last snapshot (empty before the first one), and a fresh snapshot follows as a status.
-      const snap = legsSnapshot.peek();
-      const prefs = await readPrefs(files.prefs);
-      recordPairTiming({ reply: "paired", ms: Date.now() - pairStartedAt, byToken });
-      send(ws, {
-        type: "paired",
-        sessionId: result.sessionId,
-        fingerprint: deps.fingerprint,
-        token,
-        rungs: deps.rungs?.() ?? [],
-        prefs,
-        bestLeg: snap?.bestLeg ?? null,
-        legs: snap?.legs ?? [],
-        models: snap?.models ?? [],
-        usage: snap?.usage ?? null,
-        pickedModel: snap?.pickedModel ?? null,
-      });
-      void legsSnapshot()
-        .then((fresh) => {
-          if (!sockets.has(ws)) return;
-          send(ws, {
-            type: "status",
-            paired: true,
-            fingerprint: deps.fingerprint,
-            bestLeg: fresh.bestLeg,
-            legs: fresh.legs,
-            models: fresh.models,
-            usage: fresh.usage,
-            pickedModel: fresh.pickedModel,
-          });
-        })
-        .catch(() => undefined);
-      pushChat(ws);
+      if (viaTunnel(challenge?.info.headers ?? {})) {
+        send(ws, { type: "error", reason: "code_needs_lan" });
+        return;
+      }
+      if (typeof msg.shareP === "string") {
+        try {
+          const srv = await respondSpake2Server(deps.fingerprint, msg.shareP);
+          spake2Pending.set(ws, srv);
+          send(ws, { type: "pair_spake2", shareV: srv.shareVHex, confirmV: srv.confirmVHex });
+        } catch {
+          send(ws, { type: "error", reason: "bad_pair" });
+        }
+        return;
+      }
+      if (typeof msg.confirmP === "string") {
+        const srv = spake2Pending.get(ws);
+        spake2Pending.delete(ws);
+        if (!srv || !verifySpake2Client(srv.expectedConfirmPHex, msg.confirmP)) {
+          failures.fail(remote);
+          send(ws, { type: "error", reason: "fingerprint_mismatch" });
+          return;
+        }
+        failures.clear(remote);
+        const token = await issueDeviceToken(files.devices);
+        setSessionKey(ws, srv.sessionKey);
+        await admitPhone(ws, Date.now(), {
+          byToken: false,
+          token,
+        });
+        return;
+      }
+      send(ws, { type: "error", reason: "bad_pair" });
+      return;
+    }
+
+    if (msg.type === "pair") {
+      await handlePair(ws, msg);
       return;
     }
 
     if (!paired.has(ws) && msg.type !== "status") {
-      if (
-        msg.type === "prompt" ||
-        msg.type === "chat" ||
-        msg.type === "history" ||
-        msg.type === "editors" ||
-        msg.type === "editor_focus" ||
-        msg.type === "file" ||
-        msg.type === "file_index" ||
-        msg.type === "changes" ||
-        msg.type === "live_edit" ||
-        msg.type === "new_chat" ||
-        msg.type === "cli_status" ||
-        msg.type === "cli_install" ||
-        msg.type === "cli_signin" ||
-        msg.type === "diff"
-      ) {
-        send(ws, { type: "error", reason: "not_paired" });
-        return;
-      }
+      // Until the phone has paired, only the status snapshot is answered.
+      send(ws, { type: "error", reason: "not_paired" });
+      return;
     }
 
     if (msg.type === "cli_install" || msg.type === "cli_signin") {
@@ -481,6 +651,86 @@ export function createControlHandler(deps: ControlDeps) {
       return;
     }
 
+    if (msg.type === "venice_status") {
+      const stack = await checkVeniceStackStatus();
+      send(ws, { type: "venice_status_result", stack });
+      return;
+    }
+
+    if (msg.type === "venice_setup") {
+      const result = await runVeniceAutomatedSetup(String(msg.apiKey ?? ""), fetch, (stack) => {
+        send(ws, { type: "venice_status_result", stack });
+      });
+      send(ws, { type: "venice_setup_result", ...result });
+      return;
+    }
+
+    if (msg.type === "save_leg_key") {
+      const allowed = new Set([
+        "VENICE_API_KEY",
+        "OPENAI_API_KEY",
+        "DEEPSEEK_API_KEY",
+        "XAI_API_KEY",
+      ]);
+      const envVar = String(msg.envVar ?? "");
+      const apiKey = String(msg.apiKey ?? "").trim();
+      if (!allowed.has(envVar) || !apiKey) {
+        send(ws, {
+          type: "venice_setup_result",
+          ok: false,
+          error: "Unsupported env var or empty key.",
+        });
+        return;
+      }
+      process.env[envVar] = apiKey;
+      const steps = [`Set ${envVar} for current host session`];
+      if (process.platform === "win32") {
+        try {
+          const { execFile } = await import("node:child_process");
+          const { promisify } = await import("node:util");
+          await promisify(execFile)("setx", [envVar, apiKey], { windowsHide: true });
+          steps.push(`Saved ${envVar} to Windows user environment`);
+        } catch {
+          // Persisting to the Windows user environment is best-effort.
+        }
+      }
+      send(ws, { type: "venice_setup_result", ok: true, modelCount: 0, steps });
+      return;
+    }
+
+    if (msg.type === "logout_leg") {
+      const allowed = new Set([
+        "VENICE_API_KEY",
+        "OPENAI_API_KEY",
+        "DEEPSEEK_API_KEY",
+        "XAI_API_KEY",
+      ]);
+      const envVar = String(msg.envVar ?? "");
+      if (allowed.has(envVar)) {
+        delete process.env[envVar];
+        if (process.platform === "win32") {
+          try {
+            const { execFile } = await import("node:child_process");
+            const { promisify } = await import("node:util");
+            await promisify(execFile)("reg", ["delete", "HKCU\\Environment", "/V", envVar, "/F"], {
+              windowsHide: true,
+            });
+          } catch {
+            // Removing the registry value is best-effort; the process env is already cleared.
+          }
+        }
+      }
+      const stack = await checkVeniceStackStatus();
+      send(ws, {
+        type: "venice_setup_result",
+        ok: true,
+        modelCount: 0,
+        steps: [`Logged out (${envVar || msg.leg || "leg"} cleared)`],
+        stack,
+      });
+      return;
+    }
+
     if (msg.type === "setup") {
       const detail = setupLeg(msg.leg || "");
       send(ws, { type: "setup_result", leg: msg.leg ?? null, detail });
@@ -497,17 +747,48 @@ export function createControlHandler(deps: ControlDeps) {
       return;
     }
 
+    if (msg.type === "remote_access") {
+      // Only an explicit true turns the tunnel on. Anything else, a missing value included, is off.
+      if (!deps.remoteAccess) {
+        send(ws, { type: "error", reason: "remote_access_unavailable" });
+        return;
+      }
+      const next = deps.remoteAccess.set(msg.enabled === true);
+      broadcast({ type: "remote_access", ...next });
+      return;
+    }
+
+    if (msg.type === "release_watch") {
+      // Only an explicit true turns the watch on. The watch is off by default.
+      if (!deps.releaseWatch) {
+        send(ws, { type: "error", reason: "release_watch_unavailable" });
+        return;
+      }
+      const next = deps.releaseWatch.set(msg.enabled === true);
+      broadcast({ type: "release_watch", ...next });
+      return;
+    }
+
     if (msg.type === "status") {
+      // Before pairing, a socket learns only that the host is here. The legs, models and usage are for paired phones.
+      if (!paired.has(ws)) {
+        send(ws, { type: "status", paired: false, fingerprint: deps.fingerprint });
+        return;
+      }
       const snap = await legsSnapshot();
       send(ws, {
         type: "status",
-        paired: paired.has(ws),
+        paired: true,
         fingerprint: deps.fingerprint,
         bestLeg: snap.bestLeg,
         legs: snap.legs,
         models: snap.models,
+        poolModels: snap.poolModels,
         usage: snap.usage,
         pickedModel: snap.pickedModel,
+        remoteAccess: deps.remoteAccess?.status() ?? null,
+        releaseWatch: deps.releaseWatch?.status() ?? null,
+        remote: { gist: deps.remotePublisher?.gistId() ?? null },
       });
       return;
     }
@@ -604,6 +885,14 @@ export function createControlHandler(deps: ControlDeps) {
       return;
     }
 
+    if (msg.type === "slash_commands") {
+      // The command list for the preview and the glossary: the locked repo's own command files, with their descriptions.
+      const lock = lockedRepo();
+      const commands = lock ? commandList(repoCommandFiles(lock.path)) : [];
+      send(ws, { type: "slash_commands", commands });
+      return;
+    }
+
     if (msg.type === "repos") {
       const lock = lockedRepo();
       send(ws, { type: "repos", lock, repos: await listRepoCatalog(lock) });
@@ -671,6 +960,16 @@ export function createControlHandler(deps: ControlDeps) {
     }
 
     if (msg.type === "prompt") {
+      let escalationNote: string | null = null;
+      if (msg.escalate) {
+        const plan = planEscalation(lastRun, turnsInFlight > 0);
+        if (plan.kind === "none") {
+          send(ws, { type: "error", reason: `escalate_${plan.reason}`, detail: plan.detail });
+          return;
+        }
+        msg = { ...msg, text: plan.text, preset: plan.preset, steer: false, escalate: false };
+        escalationNote = plan.note;
+      }
       if (msg.steer && steerClaudeTurn(msg.text)) {
         send(ws, {
           type: "prompt_result",
@@ -680,10 +979,37 @@ export function createControlHandler(deps: ControlDeps) {
         });
         return;
       }
+      // A prompt that names one of the repo's commands runs that command's text. A command that writes files or
+      // pushes waits for the phone's Allow first. No answer, or a Deny, declines it.
+      const slash = await resolveSlashPrompt(
+        msg.text,
+        () => repoCommandFiles(lockedRepo().path),
+        (call) => {
+          const words = call.args ? ` ${call.args}` : "";
+          const summary = `Run /${call.name}${words} in ${lockedRepo().name}? It can change files or push.`;
+          return askPhoneApproval(ws, summary);
+        },
+      );
+      if (slash.kind === "declined") {
+        send(ws, {
+          type: "error",
+          reason: "command_declined",
+          detail: `/${slash.name} did not run: the phone did not allow it.`,
+        });
+        return;
+      }
+      const routeText = slash.kind === "run" ? slash.text : msg.text;
       const turnStartedAt = Date.now();
       setPromptStage("Sending your prompt…");
       const streamTurn = beginStreamTurn(msg.text);
       const streamId = streamTurn.turn;
+      if (slash.kind === "run") {
+        streamLegStep(streamId, {
+          kind: "note",
+          text: `Expanded /${slash.name} from the repo's command file.`,
+          at: Date.now(),
+        });
+      }
       agentBatch.push(streamTurn);
       if (!agentTimer) agentTimer = setTimeout(flushAgentEvents, 120);
       let snap: Awaited<ReturnType<typeof snapshotLegs>>;
@@ -713,31 +1039,56 @@ export function createControlHandler(deps: ControlDeps) {
       const cursorLeft = snap.usage.products.find((p) => p.id === "cursor")?.d7Left ?? null;
       const groups = snap.antiGroups;
       const poolLeg = snap.legs.find((l) => l.id === "pool" && l.connected);
-      const poolProd = snap.usage.products.find((p) => p.id === "pool");
+      const poolProd = snap.usage.products.find((p) => p.id === "venice" || p.id === "pool");
+      const veniceLeg = snap.legs.find((l) => l.id === "venice" && l.connected);
       const quota = {
         cursorLeft,
         groups,
         claudeOn: snap.legs.some((l) => l.id === "claude" && l.connected),
         antiOn: snap.legs.some((l) => l.id === "antigravity" && l.connected),
         grokOn: snap.legs.some((l) => l.id === "grok" && l.connected),
-        poolOn: Boolean(poolLeg),
+        poolOn: Boolean(veniceLeg || poolLeg),
         poolLeft: poolProd?.d7Left ?? null,
-        poolModel: poolLeg?.model ?? null,
+        poolModel: veniceLeg?.model ?? poolLeg?.model ?? null,
         poolModels: snap.poolModels,
+        poolPrivacy: openRouterPrivacyFrom(readPoolConfig()?.privacy),
         creditsOut: creditHolds(Date.now()),
       };
+      const aaLadders = (await getLiveAaCategoryLadders().catch(() => null)) ?? undefined;
+      // Step 1 (2-step smart router): fast LLM triage classifies category + tier and tightens the prompt.
+      const triage =
+        msg.preset === "manual"
+          ? null
+          : await smartTriagePrompt({ text: routeText }).catch(() => null);
+      if (triage?.usedLlm) {
+        streamLegStep(streamId, {
+          kind: "note",
+          text: `Step 1 (${triage.triageModel}): ${triage.category} · ${triage.tier} — ${triage.reason}`,
+          at: Date.now(),
+        });
+      }
+      // Step 2: target the #1 funded model on the AA benchmark ladder within the chosen tier.
       const routed = routePrompt({
-        text: msg.text,
+        text: triage?.usedLlm ? triage.rewrittenPrompt : routeText,
         preset: msg.preset,
         model: msg.model,
         fallbackModel: snap.pickedModel ?? undefined,
         quota,
+        aaLadders,
+        triage: triage?.usedLlm ? triage : undefined,
+        verifyCommands: repoVerifyCommands(lockedRepo().path),
       });
+      lastRun = { text: msg.text, preset: routed.preset, escalated: escalationNote !== null };
+      if (escalationNote)
+        streamLegStep(streamId, { kind: "note", text: escalationNote, at: Date.now() });
       streamLegStep(streamId, { kind: "note", text: routed.note, at: Date.now() });
+      // The text the model is sent, when shaping added to the user's words: the feed shows it as "Sent as".
+      const sentAs = sentAsStep(routed, Date.now());
+      if (sentAs) streamLegStep(streamId, sentAs);
       // A route with nothing left to run does not name a model it cannot use.
       setPromptStage(routed.nothingFunded ? null : `Routing to ${routed.pick.label}…`);
       // A model that runs out of tokens hands the work on: the next agent gets the request and what was done so far.
-      let prompt = withHandoff(msg.text);
+      let prompt = withHandoff(routed.sentText);
       const tokenHandoffs: TokenHandoff[] = [];
       const funded = fallbackOrder(
         routed.preset === "manual" ? "max" : (routed.preset ?? "max"),
@@ -754,6 +1105,7 @@ export function createControlHandler(deps: ControlDeps) {
       // The command-line legs run in this repo. Open window titles no longer matter, so none are compared.
       send(ws, { type: "repo_alert", repo: lock.name, mismatches: [] });
       turnsInFlight += 1;
+      repoTurnStarted(lock.path);
       let sent = false;
       try {
         for (const pick of order) {
@@ -960,7 +1312,7 @@ export function createControlHandler(deps: ControlDeps) {
                 text: `${pick.label} ran out of tokens, so the work moves to the next agent in line.`,
                 at: Date.now(),
               });
-              prompt = withHandoff(tokenHandoffPrompt(msg.text, tokenHandoffs));
+              prompt = withHandoff(tokenHandoffPrompt(routed.sentText, tokenHandoffs));
               continue;
             }
             if (!mayFailOver(err, runStarted)) {
@@ -1014,12 +1366,53 @@ export function createControlHandler(deps: ControlDeps) {
         }
       } finally {
         turnsInFlight = Math.max(0, turnsInFlight - 1);
+        repoTurnEnded(lock.path);
         setPromptStage(null);
         endStreamTurn();
       }
     }
   };
-  return withHostErrorReply(handle);
+  // A message that fails inside is answered with host_error, sealed when the socket is sealed.
+  const guarded = withHostErrorReply(dispatch);
+  /** Plain JSON. Refused once a socket has a session key: after that, every message is sealed. */
+  const onText = async (ws: WebSocket, text: string) => {
+    if (sessionKeyOf(ws)) {
+      ws.close(1008, "sealed_only");
+      return;
+    }
+    await guarded(ws, text);
+  };
+  /** A sealed frame. It opens with the socket's key, or the socket is closed. */
+  const onBinary = async (ws: WebSocket, bytes: Uint8Array) => {
+    const key = sessionKeyOf(ws);
+    if (!key) {
+      ws.close(1008, "not_sealed");
+      return;
+    }
+    let text: string;
+    try {
+      text = openText(key, bytes);
+    } catch {
+      ws.close(1008, "bad_seal");
+      return;
+    }
+    await guarded(ws, text);
+  };
+
+  /** Called for each new socket: it gets a fresh challenge, or is refused when too many are already waiting. */
+  const openSocket = (ws: WebSocket, info: ConnInfo) => {
+    const nonce = newChallenge();
+    challenges.set(ws, { hex: nonce.hex, info });
+    const admitted = pending.admit(ws, () => {
+      if (!paired.has(ws)) ws.close(1000, "pair_timeout");
+    });
+    if (!admitted) {
+      ws.close(1013, "too_many_pending");
+      return;
+    }
+    send(ws, { type: "challenge", nonce: nonce.hex });
+  };
+  return Object.assign(onText, { open: openSocket, binary: onBinary });
 }
 
 export { snapshotLegs } from "./legs.js";

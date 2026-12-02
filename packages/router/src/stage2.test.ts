@@ -1,8 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { policyGate } from "./gate.js";
 import { Stage2Router } from "./stage2.js";
 import { VeniceClient } from "./venice.js";
-import { STAGE2_TIMEOUT_MS } from "./constants.js";
+import { BACKOFF_MS, STAGE2_TIMEOUT_MS } from "./constants.js";
 
 function jsonRes(obj: unknown, status = 200): Response {
   return new Response(
@@ -91,6 +91,7 @@ describe("@iris/router stage2", () => {
         return jsonRes({ preset: "performance", confidence: 0.85 });
       },
     });
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
     const router = new Stage2Router(venice);
     const legs = [{ id: "claude", hasCredentials: true, quotaOk: true }];
     const bad = await router.classify({
@@ -103,6 +104,8 @@ describe("@iris/router stage2", () => {
     });
     expect(bad.kind).toBe("unclassified");
 
+    // The failed call starts the stage-2 backoff; wait it out before the next Venice call.
+    clock.mockReturnValue(1_000_000 + BACKOFF_MS[0]);
     const good = await router.classify({
       prompt: "y",
       cacheKey: "good",
@@ -122,5 +125,41 @@ describe("@iris/router stage2", () => {
       legs,
     });
     expect(cached).toMatchObject({ source: "cache" });
+    clock.mockRestore();
+  });
+
+  it("waits the backoff before asking Venice again after a failure", async () => {
+    let calls = 0;
+    const venice = new VeniceClient({
+      fetchImpl: async () => {
+        calls += 1;
+        return new Response("upstream error", { status: 500 });
+      },
+    });
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+    try {
+      const router = new Stage2Router(venice);
+      const input = {
+        prompt: "x",
+        cacheKey: "backoff",
+        topology: "direct" as const,
+        capOk: true,
+        estUsd: 0.01,
+        legs: [{ id: "claude", hasCredentials: true, quotaOk: true }],
+      };
+
+      await router.classify(input);
+      expect(calls).toBe(1);
+
+      clock.mockReturnValue(1_000_000 + BACKOFF_MS[0] - 1);
+      expect(await router.classify(input)).toEqual({ kind: "unclassified", reason: "backoff" });
+      expect(calls).toBe(1);
+
+      clock.mockReturnValue(1_000_000 + BACKOFF_MS[0]);
+      await router.classify(input);
+      expect(calls).toBe(2);
+    } finally {
+      clock.mockRestore();
+    }
   });
 });

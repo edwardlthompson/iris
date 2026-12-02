@@ -1,3 +1,5 @@
+import { sendJson } from "./control-channel.js";
+
 /** The reply for a message that failed inside the host. The phone shows the detail and stops waiting. */
 export type HostErrorReply = { type: "error"; reason: "host_error"; detail: string };
 
@@ -23,7 +25,7 @@ export function withHostErrorReply<S extends ReplySocket>(
     try {
       await handle(ws, text);
     } catch (err) {
-      if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(hostErrorReply(err)));
+      if (ws.readyState === ws.OPEN) sendJson(ws, hostErrorReply(err));
     }
   };
 }

@@ -35,7 +35,7 @@ export function eventsFromUpdate(update: SessionUpdate["update"], at: number): A
         id,
         name: title,
         verb: VERBS[toolKind] ?? "using",
-        target: title.slice(0, 200),
+        target: title,
         at,
       },
     ];

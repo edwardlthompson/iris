@@ -102,12 +102,28 @@ if (-not $DefaultModel) {
   else { $DefaultModel = "venice/llama-3.3-70b" }
 }
 
+# OpenRouter retention. One value feeds the LiteLLM config and pool.json, so the picker label matches the proxy.
+# A setting chosen in pool.json (for example an opt-out) survives a re-run of this script.
+$OpenRouterPrivacy = @{ dataCollection = "deny"; zdr = $true }
+if (Test-Path $PoolPath) {
+  try {
+    $prev = (Get-Content -Raw $PoolPath | ConvertFrom-Json).privacy.openrouter
+    if ($prev.dataCollection -in @("allow", "deny") -and $prev.zdr -is [bool]) {
+      $OpenRouterPrivacy = @{ dataCollection = [string]$prev.dataCollection; zdr = [bool]$prev.zdr }
+    }
+  } catch {
+    Write-Warning "pool.json privacy could not be read; using the default (deny, ZDR)."
+  }
+}
+$zdrText = if ($OpenRouterPrivacy.zdr) { "true" } else { "false" }
 $yaml = [System.Collections.Generic.List[string]]::new()
 $yaml.Add("# Iris LiteLLM pool config — bound strictly to 127.0.0.1:4000")
 $yaml.Add("general_settings:")
 $yaml.Add("  master_key: os.environ/LITELLM_MASTER_KEY")
+$yaml.Add("  store_prompts_in_spend_logs: false")
 $yaml.Add("litellm_settings:")
 $yaml.Add("  drop_params: true")
+$yaml.Add("  turn_off_message_logging: true")
 $yaml.Add("model_list:")
 $yaml.Add("  - model_name: venice/*")
 $yaml.Add("    litellm_params:")
@@ -126,18 +142,25 @@ if ($OpenRouterKey) {
   $yaml.Add("    litellm_params:")
   $yaml.Add("      model: openrouter/*")
   $yaml.Add("      api_key: os.environ/OPENROUTER_API_KEY")
+  # OpenRouter: the retention setting from $OpenRouterPrivacy (default: no prompt retention, ZDR only)
+  $yaml.Add("      extra_body:")
+  $yaml.Add("        provider:")
+  $yaml.Add("          data_collection: $($OpenRouterPrivacy.dataCollection)")
+  $yaml.Add("          zdr: $zdrText")
 }
 [IO.File]::WriteAllLines($CfgPath, $yaml, [Text.UTF8Encoding]::new($false))
 
 $pools = @("venice")
 if ($OpenRouterKey) { $pools += "openrouter" }
-$poolJson = @{
+$pool = @{
   enabled = $true
   proxyUrl = "http://127.0.0.1:4000"
   monthlyCapUsd = $MonthlyCapUsd
   defaultModel = $DefaultModel
   pools = $pools
-} | ConvertTo-Json -Depth 4
+}
+if ($OpenRouterKey) { $pool.privacy = @{ openrouter = $OpenRouterPrivacy } }
+$poolJson = $pool | ConvertTo-Json -Depth 4
 [IO.File]::WriteAllText($PoolPath, $poolJson + "`n", [Text.UTF8Encoding]::new($false))
 
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $StartScript -Restart
@@ -176,13 +199,15 @@ foreach ($cand in ($candidates | Select-Object -First 5)) {
 
 if ($verifiedModel -and $verifiedModel -ne $DefaultModel) {
   $DefaultModel = $verifiedModel
-  $poolJson = @{
+  $pool = @{
     enabled = $true
     proxyUrl = "http://127.0.0.1:4000"
     monthlyCapUsd = $MonthlyCapUsd
     defaultModel = $DefaultModel
     pools = $pools
-  } | ConvertTo-Json -Depth 4
+  }
+  if ($OpenRouterKey) { $pool.privacy = @{ openrouter = $OpenRouterPrivacy } }
+  $poolJson = $pool | ConvertTo-Json -Depth 4
   [IO.File]::WriteAllText($PoolPath, $poolJson + "`n", [Text.UTF8Encoding]::new($false))
   Write-Host "Updated defaultModel in $PoolPath to $DefaultModel"
 }

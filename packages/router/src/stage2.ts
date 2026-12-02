@@ -24,6 +24,7 @@ export class Stage2Router {
   private consecutiveFails = 0;
   private pauseUntil = 0;
   private backoffIdx = 0;
+  private nextTryAt = 0;
 
   constructor(private readonly venice: VeniceClient) {}
 
@@ -41,6 +42,7 @@ export class Stage2Router {
     if (!gate.ok) return { kind: "unclassified", reason: gate.reason };
 
     if (this.paused) return { kind: "unclassified", reason: "paused" };
+    if (Date.now() < this.nextTryAt) return { kind: "unclassified", reason: "backoff" };
 
     const cached = this.cache.get(input.cacheKey);
     if (cached) {
@@ -62,6 +64,7 @@ export class Stage2Router {
     }
     this.consecutiveFails = 0;
     this.backoffIdx = 0;
+    this.nextTryAt = 0;
     this.cache.set(input.cacheKey, result.decision);
     return {
       kind: "preset",
@@ -75,10 +78,10 @@ export class Stage2Router {
     this.consecutiveFails += 1;
     const delay = BACKOFF_MS[Math.min(this.backoffIdx, BACKOFF_MS.length - 1)]!;
     this.backoffIdx += 1;
+    this.nextTryAt = Date.now() + delay;
     if (this.consecutiveFails >= 3) {
       this.pauseUntil = Date.now() + PAUSE_AFTER_FAILURES_S * 1000;
       this.consecutiveFails = 0;
     }
-    void delay;
   }
 }

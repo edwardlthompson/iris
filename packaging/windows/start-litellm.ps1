@@ -101,7 +101,7 @@ if ($Restart) {
 
 $exe = Find-LiteLlm
 if (-not $exe) {
-  Write-Error "litellm.exe not found. Install via: pip install 'litellm[proxy]'"
+  Write-Error "litellm.exe not found. Install via: pip install 'litellm[proxy]>=1.111.0'"
   exit 1
 }
 if (-not (Test-Path $ConfigPath)) {

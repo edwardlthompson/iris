@@ -10,6 +10,8 @@ import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "../..");
 const outDir = join(root, "dist/packaging-artifacts");
+// Keep in step with LITELLM_MIN_VERSION in packages/pool/src/litellm.ts (checked by verify-artifacts.test.mjs).
+const LITELLM_MIN_VERSION = "1.111.0";
 const dry = process.argv.includes("--dry-run");
 const withLiteLlm = process.argv.includes("--with-litellm");
 
@@ -22,6 +24,7 @@ const meta = {
   unit: "iris.service",
   litellmComponent: withLiteLlm ? "optional-included" : "optional-disabled",
   litellmBind: "127.0.0.1",
+  litellmMinVersion: withLiteLlm ? LITELLM_MIN_VERSION : null,
   dryRun: dry,
   unitBytes: Buffer.byteLength(unit, "utf8"),
   controlBytes: Buffer.byteLength(control, "utf8"),

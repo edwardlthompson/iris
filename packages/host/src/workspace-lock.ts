@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { readRecentRepos, rememberRepo } from "./recent-repos.js";
 
 export type RepoLock = { path: string; name: string; branch: string | null };
 
@@ -12,6 +13,15 @@ let cached: { key: string; at: number; lock: RepoLock } | null = null;
 
 function file(): string {
   return join(process.env.IRIS_HOME || join(homedir(), ".iris"), "workspace.json");
+}
+
+function recentFile(): string {
+  return join(process.env.IRIS_HOME || join(homedir(), ".iris"), "recent-repos.json");
+}
+
+/** The repos this PC has locked Iris to, most recent first. The release watch follows them. */
+export function recentRepoPaths(): string[] {
+  return readRecentRepos(recentFile());
 }
 
 function git(cwd: string, args: string[]): string | null {
@@ -35,6 +45,7 @@ export function setLockedRepo(path: string): RepoLock {
   const saved = file();
   mkdirSync(dirname(saved), { recursive: true });
   writeFileSync(saved, JSON.stringify({ path: root }, null, 2));
+  rememberRepo(recentFile(), root);
   cached = null;
   return {
     path: root,
@@ -68,6 +79,7 @@ function readLock(): RepoLock {
   try {
     mkdirSync(dirname(saved), { recursive: true });
     writeFileSync(saved, JSON.stringify({ path: lock.path }, null, 2));
+    rememberRepo(recentFile(), lock.path);
   } catch {
     /* still return the lock for this process */
   }

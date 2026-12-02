@@ -30,5 +30,7 @@ export default defineConfig({
   test: {
     include: ["packages/*/src/**/*.test.ts", "apps/*/src/**/*.test.ts"],
     environment: "node",
+    // Tests that spawn git or a CLI fake can pass the 5 s default while every core runs the full suite (Windows).
+    testTimeout: 15_000,
   },
 });

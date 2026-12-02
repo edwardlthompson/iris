@@ -1,3 +1,4 @@
+import type { PoolPrivacy } from "@iris/protocol";
 import { buildPoolLadderModels, formatPoolLabel } from "./pool-models.js";
 
 /** Best model at each Performance level, then the next one down when quota is gone. */
@@ -249,6 +250,8 @@ export type Quota = {
   poolLeft?: number | null;
   poolModel?: string | null;
   poolModels?: string[];
+  /** OpenRouter's retention setting, shown on its models in the picker. */
+  poolPrivacy?: PoolPrivacy | undefined;
   /** Models on credit hold, with the minutes until each is tried again. */
   creditsOut?: Record<string, number>;
 };
@@ -294,6 +297,7 @@ export function ladderInventory(q: Quota): LadderModel[] {
         poolModels: q.poolModels,
         defaultModel: q.poolModel ?? "default",
         remainingPct: q.poolLeft ?? 100,
+        openRouterPrivacy: q.poolPrivacy,
         // poolModels is optional; the quota object always carries it when the pool is on.
       }),
     );

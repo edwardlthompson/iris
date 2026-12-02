@@ -27,7 +27,9 @@ async function main(): Promise<void> {
   // Models that ran out stay held until their quota resets, and that survives a restart.
   configureHoldFile(join(process.env.IRIS_HOME || join(homedir(), ".iris"), "quota-holds.json"));
   const daemon = new HostDaemon({ logger: log, keyStore: new FileKeyStore() });
-  const rt = await startHostRuntime(daemon);
+  const rt = await startHostRuntime(daemon, {
+    log: (line) => log.info("remote access", { line }),
+  });
   await publishPairCode(rt.fingerprint, rt.port).catch((e) =>
     log.info("pair-code publish skipped", { err: String(e) }),
   );
@@ -47,9 +49,27 @@ async function main(): Promise<void> {
   console.log("Ctrl+C to stop.");
   console.log("");
 
+  // Daily 24h benchmark freshness check: runs at startup and every 24h if ladder-snapshot.json is > 24h old.
+  const runBenchmarkCheck = () => {
+    void import("node:child_process").then(({ spawn }) => {
+      import("node:path").then(({ resolve }) => {
+        const script = resolve(process.cwd(), "..", "..", "scripts", "refresh-benchmarks.mjs");
+        const child = spawn(process.execPath, [script], {
+          cwd: resolve(process.cwd(), "..", ".."),
+          stdio: "ignore",
+          windowsHide: true,
+        });
+        child.unref();
+      });
+    });
+  };
+  runBenchmarkCheck();
+  setInterval(runBenchmarkCheck, 24 * 60 * 60 * 1000).unref();
+
   const onSignal = (sig: NodeJS.Signals) => {
-    void rt.relay
-      .stop()
+    void rt
+      .closeRemote()
+      .then(() => rt.relay.stop())
       .then(() => daemon.stop(sig))
       .then(() => process.exit(0));
   };

@@ -1,3 +1,4 @@
+import { poolPrivacyLabel, type PoolPrivacy } from "@iris/protocol";
 import type { LadderModel } from "./model-ladder.js";
 
 type Spec = { level: LadderModel["level"]; rank: number; score: number; label: string };
@@ -134,6 +135,8 @@ export function buildPoolLadderModels(opts: {
   poolModels?: string[] | undefined;
   defaultModel?: string | null | undefined;
   remainingPct: number;
+  /** OpenRouter's retention setting, shown on its models in the picker. */
+  openRouterPrivacy?: PoolPrivacy | undefined;
 }): LadderModel[] {
   const raw = (opts.poolModels ?? []).filter((m) => m && !m.endsWith("/*"));
   const list = raw.length ? Array.from(new Set(raw)) : opts.defaultModel ? [opts.defaultModel] : [];
@@ -142,12 +145,15 @@ export function buildPoolLadderModels(opts: {
   return list.map((m) => {
     const spec = inferSpec(m);
     const isDef = opts.defaultModel === m;
+    const isOpenRouter = m.replace(/^pool:/, "").startsWith("openrouter/");
     return {
       id: `pool:${m}`,
       leg: "pool" as const,
       level: spec.level,
       rank: isDef ? Math.max(spec.rank, 65) : spec.rank,
-      label: spec.label,
+      label: isOpenRouter
+        ? `${spec.label} · ${poolPrivacyLabel({ id: "openrouter", privacy: opts.openRouterPrivacy })}`
+        : spec.label,
       quota: "pool",
       score: spec.score,
       remainingPct: opts.remainingPct,

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 import { assertArtifactsPresent, buildAllDryRun, verifyPackaging } from "./verify-artifacts.mjs";
 
@@ -36,5 +37,17 @@ describe("packaging verify-artifacts", () => {
     step = "done";
     assert.equal(step, "done");
     assert.ok(sessionId);
+  });
+});
+
+describe("LiteLLM floor stays in step", () => {
+  it("packaging and the pool package pin the same LiteLLM minimum", async () => {
+    const src = await readFile(new URL("../packages/pool/src/litellm.ts", import.meta.url), "utf8");
+    const msi = await readFile(new URL("./windows/build-msi.mjs", import.meta.url), "utf8");
+    const deb = await readFile(new URL("./linux/build-deb.mjs", import.meta.url), "utf8");
+    const pin = /LITELLM_MIN_VERSION = "([^"]+)"/;
+    assert.equal(src.match(pin)?.[1], "1.111.0");
+    assert.equal(msi.match(pin)?.[1], "1.111.0");
+    assert.equal(deb.match(pin)?.[1], "1.111.0");
   });
 });

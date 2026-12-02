@@ -5,18 +5,21 @@
   "version": "0.0.0",
   "description": "Self-hosted phone remote for coding agents, with cost-aware routing",
   "license": "MIT",
-  "packageManager": "pnpm@9.15.9",
+  "packageManager": "pnpm@12.25.1",
   "engines": {
     "node": ">=22"
   },
   "scripts": {
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
-    "test": "vitest run && node --test scripts/refresh-benchmarks.test.mjs packaging/verify-artifacts.test.mjs",
+    "test": "vitest run && node --test scripts/refresh-benchmarks.test.mjs packaging/verify-artifacts.test.mjs scripts/measure-thinking.test.mjs scripts/check-command-parity.test.mjs scripts/check-readme.test.mjs",
+    "check:commands": "node scripts/check-command-parity.mjs",
     "test:benchmarks": "node --test scripts/refresh-benchmarks.test.mjs",
     "test:packaging": "node --test packaging/verify-artifacts.test.mjs",
     "typecheck": "tsc -b",
     "build": "pnpm -r run build",
+    "sync:apps": "node scripts/sync-apps.mjs",
+    "refresh:benchmarks": "node scripts/refresh-benchmarks.mjs",
     "host": "pnpm --filter @iris/host build && pnpm --filter @iris/host start",
     "phone": "node scripts/serve-phone.mjs",
     "dev:pair": "node scripts/dev-pair.mjs"

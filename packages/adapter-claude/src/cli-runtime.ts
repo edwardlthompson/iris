@@ -168,6 +168,11 @@ export function buildClaudeArgs(prompt: string, model?: string, resume?: string)
  * Runs one command to its end. `onLine` gets each stdout line as it arrives. A run that prints nothing for
  * `idleMs` is stopped, and the result says so (`stalled`).
  */
+/** The installed Claude Code's version (for example "2.1.331"), or null when it cannot be read. */
+export async function claudeCliVersion(): Promise<string> {
+  return run(claudeCommand(), ["--version"], 8_000);
+}
+
 export function runToEnd(
   cmd: string,
   args: string[],

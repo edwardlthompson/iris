@@ -1,0 +1,107 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  clientAddress,
+  createFailureLimiter,
+  createPendingGate,
+  legacyPlainPairAllowed,
+  viaTunnel,
+} from "./control-auth.js";
+
+describe("control gate: the address a failure is counted against", () => {
+  it("is the phone's own address on the LAN, whatever headers it sends", () => {
+    expect(
+      clientAddress({ remote: "192.168.1.50", headers: { "cf-connecting-ip": "203.0.113.9" } }),
+    ).toBe("192.168.1.50");
+  });
+
+  it("is the phone the tunnel names when the request comes from loopback", () => {
+    expect(
+      clientAddress({
+        remote: "127.0.0.1",
+        headers: { "cf-ray": "8a1b2c3d4e5f-SJC", "cf-connecting-ip": "203.0.113.9" },
+      }),
+    ).toBe("203.0.113.9");
+  });
+
+  it("is loopback itself when no tunnel header names a phone, as over the USB reverse", () => {
+    expect(clientAddress({ remote: "127.0.0.1", headers: {} })).toBe("127.0.0.1");
+    expect(clientAddress({ remote: "::1", headers: { "cf-connecting-ip": "  " } })).toBe("::1");
+  });
+
+  it("is empty when the socket has no address", () => {
+    expect(clientAddress({ remote: undefined, headers: {} })).toBe("");
+  });
+});
+
+describe("control gate: legacy plaintext pairing flag", () => {
+  it("is off unless IRIS_LEGACY_PLAINTEXT_PAIR is exactly 1", () => {
+    expect(legacyPlainPairAllowed({})).toBe(false);
+    expect(legacyPlainPairAllowed({ IRIS_LEGACY_PLAINTEXT_PAIR: "" })).toBe(false);
+    expect(legacyPlainPairAllowed({ IRIS_LEGACY_PLAINTEXT_PAIR: "true" })).toBe(false);
+    expect(legacyPlainPairAllowed({ IRIS_LEGACY_PLAINTEXT_PAIR: "0" })).toBe(false);
+    expect(legacyPlainPairAllowed({ IRIS_LEGACY_PLAINTEXT_PAIR: "1" })).toBe(true);
+  });
+});
+
+describe("control gate: tunnel detection", () => {
+  it("treats a request as coming through a tunnel when Cloudflare headers are present", () => {
+    expect(viaTunnel({ "cf-ray": "8a1b2c3d4e5f-SJC" })).toBe(true);
+    expect(viaTunnel({ "cf-connecting-ip": "203.0.113.9" })).toBe(true);
+    expect(viaTunnel({ host: "192.168.1.20:7842" })).toBe(false);
+    expect(viaTunnel({})).toBe(false);
+  });
+});
+
+describe("control gate: failed proofs", () => {
+  it("blocks an address after five failures in a minute, and lets it back after the block", () => {
+    let now = 0;
+    const limiter = createFailureLimiter({
+      max: 5,
+      windowMs: 60_000,
+      blockMs: 60_000,
+      now: () => now,
+    });
+    for (let i = 0; i < 5; i++) {
+      expect(limiter.blocked("10.0.0.9")).toBe(false);
+      limiter.fail("10.0.0.9");
+    }
+    expect(limiter.blocked("10.0.0.9")).toBe(true);
+    expect(limiter.blocked("10.0.0.10")).toBe(false);
+    now = 60_001;
+    expect(limiter.blocked("10.0.0.9")).toBe(false);
+  });
+});
+
+describe("control gate: unauthenticated sockets", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("admits five pending sockets, refuses a sixth, and closes idle ones after ten seconds", () => {
+    vi.useFakeTimers();
+    const closed: number[] = [];
+    const gate = createPendingGate({ max: 5, idleMs: 10_000 });
+    const socks = Array.from({ length: 6 }, (_, id) => ({ id }));
+    for (let i = 0; i < 5; i++) {
+      expect(gate.admit(socks[i]!, () => closed.push(i))).toBe(true);
+    }
+    expect(gate.admit(socks[5]!, () => closed.push(5))).toBe(false);
+    vi.advanceTimersByTime(9_999);
+    expect(closed).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(closed.sort()).toEqual([0, 1, 2, 3, 4]);
+    expect(gate.size()).toBe(0);
+  });
+
+  it("stops the idle timer for a socket that paired in time", () => {
+    vi.useFakeTimers();
+    const closed: number[] = [];
+    const gate = createPendingGate({ max: 5, idleMs: 10_000 });
+    const sock = { id: 1 };
+    gate.admit(sock, () => closed.push(1));
+    gate.release(sock);
+    vi.advanceTimersByTime(20_000);
+    expect(closed).toEqual([]);
+    expect(gate.size()).toBe(0);
+  });
+});

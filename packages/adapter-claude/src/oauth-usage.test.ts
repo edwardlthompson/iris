@@ -1,0 +1,230 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FALLBACK_CLAUDE_CODE_VERSION, parseCliVersion } from "./oauth-usage.js";
+
+const NOW = Date.parse("2026-12-01T12:00:00.000Z");
+const USAGE_URL = "https://api.anthropic.com/api/oauth/usage";
+const FIVE_H = "2026-12-01T15:30:00.000Z";
+const SEVEN_D = "2026-12-03T09:00:00.000Z";
+const LIVE_BODY = {
+  five_hour: { utilization: 4, resets_at: FIVE_H },
+  seven_day: { utilization: 60, resets_at: SEVEN_D },
+};
+
+type FetchImpl = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
+
+let home = "";
+let credsFile = "";
+let cacheFile = "";
+const savedEnv: Record<string, string | undefined> = {};
+
+function okResponse(body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+function stubFetch(impl: FetchImpl) {
+  const fn = vi.fn(impl);
+  vi.stubGlobal("fetch", fn);
+  return fn;
+}
+
+function writeCache(data: Record<string, unknown>): void {
+  mkdirSync(join(home, ".iris"), { recursive: true });
+  writeFileSync(cacheFile, JSON.stringify(data), "utf8");
+}
+
+async function usageModule() {
+  return import("./oauth-usage.js");
+}
+
+beforeEach(() => {
+  for (const key of ["USERPROFILE", "HOME", "IRIS_HOME"]) savedEnv[key] = process.env[key];
+  home = mkdtempSync(join(tmpdir(), "iris-usage-"));
+  process.env.USERPROFILE = home;
+  process.env.HOME = home;
+  process.env.IRIS_HOME = join(home, ".iris");
+  mkdirSync(join(home, ".claude"), { recursive: true });
+  credsFile = join(home, ".claude", ".credentials.json");
+  cacheFile = join(home, ".iris", "claude-usage-cache.json");
+  writeFileSync(
+    credsFile,
+    JSON.stringify({ claudeAiOauth: { accessToken: "tok-test", refreshToken: "ref-test" } }),
+    "utf8",
+  );
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(NOW);
+  vi.resetModules();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  for (const [key, value] of Object.entries(savedEnv)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  rmSync(home, { recursive: true, force: true });
+});
+
+describe("Claude usage: stored times, not stored text", () => {
+  it("keeps the reset times as absolute times, so the countdown moves", async () => {
+    const { parseClaudeUsageBody, resetIn } = await usageModule();
+    const snap = parseClaudeUsageBody(LIVE_BODY, NOW);
+    expect(snap).toEqual({
+      sessionLeft: 96,
+      weekLeft: 40,
+      reset5h: FIVE_H,
+      reset7d: SEVEN_D,
+      fetchedAt: NOW,
+    });
+    expect(resetIn(snap?.reset5h, NOW)).toBe("3h 30m");
+    expect(resetIn(snap?.reset5h, NOW + 3_600_000)).toBe("2h 30m");
+  });
+
+  it("returns a live reading as not stale, and keeps it on disk with its time", async () => {
+    const fetchFn = stubFetch(async () => okResponse(LIVE_BODY));
+    const { claudeOauthUsage } = await usageModule();
+    const reading = await claudeOauthUsage();
+    expect(reading).toEqual({
+      sessionLeft: 96,
+      weekLeft: 40,
+      reset5h: FIVE_H,
+      reset7d: SEVEN_D,
+      fetchedAt: NOW,
+      stale: false,
+    });
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(readFileSync(cacheFile, "utf8"))).toEqual({
+      sessionLeft: 96,
+      weekLeft: 40,
+      reset5h: FIVE_H,
+      reset7d: SEVEN_D,
+      fetchedAt: NOW,
+    });
+  });
+
+  it("does not ask again within the minute it was read", async () => {
+    const fetchFn = stubFetch(async () => okResponse(LIVE_BODY));
+    const { claudeOauthUsage } = await usageModule();
+    await claudeOauthUsage();
+    vi.setSystemTime(NOW + 30_000);
+    const again = await claudeOauthUsage();
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expect(again).toMatchObject({ stale: false, fetchedAt: NOW });
+  });
+});
+
+describe("Claude usage: a failed request keeps the last reading, marked stale", () => {
+  it("marks the stored reading stale, with its age, when the live request fails", async () => {
+    writeCache({
+      sessionLeft: 96,
+      weekLeft: 40,
+      reset5h: FIVE_H,
+      reset7d: SEVEN_D,
+      fetchedAt: NOW - 2 * 3_600_000,
+    });
+    stubFetch(async () => new Response("expired", { status: 401 }));
+    const { claudeOauthUsage } = await usageModule();
+    expect(await claudeOauthUsage()).toMatchObject({
+      stale: true,
+      sessionLeft: 96,
+      fetchedAt: NOW - 7_200_000,
+    });
+  });
+
+  it("returns null when the live request fails and nothing is stored", async () => {
+    stubFetch(async () => {
+      throw new Error("offline");
+    });
+    const { claudeOauthUsage } = await usageModule();
+    expect(await claudeOauthUsage()).toBeNull();
+  });
+
+  it("keeps the last reading in memory after the minute, marked stale", async () => {
+    stubFetch(async () => okResponse(LIVE_BODY));
+    const { claudeOauthUsage } = await usageModule();
+    await claudeOauthUsage();
+    vi.unstubAllGlobals();
+    stubFetch(async () => new Response("down", { status: 503 }));
+    vi.setSystemTime(NOW + 5 * 60_000);
+    expect(await claudeOauthUsage()).toMatchObject({ stale: true, fetchedAt: NOW });
+  });
+
+  it("keeps the last reading across a restart", async () => {
+    stubFetch(async () => okResponse(LIVE_BODY));
+    const first = await usageModule();
+    await first.claudeOauthUsage();
+    vi.unstubAllGlobals();
+    vi.resetModules();
+    stubFetch(async () => {
+      throw new Error("offline");
+    });
+    const second = await usageModule();
+    expect(await second.claudeOauthUsage()).toMatchObject({
+      stale: true,
+      reset5h: FIVE_H,
+      fetchedAt: NOW,
+    });
+  });
+
+  it("reads an older cache that stored the reset as text, and drops that text", async () => {
+    writeCache({
+      at: NOW - 3_600_000,
+      sessionLeft: 50,
+      weekLeft: 20,
+      reset5h: "3h 30m",
+      reset7d: "2d 0h",
+    });
+    stubFetch(async () => {
+      throw new Error("offline");
+    });
+    const { claudeOauthUsage } = await usageModule();
+    expect(await claudeOauthUsage()).toMatchObject({
+      stale: true,
+      sessionLeft: 50,
+      reset5h: null,
+      reset7d: null,
+      fetchedAt: NOW - 3_600_000,
+    });
+  });
+});
+
+describe("Claude usage: no token refresh, no credential writes", () => {
+  it("asks only the usage endpoint, and leaves the credentials file as it was", async () => {
+    const before = readFileSync(credsFile, "utf8");
+    const fetchFn = stubFetch(async () => new Response("expired", { status: 401 }));
+    const { claudeOauthUsage } = await usageModule();
+    await claudeOauthUsage();
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expect(String(fetchFn.mock.calls[0]?.[0])).toBe(USAGE_URL);
+    expect(readFileSync(credsFile, "utf8")).toBe(before);
+    expect(existsSync(join(home, ".claude", "credentials.json"))).toBe(false);
+  });
+});
+
+describe("the usage request's User-Agent (Sprint 31, row 54)", () => {
+  it("reads the version from a claude --version line", () => {
+    expect(parseCliVersion("2.1.331 (Claude Code)\n")).toBe("2.1.331");
+    expect(parseCliVersion("Claude Code 2.1.0")).toBe("2.1.0");
+  });
+
+  it("reads no version from text with none in it", () => {
+    expect(parseCliVersion("")).toBeNull();
+    expect(parseCliVersion("command not found")).toBeNull();
+  });
+
+  it("falls back to the version the host has always sent", () => {
+    expect(FALLBACK_CLAUDE_CODE_VERSION).toBe("2.1.0");
+  });
+
+  it("sends the installed version on the usage request, not a fixed one", () => {
+    const src = readFileSync(new URL("./oauth-usage.ts", import.meta.url), "utf8");
+    expect(src).toMatch(/"User-Agent": await usageUserAgent\(\)/);
+    expect(src).not.toContain('"User-Agent": "claude-code/2.1.0"');
+  });
+});
