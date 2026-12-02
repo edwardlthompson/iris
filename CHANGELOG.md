@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
 ## [0.5.0](https://github.com/edwardlthompson/iris/compare/v0.4.0...v0.5.0) (2026-12-02)
 
 
@@ -13,8 +15,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 * **host:** benchmark ladder routing, SPAKE2 pairing and release tracking ([798ddc3](https://github.com/edwardlthompson/iris/commit/798ddc3aa334fe90ce08a5388f7fde9ef09d4720))
 * **phone:** ladder view, live feed and remote-access UI updates ([d6fdc3d](https://github.com/edwardlthompson/iris/commit/d6fdc3d64a67ae2bd8d0f8acf75fb6c8e6c1bc3e))
-
-## [Unreleased]
 
 ## [0.4.0] — Headless usage, live feed and gear menu (2026-11-30)
 
