@@ -3,6 +3,7 @@ import { classifyStage1, type Stage1Result } from "@iris/router";
 import {
   findLadderModel,
   ladderInventory,
+  legPriority,
   pickDownLadder,
   type LadderModel,
 } from "./model-ladder.js";
@@ -58,6 +59,38 @@ export type PromptRoute = {
   /** Artificial Analysis benchmark category chosen by the weighted classifier. */
   aaCategory?: AaRoutingCategory;
 };
+
+function isBetterCandidate(
+  score: number,
+  candidate: LadderModel,
+  bestScore: number,
+  best: LadderModel | null,
+): boolean {
+  if (score !== bestScore || !best) return score > bestScore;
+  const lp = legPriority(candidate) - legPriority(best);
+  return lp !== 0 ? lp > 0 : candidate.remainingPct > best.remainingPct;
+}
+
+/**
+ * Prefer a funded native CLI for the chosen model before falling back to the Venice/LiteLLM pool.
+ * Models with no dedicated CLI stay on the pool immediately.
+ */
+function preferNativeCli(pick: LadderModel, eligible: LadderModel[]): LadderModel {
+  if (pick.leg !== "pool") return pick;
+  const targetKey = canonicalModelKey(pick.label) || canonicalModelKey(pick.id);
+  if (!targetKey) return pick;
+  const nativeMatches = eligible.filter((m) => {
+    if (m.leg === "pool" || m.remainingPct <= 0) return false;
+    return (
+      canonicalModelKey(m.label) === targetKey ||
+      (m.pickerLabel ? canonicalModelKey(m.pickerLabel) === targetKey : false) ||
+      canonicalModelKey(m.id) === targetKey
+    );
+  });
+  if (!nativeMatches.length) return pick;
+  nativeMatches.sort((a, b) => legPriority(b) - legPriority(a) || b.remainingPct - a.remainingPct);
+  return nativeMatches[0]!;
+}
 
 /** Shapes the text for the model the route picked. Routing never reads this result. */
 function sent(
@@ -149,7 +182,7 @@ export function routePrompt(opts: {
       const kLabel = canonicalModelKey(m.label);
       const kId = canonicalModelKey(m.id);
       const s = aaScores[kLabel] ?? aaScores[kId];
-      if (typeof s === "number" && s > bestScore) {
+      if (typeof s === "number" && isBetterCandidate(s, m, bestScore, best)) {
         bestScore = s;
         best = m;
       }
@@ -169,7 +202,7 @@ export function routePrompt(opts: {
           catScores[m.label.toLowerCase()] ??
           catScores[m.id.toLowerCase()] ??
           catScores[canonicalModelKey(m.label)];
-        if (typeof s === "number" && s > bestScore) {
+        if (typeof s === "number" && isBetterCandidate(s, m, bestScore, best)) {
           bestScore = s;
           best = m;
         }
@@ -177,6 +210,7 @@ export function routePrompt(opts: {
       if (best) pick = best;
     }
   }
+  pick = preferNativeCli(pick, eligible);
   // The model this prompt would have gone to if nothing were on hold, so the feed can say what moved.
   const wanted = pickDownLadder(preset, { ...quota, creditsOut: {} });
   const heldMinutes = holds[wanted.id];

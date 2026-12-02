@@ -210,12 +210,13 @@ const AA_CATEGORY_METRICS: Record<AaRoutingCategory, Set<string>> = {
   design: new Set(["design_code_overall_elo", "webdev_elo"]),
 };
 
-/** Normalize any model label/id (e.g. "Anthropic: Claude Opus 5.5", "venice/openai-gpt-56-sol") to a canonical key. */
+/** Normalize any model label/id (e.g. "Anthropic: Claude Opus 5.5", "Venice · DeepSeek V4 Pro", "pool:venice/claude-sonnet-5-5") to a canonical key. */
 export function canonicalModelKey(name: string): string {
   return String(name || "")
     .toLowerCase()
+    .replace(/^(venice|openrouter|antigravity|grok\s+build|litellm\s+pool)\s*·\s*/i, "")
     .replace(
-      /^(venice|pool|claude|ag|cursor|grok|openai|anthropic|google|deepseek|meta|qwen|z-ai|mistralai|moonshotai|minimax)[/:]\s*/i,
+      /^(?:(venice|openrouter|pool|claude|ag|cursor|grok|openai|anthropic|google|deepseek|meta|qwen|z-ai|mistralai|moonshotai|minimax)[/:]\s*)+/i,
       "",
     )
     .replace(/^[^:]+:\s*/, "")
