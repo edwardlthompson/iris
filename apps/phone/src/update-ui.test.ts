@@ -71,6 +71,22 @@ describe("launch prompts", () => {
     expect(ui).toMatch(/donate: \(\) => \{\s*closeSheet\(\);\s*void openExternal\(VENMO_URL\);/);
   });
 
+  it("cancels any pending donate note when Install is clicked", () => {
+    const prompt = ui.slice(
+      ui.indexOf("export function showUpdatePrompt"),
+      ui.indexOf("export function donateNoteHtml"),
+    );
+    expect(prompt).toContain("donatePending = false;");
+    expect(ui).toContain("storage?.getItem(KEYS.installing)");
+  });
+
+  it("shows an up-to-date thank-you dialog when Check for updates finds no newer version", () => {
+    expect(ui).toContain("export const upToDateHtml = () =>");
+    expect(ui).toContain("You're on the latest version");
+    expect(ui).toContain("Thank you for using Iris!");
+    expect(ui).toContain("showUpToDateDialog();");
+  });
+
   it("precaches the updater files for the offline shell", () => {
     const sw = read("sw.js");
     for (const f of ["app-version.js", "update-model.js", "update-check.js", "update-ui.js"]) {

@@ -11,10 +11,8 @@ import { KEYS, createUpdateChecker, installUpdate, openExternal } from "./update
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
-/** The About row's value in Settings. */
 export const aboutLabel = () => `v${APP_VERSION} · UI ${UI_VERSION}`;
 
-/** Status line text for each install result. */
 export const INSTALL_STATUS = {
   started: "Installing the update. Iris reopens when it is done.",
   permission: "Allow Iris to install apps, then tap Install again.",
@@ -23,6 +21,7 @@ export const INSTALL_STATUS = {
 };
 
 const sheetBusy = (doc = globalThis.document) => doc?.getElementById("sheet")?.classList.contains("open") === true;
+let donatePending = false;
 
 /** Runs show() once no other sheet is open, so a launch prompt never covers what the person is doing. */
 function whenSheetFree(show, tries = 300) {
@@ -60,6 +59,7 @@ export function showUpdatePrompt(update, checker) {
   bindButtons({
     notes: () => void openExternal(update.page),
     install: async () => {
+      donatePending = false;
       closeSheet();
       if (update.asset) setStatusMsg(`Downloading Iris ${update.version}…`);
       const result = await installUpdate(update);
@@ -81,7 +81,8 @@ export function donateNoteHtml() {
   );
 }
 
-export function showDonateNote() {
+export function showDonateNote(storage = globalThis.localStorage) {
+  if (storage?.getItem(KEYS.installing)) return;
   openSheet(donateNoteHtml());
   bindButtons({
     nothanks: () => closeSheet(),
@@ -104,6 +105,16 @@ export function aboutHtml() {
   );
 }
 
+export const upToDateHtml = () =>
+  `<h3>You're on the latest version</h3>` +
+  `<p class="hint">Iris v${esc(APP_VERSION)} is up to date. Thank you for using Iris!</p>` +
+  `<button type="button" class="opt" data-close><span class="lbl">OK</span></button>`;
+
+export function showUpToDateDialog() {
+  openSheet(upToDateHtml());
+  bindButtons({});
+}
+
 export function showAboutSheet(checker) {
   openSheet(aboutHtml());
   bindButtons({
@@ -112,16 +123,13 @@ export function showAboutSheet(checker) {
     check: async () => {
       setStatusMsg("Checking for updates…");
       const update = await checker.check({ manual: true });
-      if (update) showUpdatePrompt(update, checker);
-      else setStatusMsg(`Iris ${APP_VERSION} is up to date, or GitHub could not be reached.`);
+      if (update) return showUpdatePrompt(update, checker);
+      setStatusMsg("");
+      showUpToDateDialog();
     },
   });
 }
 
-/**
- * Wires the updater at launch: the one-time donate note when this build is newer than the last one that ran,
- * then the GitHub check now and every 24 hours. Returns the checker for Settings → About.
- */
 export function startUpdates(storage = globalThis.localStorage) {
   const checker = createUpdateChecker({ onUpdate: (update) => whenSheetFree(() => showUpdatePrompt(update, checker)) });
   const note = donateNote({
@@ -134,7 +142,8 @@ export function startUpdates(storage = globalThis.localStorage) {
     storage?.setItem(KEYS.seen, note.record);
     storage?.removeItem(KEYS.installing);
   }
-  if (note.show) setTimeout(() => whenSheetFree(showDonateNote), 1500);
+  donatePending = note.show;
+  if (note.show) setTimeout(() => whenSheetFree(() => donatePending && ((donatePending = false), showDonateNote(storage))), 1500);
   checker.start();
   return checker;
 }
