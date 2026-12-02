@@ -1,6 +1,6 @@
 import { closeButtonHtml } from "./close-button.js";
 /** Shell chrome: mode tabs, sheets, composer (no Screen). UI matches cursor-remote-lite. */
-export const UI_BUILD = 135;
+export const UI_BUILD = 136;
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) =>
