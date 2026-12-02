@@ -329,16 +329,37 @@ function levelIndex(level: string): number {
   return i < 0 ? LEVELS.length - 1 : i;
 }
 
+/**
+ * Execution leg preference for the same model:
+ * 3 = dedicated native CLI (Claude Code for Claude, Antigravity for Gemini, Grok Build for Grok)
+ * 2 = other native CLI leg (Antigravity for Claude/GPT, Cursor for Grok)
+ * 1 = Venice / LiteLLM pool fallback
+ */
+export function legPriority(m: Pick<LadderModel, "id" | "leg">): number {
+  if (m.leg === "pool") return 1;
+  if (m.leg === "claude") return 3;
+  if (m.leg === "antigravity" && (m.id.includes("gemini") || m.id === "ag:flash")) return 3;
+  if (m.leg === "grok") return 3;
+  return 2;
+}
+
 /** Funded models at this band, then the next cheaper model, then a richer one only if the band is empty. */
 export function fallbackOrder(level: string, q: Quota): LadderModel[] {
   const start = levelIndex(level);
   const funded = ladderInventory(q).filter((m) => m.remainingPct > 0);
   const byModel = (a: LadderModel, b: LadderModel) =>
-    (b.score ?? 0) - (a.score ?? 0) || b.remainingPct - a.remainingPct;
+    (b.score ?? 0) - (a.score ?? 0) ||
+    legPriority(b) - legPriority(a) ||
+    b.remainingPct - a.remainingPct;
   const exact = funded.filter((m) => levelIndex(m.level) === start).sort(byModel);
   const cheaper = funded.filter((m) => levelIndex(m.level) > start).sort(byModel);
   const richer = funded.filter((m) => levelIndex(m.level) < start);
-  richer.sort((a, b) => (a.score ?? 0) - (b.score ?? 0) || b.remainingPct - a.remainingPct);
+  richer.sort(
+    (a, b) =>
+      (a.score ?? 0) - (b.score ?? 0) ||
+      legPriority(b) - legPriority(a) ||
+      b.remainingPct - a.remainingPct,
+  );
   return [...exact, ...cheaper, ...richer];
 }
 

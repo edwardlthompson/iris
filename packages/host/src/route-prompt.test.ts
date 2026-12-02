@@ -279,4 +279,88 @@ describe("routePrompt", () => {
     expect(r.pick.leg).toBe("claude");
     expect(r.pick.id).toBe("claude:haiku-5.5");
   });
+
+  it("prefers native CLI over Venice pool for the same model even when pool has higher % left", () => {
+    const aaLadders = {
+      aa_coding_agent: { "claude sonnet 5 5": 64 },
+    };
+    // Claude Code native CLI beats Antigravity and Venice Pool
+    const r1 = routePrompt({
+      text: "Refactor the sidebar component",
+      preset: "balanced",
+      aaLadders,
+      quota: {
+        cursorLeft: 0,
+        groups: { "ag-claudegpt": 20 },
+        claudeOn: true,
+        antiOn: true,
+        poolOn: true,
+        poolLeft: 100,
+        poolModels: ["venice/claude-sonnet-5-5"],
+      },
+    });
+    expect(r1.pick.leg).toBe("claude");
+    expect(r1.pick.id).toBe("claude:sonnet-5.5");
+
+    // Once Claude Code is out, Antigravity native CLI still beats Venice Pool (even at 20% vs 100%)
+    const r2 = routePrompt({
+      text: "Refactor the sidebar component",
+      preset: "balanced",
+      aaLadders,
+      quota: {
+        cursorLeft: 0,
+        groups: { "ag-claudegpt": 20 },
+        claudeOn: false,
+        antiOn: true,
+        poolOn: true,
+        poolLeft: 100,
+        poolModels: ["venice/claude-sonnet-5-5"],
+      },
+    });
+    expect(r2.pick.leg).toBe("antigravity");
+    expect(r2.pick.id).toBe("ag:claude-sonnet-5.5");
+
+    // Once all native CLIs are exhausted, falls back to Venice Pool
+    const r3 = routePrompt({
+      text: "Refactor the sidebar component",
+      preset: "balanced",
+      aaLadders,
+      quota: {
+        cursorLeft: 0,
+        groups: { "ag-claudegpt": 0 },
+        claudeOn: false,
+        antiOn: true,
+        poolOn: true,
+        poolLeft: 100,
+        poolModels: ["venice/claude-sonnet-5-5"],
+      },
+    });
+    expect(r3.pick.leg).toBe("pool");
+    expect(r3.pick.id).toBe("pool:venice/claude-sonnet-5-5");
+  });
+
+  it("routes immediately to Venice pool when the chosen model has no dedicated CLI", () => {
+    const r = routePrompt({
+      text: "Optimize the graph traversal algorithm",
+      preset: "auto",
+      triage: { category: "aa_frontiercode", tier: "performance" },
+      aaLadders: {
+        aa_frontiercode: {
+          "deepseek v4 pro": 78,
+          "claude opus 5 5": 70,
+        },
+      },
+      quota: {
+        cursorLeft: 100,
+        groups: { "ag-claudegpt": 100, "ag-gemini": 100 },
+        claudeOn: true,
+        antiOn: true,
+        poolOn: true,
+        poolLeft: 100,
+        poolModels: ["venice/deepseek-v4-pro"],
+      },
+    });
+    expect(r.pick.leg).toBe("pool");
+    expect(r.pick.id).toBe("pool:venice/deepseek-v4-pro");
+  });
 });
