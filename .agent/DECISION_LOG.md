@@ -660,3 +660,9 @@ _Seed template ADR: `docs/adr/0000-template-baseline.md`. Child repos use `docs/
 - Open: code pairing still sends the new token once in clear on the LAN (SPAKE2 is out of scope); `IRIS_LEGACY_PLAINTEXT_PAIR` is removed one release after this; the live device check and the tunnel `CF-Ray` check are not yet run.
 - Validated: `pnpm test` (784 vitest tests pass), `pnpm lint`, `pnpm typecheck`, `watch-agent-gates` (OK 10 stages), `smoke-sprint --require` for Sprint 25 (PASS); Android `testDebugUnitTest` (ControlCryptoTest 7/7) on JDK 21; `assembleDebug` builds an APK that contains the new PWA files and crypto classes.
 
+
+## 2026-12-02 — In-app updates, donate note and Settings → About
+
+- What: GitHub release check at launch and every 24 h, Install | Later prompt, in-place install (Windows: Tauri `install_update` runs the NSIS installer with `/P /UPDATE /R`; Android: `IrisLink.installUpdate` hands the APK to the system installer), one-time No Thanks | Donate (Venmo) note after an update, Settings → About (version, UI number, changelog, Venmo). Spec: `docs/features/app-updates.md`.
+- Why: no new dependencies. `tauri-plugin-updater` needs a signing keypair and an update manifest; curl.exe plus the existing FileProvider cover the same flow. Version compare uses the Iris release tag (product tags, not template tags). "UI number" = the `sw.js` shell cache number, the existing UI build counter. "Later" snoozes 24 h, not forever, so the user still hears about the update.
+- Open: releases have no installer assets yet, so Install falls back to View release; tauri.conf/Cargo (0.4.0) and Android `versionName` (1.0) lag the 0.5.0 release; the release-please manifest still says 0.4.0.

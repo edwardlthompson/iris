@@ -73,7 +73,7 @@ export function beginStreamTurn(prompt: string, now = Date.now()): TaggedEvent {
     turn: id,
     seq: 0,
     at: now,
-    prompt: prompt.slice(0, 300),
+    prompt: String(prompt),
   };
   writeFileSync(file, `${JSON.stringify(first)}\n`, "utf8");
   prune();
