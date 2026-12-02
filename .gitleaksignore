@@ -7,3 +7,22 @@ fa46d6ccd4743b0a66d394be983946ffcf38dc91:docs/BUILD_PLAN.md:generic-api-key:284
 9065ecd288c2405ac539377d8a79da993330d8eb:examples/web/src/privacy-report/sanitize-fixtures.json:generic-api-key:2
 9065ecd288c2405ac539377d8a79da993330d8eb:schemas/golden-path/sanitize-fixtures.json:generic-api-key:2
 9065ecd288c2405ac539377d8a79da993330d8eb:tests/privacy_report/test_sanitize.py:generic-api-key:20
+# Placeholder token and deterministic crypto test vectors in unit tests (not live credentials), 0.5 pairing and relay tests.
+apps/phone/src/secure-channel.test.ts:generic-api-key:73
+apps/phone/src/secure-channel.test.ts:generic-api-key:99
+packages/host/src/tunnel-publish.test.ts:generic-api-key:11
+packages/host/src/tunnel-publish.test.ts:generic-api-key:12
+packages/relay-core/src/auth.test.ts:generic-api-key:4
+packages/relay-core/src/crypto.test.ts:generic-api-key:15
+packages/relay-core/src/crypto.test.ts:generic-api-key:16
+packages/relay-core/src/address.test.ts:generic-api-key:6
+packages/relay-core/test/vectors.json:generic-api-key:10
+packages/relay-core/test/vectors.json:generic-api-key:17
+packages/relay-core/test/vectors.json:generic-api-key:20
+packages/relay-core/test/vectors.json:generic-api-key:27
+packages/relay-core/test/vectors.json:generic-api-key:30
+packages/relay-core/test/vectors.json:generic-api-key:37
+packages/relay-core/test/vectors.json:generic-api-key:40
+packages/relay-core/test/vectors.json:generic-api-key:51
+packages/relay-core/test/vectors.json:generic-api-key:57
+packages/relay-core/test/vectors.json:generic-api-key:59
