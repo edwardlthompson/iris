@@ -5,7 +5,8 @@
       "release-type": "simple",
       "changelog-path": "CHANGELOG.md",
       "include-component-in-tag": false,
-      "include-v-in-tag": true
+      "include-v-in-tag": true,
+      "extra-files": ["apps/phone/www/app-version.js"]
     }
   },
   "changelog-sections": [

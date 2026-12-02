@@ -393,8 +393,9 @@ export function createControlHandler(deps: ControlDeps) {
     if (!agentTimer) agentTimer = setTimeout(flushAgentEvents, 120);
   });
 
-  // A Claude Code turn that started outside Iris ends here, so the phones and desktop clear their run card.
+  // A Claude Code turn that started outside Iris ends here; skip if Iris itself is mid-turn so we never emit a premature turn_complete.
   startClaudeActivityWatch((done) => {
+    if (running || activeCliRun()) return;
     broadcast({
       type: "turn_complete",
       leg: "claude",

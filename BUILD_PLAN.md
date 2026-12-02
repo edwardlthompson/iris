@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 7 · LOCAL 7 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 0 · **7 open**
+**Remaining:** AGENT 0 · LOCAL 0 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 0 · **0 open**
 <!-- /remaining-tally -->
 
 
@@ -68,13 +68,7 @@ Standing queue for This Computer. Rows: `🔲 [AGENT][LOCAL] … — scope: path
 
 
 <!-- local-agent-lane:begin -->
-- 🔲 [AGENT][LOCAL] Move iris from pnpm 9.15.9 to a maintained pnpm (12.25.1+, or 11.29.x which is past GHSA-vhr2-359g-qgjm; not 11.5.3–11.28.4) in packageManager and ci.yml, with an explicit allowlist of deps that need build scripts — scope: package.json,.github/workflows/ci.yml,pnpm-lock.yaml,pnpm-workspace.yaml (news P2, 2026-11-27) https://github.com/pnpm/pnpm/security/advisories/GHSA-vq4v-j7r6-jq4m
-- 🔲 [AGENT][LOCAL] Set a LiteLLM floor of >=1.111.0 for pool mode (generated config, MSI/deb optional component, docs) and turn off client-supplied api_base and prompt/header logging in the generated config — scope: packages/pool/,packaging/,docs/ (news P2, 2026-11-27) https://github.com/BerriAI/litellm/security/advisories
-- 🔲 [AGENT][LOCAL] Default OpenRouter pool requests to provider data_collection "deny" and zdr true via the generated LiteLLM config, with a per-pool opt-out and a ZDR / may-retain label in the pool picker and cost estimate — scope: packages/pool/src/litellm.ts,packages/pool/src/chrysaor.ts,packages/protocol/,docs/THREAT_MODEL.md (news P2, 2026-11-28) https://openrouter.ai/blog/announcements/data-processing-incidents-on-inference-providers/
-- 🔲 [AGENT][LOCAL] Keep the Antigravity CLI leg within the Nov 30 Antigravity terms §6 (the ACP leg and the headless agy -p "/usage" poll are now explicitly permitted): never read or reuse agy OAuth tokens, never expose Antigravity as a raw model in the LiteLLM pool, never share one sign-in across paired users, and replace the account-ban warning in CLI_SETUP.md with those limits — scope: packages/usage/src/antigravity.ts,packages/host/src/,packages/pool/,docs/help/CLI_SETUP.md (news P2, 2026-12-01; replaces the 2026-11-30 P1 lockout row) https://antigravity.google/terms/
-- 🔲 [AGENT][LOCAL] Re-verify the Cursor adapter against Grok Build (Cursor renamed Nov 30): test CDP Agents-window/workbench detection and selectors against the rewritten Agents Window open beta, check whether the install path or exe name changed from Programs/cursor/Cursor.exe, and confirm the api2.cursor.sh token refresh and the agent CLI leg still work — scope: packages/adapter-cursor/src/,packages/usage/src/session-db.ts,packages/host/src/ (news P1, 2026-12-01) https://forum.cursor.com/t/cursor-is-now-grok-build/179623
-- 🔲 [AGENT][LOCAL] Stop passing phone prompts through cmd.exe on Windows: spawn claude.cmd without shell: true (cross-spawn >=7.1.0 or the prompt on stdin) and pin cross-spawn >=7.1.0 with a pnpm override — scope: packages/adapter-claude/src/cli-runtime.ts,packages/host/src/leg-setup.ts,package.json,pnpm-lock.yaml (news P2, 2026-12-01) https://github.com/advisories/GHSA-ghv9-86vm-4v8m
-- 🔲 [AGENT][LOCAL] Switch the Antigravity quota poll from agy -p /usage --output-format json to the new agy usage --json subcommand (Antigravity CLI 1.5.22+), check its JSON against parseAgyUsage, and keep the -p /usage call and the started-a-model-turn guard as the fallback for older CLIs — scope: packages/usage/src/antigravity.ts,packages/usage/src/ (news P2, 2026-12-02) https://github.com/google-antigravity/antigravity-cli/releases/tag/1.5.22
+_No local agent items._
 <!-- local-agent-lane:end -->
 
 

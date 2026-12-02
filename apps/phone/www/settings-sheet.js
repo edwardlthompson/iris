@@ -40,6 +40,8 @@ export function showSettingsSheet(opts) {
     vpnNote = null,
     onLadder,
     onGlossary,
+    aboutValue = "",
+    onAbout,
   } = opts || {};
   // One line per row: the label and its current value. What each row does sits in the guide block above them.
   const row = (act, label, value = "") =>
@@ -58,6 +60,7 @@ export function showSettingsSheet(opts) {
     ["Release watch", "a GitHub release, celebrated once", Boolean(onReleaseWatch)],
     ["Permissions", "notifications and background", Boolean(onPermissions)],
     ["Model", "the model a manual route uses", Boolean(manual)],
+    ["About", "version, changelog, updates, donate", Boolean(onAbout)],
   ];
   const lines = guide
     .filter(([, , shown]) => shown)
@@ -80,6 +83,7 @@ export function showSettingsSheet(opts) {
       (onReleaseWatch ? row("release", "Release watch", releaseWatch?.on ? "On · tap to turn off" : "Off · tap to turn on") : "") +
       (onPermissions ? row("perms", "Permissions") : "") +
       (manual ? row("model", "Model", modelName) : "") +
+      (onAbout ? row("about", "About", aboutValue) : "") +
       `${closeButtonHtml()}`,
   );
   const sheet = document.getElementById("sheet");
@@ -105,6 +109,7 @@ export function showSettingsSheet(opts) {
       remote: () => onRemoteAccess?.(remote?.on !== true),
       // The release watch asks GitHub about this PC's repos, so it is a switch the owner turns on (row 52).
       release: () => onReleaseWatch?.(releaseWatch?.on !== true),
+      about: onAbout,
     };
     // The sheet stays open: the person backs out with Back or Esc (row 74).
     handlers[t.dataset.act]?.();

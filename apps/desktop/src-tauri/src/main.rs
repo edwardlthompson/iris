@@ -58,6 +58,114 @@ fn launch_script(name: String) -> Result<String, String> {
     Ok("started".into())
 }
 
+/// Updates may only come from this project's GitHub release downloads.
+const UPDATE_PREFIX: &str = "https://github.com/edwardlthompson/iris/releases/download/";
+
+/// A plain installer file name and its URL in this repo's release downloads; anything else is refused.
+fn trusted_update(url: &str, name: &str) -> bool {
+    let plain = |s: &str, extra: &str| {
+        !s.is_empty()
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c) || extra.contains(c))
+    };
+    name.len() <= 120
+        && plain(name, "")
+        && name.to_ascii_lowercase().ends_with("-setup.exe")
+        && !name.starts_with('.')
+        && url
+            .strip_prefix(UPDATE_PREFIX)
+            .is_some_and(|rest| plain(rest, "/") && !rest.contains(".."))
+        && url.ends_with(&format!("/{name}"))
+}
+
+/// Links the app may open in the system browser: this project on GitHub and Venmo.
+fn trusted_link(url: &str) -> bool {
+    const ALLOWED: [&str; 3] = [
+        "https://github.com/edwardlthompson/iris/",
+        "https://venmo.com/",
+        "https://account.venmo.com/",
+    ];
+    // The URL goes to the browser as one argument (no shell), but quotes and brackets have no place in these links.
+    ALLOWED.iter().any(|p| url.starts_with(p))
+        && url.len() <= 300
+        && url
+            .chars()
+            .all(|c| c.is_ascii_graphic() && !"\"'`<>|^\\".contains(c))
+}
+
+/// Opens an allowed link in the default browser.
+#[tauri::command]
+fn open_external(url: String) -> Result<(), String> {
+    if !trusted_link(&url) {
+        return Err("link not allowed".into());
+    }
+    #[cfg(windows)]
+    let mut cmd = Command::new("rundll32");
+    #[cfg(windows)]
+    cmd.args(["url.dll,FileProtocolHandler", &url]);
+    #[cfg(not(windows))]
+    let mut cmd = Command::new("xdg-open");
+    #[cfg(not(windows))]
+    cmd.arg(&url);
+    cmd.spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// Downloads the installer from the release, runs it as an in-place update (passive, relaunches Iris), and exits
+/// so its files can be replaced. The update keeps the app's settings, pairing and chats (the webview data folder).
+#[tauri::command]
+async fn install_update(app: tauri::AppHandle, url: String, name: String) -> Result<(), String> {
+    if !trusted_update(&url, &name) {
+        return Err("not an Iris release installer".into());
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = app;
+        Err("in-app install is Windows only".into())
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let dir = std::env::temp_dir().join("iris-update");
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let path = dir.join(&name);
+        let target = path.clone();
+        // curl.exe ships with Windows 10 and later; arguments go straight to it, never through a shell.
+        let status = tauri::async_runtime::spawn_blocking(move || {
+            Command::new("curl.exe")
+                .args([
+                    "--fail",
+                    "--silent",
+                    "--show-error",
+                    "--location",
+                    "--retry",
+                    "2",
+                    "--max-time",
+                    "600",
+                    "--output",
+                ])
+                .arg(&target)
+                .arg(&url)
+                .creation_flags(0x0800_0000)
+                .status()
+        })
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+        let size = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+        if !status.success() || size < 1024 {
+            let _ = fs::remove_file(&path);
+            return Err("download failed".into());
+        }
+        // The same switches Tauri's own updater passes: /P passive, /UPDATE in place, /R reopen Iris afterwards.
+        Command::new(&path)
+            .args(["/P", "/UPDATE", "/R"])
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        app.exit(0);
+        Ok(())
+    }
+}
+
 fn pair_boot_js() -> String {
     let file = PathBuf::from(std::env::var("USERPROFILE").unwrap_or_default()).join(".iris/pair-code.json");
     let raw = fs::read_to_string(&file).unwrap_or_default();
@@ -266,7 +374,62 @@ fn main() {
             Ok(())
         })
         .manage(Dictation::default())
-        .invoke_handler(tauri::generate_handler![launch_script, dictate_start, dictate_push, dictate_stop])
+        .invoke_handler(tauri::generate_handler![
+            launch_script,
+            dictate_start,
+            dictate_push,
+            dictate_stop,
+            open_external,
+            install_update
+        ])
         .run(tauri::generate_context!())
         .expect("iris desktop");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{trusted_link, trusted_update};
+
+    const BASE: &str = "https://github.com/edwardlthompson/iris/releases/download/v0.6.0/";
+
+    #[test]
+    fn accepts_this_repos_installer() {
+        assert!(trusted_update(
+            &format!("{BASE}Iris_0.6.0_x64-setup.exe"),
+            "Iris_0.6.0_x64-setup.exe"
+        ));
+    }
+
+    #[test]
+    fn refuses_other_sources_and_names() {
+        let name = "Iris_0.6.0_x64-setup.exe";
+        assert!(!trusted_update(
+            &format!("https://evil.example/{name}"),
+            name
+        ));
+        assert!(!trusted_update(
+            &format!("https://github.com/someone/iris/releases/download/v1/{name}"),
+            name
+        ));
+        assert!(!trusted_update(&format!("{BASE}../x/{name}"), name));
+        assert!(!trusted_update(&format!("{BASE}other.exe"), name));
+        assert!(!trusted_update(&format!("{BASE}iris.msi"), "iris.msi"));
+        assert!(!trusted_update(
+            &format!("{BASE}a b-setup.exe"),
+            "a b-setup.exe"
+        ));
+    }
+
+    #[test]
+    fn opens_only_allowed_links() {
+        assert!(trusted_link(
+            "https://github.com/edwardlthompson/iris/releases"
+        ));
+        assert!(trusted_link(
+            "https://venmo.com/code?user_id=1857304970395648420"
+        ));
+        assert!(!trusted_link("https://github.com.evil.example/"));
+        assert!(!trusted_link("file:///C:/Windows/System32/calc.exe"));
+        assert!(!trusted_link("https://venmo.com/\"&calc"));
+    }
 }

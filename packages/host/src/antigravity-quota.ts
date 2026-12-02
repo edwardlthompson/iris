@@ -174,7 +174,12 @@ export function createAntigravityQuota(opts: { run: RunAgy; now?: () => number; 
     const hit = cache.get(key);
     if (hit && t - hit.at < ttl) return hit.result;
 
-    const usage = await runOrNull(agy, ["-p", "/usage", "--output-format", "json"]);
+    // Antigravity CLI 1.5.22+ supports `agy usage --json`; fall back to `-p /usage --output-format json` on older CLIs.
+    let usage = await runOrNull(agy, ["usage", "--json"]);
+    if (!usage || usage.code !== 0 || !parseUsageOutput(usage.stdout, t).ok) {
+      const legacy = await runOrNull(agy, ["-p", "/usage", "--output-format", "json"]);
+      if (legacy) usage = legacy;
+    }
     let result: AgQuotaResult;
     if (!usage) {
       result = { ok: false, reason: "the usage command could not run", at: t };

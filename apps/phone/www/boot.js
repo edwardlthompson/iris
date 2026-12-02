@@ -64,8 +64,12 @@ import {
 } from "./tools-ui.js";
 import { createCelebrator } from "./celebrate.js";
 import { createLadder } from "./ladder-view.js";
+import { aboutLabel, showAboutSheet, startUpdates } from "./update-ui.js";
 
 bindVoice();
+
+// GitHub update check at launch and every 24 hours, plus the one-time donate note after an update.
+const updates = startUpdates();
 
 // The release celebration: confetti and a cheer when a release from a repo Iris is locked to finishes (row 34).
 const celebrator = createCelebrator({ status: (text) => setStatusMsg(text) });
@@ -971,6 +975,8 @@ async function openSettings() {
     onModel: () => {
       if (isManual(preset)) openModelSheet();
     },
+    aboutValue: aboutLabel(),
+    onAbout: () => showAboutSheet(updates),
   });
 }
 

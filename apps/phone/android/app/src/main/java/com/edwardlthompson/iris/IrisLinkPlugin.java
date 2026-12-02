@@ -158,6 +158,77 @@ public class IrisLinkPlugin extends Plugin {
     call.resolve();
   }
 
+  /** Opens a GitHub or Venmo link in the browser. */
+  @PluginMethod
+  public void openUrl(PluginCall call) {
+    String url = call.getString("url", "");
+    if (!UpdateSource.trustedLink(url)) {
+      call.reject("link not allowed");
+      return;
+    }
+    Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+    getContext().startActivity(intent);
+    call.resolve();
+  }
+
+  /**
+   * Downloads a release APK into the app cache and hands it to the system installer. Android keeps the app's
+   * data (pairing, settings, chats) because the update installs over the same package with the same signature.
+   * Resolves {needsPermission: true} after opening "Install unknown apps" when Iris may not install yet.
+   */
+  @PluginMethod
+  public void installUpdate(PluginCall call) {
+    String url = call.getString("url", "");
+    String name = call.getString("name", "");
+    if (!UpdateSource.trustedApk(url, name)) {
+      call.reject("not an Iris release APK");
+      return;
+    }
+    Context ctx = getContext();
+    if (Build.VERSION.SDK_INT >= 26 && !ctx.getPackageManager().canRequestPackageInstalls()) {
+      Intent allow = new Intent(
+          Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + ctx.getPackageName()));
+      allow.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+      ctx.startActivity(allow);
+      JSObject out = new JSObject();
+      out.put("needsPermission", true);
+      call.resolve(out);
+      return;
+    }
+    new Thread(() -> {
+      try {
+        java.io.File dir = new java.io.File(ctx.getCacheDir(), "updates");
+        java.io.File[] old = dir.listFiles();
+        if (old != null) for (java.io.File f : old) f.delete();
+        if (!dir.isDirectory() && !dir.mkdirs()) throw new java.io.IOException("no cache folder");
+        java.io.File apk = new java.io.File(dir, name);
+        java.net.HttpURLConnection conn = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+        conn.setInstanceFollowRedirects(true);
+        conn.setConnectTimeout(15_000);
+        conn.setReadTimeout(60_000);
+        try (java.io.InputStream in = conn.getInputStream();
+            java.io.OutputStream out = new java.io.FileOutputStream(apk)) {
+          if (conn.getResponseCode() != 200) throw new java.io.IOException("HTTP " + conn.getResponseCode());
+          byte[] buf = new byte[64 * 1024];
+          for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+        } finally {
+          conn.disconnect();
+        }
+        Uri uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.getPackageName() + ".fileprovider", apk);
+        Intent install = new Intent(Intent.ACTION_VIEW);
+        install.setDataAndType(uri, "application/vnd.android.package-archive");
+        install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+        ctx.startActivity(install);
+        JSObject out = new JSObject();
+        out.put("started", true);
+        call.resolve(out);
+      } catch (Exception e) {
+        call.reject("download failed");
+      }
+    }, "iris-update").start();
+  }
+
   /** Called by MainActivity when the notification permission dialog closes. */
   void onNotificationResult() {
     PluginCall call = pendingNotify;
