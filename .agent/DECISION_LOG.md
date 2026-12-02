@@ -17,6 +17,34 @@
 
 ## Entries
 
+### 2026-12-01 — README states only what is built; a claims table names the file that checks each claim (Iris Sprint 29)
+- **Status:** Accepted
+- **Context:** The README had drifted from the code. It said Tailscale was a route, described a two-stage classifier with a policy gate and a learning ledger, carried a competitor matrix with "Yes" cells that were not true, and pointed Compare at the wrong file. Stage 2 is built but has no caller, and the host does not import the ledger.
+- **Decision:** Rewrite the README to what the code does today. Each claim sits in a table with a status (Built, Open or Not wired) and the file that checks it. `scripts/check-readme.test.mjs` fails if the README loses the Compare link, mentions Tailscale, or names a file that does not exist. The competitor matrix is removed, and the Compare link goes to Appendix E of the product work order. The CLI legs are described as built, with their phone check open.
+- **Alternatives considered:** Keep the matrix and correct its untrue cells (rejected: most cells cannot be traced to a file in the repo). Keep Tailscale as a fallback in the text (rejected: it is no longer a route).
+- **Consequences:** The README needs an edit whenever an open check passes. The status words follow the feature docs, and a reader checks those by hand; no test covers them. `package.json` still describes the project as "with cost-aware routing", which the README no longer claims.
+
+### 2026-11-30 — Cold opens walk from the last good rung; haptics by constant (Iris Sprint 24)
+- **Status:** Accepted
+- **Context:** Each cold open of the Android app reconnected, with about 12 s of walking. The page walked the remote order (Tailscale, tunnel, LAN) from the top: the Tailscale rung is unreachable on this phone, so each open paid its timeout, then the tunnel, then the upgrade to LAN. A warm return and the native service did not reconnect. The foreground service ran as `dataSync`, which Android 15 caps at six hours in a day.
+- **Decision:** The page starts its walk at the rung that paired last (`walkFromLastGood`, from `iris.ws`) and runs the tunnel upgrade only when that rung is a tunnel. The native service starts at its saved last good rung (`startIndex`, `lastGood`). It runs as `remoteMessaging` from Android 15 (API 35) and as `dataSync` below that. On return the page reads `IrisLink.status` and starts the service only when it is not running (`ensureNativeLink`); the walk does not await it. Haptics use `View.performHapticFeedback` with one kind-to-constant map: send `VIRTUAL_KEY`, done `CONFIRM`, attention `LONG_PRESS`, error `REJECT`, stop `CONTEXT_CLICK`, select `SEGMENT_TICK`, each with a fallback for the older Android versions in minSdk 24.
+- **Alternatives considered:** Changing only the foreground type (rejected for the reconnect: the cap is not what the user sees on each open). Reconnecting the native service on return (rejected: a live socket should stay, and the native service was not the cause). `Vibrator` calls (rejected: they bypass the system's touch-feedback setting).
+- **Consequences:** `remoteMessaging` needs its Play Console declaration, alongside `dataSync`; confirm it before a release. The cap was not reached on the phone, so the type change is checked in the service record, not by a cap event. The lock-screen case is not measured, because the phone has a PIN. The page and the service keep separate last good rungs: on the phone the page was on LAN and the service on the tunnel, and both stayed connected. A fresh service with no saved rung starts at the top of its list. Sheet selections map to `SEGMENT_TICK`, but no control calls it yet.
+
+### 2026-11-30 — Settings rows, desktop Permissions and keep awake (Iris Sprint 23)
+- **Status:** Accepted
+- **Context:** Settings hints stacked under their names in landscape, and below 360 px they squeezed the names. The desktop app had no Permissions row, because `boot.js` passed `onPermissions` only on Android. The screen dimmed during a run, so replies were missed.
+- **Decision:** Hints sit beside the name in landscape, under it in portrait, and are hidden below 360 px; the layout is scoped to `.setRow`. The desktop Permissions sheet lists Notifications, Keep awake and Sounds, and `desktop-permissions.js` takes `openSheet` and `closeSheet` as arguments. Sounds off sends turn notifications with `silent: true`. Android sets `FLAG_KEEP_SCREEN_ON` in the foreground, and the PWA holds a screen wake lock while the page is visible and the setting is on. No Rust fallback until a desktop check shows the WebView lock does not hold.
+- **Alternatives considered:** Hints under the names at every width (rejected: rows stayed tall in landscape). A timer that re-requests the wake lock (rejected: it would hold a lock for a hidden page). A `SetThreadExecutionState` fallback now (deferred: WebView2 uses the same lock API as the PWA, so it waits for evidence). `docs/features/settings.md` for the sprint doc (not used: it is the child-repo exemplar, with `examples/` paths).
+- **Consequences:** Android keeps the screen on in the foreground with no toggle, which costs battery; this is not measured. The built-in pane refuses the wake lock, so the held state is covered by a fake only. "Blocked for this app" gives no unblock path (UX-001). The Sounds row depends on the platform honouring `silent`, which is unchecked.
+
+### 2026-11-30 — Live view shows full output; composer keeps the box and Send together (Iris Sprint 22)
+- **Status:** Accepted
+- **Context:** The Live view cut what the agent did. The phone dropped items past 600 and kept 8 result lines; the host cut edits at 80 lines and results and commands at fixed lengths; typing sped up when text backed up. At phone width the composer had a 36 px gap, and Stop was 29 px tall.
+- **Decision:** Remove the phone and agent-event caps on the path the Live view reads. Keep the host's file-change caps, because the Live view never draws those events and removing them would grow each `live_edit` reply. Type at a steady 34 characters a second with a "Show all" pill; show the caret only while the turn runs and the host is busy. Move the scroll rule into `follow-scroll.js`. Float the dictation note above the composer so it reserves no line, and give Stop a 44 px target.
+- **Alternatives considered:** Page older items out to the thread store now (deferred until a 5,000-line run is measured on a phone); speed typing up when text backs up (rejected: the user chose a steady pace in planning); keep the reserved dictation line (rejected: it holds the 36 px gap, and removing it would move the box when dictation starts).
+- **Consequences:** The phone still asks for file-change events from id 0 (`feed.lastId` never advances), so each `live_edit` request repeats the same 60 events. Host changes reach devices only after a host rebuild and restart, and app changes after an APK and desktop reinstall. At 360 px in the Dual pane, the Live feed is 22 px tall.
+
 ### 2026-11-05 — Child hygiene: `.agent/` memory + golden-path prune
 - **Status:** Accepted
 - **Context:** After pull from main, children must not keep living memory at repo root, and a decided primary stack must drop unused examples/modules (including optional stacks).
@@ -625,4 +653,10 @@ _Seed template ADR: `docs/adr/0000-template-baseline.md`. Child repos use `docs/
 - Validated: `validate-template-index`, `check-agent-venue`, local `feature-gate --stack multi`; required checks green on Dependabot PRs.
 - Release: https://github.com/edwardlthompson/agent-project-bootstrap/releases/tag/v1.13.1 (manual tag after Release Please hit installation API rate limit).
 - Board: open-PRs lane empty; Remaining 0.
+
+## 2026-11-30 — Sprint 25: control plane sealed before live view
+
+- What: A paired phone proves its stored token with an HMAC over the host's nonce and never sends the token again. Control messages are sealed with an HKDF session key (salt = nonce) and XSalsa20-Poly1305. The PWA uses vendored @noble, because a LAN page is not a secure context and has no WebCrypto `subtle`. Android uses pure-Java crypto, because `javax.crypto` has no XSalsa20-Poly1305 and minSdk is 24. Built ahead of Sprint 22 on the user's request.
+- Open: code pairing still sends the new token once in clear on the LAN (SPAKE2 is out of scope); `IRIS_LEGACY_PLAINTEXT_PAIR` is removed one release after this; the live device check and the tunnel `CF-Ray` check are not yet run.
+- Validated: `pnpm test` (784 vitest tests pass), `pnpm lint`, `pnpm typecheck`, `watch-agent-gates` (OK 10 stages), `smoke-sprint --require` for Sprint 25 (PASS); Android `testDebugUnitTest` (ControlCryptoTest 7/7) on JDK 21; `assembleDebug` builds an APK that contains the new PWA files and crypto classes.
 

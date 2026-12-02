@@ -30,7 +30,7 @@
 
 ## Pitch
 
-Iris is a self-hosted phone remote (PWA) for coding agents with cost-aware routing: proteus picks the cheapest sufficient leg, chrysaor optionally fronts a litellm pool on localhost, ACP unlocks many CLIs, and e2ee pairing keeps the host off the public internet — no Iris account, no hosted backend.
+Iris is a self-hosted phone remote (PWA) for coding agents with cost-aware routing: the router steps down to a cheaper leg when quota is low, and prefers the frontier leg while credits remain, chrysaor optionally fronts a litellm pool on localhost, ACP unlocks many CLIs, and e2ee pairing keeps the host off the public internet — no Iris account, no hosted backend.
 
 ## Demo
 

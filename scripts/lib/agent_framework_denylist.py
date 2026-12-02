@@ -1,12 +1,27 @@
-"""Reject compromised agent-framework 1.26.1/1.26.2 and unexpected .pth hooks."""
+"""Reject compromised agent-framework 1.26.1/1.26.2, denylisted npm agent CLIs, and unexpected .pth hooks."""
 from __future__ import annotations
 
+import fnmatch
+import os
 import re
 from pathlib import Path
 
 BAD_VERS = ("1.26.1", "1.26.2")
 PKG = re.compile(r"agent[-_]framework", re.I)
 VER = re.compile(r"1\.26\.[12]\b")
+# npm packages on the agent-CLI denylist (malicious or typosquat agent CLIs).
+NPM_DENY = (
+    "@claudecode/cli",
+    "zread_cli",
+    "@zread/cli-",
+)
+NPM_FILES = (
+    "package.json",
+    "package-lock.json",
+    "npm-shrinkwrap.json",
+    "pnpm-lock.yaml",
+    "yarn.lock",
+)
 # Unexpected startup hooks under examples (not venv site-packages noise).
 PTH_SCAN = (
     Path("examples/python"),
@@ -23,22 +38,44 @@ def _scan_text(rel: str, text: str) -> list[str]:
     return errors
 
 
+def check_npm(root: Path) -> list[str]:
+    """Flag denylisted npm agent CLIs in manifests and lockfiles. Prunes node_modules while walking."""
+    errors: list[str] = []
+    skip = {"node_modules", ".git", "dist", "build"}
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in skip]
+        for name in filenames:
+            if name not in NPM_FILES:
+                continue
+            path = Path(dirpath) / name
+            text = path.read_text(encoding="utf-8", errors="replace")
+            rel = path.relative_to(root).as_posix()
+            for bad in NPM_DENY:
+                if bad in text:
+                    errors.append(f"{rel}: npm package {bad} is denylisted (agent CLI)")
+    return errors
+
+
+def _walk_files(root: Path, skip: set[str]):
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in skip]
+        for name in filenames:
+            yield Path(dirpath) / name
+
+
+DEP_NAMES = ("pyproject.toml", "uv.lock", "Pipfile.lock")
+DEP_GLOBS = ("requirements*.txt", "constraints*.txt")
+
+
 def check_deps(root: Path) -> list[str]:
     errors: list[str] = []
-    patterns = (
-        "**/pyproject.toml",
-        "**/requirements*.txt",
-        "**/uv.lock",
-        "**/Pipfile.lock",
-        "**/constraints*.txt",
-    )
     skip = {"node_modules", ".venv", "venv", "dist", "build", ".git"}
-    for pattern in patterns:
-        for path in root.glob(pattern):
-            if any(part in skip for part in path.parts):
-                continue
-            rel = path.relative_to(root).as_posix()
-            errors.extend(_scan_text(rel, path.read_text(encoding="utf-8", errors="replace")))
+    for path in _walk_files(root, skip):
+        name = path.name
+        if name not in DEP_NAMES and not any(fnmatch.fnmatch(name, g) for g in DEP_GLOBS):
+            continue
+        rel = path.relative_to(root).as_posix()
+        errors.extend(_scan_text(rel, path.read_text(encoding="utf-8", errors="replace")))
     return errors
 
 
@@ -58,7 +95,7 @@ def check_pth_hooks(root: Path) -> list[str]:
 
 
 def check_repo(root: Path) -> list[str]:
-    return check_deps(root) + check_pth_hooks(root)
+    return check_deps(root) + check_npm(root) + check_pth_hooks(root)
 
 
 def main() -> int:
@@ -68,7 +105,7 @@ def main() -> int:
         for item in errors:
             print(f"  {item}")
         return 1
-    print("agent-framework denylist clean (no 1.26.1/1.26.2; no tracked .pth hooks)")
+    print("agent denylist clean (no 1.26.1/1.26.2; no denylisted npm agent CLIs; no tracked .pth hooks)")
     return 0
 
 

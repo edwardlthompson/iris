@@ -46,6 +46,8 @@ FOSS coding-agent bootstrap template: labeled BUILD_PLAN sprints, Golden Path ex
 - Max 300 lines per static data file (UI + i18n), 150 lines per pure logic file
 - Trunk-based development with Conventional Commits
 - Strict type safety and test coverage budgets
+- Android APK builds need JDK 21 (Capacitor 8); JDK 17 fails in `capacitor-android`. Run `pnpm exec cap copy android` in `apps/phone` before each build
+- Android foreground service type: `remoteMessaging` from API 35, `dataSync` below. Both need a Play Console declaration before a release (decision logged 2026-11-30, Sprint 24)
 
 ### First-run agent
 
@@ -55,6 +57,8 @@ Golden Path Settings/About/Feedback are a route stack, not three booleans. Web H
 
 ## Session Retrospectives
 
+| 2026-12-01 | Iris Sprints 27–29 (rows 27–36) | Prompt shaping with "Sent as", usage meter, command parity and slash commands, release watch and celebration, frontier ladder, README rewrite. Row 36 gate OK twice; Sprint 28 and 29 smoke PASS; APK installed on two devices with matching hashes; host restarted via the watchdog | Rows 29 and 33 (live check) and 25 (device smoke) need the owner's OK. Sprint 27 cannot pass smoke until row 29 is done. `agent-run.py` passes flags through, so `watch-agent-gates --help` started a real watch: read the script's options before trying `--help` |
+| 2026-11-30 | Iris Sprint 24 (rows 11–14) | Phone diagnosis: each cold open walked the Tailscale rung first (about 12 s to LAN). The walk now starts at the last good rung. The service runs as remoteMessaging on Android 15 and later. Haptics reach the vibrator. The keep-screen-on flag is checked | A warm return cannot show a cold-open reconnect; test with the activity finished, then reopened. A background wrapper that ends early kills its children: start long captures with run_in_background directly. A logcat clear drops a service's first pairing line, so date the instance from `dumpsys` createTime and count starts with `lastStartId` |
 | 2026-10-04 | v1.9.0 /ship | Smart local + Cline workflows; RP #119; Windows large-file hygiene fix; SBOM on tag | Opt-in Ollama never required for CI/ship; admin-merge RP when branch workflows are action_required |
 | 2026-09-17 | v1.8.0 /ship | M64 cost diet; RP #112; flaky Android instrumented rerun; SBOM+OpenVEX on tag | Leave CodeQL `@v4`; rerun failed CI before admin-merge RP |
 | 2026-09-16 | M64 cost diet + brevity | Demote alwaysApply; `brief-replies`; `--agent` pre-commit; LIGHT_PREFIX; ADR-0009 | Do not re-force foss always-on in sync-cursor-features; `/gates --full` for release |
@@ -158,6 +162,11 @@ Golden Path Settings/About/Feedback are a route stack, not three booleans. Web H
 
 - `@iris/adapter-acp`: NDJSON JSON-RPC + FixtureAgent (stream/approval/cancel); `baseUrlOverride` on Iris capabilities.
 
+### Retrospective — 2026-11-30 (Iris Sprint 22)
+
+- Live view and composer rows 1–6 ✅: agent-stream caps removed (host file-change caps kept on purpose), category filter, steady 34 cps typing with Show all, scroll guard in `follow-scroll.js`, composer gap 0, Stop 44 px, edit and tool lines wrap at 360 px. `smoke-sprint --require` passed (6 items).
+- Open: `feed.lastId` never advances in `live-edit-ui.js`; Dual pane leaves the Live feed 22 px tall at 360 px; host rebuild and restart and APK/desktop reinstall not done.
+
 ### Retrospective — 2026-11-25 (Iris Sprint 5)
 
 - `@iris/adapter-claude`: FOSS ClaudeRuntime/Stub (no proprietary Agent SDK); quota + baseUrlOverride.
@@ -213,3 +222,37 @@ Golden Path Settings/About/Feedback are a route stack, not three booleans. Web H
 ### Retrospective — 2026-11-25 (Iris Sprint 18 / post-MVP)
 
 - `@iris/push` APNs/FCM stubs, deep link, background socket → approval thread.
+
+### Retrospective — 2026-12-01 (Iris Sprints 27–29)
+
+- Rows 27, 28 and 30–36 ✅, each with a green watch gate (8 or 10 stages). Row 36 ran its gate twice: once before the README's JDK line was corrected to 21, and once on the final tree. Smoke: `smoke-sprint --sprint "Sprint 28" --require` and `--sprint "Sprint 29" --require` both PASS (exit 0). Sprint 27 fails with `--require` (row 29 is 🔲, held for the owner's OK).
+- Feature docs: `docs/features/readme-refresh.md` (new), `prompt-shaping.md`, `claude-usage-meter.md`, `command-parity.md`, `release-celebration.md`, `frontier-ladder-view.md`.
+- Gotcha: `agent-run.py` passes its arguments to the script. `watch-agent-gates --help` started a watch run with no `--once`; it printed nothing for about a minute and was stopped with TaskStop. Read a script's options in its source before trying `--help`.
+- Gotcha: `packaging/windows/host-watch.ps1` restarts the host from `packages/host/dist/cli.js` whenever port 7842 closes. Stopping the host PID and its cloudflared child is therefore a restart: the watchdog starts the new host within about 10 s, and the new tunnel rewrites `tunnel-gist.json`. Before a stop, check `~/.iris/cli-runs.json`, the host's agent children, and recent writes to `~/.iris/stream/`.
+- Gotcha: the APK needs JDK 21 (see Sprint 23). The debug build ran with `JAVA_HOME` at the Adoptium JDK 21 and `--no-daemon`. The installed copies were verified by pulling `base.apk` and comparing SHA-256 with the build.
+- Open (owner's OK): row 29 thinking measurement (it spends weekly usage); row 33 live GitHub check; row 25 device smoke on mobile data. Row 26 (stage-2 backoff) is ✅ in COMPLETED_TASKS.md, so the board keeps no row 26. Phone checks for the celebration, ladder, "Sent as" and the gated `/ship` path wait for someone to open the app; it is installed but was not launched.
+
+### Retrospective — 2026-11-30 (Iris Sprint 25 — control-plane security)
+
+- Rows 15–18 done ahead of Sprint 22: challenge-response pairing, sealed control channel, vendored @noble for the PWA, pure-Java crypto for Android. Feature doc: `docs/features/control-plane-security.md`.
+- Gotcha: `pnpm --filter @iris/relay-core build` fails at tsup's `--dts` step (TS6307, not caused by this sprint). `tsup --clean` also deletes the declarations that `tsc -b` needs, so after a tsup build run `pnpm exec tsc -b packages/relay-core --force`.
+- Gotcha: `apps/phone/android/app/src/main/assets/public` is a gitignored copy of `apps/phone/www`. Run `pnpm exec cap copy android` in `apps/phone` after a PWA change, before building the APK.
+
+### Retrospective — 2026-11-30 (Iris Sprint 24 — Android device feel)
+
+- Rows 11–14 ✅. Diagnosis (row 11): each cold open walked the remote order from the top (Tailscale first, about 8 s, then the tunnel, then LAN). Fix (row 12): the page walks from its last good rung, and the foreground service runs as `remoteMessaging` on Android 15 and later (`dataSync` below). Haptics (row 13): `View.performHapticFeedback` with one kind-to-constant map in `haptics.js`. Device check (row 14): haptics, the screen flag, and a 10-minute background run with no native link drop. Feature docs: `docs/features/android-background-link.md`, `docs/features/android-haptics.md`, `docs/features/keep-awake.md`.
+- Evidence split: row 11 came from captures on the build before Sprint 24; rows 12 and 14 came from the new build. Read the row 11 numbers as the old behaviour.
+- Gotcha: `logcat -c` drops a service's first pairing line when the clear runs before the capture. Date a service instance from its `dumpsys` createTime, and count its starts with `lastStartId`.
+- Open: the 30-second screen-timeout test and the touch-feedback-off haptic check need the owner's OK, since both change system settings. The PIN-locked screen-off case needs the owner to unlock the phone. The six-hour cap and a cold start after a process kill were not run.
+- Open: the page and the service keep separate last good rungs. On the phone the page was on LAN and the service on the tunnel; both stayed connected. Sharing one value would simplify it; not changed.
+- Open: Play Console needs `remoteMessaging` and `dataSync` declarations before any release.
+- Open: `pnpm test` times out at 5 s in `workspace-file.test.ts` and `cli-runtime-idle.test.ts` under full-suite load. Both pass alone, and neither file changed in this sprint. Not fixed here (same as the Sprint 23 open item).
+
+### Retrospective — 2026-11-30 (Iris Sprint 23 — settings, desktop and screen)
+
+- Rows 7–10 ✅: settings rows (`.setRow`; hints beside the name in landscape, under it in portrait, hidden below 360 px); desktop Permissions sheet (`desktop-permissions.js`, boot.js wiring only); keep awake (Android `FLAG_KEEP_SCREEN_ON` in `MainActivity`, PWA wake lock in `wake-lock.js`, no Rust fallback); service-worker precache and shell cache v99. Five new test files, 48 tests. The debug APK builds with JDK 21. Feature docs: `docs/features/settings-sheet.md`, `docs/features/keep-awake.md`.
+- Gotcha: Gradle needs JDK 21. With `JAVA_HOME` at JDK 17 (this PC's default), `:capacitor-android:compileDebugJavaWithJavac` fails with `invalid source release: 21`. Build with `JAVA_HOME` set to `C:\Program Files\Eclipse Adoptium\jdk-21.0.12.101-hotspot`. Use `cap copy`, which copies web assets and `capacitor.config.json` only, rather than `cap sync`.
+- Gotcha: a background task reported exit 0 when Gradle had failed. Read the `GRADLE_EXIT=` line in the log, not the notice.
+- Open: `packages/host/src/devices-proof.test.ts` fails about 1 run in 16. `token.slice(0, 31) + "0"` equals the original token when its last hex digit is `0`; a replacement digit that differs from `token[31]` fixes it. It is a Sprint 25 test and was not changed here. `cli-runtime-idle.test.ts` and `workspace-file.test.ts` time out under full-suite load and pass when run alone.
+- Open: the desktop app was not launched, and the built-in pane refuses the wake lock. "Blocked for this app" has no unblock path (UX-001). PWA Web Notifications (`notifyShade` in `boot.js`) send the reply text as the body. The lock-screen rule covers the Android builders, and this predates Sprint 23.
+- Process: rows 8–10 shared one gate run, not one per row.

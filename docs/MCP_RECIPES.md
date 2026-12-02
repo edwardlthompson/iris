@@ -33,10 +33,10 @@ Activation: [`CURSOR_INTEGRATIONS.md`](CURSOR_INTEGRATIONS.md). Requires Docker 
 
 | Package | Registry | Minimum pin | Advisories |
 |---------|----------|-------------|------------|
-| `@modelcontextprotocol/server-filesystem` | npm | `2.4.0` | [v2.4.0](https://github.com/modelcontextprotocol/servers/releases/tag/v2.4.0) + [v2.5.0](https://github.com/modelcontextprotocol/servers/releases/tag/v2.5.0) |
-| `mcp-server-git` | PyPI | `2026.11.18` | same |
-| `mcp-server-fetch` | PyPI | `2026.11.18` | [v2.4.0](https://github.com/modelcontextprotocol/servers/releases/tag/v2.4.0) (SSRF/robots) + later fetch pins |
-| `@modelcontextprotocol/server-everything` | npm | `2.3.1` | [v2.5.0](https://github.com/modelcontextprotocol/servers/releases/tag/v2.5.0) (NAT64) |
+| `@modelcontextprotocol/server-filesystem` | npm | `2.4.1` | [v2.4.1](https://github.com/modelcontextprotocol/servers/releases/tag/v2.6.0) (Windows directory checks) + [v2.4.0](https://github.com/modelcontextprotocol/servers/releases/tag/v2.4.0) + [v2.5.0](https://github.com/modelcontextprotocol/servers/releases/tag/v2.5.0) |
+| `mcp-server-git` | PyPI | `2026.11.27` | [v2.6.0](https://github.com/modelcontextprotocol/servers/releases/tag/v2.6.0) (six more holes) + the earlier fixes |
+| `mcp-server-fetch` | PyPI | `2026.11.27` | [v2.4.0](https://github.com/modelcontextprotocol/servers/releases/tag/v2.4.0) (SSRF/robots) + later fetch pins |
+| `@modelcontextprotocol/server-everything` | npm | `2.4.0` | [v2.5.0](https://github.com/modelcontextprotocol/servers/releases/tag/v2.5.0) (NAT64) |
 
 Opt-in snippets (not on the FOSS allowlist — add only after review):
 
@@ -44,18 +44,38 @@ Opt-in snippets (not on the FOSS allowlist — add only after review):
 {
   "filesystem": {
     "command": "npx",
-    "args": ["-y", "@modelcontextprotocol/server-filesystem@2.4.0", "/absolute/allowed/dir"]
+    "args": ["-y", "@modelcontextprotocol/server-filesystem@2.4.1", "/absolute/allowed/dir"]
   },
   "git": {
     "command": "uvx",
-    "args": ["mcp-server-git==2026.11.18"]
+    "args": ["mcp-server-git==2026.11.27"]
   },
   "fetch": {
     "command": "uvx",
-    "args": ["mcp-server-fetch==2026.11.18"]
+    "args": ["mcp-server-fetch==2026.11.27"]
   }
 }
 ```
+
+## Claude Code
+
+Add a pinned server with `claude mcp add-json` (same pin policy as above), for example:
+
+```bash
+claude mcp add-json filesystem '{"command":"npx","args":["-y","@modelcontextprotocol/server-filesystem@2.4.1","/absolute/allowed/dir"]}'
+```
+
+Project `.mcp.json` edits need Claude Code 2.1.327 or later. Earlier versions ignore the project file.
+
+## Local HTTP MCP servers
+
+Stdio first. Use HTTP only when a server must run as a separate process, and then:
+
+- bind to loopback only (`127.0.0.1`), never `0.0.0.0`;
+- check the `Host` and `Origin` headers on every request and refuse other values (DNS-rebinding guard);
+- require a random bearer token, kept out of committed files.
+
+Reference: [GHSA-mx6p-3fg7-v6pj](https://github.com/advisories/GHSA-mx6p-3fg7-v6pj).
 
 ## Examples
 

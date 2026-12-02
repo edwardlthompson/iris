@@ -78,8 +78,16 @@ Sized in rough agent-token cost. Do not skip or reorder. Dependencies are hard.
 | 19 | Stay paired off LAN | 15k | 3 | Device stays paired; Tailscale then tunnel |
 | 20 | Android APK + notify | 25k | 15, 18 | ADB install; shade alerts like the remotes |
 | 21 | Antigravity live | 25k | 14, 20 | Phone drives the Antigravity IDE |
+| 22 | Live view and composer | 30k | 25 | Full live output, category filter, steady typing, caret only while the turn runs |
+| 23 | Settings, desktop and screen | 25k | 22 | Short settings rows, desktop Permissions, screen stays awake |
+| 24 | Android device feel | 30k | 23 | Link survives backgrounding; haptics |
+| 25 | Secure control plane | 35k | 21 | Token never on the wire; control messages sealed |
+| 26 | Remote access without Tailscale | 40k | 25 | Phone reaches the PC off the LAN through a tunnel; no VPN profile |
+| 27 | Prompt routing, thinking and usage | 30k | 26 | Prompts shaped per model; thinking cost measured; usage shows stale |
+| 28 | Commands, release and ladder | 35k | 27 | Every slash command on every leg; release celebration; frontier ladder view |
+| 29 | README refresh | 15k | 28 | README matches what ships |
 
-**Total ≈ 450k tokens.** Sprints 0–13 are the product. 19–21 are the owner’s current queue: durable pairing off the LAN, an installable Android app with notifications, then Antigravity. If tokens run out, stop cleanly at any boundary.
+**Total ≈ 700k tokens** (sprints 0–21 ≈ 460k; 22–29 ≈ 240k, approved 2026-11-30). Sprints 0–13 are the product. 19–21 are the owner’s current queue: durable pairing off the LAN, an installable Android app with notifications, then Antigravity. Sprint 19's Tailscale rung is superseded by Sprint 26 (a cloudflared tunnel, with no VPN profile on the phone). If tokens run out, stop cleanly at any boundary.
 
 ## A4. `docs/STATE.md`
 
@@ -143,7 +151,7 @@ Sprint 0, then sprint 1, then stop. A typed protocol and green CI is a real hand
 flowchart LR
     UI[phone UI] --> R[route chip]
     UI --> LADDER{transport ladder}
-    LADDER -->|LAN / Tailscale / tunnel| AUTH
+    LADDER -->|LAN / Cloudflare tunnel / custom tunnel| AUTH
     AUTH[pairing] --> DISP[dispatcher]
     DISP --> PRO[proteus]
     PRO --> POL{policy gate}
@@ -157,7 +165,7 @@ flowchart LR
     TH --> THO[(thoth)]
 ```
 
-**Transport ladder.** 1 LAN, 2 Tailscale if present, 3 Cloudflare quick tunnel, 4 custom tunnel. First working path wins, active rung shown and pinnable. Host never listens publicly.
+**Transport ladder.** 1 LAN, 2 Cloudflare quick tunnel (opt-in, Settings > Remote access), 3 custom tunnel (`IRIS_TUNNEL_WS`), 4 loopback over adb. First working path wins, active rung shown and pinnable. Host never listens publicly: cloudflared connects outward and no port is forwarded. Tailscale is no longer a rung.
 
 **Process limits.** `maxConcurrent` 4, `idleTtl` 90 s, `maxStepsPerTurn` preset-defined, `maxTurnsPerThread` 500.
 

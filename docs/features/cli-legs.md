@@ -243,3 +243,14 @@ Not exercised by the live check: Stop, and a real plan limit. Both are covered b
 4. **Cursor usage chip.** Cursor's remaining still comes from its Usage chip while its app is open. The chip was not found in the current build, and the person has not said where usage shows in it. Antigravity's remaining no longer depends on its window.
 6. **A manual checkpoint for remaining figures.** A person could type the remaining figure from each provider's own page, once in a while. Iris would then count its own turns since that time and label the result as an estimate. Not built. It is the next option if the person wants it. Logging in on the person's behalf, to read the provider's pages, is not planned.
 5. **BUILD_PLAN.** Sprint 21 (Antigravity live, through the window) is still in the plan. It should be re-scoped to the CLI leg.
+
+## Approval route research (2026-12-01)
+
+Read from the installed Claude CLI's help (2.1.331), with no model call:
+
+- `--permission-prompts host` (with `--print`): prompts go to the SDK host, or to the MCP tool named by `--permission-prompt-tool`.
+- `--permission-prompts none`: anything that would prompt is denied automatically; `--permission-mode` decides everything else.
+
+Iris runs Claude with `bypassPermissions` today (`packages/adapter-claude/src/cli-runtime.ts`), so nothing prompts and no route is exercised. A route test needs a non-bypass mode and a live run, which spends usage; that run waits for the owner's OK.
+
+Candidate routes, in the order to test: (1) `--permission-prompts host` over stream-json, with the host answering each request; (2) `--permission-prompt-tool` naming an MCP tool that the host serves. Neither has passed a test yet.

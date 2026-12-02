@@ -9,10 +9,10 @@ Blockers:
 - Real-device row 9: the build with the Approvals sheet is installed on R52T10C5SEP, 8bf09993 and b5214fc6. The Approvals sheet was checked on one phone. A prompt sent from a phone through a command-line leg has not been run yet.
 - The usage chips still read the Cursor and Antigravity windows when those windows are open.
 Open maintenance rows (`BUILD_PLAN.md` Local lane):
-- Move pnpm from 9.15.9 to a maintained version (GHSA-vq4v-j7r6-jq4m).
 - LiteLLM floor >=1.111.0 for pool mode; disable client `api_base` and prompt/header logging (LiteLLM advisories).
 Notes for the next agent:
 - Rebuild and restart the host: `pnpm --filter @iris/host run build`, then `node packages/host/dist/cli.js` (port 7842).
 - Rebuild the APK from `apps/phone`: `pnpm exec cap sync android`, then `./gradlew assembleDebug` in `android` (JDK 21 was used).
+- Signed release: `./gradlew assembleRelease` in `apps/phone/android` signs automatically from `IRIS_UPLOAD_STORE_FILE`/`_STORE_PASSWORD`/`_KEY_ALIAS`/`_KEY_PASSWORD`, else `~/.iris-release/iris-release.jks` + `keystore-password.txt` (alias `iris-release`); unsigned when neither exists. JDK 21 (`JAVA_HOME`).
 - Cursor's CLI is `%LOCALAPPDATA%\cursor-agent\agent.cmd`. Antigravity's is `%LOCALAPPDATA%\agy\bin\agy.exe`. On this PC `agent` on PATH is Grok's program, so call the CLIs by full path.
 - Do not commit or push without the user's approval.

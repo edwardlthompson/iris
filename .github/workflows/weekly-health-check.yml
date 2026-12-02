@@ -185,6 +185,8 @@ jobs:
       - name: Setup uv for Python audit
         if: hashFiles('examples/python/uv.lock') != ''
         uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.13.10"
 
       - name: uv pip audit (examples/python)
         if: hashFiles('examples/python/uv.lock') != ''

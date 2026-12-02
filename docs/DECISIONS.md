@@ -195,6 +195,84 @@ Append-only log. Do not relitigate Appendix F of `docs/BUILD_PLAN.md`. New choic
 | R-4 | `.gitleaks.toml` allows one value: Cursor's public OAuth client ID, and only in `packages/usage/src/session-db.ts` (path AND value). Every other line is still scanned | The ID has no client secret and ships in Cursor's own app bundle. The refresh token it is sent with is read at run time and never committed |
 | R-5 | The fixture allowlist moved from `[allowlist]` to `[[allowlists]]` with the same paths | gitleaks 8.30.1 rejects the two forms together, and the per-file rule needs the array form |
 
+## 2026-12-01 — Board reevaluation
+
+| # | Decision | Why |
+|---|---|---|
+| B-1 | Lock-screen notifications never carry reply text. The turn notification sends only the fallback body, on every notification path (row 37) | Standing lock-screen rule (memory: lockscreen-private). A reply on the lock screen is a leak, so this goes first |
+| B-2 | The live feed keeps its file-change caps: 400 events, 120 lines each. The phone's agent caps stay removed. The reply cursor is fixed instead (row 38) | Already decided in live-view-full-output.md. The Live view never draws file-change events, and the caps bound each live_edit reply |
+| B-3 | In portrait, the Dual pane gives the Live feed at least 240 px and caps the chat share at 60% (row 39) | A 22 px feed at 360 px cannot be read. The split stays for tablets and landscape |
+| B-4 | The release watch is a Settings switch, off by default. The IRIS_RELEASE_WATCH variable stops being the switch (row 52) | The watch asks GitHub about this PC's repos, so the owner should choose it, not an environment variable |
+| B-5 | Keep "cost-aware". The branding pitch drops "proteus picks the cheapest sufficient leg" (row 45) | The router steps down to a cheaper leg when quota is low, and prefers the frontier leg while credits remain. "Cheapest" is not what it does |
+| B-6 | Stage 2 stays unwired on purpose. Its backoff (BACKOFF_MS) is already applied and tested, so there is no row | Stage 1 handles routing. A Venice call on every unsure prompt spends tokens with no misroute data to justify it. Revisit when the ledger shows misroutes |
+| B-7 | Escalation (B4) is in scope in two steps. First, "Run on a stronger model" after a run ends or stops re-runs the same prompt once on the next preset (row 48). Automatic triggers and pool ordering come later | The owner controls the spend. A tap starts a new turn, not a retry on another leg (C-4). B4 stops only between tool calls, so escalation waits for the run to end |
+| B-8 | First pairing by code moves to a pinned, reviewed SPAKE2 exchange in Sprint 32 (row 55) | The first pairing sends the device token in clear on the LAN, so anyone who records it controls the PC. The tunnel already refuses code pairing; the LAN does not |
+| B-9 | Claude approvals get a spike before any change to bypassPermissions (row 50) | C-22: Claude runs without phone approvals. Changing the mode without a route that works could break runs |
+| B-10 | Row 9 is open, not blocked by Claude. Its last step, approving one tool, runs on Cursor (a shell command) or Grok (an edit), and the owner taps Allow (row 9) | C-14 and C-15: those legs send permission requests the phone can answer. Claude was the wrong blocker |
+| B-11 | Sprint 21 row 1 is closed as done, with scope reduced to prompts and sidebar history. Editor tabs are dropped (row 1) | The row's own note says prompts and history work. The phone does not need the Agents window's tabs, and the prompt path runs on the CLI leg (C-17) |
+| B-12 | Approved: one read-only request for this repo's public release list, with no token and User-Agent iris-host. The response becomes the fixture (row 53) | Public data, read once. A recorded response replaces a modelled one |
+| B-13 | Approved: one live usage request, after the User-Agent tracks the installed CLI version, with claude-code/2.1.0 as the fallback (row 54) | A fixed version goes stale (2.1.331 is installed). The request is the owner's own token to the usage endpoint the chip already reads |
+| B-14 | Approved within the 40-call dry-run cap, after rows 37 to 67: the thinking measurement (row 29) | It decides the default effort on evidence, and the cap bounds the weekly usage it spends |
+| B-15 | The live /ship prompt check stays off. The /ship gate is checked by dry run (rows 49 and 61) | /ship can push, and a live prompt could start one. The gate can be checked without sending a prompt |
+| B-16 | Checks that change system settings stay with the owner present: the screen-timeout run, the touch-feedback change and TalkBack (rows 63 to 65) | They change settings on the test phone. The standing rule is to ask first, so the owner runs them |
+| B-17 | Play Console declarations (remoteMessaging, dataSync) are a human step before the first release (row 67) | Outward-facing, so the owner submits them |
+| B-18 | The owner turns off Tailscale's VPN after row 25 passes. Iris does not change that setting (row 25) | Iris does not change system or VPN settings. The VPN notice shows while the VPN is on |
+| B-19 | The last-good rung is not shared between the page and the native service. No row | Both already start from the last good rung (rung-walk.js and IrisLinkService.java). Sharing adds a dependency for no fault |
+| B-20 | Both session-state files stay: .cursor-session-state.json and .agent/session-state.md. No row | Each agent resumes from its own file. Merging them would break one leg's resume |
+| B-21 | Grok keeps the generic prompt rules. No row | No official Grok Build prompting guide was found on 2026-12-01. Row 27 records this; revisit when xAI publishes one |
+| B-22 | The pool's data policy defaults to deny with zdr on, with a per-pool opt-out. The LiteLLM api_base item is not needed (local lane) | packages/pool has no data_collection or zdr setting yet. The host writes api_base, and LiteLLM listens on 127.0.0.1, so no client supplies it |
+| B-23 | Ladder readiness counts a vendor only when its leg is connected and its quota has room (row 46) | A connected leg with no quota is not ready. The ladder should not show it as routable |
+| B-24 | The ladder reads the Venice pool's model list, so pool-served models are not dimmed (row 47) | The pool serves them. Dimming them hides routes the owner can use |
+| B-25 | Any script's --help prints its usage and runs nothing (row 41) | A help flag that starts a watch run is a trap |
+| B-26 | The README status words are tested against the feature docs they cite (row 44) | Readers check them by hand today (readme-refresh.md, Tests) |
+| B-27 | The relay-core build passes without a manual tsc -b --force, and the declarations are kept (row 40) | The build fails with TS6307, reproduced in Sprint 25 |
+| B-28 | The select haptic plays when a settings option is picked, not on every tap (row 42) | The mapping exists and nothing calls it. The settings choice is where the haptic belongs |
+| B-29 | Desktop Permissions gets an unblock path for a blocked Notifications state, which closes UX-001 (row 51) | A Blocked state with no way to fix it is a dead end |
+| B-30 | Closed without a row: the 0.4.0 APK on all three devices and the 0.4.0 desktop installer (both 2026-12-01), and the Stage 2 backoff (already applied) | Done today, or already in the code |
+| B-31 | Kept as they are: the pnpm upgrade row, the Venice backlog, the Dependabot item and the Product section | Still needed on this reevaluation, and nothing about their state changed |
+
+## 2026-12-01 — Local items and requests a–f
+
+Decisions for the local-lane items and the requests on the Live view, composer, sheets, ladder, slash commands and README (Sprints 34–40). Each has its reason, so the owner can overrule any one of them on the board.
+
+| # | Decision | Why |
+|---|---|---|
+| E-1 | The settled counter moves to the end of the Live view feed, as its last line. The header keeps only the state pill: LIVE, Finishing or Idle | In portrait the header pill wraps to three lines. The counter matters at the end of a run, where the reader already is |
+| E-2 | The Live view gets a jump-to-end button, shown when the reader is above the end. It follows the chat's control and the end-of-feed rule | The chat already has this control, so the Live view matches it |
+| E-3 | Thinking is fixed at the stage that drops it. The Thinking filter stays on by default. A leg that sends no thinking says so once. Token cost is measured in Sprint 27 row 29, after the owner's OK | The filter already shows all five categories when nothing is saved, so it is not the cause. Token spend needs the owner's approval (standing rule) |
+| E-4 | Composer: the microphone moves into the action row, right of the sliders button (#sendMode) and before Send. Action buttons are 36 px square. The gap between the usage dials (#usageBar) and the composer is 6 px | One row of equal targets. "A few pixels" is read as 6 px, which matches the composer panel's existing gap |
+| E-5 | On the phone, the settings and usage sheets rise from the bottom edge to the top of the screen, then scroll. On desktop the usage sheet stays attached to the top edge and grows to full height | The owner asked for bottom-up on the phone. The desktop's top attachment works, so it stays |
+| E-6 | Settings: each row's description moves into one block at the top of the menu. Rows show labels only | Two-line rows take too much height on a phone. One block describes every item |
+| E-7 | Choosing a settings row or a usage row keeps the sheet open. Back or Esc leaves it | The change stays visible in the sheet where it was made |
+| E-8 | The Close button shows only in the PWA. The Android app and the desktop app close sheets with Back and Esc | In the PWA, Back can leave the app, so Close stays there. Both native shells already close on Back or Esc |
+| E-9 | Ladder axes get tick values and gridlines. The vertical axis reads Performance (score %); the horizontal reads Cost per task (log scale) | The captions exist, but no values were drawn |
+| E-10 | Ladder colour switch: Performance (band colours) or Company (vendor) | The owner asked for both. Both come from existing data |
+| E-11 | Ladder access: a company served by a connected leg shows the leg's program name (Claude Code, Grok Build). Other companies are gray with "no program set up". The frontier cards are joined by a dashed red line in cost order | LEG_VENDOR is the phone's only access source (ladder-model.js). The purchasing reading follows the owner's words |
+| E-12 | Slash preview: a card above the text box, shown for a leading /name. It reads each command's description from the host, which already reads the command files | One source for command meanings. The host already expands the commands (slash-commands.ts) |
+| E-13 | The Settings glossary lists every command. Where the parent glossary names a command (/ideas, /shape, /coach, /plan, /ux-review, /upgrade), its wording is copied as written; the rest come from each command file | The owner asked to borrow from the parent. Its Repo words table is the only place it names commands |
+| E-14 | The README names the desktop app in its first paragraph, lists Codex in the legs table as setup only, and keeps Tailscale out (check-readme.test.mjs). The committed README still names Tailscale twice, so the fix reaches it when the owner commits | Codex is in legs.ts with no adapter, so the README cannot claim it runs prompts |
+| E-15 | The phone check (row 82) is run by the owner or with the owner present. No system setting on the phone is changed | Standing rule for the test phone |
+| E-16 | The 18 unsynced local news items become 17 lane rows: the two uv items are one row. Each new row puts its scope last. The three existing lane rows were moved the same way | The venue parser reads everything after the scope marker as the scope, so news text inside a scope would never match a file |
+| E-17 | The evaluate items (issue types, UI SDK, the Antigravity conversation API) end in a written decision in the docs, not in code | There is nothing to build until the decision is made |
+
+## 2026-12-01 — BUILD_PLAN owners and GitHub issue types (decision)
+
+Decision: keep the owner tags in `BUILD_PLAN.md` as plain text (`[AGENT]`, `[HUMAN]`, `[ADB]`, `[AUTO]`, `[LOCAL]`, `[CLOUD]`). Do not map them to GitHub issue types or fields.
+
+Why:
+- The board is read by the venue parser and by `sync-open-prs-build-plan`, which match the tags in the text. Issue types would add a second source of truth that those tools would not read.
+- Issue types and fields are new for personal accounts (changelog 2026-11-11), and the repo has no issues that would use them yet. A mapping now would cost upkeep and gain nothing.
+- The owner-only rows (`[HUMAN]`, `[ADB]`) need device and owner access that an issue field does not give.
+
+Revisit when the repo starts filing issues for board rows, or when the sync script can read issue types.
+
 ## Appendix F (imported)
 
 See `docs/BUILD_PLAN.md` Appendix F for product decisions 1–14 already made.
+
+## 2026-12-01 — Local queue: UI SDK and Antigravity conversation API (rows 165, 166)
+
+| # | Decision | Why |
+|---|---|---|
+| LQ-165 | Do not adopt UI SDK (ui-sdk.dev) for agent-driven settings or approval UI now. Keep the phone's own approval and settings sheets. Revisit when it leaves beta and its license is confirmed. | The site calls itself a behaviour library for agents ("beta, so some APIs may still change"); its docs read did not show a `needs-a-person` mark or any approval component; the license is not stated on the pages read (the source is github.com/vercel-labs/ui, not opened). The phone is plain JavaScript with its own tests, so a beta library would add a dependency and frameworks Iris does not use. Sources read: https://ui-sdk.dev/ and https://ui-sdk.dev/docs (2026-12-01). |
+| LQ-166 | Defer the adapter-antigravity thread listing. Build it only once the SDK documents a callable method that works headless from the host. | The Antigravity changelog v2.35.0 (2026-11-23) says agents, scripts and automations "can now use the built-in Conversation Management API" to list and inspect local conversations, but the page read does not name the method or its surface. The dynamic-workflows page documents `trajectory(...)`, which reads only the current conversation's earlier steps, so it does not list threads. Sources: https://antigravity.google/docs/changelog and https://antigravity.google/docs/dynamic-workflows/ (2026-12-01). The changelog read was truncated after about 40k of 509k characters. |

@@ -1,0 +1,9 @@
+# Keep secrets and agent config out of every image build context (docs/REPO_HYGIENE.md).
+.env
+.env.*
+*.pem
+*.key
+credentials.json
+.cursor/
+.claude/
+.agent/

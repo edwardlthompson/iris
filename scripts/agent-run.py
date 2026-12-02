@@ -103,7 +103,42 @@ def run_script(name: str, args: list[str]) -> int:
     return proc.returncode
 
 
+def script_usage(name: str) -> str | None:
+    """The script's leading comment block (its usage notes), read from the file; nothing is run."""
+    script = resolve_script(name)
+    if script is None:
+        return None
+    lines = script.read_text(encoding="utf-8", errors="replace").splitlines()
+    block: list[str] = []
+    for line in lines:
+        if line.startswith("#!"):
+            continue
+        if not line.startswith("#"):
+            if block:
+                break
+            continue
+        block.append(line[1:].removeprefix(" "))
+    if not block:
+        return f"No usage notes in scripts/{script.name}."
+    return "\n".join(block).strip() + "\n"
+
+
+def help_requested(argv: list[str]) -> bool:
+    """True when a script name is followed by --help or -h, which must not reach the script."""
+    return len(argv) >= 3 and not argv[1].startswith("-") and argv[2] in ("--help", "-h")
+
+
 def main() -> int:
+    if help_requested(sys.argv):
+        name = sys.argv[1]
+        usage = script_usage(name)
+        if usage is None:
+            print(f"ERROR: unknown script '{name}'", file=sys.stderr)
+            return 1
+        print(f"Usage: agent-run.py {name} [args]\n")
+        print(usage, end="")
+        return 0
+
     parser = argparse.ArgumentParser(
         description="Run repo scripts without .sh paths in agent shell commands.",
     )

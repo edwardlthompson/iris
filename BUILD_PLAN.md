@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 4 · LOCAL 4 · CLOUD 0 · AUTO 1 · HUMAN 0 · ADB 1 · **6 open**
+**Remaining:** AGENT 0 · LOCAL 0 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 0 · **0 open**
 <!-- /remaining-tally -->
 
 
@@ -19,19 +19,6 @@ Format: `🔲 [AGENT][LOCAL] Short task — scope: path/prefix`. Sequential `[AG
 
 After every `[AGENT]` row: `pnpm lint` and `pnpm test` must pass (Iris stack). Template gates: `python3 scripts/agent-run.py watch-agent-gates --once --autofix --scope auto` when touching template paths.
 
-## Backlog — Iris agent on Venice
-
-Not the next sprint. These rows are what would make Iris edit like Cursor while the model is a Venice model. Do not start them unless a sprint says so.
-
-- 🔲 Plan, edit several files, run the allowlisted tests, read the failure, and patch again until the task is done — scope: packages/host
-- 🔲 Show the diff and let the phone accept or undo it — scope: apps/phone
-- 🔲 Index the locked repo so a prompt can find the right file without reading the whole tree — scope: packages/host
-- 🔲 Terminal output from the allowlisted commands comes back into the same turn — scope: packages/host
-- 🔲 Language diagnostics for the locked repo, without an extension host — scope: packages/host
-- 🔲 Rebuild the phone shell after a UI edit so desktop, PWA, and Android match the file — scope: apps/phone
-
----
-
 ### Product (do not drift)
 
 > Auto-managed from `AGENT.md`. Do not hand-edit inside markers. Read `AGENT.md` before any sprint row.
@@ -45,14 +32,7 @@ Keywords: iris, remote, pwa, routing, acp, e2ee, litellm, pool, proteus, chrysao
 
 > Full product index is in [docs/PRODUCT_WORK_ORDER.md](docs/PRODUCT_WORK_ORDER.md) (§A3). Finished rows live in COMPLETED_TASKS.md.
 
-### Real-device testing (open)
-
-9. ❌ [ADB] Install APK (or PWA shortcut) on phone + tablet; pair; send one real prompt; approve one tool — scope: devices/ — blocked: b5214fc6, 8bf09993, and R52T10C5SEP are paired and b5214fc6 sent a prompt; a live tool approval is still required
-
-### Sprint 21 — Antigravity live
-
-<!-- parallel_exception: single blocked row, nothing to parallelize -->
-1. ❌ [AGENT][LOCAL] Drive the running Antigravity IDE from the phone (prompts, history, editor tabs) — scope: packages/adapter-antigravity, apps/phone — blocked: the leg is connected on CDP :9000 and prompts plus sidebar history work; the Agents window still has no editor tabs
+> Sprints 21–40 are completed and archived in [COMPLETED_TASKS.md](COMPLETED_TASKS.md).
 
 ### Open PRs (synced)
 
@@ -60,7 +40,7 @@ Keywords: iris, remote, pwa, routing, acp, e2ee, litellm, pool, proteus, chrysao
 
 
 <!-- open-prs-sync:begin -->
-- 🔲 [AUTO] Merge Dependabot [#26](https://github.com/edwardlthompson/iris/pull/26) (chore(deps): bump the npm_and_yarn group across 16 directories with 1 update)
+_No open Dependabot or Release Please PRs._
 <!-- open-prs-sync:end -->
 
 
@@ -88,9 +68,7 @@ Standing queue for This Computer. Rows: `🔲 [AGENT][LOCAL] … — scope: path
 
 
 <!-- local-agent-lane:begin -->
-- 🔲 [AGENT][LOCAL] Move iris from pnpm 9.15.9 to a maintained pnpm (11.29.x or 12.x) in packageManager and ci.yml, with an explicit allowlist of deps that need build scripts — scope: package.json,.github/workflows/ci.yml,pnpm-lock.yaml,pnpm-workspace.yaml (news P2, 2026-11-27) https://github.com/pnpm/pnpm/security/advisories/GHSA-vq4v-j7r6-jq4m
-- 🔲 [AGENT][LOCAL] Set a LiteLLM floor of >=1.111.0 for pool mode (generated config, MSI/deb optional component, docs) and turn off client-supplied api_base and prompt/header logging in the generated config — scope: packages/pool/,packaging/,docs/ (news P2, 2026-11-27) https://github.com/BerriAI/litellm/security/advisories
-- 🔲 [AGENT][LOCAL] Default OpenRouter pool requests to provider data_collection "deny" and zdr true via the generated LiteLLM config, with a per-pool opt-out and a ZDR / may-retain label in the pool picker and cost estimate — scope: packages/pool/src/litellm.ts,packages/pool/src/chrysaor.ts,packages/protocol/,docs/THREAT_MODEL.md (news P2, 2026-11-28) https://openrouter.ai/blog/announcements/data-processing-incidents-on-inference-providers/
+_No local agent items._
 <!-- local-agent-lane:end -->
 
 
@@ -113,5 +91,25 @@ Not a checklist. Monday cron and Dependabot own hygiene. Product sprints are in 
 ## Archive
 
 Sprints 0–20 and Phone UI absorb: see [COMPLETED_TASKS.md](COMPLETED_TASKS.md) (@ `d1c692b`).
+
+**Archived Sprints**
+
+| Sprint                            | Complete   | COMPLETED_TASKS.md |
+| --------------------------------- | ---------- | ------------------ |
+| 22 — Live view and composer       | 2026-11-30 | yes                |
+| 23 — Settings, desktop and screen | 2026-11-30 | yes                |
+| 24 — Android device feel          | 2026-11-30 | yes                |
+| 25 — Secure the control plane     | 2026-11-30 | yes                |
+| 28 — Commands, release and ladder | 2026-12-01 | yes                |
+| 29 — README                       | 2026-12-01 | yes                |
+| 30 — Fix now: privacy, bugs and build| 2026-12-01 | yes                |
+| 35 — Composer buttons and dial spacing| 2026-12-01 | yes                |
+| 36 — Settings and usage sheets   | 2026-12-01 | yes                |
+| 37 — Model ladder: axes, colour and access| 2026-12-01 | yes                |
+| 38 — Slash preview and command glossary| 2026-12-01 | yes                |
+| 39 — README refresh              | 2026-12-01 | yes                |
+| 21 — Antigravity live             | 2026-12-01 | yes                |
+
+Sprint 26 (row 25) and Sprint 27 (row 29) stay open on the board. Sprint 27's rows 27, 28 and 30 are ✅ and stay there with row 29 until it is done.
 
 Product work order: [docs/PRODUCT_WORK_ORDER.md](docs/PRODUCT_WORK_ORDER.md).

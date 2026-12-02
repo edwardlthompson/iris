@@ -15,259 +15,102 @@
 ![python](https://img.shields.io/badge/python-stack-3776AB?style=flat-square)
 ![android](https://img.shields.io/badge/android-stack-3DDC84?style=flat-square)
 
-**Self-hosted phone remote for coding agents, with cost-aware routing.** The host runs on your computer and does not need an editor window open. The Android app and the PWA are the screens you use from anywhere.
-
 ## Pitch
 
-Your coding agents already live on your desk. Iris puts a phone remote on them — and a cost-aware router in front of every prompt.
+**Self-hosted phone remote for coding agents.** The host runs on your computer. The Android app, the PWA and the desktop app for Windows are the screens you use: the phone for the first two, the window on your computer for the third. Each prompt is routed by a rules-based classifier, and the phone shows an estimated cost for it.
 
-Drive Claude Code, Cursor, Antigravity, and Grok Build from your pocket. Cursor, Antigravity, and Grok Build run through their own command-line tools over ACP, so no editor window has to stay open. Iris runs on *your* machine, pairs over LAN first (Tailscale and tunnels as fallback), and shows the dollar estimate *before* you send. No Iris account. No hosted backend. MIT FOSS, no tracking.
+Iris has no account of its own and no hosted backend. It contacts GitHub only for the release watch (opt-in) and for the secret gist that holds the tunnel address. It contacts Cloudflare only while the tunnel is on.
 
-When you opt into pool topology, `chrysaor` fronts LiteLLM on `127.0.0.1` only. Pool keys never sit in Iris. Caps are counted locally. Routing stays transparent: leg, model, effort, estimate — one tap to override.
+## Recommended Setup: One Credit Pool, Maximum Models
 
-## Why Iris
+Iris works best with **Venice + LiteLLM + OpenCode**.
 
-- **No editor windows to keep open** — Cursor, Antigravity, and Grok Build each run as a command-line process for one turn, and the process ends when the turn does. The desktop app and the Windows tray are optional shells around the same host.
+- **One place to buy credits (Venice)** gives you the frontier models that power Claude Code, Cursor, and more, **plus** the strongest Chinese coding/agentic models (DeepSeek, Qwen, GLM, Kimi, MiniMax).
+- **LiteLLM** tracks every dollar locally with **0% gateway fee**, powering Iris's usage dial and budgets with real numbers.
+- **OpenCode** delivers a high-quality agent experience without locking you into a single lab.
+- **Daily LLMBenchmark.ai rankings** keep the in-app Model Ladder and routing up to date automatically.
 
-- **Cheapest sufficient agent** — `proteus` picks the leg that can finish without overpaying
-- **Approval ladder** — Turbo, Auto, Ask, and Ultra safe, set in the chat settings. Each leg lists what its CLI cannot ask about
-- **Usage and limits** — each turn shows the tokens and cost its CLI reports. A leg that hits a plan limit is parked, and routing skips it until the limit clears
-- **Stop** — the phone's Stop ends a command-line run or a Claude run in progress, and a run left behind by a host that stopped is ended on the next start
-- **Cost chip before send** — dollars and tokens labelled as estimates, always paired
-- **Direct or pool** — per-repo topology; subscriptions work as-is, pools are opt-in
-- **ACP unlock** — one adapter reaches many headless CLIs
-- **E2EE pairing** — host never listens publicly
-- **Ledger that learns** — estimate-versus-actual calibration over time
-- **Degrade, never strand** — every dependency has a fallback; threads stay resumable
+**[Get started in a few clicks →](docs/features/venice-featured-path.md)**
+
+*(Optional: Venice offers a [Referral Program](https://veniceaihelp.zendesk.com/hc/en-gb/articles/4530102972447-Venice-Referral-Program-How-does-it-work) for bonus Pro credits — clearly labeled and never required. Secondary direct CLI legs such as Claude Code, Cursor, Antigravity, Grok Build, and OpenAI Codex remain fully supported.)*
+
+## Features
+
+- Sends a prompt from your phone to a coding agent on your computer, and streams the run back: thinking, tool calls, edits and results. The live view keeps every item, and a category filter hides the kinds you do not want.
+- Runs Claude Code as a command-line process. Cursor, Antigravity and Grok Build run as command-line processes too, over ACP (the Agent Client Protocol), so no editor window has to stay open for them.
+- Asks the phone, at the approval level you choose, before a command-line leg runs a tool: Turbo, Auto, Ask or Ultra safe. Claude Code runs without phone approvals.
+- Keeps a prompt on the leg you chose. Once a run starts, a failure never moves it to another leg.
+- Expands slash commands from the repo's command files on any leg. Commands that write files or push wait for your Allow.
+- Pairs over your LAN with a six-digit code, and seals every control message after pairing. Off your LAN, access is an opt-in Cloudflare quick tunnel.
+- The Live view ends each run with a settled line and shows a jump-to-end control when you scroll up. On a portrait phone the feed keeps at least 240 px, and the chat takes at most 60 %.
+- Shows a Model ladder of 75 models on a chart of score against cost per task, coloured by performance or by company. A company a connected leg serves shows the program that leg runs.
+- Previews a slash command above the text box as you type it, and lists every command, with its meaning, in a Glossary in Settings.
+- Keeps the screen awake while the app is open (Keep awake), and plays a haptic on the Android app for each kind of event, with a select tick for each Settings pick.
+- Watches GitHub for new releases of the repos you open, only when you switch Release watch on in Settings. It is off until you do.
+
+## Status
+
+Each claim below is checked by the file in its last column. Status words: **Built** means the code is in the repo and its tests pass. **Open** means a check on a device, or against a live service, is still to run. **Not wired** means the code exists but nothing calls it.
+
+| Claim | Status | Checked by |
+| --- | --- | --- |
+| A prompt is routed by a rules-based first-stage classifier | Built | `packages/host/src/route-prompt.ts` |
+| The phone shows an estimated cost, marked with ~, for the leg and model | Built | `apps/phone/www/cost-ui.js` |
+| Pairing uses a six-digit code on the LAN, then a signed challenge. After pairing the token is never sent | Built. Device checks open | [control-plane-security.md](docs/features/control-plane-security.md) |
+| Every control message after pairing is sealed (XSalsa20-Poly1305) | Built | [control-plane-security.md](docs/features/control-plane-security.md) |
+| Off-LAN access through an opt-in Cloudflare quick tunnel, with the address kept in a secret gist | Built. Mobile-data check open | [remote-access.md](docs/features/remote-access.md) |
+| Cursor, Antigravity and Grok Build run with no editor window on the prompt path | Built and tested. Live check with no editor window passed. A prompt from the phone is not yet run | [cli-legs.md](docs/features/cli-legs.md) |
+| Approval ladder for those legs: Turbo, Auto, Ask and Ultra safe | Built | [cli-legs.md](docs/features/cli-legs.md) |
+| The live view keeps every item of a run, with a category filter | Built. Device checks open | [live-view-full-output.md](docs/features/live-view-full-output.md) |
+| Slash commands expand before a leg is chosen. Commands that write files or push wait for Allow | Built. Device check open | [command-parity.md](docs/features/command-parity.md) |
+| Prompt shaping adds only what a prompt lacks, and the live feed shows the sent text when it changed | Built. Live host check open | [prompt-shaping.md](docs/features/prompt-shaping.md) |
+| The usage meter keeps reset times as absolute times, marks stale readings, and never refreshes a token | Built | [claude-usage-meter.md](docs/features/claude-usage-meter.md) |
+| Release celebration in the app, once per tag, for GitHub repos you open in Iris. Off until the owner switches on Release watch in Settings | Built. Live GitHub check open | [release-celebration.md](docs/features/release-celebration.md) |
+| Frontier ladder of 75 models, opened from Settings | Built. Phone check open | [frontier-ladder-view.md](docs/features/frontier-ladder-view.md) |
+| The Live view ends each run with a settled line, and has a jump-to-end control | Built. Device checks open | [live-view-full-output.md](docs/features/live-view-full-output.md) |
+| Keep awake and sounds are switches in Permissions, and both stay on until turned off | Built. Device checks open | [keep-awake.md](docs/features/keep-awake.md) |
+| The pool's LiteLLM listens on 127.0.0.1 only, and pool keys stay in LiteLLM | Built | `packages/pool/src/litellm.ts` |
+| Second-stage classifier for unclear prompts | Not wired | `packages/router/src/stage2.ts` |
+| Ledger that learns from estimate-versus-actual cost | Not wired | `packages/ledger/src/calibration.ts` |
+
+The sprint board is `BUILD_PLAN.md`. Each feature doc in `docs/features/` lists its own open checks.
 
 ## Legs
 
-Each leg is a way Iris runs a prompt. The phone's routing picks the leg; the table shows what each one reports.
+| Leg | How Iris runs it | Phone approvals |
+| --- | --- | --- |
+| Claude Code | `claude -p`, as a child process, with no window | None. It runs without phone approvals |
+| Cursor | `agent acp`, Cursor's own CLI, with no window | Turbo, Auto, Ask, Ultra safe |
+| Antigravity | `agy acp`, with no window | Turbo, Auto, Ask, Ultra safe |
+| Grok Build | `grok agent stdio`, with no window | Turbo, Auto, Ask, Ultra safe |
+| Codex | Setup only: the host lists it and asks for its credentials. It runs no prompts yet | None |
 
-| Leg | How Iris runs it | Phone approvals | Usage per turn | Plan allowance left |
-| --- | --- | --- | --- | --- |
-| Claude Code | `claude` CLI, no window | Runs without phone approvals | Not recorded by Iris | 5-hour and weekly percentages, from Anthropic's usage endpoint |
-| Cursor | `agent acp` (Cursor CLI), no window | Turbo, Auto, Ask, Ultra safe | Not reported by the CLI | Not reported by the CLI |
-| Antigravity | `agy acp`, no window | Turbo, Auto, Ask, Ultra safe | Input, output, cached, and total tokens | Not reported by the CLI |
-| Grok Build | `grok agent stdio`, no window | Turbo, Auto, Ask, Ultra safe | Tokens and cost | Needs Grok's own app running (`grok usage`), so Iris does not read it |
-
-**Approval ladder** (for Cursor, Antigravity, and Grok Build):
+**Approval levels** (Cursor, Antigravity and Grok Build):
 
 - **Turbo (YOLO)** runs everything without asking.
-- **Auto** runs reads and edits, and asks before commands, network, delete, move, and other tools.
-- **Ask** (the default) runs reads and asks about the edits and commands each CLI reports. Cursor and Antigravity refuse edits in their read-only modes, so Ask does not change files on them.
-- **Ultra safe** asks before every tool use the CLI reports. The CLIs do not report reads, so on Cursor and Antigravity Ultra safe is the same as Ask.
+- **Auto** runs reads, searches, thinking and edits. It asks about commands, network, delete, move and other tools.
+- **Ask** (the default) runs reads, searches and thinking. It asks about edits, commands, network, delete, move and other tools.
+- **Ultra safe** asks about every tool request, reads included.
 
-A turn that reports a plan limit parks its leg for an hour. A rate limit parks it for two minutes. Routing skips a parked leg until then.
+On Cursor, Ask and Ultra safe run in the CLI's Ask mode, which refuses edits and commands. On Antigravity they run in Plan mode, which refuses edits. Shell commands still reach the phone there.
 
-**Setup.** The phone's Setup sheet installs and signs in each tool. **Install all** asks first, runs each installer, then signs in each tool, and checks each step on this computer. Grok's installer also puts an `agent.exe` on the PATH. Iris calls Cursor's CLI by its full path and warns when another program holds the name `agent`.
+A turn with no output for five minutes is stopped. The timer pauses while a permission request waits for the phone.
 
-## Compare
+**Stop** ends a run. The CLI gets a cancel, and the process tree is killed after a five-second grace. This is built, but it has not been exercised live yet.
 
-Feature positioning against similar remotes and gateways (not an endorsement). Full competitive ledger: [Appendix E](docs/BUILD_PLAN.md#appendix-e--competitive-ledger).
-
-<table>
-  <thead>
-    <tr>
-      <th>Feature</th>
-      <th>Iris</th>
-      <th><a href="https://github.com/Suchenl/cursor-remote-lite">cursor-remote-lite</a></th>
-      <th><a href="https://github.com/Remotecc-dev/remotecc">Remotecc</a></th>
-      <th><a href="https://github.com/siteboon/claudecodeui">Claude Code UI</a></th>
-      <th><a href="https://github.com/jainikdroid-bit/opencode-mobile">OpenCode Mobile</a></th>
-      <th><a href="https://github.com/getpaseo/paseo">Paseo</a></th>
-      <th><a href="https://github.com/slopus/happy">Happy</a></th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td>Role</td>
-      <td>Phone remote + cost router</td>
-      <td>Cursor approvals remote</td>
-      <td>Pairing remote</td>
-      <td>Claude session UI</td>
-      <td>OpenCode mobile</td>
-      <td>Headless agent daemon</td>
-      <td>Mobile agent remote</td>
-    </tr>
-    <tr>
-      <td>Cost-aware routing (proteus)</td>
-      <td bgcolor="#1a7f37"><font color="#ffffff">Yes</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-    </tr>
-    <tr>
-      <td>Transparent $ / tokens before send</td>
-      <td bgcolor="#1a7f37"><font color="#ffffff">Yes</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-    </tr>
-    <tr>
-      <td>Two-stage classifier + policy gate</td>
-      <td bgcolor="#1a7f37"><font color="#ffffff">Yes</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-    </tr>
-    <tr>
-      <td>Direct or pool topology (LiteLLM@localhost)</td>
-      <td bgcolor="#1a7f37"><font color="#ffffff">Yes</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-    </tr>
-    <tr>
-      <td>Local spend caps (not pool-trusted)</td>
-      <td bgcolor="#1a7f37"><font color="#ffffff">Yes</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-    </tr>
-    <tr>
-      <td>Ledger + estimate-vs-actual</td>
-      <td bgcolor="#1a7f37"><font color="#ffffff">Yes</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-    </tr>
-    <tr>
-      <td>Quota-exhausted handoff (v1)</td>
-      <td bgcolor="#1a7f37"><font color="#ffffff">Yes</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-    </tr>
-    <tr>
-      <td>Benchmark table with provenance</td>
-      <td bgcolor="#1a7f37"><font color="#ffffff">Yes</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-    </tr>
-    <tr>
-      <td>Transport ladder (LAN → Tailscale → tunnel)</td>
-      <td bgcolor="#1a7f37"><font color="#ffffff">Yes</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-    </tr>
-    <tr>
-      <td>E2EE pairing / host never public</td>
-      <td bgcolor="#1a7f37"><font color="#ffffff">Yes</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#1a7f37"><font color="#ffffff">Yes</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#1a7f37"><font color="#ffffff">Yes</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-    </tr>
-    <tr>
-      <td>ACP multi-agent unlock</td>
-      <td bgcolor="#1a7f37"><font color="#ffffff">Yes</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#1a7f37"><font color="#ffffff">Yes</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-    </tr>
-    <tr>
-      <td>Degrade, never strand</td>
-      <td bgcolor="#1a7f37"><font color="#ffffff">Yes</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-    </tr>
-    <tr>
-      <td>Self-hosted / no account</td>
-      <td bgcolor="#1a7f37"><font color="#ffffff">Yes</font></td>
-      <td bgcolor="#1a7f37"><font color="#ffffff">Yes</font></td>
-      <td bgcolor="#1a7f37"><font color="#ffffff">Yes</font></td>
-      <td bgcolor="#1a7f37"><font color="#ffffff">Yes</font></td>
-      <td bgcolor="#1a7f37"><font color="#ffffff">Yes</font></td>
-      <td bgcolor="#1a7f37"><font color="#ffffff">Yes</font></td>
-      <td bgcolor="#1a7f37"><font color="#ffffff">Yes</font></td>
-    </tr>
-    <tr>
-      <td>Phone-first UI</td>
-      <td bgcolor="#1a7f37"><font color="#ffffff">Yes</font></td>
-      <td bgcolor="#1a7f37"><font color="#ffffff">Yes</font></td>
-      <td bgcolor="#1a7f37"><font color="#ffffff">Yes</font></td>
-      <td>Web UI</td>
-      <td bgcolor="#1a7f37"><font color="#ffffff">Yes</font></td>
-      <td bgcolor="#cf222e"><font color="#ffffff">No</font></td>
-      <td bgcolor="#1a7f37"><font color="#ffffff">Yes</font></td>
-    </tr>
-    <tr>
-      <td>Open source</td>
-      <td bgcolor="#1a7f37"><font color="#ffffff">Yes</font></td>
-      <td bgcolor="#1a7f37"><font color="#ffffff">Yes</font></td>
-      <td bgcolor="#1a7f37"><font color="#ffffff">Yes</font></td>
-      <td bgcolor="#1a7f37"><font color="#ffffff">Yes</font></td>
-      <td bgcolor="#1a7f37"><font color="#ffffff">Yes</font></td>
-      <td bgcolor="#1a7f37"><font color="#ffffff">Yes</font></td>
-      <td bgcolor="#1a7f37"><font color="#ffffff">Yes</font></td>
-    </tr>
-    <tr>
-      <td>Licence</td>
-      <td>MIT</td>
-      <td>MIT</td>
-      <td>Unverified*</td>
-      <td>Unverified*</td>
-      <td>Unverified*</td>
-      <td>Apache-2.0</td>
-      <td>MIT</td>
-    </tr>
-  </tbody>
-</table>
-
-\*Licence unverified in our ledger — verify before copying. Matrix reflects public positioning as of MVP (sprints 0–13).
+A leg that reports a plan or rate limit is parked until the limit clears, and Iris says when it will try again.
 
 ## How it fits
 
 ```mermaid
 flowchart LR
-  Phone[phone_PWA] --> Host[portunus_host]
-  Host --> Proteus[proteus_router]
-  Proteus --> Direct[direct_adapter]
-  Proteus --> Pool[chrysaor_LiteLLM]
-  Direct --> Thread[(thread_store)]
-  Pool --> Thread
+  Phone["Android app or PWA"] -->|LAN or tunnel| Host["Iris host on your PC"]
+  Host --> Router["Router: rules-based classifier"]
+  Router --> Legs["Claude Code and command-line legs"]
+  Router -.->|optional| Pool["Pool: LiteLLM on 127.0.0.1"]
 ```
 
-Phone UI → host daemon → `proteus` → either a direct adapter (your subscription/key) or `chrysaor` → LiteLLM on localhost. Threads land in the ledger either way.
+A prompt goes from the phone to the host on your PC, then through the router to Claude Code or a command-line leg. The pool is optional.
 
 ## Quick start
 
@@ -286,7 +129,13 @@ pnpm --filter @iris/host run build
 node packages/host/dist/cli.js
 ```
 
-Build the Android app (from `apps/phone`, with JDK 17 or newer; on Windows run `gradlew.bat`):
+Serve the phone web app on your network. It listens on port 8787 by default. The host does not serve it:
+
+```bash
+pnpm phone
+```
+
+Build the Android app (from `apps/phone`, with JDK 21; on Windows run `gradlew.bat`):
 
 ```bash
 pnpm exec cap sync android
@@ -296,39 +145,27 @@ cd android
 
 The debug APK is written to `apps/phone/android/app/build/outputs/apk/debug/`.
 
-GitHub Pages demo: https://edwardlthompson.github.io/iris/
+The GitHub Pages demo at https://edwardlthompson.github.io/iris/ builds `examples/web`, a sample web app. It is not the phone app.
+
+## Compare
+
+Comparisons with similar remotes are in [Appendix E of the product work order](docs/PRODUCT_WORK_ORDER.md#appendix-e--competitive-ledger).
 
 ## For agents
 
 | Doc | Role |
 |---|---|
 | [`docs/STATE.md`](docs/STATE.md) | Last completed sprint, next sprint, blockers |
-| [`docs/BUILD_PLAN.md`](docs/BUILD_PLAN.md) | Full work order (Parts A–C + appendices) |
+| [`BUILD_PLAN.md`](BUILD_PLAN.md) | The sprint board: rows, status and notes |
+| [`docs/PRODUCT_WORK_ORDER.md`](docs/PRODUCT_WORK_ORDER.md) | The product work order, with its appendices |
 | [`docs/DECISIONS.md`](docs/DECISIONS.md) | Choices made during sprints |
 | [`docs/features/cli-legs.md`](docs/features/cli-legs.md) | Command-line legs: how each runs, the approval ladder, usage and limits, and the live check |
 
-Read `docs/STATE.md`, then execute exactly one sprint from `docs/BUILD_PLAN.md`. Commit on `sprint/NN-slug`. Never continue into the next sprint.
+Read `docs/STATE.md`, then execute exactly one sprint from `BUILD_PLAN.md`. Commit on `sprint/NN-slug`. Never continue into the next sprint.
 
 ## For humans
 
 Start here, then [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`docs/START_HERE.md`](docs/START_HERE.md). In Cursor: `/tour` or `/coach`.
-
-## License
-
-MIT. Bootstrapped from [agent-project-bootstrap](https://github.com/edwardlthompson/agent-project-bootstrap).
-
-## Features
-
-- Phone remote for coding agents (Android app and PWA)
-- Claude Code, Cursor, Antigravity, and Grok Build legs, with the optional pool
-- Command-line legs need no editor window. Install and sign-in are checked from the phone
-- Approval ladder (Turbo, Auto, Ask, Ultra safe) in the chat settings
-- Per-turn usage where the CLI reports it, and routing that skips a leg at its plan limit
-- A usage meter for each connected leg: Claude Code's 5-hour and weekly remaining, and what Iris ran in the last 5 h and 7 d for the others. A figure read from an app is kept with its time
-- The Android back button closes an open menu first, the same as its Close button
-- Stop ends a run in progress, and a leftover run is ended on the next host start
-- Cost-aware routing, direct or pooled
-- Self-hosted, end-to-end encrypted pairing
 
 ## Contributing
 
@@ -337,3 +174,7 @@ Conventional Commits. Run `pnpm lint` and `pnpm test` before opening a PR.
 ## Security
 
 Report vulnerabilities privately; see `SECURITY.md`.
+
+## License
+
+MIT. Bootstrapped from [agent-project-bootstrap](https://github.com/edwardlthompson/agent-project-bootstrap).
