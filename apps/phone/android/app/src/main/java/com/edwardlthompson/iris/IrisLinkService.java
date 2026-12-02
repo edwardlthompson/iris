@@ -14,10 +14,12 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import okhttp3.OkHttpClient;
@@ -25,6 +27,7 @@ import okhttp3.Request;
 import okhttp3.Response;
 import okhttp3.WebSocket;
 import okhttp3.WebSocketListener;
+import okio.ByteString;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -33,7 +36,7 @@ import org.json.JSONObject;
  *
  * The WebView pauses its JavaScript (and therefore its WebSocket) as soon as the activity
  * stops, so the turn-complete message would never arrive. This foreground service holds its own
- * socket, walks the same rungs as the web app (tunnel, LAN, then the adb loopback), reconnects
+ * socket, walks the same rungs as the web app (LAN, the tunnels, then the adb loopback), reconnects
  * with backoff, reacts to network changes, and posts the turn notification itself while the
  * activity is not in the foreground.
  */
@@ -43,6 +46,7 @@ public class IrisLinkService extends Service {
   static final String ACTION_STOP = "com.edwardlthompson.iris.link.STOP";
   static final String EXTRA_URLS = "urls";
   static final String EXTRA_TOKEN = "token";
+  static final String EXTRA_GIST = "gist";
   static final String PREFS = "iris_link";
   static final String CH_LINK = "iris-link";
   static final String CH_TURNS = "iris-turns";
@@ -59,6 +63,8 @@ public class IrisLinkService extends Service {
   private OkHttpClient client;
   private WebSocket socket;
   private String token = "";
+  /** The session key for the current socket: set once the host's challenge is answered, cleared with the socket. */
+  private byte[] sessionKey = null;
   private int urlIndex = 0;
   private int failures = 0;
   private int generation = 0;
@@ -67,6 +73,15 @@ public class IrisLinkService extends Service {
   private boolean retryPending = false;
   private Network lastNetwork = null;
   private ConnectivityManager.NetworkCallback networkCallback;
+  /** The secret gist that holds the host's sealed tunnel address, and the state of reading it (maybeRefreshFromGist). */
+  private String gist = "";
+  private String gistEtag = "";
+  private int gistMisses = 0;
+  private long gistNextAt = 0L;
+  private boolean gistBusy = false;
+  /** The newest address applied so far: its timestamp, and the tunnel URL it named ("" once withdrawn). */
+  private long addressTs = -1L;
+  private String addressUrl = "";
 
   private final Runnable retryRunnable = () -> {
     retryPending = false;
@@ -104,10 +119,11 @@ public class IrisLinkService extends Service {
     return s.urls.get(s.urlIndex % s.urls.size());
   }
 
-  static void start(Context context, List<String> urls, String token) {
+  static void start(Context context, List<String> urls, String token, String gist) {
     Intent intent = new Intent(context, IrisLinkService.class).setAction(ACTION_START);
     intent.putStringArrayListExtra(EXTRA_URLS, new ArrayList<>(urls));
     intent.putExtra(EXTRA_TOKEN, token);
+    intent.putExtra(EXTRA_GIST, gist == null ? "" : gist);
     if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent);
     else context.startService(intent);
   }
@@ -143,15 +159,20 @@ public class IrisLinkService extends Service {
     // Remember the running configuration: a start with the same config must not drop a live socket.
     List<String> previousUrls = new ArrayList<>(urls);
     String previousToken = token;
+    String previousGist = gist;
     if (intent != null && ACTION_START.equals(intent.getAction())) {
       List<String> incoming = intent.getStringArrayListExtra(EXTRA_URLS);
       String incomingToken = intent.getStringExtra(EXTRA_TOKEN);
+      String incomingGist = intent.getStringExtra(EXTRA_GIST);
       if (incoming != null && incomingToken != null && !incomingToken.isEmpty()) {
-        saveConfig(incoming, incomingToken);
+        // The page sends the gist it knows. An empty one keeps the gist the service already saved.
+        String keepGist = incomingGist == null || incomingGist.isEmpty() ? prefs().getString("gist", "") : incomingGist;
+        saveConfig(incoming, incomingToken, keepGist);
       }
     }
     // A system restart delivers a null intent: fall back to the saved configuration.
     loadConfig();
+    if (!previousGist.equals(gist)) resetGistCheck();
     if (urls.isEmpty() || token.isEmpty()) {
       stopForeground(true);
       stopSelf();
@@ -164,7 +185,7 @@ public class IrisLinkService extends Service {
     boolean configChanged = !previousUrls.equals(urls) || !previousToken.equals(token);
     if (!running || configChanged) {
       running = true;
-      urlIndex = 0;
+      urlIndex = startIndex(urls, prefs().getString("lastGood", ""));
       failures = 0;
       retryPending = false;
       handler.removeCallbacks(retryRunnable);
@@ -199,6 +220,7 @@ public class IrisLinkService extends Service {
 
   private void dropSocket() {
     generation++;
+    sessionKey = null;
     WebSocket old = socket;
     socket = null;
     if (old != null) old.cancel();
@@ -215,14 +237,9 @@ public class IrisLinkService extends Service {
       // so urls, urlIndex and connected are only touched from one thread.
       @Override
       public void onOpen(WebSocket ws, Response response) {
+        // The host speaks first, with a challenge. handleText answers it, and the socket must pair in time.
         handler.post(() -> {
           if (gen != generation) return;
-          try {
-            ws.send(new JSONObject().put("type", "pair").put("token", token).toString());
-          } catch (Exception e) {
-            abandon(ws);
-            return;
-          }
           handler.postDelayed(() -> {
             if (gen == generation && !connected) abandon(ws);
           }, PAIR_TIMEOUT_MS);
@@ -232,7 +249,14 @@ public class IrisLinkService extends Service {
       @Override
       public void onMessage(WebSocket ws, String text) {
         handler.post(() -> {
-          if (gen == generation) handleMessage(text);
+          if (gen == generation) handleText(ws, text);
+        });
+      }
+
+      @Override
+      public void onMessage(WebSocket ws, ByteString bytes) {
+        handler.post(() -> {
+          if (gen == generation) handleSealed(ws, bytes);
         });
       }
 
@@ -263,15 +287,22 @@ public class IrisLinkService extends Service {
     handleDown();
   }
 
-  /** Android 15+ ends a dataSync foreground service after about six hours a day. End it cleanly. */
+  /**
+   * Android 15+ ends a dataSync or mediaProcessing service after six hours in a day. The link stays down until the app
+   * opens again, and the page starts it from the foreground. Logged, so the stop shows in logcat.
+   */
   @Override
   public void onTimeout(int startId, int fgsType) {
+    Log.w(TAG, "foreground-service time limit reached (type " + fgsType + "); the link stops until the app opens");
     shutdown();
     stopForeground(true);
     stopSelf(startId);
   }
 
-  /** The current rung failed: try the next rung now; after a full cycle, back off. */
+  /**
+   * The current rung failed: try the next rung now. After a full cycle, read the gist for a tunnel that moved, then
+   * back off.
+   */
   private void handleDown() {
     connected = false;
     socket = null;
@@ -281,6 +312,7 @@ public class IrisLinkService extends Service {
     urlIndex = (urlIndex + 1) % urls.size();
     if (urlIndex == 0) {
       failures++;
+      maybeRefreshFromGist();
       scheduleRetry(Math.min(30_000L, 1_000L << Math.min(failures, 5)));
     } else {
       connect();
@@ -303,6 +335,106 @@ public class IrisLinkService extends Service {
     connect();
   }
 
+  /**
+   * Reads the host's sealed address from the gist on its own thread: one read at a time, and no sooner than the
+   * backoff allows. It runs once per full cycle of rungs, so a tunnel that moved is found without the page.
+   */
+  private void maybeRefreshFromGist() {
+    if (gist.isEmpty() || token.isEmpty() || gistBusy) return;
+    if (SystemClock.elapsedRealtime() < gistNextAt) return;
+    gistBusy = true;
+    final String checkedGist = gist;
+    final String checkedToken = token;
+    final String etag = gistEtag;
+    new Thread(() -> {
+      RemoteAddress.Result result = RemoteAddress.fetch(client, checkedGist, checkedToken, etag);
+      handler.post(() -> applyGistResult(result, checkedGist, checkedToken));
+    }, "iris-gist").start();
+  }
+
+  /**
+   * Applies one gist read on the handler thread. A read for a configuration that has since changed is dropped. A newer
+   * address that moves the rungs reconnects from the top; anything else backs off before the next read.
+   */
+  private void applyGistResult(RemoteAddress.Result result, String checkedGist, String checkedToken) {
+    gistBusy = false;
+    if (!running || !checkedGist.equals(gist) || !checkedToken.equals(token)) return;
+    if (result.etag != null && !result.etag.isEmpty()) gistEtag = result.etag;
+    RemoteAddress.Outcome out = RemoteAddress.apply(urls, addressTs, addressUrl, result);
+    addressTs = out.ts;
+    addressUrl = out.url;
+    prefs().edit().putLong("addressTs", addressTs).putString("addressUrl", addressUrl).apply();
+    if (out.changed) {
+      urls.clear();
+      urls.addAll(out.urls);
+      saveConfig(urls, token, gist);
+      Log.i(TAG, "gist address changed: " + urls.size() + " rungs");
+      gistMisses = 0;
+      gistNextAt = 0L;
+      resetAndConnect();
+      return;
+    }
+    gistNextAt = SystemClock.elapsedRealtime() + RemoteAddress.delayMs(gistMisses);
+    gistMisses++;
+  }
+
+  /** A different gist starts its own backoff, from the first read. */
+  private void resetGistCheck() {
+    gistEtag = "";
+    gistMisses = 0;
+    gistNextAt = 0L;
+  }
+
+  /**
+   * Plain text is the handshake only: the challenge, and a refusal. Once the challenge is answered, the host's messages
+   * are sealed, so plain text after that is not from the host and is ignored.
+   */
+  private void handleText(WebSocket ws, String text) {
+    JSONObject msg;
+    try {
+      msg = new JSONObject(text);
+    } catch (Exception e) {
+      return;
+    }
+    String type = msg.optString("type", "");
+    if ("challenge".equals(type)) {
+      if (sessionKey == null) answerChallenge(ws, msg.optString("nonce", ""));
+    } else if ("error".equals(type)) {
+      Log.w(TAG, "host refused the pairing: " + msg.optString("reason", "unknown"));
+      abandon(ws);
+    } else {
+      Log.w(TAG, "plain " + type + " ignored: the session is sealed");
+    }
+  }
+
+  /** Keys the session from the token and the host's nonce, and answers with a proof. The token itself is never sent. */
+  private void answerChallenge(WebSocket ws, String nonceHex) {
+    try {
+      sessionKey = ControlCrypto.sessionKey(token, nonceHex);
+      ws.send(new JSONObject().put("type", "pair").put("proof", ControlCrypto.proofFor(token, nonceHex)).toString());
+    } catch (Exception e) {
+      Log.w(TAG, "bad challenge from the host");
+      abandon(ws);
+    }
+  }
+
+  /** A sealed frame opens only under the session key, so whoever sent it holds the token. Anything else drops the socket. */
+  private void handleSealed(WebSocket ws, ByteString bytes) {
+    if (sessionKey == null) {
+      abandon(ws);
+      return;
+    }
+    String text;
+    try {
+      text = ControlCrypto.open(sessionKey, bytes.toByteArray());
+    } catch (Exception e) {
+      Log.w(TAG, "a sealed frame did not open; dropping the socket");
+      abandon(ws);
+      return;
+    }
+    handleMessage(text);
+  }
+
   private void handleMessage(String text) {
     JSONObject msg;
     try {
@@ -319,10 +451,19 @@ public class IrisLinkService extends Service {
         connected = true;
         failures = 0;
         Log.i(TAG, "paired on " + urls.get(urlIndex % urls.size()));
+        prefs().edit().putString("lastGood", urls.get(urlIndex % urls.size())).apply();
         String fresh = msg.optString("token", "");
         if (!fresh.isEmpty() && !fresh.equals(token)) {
           token = fresh;
-          saveConfig(urls, token);
+          saveConfig(urls, token, gist);
+        }
+        // The host names the gist that holds this phone's sealed tunnel address. A null there means it has none yet.
+        JSONObject remote = msg.optJSONObject("remote");
+        String freshGist = remote == null || remote.isNull("gist") ? "" : remote.optString("gist", "");
+        if (!freshGist.isEmpty() && !freshGist.equals(gist)) {
+          gist = freshGist;
+          resetGistCheck();
+          saveConfig(urls, token, gist);
         }
         // The host's current rungs replace the saved ones, so a changed tunnel URL is picked up.
         JSONArray rungs = msg.optJSONArray("rungs");
@@ -333,7 +474,7 @@ public class IrisLinkService extends Service {
           urls.clear();
           urls.addAll(next);
           urlIndex = Math.max(0, next.indexOf(current));
-          saveConfig(urls, token);
+          saveConfig(urls, token, gist);
           Log.i(TAG, "rungs refreshed: " + urls.size());
         }
         updateLinkNote("Connected to host");
@@ -342,8 +483,10 @@ public class IrisLinkService extends Service {
       case "turn_complete": {
         // Always notify: the reply is ready, whether or not the app is open on screen.
         String leg = msg.optString("leg", "");
-        String body = msg.optString("text", "");
-        notifyTurn("Iris · " + legLabel(leg) + " replied", body.isEmpty() ? "Reply ready" : body);
+        // Lock-screen rule: the reply text never leaves the host notice; show only "<model> replied".
+        String model = msg.optString("model", "");
+        String who = model.isEmpty() ? legLabel(leg) : model;
+        notifyTurn("Iris · " + legLabel(leg) + " replied", who + " replied");
         break;
       }
       case "tool_approval":
@@ -362,28 +505,70 @@ public class IrisLinkService extends Service {
     }
   }
 
-  /** Same order as the web app: Tailscale, then the tunnel, then LAN, then the adb loopback. 172.31.* is never sent. */
+  /**
+   * The foreground type for this Android version. Android 15 and later end dataSync and mediaProcessing after six
+   * hours in a day; remoteMessaging is not limited that way, so from Android 15 the link uses it. Before Android 10
+   * no type is passed.
+   */
+  static int foregroundTypeFor(int sdkInt) {
+    if (sdkInt >= 35) return ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING;
+    if (sdkInt >= 29) return ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC;
+    return 0;
+  }
+
+  /** The rung a new configuration starts from: the one that paired last, while the host still offers it; else the top. */
+  static int startIndex(List<String> urls, String lastGood) {
+    int at = lastGood == null || lastGood.isEmpty() ? -1 : urls.indexOf(lastGood);
+    return at < 0 ? 0 : at;
+  }
+
+  /** The host's rungs as the phone tries them. See {@link #orderRungs}. */
   static List<String> orderedUrls(JSONArray rungs) {
-    List<String> tailscale = new ArrayList<>();
-    List<String> tunnel = new ArrayList<>();
-    List<String> lan = new ArrayList<>();
-    List<String> loopback = new ArrayList<>();
+    List<String[]> list = new ArrayList<>();
     for (int i = 0; i < rungs.length(); i++) {
       JSONObject r = rungs.optJSONObject(i);
       if (r == null) continue;
-      String ws = r.optString("ws", "");
+      list.add(new String[] {r.optString("rung", ""), r.optString("ws", "")});
+    }
+    return orderRungs(list);
+  }
+
+  /**
+   * The order the phone tries rungs in, the same as rung-order.js: LAN first, then the tunnels (Cloudflare, then a
+   * legacy "tunnel", then a custom one), then the adb loopback. Each entry is {rung, ws}. 172.31.* is never used, and a
+   * former Tailscale rung is an ordinary LAN address.
+   */
+  static List<String> orderRungs(List<String[]> rungs) {
+    List<String> lan = new ArrayList<>();
+    List<String[]> tunnel = new ArrayList<>();
+    List<String> loopback = new ArrayList<>();
+    for (String[] r : rungs) {
+      String rung = r[0];
+      String ws = r[1];
       if (!(ws.startsWith("ws://") || ws.startsWith("wss://")) || ws.contains("172.31.")) continue;
-      String rung = r.optString("rung", "");
       if (ws.contains("127.0.0.1")) loopback.add(ws);
-      else if ("tailscale".equals(rung) || ws.startsWith("ws://100.")) tailscale.add(ws);
-      else if ("tunnel".equals(rung) || ws.startsWith("wss://")) tunnel.add(ws);
+      else if (isTunnelRung(rung, ws)) tunnel.add(r);
       else lan.add(ws);
     }
-    List<String> out = new ArrayList<>(tailscale);
-    out.addAll(tunnel);
-    out.addAll(lan);
+    tunnel.sort(Comparator.comparingInt(r -> tunnelRank(r[0])));
+    List<String> out = new ArrayList<>(lan);
+    for (String[] r : tunnel) out.add(r[1]);
     out.addAll(loopback);
     return out;
+  }
+
+  private static boolean isTunnelRung(String rung, String ws) {
+    return "cf-tunnel".equals(rung)
+        || "custom-tunnel".equals(rung)
+        || "tunnel".equals(rung)
+        || ws.startsWith("wss://");
+  }
+
+  private static int tunnelRank(String rung) {
+    if ("cf-tunnel".equals(rung)) return 0;
+    if ("tunnel".equals(rung)) return 1;
+    if ("custom-tunnel".equals(rung)) return 2;
+    return 3;
   }
 
   // ---- network -------------------------------------------------------------------------
@@ -439,16 +624,19 @@ public class IrisLinkService extends Service {
     return getSharedPreferences(PREFS, Context.MODE_PRIVATE);
   }
 
-  private void saveConfig(List<String> list, String tok) {
+  private void saveConfig(List<String> list, String tok, String gistId) {
     JSONArray arr = new JSONArray();
     for (String u : list) arr.put(u);
-    prefs().edit().putString("urls", arr.toString()).putString("token", tok).apply();
+    prefs().edit().putString("urls", arr.toString()).putString("token", tok).putString("gist", gistId).apply();
   }
 
   private void loadConfig() {
     urls.clear();
     SharedPreferences p = prefs();
     token = p.getString("token", "");
+    gist = p.getString("gist", "");
+    addressTs = p.getLong("addressTs", -1L);
+    addressUrl = p.getString("addressUrl", "");
     try {
       JSONArray arr = new JSONArray(p.getString("urls", "[]"));
       for (int i = 0; i < arr.length(); i++) {
@@ -474,11 +662,9 @@ public class IrisLinkService extends Service {
 
   private void startAsForeground() {
     android.app.Notification note = linkBuilder("Connecting to host…").build();
-    if (Build.VERSION.SDK_INT >= 29) {
-      startForeground(NOTE_LINK, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
-    } else {
-      startForeground(NOTE_LINK, note);
-    }
+    int type = foregroundTypeFor(Build.VERSION.SDK_INT);
+    if (type == 0) startForeground(NOTE_LINK, note);
+    else startForeground(NOTE_LINK, note, type);
   }
 
   private NotificationCompat.Builder linkBuilder(String text) {

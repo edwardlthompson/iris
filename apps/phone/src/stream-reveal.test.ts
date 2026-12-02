@@ -1,16 +1,9 @@
 import { describe, expect, it } from "vitest";
-import {
-  CATCH_UP_CHARS,
-  LINE_PAUSE_MS,
-  REVEAL_CPS,
-  advanceReveal,
-  isRevealing,
-  revealSpeed,
-} from "../www/stream-reveal.js";
+import { LINE_PAUSE_MS, REVEAL_CPS, advanceReveal, isRevealing } from "../www/stream-reveal.js";
 
 const start = { shown: 0, pause: 0, carry: 0 };
 
-/** Runs the reveal in 16ms frames for `ms` and returns the characters on screen. */
+/** Runs the reveal in 16ms frames for `ms` and returns the state. */
 function run(text: string, ms: number, state = start) {
   let s = state;
   for (let t = 0; t < ms; t += 16) s = advanceReveal(s, text, 16);
@@ -18,17 +11,18 @@ function run(text: string, ms: number, state = start) {
 }
 
 describe("stream reveal pace", () => {
-  it("types at a little faster than a person reads when nothing is waiting", () => {
-    expect(revealSpeed(0)).toBe(REVEAL_CPS);
-    // A short text, so little is waiting: about one second types out at close to the resting pace.
-    const after = run("x".repeat(40), 1000);
-    expect(after.shown).toBeGreaterThanOrEqual(REVEAL_CPS - 6);
-    expect(after.shown).toBeLessThanOrEqual(REVEAL_CPS + 6);
+  it("types at the steady resting pace", () => {
+    // About one second types out at close to the resting pace.
+    const after = run("x".repeat(400), 1000);
+    expect(after.shown).toBeGreaterThanOrEqual(REVEAL_CPS - 2);
+    expect(after.shown).toBeLessThanOrEqual(REVEAL_CPS + 2);
   });
 
-  it("speeds up when text piles up unseen, but never past the top speed", () => {
-    expect(revealSpeed(CATCH_UP_CHARS)).toBeGreaterThan(REVEAL_CPS);
-    expect(revealSpeed(10 * CATCH_UP_CHARS)).toBe(REVEAL_CPS * 8);
+  it("keeps the same pace however much text is waiting, with no catch-up", () => {
+    // The pace used to rise with the backlog, so a long queue typed several times faster than a short one.
+    const little = run("x".repeat(40), 1000).shown;
+    const lots = run("x".repeat(4000), 1000).shown;
+    expect(lots).toBe(little);
   });
 
   it("pauses after a finished line, then carries on with the next", () => {
@@ -51,7 +45,7 @@ describe("stream reveal pace", () => {
 
   it("caps a stalled frame so a background tab does not jump the text ahead", () => {
     const stalled = advanceReveal(start, "x".repeat(1000), 60_000);
-    expect(stalled.shown).toBeLessThanOrEqual(Math.ceil((REVEAL_CPS * 8 * 100) / 1000));
+    expect(stalled.shown).toBeLessThanOrEqual(Math.ceil((REVEAL_CPS * 100) / 1000));
   });
 
   it("reports whether text is still to come", () => {

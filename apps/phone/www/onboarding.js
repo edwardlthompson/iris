@@ -8,16 +8,12 @@ import {
   nativePermissions,
   nativeStatus,
   openNativeSettings,
-  openNativeUrl,
   requestNativeNotifications,
   requestNativeUnrestricted,
 } from "./native-link.js";
 import { notificationHint, onboardingState, remoteAccess } from "./onboarding-state.js";
 import { cliBlockHtml, escapeHtml, summaryText } from "./cli-setup-model.js";
 import { confirmLines, missingTools, progressLabel, resultSummary } from "./cli-install-model.js";
-
-const TAILSCALE_ANDROID = "https://play.google.com/store/apps/details?id=com.tailscale.ipn";
-const TAILSCALE_DESKTOP = "https://tailscale.com/download";
 
 const DONE_KEY = "iris.onboarded";
 /** Which command-line tools the person has ticked as signed in. Per phone, never sent anywhere. */
@@ -28,6 +24,29 @@ let cliLatest = null;
 let cliAskedAt = 0;
 /** The notifications Allow was tapped at least once in this sheet, so a refusal can say where to fix it. */
 let notifyTried = false;
+
+export function openVeniceSetupSheet(send) {
+  if (typeof send === "function") cliSend = send;
+  openSheet(
+    `<h3>Venice + LiteLLM + OpenCode Setup</h3>` +
+      featuredVeniceBlock() +
+      `<button type="button" class="opt" data-ob="done">Done</button>`,
+  );
+  const sheet = document.getElementById("sheet");
+  sheet?.removeEventListener("click", onOnboardingClick);
+  sheet?.addEventListener("click", onOnboardingClick);
+}
+
+export function receiveVeniceSetupResult(msg) {
+  const status = document.getElementById("obVeniceStatus");
+  if (!status) return;
+  if (!msg?.ok) {
+    status.textContent = `Setup failed: ${msg?.error || "Unknown error"}`;
+    return;
+  }
+  const list = Array.isArray(msg.steps) ? msg.steps.map((s) => `✓ ${s}`).join(" · ") : "Done";
+  status.textContent = `All set! ${list}`;
+}
 
 export function onboardingDone() {
   try {
@@ -58,32 +77,52 @@ function row(title, hint, granted, action) {
   return `<div class="obRow"><div class="obText"><div class="obTitle">${title}</div><div class="obHint">${hint}</div></div>${control}</div>`;
 }
 
-/** Remote access: the status line, and, until Tailscale is in use, the steps with links. */
+/** Remote access: the route the socket is on. Turning it on is a Settings row, so there are no setup steps here. */
 function remoteBlock(url) {
   const remote = remoteAccess(url);
-  let html =
+  return (
     `<div class="obRow"><div class="obText"><div class="obTitle">Reach your computer away from home</div>` +
-    `<div class="obHint">${remote.text}</div></div>${remote.on ? `<span class="obOk">On</span>` : ""}</div>`;
-  if (!remote.on) {
-    html +=
-      `<p class="hint">Takes about two minutes. Tailscale is free for personal use.</p>` +
-      `<ol class="hint"><li>Install Tailscale on this phone and on your computer.</li>` +
-      `<li>Sign in with the same account on both.</li>` +
-      `<li>Leave Tailscale switched on. Iris reconnects by itself.</li></ol>` +
-      `<button type="button" class="opt" data-ob="tsPhone"><span class="lbl">Get Tailscale for this phone<span class="hint">Opens the Play Store.</span></span></button>` +
-      `<button type="button" class="opt" data-ob="tsComputer"><span class="lbl">Get Tailscale for your computer<span class="hint">Opens tailscale.com/download.</span></span></button>`;
-  }
-  return html;
+    `<div class="obHint">${remote.text}</div></div>${remote.on ? `<span class="obOk">On</span>` : ""}</div>`
+  );
 }
 
 /** The address the sheet was last painted with. */
 let shownUrl = null;
 let statusTimer = null;
 
+function featuredVeniceBlock() {
+  return (
+    `<section class="obFeatured" style="margin:10px 0;padding:10px 12px;border:1px solid var(--accent,#0e639c);border-radius:10px;background:rgba(14,99,156,.12)">` +
+    `<div class="obTitle" style="font-weight:700">Featured: Venice + LiteLLM + OpenCode (Recommended)</div>` +
+    `<div class="obHint" style="margin:4px 0 8px">Frontier coding agents with one credit pool. One top-up covers Claude, Gemini, Grok, DeepSeek, Qwen, GLM, Kimi and more — no extra subscriptions or gateway fees.</div>` +
+    `<details style="margin:6px 0;font-size:12.5px"><summary style="cursor:pointer">Why this setup?</summary>` +
+    `<ul style="margin:6px 0 0 18px;padding:0;line-height:1.45">` +
+    `<li><b>One credit pool:</b> top up Venice once instead of juggling multiple lab subscriptions.</li>` +
+    `<li><b>0% gateway tax:</b> Venice published rates + self-hosted LiteLLM proxy.</li>` +
+    `<li><b>Real usage dial:</b> LiteLLM tracks actual spend and budgets.</li>` +
+    `<li><b>Privacy-friendly:</b> keys stay local on your machine; all steps reversible.</li>` +
+    `</ul></details>` +
+    `<div style="display:flex;flex-wrap:wrap;gap:6px;margin:8px 0">` +
+    `<a class="obBtn" href="https://venice.ai" target="_blank" rel="noopener">1. Open Venice</a>` +
+    `<a class="obBtn" href="https://docs.venice.ai/guides/getting-started/generating-api-key" target="_blank" rel="noopener">API Key Guide</a>` +
+    `<a class="obBtn" href="https://docs.litellm.ai/docs/proxy/quick_start" target="_blank" rel="noopener">2. LiteLLM</a>` +
+    `<a class="obBtn" href="https://opencode.ai/docs" target="_blank" rel="noopener">3. OpenCode</a>` +
+    `</div>` +
+    `<div style="display:flex;gap:6px;align-items:center;margin:8px 0">` +
+    `<input id="obVeniceKey" type="password" placeholder="Paste VENICE_API_KEY — Iris does the rest" autocomplete="off" style="flex:1;min-width:0;padding:6px 8px;font-size:13px">` +
+    `<button type="button" class="obBtn" data-ob="veniceValidate">Set up automatically</button>` +
+    `</div>` +
+    `<div id="obVeniceStatus" class="obHint" aria-live="polite"></div>` +
+    `<div class="obHint" style="margin-top:6px;opacity:.75">Optional referral info (never required): <a href="https://veniceaihelp.zendesk.com/hc/en-gb/articles/4530102972447-Venice-Referral-Program-How-does-it-work" target="_blank" rel="noopener">Venice Referral Program</a> · Secondary provider CLIs are listed below.</div>` +
+    `</section>`
+  );
+}
+
 function paint(perms, url = "") {
   shownUrl = url;
   openSheet(
     `<h3>Set up Iris</h3>` +
+      featuredVeniceBlock() +
       `<p class="hint">Iris tells you when a turn finishes, even with the app in the background. Two permissions make that reliable.</p>` +
       row(
         "Notifications",
@@ -133,10 +172,6 @@ async function onOnboardingClick(ev) {
     // Android shows its own dialog; the sheet refreshes when the app is back in view.
   } else if (action === "settings") {
     await openNativeSettings();
-  } else if (action === "tsPhone") {
-    await openNativeUrl(TAILSCALE_ANDROID);
-  } else if (action === "tsComputer") {
-    await openNativeUrl(TAILSCALE_DESKTOP);
   } else if (action === "cliRecheck") {
     requestCli();
     renderCli();
@@ -144,6 +179,21 @@ async function onOnboardingClick(ev) {
     handleCliAction(action, btn);
   } else if (action === "cliCopy") {
     await copyCommand(btn);
+  } else if (action === "veniceValidate") {
+    const inp = document.getElementById("obVeniceKey");
+    const status = document.getElementById("obVeniceStatus");
+    const key = inp?.value?.trim() || "";
+    if (!key) {
+      if (status) status.textContent = "Paste your Venice API key first.";
+      return;
+    }
+    if (cliSend) {
+      if (status) status.textContent = "Validating Venice key, writing LiteLLM + OpenCode configs, and starting LiteLLM proxy on your PC…";
+      cliSend({ type: "venice_setup", apiKey: key });
+      if (inp) inp.value = "";
+      return;
+    }
+    if (status) status.textContent = "Not connected to your PC host yet — pair first so Iris can run setup automatically.";
   } else if (action === "done") {
     markDone();
     notifyTried = false;

@@ -22,8 +22,12 @@
   .seg { display: flex; flex: 1; min-width: 0; border: 1px solid var(--line, #3c3c3c); border-radius: 8px; overflow: hidden; justify-content: stretch; }
   .seg button { border: none; border-radius: 0; padding: 5px 7px; background: var(--ctl, #2d2d2d); font-size: 12.5px; flex: 1; }
   .seg button.on { background: var(--accent, #0e639c); }
-  #sendMode { flex: none; width: 34px; height: 34px; padding: 0; display: flex; align-items: center; justify-content: center; background: transparent; border: 1px solid var(--line, #3c3c3c); border-radius: 8px; color: var(--muted, #bbb); }
-  #sendMode[data-mode="steer"] { color: var(--ok, #7ee787); border-color: #2ea043; }
+  #sendMode { flex: none; width: 36px; height: 36px; padding: 0; display: flex; align-items: center; justify-content: center; background: var(--ctl, #2d2d2d); border: 1px solid var(--line, #3c3c3c); border-radius: 8px; color: var(--muted, #bbb); }
+  #sendMode[data-mode="steer"] { color: var(--ok, #7ee787); border-color: #2ea043; background: var(--ctl, #2d2d2d); }
+  /* Slash preview: the command's description above the text box (row 79). */
+  #slashPreview { margin: 0 0 6px; padding: 8px 10px; border-radius: 8px; background: var(--ctl, #2d2d2d); font-size: 13px; line-height: 1.35; }
+  #slashPreview[hidden] { display: none; }
+  #slashPreview b { color: var(--accent2, #8ec7ff); font-weight: 600; }
   #repoAlert { margin: 8px 10px 0; padding: 8px 10px; border: 1px solid #8a4b1f; background: #3a2a1c; color: #f0d2b4; border-radius: 8px; font-size: 13px; }
 
   main { flex: 1; min-height: 0; position: relative; }
@@ -73,11 +77,11 @@
   .liveTitle { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .liveElapsed { font-variant-numeric: tabular-nums; font-size: 11.5px; color: var(--link, #8ab4f8); }
   .runHead { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 650; color: #d8e8ff; cursor: pointer; }
-  .runTitle { flex: none; }
+  .runTitle { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .runCount { flex: 1; min-width: 0; color: var(--link, #8ab4f8); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .runChevron { flex: none; color: var(--link, #8ab4f8); }
   .runCard.is-open .runChevron { transform: rotate(180deg); }
-  .runStop { flex: none; background: #a32020; border-color: #c44; color: var(--on-accent, #fff); padding: 4px 10px; }
+  .runStop { flex: none; min-height: 44px; background: #a32020; border-color: #c44; color: var(--on-accent, #fff); padding: 4px 10px; }
   .runList { display: none; margin: 8px 0 0; padding: 0; list-style: none; }
   .runCard.is-open .runList { display: block; }
   .runRow { display: flex; align-items: baseline; gap: 8px; padding: 4px 0; font-size: 12px; font-weight: 450; }
@@ -148,7 +152,7 @@
   #queueBar button { font-size: 12px; padding: 3px 9px; flex: none; }
 
   /* composer + collapsible dock */
-  footer { flex: none; background: var(--panel, #252526); border-top: 1px solid var(--line, #333); padding: 6px 10px 8px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  footer { position: relative; flex: none; background: var(--panel, #252526); border-top: 1px solid var(--line, #333); padding: 6px 10px 8px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
   #presenceBar { display: none; align-items: center; gap: 8px; padding: 6px 8px; margin: 0 -2px; border-radius: 8px; background: #3a2f1a; border: 1px solid #6b5420; font-size: 12.5px; color: #f0d78c; }
   #presenceBar.show { display: flex; }
   #presenceBar button { flex: none; font-size: 12px; padding: 4px 10px; }
@@ -162,7 +166,9 @@
   #chatTools button { font-size: 12.5px; padding: 3px 10px; border-radius: 14px; flex: none; white-space: nowrap; }
   #chatTools #pickModel { flex: 0 1 auto; min-width: 84px; overflow: hidden; text-overflow: ellipsis; }
   
-  #composerDock { display: flex; align-items: center; gap: 8px; min-width: 0; padding-top: 2px; }
+  #composerDock { display: flex; align-items: center; gap: 8px; min-width: 0; padding-top: 2px; margin-top: 6px; }
+  /* Every action button is 36 by 36 px (row 71). */
+  .composer-actions > button { width: 36px; height: 36px; padding: 0; display: flex; align-items: center; justify-content: center; flex: none; }
   #uiBuild { flex: none; font-size: 11px; color: #777; font-variant-numeric: tabular-nums; letter-spacing: 0.02em; padding: 0 2px; }
   #usageBar { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0; min-width: 0; flex: 1; overflow-x: auto; scrollbar-width: none; }
   #usageBar::-webkit-scrollbar { display: none; }
@@ -200,8 +206,8 @@
   .uBarRst { font-size: 11px; color: var(--muted, #888); white-space: nowrap; }
   #composerToggle { flex: none; width: 36px; height: 36px; padding: 0; display: flex; align-items: center; justify-content: center; color: var(--muted, #bbb); border-radius: 8px; }
   #composerToggle[aria-expanded="true"] { color: var(--link, #9cc8ff); }
-  .row.composer { display: flex; flex-direction: column; gap: 8px; min-width: 0; align-items: stretch; }
-  .composer-actions { display: flex; gap: 8px; min-width: 0; align-items: center; }
+  .row.composer { display: flex; flex-direction: column; gap: 6px; min-width: 0; align-items: stretch; }
+  .composer-actions { display: flex; gap: 8px; min-width: 0; align-items: center; padding: 2px 0; }
   .composer-actions .spacer { flex: 1; min-width: 0; }
   footer.locked #composerPanel { opacity: 0.45; pointer-events: none; }
   #diffView, #paneDiffBody { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 55dvh; overflow: auto; background: var(--bg, #1e1e1e); border-radius: 8px; padding: 10px; margin-bottom: 10px; }
@@ -218,7 +224,7 @@
   #mic { display: none; }
   body.voice #mic { flex: none; height: 40px; width: 40px; padding: 0; display: flex; align-items: center; justify-content: center; color: var(--muted, #bbb); }
   #mic.on { color: var(--on-accent, #fff); background: var(--bad, #c33); border-color: var(--bad, #e55); animation: pulse 1.2s ease-in-out infinite; }
-  #send { flex: none; height: 40px; padding: 0 16px; margin-left: auto; background: var(--accent, #0e639c); border-color: var(--accent2, #1177bb); color: var(--on-accent, #fff); font-weight: 600; }
+  #send { flex: none; height: 36px; padding: 0 16px; margin-left: auto; background: var(--accent, #0e639c); border-color: var(--accent2, #1177bb); color: var(--on-accent, #fff); font-weight: 600; }
   /* Clipboard icons stay in ⋯ menu on phones; show inline when there is room. */
   @media (max-width: 520px) {
     #clipPush, #clipPull { display: none; }
@@ -247,10 +253,18 @@
   #sheet.open { transform: none; }
   #sheet.top { top: 0; bottom: auto; height: auto; max-height: 100dvh; border-radius: 0; padding-top: calc(12px + env(safe-area-inset-top)); transform: translateY(-105%); }
   #sheet.top.open { transform: none; }
+  /* Phone: the settings and usage sheets rise from the bottom edge to the top of the screen, then scroll inside (row 72). */
+  #sheet.full { top: 0; bottom: 0; height: auto; max-height: none; border-radius: 0; padding-top: calc(12px + env(safe-area-inset-top)); transform: translateY(105%); }
+  #sheet.full.open { transform: none; }
   @media (min-width: 1280px) {
-    #sheet.top { max-height: 92dvh; border-radius: 0 0 14px 14px; }
+    #sheet.top { max-height: 100dvh; border-radius: 0 0 14px 14px; }
   }
   #sheet h3 { margin: 2px 4px 10px; font-size: 15px; color: var(--text2, #ccc); font-weight: 600; }
+  /* Settings guide: removed from top of menu; descriptions live on each .setRow .hint in landscape. */
+  #sheet .setGuide { display: none; }
+  #sheet .setLine { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.6; }
+  #sheet .setLine b { color: var(--text2, #ccc); font-weight: 600; }
+  #sheet .setRow .val { margin-left: auto; color: var(--muted, #aaa); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 55%; }
   .opt { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; padding: 11px 12px; margin-bottom: 6px; white-space: normal; }
   .opt .lbl { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .opt .sub { display: block; font-size: 12px; color: var(--muted, #888); margin-top: 2px; }
@@ -258,5 +272,18 @@
   .opt:has(> .hint) { flex-direction: column; align-items: stretch; text-align: left; }
   .opt:has(> .hint) > .lbl { flex: none; }
   .opt:has(> .hint) > .hint { display: block; margin-top: 3px; }
+  /* Settings rows (.setRow): the hint sits beside the name in landscape, smaller under it in portrait, and is dropped under 360 px. */
+  .setRow { min-height: 44px; }
+  @media (orientation: landscape) {
+    .setRow:has(> .hint) { flex-direction: row; align-items: center; }
+    .setRow:has(> .hint) > .hint { flex: 0 1 auto; min-width: 0; margin: 0 0 0 12px; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  }
+  @media (orientation: portrait) {
+    .setRow:has(> .hint) > .hint { font-size: 12px; }
+  }
+  @media (max-width: 359px) {
+    .setRow:has(> .hint) > .hint { display: none; }
+  }
   /* A meter showing an old reading from a closed app is dimmed, so no one reads it as live. */
   .uChip.uStale { opacity: 0.62; }
+  .escalateBtn { margin-top: 6px; padding: 6px 12px; min-height: 36px; border-radius: 999px; border: 1px solid #3a3f49; background: transparent; color: #aab0bb; font-size: 12px; }

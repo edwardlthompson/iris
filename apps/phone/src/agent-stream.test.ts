@@ -7,9 +7,14 @@ import {
   applyAgentEvents,
   applyStreamHistory,
   durationText,
+  emptyMessage,
   renderStreamItem,
   resetAgentStream,
   agentStreamItems,
+  revealQueue,
+  setHostBusy,
+  setStreamFilter,
+  showAllThoughts,
   tokensPart,
   tokensText,
 } from "../www/agent-stream.js";
@@ -35,12 +40,14 @@ describe("agent stream", () => {
     expect(it.open).toBe(true);
   });
 
-  it("closes a thought when the next step starts, so its caret stops", () => {
+  it("closes a thought when the next step starts, and its caret shows only while the turn runs", () => {
+    setHostBusy(true);
     applyAgentEvents([
+      { kind: "turn", turn: "t1", prompt: "fix it", at },
       { kind: "thought", part: "thinking", text: "check the diff", at },
       { kind: "tool", verb: "reading", target: "src/a.ts", name: "Read", at },
     ]);
-    const [think, tool] = agentStreamItems();
+    const [, think, tool] = agentStreamItems();
     expect(think.open).toBe(false);
     expect(tool.kind).toBe("tool");
     // The caret stays while the closed thought is still typing out, then stops.
@@ -76,7 +83,6 @@ describe("agent stream", () => {
         mode: "rewrite",
         removed: ["let a = 1"],
         added: ["const a = 1", "export { a }"],
-        more: 0,
         at,
       },
     ]);
@@ -89,14 +95,22 @@ describe("agent stream", () => {
     expect(html).toContain("let a = 1");
   });
 
-  it("marks failed results and shows only the first lines, with a count of the rest", () => {
+  it("marks failed results and shows every line of them, none held back", () => {
     const text = Array.from({ length: 10 }, (_, i) => `line${i + 1}`).join("\n");
     applyAgentEvents([{ kind: "result", ok: false, text, at }]);
     const html = renderStreamItem(agentStreamItems()[0]);
     expect(html).toContain("as-res err");
-    expect(html).toContain("line8");
-    expect(html).toContain("… 2 more lines");
-    expect(html).not.toContain("line9");
+    expect(html).toContain("line9");
+    expect(html).toContain("line10");
+    expect(html).not.toContain("more line");
+  });
+
+  it("keeps a 5,000-line result whole, down to its last line", () => {
+    const text = Array.from({ length: 5000 }, (_, i) => `row ${i + 1}`).join("\n");
+    applyAgentEvents([{ kind: "result", ok: true, text, at }]);
+    const html = renderStreamItem(agentStreamItems()[0]);
+    expect(html).toContain("row 5000");
+    expect(html).not.toContain("more line");
   });
 
   it("ends a turn with its stop reason", () => {
@@ -112,9 +126,9 @@ describe("agent stream", () => {
     expect(html).toContain("&lt;img");
   });
 
-  it("keeps the newest 600 items", () => {
+  it("keeps every item, however long the run", () => {
     applyAgentEvents(
-      Array.from({ length: 650 }, (_, i) => ({
+      Array.from({ length: 1000 }, (_, i) => ({
         kind: "tool",
         verb: "running",
         target: `cmd ${i}`,
@@ -122,8 +136,8 @@ describe("agent stream", () => {
         at,
       })),
     );
-    expect(agentStreamCount()).toBe(600);
-    expect(agentStreamItems()[0].target).toBe("cmd 50");
+    expect(agentStreamCount()).toBe(1000);
+    expect(agentStreamItems()[0].target).toBe("cmd 0");
   });
 
   it("ignores events it does not know", () => {
@@ -316,13 +330,125 @@ describe("agent stream typing", () => {
     expect(visibleItems().map((it) => it.kind)).toEqual(["thought", "tool"]);
   });
 
-  it("renders only the part of a thought typed so far, with its caret", () => {
-    applyAgentEvents([{ kind: "thought", part: "text", text: "Hello there", at }]);
-    const [it] = agentStreamItems();
-    it.shown = 5;
-    const html = renderStreamItem(it);
+  it("renders only the part of a thought typed so far, with its caret while the turn runs", () => {
+    setHostBusy(true);
+    applyAgentEvents([
+      { kind: "turn", turn: "t2", prompt: "hi", at },
+      { kind: "thought", part: "text", text: "Hello there", at },
+    ]);
+    const [, thought] = agentStreamItems();
+    thought.shown = 5;
+    const html = renderStreamItem(thought);
     expect(html).toContain("Hello");
     expect(html).not.toContain("there");
     expect(html).toContain("as-caret");
+  });
+});
+
+describe("agent stream caret and Show all", () => {
+  beforeEach(() => {
+    resetAgentStream();
+    setStreamFilter(null);
+  });
+
+  it("gives no caret when the host says the run is not busy, even mid-turn", () => {
+    applyAgentEvents([
+      { kind: "turn", turn: "t3", prompt: "go", at },
+      { kind: "thought", part: "text", text: "Working on it", at },
+    ]);
+    const thought = agentStreamItems().find((i) => i.kind === "thought")!;
+    setHostBusy(false);
+    expect(renderStreamItem(thought)).not.toContain("as-caret");
+    setHostBusy(true);
+    expect(renderStreamItem(thought)).toContain("as-caret");
+  });
+
+  it("removes the caret when the turn ends, while the rest of the text still types out", () => {
+    setHostBusy(true);
+    applyAgentEvents([
+      { kind: "turn", turn: "t4", prompt: "go", at },
+      { kind: "thought", part: "text", text: "Reading the whole file", at },
+    ]);
+    const thought = agentStreamItems().find((i) => i.kind === "thought")!;
+    thought.shown = 4;
+    expect(renderStreamItem(thought)).toContain("as-caret");
+    applyAgentEvents([{ kind: "end", stopReason: "submitted", turn: "t4", at }]);
+    expect(renderStreamItem(thought)).not.toContain("as-caret");
+    expect(thought.shown).toBe(4);
+    expect(revealQueue()).toBe("finishing");
+  });
+
+  it("reports the queue as typing while the turn runs, and empties it on Show all", () => {
+    setHostBusy(true);
+    applyAgentEvents([
+      { kind: "turn", turn: "t5", prompt: "go", at },
+      { kind: "thought", part: "text", text: "Almost there", at },
+    ]);
+    expect(revealQueue()).toBe("typing");
+    showAllThoughts();
+    expect(revealQueue()).toBe("");
+    const thought = agentStreamItems().find((i) => i.kind === "thought")!;
+    expect(renderStreamItem(thought)).toContain("Almost there");
+    // The turn is still running, so the caret stays at the end of the text.
+    expect(renderStreamItem(thought)).toContain("as-caret");
+  });
+
+  it("a hidden thought does not hold back the thoughts that are shown", () => {
+    setStreamFilter(["actions", "prompts", "changes", "others"]);
+    applyAgentEvents([
+      { kind: "thought", part: "thinking", text: "x".repeat(400), at },
+      { kind: "thought", part: "text", text: "Visible words", at },
+    ]);
+    advanceAgentReveal(500);
+    const shown = agentStreamItems().find((i) => i.kind === "thought" && i.part === "text")!;
+    expect(shown.shown).toBeGreaterThan(0);
+  });
+});
+
+describe("agent stream filter", () => {
+  beforeEach(() => {
+    resetAgentStream();
+    setStreamFilter(null);
+  });
+
+  it("hides the items of a category that is off, and keeps the rest in order", () => {
+    applyAgentEvents([
+      { kind: "thought", part: "thinking", text: "plan", at },
+      { kind: "tool", verb: "reading", target: "a.ts", name: "Read", at },
+      { kind: "result", ok: true, text: "ok", at },
+      { kind: "edit", file: "a.ts", mode: "rewrite", removed: ["x"], added: ["y"], at },
+      { kind: "end", stopReason: "submitted", at },
+    ]);
+    typeOut();
+    setStreamFilter(["actions", "changes"]);
+    expect(visibleItems().map((it) => it.kind)).toEqual(["tool", "result", "edit"]);
+  });
+
+  it("shows every item again when the filter is cleared", () => {
+    applyAgentEvents([
+      { kind: "tool", verb: "reading", target: "a.ts", name: "Read", at },
+      { kind: "end", stopReason: "submitted", at },
+    ]);
+    setStreamFilter([]);
+    expect(visibleItems()).toHaveLength(0);
+    setStreamFilter(null);
+    expect(visibleItems()).toHaveLength(2);
+  });
+
+  it("does not hold back the items after a hidden thought that is still typing", () => {
+    applyAgentEvents([
+      { kind: "thought", part: "thinking", text: "Hmm, let me think about this carefully", at },
+      { kind: "tool", verb: "reading", target: "a.ts", name: "Read", at },
+    ]);
+    setStreamFilter(["actions"]);
+    expect(visibleItems().map((it) => it.kind)).toEqual(["tool"]);
+  });
+
+  it("says why the stream is empty: nothing yet, or everything filtered out", () => {
+    expect(emptyMessage()).toBe("waiting");
+    applyAgentEvents([{ kind: "tool", verb: "reading", target: "a.ts", name: "Read", at }]);
+    expect(emptyMessage()).toBe("");
+    setStreamFilter(["thinking"]);
+    expect(emptyMessage()).toBe("filtered");
   });
 });

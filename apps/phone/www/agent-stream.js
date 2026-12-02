@@ -3,16 +3,20 @@
  * Pure state and HTML builders (no DOM at import), so the rules can be tested in node.
  */
 import { clock, esc } from "./live-feed-blocks.js";
+import { categoryOf } from "./live-filter.js";
 import { advanceReveal, isRevealing } from "./stream-reveal.js";
 
-const KEEP = 600;
-const RESULT_LINES = 8;
-
 let items = [];
+/** The categories shown (their keys), or null for all of them. The Live view sets it from the saved choice. */
+let streamFilter = null;
 let seq = 0;
 let generation = 0;
 /** True while the history is replayed: its thoughts are already complete, so they do not type out again. */
 let replaying = false;
+/** True from a turn's start to its end, as the events say. */
+let turnOpen = false;
+/** The host's busy flag, from the last Live view update. The caret needs the turn and the host to agree. */
+let hostBusy = false;
 /** The highest sequence number applied for each prompt, so a repeated event is shown once. */
 const lastSeq = new Map();
 /** When each prompt started, so its end can show how long the turn took. */
@@ -25,6 +29,8 @@ export function resetAgentStream() {
   generation += 1;
   lastSeq.clear();
   turnStart.clear();
+  turnOpen = false;
+  hostBusy = false;
 }
 
 /** False when this event was already applied (it came in both the history and the live stream). */
@@ -57,6 +63,27 @@ export function agentStreamItems() {
   return items;
 }
 
+/** The categories to show (their keys), or null for all. Repaints the stream on the next paint. */
+export function setStreamFilter(enabled) {
+  streamFilter = Array.isArray(enabled) ? new Set(enabled) : null;
+  generation += 1;
+}
+
+/** True when the filter shows this item's category. */
+function isShown(it) {
+  return !streamFilter || streamFilter.has(categoryOf(it));
+}
+
+/** The host's busy flag, from the Live view's last update. The caret needs it together with an open turn. */
+export function setHostBusy(busy) {
+  hostBusy = Boolean(busy);
+}
+
+/** The caret shows only while a turn runs and the host agrees that it is busy. */
+function caretOn() {
+  return turnOpen && hostBusy;
+}
+
 function closeOpenThoughts() {
   for (const it of items) if (it.kind === "thought") it.open = false;
 }
@@ -74,6 +101,7 @@ export function applyAgentEvents(events) {
     const at = Number(ev?.at) || Date.now();
     switch (ev?.kind) {
       case "turn":
+        turnOpen = true;
         if (ev.turn) turnStart.set(String(ev.turn), at);
         push({ kind: "prompt", prompt: String(ev.prompt || ""), at, turn: String(ev.turn || "") });
         break;
@@ -102,7 +130,6 @@ export function applyAgentEvents(events) {
           mode: String(ev.mode || "rewrite"),
           removed: Array.isArray(ev.removed) ? ev.removed.map(String) : [],
           added: Array.isArray(ev.added) ? ev.added.map(String) : [],
-          more: Number(ev.more) || 0,
           at,
         });
         break;
@@ -110,6 +137,7 @@ export function applyAgentEvents(events) {
         push({ kind: "result", ok: ev.ok !== false, text: String(ev.text || ""), at });
         break;
       case "end": {
+        turnOpen = false;
         const began = ev.turn ? turnStart.get(String(ev.turn)) : lastPromptAt();
         push({
           kind: "end",
@@ -129,24 +157,41 @@ export function applyAgentEvents(events) {
       case "note":
         push({ kind: "note", text: String(ev.text || ""), at });
         break;
+      case "sent":
+        push({
+          kind: "sent",
+          text: String(ev.text || ""),
+          labels: Array.isArray(ev.labels) ? ev.labels.map(String) : [],
+          at,
+        });
+        break;
       default:
         continue;
     }
     changed = true;
   }
-  if (items.length > KEEP) items.splice(0, items.length - KEEP);
   return changed;
 }
 
-/** The first thought still typing out. Items after it wait, so the lines keep their order. */
+/**
+ * The first shown thought still typing out. Items after it wait, so the lines keep their order. A hidden
+ * thought does not wait: nothing of it is on screen to hold anything back.
+ */
 function gateIndex() {
-  return items.findIndex((it) => it.kind === "thought" && isRevealing(it.shown, it.text));
+  return items.findIndex((it) => it.kind === "thought" && isRevealing(it.shown, it.text) && isShown(it));
 }
 
-/** The items on screen: everything up to and including the thought now typing out. */
+/** The items on screen: everything up to the shown thought now typing out, without the hidden ones. */
 export function visibleItems() {
   const gate = gateIndex();
-  return gate < 0 ? items : items.slice(0, gate + 1);
+  const upTo = gate < 0 ? items : items.slice(0, gate + 1);
+  return upTo.filter(isShown);
+}
+
+/** Why the stream shows nothing: "waiting" before any item, "filtered" when the filter hides them all, else "". */
+export function emptyMessage() {
+  if (!items.length) return "waiting";
+  return visibleItems().length ? "" : "filtered";
 }
 
 /**
@@ -155,6 +200,13 @@ export function visibleItems() {
 export function advanceAgentReveal(dtMs) {
   for (const it of items) {
     if (it.kind !== "thought") continue;
+    if (!isShown(it)) {
+      // Hidden by the filter: nothing is drawn, so it does not type, and it does not hold back the shown ones.
+      it.shown = String(it.text ?? "").length;
+      it.pause = 0;
+      it.carry = 0;
+      continue;
+    }
     const next = advanceReveal(it, it.text, dtMs);
     it.shown = next.shown;
     it.pause = next.pause;
@@ -167,6 +219,22 @@ export function advanceAgentReveal(dtMs) {
 /** True while a thought is still typing out. */
 export function agentRevealPending() {
   return gateIndex() >= 0;
+}
+
+/** What is still typing out: "" when nothing is queued, "typing" while the turn runs, "finishing" once it has ended. */
+export function revealQueue() {
+  if (!agentRevealPending()) return "";
+  return caretOn() ? "typing" : "finishing";
+}
+
+/** Shows every thought in full at once. The "Show all" pill calls it. */
+export function showAllThoughts() {
+  for (const it of items) {
+    if (it.kind !== "thought") continue;
+    it.shown = String(it.text ?? "").length;
+    it.pause = 0;
+    it.carry = 0;
+  }
 }
 
 /** The start of the newest prompt on screen, for an end event that names no turn. */
@@ -208,12 +276,17 @@ export function tokensPart(usage) {
 const MODE_LABEL = { create: "CREATE", rewrite: "REWRITE", append: "APPEND", purge: "PURGE" };
 const TONE = { removing: "remove", moving: "move", planning: "plan" };
 
-/** The part of a thought on screen so far, with its caret while it is open or still typing out. */
+/** The part of a thought on screen so far, with its caret while the turn runs and the thought is open or typing. */
 function thoughtBody(it) {
   const total = String(it.text ?? "").length;
   const shown = Math.min(it.shown ?? total, total);
-  const caret = it.open || shown < total ? `<span class="as-caret">▌</span>` : "";
+  const caret = caretFor(it, shown, total) ? `<span class="as-caret">▌</span>` : "";
   return `${esc(String(it.text ?? "").slice(0, shown))}${caret}`;
+}
+
+/** A thought gets its caret while it is open or still typing out, and only while the turn runs. */
+function caretFor(it, shown, total) {
+  return caretOn() && (Boolean(it.open) || shown < total);
 }
 
 /** One stream item as HTML. Every item carries its id, so the painter can replace it in place. */
@@ -235,21 +308,17 @@ export function renderStreamItem(it) {
     case "edit": {
       const removed = it.removed.map((l) => `<div class="ln del"><b>−</b><span>${esc(l) || "&nbsp;"}</span></div>`).join("");
       const added = it.added.map((l) => `<div class="ln add"><b>+</b><span>${esc(l) || "&nbsp;"}</span></div>`).join("");
-      const more = it.more > 0 ? `<div class="as-more">… ${it.more} more line${it.more === 1 ? "" : "s"} not shown</div>` : "";
       return (
         `<section class="as as-edit mode-${esc(it.mode)}" data-id="${it.id}">` +
         `<header>${ts}<span class="as-verb">${MODE_LABEL[it.mode] || "EDIT"}</span>` +
         `<span class="as-file">▸ ${esc(it.file)}</span>` +
         `<span class="as-stat"><em class="add">+${it.added.length}</em> <em class="del">−${it.removed.length}</em></span></header>` +
-        `<div class="as-body">${removed}${added}</div>${more}</section>`
+        `<div class="as-body">${removed}${added}</div></section>`
       );
     }
     case "result": {
-      const lines = it.text.split("\n").filter((l) => l !== "");
-      const shown = lines.slice(0, RESULT_LINES).join("\n");
-      const more = lines.length - RESULT_LINES;
-      const tail = more > 0 ? `\n… ${more} more line${more === 1 ? "" : "s"}` : "";
-      return `<div class="as as-res ${it.ok ? "ok" : "err"}" data-id="${it.id}">${ts}<span class="as-txt">└ ${esc(shown || (it.ok ? "done" : "failed"))}${esc(tail)}</span></div>`;
+      const shown = it.text.split("\n").filter((l) => l !== "").join("\n");
+      return `<div class="as as-res ${it.ok ? "ok" : "err"}" data-id="${it.id}">${ts}<span class="as-txt">└ ${esc(shown || (it.ok ? "done" : "failed"))}</span></div>`;
     }
     case "end": {
       const took = durationText(it.elapsedMs);
@@ -259,16 +328,26 @@ export function renderStreamItem(it) {
     }
     case "note":
       return `<div class="as as-note" data-id="${it.id}">${ts}<span class="as-txt">${esc(it.text)}</span></div>`;
+    case "sent": {
+      // Collapsed by default: one line naming the sections added, opened to read the text the model received.
+      const names = (it.labels || []).join(", ");
+      return (
+        `<details class="as as-sent" data-id="${it.id}">` +
+        `<summary>${ts}<span class="as-txt">Sent as${names ? ` · ${esc(names)}` : ""}</span></summary>` +
+        `<pre class="as-sentText">${esc(it.text)}</pre></details>`
+      );
+    }
     default:
       return "";
   }
 }
 
-/** A short signature per item: a thought changes as its text types out and when it closes; the rest never change. */
+/** A short signature per item: a thought changes as its text types out, when it closes and when its caret comes or goes. */
 function signature(it) {
   if (it.kind !== "thought") return "static";
   const total = String(it.text ?? "").length;
-  return `${Math.min(it.shown ?? total, total)}:${it.open ? 1 : 0}`;
+  const shown = Math.min(it.shown ?? total, total);
+  return `${shown}:${it.open ? 1 : 0}:${caretFor(it, shown, total) ? 1 : 0}`;
 }
 
 /**
@@ -290,7 +369,11 @@ export function paintAgentStream(feedEl) {
       const sig = signature(it);
       const prev = st.sigs.get(it.id);
       if (prev === undefined) {
-        feedEl.insertAdjacentHTML("beforeend", renderStreamItem(it));
+        const html = renderStreamItem(it);
+        if (html) {
+          feedEl.insertAdjacentHTML("beforeend", html);
+          feedEl.lastElementChild?.classList.add("fresh");
+        }
       } else if (prev !== sig) {
         const old = feedEl.querySelector(`[data-id="${it.id}"]`);
         if (old && it.kind === "thought") old.querySelector(".as-txt").innerHTML = thoughtBody(it);
@@ -305,9 +388,21 @@ export function paintAgentStream(feedEl) {
       }
     }
   }
-  if (!items.length && !feedEl.querySelector(".leEmpty")) {
-    feedEl.innerHTML = `<div class="leEmpty">Waiting for the agent. Its thinking, edits and commands will stream here.</div>`;
-  } else if (items.length && feedEl.querySelector(".leEmpty")) {
-    feedEl.querySelector(".leEmpty")?.remove();
+  const msg = emptyMessage();
+  const empty = feedEl.querySelector(".leEmpty");
+  if (!msg) {
+    empty?.remove();
+  } else if (!empty || empty.dataset.msg !== msg) {
+    empty?.remove();
+    feedEl.insertAdjacentHTML("afterbegin", emptyHtml(msg));
   }
+}
+
+/** The line shown in an empty stream: waiting for the agent, or everything hidden by the filter. */
+function emptyHtml(msg) {
+  const text =
+    msg === "filtered"
+      ? "Every kind of item is hidden. Open Filter to show more."
+      : "Waiting for the agent. Its thinking, edits and commands will stream here.";
+  return `<div class="leEmpty" data-msg="${msg}">${text}</div>`;
 }

@@ -1,24 +1,15 @@
 /**
- * How a streamed thought reaches the screen: a typewriter pace a little faster than a person reads, a short
- * pause after each line, and a catch-up when text piles up unseen. Pure, so the rules can be tested in node.
+ * How a streamed thought reaches the screen: a steady typewriter pace, with a short pause after each line,
+ * so the reply arrives line by line. The pace never rises with the text waiting. Pure, so the rules can be
+ * tested in node.
  */
 
-/** Characters a second at rest: a little faster than a person reads. */
+/** Characters a second. Steady: it does not speed up when text piles up unseen. */
 export const REVEAL_CPS = 34;
 /** The pause after a finished line, so the reply arrives line by line. */
 export const LINE_PAUSE_MS = 220;
-/** Every this many unseen characters, the reveal speeds up one step so it never falls far behind. */
-export const CATCH_UP_CHARS = 280;
-/** The fastest the reveal runs, as a multiple of the resting pace. */
-export const MAX_SPEEDUP = 8;
 /** A frame that stalls (a background tab) moves the text at most this long, so it never jumps ahead. */
 const MAX_FRAME_MS = 100;
-
-/** Characters a second for this much unseen text. */
-export function revealSpeed(backlog) {
-  const unseen = Math.max(0, Number(backlog) || 0);
-  return REVEAL_CPS * Math.min(MAX_SPEEDUP, 1 + unseen / CATCH_UP_CHARS);
-}
 
 /**
  * Moves one thought's reveal forward by `dtMs`. `state` is { shown, pause, carry }: characters on screen, ms
@@ -31,7 +22,7 @@ export function advanceReveal(state, text, dtMs) {
   const pause0 = Math.max(0, (Number(state?.pause) || 0) - dt);
   if (pause0 > 0 || shown0 >= full.length) return { shown: shown0, pause: pause0, carry: 0 };
 
-  const budget = (Number(state?.carry) || 0) + (dt * revealSpeed(full.length - shown0)) / 1000;
+  const budget = (Number(state?.carry) || 0) + (dt * REVEAL_CPS) / 1000;
   let whole = Math.floor(budget);
   let carry = budget - whole;
   let shown = shown0;

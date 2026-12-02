@@ -1,4 +1,5 @@
 /** Agent-native chat thread renderer with program/model/effort/timestamp headers, markdown, tool cards, and live turn pulse. */
+import { escalateButtonHtml, escalateTargetIndex } from "./escalate-ui.js";
 import { formatElapsed, normalizeRunners, runCountLabel, runTitle } from "./run-card-model.js";
 
 const esc = (s) =>
@@ -252,7 +253,8 @@ export function renderChat(items, itemsEl, emptyEl, opts = {}) {
   }
   emptyEl?.setAttribute("hidden", "");
 
-  for (const it of items || []) {
+  const escalateAt = opts.onEscalate ? escalateTargetIndex(items, busy) : -1;
+  for (const [at, it] of (items || []).entries()) {
     const meta = itemMeta(it);
     const row = document.createElement("div");
     row.className = `msg ${it.k === "human" ? "human" : it.k === "tool" ? "tool-row" : "assistant-row"}`;
@@ -261,7 +263,7 @@ export function renderChat(items, itemsEl, emptyEl, opts = {}) {
     } else if (it.k === "tool") {
       row.innerHTML = renderToolCard(meta);
     } else {
-      row.innerHTML = `${renderMetaBar(meta)}<div class="assistant assistantBody">${renderAgentMarkdown(meta.body)}</div>`;
+      row.innerHTML = `${renderMetaBar(meta)}<div class="assistant assistantBody">${renderAgentMarkdown(meta.body)}</div>${at === escalateAt ? escalateButtonHtml() : ""}`;
     }
     itemsEl.appendChild(row);
   }
@@ -276,6 +278,10 @@ export function renderChat(items, itemsEl, emptyEl, opts = {}) {
   syncLiveTimer(pin || itemsEl, busy, opts.busySince);
 
   const onRunClick = (ev) => {
+    if (ev.target.closest("[data-escalate]")) {
+      opts.onEscalate?.();
+      return;
+    }
     if (ev.target.closest("[data-stop]")) {
       opts.onStop?.();
       return;

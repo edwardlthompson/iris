@@ -16,8 +16,31 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // Release signing stays outside git. Resolution order:
+    //   1. IRIS_UPLOAD_STORE_FILE / _STORE_PASSWORD / _KEY_ALIAS / _KEY_PASSWORD env vars
+    //   2. ~/.iris-release/iris-release.jks + keystore-password.txt (local default)
+    // With neither present, release stays unsigned (CI and fresh clones still build).
+    def irisKeyDir = new File(System.getProperty('user.home'), '.iris-release')
+    def irisStoreFile = System.getenv('IRIS_UPLOAD_STORE_FILE') ?: new File(irisKeyDir, 'iris-release.jks').path
+    def irisPasswordFile = new File(irisKeyDir, 'keystore-password.txt')
+    def irisStorePassword = System.getenv('IRIS_UPLOAD_STORE_PASSWORD') ?:
+        (irisPasswordFile.exists() ? irisPasswordFile.text.trim() : null)
+    def irisSigningReady = file(irisStoreFile).exists() && irisStorePassword
+    if (irisSigningReady) {
+        signingConfigs {
+            release {
+                storeFile file(irisStoreFile)
+                storePassword irisStorePassword
+                keyAlias System.getenv('IRIS_UPLOAD_KEY_ALIAS') ?: 'iris-release'
+                keyPassword System.getenv('IRIS_UPLOAD_KEY_PASSWORD') ?: irisStorePassword
+            }
+        }
+    }
     buildTypes {
         release {
+            if (irisSigningReady) {
+                signingConfig signingConfigs.release
+            }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

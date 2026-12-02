@@ -1,8 +1,10 @@
 /**
  * Android background link. The web socket dies when the WebView is paused, so the native
  * foreground service (IrisLinkService) holds its own socket to the host and posts the
- * turn-complete notification. This module only hands it the host rungs and the device token.
+ * turn-complete notification. This module only hands it the host rungs, the device token and the gist ID, which lets
+ * the service read the sealed tunnel address itself while the WebView is paused.
  */
+import { rungOrder } from "./rung-order.js";
 
 let running = false;
 
@@ -13,20 +15,11 @@ function plugin() {
 }
 
 /**
- * Rungs in the order the native socket should try them: Tailscale (private, stable address),
- * then the Cloudflare tunnel, then LAN, then the adb loopback (USB reverse).
- * Addresses in 172.31.* are desktop-only and never sent.
+ * Rungs in the order the native socket tries them: LAN, then the tunnels, then the adb loopback (USB reverse).
+ * Addresses in 172.31.* are never sent. The order is rung-order.js's, shared with the web walk.
  */
 export function nativeUrls(rungs) {
-  const usable = (rungs || []).filter((r) => r?.ws && !String(r.ws).includes("172.31."));
-  const isTailscale = (r) => r.rung === "tailscale" || String(r.ws).startsWith("ws://100.");
-  const isTunnel = (r) => r.rung === "tunnel" || String(r.ws).startsWith("wss://");
-  const isLoopback = (r) => String(r.ws).includes("127.0.0.1");
-  const tailscale = usable.filter((r) => isTailscale(r) && !isLoopback(r));
-  const tunnel = usable.filter((r) => !isTailscale(r) && isTunnel(r) && !isLoopback(r));
-  const lan = usable.filter((r) => !isTailscale(r) && !isTunnel(r) && !isLoopback(r));
-  const loopback = usable.filter(isLoopback);
-  return [...tailscale, ...tunnel, ...lan, ...loopback].map((r) => String(r.ws));
+  return rungOrder(rungs).map((r) => String(r.ws));
 }
 
 /**
@@ -40,17 +33,40 @@ export function pairedRungs(msg) {
   return list.length ? list : null;
 }
 
-export async function startNativeLink(rungs, token) {
+export async function startNativeLink(rungs, token, gist = "") {
   const p = plugin();
   const urls = nativeUrls(rungs);
   if (!p || !token || !urls.length) return false;
   try {
-    await p.start({ urls, token });
+    // The gist ID lets the service read the sealed address itself while the WebView is paused.
+    await p.start({ urls, token, gist });
     running = true;
     return true;
   } catch {
     return false;
   }
+}
+
+/**
+ * Makes sure the native service runs on these rungs. The service can end while the app is away (the system's
+ * time limit, or the process being stopped), and this module's flag would not know, so the native status is
+ * what counts. A running service is left alone, so a return to the app keeps a live socket.
+ */
+export async function ensureNativeLink(rungs, token, gist = "") {
+  const p = plugin();
+  if (!p || !token) return false;
+  let status;
+  try {
+    status = await p.status();
+  } catch {
+    return false;
+  }
+  if (status?.running === true) {
+    running = true;
+    return true;
+  }
+  running = false;
+  return startNativeLink(rungs, token, gist);
 }
 
 export async function stopNativeLink() {
@@ -67,6 +83,18 @@ export async function stopNativeLink() {
 /** True while the native service holds the host socket (Android app only). */
 export function isNativeLinkRunning() {
   return running && plugin() !== null;
+}
+
+/** True while a VPN is the active network. Only the Android app can tell, so elsewhere this is false. */
+export async function nativeVpnActive() {
+  const p = plugin();
+  if (!p) return false;
+  try {
+    const out = await p.vpn();
+    return out?.active === true;
+  } catch {
+    return false;
+  }
 }
 
 /** The Android app shell is present (not the desktop app or a browser). */
@@ -113,17 +141,6 @@ export async function nativeStatus() {
     return await p.status();
   } catch {
     return { url: "", connected: false };
-  }
-}
-
-/** Opens one of the Tailscale setup pages. The native side allows only those. */
-export async function openNativeUrl(url) {
-  const p = plugin();
-  if (!p) return;
-  try {
-    await p.openUrl({ url });
-  } catch {
-    /* page not available */
   }
 }
 

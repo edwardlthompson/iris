@@ -1,5 +1,6 @@
+import { closeButtonHtml } from "./close-button.js";
 /** Shell chrome: mode tabs, sheets, composer (no Screen). UI matches cursor-remote-lite. */
-export const UI_BUILD = 84;
+export const UI_BUILD = 135;
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) =>
@@ -186,7 +187,7 @@ export function openSheet(html) {
   const sheet = $("sheet");
   const shade = $("shade");
   if (!sheet || !shade) return;
-  sheet.classList.remove("top");
+  sheet.classList.remove("top", "full");
   sheet.innerHTML = html;
   sheet.classList.add("open");
   shade.classList.add("open");
@@ -202,7 +203,7 @@ export function openSheet(html) {
 }
 
 function hideSheet() {
-  $("sheet")?.classList.remove("open", "top");
+  $("sheet")?.classList.remove("open", "top", "full");
   $("shade")?.classList.remove("open");
 }
 
@@ -284,7 +285,7 @@ function showMainMenu(onUnpair, info) {
       `<p class="hint">${esc(info?.host || "No host")}</p><p class="hint">Legs: ${legs}</p><p class="hint">UI ${UI_BUILD}</p>` +
       `<button type="button" class="opt" data-act="reload"><span class="lbl">Reload UI</span></button>` +
       `<button type="button" class="opt danger" data-act="unpair"><span class="lbl">Disconnect</span></button>` +
-      `<button type="button" class="opt" data-close>Close</button>`,
+      `${closeButtonHtml()}`,
   );
   const sheet = $("sheet");
   if (!sheet) return;
@@ -292,7 +293,37 @@ function showMainMenu(onUnpair, info) {
     const t = ev.target.closest("[data-act],[data-close]");
     if (!t) return;
     if (t.hasAttribute("data-close")) closeSheet();
-    else if (t.dataset.act === "reload") location.reload();
+    else if (t.dataset.act === "reload") {
+      void (async () => {
+        try {
+          if ("caches" in window) {
+            const keys = await caches.keys();
+            await Promise.all(keys.map((k) => caches.delete(k)));
+          }
+          if ("serviceWorker" in navigator) {
+            const regs = await navigator.serviceWorker.getRegistrations();
+            await Promise.all(regs.map((r) => r.update().catch(() => {})));
+          }
+        } catch {}
+        // On Desktop (Tauri) only, pull the live PC UI on :8787 if reachable. (Android Capacitor stays in-app.)
+        const isDesktopTauri = Boolean(window.__TAURI_INTERNALS__ || window.__TAURI__) && location.hostname === "tauri.localhost";
+        if (isDesktopTauri) {
+          try {
+            const ctrl = new AbortController();
+            const timer = setTimeout(() => ctrl.abort(), 1500);
+            const r = await fetch(`http://127.0.0.1:8787/shell.js?_r=${Date.now()}`, { signal: ctrl.signal, mode: "no-cors" });
+            clearTimeout(timer);
+            if (r) {
+              location.href = `http://127.0.0.1:8787/?_r=${Date.now()}`;
+              return;
+            }
+          } catch {}
+        }
+        const u = new URL(location.href);
+        u.searchParams.set("_r", String(Date.now()));
+        location.replace(u.toString());
+      })();
+    }
     else if (t.dataset.act === "unpair") {
       closeSheet();
       onUnpair?.();

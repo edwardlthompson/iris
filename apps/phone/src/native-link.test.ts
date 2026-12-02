@@ -1,11 +1,57 @@
-import { describe, expect, it } from "vitest";
-import { nativeUrls, pairedRungs } from "../www/native-link.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ensureNativeLink, nativeUrls, pairedRungs, startNativeLink } from "../www/native-link.js";
+
+/** Installs a fake Android plugin, as the Capacitor bridge does in the Android app. */
+function fakePlugin(status: { running: boolean } = { running: false }) {
+  const start = vi.fn(async () => undefined);
+  const stat = vi.fn(async () => status);
+  (globalThis as unknown as { Capacitor?: unknown }).Capacitor = {
+    isNativePlatform: () => true,
+    Plugins: { IrisLink: { start, status: stat } },
+  };
+  return { start, stat };
+}
+
+describe("the native service is handed the gist (Sprint 26, row 22)", () => {
+  afterEach(() => {
+    delete (globalThis as unknown as { Capacitor?: unknown }).Capacitor;
+  });
+
+  it("starts with the urls, the token and the gist ID", async () => {
+    const { start } = fakePlugin();
+    const rungs = [{ rung: "cf-tunnel", ws: "wss://a.example/x" }];
+    expect(await startNativeLink(rungs, "tok", "0123456789abcdef0123456789abcdef")).toBe(true);
+    expect(start).toHaveBeenCalledWith({
+      urls: ["wss://a.example/x"],
+      token: "tok",
+      gist: "0123456789abcdef0123456789abcdef",
+    });
+  });
+
+  it("passes an empty gist when none is known yet", async () => {
+    const { start } = fakePlugin();
+    await startNativeLink([{ rung: "lan", ws: "ws://10.0.0.7:7842" }], "tok");
+    expect(start).toHaveBeenCalledWith({ urls: ["ws://10.0.0.7:7842"], token: "tok", gist: "" });
+  });
+
+  it("starts a stopped service with the gist too", async () => {
+    const { start } = fakePlugin({ running: false });
+    await ensureNativeLink([{ rung: "lan", ws: "ws://10.0.0.7:7842" }], "tok", "abc");
+    expect(start).toHaveBeenCalledWith({ urls: ["ws://10.0.0.7:7842"], token: "tok", gist: "abc" });
+  });
+
+  it("leaves a running service alone, so a return to the app keeps its socket", async () => {
+    const { start } = fakePlugin({ running: true });
+    await ensureNativeLink([{ rung: "lan", ws: "ws://10.0.0.7:7842" }], "tok", "abc");
+    expect(start).not.toHaveBeenCalled();
+  });
+});
 
 describe("pairedRungs", () => {
   it("returns the host's rungs when the paired message carries them", () => {
     const rungs = [
       { rung: "lan", ws: "ws://10.0.0.7:7842" },
-      { rung: "tunnel", ws: "wss://a.example/x" },
+      { rung: "cf-tunnel", ws: "wss://a.example/x" },
     ];
     expect(pairedRungs({ type: "paired", rungs })).toEqual(rungs);
   });
@@ -17,20 +63,23 @@ describe("pairedRungs", () => {
   });
 });
 
-describe("nativeUrls", () => {
-  it("tries Tailscale first, then the tunnel, then LAN, then loopback", () => {
+describe("nativeUrls (Sprint 26, row 19)", () => {
+  it("tries LAN first, then the Cloudflare tunnel, then loopback", () => {
     const urls = nativeUrls([
-      { rung: "lan", ws: "ws://127.0.0.1:7842" },
+      { rung: "loopback", ws: "ws://127.0.0.1:7842" },
       { rung: "lan", ws: "ws://10.0.0.7:7842" },
-      { rung: "tunnel", ws: "wss://a.example/x" },
-      { rung: "tailscale", ws: "ws://100.66.68.97:7842" },
+      { rung: "cf-tunnel", ws: "wss://a.example/x" },
     ]);
-    expect(urls).toEqual([
-      "ws://100.66.68.97:7842",
-      "wss://a.example/x",
-      "ws://10.0.0.7:7842",
-      "ws://127.0.0.1:7842",
+    expect(urls).toEqual(["ws://10.0.0.7:7842", "wss://a.example/x", "ws://127.0.0.1:7842"]);
+  });
+
+  it("keeps the custom tunnel after the Cloudflare tunnel", () => {
+    const urls = nativeUrls([
+      { rung: "custom-tunnel", ws: "wss://b.example/iris" },
+      { rung: "cf-tunnel", ws: "wss://a.example/x" },
+      { rung: "lan", ws: "ws://10.0.0.7:7842" },
     ]);
+    expect(urls).toEqual(["ws://10.0.0.7:7842", "wss://a.example/x", "wss://b.example/iris"]);
   });
 
   it("orders tunnel, then LAN, then loopback, and drops 172.31.*", () => {
@@ -40,6 +89,6 @@ describe("nativeUrls", () => {
       { rung: "lan", ws: "ws://10.0.0.7:7842" },
       { rung: "tunnel", ws: "wss://a.example/x" },
     ]);
-    expect(urls).toEqual(["wss://a.example/x", "ws://10.0.0.7:7842", "ws://127.0.0.1:7842"]);
+    expect(urls).toEqual(["ws://10.0.0.7:7842", "wss://a.example/x", "ws://127.0.0.1:7842"]);
   });
 });

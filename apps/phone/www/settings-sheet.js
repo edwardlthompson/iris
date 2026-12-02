@@ -1,7 +1,9 @@
 /** Settings sheet (gear, top right) and the send-mode sheet (message box). */
 import { closeSheet, openSheet } from "./shell.js";
+import { closeButtonHtml } from "./close-button.js";
 import { sortAlpha } from "./list-sort.js";
 import { approvalRows } from "./approval-model.js";
+import { hapticKindFor, playHaptic } from "./haptics.js";
 
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -10,6 +12,9 @@ const esc = (s) =>
  * Everything that used to sit in the header: repo, legs, history, new chat, preset and model.
  * Each action closes the sheet first, then calls back.
  */
+/** Wide screens (the desktop app) keep their sheets on the edge they came from; the phone gives them the full screen. */
+const wideScreen = () => globalThis.matchMedia?.("(min-width: 1280px)").matches === true;
+
 export function showSettingsSheet(opts) {
   const {
     repoName = "",
@@ -28,24 +33,58 @@ export function showSettingsSheet(opts) {
     onPermissions,
     approvalName = "",
     onApproval,
+    remote = null,
+    onRemoteAccess,
+    releaseWatch = null,
+    onReleaseWatch,
+    vpnNote = null,
+    onLadder,
+    onGlossary,
   } = opts || {};
-  const row = (act, label, hint = "") =>
-    `<button type="button" class="opt" data-act="${act}"><span class="lbl">${esc(label)}</span>${hint ? `<span class="hint">${esc(hint)}</span>` : ""}</button>`;
+  // One line per row: the label and its current value. What each row does sits in the guide block above them.
+  const row = (act, label, value = "") =>
+    `<button type="button" class="opt setRow" data-act="${act}"><span class="lbl">${esc(label)}</span>${value ? `<span class="val">${esc(value)}</span>` : ""}</button>`;
+  const guide = [
+    ["Repo", "the repo Iris is locked to", true],
+    ["Legs", "agent sources and status", true],
+    ["History", "older chats in this repo", true],
+    ["New chat", "start clean in the locked repo", true],
+    ["Routing", "which leg a prompt goes to", true],
+    ["Approvals", "when a tool waits for your Allow", Boolean(onApproval)],
+    ["Theme", "the colours of the app", true],
+    ["Model ladder", "75 models by score and cost", Boolean(onLadder)],
+    ["Glossary", "what each slash command does", Boolean(onGlossary)],
+    ["Remote access", "reach this PC off the Wi-Fi", Boolean(onRemoteAccess)],
+    ["Release watch", "a GitHub release, celebrated once", Boolean(onReleaseWatch)],
+    ["Permissions", "notifications and background", Boolean(onPermissions)],
+    ["Model", "the model a manual route uses", Boolean(manual)],
+  ];
+  const lines = guide
+    .filter(([, , shown]) => shown)
+    .map(([name, what]) => `<div class="setLine"><b>${esc(name)}</b> ${esc(what)}</div>`)
+    .join("");
   openSheet(
     `<h3>Settings</h3>` +
+      (vpnNote ? `<p class="hint">${esc(vpnNote)}</p>` : "") +
+      `<div class="setGuide">${lines}</div>` +
       row("repo", "Repo", repoName || "not locked") +
-      row("legs", "Legs", "agent sources and status") +
-      row("history", "History", "older chats in this repo") +
-      row("new", "New chat", "start clean in the locked repo") +
+      row("legs", "Legs") +
+      row("history", "History") +
+      row("new", "New chat") +
       row("preset", "Routing", presetName) +
       (onApproval ? row("approval", "Approvals", approvalName || "Ask") : "") +
       row("theme", "Theme", themeName) +
-      (onPermissions ? row("perms", "Permissions", "notifications and background") : "") +
+      (onLadder ? row("ladder", "Model ladder") : "") +
+      (onGlossary ? row("glossary", "Glossary") : "") +
+      (onRemoteAccess ? row("remote", "Remote access", remote?.hint || "Checking…") : "") +
+      (onReleaseWatch ? row("release", "Release watch", releaseWatch?.on ? "On · tap to turn off" : "Off · tap to turn on") : "") +
+      (onPermissions ? row("perms", "Permissions") : "") +
       (manual ? row("model", "Model", modelName) : "") +
-      `<button type="button" class="opt" data-close>Close</button>`,
+      `${closeButtonHtml()}`,
   );
   const sheet = document.getElementById("sheet");
   if (!sheet) return;
+  if (!wideScreen()) sheet.classList.add("full");
   sheet.onclick = (ev) => {
     const t = ev.target.closest("[data-act],[data-close]");
     if (!t) return;
@@ -58,10 +97,16 @@ export function showSettingsSheet(opts) {
       preset: onPreset,
       model: onModel,
       theme: () => showThemeSheet(themeId, onTheme),
+      ladder: onLadder,
+      glossary: () => onGlossary?.(),
       perms: onPermissions,
       approval: onApproval,
+      // The row turns remote access on when it is off, and off when it is on.
+      remote: () => onRemoteAccess?.(remote?.on !== true),
+      // The release watch asks GitHub about this PC's repos, so it is a switch the owner turns on (row 52).
+      release: () => onReleaseWatch?.(releaseWatch?.on !== true),
     };
-    closeSheet();
+    // The sheet stays open: the person backs out with Back or Esc (row 74).
     handlers[t.dataset.act]?.();
   };
 }
@@ -80,15 +125,16 @@ export function showApprovalSheet(current, leg, onPick) {
         `<button type="button" class="opt${r.on ? " on" : ""}" data-level="${r.level}" ${stacked}><span class="lbl" style="flex:none">${esc(r.label)}${r.on ? " ✓" : ""}</span><span class="hint" style="display:block;margin-top:4px">${esc(r.hint)}</span>${r.limit ? `<span class="hint" style="display:block;margin-top:4px">${esc(r.limit)}</span>` : ""}</button>`,
     )
     .join("");
-  openSheet(`<h3>Approvals</h3>${note}${rows}<button type="button" class="opt" data-close>Close</button>`);
+  openSheet(`<h3>Approvals</h3>${note}${rows}${closeButtonHtml()}`);
   const sheet = document.getElementById("sheet");
   if (!sheet) return;
   sheet.onclick = (ev) => {
     const t = ev.target.closest("[data-level],[data-close]");
     if (!t) return;
     if (t.hasAttribute("data-close")) return closeSheet();
+    void playHaptic(hapticKindFor("select"));
     onPick?.(t.dataset.level);
-    closeSheet();
+    showApprovalSheet(t.dataset.level, leg, onPick);
   };
 }
 
@@ -105,15 +151,16 @@ export function showSendModeSheet(current, onPick) {
         `<button type="button" class="opt${id === current ? " on" : ""}" data-mode="${id}"><span class="lbl">${esc(m.label)}${id === current ? " ✓" : ""}</span><span class="hint">${esc(m.hint)}</span></button>`,
     )
     .join("");
-  openSheet(`<h3>While the agent is running</h3>${rows}<button type="button" class="opt" data-close>Close</button>`);
+  openSheet(`<h3>While the agent is running</h3>${rows}${closeButtonHtml()}`);
   const sheet = document.getElementById("sheet");
   if (!sheet) return;
   sheet.onclick = (ev) => {
     const t = ev.target.closest("[data-mode],[data-close]");
     if (!t) return;
     if (t.hasAttribute("data-close")) return closeSheet();
+    void playHaptic(hapticKindFor("select"));
     onPick?.(t.dataset.mode);
-    closeSheet();
+    showSendModeSheet(t.dataset.mode, onPick);
   };
 }
 
@@ -131,14 +178,15 @@ export function showThemeSheet(current, onPick) {
         `<button type="button" class="opt${id === current ? " on" : ""}" data-theme-pick="${id}"><span class="lbl">${esc(t.label)}${id === current ? " ✓" : ""}</span><span class="hint">${esc(t.hint)}</span></button>`,
     )
     .join("");
-  openSheet(`<h3>Theme</h3>${rows}<button type="button" class="opt" data-close>Close</button>`);
+  openSheet(`<h3>Theme</h3>${rows}${closeButtonHtml()}`);
   const sheet = document.getElementById("sheet");
   if (!sheet) return;
   sheet.onclick = (ev) => {
     const t = ev.target.closest("[data-theme-pick],[data-close]");
     if (!t) return;
     if (t.hasAttribute("data-close")) return closeSheet();
+    void playHaptic(hapticKindFor("select"));
     onPick?.(t.dataset.themePick);
-    closeSheet();
+    showThemeSheet(t.dataset.themePick, onPick);
   };
 }

@@ -1,5 +1,5 @@
 /**
- * Pure rules for the Android onboarding sheet. No DOM and no storage access, so they can be tested.
+ * Pure rules for the Android onboarding sheet and the Settings rows. No DOM and no storage access, so they can be tested.
  */
 
 /** Both background permissions are in place. */
@@ -19,26 +19,23 @@ export function onboardingState(perms, { done = false, force = false } = {}) {
 
 /**
  * How the phone reaches the computer right now, from the address the socket is on.
- * tailscale: stable and works anywhere. tunnel: works anywhere, but the address can change.
- * lan: only on the home network. checking: not connected yet.
+ * tunnel: works from anywhere through the Cloudflare tunnel (the address can change when the tunnel restarts).
+ * lan: only on the home network, until Remote access is turned on in Settings. checking: not connected yet.
  */
 export function remoteAccess(url) {
   const u = String(url || "");
   if (!u) return { state: "checking", on: false, text: "Checking the connection…" };
-  if (/^ws:\/\/100\./.test(u)) {
-    return { state: "tailscale", on: true, text: "On. Iris reaches your computer from anywhere, over Tailscale." };
-  }
   if (u.startsWith("wss://")) {
     return {
       state: "tunnel",
-      on: false,
-      text: "Working from anywhere through a temporary address. Set up Tailscale below for a steady connection.",
+      on: true,
+      text: "On. Iris reaches your computer from anywhere, through a secure tunnel.",
     };
   }
   return {
     state: "lan",
     on: false,
-    text: "Only on your home Wi-Fi right now. Set up Tailscale below to reach your computer from anywhere.",
+    text: "Only on your home Wi-Fi right now. Turn on Remote access in Settings to reach your computer from anywhere.",
   };
 }
 
@@ -47,4 +44,31 @@ export function notificationHint(perms, { tried = false } = {}) {
   if (perms?.notifications) return "Shows a message when a reply is ready or the agent needs you.";
   if (tried) return "Still off. Turn on notifications for Iris in app settings.";
   return "Shows a message when a reply is ready or the agent needs you.";
+}
+
+/** The text for each state the host reports for remote access (RemoteStatus.state). */
+const REMOTE_TEXT = {
+  off: "Off. Iris reaches your computer only on the home network.",
+  starting: "Starting. The tunnel address is not known yet.",
+  on: "On. Iris reaches your computer from anywhere, through a secure tunnel.",
+  restarting: "Reconnecting the tunnel.",
+  not_installed: "Needs cloudflared on this computer. Install it, then turn this on.",
+};
+
+/**
+ * The Settings row for Remote access: whether it is on, and a hint that says why. `status` is the host's RemoteStatus
+ * (enabled, state, detail). Before the host has said anything, the row says it is checking.
+ */
+export function remoteAccessRow(status) {
+  if (!status || typeof status !== "object") return { on: false, hint: "Checking…" };
+  const base = REMOTE_TEXT[status.state] ?? REMOTE_TEXT.off;
+  const detail = typeof status.detail === "string" ? status.detail.trim() : "";
+  return { on: status.enabled === true, hint: detail ? `${base} ${detail}` : base };
+}
+
+/** The Settings notice while a VPN is the active network. Null when none is. */
+export const VPN_NOTICE = "A VPN is on. Some apps stop sending notifications while one is on.";
+
+export function vpnNotice(active) {
+  return active === true ? VPN_NOTICE : null;
 }

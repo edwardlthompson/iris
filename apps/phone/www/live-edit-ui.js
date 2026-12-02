@@ -10,32 +10,61 @@ import {
   applyAgentEvents,
   applyStreamHistory,
   paintAgentStream,
+  revealQueue,
+  setHostBusy,
+  setStreamFilter,
+  showAllThoughts,
 } from "./agent-stream.js";
+import { isFollowing, paintKeepingPlace } from "./follow-scroll.js";
+import { CATEGORIES, filterActive, filterPanelHtml, readFilter } from "./live-filter.js";
 
 const feed = { lastId: 0 };
+
+/**
+ * The cursor after a reply: the newest event id the host has issued (feedHead). A head below the cursor
+ * means the host restarted, so the cursor goes back to 0. A reply without a head leaves it as it is.
+ */
+export function nextFeedCursor(current, reply) {
+  const head = Number(reply?.feedHead);
+  if (!Number.isFinite(head) || head < 0) return current;
+  if (head < current) return 0;
+  return head;
+}
 let lastData = null;
 let lastOpts = {};
 /** The frame loop that types streamed text out. Zero when no frame is pending. */
 let revealFrame = 0;
+/** The categories the filter shows, read from this device's storage on first use. Null until then. */
+let filterOn = null;
+/** Whether the filter panel is open. Kept here, so the head redraws with the panel's state. */
+let filterOpen = false;
+const FILTER_KEY = "iris.liveFilter";
+const SLIDERS =
+  `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false" fill="none" ` +
+  `stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/>` +
+  `<circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg>`;
 
 /** Paints the stream, and keeps the feed at its end when it was already there, so new text never shoves the reader. */
 function paintFeed(feedEl) {
-  const nearBottom = feedEl.scrollHeight - feedEl.scrollTop - feedEl.clientHeight < 80;
-  paintAgentStream(feedEl);
-  if (nearBottom) feedEl.scrollTop = feedEl.scrollHeight;
+  paintKeepingPlace(feedEl, () => paintAgentStream(feedEl));
 }
 
-/** Types the streamed text out a frame at a time, while the Live view is on screen and text is still to come. */
-function runReveal(feedEl) {
+/**
+ * Types the streamed text out a frame at a time, while the Live view is on screen and text is still to come.
+ * When the queue drains, the view is drawn once more, so the Show all pill and the caret go.
+ */
+function runReveal(el) {
   if (revealFrame) return;
   let last = performance.now();
   const frame = (now) => {
     revealFrame = 0;
     advanceAgentReveal(now - last);
     last = now;
-    if (!feedEl.isConnected || feedEl.offsetParent === null) return;
+    const feedEl = el.querySelector(".leFeed");
+    if (!feedEl || !feedEl.isConnected || feedEl.offsetParent === null) return;
     paintFeed(feedEl);
     if (agentRevealPending()) revealFrame = requestAnimationFrame(frame);
+    else renderLiveEditPane(el, null);
   };
   revealFrame = requestAnimationFrame(frame);
 }
@@ -45,9 +74,9 @@ export function liveFeedLastId() {
   return feed.lastId;
 }
 
-function agoLabel(ms) {
+function agoLabel(ms, now = Date.now()) {
   if (!ms) return "";
-  const sec = Math.max(0, Math.round((Date.now() - ms) / 1000));
+  const sec = Math.max(0, Math.round((now - ms) / 1000));
   if (sec < 3) return "just now";
   if (sec < 60) return `${sec}s ago`;
   const min = Math.floor(sec / 60);
@@ -55,41 +84,144 @@ function agoLabel(ms) {
   return `${Math.floor(min / 60)}h ago`;
 }
 
-function headHtml(data, active) {
+function headHtml(data, active, enabled) {
   const busy = Boolean(data?.busy);
+  // The header keeps only the state pill. The settled time is the last line of the feed (settledLine).
   const statusPill = busy
     ? `<span class="leBadge live"><i></i>LIVE</span>`
-    : `<span class="leBadge idle"><i></i>${data?.updatedAt ? `Settled · ${agoLabel(data.updatedAt)}` : "Idle"}</span>`;
+    : revealQueue()
+      ? `<span class="leBadge idle"><i></i>Finishing</span>`
+      : `<span class="leBadge idle"><i></i>Idle</span>`;
   const openBtn = active
     ? `<button type="button" class="leOpen" data-le-open="${esc(active)}">Open ${esc(active.split("/").pop())}</button>`
     : "";
-  return `<div class="leHead">${statusPill}<div class="leSpacer"></div>${openBtn}<span class="fx-stamp">${esc(clock(Date.now()))}</span></div>`;
+  const filterBtn =
+    `<button type="button" class="leFilterBtn${filterActive(enabled) ? " on" : ""}" aria-label="Filter the Live view" ` +
+    `aria-expanded="${filterOpen}" aria-controls="leFilter" data-le-filter-open>${SLIDERS}</button>`;
+  return `<div class="leHead">${statusPill}<div class="leSpacer"></div>${filterBtn}${openBtn}<span class="fx-stamp">${esc(clock(Date.now()))}</span></div>`;
 }
 
-function footHtml(data) {
-  const busy = Boolean(data?.busy);
-  return busy && data?.activity ? `<div class="fx-think"><span class="fx-pulse"></span><span>${esc(data.activity)}</span></div>` : "";
+/** The categories shown. Read once from this device's storage; storage can be blocked, which shows everything. */
+function currentFilter() {
+  if (!filterOn) {
+    let raw = null;
+    try {
+      raw = localStorage.getItem(FILTER_KEY);
+    } catch {
+      /* storage unavailable: everything is shown */
+    }
+    filterOn = readFilter(raw);
+    setStreamFilter(filterActive(filterOn) ? filterOn : null);
+  }
+  return filterOn;
+}
+
+/** Shows the given categories, remembers the choice on this device, and repaints. */
+function setCategories(el, keys) {
+  const enabled = CATEGORIES.map((c) => c.key).filter((k) => keys.includes(k));
+  filterOn = enabled;
+  setStreamFilter(filterActive(enabled) ? enabled : null);
+  try {
+    localStorage.setItem(FILTER_KEY, JSON.stringify(enabled));
+  } catch {
+    /* storage unavailable: the choice lasts until the page reloads */
+  }
+  renderLiveEditPane(el, null);
+}
+
+function toggleFilterPanel(el) {
+  filterOpen = !filterOpen;
+  const panel = el.querySelector(".leFilter");
+  if (panel) panel.hidden = !filterOpen;
+  el.querySelector("[data-le-filter-open]")?.setAttribute("aria-expanded", String(filterOpen));
+}
+
+function checkedCategories(el) {
+  return [...el.querySelectorAll("[data-le-cat]")]
+    .filter((box) => box.checked)
+    .map((box) => box.getAttribute("data-le-cat"));
+}
+
+/** The filter panel. It stays in the pane, and is shown or hidden by the head's button. */
+function panelHtml(enabled) {
+  return `<div class="leFilter" id="leFilter" role="group" aria-label="Show in the Live view"${filterOpen ? "" : " hidden"}>${filterPanelHtml(enabled)}</div>`;
+}
+
+function footHtml() {
+  // While text is still queued behind the typing, a pill lets the reader see all of it at once.
+  // Active tool/command status stays under the expanded run-card (not duplicated here).
+  const queue = revealQueue();
+  return queue
+    ? `<button type="button" class="leShowAll" data-le-show-all>${queue === "typing" ? "Typing the rest" : "Finishing"} · Show all</button>`
+    : "";
+}
+
+/**
+ * The settled line at the end of the feed: the time since the run settled. Null while a run is busy or its text is
+ * still typing out, and when there is no time to show.
+ */
+export function settledLine(data, revealing = false, now = Date.now()) {
+  if (!data || data.busy || revealing || !data.updatedAt) return null;
+  return `Settled · ${agoLabel(data.updatedAt, now)}`;
+}
+
+/** Keeps exactly one settled line, as the feed's last child, after each paint. */
+function placeSettledLine(feedEl, d) {
+  feedEl.querySelector(".leSettled")?.remove();
+  const text = settledLine(d, Boolean(revealQueue()));
+  if (text) feedEl.insertAdjacentHTML("beforeend", `<div class="leSettled">${esc(text)}</div>`);
+}
+
+/** Shows the jump-to-end control only while the reader is above the end of the feed (as the chat does). */
+function syncJumpToEnd(el) {
+  const feedEl = el.querySelector(".leFeed");
+  const btn = el.querySelector("[data-le-end]");
+  if (!feedEl || !btn) return;
+  btn.hidden = isFollowing(feedEl);
 }
 
 /** Draws the Live view into `el`. The stream itself is painted in place, so the view does not flicker. */
 export function renderLiveEditPane(el, data, opts = {}) {
   if (!el) return;
-  if (data) lastData = data;
+  if (data) {
+    lastData = data;
+    feed.lastId = nextFeedCursor(feed.lastId, data);
+  }
   lastOpts = { ...lastOpts, ...opts };
   const d = data || lastData || {};
+  setHostBusy(Boolean(d.busy));
   const active = d.activeFile || "";
+  const enabled = currentFilter();
   if (!el.querySelector(".leFeed")) {
-    el.innerHTML = `${headHtml(d, active)}<div class="leFeed" role="log" aria-live="off"></div><div class="leFoot">${footHtml(d)}</div>`;
+    el.innerHTML = `${headHtml(d, active, enabled)}${panelHtml(enabled)}<div class="leFeed" role="log" aria-live="off"></div><button type="button" class="leToEnd" data-le-end aria-label="Jump to the end of the Live view" hidden>↓</button><div class="leFoot">${footHtml(d)}</div>`;
+    el.querySelector(".leFeed").onscroll = () => syncJumpToEnd(el);
   } else {
-    el.querySelector(".leHead").outerHTML = headHtml(d, active);
+    el.querySelector(".leHead").outerHTML = headHtml(d, active, enabled);
     el.querySelector(".leFoot").innerHTML = footHtml(d);
   }
   const feedEl = el.querySelector(".leFeed");
   paintFeed(feedEl);
-  if (agentRevealPending()) runReveal(feedEl);
+  placeSettledLine(feedEl, d);
+  syncJumpToEnd(el);
+  if (agentRevealPending()) runReveal(el);
   el.onclick = (ev) => {
     const oBtn = ev.target.closest("[data-le-open]");
     if (oBtn) lastOpts.onOpenFull?.(oBtn.getAttribute("data-le-open"));
+    if (ev.target.closest("[data-le-show-all]")) {
+      showAllThoughts();
+      renderLiveEditPane(el, null);
+    }
+    if (ev.target.closest("[data-le-end]")) {
+      const f = el.querySelector(".leFeed");
+      if (f) f.scrollTop = f.scrollHeight;
+      syncJumpToEnd(el);
+    }
+    if (ev.target.closest("[data-le-filter-open]")) toggleFilterPanel(el);
+    if (ev.target.closest("[data-le-filter-all]")) setCategories(el, CATEGORIES.map((c) => c.key));
+    if (ev.target.closest("[data-le-filter-none]")) setCategories(el, []);
+  };
+  el.onchange = (ev) => {
+    if (ev.target.matches?.("[data-le-cat]")) setCategories(el, checkedCategories(el));
   };
   return agentStreamCount();
 }

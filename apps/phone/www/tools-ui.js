@@ -1,6 +1,8 @@
 /** Composer tool sheets: Legs, History, Preset, Model, Usage. */
 import { agDialLabel } from "./ag-dial.js";
+import { closeButtonHtml } from "./close-button.js";
 import { closeSheet, openSheet } from "./shell.js";
+import { staleLabel, staleTooltip } from "./usage-stale.js";
 import {
   PROGRAM_SORT_OPTIONS,
   loadProgramSort,
@@ -108,14 +110,276 @@ export function showLegsSheet(legs, { activeLeg, onAdd }) {
       return `<button type="button" class="opt${isCur ? " cur" : ""}" data-leg="${esc(l.id)}"><span class="dot${on ? " ok" : ""}"></span><span class="lbl">${esc(l.label || l.id)}<span class="sub">${esc(sub)}</span></span>${on ? (isCur ? '<span class="tag">Active</span>' : "") : '<span class="tag">Add</span>'}</button>`;
     })
     .join("");
-  openSheet(`<h3>Legs</h3>${rows || "<p class='hint'>No legs</p>"}<button type="button" class="opt" data-close>Close</button>`);
+  openSheet(`<h3>Legs</h3>${rows || "<p class='hint'>No legs</p>"}${closeButtonHtml()}`);
   bindSheet("data-leg", onAdd);
 }
 
-export function showAddWizard(leg) {
+const LEG_WIZARDS = {
+  venice: {
+    title: "Venice + LiteLLM + OpenCode (Recommended)",
+    desc: "One credit pool for Claude, Gemini, Grok, DeepSeek, Qwen, GLM, Kimi, and MiniMax — 0% gateway fee and real usage tracking.",
+    links: [
+      ["1. Open Venice", "https://venice.ai"],
+      ["API Key Guide", "https://docs.venice.ai/guides/getting-started/generating-api-key"],
+      ["LiteLLM Docs", "https://docs.litellm.ai/docs/proxy/quick_start"],
+      ["OpenCode Docs", "https://opencode.ai/docs"],
+    ],
+    referral: ["Optional: Venice Referral Program", "https://veniceaihelp.zendesk.com/hc/en-gb/articles/4530102972447-Venice-Referral-Program-How-does-it-work"],
+    envVar: "VENICE_API_KEY",
+    autoVenice: true,
+    commands: [
+      ["Install LiteLLM (auto-run by Iris)", 'uv tool install "litellm[proxy]"'],
+      ["Install OpenCode (already installed)", "npm install -g opencode-ai"],
+    ],
+  },
+  codex: {
+    title: "OpenAI Codex CLI",
+    desc: "Headless OpenAI CLI supporting GPT-5.x and o-series models without keeping a window open.",
+    links: [
+      ["OpenAI Codex GitHub", "https://github.com/openai/codex"],
+      ["OpenAI API Keys", "https://platform.openai.com/api-keys"],
+    ],
+    envVar: "OPENAI_API_KEY",
+    commands: [
+      ["Install Codex CLI", "npm install -g @openai/codex"],
+      ["Sign in with ChatGPT Plus/Pro", "codex login"],
+    ],
+  },
+  opencode: {
+    title: "OpenCode (DeepSeek)",
+    desc: "Recommended headless CLI for DeepSeek via ACP — no desktop window required.",
+    links: [
+      ["OpenCode Docs", "https://opencode.ai/docs"],
+      ["DeepSeek API Keys", "https://platform.deepseek.com/api_keys"],
+    ],
+    envVar: "DEEPSEEK_API_KEY",
+    commands: [
+      ["Install OpenCode", "npm install -g opencode-ai"],
+      ["Verify headless ACP", "opencode --version"],
+    ],
+  },
+  aider: {
+    title: "Aider (DeepSeek)",
+    desc: "Headless git-native coding CLI supporting DeepSeek models.",
+    links: [
+      ["Aider Docs", "https://aider.chat"],
+      ["DeepSeek API Keys", "https://platform.deepseek.com/api_keys"],
+    ],
+    envVar: "DEEPSEEK_API_KEY",
+    commands: [
+      ["Install Aider", "pip install aider-chat"],
+      ["Verify Aider", "aider --version"],
+    ],
+  },
+  cline: {
+    title: "Cline CLI (DeepSeek)",
+    desc: "Headless Cline CLI agent supporting DeepSeek models.",
+    links: [
+      ["Cline Docs", "https://cline.bot"],
+      ["DeepSeek API Keys", "https://platform.deepseek.com/api_keys"],
+    ],
+    envVar: "DEEPSEEK_API_KEY",
+    commands: [
+      ["Install Cline CLI", "npm install -g cline"],
+      ["Verify Cline", "cline --version"],
+    ],
+  },
+  claude: {
+    title: "Claude Code CLI",
+    desc: "Anthropic's official headless coding CLI (Claude Opus / Sonnet / Haiku).",
+    links: [["Claude Code Docs", "https://claude.ai/code"]],
+    commands: [
+      ["Install Claude Code", "npm install -g @anthropic-ai/claude-code"],
+      ["Sign in", "claude login"],
+    ],
+  },
+  cursor: {
+    title: "Cursor CLI",
+    desc: "Headless Cursor agent over ACP.",
+    links: [["Cursor Docs", "https://cursor.com"]],
+    commands: [["Sign in via Cursor CLI", "cursor agent login"]],
+  },
+  antigravity: {
+    title: "Antigravity CLI",
+    desc: "Headless Google Antigravity CLI (Gemini Pro / Flash models).",
+    links: [["Antigravity Docs", "https://antigravity.google"]],
+    commands: [["Check Antigravity CLI", "agy --version"]],
+  },
+  grok: {
+    title: "Grok Build CLI",
+    desc: "Headless xAI Grok Build CLI.",
+    links: [["xAI Console", "https://console.x.ai"]],
+    envVar: "XAI_API_KEY",
+    commands: [["Check Grok Build", "grok --version"]],
+  },
+};
+
+export function updateWizardStatus(msg) {
+  const sheet = document.getElementById("sheet");
+  if (!sheet) return;
+  const setDot = (id, ok, detail) => {
+    const row = sheet.querySelector(`#${id}`);
+    if (!row) return;
+    const dot = row.querySelector(".wizDot");
+    if (dot) dot.style.background = ok ? "var(--ok, #3fb950)" : "var(--bad, #f44747)";
+    const sub = row.querySelector(".wizSub");
+    if (sub && detail != null) sub.textContent = detail;
+  };
+  const s = msg?.stack;
+  if (s) {
+    const litellmOk = Boolean(s.litellmInstalled || s.litellmRunning);
+    const opencodeOk = Boolean(s.opencodeInstalled);
+    setDot("wizRowVenice", s.veniceKey, s.veniceKey ? "Connected" : "Paste key below");
+    setDot(
+      "wizRowLitellm",
+      litellmOk,
+      s.litellmRunning ? "Running on :4000" : s.litellmInstalled ? "Installed" : "Not installed yet",
+    );
+    setDot(
+      "wizRowOpencode",
+      opencodeOk,
+      opencodeOk
+        ? s.opencodeConfigured
+          ? "Installed & configured"
+          : "Installed"
+        : "Not installed yet",
+    );
+    // Hide install copy boxes for tools that are already installed.
+    const cmd0 = sheet.querySelector('[data-wiz-cmd="0"]');
+    if (cmd0) cmd0.hidden = litellmOk;
+    const cmd1 = sheet.querySelector('[data-wiz-cmd="1"]');
+    if (cmd1) cmd1.hidden = opencodeOk;
+  }
+  if (typeof msg?.ok === "boolean") {
+    const box = sheet.querySelector("#obVeniceStatus");
+    if (box) {
+      if (msg.ok) {
+        const list = Array.isArray(msg.steps) ? msg.steps.map((x) => `✓ ${x}`).join(" · ") : "Saved!";
+        box.style.color = "var(--ok, #3fb950)";
+        box.textContent = `✓ Success! ${list}`;
+      } else {
+        box.style.color = "var(--bad, #f44747)";
+        box.textContent = `✕ Failed: ${msg.error || "Check your key and try again."}`;
+      }
+    }
+  }
+}
+
+export function showAddWizard(leg, { send } = {}) {
+  const id = String(leg?.id || "").toLowerCase();
+  const w = LEG_WIZARDS[id] || {
+    title: leg?.label || leg?.id || "Setup leg",
+    desc: leg?.setup || "Configure this leg on the host, then Refresh.",
+    links: [],
+    commands: [],
+  };
+  const linksHtml = (w.links || [])
+    .map(([lbl, href]) => `<a class="obBtn" href="${esc(href)}" target="_blank" rel="noopener">${esc(lbl)}</a>`)
+    .join("");
+  const cmdsHtml = (w.commands || [])
+    .map(
+      ([lbl, cmd], i) =>
+        `<div data-wiz-cmd="${i}" style="margin:6px 0;padding:8px 10px;border-radius:8px;background:var(--ctl,#2d2d2d);border:1px solid var(--line,#3c3c3c)">` +
+        `<div style="font-size:12px;opacity:.75;margin-bottom:4px">${esc(lbl)}</div>` +
+        `<div style="display:flex;gap:6px;align-items:center"><code style="flex:1;min-width:0;overflow-x:auto;font-size:12px">${esc(cmd)}</code>` +
+        `<button type="button" class="obBtn" data-wiz-copy="${i}">Copy</button></div></div>`,
+    )
+    .join("");
+  const keyHtml = w.envVar
+    ? `<div style="margin:10px 0;padding:10px;border-radius:8px;border:1px solid var(--accent,#0e639c);background:rgba(14,99,156,.12)">` +
+      `<div style="font-size:12.5px;font-weight:600;margin-bottom:6px">${w.autoVenice ? "Paste Venice API Key — Iris handles LiteLLM + OpenCode automatically" : `Paste ${esc(w.envVar)} — Iris saves it on your PC`}</div>` +
+      `<div style="display:flex;gap:6px;align-items:center">` +
+      `<input id="wizKeyInput" type="password" placeholder="${esc(w.envVar)}" autocomplete="off" style="flex:1;min-width:0;padding:6px 8px;font-size:13px">` +
+      `<button type="button" class="obBtn primary" id="wizKeyBtn">${w.autoVenice ? "Set up automatically" : "Save on PC"}</button>` +
+      `</div><div id="obVeniceStatus" class="hint" style="margin-top:6px" aria-live="polite"></div></div>`
+    : "";
+  const refHtml = w.referral
+    ? `<p class="hint" style="opacity:.75">Optional (never required): <a href="${esc(w.referral[1])}" target="_blank" rel="noopener">${esc(w.referral[0])}</a></p>`
+    : "";
+
+  const dotStyle = "display:inline-block;width:10px;height:10px;border-radius:50%;flex:none;background:var(--bad,#f44747)";
+  const stackHtml = w.autoVenice
+    ? `<style>@keyframes irisSpin{to{transform:rotate(360deg)}}.wizSpin{display:inline-block;width:12px;height:12px;border:2px solid currentColor;border-top-color:transparent;border-radius:50%;animation:irisSpin .7s linear infinite;vertical-align:middle;margin-right:6px}</style>` +
+      `<div style="margin:8px 0;padding:8px 10px;border-radius:8px;background:var(--ctl,#2d2d2d);border:1px solid var(--line,#3c3c3c);font-size:13px">` +
+      `<div id="wizRowVenice" style="display:flex;align-items:center;gap:8px;padding:4px 0"><span class="wizDot" style="${dotStyle}"></span><b>Venice API Key</b><span class="wizSub" style="margin-left:auto;opacity:.75">Checking…</span></div>` +
+      `<div id="wizRowLitellm" style="display:flex;align-items:center;gap:8px;padding:4px 0"><span class="wizDot" style="${dotStyle}"></span><b>LiteLLM Proxy</b><span class="wizSub" style="margin-left:auto;opacity:.75">Checking…</span></div>` +
+      `<div id="wizRowOpencode" style="display:flex;align-items:center;gap:8px;padding:4px 0"><span class="wizDot" style="${dotStyle}"></span><b>OpenCode CLI</b><span class="wizSub" style="margin-left:auto;opacity:.75">Checking…</span></div>` +
+      `</div>`
+    : `<style>@keyframes irisSpin{to{transform:rotate(360deg)}}.wizSpin{display:inline-block;width:12px;height:12px;border:2px solid currentColor;border-top-color:transparent;border-radius:50%;animation:irisSpin .7s linear infinite;vertical-align:middle;margin-right:6px}</style>`;
+
+  const logoutHtml = w.envVar
+    ? `<button type="button" class="opt" id="wizLogoutBtn" style="color:var(--bad,#f44747)"><span class="lbl">Log out / Remove ${esc(w.envVar)}</span></button>`
+    : "";
+
   openSheet(
-    `<h3>Add ${esc(leg?.label || leg?.id || "leg")}</h3><p class="hint">${esc(leg?.setup || "Configure this leg on the host, then Refresh.")}</p><button type="button" class="opt primary" data-close><span class="lbl">Got it</span></button>`,
+    `<h3>${esc(w.title)}</h3>` +
+      `<p class="hint">${esc(w.desc)}</p>` +
+      stackHtml +
+      (linksHtml ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin:8px 0">${linksHtml}</div>` : "") +
+      keyHtml +
+      cmdsHtml +
+      refHtml +
+      logoutHtml +
+      `<button type="button" class="opt" data-close><span class="lbl">Done</span></button>`,
   );
+  if (w.autoVenice && typeof send === "function") {
+    send({ type: "venice_status" });
+  }
+
+  const sheet = document.getElementById("sheet");
+  sheet?.querySelectorAll("[data-wiz-copy]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const idx = Number(btn.getAttribute("data-wiz-copy"));
+      const cmd = w.commands?.[idx]?.[1] || "";
+      try {
+        await navigator.clipboard.writeText(cmd);
+        btn.textContent = "Copied!";
+        setTimeout(() => (btn.textContent = "Copy"), 1500);
+      } catch {
+        btn.textContent = "Select & copy";
+      }
+    });
+  });
+
+  const keyBtn = sheet?.querySelector("#wizKeyBtn");
+  keyBtn?.addEventListener("click", () => {
+    const inp = sheet.querySelector("#wizKeyInput");
+    const status = sheet.querySelector("#obVeniceStatus");
+    const key = inp?.value?.trim() || "";
+    if (!key) {
+      if (status) status.textContent = `Paste your ${w.envVar} first.`;
+      return;
+    }
+    if (typeof send !== "function") {
+      if (status) status.textContent = "Not connected to your PC host yet.";
+      return;
+    }
+    if (w.autoVenice) {
+      if (status) {
+        status.style.color = "var(--accent2, #8ec7ff)";
+        status.innerHTML = `<span class="wizSpin"></span>Verifying Venice key &amp; configuring LiteLLM + OpenCode…`;
+      }
+      send({ type: "venice_setup", apiKey: key });
+    } else {
+      if (status) {
+        status.style.color = "var(--accent2, #8ec7ff)";
+        status.innerHTML = `<span class="wizSpin"></span>Saving ${esc(w.envVar)} on your PC…`;
+      }
+      send({ type: "save_leg_key", envVar: w.envVar, apiKey: key });
+    }
+    if (inp) inp.value = "";
+  });
+
+  const logoutBtn = sheet?.querySelector("#wizLogoutBtn");
+  logoutBtn?.addEventListener("click", () => {
+    const status = sheet.querySelector("#obVeniceStatus");
+    if (typeof send !== "function") return;
+    if (status) {
+      status.style.color = "var(--muted, #aaa)";
+      status.innerHTML = `<span class="wizSpin"></span>Logging out…`;
+    }
+    send({ type: "logout_leg", leg: id, envVar: w.envVar });
+  });
 }
 
 export function showHistorySheet(conversations, activeId, { onPick, loading = false, error = "", repo = "" } = {}) {
@@ -131,7 +395,7 @@ export function showHistorySheet(conversations, activeId, { onPick, loading = fa
       ? `<p class='hint'>${esc(error)}</p>`
       : rows || "<p class='hint'>No chats for this repo.</p>";
   const title = repo ? `History · ${repo}` : "History";
-  openSheet(`<h3>${esc(title)}</h3>${body}<button type="button" class="opt" data-close>Close</button>`);
+  openSheet(`<h3>${esc(title)}</h3>${body}${closeButtonHtml()}`);
   // Bind while loading too, so Close and stale handlers never swallow taps.
   bindSheet("data-id", onPick);
 }
@@ -145,7 +409,7 @@ export function showRepoSheet(repos, currentPath, { onPick } = {}) {
       return `<button type="button" class="opt${cur}" data-path="${esc(r.path || "")}"${dis}><span class="lbl">${esc(r.name)}<span class="sub">${esc(sub)}</span></span></button>`;
     })
     .join("");
-  openSheet(`<h3>Repository</h3>${rows || "<p class='hint'>No local repos.</p>"}<button type="button" class="opt" data-close>Close</button>`);
+  openSheet(`<h3>Repository</h3>${rows || "<p class='hint'>No local repos.</p>"}${closeButtonHtml()}`);
   bindSheet("data-path", onPick);
 }
 
@@ -155,7 +419,7 @@ export function showPresetSheet(current, { onPick }) {
     return `<button type="button" class="opt${cur}" data-preset="${p.id}"><span class="lbl">${p.label}<span class="sub">${p.hint}</span></span></button>`;
   }).join("");
   openSheet(
-    `<h3>Performance mode</h3>${rows}<button type="button" class="opt" data-close>Close</button>`,
+    `<h3>Performance mode</h3>${rows}${closeButtonHtml()}`,
   );
   bindSheet("data-preset", onPick);
 }
@@ -203,7 +467,7 @@ export function showModelSheet(models, picked, { locked = false, activeLeg = "",
     ? `<p class="hint">Performance manages the model. Switch to Manual to unlock every option.</p><button type="button" class="opt primary" data-act="manual"><span class="lbl">Switch to Manual</span></button>`
     : "";
   const controls = `<div style="margin:6px 0">${legTabs}</div><input id="modelSearchInput" type="search" placeholder="Search Claude, GPT-6.2, DeepSeek, Qwen, Gemini…" style="width:100%;margin:4px 0 8px;padding:7px 10px;border-radius:8px;border:1px solid #3c3c3c;background:#1e1e1e;color:#e5e5e5" />`;
-  openSheet(`<h3>Model${locked ? " · Auto" : ""}</h3>${hint}${controls}<div id="modelRowsWrap">${ranked.map(rowHtml).join("")}</div><button type="button" class="opt" data-close>Close</button>`);
+  openSheet(`<h3>Model${locked ? " · Auto" : ""}</h3>${hint}${controls}<div id="modelRowsWrap">${ranked.map(rowHtml).join("")}</div>${closeButtonHtml()}`);
   const sheet = document.getElementById("sheet");
   const savedFilter = localStorage.getItem("iris.modelFilter") || "all";
   let curLeg = savedFilter === "all" || ranked.some((m) => m.leg === savedFilter) ? savedFilter : "all";
@@ -331,14 +595,20 @@ export function renderUsageBar(el, usage, { onOpen } = {}) {
       const n7 = p.d7Left == null ? null : Math.max(0, Math.min(100, Math.round(p.d7Left)));
       const c5 = has5 && !h5Dis ? leftColor(n5) : null;
       const c7 = leftColor(n7 ?? 0);
-      const title = has5
+      // A kept reading shows its age instead of the numbers. The ring still shows the last values.
+      const kept = Boolean(p.stale && p.asOf != null);
+      const title = kept
+        ? staleTooltip(p)
+        : has5
         ? h5Dis
           ? `${p.name || p.label}: 5h paused, period ${n7}% left`
           : `${p.name || p.label}: 5h ${n5}% · period ${n7}% left`
         : n7 == null
           ? `${p.name || p.label}: no meter`
           : `${p.name || p.label}: ${n7}% left`;
-      const nums = n7 == null
+      const nums = kept
+        ? esc(staleLabel(p.asOf, Date.now()))
+        : n7 == null
         ? `<span class="uSep">—</span>`
         : has5
         ? h5Dis
@@ -368,10 +638,12 @@ function onProgramSortClick(ev) {
 
 export function showUsageSheet(usage) {
   const products = usage?.products || [];
+  // Wide screens keep the usage sheet on the top edge; the phone gives it the full screen (row 72).
+  const wide = globalThis.matchMedia?.("(min-width: 1280px)").matches === true;
   lastUsageForSort = usage;
   if (!products.length) {
-    openSheet(`<p class="hint">No usage data yet. Pair with the host.</p><button type="button" class="opt" data-close>Close</button>`);
-    document.getElementById("sheet")?.classList.add("top");
+    openSheet(`<p class="hint">No usage data yet. Pair with the host.</p>${closeButtonHtml()}`);
+    document.getElementById("sheet")?.classList.add(wide ? "top" : "full");
     return;
   }
   const mode = loadProgramSort();
@@ -401,9 +673,9 @@ export function showUsageSheet(usage) {
       return `<div class="uSheetCard"><div class="uSheetHead">${quotaRingSvg(n5, n7, h5Dis)}<div><div class="uSheetTitle">${esc(p.name || p.label)}</div><div class="uSheetSub">${esc(p.models || "Cursor")}</div></div></div>${row7}${row5}</div>`;
     })
     .join("");
-  openSheet(`${sortRow}${cards}<button type="button" class="opt" data-close>Close</button>`);
+  openSheet(`${sortRow}${cards}${closeButtonHtml()}`);
   const sheet = document.getElementById("sheet");
   sheet?.removeEventListener("click", onProgramSortClick);
   sheet?.addEventListener("click", onProgramSortClick);
-  sheet?.classList.add("top");
+  sheet?.classList.add(wide ? "top" : "full");
 }

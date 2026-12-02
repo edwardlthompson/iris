@@ -1,0 +1,176 @@
+// The phone's side of the control channel. It makes the same bytes as packages/relay-core (test/vectors.json).
+// WebCrypto is not used: on the LAN the page is plain http, where crypto.subtle does not exist, and WebCrypto has
+// no XSalsa20-Poly1305 anyway. The primitives are the vendored @noble builds in ./vendor (MIT, see ./vendor/README.md).
+import { hkdf } from "./vendor/noble-hashes-1.8.0/hkdf.js";
+import { hmac } from "./vendor/noble-hashes-1.8.0/hmac.js";
+import { sha256 } from "./vendor/noble-hashes-1.8.0/sha2.js";
+import { xsalsa20poly1305 } from "./vendor/noble-ciphers-1.3.0/salsa.js";
+
+const AUTH_LABEL = "iris-auth|";
+const CONTROL_INFO = "iris-control|v1";
+const NONCE_LEN = 24;
+const TAG_LEN = 16;
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+
+export function hexToBytes(hex) {
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < out.length; i += 1) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  return out;
+}
+
+export function bytesToHex(bytes) {
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** The phone's answer to a challenge: HMAC-SHA256 keyed with the device token over "iris-auth|" plus the nonce. */
+export function proofFor(token, nonceHex) {
+  return bytesToHex(hmac(sha256, enc.encode(token), enc.encode(AUTH_LABEL + nonceHex)));
+}
+
+/** The session key for one connection: HKDF-SHA256 over the token, salted with the nonce. */
+export function sessionKeyFor(token, nonceHex) {
+  return hkdf(sha256, enc.encode(token), hexToBytes(nonceHex), enc.encode(CONTROL_INFO), 32);
+}
+
+/** Seals with a chosen nonce. Live messages use sealText, which always draws a fresh one. */
+export function sealWithNonce(key, nonce, plaintext) {
+  if (nonce.length !== NONCE_LEN) throw new Error("nonce must be 24 bytes");
+  const ciphertext = xsalsa20poly1305(key, nonce).encrypt(plaintext);
+  const out = new Uint8Array(NONCE_LEN + ciphertext.length);
+  out.set(nonce, 0);
+  out.set(ciphertext, NONCE_LEN);
+  return out;
+}
+
+/** Seals one control message under the session key. The result is the binary frame to send. */
+export function sealText(key, text) {
+  const nonce = new Uint8Array(NONCE_LEN);
+  crypto.getRandomValues(nonce);
+  return sealWithNonce(key, nonce, enc.encode(text));
+}
+
+/** Opens a sealed frame. Throws when the key is wrong or any byte was changed. */
+export function openText(key, sealed) {
+  if (sealed.length < NONCE_LEN + TAG_LEN) throw new Error("sealed frame too short");
+  const nonce = sealed.subarray(0, NONCE_LEN);
+  return dec.decode(xsalsa20poly1305(key, nonce).decrypt(sealed.subarray(NONCE_LEN)));
+}
+
+/**
+ * The first message a phone sends after the host's challenge: a proof when it holds a token, otherwise the six-digit
+ * code (first pairing, on the LAN only).
+ */
+export function pairReply(challenge, creds) {
+  if (creds.token) return { type: "pair", proof: proofFor(creds.token, challenge.nonce) };
+  return { type: "pair", code: creds.code };
+}
+
+/**
+ * Wraps an open socket once the session has its key. Messages sent through the wrapper go out sealed. Incoming
+ * sealed frames are opened and given to the message listeners as text. Plain text that arrives is dropped.
+ */
+export function secureSocket(socket, key) {
+  const listeners = new Set();
+  socket.addEventListener("message", (ev) => {
+    if (typeof ev.data === "string") return;
+    let text;
+    try {
+      text = openText(key, new Uint8Array(ev.data));
+    } catch {
+      socket.close(1008, "bad_seal");
+      return;
+    }
+    for (const fn of [...listeners]) fn({ data: text });
+  });
+  return {
+    get readyState() {
+      return socket.readyState;
+    },
+    send(text) {
+      socket.send(sealText(key, String(text)));
+    },
+    close(code, reason) {
+      socket.close(code, reason);
+    },
+    addEventListener(type, fn) {
+      if (type === "message") listeners.add(fn);
+      else socket.addEventListener(type, fn);
+    },
+    removeEventListener(type, fn) {
+      if (type === "message") listeners.delete(fn);
+      else socket.removeEventListener(type, fn);
+    },
+  };
+}
+
+const HEX32 = /^[0-9a-f]{32}$/;
+
+function parseJson(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Runs the pairing handshake on a socket that has just opened. The host sends a challenge first.
+ *
+ * A phone that holds a token answers with a proof and takes the sealed paired reply, so the token never crosses the
+ * wire. A phone with only the six-digit code answers with the code, and the host's plain paired reply carries the new
+ * token; the session starts from that token.
+ *
+ * Resolves { socket, msg }, with the socket wrapped for sealed traffic. Resolves null when the host refuses, the
+ * socket closes, or nothing arrives within timeoutMs; the socket is closed in that case.
+ */
+export function pairOver(socket, creds, timeoutMs) {
+  return new Promise((resolve) => {
+    let nonce = null;
+    let key = null;
+    let settled = false;
+    const finish = (paired) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      // Take the handshake listeners off before the session wrapper attaches its own.
+      socket.removeEventListener("message", onMessage);
+      socket.removeEventListener("close", onClose);
+      if (!paired) {
+        socket.close();
+        resolve(null);
+        return;
+      }
+      resolve({ socket: secureSocket(socket, paired.key), msg: paired.msg });
+    };
+    const onClose = () => finish(null);
+    const onMessage = (ev) => {
+      if (typeof ev.data !== "string") {
+        // A sealed frame is only the paired reply to a proof. Before the proof there is no key to open it with.
+        if (!key || !creds.token) return finish(null);
+        let msg;
+        try {
+          msg = JSON.parse(openText(key, new Uint8Array(ev.data)));
+        } catch {
+          return finish(null);
+        }
+        return msg.type === "paired" ? finish({ key, msg }) : finish(null);
+      }
+      const msg = parseJson(ev.data);
+      if (!nonce) {
+        if (msg?.type !== "challenge" || !HEX32.test(String(msg.nonce))) return finish(null);
+        nonce = msg.nonce;
+        if (creds.token) key = sessionKeyFor(creds.token, nonce);
+        socket.send(JSON.stringify(pairReply({ type: "challenge", nonce }, creds)));
+        return;
+      }
+      // After the challenge, plain text is only a code pairing's reply, with the new token in it.
+      const codePaired =
+        msg?.type === "paired" && !creds.token && typeof msg.token === "string" && HEX32.test(msg.token);
+      return codePaired ? finish({ key: sessionKeyFor(msg.token, nonce), msg }) : finish(null);
+    };
+    const timer = setTimeout(() => finish(null), timeoutMs);
+    socket.addEventListener("message", onMessage);
+    socket.addEventListener("close", onClose);
+  });
+}

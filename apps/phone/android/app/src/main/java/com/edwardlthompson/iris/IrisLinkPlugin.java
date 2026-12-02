@@ -5,6 +5,9 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -13,6 +16,9 @@ import android.provider.Settings;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
+import android.util.Base64;
+import android.view.HapticFeedbackConstants;
+import androidx.activity.result.ActivityResult;
 import androidx.core.app.ActivityCompat;
 import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.ContextCompat;
@@ -21,7 +27,9 @@ import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
 import org.json.JSONException;
@@ -67,7 +75,8 @@ public class IrisLinkPlugin extends Plugin {
       call.reject("no host urls");
       return;
     }
-    IrisLinkService.start(getContext(), urls, token);
+    // The gist ID lets the service read the sealed tunnel address itself while the page is paused.
+    IrisLinkService.start(getContext(), urls, token, call.getString("gist", ""));
     call.resolve();
   }
 
@@ -87,21 +96,23 @@ public class IrisLinkPlugin extends Plugin {
   }
 
   /**
-   * Opens one of the setup pages from the onboarding sheet in the system browser or Play Store.
-   * Only the Tailscale pages are allowed, so the web page cannot send the phone anywhere else.
+   * Settings: whether a VPN is the active network, for the notice. Reads the network state only, which the manifest
+   * already allows (ACCESS_NETWORK_STATE).
    */
   @PluginMethod
-  public void openUrl(PluginCall call) {
-    String url = call.getString("url", "");
-    Uri uri = Uri.parse(url == null ? "" : url);
-    boolean allowed = "https".equals(uri.getScheme())
-        && ("play.google.com".equals(uri.getHost()) || "tailscale.com".equals(uri.getHost()));
-    if (!allowed || getActivity() == null) {
-      call.reject("url not allowed");
-      return;
-    }
-    getActivity().startActivity(new Intent(Intent.ACTION_VIEW, uri));
-    call.resolve();
+  public void vpn(PluginCall call) {
+    JSObject out = new JSObject();
+    out.put("active", vpnActive());
+    call.resolve(out);
+  }
+
+  private boolean vpnActive() {
+    ConnectivityManager cm = (ConnectivityManager) getContext().getSystemService(Context.CONNECTIVITY_SERVICE);
+    if (cm == null) return false;
+    Network network = cm.getActiveNetwork();
+    if (network == null) return false;
+    NetworkCapabilities caps = cm.getNetworkCapabilities(network);
+    return caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
   }
 
   /** Onboarding: which of the two background permissions are already in place. */
@@ -203,6 +214,36 @@ public class IrisLinkPlugin extends Plugin {
     call.resolve();
   }
 
+  /**
+   * Haptic feedback for an app event (haptics.js). The kind maps to a system feedback constant; the system still
+   * applies the user's haptic setting.
+   */
+  @PluginMethod
+  public void haptic(PluginCall call) {
+    int constant = hapticConstant(call.getString("kind", ""), Build.VERSION.SDK_INT);
+    Activity activity = getActivity();
+    if (constant >= 0 && activity != null) {
+      activity.runOnUiThread(() -> {
+        if (activity.getWindow() != null) activity.getWindow().getDecorView().performHapticFeedback(constant);
+      });
+    }
+    call.resolve();
+  }
+
+  /** The system feedback constant for a haptic kind, with fallbacks for older Android. -1 for a kind it does not know. */
+  static int hapticConstant(String kind, int sdkInt) {
+    if (kind == null) return -1;
+    switch (kind) {
+      case "send": return HapticFeedbackConstants.VIRTUAL_KEY;
+      case "done": return sdkInt >= 30 ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.KEYBOARD_TAP;
+      case "attention": return HapticFeedbackConstants.LONG_PRESS;
+      case "error": return sdkInt >= 30 ? HapticFeedbackConstants.REJECT : HapticFeedbackConstants.LONG_PRESS;
+      case "stop": return HapticFeedbackConstants.CONTEXT_CLICK;
+      case "select": return sdkInt >= 34 ? HapticFeedbackConstants.SEGMENT_TICK : HapticFeedbackConstants.CLOCK_TICK;
+      default: return -1;
+    }
+  }
+
   private void startRecognizer(PluginCall call) {
     destroyRecognizer();
     // A new listen ends the one still waiting, so its JavaScript promise is not left pending.
@@ -297,6 +338,63 @@ public class IrisLinkPlugin extends Plugin {
       return false;
     }
     return NotificationManagerCompat.from(context).areNotificationsEnabled();
+  }
+
+  private byte[] pendingImageBytes;
+
+  /** Open Android's native folder/file picker (ACTION_CREATE_DOCUMENT) and write a PNG image to the chosen location. */
+  @PluginMethod
+  public void saveImage(PluginCall call) {
+    String filename = call.getString("filename", "iris-model-ladder.png");
+    String base64 = call.getString("base64", "");
+    if (base64 == null || base64.isEmpty()) {
+      call.reject("base64 image data is required");
+      return;
+    }
+    try {
+      pendingImageBytes = Base64.decode(base64, Base64.DEFAULT);
+    } catch (IllegalArgumentException e) {
+      call.reject("Invalid base64 image data");
+      return;
+    }
+    Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+    intent.addCategory(Intent.CATEGORY_OPENABLE);
+    intent.setType("image/png");
+    intent.putExtra(Intent.EXTRA_TITLE, filename);
+    startActivityForResult(call, intent, "onSaveImageResult");
+  }
+
+  @ActivityCallback
+  private void onSaveImageResult(PluginCall call, ActivityResult result) {
+    byte[] bytes = pendingImageBytes;
+    pendingImageBytes = null;
+    if (call == null) return;
+    if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null || result.getData().getData() == null) {
+      JSObject out = new JSObject();
+      out.put("saved", false);
+      out.put("cancelled", true);
+      call.resolve(out);
+      return;
+    }
+    Uri uri = result.getData().getData();
+    if (bytes == null) {
+      call.reject("Image data expired");
+      return;
+    }
+    try (OutputStream os = getContext().getContentResolver().openOutputStream(uri)) {
+      if (os == null) {
+        call.reject("Could not open destination file");
+        return;
+      }
+      os.write(bytes);
+      os.flush();
+      JSObject out = new JSObject();
+      out.put("saved", true);
+      out.put("uri", uri.toString());
+      call.resolve(out);
+    } catch (Exception e) {
+      call.reject("Failed to write PNG: " + e.getMessage());
+    }
   }
 
   private boolean batteryUnrestricted() {

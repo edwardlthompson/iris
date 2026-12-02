@@ -1,0 +1,93 @@
+import { readFileSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+
+const www = join(dirname(fileURLToPath(import.meta.url)), "..", "www");
+const sw = readFileSync(join(www, "sw.js"), "utf8");
+
+/** The strings in the ASSETS array of sw.js, without their "./" prefix. */
+function precached(): Set<string> {
+  const block = /const ASSETS = \[([\s\S]*?)\];/.exec(sw)?.[1] ?? "";
+  return new Set([...block.matchAll(/"\.\/([^"]+)"/g)].map((m) => m[1]));
+}
+
+/** The local files a page or module loads: its script and stylesheet links, and its relative imports. */
+function localRefs(file: string): string[] {
+  const src = readFileSync(join(www, file), "utf8");
+  const refs = [...src.matchAll(/\b(?:href|src)="\.\/([^"]+)"/g)].map((m) =>
+    m[1].replace(/\?.*$/, ""),
+  );
+  const imports = [...src.matchAll(/\bfrom\s+"(\.\/[^"]+)"|\bimport\s+"(\.\/[^"]+)"/g)].map(
+    (m) => m[1] ?? m[2],
+  );
+  return [
+    ...refs,
+    ...imports.map((spec) =>
+      relative(www, join(www, dirname(file), spec.replace(/\?.*$/, ""))).replaceAll("\\", "/"),
+    ),
+  ];
+}
+
+/** Every local file the page loads, following imports from index.html and boot.js to the end. */
+function pageFiles(): Set<string> {
+  const seen = new Set<string>();
+  const queue = ["index.html", "boot.js"];
+  while (queue.length) {
+    const file = queue.pop() as string;
+    if (seen.has(file)) continue;
+    seen.add(file);
+    if (file.endsWith(".js") || file.endsWith(".html")) queue.push(...localRefs(file));
+  }
+  return seen;
+}
+
+describe("the service worker caches what the page loads", () => {
+  it("caches every local script and stylesheet the page loads, so the shell works offline", () => {
+    const cached = precached();
+    const missing = [...pageFiles()].filter((f) => /\.(js|css)$/.test(f) && !cached.has(f));
+    expect(missing).toEqual([]);
+  });
+
+  it("caches the Sprint 22 and Sprint 23 modules", () => {
+    const cached = precached();
+    for (const file of [
+      "live-filter.js",
+      "follow-scroll.js",
+      "desktop-permissions.js",
+      "wake-lock.js",
+    ]) {
+      expect(cached.has(file)).toBe(true);
+    }
+  });
+
+  it("caches the Sprint 24 modules", () => {
+    const cached = precached();
+    for (const file of ["rung-walk.js", "haptics.js"]) {
+      expect(cached.has(file)).toBe(true);
+    }
+  });
+
+  it("caches the Sprint 26 module that reads the sealed tunnel address", () => {
+    expect(precached().has("tunnel-address.js")).toBe(true);
+  });
+
+  it("caches the Sprint 28 release celebration modules", () => {
+    const cached = precached();
+    expect(precached().has("notify-text.js")).toBe(true);
+    for (const file of ["celebrate.js", "celebrate-logic.js"]) {
+      expect(cached.has(file)).toBe(true);
+    }
+  });
+
+  it("caches the Sprint 28 frontier ladder modules", () => {
+    const cached = precached();
+    for (const file of ["ladder-data.js", "ladder-model.js", "ladder-view.js"]) {
+      expect(cached.has(file)).toBe(true);
+    }
+  });
+
+  it("bumps the shell cache name past v100 when the list changes", () => {
+    expect(sw).toMatch(/const CACHE = "iris-shell-v135";/);
+  });
+});

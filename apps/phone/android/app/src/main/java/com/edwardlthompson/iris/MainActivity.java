@@ -2,6 +2,7 @@ package com.edwardlthompson.iris;
 
 import android.os.Bundle;
 import android.view.View;
+import android.view.WindowManager;
 import android.webkit.WebView;
 import androidx.activity.OnBackPressedCallback;
 import com.getcapacitor.BridgeActivity;
@@ -63,12 +64,15 @@ public class MainActivity extends BridgeActivity {
   @Override
   public void onResume() {
     super.onResume();
+    // The screen stays on while Iris is open, so a reply can be read without touching the phone.
+    getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     IrisLinkService.setAppForeground(true);
   }
 
   @Override
   public void onPause() {
     IrisLinkService.setAppForeground(false);
+    getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     super.onPause();
   }
 }

@@ -95,7 +95,7 @@ describe("program sort persistence", () => {
 });
 
 describe("nativeUrls", () => {
-  it("orders tunnel, then LAN, then adb loopback, and drops 172.31 addresses", () => {
+  it("orders LAN, then the tunnel, then adb loopback, and drops 172.31 addresses", () => {
     const urls = nativeUrls([
       { rung: "lan", ws: "ws://127.0.0.1:7842" },
       { rung: "lan", ws: "ws://192.168.1.20:7842" },
@@ -103,8 +103,8 @@ describe("nativeUrls", () => {
       { rung: "tunnel", ws: "wss://host.example.test" },
     ]);
     expect(urls).toEqual([
-      "wss://host.example.test",
       "ws://192.168.1.20:7842",
+      "wss://host.example.test",
       "ws://127.0.0.1:7842",
     ]);
   });

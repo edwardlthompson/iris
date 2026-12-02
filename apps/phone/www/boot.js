@@ -1,6 +1,7 @@
 import {
   bindShell,
   closeSheet,
+  openSheet,
   setConnOk,
   setGateOpen,
   setMode,
@@ -8,22 +9,38 @@ import {
   setStatusMsg,
   setUnread,
 } from "./shell.js";
+import { notificationOptions, showDesktopPermissions } from "./desktop-permissions.js";
+import { turnNoticeBody } from "./notify-text.js";
+import { paintSlashPreview } from "./slash-preview.js";
+import { glossaryHtml } from "./glossary-sheet.js";
+import { setKeepAwakeEnabled, startKeepAwake } from "./wake-lock.js";
 import { renderActionBar, renderQuestions, renderQueue } from "./bars-ui.js";
 import {
+  ensureNativeLink,
   isNativeApp,
   isNativeLinkRunning,
+  nativeVpnActive,
   pairedRungs,
   startNativeLink,
   stopNativeLink,
 } from "./native-link.js";
+import { remoteAccessRow, vpnNotice } from "./onboarding-state.js";
+import { hapticKindFor, playHaptic } from "./haptics.js";
+import { walkFromLastGood } from "./rung-walk.js";
+import { isTunnelRung, rungLabel, rungOrder } from "./rung-order.js";
 import {
   openOnboarding,
+  openVeniceSetupSheet,
   receiveCliInstallResult,
   receiveCliProgress,
   receiveCliStatus,
+  receiveVeniceSetupResult,
   setCliSender,
 } from "./onboarding.js";
 import { singleFlight } from "./single-flight.js";
+import { pairOver } from "./secure-channel.js";
+import { addressRung, createGistPoller, fetchGistAddress, newerAddress, withTunnelRung } from "./tunnel-address.js";
+import { escalatePayload } from "./escalate-ui.js";
 import { renderChat, setRunBusy, setRunStage } from "./chat-ui.js";
 import { bindVoice } from "./voice-ui.js";
 import { renderChangedFiles, renderEditorTabs, renderFileHits, showDiff, showWorkspaceFile, hideWorkspaceFile } from "./files-ui.js";
@@ -39,13 +56,29 @@ import {
   showAddWizard,
   showHistorySheet,
   showLegsSheet,
+  updateWizardStatus,
   showModelSheet,
   showPresetSheet,
   showRepoSheet,
   showUsageSheet,
 } from "./tools-ui.js";
+import { createCelebrator } from "./celebrate.js";
+import { createLadder } from "./ladder-view.js";
 
 bindVoice();
+
+// The release celebration: confetti and a cheer when a release from a repo Iris is locked to finishes (row 34).
+const celebrator = createCelebrator({ status: (text) => setStatusMsg(text) });
+let poolModels = [];
+// The frontier ladder overlay, opened from Settings (row 35). Availability uses both connected legs and funded Venice pool models.
+const ladder = createLadder({
+  getLegs: () => legs,
+  getPoolModels: () => {
+    const veniceDial = usage?.products?.find((p) => p.id === "venice");
+    if (veniceDial && Number(veniceDial.d7Left) <= 0) return [];
+    return poolModels;
+  },
+});
 
 const form = document.getElementById("pair-form");
 const codeEl = document.getElementById("gateInput");
@@ -110,6 +143,7 @@ function paintQueue() {
       sawBusy = false;
       queued = [];
       ws?.send(JSON.stringify({ type: "stop" }));
+      void playHaptic("stop");
       paintQueue();
       setStatusMsg("Stop requested");
       return;
@@ -127,6 +161,14 @@ function flushQueue() {
 }
 
 let ws = null;
+/** The host's remote-access status (RemoteStatus), from the paired, status and remote_access messages. */
+let remoteStatus = null;
+/** The repo's commands with their descriptions, from the host (slash_commands). Null until the first list arrives. */
+let slashCommands = null;
+/** True while the glossary sheet waits for the command list to arrive. */
+let glossaryWaiting = false;
+/** The host's release watch switch: { on }. Off until the owner turns it on. */
+let releaseWatchStatus = null;
 let chatPoll = null;
 let legs = [];
 let models = [];
@@ -286,6 +328,7 @@ function applySnap(payload) {
   legs = payload.legs || [];
   if (document.querySelector("#sheet h3")?.textContent === "Legs") paintLegs();
   models = payload.models || models;
+  if (Array.isArray(payload.poolModels)) poolModels = payload.poolModels;
   if (payload.usage) usage = payload.usage;
   // Do not let host credit-best overwrite Performance→model mapping.
   if (payload.pickedModel && isManual(preset)) pickedModel = payload.pickedModel;
@@ -296,6 +339,8 @@ function applySnap(payload) {
 function connect(wsUrl, timeoutMs = 8000) {
   return new Promise((resolve, reject) => {
     const socket = new WebSocket(wsUrl);
+    // Sealed control frames arrive as bytes, so ask for an ArrayBuffer rather than a Blob.
+    socket.binaryType = "arraybuffer";
     const t = setTimeout(() => {
       socket.close();
       reject(new Error("timeout"));
@@ -368,6 +413,7 @@ function sendPrompt(text, extra = {}) {
   }
   if (isManual(preset)) payload.model = pickedModel;
   ws.send(JSON.stringify(payload));
+  void playHaptic("send");
   setStatusMsg(isManual(preset) ? `Sending · ${modelShortLabel(pickedModel)}…` : "Sending · auto…");
 }
 
@@ -445,10 +491,12 @@ function applyPaired(msg) {
   // The host's current rungs (a tunnel URL changes when cloudflared restarts): remember them for the next walk.
   const fresh = pairedRungs(msg);
   if (fresh) localStorage.setItem("iris.rungs", JSON.stringify(fresh));
+  // The secret gist that holds this device's sealed tunnel address, for a walk off the LAN.
+  if (typeof msg.remote?.gist === "string" && msg.remote.gist) localStorage.setItem("iris.gist", msg.remote.gist);
   setGateOpen(false);
   // Android: the foreground service keeps its own socket so turn notifications arrive in the background.
   // Start it only if it is not already running, so a resume does not drop a working native socket.
-  if (!isNativeLinkRunning()) void startNativeLink(savedRungs(), localStorage.getItem("iris.deviceToken") || "");
+  if (!isNativeLinkRunning()) void startNativeLink(savedRungs(), localStorage.getItem("iris.deviceToken") || "", savedGist());
   // Host preferences always apply, so a leg or model changed on the desktop is picked up on reconnect.
   applyShared(msg.prefs);
   // A device that joins in the middle of a prompt asks for the recent activity, so it can scroll back.
@@ -480,6 +528,13 @@ function bindSocket(socket) {
     } catch {
       return;
     }
+    void playHaptic(hapticKindFor(msg.type));
+    // paired and status carry the host's remote-access state; a remote_access message is the new state itself.
+    if (msg.remoteAccess !== undefined) remoteStatus = msg.remoteAccess;
+    if (msg.type === "remote_access") remoteStatus = msg;
+    if (msg.releaseWatch !== undefined) releaseWatchStatus = msg.releaseWatch;
+    if (msg.type === "release_watch") releaseWatchStatus = msg;
+    if (msg.type === "release") celebrator.onRelease(msg);
     if (msg.type === "paired") {
       applyPaired(msg);
     } else if (msg.type === "setup_result") {
@@ -490,6 +545,11 @@ function bindSocket(socket) {
       receiveCliProgress(msg);
     } else if (msg.type === "cli_install_result") {
       receiveCliInstallResult(msg);
+    } else if (msg.type === "venice_status_result") {
+      updateWizardStatus(msg);
+    } else if (msg.type === "venice_setup_result") {
+      receiveVeniceSetupResult(msg);
+      updateWizardStatus(msg);
     } else if (msg.type === "prefs") {
       applyShared(msg);
     } else if (msg.type === "status") {
@@ -508,6 +568,10 @@ function bindSocket(socket) {
       showStreamHistory(msg.turns);
     } else if (msg.type === "agent_events") {
       pushAgentEvents(msg.events);
+    } else if (msg.type === "slash_commands") {
+      slashCommands = msg.commands || [];
+      paintSlashPreview(document.getElementById("slashPreview"), promptEl?.value || "", slashCommands);
+      if (glossaryWaiting) openGlossary();
     } else if (msg.type === "live_edit") {
       lastLiveData = msg;
       renderLiveEditPane(document.getElementById("paneLiveView"), msg, {
@@ -534,7 +598,7 @@ function bindSocket(socket) {
         lastTurnNotifiedAt = Date.now();
         const dest = legLabel(msg.leg);
         // Fires only on the final reply: the host sends turn_complete when a turn settles.
-        notifyShade(`Iris · ${dest}`, msg.text || `${msg.model || dest} replied`);
+        notifyShade(`Iris · ${dest}`, turnNoticeBody(msg, dest));
       }
     } else if (msg.type === "diff") {
       showDiff(msg);
@@ -608,12 +672,25 @@ function bindSocket(socket) {
           pinnedLiveFile = name;
           setLiveMode(true);
         },
+        onEscalate: () => {
+          if (ws?.readyState !== 1) return;
+          sending = true;
+          holdRun = true;
+          sawBusy = false;
+          holdSince = Date.now();
+          setRunStage("Running again on a stronger model…");
+          paintQueue();
+          ws.send(JSON.stringify(escalatePayload(preset, activeLeg)));
+          void playHaptic("send");
+          setStatusMsg("Sending · stronger model…");
+        },
         onStop: () => {
           sending = false;
           holdRun = false;
           sawBusy = false;
           queued = [];
           ws?.send(JSON.stringify({ type: "stop" }));
+          void playHaptic("stop");
           paintQueue();
           setStatusMsg("Stop requested");
         },
@@ -758,9 +835,12 @@ function paintLegs() {
       pushPrefs();
       const leg = legs.find((l) => l.id === id);
       setStatusMsg(`Leg · ${leg?.label || activeLeg}`);
-      if (!(leg?.connected || leg?.enabled)) {
-        ws?.send(JSON.stringify({ type: "setup", leg: activeLeg }));
-        showAddWizard(leg || { id, label: id, setup: "Iris is starting the tool for this leg." });
+      if (id === "venice" || !(leg?.connected || leg?.enabled)) {
+        const sendHost = (m) => ws?.send(JSON.stringify(m));
+        if (id !== "venice") ws?.send(JSON.stringify({ type: "setup", leg: activeLeg }));
+        requestAnimationFrame(() =>
+          showAddWizard(leg || { id, label: id, setup: "Iris is starting the tool for this leg." }, { send: sendHost }),
+        );
       }
     },
   });
@@ -842,7 +922,9 @@ function openApprovalSheet() {
   });
 }
 
-function openSettings() {
+async function openSettings() {
+  // The VPN notice needs the Android app's answer; elsewhere it is simply absent.
+  const vpn = await nativeVpnActive();
   showSettingsSheet({
     repoName: lockedRepo?.name || localStorage.getItem("iris.repoName") || "",
     presetName: presetLabel(preset),
@@ -860,7 +942,30 @@ function openSettings() {
     themeId: currentTheme(),
     themeName: THEMES[currentTheme()]?.label || "Cyberpunk",
     onTheme: applyTheme,
-    onPermissions: isNativeApp() ? () => void openOnboarding({ force: true }) : null,
+    onLadder: () => ladder.open(),
+    onGlossary: () => openGlossary(),
+    remote: remoteAccessRow(remoteStatus),
+    releaseWatch: releaseWatchStatus,
+    onReleaseWatch: (enabled) => {
+      if (!ws || ws.readyState !== WebSocket.OPEN) {
+        setStatusMsg("Not connected to the computer yet.");
+        return;
+      }
+      ws.send(JSON.stringify({ type: "release_watch", enabled }));
+    },
+    onRemoteAccess: (enabled) => {
+      if (!ws || ws.readyState !== WebSocket.OPEN) {
+        setStatusMsg("Not connected to the computer yet.");
+        return;
+      }
+      ws.send(JSON.stringify({ type: "remote_access", enabled }));
+    },
+    vpnNote: vpnNotice(vpn),
+    onPermissions: isNativeApp()
+      ? () => void openOnboarding({ force: true })
+      : isDesktop()
+        ? () => showDesktopPermissions({ openSheet, closeSheet, onKeepAwake: setKeepAwakeEnabled })
+        : null,
     approvalName: APPROVAL_LABELS[approval],
     onApproval: openApprovalSheet,
     onModel: () => {
@@ -927,9 +1032,11 @@ const resumeWalk = singleFlight((token) => {
   });
 });
 function reconnectNow() {
-  if (ws) return;
   const token = localStorage.getItem("iris.deviceToken") || "";
   if (!token) return;
+  // Android: the native service can end while the app is away, so check it on return. Not awaited: the walk does not wait for it.
+  void ensureNativeLink(savedRungs(), token, savedGist());
+  if (ws) return;
   void resumeWalk(token);
 }
 document.addEventListener("visibilitychange", () => {
@@ -943,7 +1050,12 @@ function notifyShade(title, body) {
   // Backgrounded with the native link up: IrisLinkService posts this notification itself.
   if (isNativeLinkRunning() && document.hidden) return;
   if (typeof Notification === "undefined") return;
-  const opts = { body, tag: "iris-turn", icon: "./icon-512.png", badge: "./icon-512.png" };
+  const opts = notificationOptions({
+    body,
+    tag: "iris-turn",
+    icon: "./icon-512.png",
+    badge: "./icon-512.png",
+  });
   const fire = () => {
     if (Notification.permission !== "granted") return;
     if ("serviceWorker" in navigator && navigator.serviceWorker.controller) {
@@ -1024,6 +1136,20 @@ function savedRungs() {
   return [{ rung: "lan", ws: url }];
 }
 
+function savedGist() {
+  return (localStorage.getItem("iris.gist") || "").trim();
+}
+
+/** The newest tunnel address seen, kept so an older sealed address cannot roll the link back. */
+function savedAddressSeen() {
+  try {
+    const seen = JSON.parse(localStorage.getItem("iris.addressSeen") || "null");
+    return seen && typeof seen.ts === "number" ? seen : null;
+  } catch {
+    return null;
+  }
+}
+
 function isDesktop() {
   return !!(
     window.__TAURI_INTERNALS__ ||
@@ -1032,62 +1158,16 @@ function isDesktop() {
   );
 }
 
-function isTunnel(rung) {
-  return rung?.rung === "tunnel" || String(rung?.ws || "").startsWith("wss://");
-}
-
-/** A Tailscale address (100.x): private and stable, so it is tried before the tunnel. */
-function isTailscale(rung) {
-  return rung?.rung === "tailscale" || String(rung?.ws || "").startsWith("ws://100.");
-}
-
-/** Phones try Tailscale first, then the tunnel, then LAN. 127.0.0.1 is the USB reverse and dies when the cable comes out. */
-function remoteOrder(rungs) {
-  const usable = rungs.filter((r) => r?.ws && !String(r.ws).includes("172.31.") && !String(r.ws).includes("127.0.0.1"));
-  const tailscale = usable.filter(isTailscale);
-  const tunnel = usable.filter((r) => !isTailscale(r) && isTunnel(r));
-  const lan = usable.filter((r) => !isTailscale(r) && !isTunnel(r));
-  return [...tailscale, ...tunnel, ...lan];
-}
-
+/** Connects, then runs the pairing handshake: a proof when there is a token, else the six-digit code. */
 function openPaired(wsUrl, code, token, timeoutMs) {
-  return connect(wsUrl, timeoutMs).then(
-    (socket) =>
-      new Promise((resolve) => {
-        let settled = false;
-        let last = null;
-        const finish = (ok) => {
-          if (settled) return;
-          settled = true;
-          socket.removeEventListener("message", onMsg);
-          socket.removeEventListener("close", onClose);
-          if (!ok) socket.close();
-          resolve(ok ? { socket, msg: last } : null);
-        };
-        const onMsg = (ev) => {
-          try {
-            const msg = JSON.parse(String(ev.data));
-            last = msg;
-            if (msg.type === "paired") finish(true);
-            else if (msg.type === "error") finish(false);
-          } catch {
-            /* ignore non-json */
-          }
-        };
-        const onClose = () => finish(false);
-        socket.addEventListener("message", onMsg);
-        socket.addEventListener("close", onClose);
-        setTimeout(() => finish(false), timeoutMs);
-        socket.send(JSON.stringify(token ? { type: "pair", token } : { type: "pair", code }));
-      }),
-  );
+  return connect(wsUrl, timeoutMs).then((socket) => pairOver(socket, token ? { token } : { code }, timeoutMs));
 }
 
-/** Move off the tunnel only onto a real LAN address. Never onto 127.0.0.1. */
+/** Move off the tunnel only onto a real LAN address. Never onto 127.0.0.1, and never onto another tunnel. */
 async function upgradeFromTunnel(local, code, token) {
   const held = ws;
   for (const rung of local) {
-    if (!rung?.ws || String(rung.ws).includes("127.0.0.1") || ws !== held) continue;
+    if (!rung?.ws || String(rung.ws).includes("127.0.0.1") || isTunnelRung(rung) || ws !== held) continue;
     try {
       const opened = await openPaired(rung.ws, code, token, 2500);
       if (!opened?.socket || ws !== held) {
@@ -1110,33 +1190,68 @@ async function upgradeFromTunnel(local, code, token) {
 
 async function walkRungs(rungs, code, token) {
   localStorage.setItem("iris.rungs", JSON.stringify(rungs));
-  const order = isDesktop() ? rungs.filter((r) => r?.ws) : remoteOrder(rungs);
-  if (!isDesktop()) {
-    // Tailscale first. It is already the best path, so no background upgrade is needed after it connects.
-    const tailnet = order.find(isTailscale);
-    if (tailnet) {
-      activeRung = "tailscale";
-      if (await tryPair(code, tailnet.ws, { silent: true, token })) return true;
-    }
-    const tunnel = order.find(isTunnel);
-    if (tunnel) {
-      activeRung = "tunnel";
-      if (await tryPair(code, tunnel.ws, { silent: true, token })) {
+  // The rung that worked last time is tried first; the rest follow in their usual order (LAN, then the tunnels).
+  const order = walkFromLastGood(
+    isDesktop() ? rungs : rungOrder(rungs, { loopback: false }),
+    localStorage.getItem("iris.ws") || "",
+  );
+  for (const rung of order) {
+    if (!rung?.ws) continue;
+    activeRung = rungLabel(rung);
+    if (await tryPair(code, rung.ws, { silent: true, token })) {
+      // Connected over a tunnel: move to a LAN rung in the background when one is reachable.
+      if (!isDesktop() && isTunnelRung(rung)) {
         void upgradeFromTunnel(
-          order.filter((r) => r !== tunnel),
+          order.filter((r) => r !== rung),
           code,
           token,
         );
-        return true;
       }
+      return true;
     }
   }
-  for (const rung of order) {
-    if (!rung?.ws) continue;
-    activeRung = String(rung.ws).includes("127.0.0.1") ? "adb" : rung.rung || "lan";
-    if (await tryPair(code, rung.ws, { silent: true, token })) return true;
+  // Every saved rung failed. Off the LAN the saved tunnel address can be out of date, and the sealed address in the gist is the current one.
+  return token ? tryGistAddress(code, token) : false;
+}
+
+/** When the gist may be read again: a check that brings nothing new waits longer (tunnel-address.js). */
+const gistPoller = createGistPoller();
+
+/**
+ * Reads the host's current tunnel address from the sealed gist, saves it as the cf-tunnel rung, and tries it. The saved
+ * rungs hold the newest address, so the next walk tries it first even if this attempt fails.
+ */
+async function tryGistAddress(code, token) {
+  const gistId = savedGist();
+  if (!gistId || !gistPoller.due()) return false;
+  const etag = localStorage.getItem("iris.gistEtag") || null;
+  const result = await fetchGistAddress({ gistId, token, etag });
+  if (result.status !== "ok") {
+    gistPoller.noteNoProgress();
+    return false;
   }
-  return false;
+  if (result.etag) localStorage.setItem("iris.gistEtag", result.etag);
+  const next = newerAddress(savedAddressSeen(), result.address);
+  if (next !== result.address) {
+    gistPoller.noteNoProgress();
+    return false;
+  }
+  localStorage.setItem("iris.addressSeen", JSON.stringify(next));
+  const rung = addressRung(next);
+  localStorage.setItem("iris.rungs", JSON.stringify(withTunnelRung(savedRungs(), rung)));
+  if (!rung) {
+    // Withdrawn: the host has no tunnel up, so there is nothing to connect to yet.
+    gistPoller.noteNoProgress();
+    return false;
+  }
+  activeRung = rungLabel(rung);
+  if (!(await tryPair(code, rung.ws, { silent: true, token }))) {
+    gistPoller.noteNoProgress();
+    return false;
+  }
+  gistPoller.noteProgress();
+  if (!isDesktop()) void upgradeFromTunnel(savedRungs(), code, token);
+  return true;
 }
 
 /** Auto-login: prefer live host code, else last saved localStorage pair. */
@@ -1302,5 +1417,24 @@ document.getElementById("tabPane")?.addEventListener("click", () => {
 });
 
 syncLiveModeUi();
+startKeepAwake();
 globalThis.__IRIS_PHONE_BOOT__ = true;
 paintOpenFiles();
+
+promptEl?.addEventListener("input", () => {
+  const text = promptEl.value || "";
+  if (text.startsWith("/") && !slashCommands && ws?.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({ type: "slash_commands" }));
+  }
+  paintSlashPreview(document.getElementById("slashPreview"), text, slashCommands || []);
+});
+
+/** Opens the glossary sheet. The command list is asked for once; the sheet repaints when it arrives. */
+function openGlossary() {
+  if (!slashCommands && ws?.readyState === WebSocket.OPEN) {
+    glossaryWaiting = true;
+    ws.send(JSON.stringify({ type: "slash_commands" }));
+  }
+  glossaryWaiting = !slashCommands;
+  openSheet(glossaryHtml(slashCommands || []));
+}
