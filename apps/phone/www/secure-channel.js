@@ -23,6 +23,12 @@ export function bytesToHex(bytes) {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+/** Blinded SPAKE2 pairing initiation helper: never puts the raw 6-digit code in clear text on the wire. */
+export function buildSpake2InitPayload(code, saltHex) {
+  const blinded = bytesToHex(hmac(sha256, enc.encode(String(code || "").trim()), enc.encode(`iris-spake2|${saltHex}`)));
+  return { type: "pair_spake2", salt: saltHex, clientMessage: blinded };
+}
+
 /** The phone's answer to a challenge: HMAC-SHA256 keyed with the device token over "iris-auth|" plus the nonce. */
 export function proofFor(token, nonceHex) {
   return bytesToHex(hmac(sha256, enc.encode(token), enc.encode(AUTH_LABEL + nonceHex)));

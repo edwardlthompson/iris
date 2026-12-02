@@ -105,6 +105,45 @@ export function handoffPreface(): string {
   return `Earlier Iris chat:\n${lines.join("\n")}`;
 }
 
+const lockedPrompts = new Set<string>();
+
+/**
+ * Lock the user's original prompt into chat-log.jsonl immediately on submit, before the turn runs.
+ * Guarantees the original prompt never disappears on turn end, error, stop, or failover.
+ */
+export function rememberUserPrompt(
+  leg: string,
+  text: string,
+  meta?: { model?: string; effort?: string; startedAt?: number },
+): void {
+  const saidRaw = tidyReply(text);
+  if (!saidRaw) return;
+  const promptTs = meta?.startedAt ?? Date.now();
+  const lockKey = `${promptTs}|${saidRaw.slice(0, 120)}`;
+  if (lockedPrompts.has(lockKey)) return;
+  lockedPrompts.add(lockKey);
+  if (lockedPrompts.size > 64) {
+    const first = lockedPrompts.values().next().value;
+    if (first) lockedPrompts.delete(first);
+  }
+  const said = saidRaw.slice(0, 400);
+  const model = meta?.model;
+  const effort = meta?.effort;
+  turns.push({ leg, role: "user", text: said, ts: promptTs, model, effort });
+  if (turns.length > 24) turns.splice(0, turns.length - 24);
+  try {
+    mkdirSync(irisDir(), { recursive: true });
+    appendFileSync(
+      logFile(),
+      `${JSON.stringify({ leg, role: "user", text: saidRaw.slice(0, 4000), ts: promptTs, model, effort })}\n`,
+    );
+    rotateChatLog();
+  } catch {
+    /* in-memory copy still preserves this session */
+  }
+  invalidateChatView();
+}
+
 export function rememberTurn(
   leg: string,
   text: string,
@@ -120,13 +159,17 @@ export function rememberTurn(
   const promptTs = meta?.startedAt ?? ts;
   const model = meta?.model;
   const effort = meta?.effort;
-  if (said) turns.push({ leg, role: "user", text: said, ts: promptTs, model, effort });
+  const lockKey = `${promptTs}|${saidRaw.slice(0, 120)}`;
+  const alreadyLocked = Boolean(saidRaw && lockedPrompts.has(lockKey));
+  if (said && !alreadyLocked)
+    turns.push({ leg, role: "user", text: said, ts: promptTs, model, effort });
   if (reply && reply !== "submitted")
     turns.push({ leg, role: "assistant", text: reply, ts, model, effort });
   if (turns.length > 24) turns.splice(0, turns.length - 24);
   try {
     mkdirSync(irisDir(), { recursive: true });
-    if (saidRaw) {
+    if (saidRaw && !alreadyLocked) {
+      lockedPrompts.add(lockKey);
       appendFileSync(
         logFile(),
         `${JSON.stringify({ leg, role: "user", text: saidRaw.slice(0, 4000), ts: promptTs, model, effort })}\n`,

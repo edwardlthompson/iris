@@ -32,11 +32,11 @@ Given a user prompt (and optional recent chat context), return ONLY valid JSON w
   "rewrittenPrompt": "A concise, crystal-clear rewrite of the user's request preserving exact intent, imperative tone (NEVER turn an action command like 'Commit, push, and release' into a 'How do I...' question), file paths, and constraints (do NOT answer the prompt; only clarify/tighten it for the coding agent)",
   "reason": "One short sentence explaining the category and tier choice"
 }
-Tier guidance:
-- savings: simple Q&A, quick single-line edit, status check, git commit/push
-- balanced: standard feature, bug fix, test update, multi-step UI tweak
-- performance: multi-file refactor, tricky debugging, complex architecture
-- max: deep research, hard proofs, critical security/system-wide redesign`;
+Tier guidance (be cost-conscious — NEVER over-spend on routine work):
+- savings: simple Q&A, quick single-line edit, status check, git commit/push/tag, formatting, lockfile sync
+- balanced: standard feature, bug fix, test update, UI tweak, release preparation, CI/lint fixes, running checklists/workflows (even if unattended)
+- performance: multi-file refactor, tricky cross-module debugging, non-trivial new subsystem
+- max: ONLY for genuinely hard novel system architecture, deep mathematical proofs, critical cryptography/security design, or when the user explicitly asks for max/deepest reasoning. Never pick max for releases, CI fixes, or routine checklists.`;
 
 /**
  * Step 1 of the 2-step smart router:

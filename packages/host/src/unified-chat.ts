@@ -57,7 +57,7 @@ export function buildUnifiedChat(limit = 180): { id: string; title: string; item
     ...readCursorUnifiedEvents(),
     ...readAntigravityUnifiedEvents(),
     ...readClaudeUnifiedEvents(),
-  ];
+  ].filter((e) => !(e.k === "human" && /^Iris repository lock:/i.test(e.t.trim())));
   const irisEvents = readIrisLogEvents();
   // Index once: the old per-event find() was O(IDE events × Iris rows) on every poll.
   const modelByKey = new Map<string, UnifiedEvent>();

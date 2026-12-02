@@ -184,14 +184,16 @@ export function routePrompt(opts: {
     wanted.id !== pick.id && heldMinutes !== undefined
       ? { label: wanted.label, minutes: heldMinutes }
       : null;
-  const baseNote = routeNote({
-    mode: "auto",
-    named,
-    preset,
-    stage1,
-    pickLabel: pick.label,
-    skipped,
-  });
+  const baseNote = opts.triage?.tier
+    ? `Auto: Triage rated it ${preset.charAt(0).toUpperCase() + preset.slice(1)}.`
+    : routeNote({
+        mode: "auto",
+        named,
+        preset,
+        stage1,
+        pickLabel: pick.label,
+        skipped,
+      });
   const note =
     aaBestScore != null ? `${baseNote} · AA ${aaClass.category} (${aaBestScore}%)` : baseNote;
   return {

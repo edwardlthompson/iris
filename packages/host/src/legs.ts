@@ -283,12 +283,9 @@ export async function snapshotLegs() {
   const best = pickBestAvailable(ranked);
   const now = Date.now();
   if (!usageCache || now - usageCache.at > 30_000) {
-    // Headless Cursor account first; CDP chip only as fallback when that fails.
+    // Headless Cursor account only — no open-window CDP scraping when no window is open.
     const cursorQuota = await readCursorQuota().catch(() => null);
-    const liveChip =
-      cursorQuota?.ok && cursorQuota.d7Left !== null
-        ? null
-        : await scrapeCursorUsageChip().catch(() => null);
+    const liveChip = null;
     const antiProducts = antiUp ? await scrapeAntigravityUsage().catch(() => []) : [];
     // Antigravity's own usage command. The reader keeps its answer for ten minutes.
     const agyPath = antigravityCli.ready ? antigravityCli.tool?.path : null;

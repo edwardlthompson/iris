@@ -120,6 +120,13 @@ agy -p "In one sentence, what is a git rebase?"
 
 Known issue: in some setups, `agy -p` prints nothing or hangs when its output is not a terminal. See GitHub issues [#76](https://github.com/google-antigravity/antigravity-cli/issues/76) and [#318](https://github.com/google-antigravity/antigravity-cli/issues/318). If it hangs, press Ctrl+C. The interactive `agy` still works.
 
+### Terms & Limits (Antigravity Terms §6, Nov 30 2026)
+
+The ACP leg and headless `agy -p "/usage"` polling are permitted for your own personal account. Iris strictly enforces these limits:
+- Never read, copy, or reuse `agy` OAuth tokens outside the CLI.
+- Never expose Antigravity as a raw model endpoint in the LiteLLM pool.
+- Never share one Antigravity sign-in across multiple paired users.
+
 ### Advanced: Gemini API key (pay per use)
 
 Use this only if you do not want to sign in with a Google account. Store the key in an environment variable, never in chat. In `~/.gemini/antigravity-cli/settings.json` (on Windows, `%USERPROFILE%\.gemini\antigravity-cli\settings.json`), set `"modelProvider": "gemini"`, and set the `GEMINI_API_KEY` environment variable. The official sign-in page has the details.

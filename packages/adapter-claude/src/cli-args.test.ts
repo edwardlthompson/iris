@@ -6,7 +6,10 @@ describe("buildClaudeArgs", () => {
     const args = buildClaudeArgs("do it");
     expect(args).toContain("stream-json");
     expect(args).toContain("--verbose");
-    expect(args).toContain("--dangerously-skip-permissions");
+    expect(args).toContain("--permission-mode");
+    expect(args).toContain("acceptEdits");
+    expect(args).not.toContain("--dangerously-skip-permissions");
+    expect(args).not.toContain("bypassPermissions");
     expect(args).not.toContain("--resume");
   });
 

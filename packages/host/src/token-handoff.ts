@@ -9,16 +9,23 @@ export type TokenHandoff = {
 };
 
 const OUT_OF_TOKENS =
-  /context (window|limit)|maximum context|prompt is too long|token limit|out of tokens|too many tokens|max_tokens|usage limit|quota (exceeded|exhausted)/i;
+  /context (window|limit)|maximum context|prompt is too long|token limit|out of tokens|too many tokens|max_tokens|usage limit|quota (exceeded|exhausted|limit)|resource_exhausted|rate[ -]?limit|\b429\b|\b529\b|hit (your|the) limit|limit reached|cap reached|insufficient (credits|quota|balance)|out of credits|credit balance|overloaded_error/i;
 
 /**
- * True when a model stopped because it ran out of tokens or usage: a full context window, a token cap, or a
- * spent usage limit. Turn limits and refusals for lack of credits are not included here.
+ * True when a model stopped because it ran out of tokens, hit a rate/quota limit, or exhausted credits.
  */
 export function outOfTokens(err: unknown): boolean {
   if (err instanceof AmbiguousSubmitError) return false;
   const text = err instanceof Error ? err.message : String(err ?? "");
   return OUT_OF_TOKENS.test(text);
+}
+
+/** True when a model exited normally (without throwing) but its stopReason or short reply is actually a limit/quota error. */
+export function replyHitTokenLimit(text: string, stopReason?: string): boolean {
+  if (stopReason && /max_tokens|quota|rate_limit|credit/i.test(stopReason)) return true;
+  const trimmed = String(text ?? "").trim();
+  // Only treat short error-like replies (< 600 chars) as limit hits so normal long answers discussing rate limits aren't misclassified.
+  return trimmed.length > 0 && trimmed.length < 600 && OUT_OF_TOKENS.test(trimmed);
 }
 
 const PARTIAL_CHARS = 1200;

@@ -57,3 +57,32 @@ Install OpenCode (`npm install -g opencode-ai` or [opencode.ai](https://opencode
 ```
 
 Docs: [OpenCode](https://opencode.ai/docs) · [Venice + OpenCode](https://docs.venice.ai/guides/integrations/opencode) · [LiteLLM + OpenCode](https://docs.litellm.ai/docs/tutorials/opencode_integration)
+
+## Acceptance criteria
+
+- 🔲 Quickstart takes a user from a Venice API key to a working OpenCode session through LiteLLM in three steps
+- 🔲 Keys are read from local environment variables only (`VENICE_API_KEY`, `LITELLM_MASTER_KEY`); none are committed
+- 🔲 The OpenCode config points at `http://localhost:4000/v1`
+
+## Smoke scenario
+
+1. _Given_ `VENICE_API_KEY` and `LITELLM_MASTER_KEY` are set and the LiteLLM proxy is running on port 4000
+2. _When_ the user runs OpenCode with the LiteLLM provider
+3. _Then_ a prompt completes through a Venice-hosted model without errors
+
+## Container map
+
+| Layer | Path |
+|-------|------|
+| Guide | `docs/features/venice-featured-path.md` |
+| Rankings refresh | `scripts/refresh-benchmarks.mjs` |
+
+## Tests
+
+- Automated: no — the quickstart needs live Venice and LiteLLM accounts and a running OpenCode.
+- Coverage: the benchmark refresh test covers the ranking data this guide cites.
+
+## Fallback validation
+
+- Why tests are not feasible: the path requires a paid Venice key and a running LiteLLM proxy, which CI does not have.
+- Command: `node --test scripts/refresh-benchmarks.test.mjs` and `python3 scripts/lib/feature_spec.py`

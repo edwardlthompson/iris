@@ -145,19 +145,22 @@ export function interruptActiveClaude(): boolean {
   return true;
 }
 
-/** Arguments for one headless run. Pure, so tests can check resume and model handling. */
-export function buildClaudeArgs(prompt: string, model?: string, resume?: string): string[] {
+/** Arguments for one headless run. Prompt is passed over stdin (never via cmd.exe args) and respects permission mode. */
+export function buildClaudeArgs(
+  prompt: string,
+  model?: string,
+  resume?: string,
+  opts?: { viaStdin?: boolean; permissionMode?: string },
+): string[] {
   const args = [
     "-p",
-    prompt,
+    ...(opts?.viaStdin ? [] : [prompt]),
     "--output-format",
     "stream-json",
     "--verbose",
     "--include-partial-messages",
     "--permission-mode",
-    "bypassPermissions",
-    "--allow-dangerously-skip-permissions",
-    "--dangerously-skip-permissions",
+    opts?.permissionMode ?? "acceptEdits",
   ];
   if (model) args.splice(1, 0, "--model", claudeModelArg(model));
   if (resume) args.push("--resume", resume);
@@ -180,6 +183,7 @@ export function runToEnd(
   signal?: AbortSignal,
   onLine?: (line: string) => void,
   idleMs = CLAUDE_IDLE_LIMIT_MS,
+  stdinText?: string,
 ): Promise<{
   stdout: string;
   stderr: string;
@@ -191,9 +195,12 @@ export function runToEnd(
     const child = spawn(cmd, args, {
       windowsHide: true,
       shell: process.platform === "win32" && !cmd.toLowerCase().endsWith(".exe"),
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: [stdinText !== undefined ? "pipe" : "ignore", "pipe", "pipe"],
       env: env ?? process.env,
     });
+    if (stdinText !== undefined && child.stdin) {
+      child.stdin.end(stdinText, "utf8");
+    }
     activeChild = child;
     interruptRequested = false;
     let stdout = "";
@@ -260,7 +267,7 @@ export function runToEnd(
 export function createCliClaudeRuntime(): ClaudeRuntime {
   return {
     async *query(prompt, options): AsyncIterable<ClaudeMessage> {
-      const args = buildClaudeArgs(prompt, options?.model, options?.resume);
+      const args = buildClaudeArgs(prompt, options?.model, options?.resume, { viaStdin: true });
       const parser = createAgentParser();
       const { stdout, stderr, code, interrupted, stalled } = await runToEnd(
         claudeCommand(),
@@ -271,6 +278,8 @@ export function createCliClaudeRuntime(): ClaudeRuntime {
         (line) => {
           for (const event of parser.line(line)) emitAgentEvent(event);
         },
+        undefined,
+        prompt,
       );
       if (stalled) {
         throw new Error(

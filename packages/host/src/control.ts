@@ -92,8 +92,13 @@ import type { GistPublisher } from "./tunnel-publish.js";
 import { newChallenge, openText, sessionKeyFor } from "@iris/relay-core";
 import { sendJson, setSessionKey, sessionKeyOf } from "./control-channel.js";
 import { setupLeg } from "./leg-setup.js";
-import { rememberTurn, withHandoff } from "./thread-handoff.js";
-import { outOfTokens, tokenHandoffPrompt, type TokenHandoff } from "./token-handoff.js";
+import { rememberTurn, rememberUserPrompt, withHandoff } from "./thread-handoff.js";
+import {
+  outOfTokens,
+  replyHitTokenLimit,
+  tokenHandoffPrompt,
+  type TokenHandoff,
+} from "./token-handoff.js";
 import { publishTurnNotice } from "./turn-notice.js";
 import { readPrefs, savePrefs } from "./prefs.js";
 import { lockedRepo, setLockedRepo } from "./workspace-lock.js";
@@ -1085,6 +1090,13 @@ export function createControlHandler(deps: ControlDeps) {
       // The text the model is sent, when shaping added to the user's words: the feed shows it as "Sent as".
       const sentAs = sentAsStep(routed, Date.now());
       if (sentAs) streamLegStep(streamId, sentAs);
+      // Lock the user's exact original prompt into chat-log.jsonl immediately so it never disappears.
+      rememberUserPrompt(routed.pick.leg, msg.text, {
+        startedAt: turnStartedAt,
+        model: routed.pick.label,
+        effort: routed.pick.effort || routed.pick.level,
+      });
+      pushChat(ws);
       // A route with nothing left to run does not name a model it cannot use.
       setPromptStage(routed.nothingFunded ? null : `Routing to ${routed.pick.label}…`);
       // A model that runs out of tokens hands the work on: the next agent gets the request and what was done so far.
@@ -1140,6 +1152,9 @@ export function createControlHandler(deps: ControlDeps) {
                 () => interruptActiveClaude(),
               );
               const finalText = out.texts[out.texts.length - 1] || out.texts[0] || "";
+              if (replyHitTokenLimit(finalText, out.stopReason)) {
+                throw new Error(finalText || `Model hit ${out.stopReason}`);
+              }
               rememberTurn("claude", msg.text, finalText || out.stopReason, {
                 startedAt: turnStartedAt,
                 model: pick.label,
@@ -1261,6 +1276,9 @@ export function createControlHandler(deps: ControlDeps) {
                   continue;
                 }
               }
+              if (replyHitTokenLimit(out.text, out.stopReason)) {
+                throw new Error(out.text || `Model hit ${out.stopReason}`);
+              }
               rememberTurn(cliLeg, msg.text, out.text || out.stopReason, {
                 startedAt: turnStartedAt,
                 model: pick.label,
@@ -1302,15 +1320,26 @@ export function createControlHandler(deps: ControlDeps) {
           } catch (err) {
             const detail = err instanceof Error ? err.message : String(err);
             if (outOfTokens(err)) {
-              // This model is drained: skip it for now and give its work to the next agent in line.
+              // This model is drained: hold it, notify Iris, and hand its work to the next funded model.
               holdForCredits(pick.id, Date.now());
               refusedModels.add(pick.id);
               failures.push(`${leg}: ${detail}`);
               tokenHandoffs.push({ from: pick.label, partial: detail });
+              const nextPick = order.find((m) => !dead.has(m.leg) && !refusedModels.has(m.id));
+              const noteText = nextPick
+                ? `${pick.label} hit its token/quota limit — handing off to ${nextPick.label}.`
+                : `${pick.label} hit its token/quota limit; checking next available model.`;
               streamLegStep(streamId, {
                 kind: "note",
-                text: `${pick.label} ran out of tokens, so the work moves to the next agent in line.`,
+                text: noteText,
                 at: Date.now(),
+              });
+              setPromptStage(nextPick ? `Failover → ${nextPick.label}…` : "Switching model…");
+              broadcast({
+                type: "turn_failover",
+                from: pick.label,
+                to: nextPick?.label ?? null,
+                reason: detail.slice(0, 240),
               });
               prompt = withHandoff(tokenHandoffPrompt(routed.sentText, tokenHandoffs));
               continue;

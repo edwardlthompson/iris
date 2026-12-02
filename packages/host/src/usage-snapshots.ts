@@ -58,7 +58,9 @@ const LastSeenSchema = z.object({
 function load(file: string): SnapshotState {
   if (!existsSync(file)) return {};
   try {
-    const parsed = z.record(LastSeenSchema).safeParse(JSON.parse(readFileSync(file, "utf8")));
+    const parsed = z
+      .record(z.string(), LastSeenSchema)
+      .safeParse(JSON.parse(readFileSync(file, "utf8")));
     return parsed.success ? parsed.data : {};
   } catch {
     return {};

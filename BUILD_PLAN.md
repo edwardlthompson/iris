@@ -94,22 +94,23 @@ Sprints 0–20 and Phone UI absorb: see [COMPLETED_TASKS.md](COMPLETED_TASKS.md)
 
 **Archived Sprints**
 
-| Sprint                            | Complete   | COMPLETED_TASKS.md |
-| --------------------------------- | ---------- | ------------------ |
-| 22 — Live view and composer       | 2026-11-30 | yes                |
-| 23 — Settings, desktop and screen | 2026-11-30 | yes                |
-| 24 — Android device feel          | 2026-11-30 | yes                |
-| 25 — Secure the control plane     | 2026-11-30 | yes                |
-| 28 — Commands, release and ladder | 2026-12-01 | yes                |
-| 29 — README                       | 2026-12-01 | yes                |
-| 30 — Fix now: privacy, bugs and build| 2026-12-01 | yes                |
+| Sprint                                | Complete   | COMPLETED_TASKS.md |
+| ------------------------------------- | ---------- | ------------------ |
+| 21 — Antigravity live                 | 2026-12-01 | yes                |
+| 22 — Live view and composer           | 2026-11-30 | yes                |
+| 23 — Settings, desktop and screen     | 2026-11-30 | yes                |
+| 24 — Android device feel              | 2026-11-30 | yes                |
+| 25 — Secure the control plane         | 2026-11-30 | yes                |
+| 26 — Off-LAN remote access            | 2026-12-01 | yes                |
+| 27 — Prompt shaping and usage         | 2026-12-01 | yes                |
+| 28 — Commands, release and ladder     | 2026-12-01 | yes                |
+| 29 — README                           | 2026-12-01 | yes                |
+| 30 — Fix now: privacy, bugs and build | 2026-12-01 | yes                |
 | 35 — Composer buttons and dial spacing| 2026-12-01 | yes                |
-| 36 — Settings and usage sheets   | 2026-12-01 | yes                |
-| 37 — Model ladder: axes, colour and access| 2026-12-01 | yes                |
-| 38 — Slash preview and command glossary| 2026-12-01 | yes                |
-| 39 — README refresh              | 2026-12-01 | yes                |
-| 21 — Antigravity live             | 2026-12-01 | yes                |
-
-Sprint 26 (row 25) and Sprint 27 (row 29) stay open on the board. Sprint 27's rows 27, 28 and 30 are ✅ and stay there with row 29 until it is done.
+| 36 — Settings and usage sheets        | 2026-12-01 | yes                |
+| 37 — Model ladder: axes, colour and access | 2026-12-01 | yes           |
+| 38 — Slash preview and command glossary | 2026-12-01 | yes               |
+| 39 — README refresh                   | 2026-12-01 | yes                |
+| 40 — Device checks for Sprints 34–39  | 2026-12-01 | yes                |
 
 Product work order: [docs/PRODUCT_WORK_ORDER.md](docs/PRODUCT_WORK_ORDER.md).
