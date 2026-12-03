@@ -176,6 +176,7 @@ export async function runPoolTurn(
   modelId?: string,
   opts?: {
     images?: PoolImage[] | undefined;
+    turbo?: boolean | undefined;
     onApproval?: ((summary: string) => Promise<boolean>) | undefined;
   },
 ): Promise<{ text: string; model: string; stopReason: string; steps: string[] }> {
@@ -200,8 +201,9 @@ export async function runPoolTurn(
   const messages: ChatMessage[] = [
     {
       role: "system",
-      content:
-        "You are the frontier model Iris selected. Edit the locked repo the way a coding agent does. Read a line window once, then propose_patch. A patch is applied immediately. propose_command still waits for approval. Do not read the same file twice. The final reply is one or two sentences about what changed. Do not narrate tool calls or say the patch is waiting.",
+      content: opts?.turbo
+        ? "You are the frontier model Iris selected. Edit and verify the locked repo the way a coding agent does. Patches and commands run immediately in Turbo mode (no approval wait). Do not read the same file twice. Keep the final reply concise and factual."
+        : "You are the frontier model Iris selected. Edit the locked repo the way a coding agent does. Read a line window once, then propose_patch. A patch is applied immediately. propose_command still waits for approval. Do not read the same file twice. The final reply is one or two sentences about what changed. Do not narrate tool calls or say the patch is waiting.",
     },
     { role: "user", content: userContent(prompt, opts?.images) },
   ];
@@ -212,7 +214,8 @@ export async function runPoolTurn(
   const seenReads = new Set<string>();
   let nudged = false;
   let patchRetry = false;
-  for (let step = 0; step < 8; step += 1) {
+  const maxSteps = opts?.turbo ? 24 : 8;
+  for (let step = 0; step < maxSteps; step += 1) {
     let res = await postPool(base, key, model, messages, tools);
     if (!res.ok && res.status === 400 && tools) {
       tools = false;
@@ -285,8 +288,14 @@ export async function runPoolTurn(
         steps.push(`${name}: ${result.split("\n")[0]}`);
       } else if (name === "propose_command") {
         const summary = `Run ${args.command}`;
-        const allowed = opts?.onApproval ? await opts.onApproval(summary) : false;
-        result = !allowed ? "Denied" : await runLockedCommand(String(args.command || ""));
+        const allowed = opts?.turbo
+          ? true
+          : opts?.onApproval
+            ? await opts.onApproval(summary)
+            : false;
+        result = !allowed
+          ? "Denied"
+          : await runLockedCommand(String(args.command || ""), undefined, { turbo: opts?.turbo });
         steps.push(`${name}: ${result.split("\n")[0]}`);
       } else {
         result = await execPoolTool(name, args);

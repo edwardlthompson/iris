@@ -1190,15 +1190,22 @@ export function createControlHandler(deps: ControlDeps) {
               break;
             }
             if (leg === "pool") {
+              const approval =
+                parseApprovalLevel((await readPrefs(files.prefs)).approval) ??
+                DEFAULT_APPROVAL_LEVEL;
+              const turbo = approval === "turbo";
               const out = await runPoolTurn(prompt, model, {
                 images: msg.images,
-                onApproval: (summary) =>
-                  new Promise((resolve) => {
-                    const id = randomUUID();
-                    void requestPhoneApproval(id, () => {
-                      send(ws, { type: "tool_approval", id, summary });
-                    }).then((decision) => resolve(/allow|accept|yes/i.test(decision)));
-                  }),
+                turbo,
+                onApproval: turbo
+                  ? async () => true
+                  : (summary) =>
+                      new Promise((resolve) => {
+                        const id = randomUUID();
+                        void requestPhoneApproval(id, () => {
+                          send(ws, { type: "tool_approval", id, summary });
+                        }).then((decision) => resolve(/allow|accept|yes/i.test(decision)));
+                      }),
               });
               rememberTurn("pool", msg.text, out.text, { startedAt: turnStartedAt });
               send(ws, {
