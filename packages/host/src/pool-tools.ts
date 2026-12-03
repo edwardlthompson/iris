@@ -1,7 +1,7 @@
 import { exec, execFile } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { promisify } from "node:util";
 import { lockedRepo } from "./workspace-lock.js";
 import { readDiff, readNamedFile } from "./workspace-file.js";
@@ -113,10 +113,44 @@ export async function runLockedCommand(
   }
 }
 
+export async function writeLockedFile(
+  relPath: string,
+  content: string,
+  root = lockedRepo().path,
+): Promise<string> {
+  const clean = String(relPath || "")
+    .trim()
+    .replace(/\\/g, "/");
+  if (
+    !clean ||
+    clean.startsWith("/") ||
+    /^[A-Za-z]:/.test(clean) ||
+    clean.split("/").includes("..") ||
+    clean === ".git" ||
+    clean.startsWith(".git/")
+  ) {
+    return "Rejected: file path must stay inside the locked repo.";
+  }
+  const absRoot = resolve(root);
+  const absTarget = resolve(absRoot, clean);
+  const rel = relative(absRoot, absTarget);
+  if (!rel || rel.startsWith("..") || resolve(absRoot, rel) !== absTarget) {
+    return "Rejected: file path escapes the locked repo.";
+  }
+  try {
+    await mkdir(dirname(absTarget), { recursive: true });
+    await writeFile(absTarget, content, "utf8");
+    const lines = content.split(/\r?\n/).length;
+    return `Wrote ${clean} (${lines} lines)`;
+  } catch (err) {
+    return `Write failed: ${err instanceof Error ? err.message : String(err)}`.slice(0, 500);
+  }
+}
+
 export function fileWindow(text: string, startArg?: string, countArg?: string): string {
   const lines = text.split(/\r?\n/);
   const start = Math.min(lines.length, Math.max(1, Number(startArg) || 1));
-  const count = Math.min(120, Math.max(1, Number(countArg) || 80));
+  const count = Math.min(400, Math.max(1, Number(countArg) || 200));
   const slice = lines.slice(start - 1, start - 1 + count);
   const end = start + slice.length - 1;
   const body = slice.map((line, i) => `${start + i}|${line}`).join("\n");
@@ -174,6 +208,22 @@ export const POOL_TOOLS = [
       name: "propose_patch",
       description: "Apply a unified diff in the locked repo immediately.",
       parameters: { type: "object", properties: { diff: { type: "string" } }, required: ["diff"] },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "write_file",
+      description:
+        "Create or overwrite a file in the locked repo with full UTF-8 content (ideal for new files like CODE_REVIEW.md or clean rewrites).",
+      parameters: {
+        type: "object",
+        properties: {
+          path: { type: "string" },
+          content: { type: "string" },
+        },
+        required: ["path", "content"],
+      },
     },
   },
   {

@@ -5,6 +5,7 @@ import {
   POOL_TOOLS,
   runLockedCommand,
   userContent,
+  writeLockedFile,
   type PoolImage,
 } from "./pool-tools.js";
 import { homedir } from "node:os";
@@ -215,7 +216,7 @@ export async function runPoolTurn(
   const seenReads = new Set<string>();
   let nudged = false;
   let patchRetry = false;
-  const maxSteps = opts?.turbo ? 24 : 8;
+  const maxSteps = opts?.turbo ? 60 : 12;
   for (let step = 0; step < maxSteps; step += 1) {
     let res = await postPool(base, key, model, messages, tools);
     if (!res.ok && res.status === 400 && tools) {
@@ -293,6 +294,12 @@ export async function runPoolTurn(
         result = await applyLockedDiff(String(args.diff || ""));
         opts?.onEvent?.({ kind: "result", name: "propose_patch", text: result.slice(0, 300) });
         steps.push(`${name}: ${result.split("\n")[0]}`);
+      } else if (name === "write_file") {
+        const target = String(args.path || "");
+        opts?.onEvent?.({ kind: "edit", name: "write_file", detail: target });
+        result = await writeLockedFile(target, String(args.content ?? ""));
+        opts?.onEvent?.({ kind: "result", name: "write_file", text: result.slice(0, 300) });
+        steps.push(`${name}: ${result.split("\n")[0]}`);
       } else if (name === "propose_command") {
         const summary = `Run ${args.command}`;
         opts?.onEvent?.({
@@ -317,19 +324,42 @@ export async function runPoolTurn(
       }
       messages.push({ role: "tool", tool_call_id: call.id, content: result.slice(0, 20000) });
     }
-    if (!nudged && seenReads.size > 0 && !steps.some((s) => s.startsWith("propose_patch"))) {
+    if (
+      !opts?.turbo &&
+      !nudged &&
+      seenReads.size > 0 &&
+      !steps.some((s) => s.startsWith("propose_patch") || s.startsWith("write_file"))
+    ) {
       nudged = true;
       messages.push({
         role: "user",
-        content:
-          "You have the lines. Call propose_patch now with a unified diff. Do not read again.",
+        content: "You have the lines. Call propose_patch or write_file now. Do not read again.",
       });
     }
   }
+  // If the model hit the step cap, ask for one final no-tool summary so completed work and findings are never lost.
+  messages.push({
+    role: "user",
+    content:
+      "You reached the tool step limit. Do not call any tools. Summarize everything you found, every file you changed, every check you ran, and any remaining recommendations.",
+  });
+  let summaryText = "";
+  try {
+    const finalRes = await postPool(base, key, model, messages, false);
+    if (finalRes.ok) {
+      const json = (await finalRes.json()) as {
+        choices?: Array<{ message?: { content?: string } }>;
+      };
+      summaryText = (json.choices?.[0]?.message?.content || "").trim();
+    }
+  } catch {
+    /* fall through to fallback summary */
+  }
+  const fallback = steps.length
+    ? `Reached the ${maxSteps}-step limit after ${steps.length} tool steps: ${steps.slice(-5).join("; ")}.`
+    : "Could not finish that edit. No patch was applied.";
   return {
-    text: ["Could not finish that edit. No patch was applied.", imageNote]
-      .filter(Boolean)
-      .join("\n"),
+    text: [summaryText || fallback, imageNote].filter(Boolean).join("\n"),
     model: lastModel,
     stopReason: "end_turn",
     steps,
