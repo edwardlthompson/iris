@@ -6,6 +6,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0](https://github.com/edwardlthompson/iris/compare/v0.5.0...v0.6.0) (2026-12-03)
+
+
+### Added
+
+* add in-app update checker, full Live View prompts, agy usage --json, and clean build plan ([e451210](https://github.com/edwardlthompson/iris/commit/e4512107fdedc3ff3b69673be50c81b9f60caa1b))
+* **agent:** add checkpoints/rewind, worktree subagents, auto-verify, live plan pill, repo memory, and web lookup ([ab2472b](https://github.com/edwardlthompson/iris/commit/ab2472bd3ac143570a9621b932bb65639a932433))
+* **bots:** add benchmark-driven Venice chatbot router (chat, research, reasoning, fast) ([52469a0](https://github.com/edwardlthompson/iris/commit/52469a01ba3e054516b0ce1c6eb0f80948c4e6e1))
+* **iris:** add MCP bridge, diff review/commit sheet, custom bots & schedules, and symbol index ([be85426](https://github.com/edwardlthompson/iris/commit/be85426b882bcef20cec42152805c5fbabed2fc9))
+* **pool:** add repo context, parallel reads, disk sessions, SSE streaming, usage, and mid-turn escalation ([e190bfe](https://github.com/edwardlthompson/iris/commit/e190bfe8ec7e202019d7219a94e4bd159f87b0b6))
+* **pool:** add write_file, 400-line reads, 60 turbo steps, and step-cap summary ([30e0ac6](https://github.com/edwardlthompson/iris/commit/30e0ac63719edb44d7c104dc45ae21d3b7019e3b))
+* **pool:** bring Venice to full agent parity (edit_file, grep, list, delete, sessions, stop/steer, pruning) ([ecd84a4](https://github.com/edwardlthompson/iris/commit/ecd84a4c395cd8c9188711b10e450925bfd47a24))
+* **pool:** fast-path triage, 5m status cache, parallel repo ctx, retries, and parallel subagents ([b125162](https://github.com/edwardlthompson/iris/commit/b12516271a939d2b981d79c9c9b3d808301ca00a))
+* **router:** prefer native CLI before Venice pool fallback ([4542380](https://github.com/edwardlthompson/iris/commit/4542380c85e62f51581b3802205d562ea3fdb8dd))
+* **ui:** add 4th Bots tab with persistent threads, schedule picker, templates, and unread badge ([5cefc5c](https://github.com/edwardlthompson/iris/commit/5cefc5c51d2fb949f253500e9b7424d9df2e3906))
+* **ux:** add budget guardrails, savings tracker, quiet hours digest, Why pills, and bot pack export/import ([39faeae](https://github.com/edwardlthompson/iris/commit/39faeae65a980f6445a87647cbc5c70a56af1ada))
+
+
+### Fixed
+
+* **claude:** pass repo cwd and turbo permissionMode, fix aa_agentic inflation ([4eebf37](https://github.com/edwardlthompson/iris/commit/4eebf374745618d0c5da5f8ca1bcd559bc45589a))
+* **pool:** honor turbo auto-approval and run Windows shell commands in Venice pool ([0286c0f](https://github.com/edwardlthompson/iris/commit/0286c0fd350fbfa9cd7f4716f574937e555997b5))
+* **pool:** prefer litellm.env master key over stale env var ([ac2a57c](https://github.com/edwardlthompson/iris/commit/ac2a57c6582a94cb16422d690470b90f30867e58))
+* **pool:** stream Venice tool steps to Live View and add per-step timeout ([3fdf203](https://github.com/edwardlthompson/iris/commit/3fdf2038ff539c953e0a8ba5b7e96f47bac43ba3))
+* **ui:** allow bots mode in setMode and render Bots tab on mount ([3ab788e](https://github.com/edwardlthompson/iris/commit/3ab788eaace1dd441c1106a839305dcc14cbb6da))
+* **ui:** remove Grok branding from Bots tab and strengthen sidebar divider ([69ad223](https://github.com/edwardlthompson/iris/commit/69ad22375a56de6dfbc7c691f29ebf6b9361bfef))
+* **update:** show up-to-date dialog and suppress donate note during install ([9089993](https://github.com/edwardlthompson/iris/commit/9089993c95ac44c3d436d04ac5dd313ef0957eb7))
+
 ## [Unreleased]
 
 ## [0.5.0](https://github.com/edwardlthompson/iris/compare/v0.4.0...v0.5.0) (2026-12-02)
