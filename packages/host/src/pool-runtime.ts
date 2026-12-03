@@ -22,6 +22,7 @@ import { runAutoVerify } from "./pool-verify.js";
 import { webFetchUrl, webSearchDocs } from "./pool-web.js";
 import { withTempWorktree } from "./pool-worktree.js";
 import { callMcpTool, listMcpTools } from "./pool-mcp.js";
+import { recordRoutingSavings } from "./budget-guard.js";
 import { appendRepoMemory } from "./repo-memory.js";
 import { findSymbolInRepo } from "./symbol-index.js";
 import { lockedRepo } from "./workspace-lock.js";
@@ -98,6 +99,11 @@ function readSpend(): { month: string; spentUsd: number } {
   } catch {
     return { month, spentUsd: 0 };
   }
+}
+
+/** Current month's Venice/LiteLLM spend in USD. */
+export function getCurrentPoolSpendUsd(): number {
+  return readSpend().spentUsd;
 }
 
 function recordSpend(deltaUsd: number): void {
@@ -675,6 +681,7 @@ export async function runPoolTurn(
           .filter(Boolean)
           .join("\n");
         saveSessionTurn(opts?.chatKey, prompt, finalText);
+        recordRoutingSavings(lastModel, usage.costUsd, usage.outputTokens);
         return { text: finalText, model: lastModel, stopReason: "end_turn", steps, usage };
       }
       messages.push({ role: "assistant", content: res.content, tool_calls: calls });

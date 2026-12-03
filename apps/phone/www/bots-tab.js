@@ -122,7 +122,10 @@ export function createBotsTab(rootEl, actions) {
               m.role === "user"
                 ? `You · ${fmtTime(m.at)}`
                 : `${m.role === "schedule" ? "⏰ Scheduled" : esc(bot.name)}${m.model ? ` · ${esc(m.model)}` : ""}${typeof m.costUsd === "number" && m.costUsd > 0 ? ` · $${m.costUsd.toFixed(4)}` : ""} · ${fmtTime(m.at)}`;
-            return `<div class="botMsg ${esc(m.role)}"><div class="botMsgMeta">${meta}</div><div>${esc(m.text)}</div></div>`;
+            const whyPill = m.why
+              ? `<div class="botPills" style="margin-top:6px"><span class="botPill" title="${esc(m.why)}">★ ${esc(m.why)}</span></div>`
+              : "";
+            return `<div class="botMsg ${esc(m.role)}"><div class="botMsgMeta">${meta}</div><div>${esc(m.text)}</div>${whyPill}</div>`;
           })
           .join("")
       : `<p class="hint">No messages yet. Ask ${esc(bot.name)} anything below${sched ? ", or click <b>Run Now</b> to trigger its scheduled briefing" : ""}.</p>`;
@@ -132,6 +135,7 @@ export function createBotsTab(rootEl, actions) {
       `<div class="botsDetailActions">` +
       (sched ? `<button type="button" class="botsPrimaryBtn" data-bt="runSched" data-id="${esc(sched.id)}">Run Now</button>` : "") +
       `<button type="button" class="botsBtn" data-bt="edit">Edit</button>` +
+      `<button type="button" class="botsBtn" data-bt="export">Export</button>` +
       `<button type="button" class="botsBtn" data-bt="clear">Clear</button>` +
       `<button type="button" class="botsBtn danger" data-bt="del">Delete</button>` +
       `</div></div>` +
@@ -169,7 +173,7 @@ export function createBotsTab(rootEl, actions) {
 
     rootEl.innerHTML =
       `<aside class="botsRail">` +
-      `<div class="botsRailHead"><h3>Bots & Tasks</h3><button type="button" class="botsPrimaryBtn" data-bt="new">+ New Bot</button></div>` +
+      `<div class="botsRailHead"><h3>Bots & Tasks</h3><span style="display:flex;gap:4px"><button type="button" class="botsBtn" data-bt="import">Import</button><button type="button" class="botsPrimaryBtn" data-bt="new">+ New</button></span></div>` +
       `<div class="botsTemplates">${tpls}</div>` +
       cards +
       `</aside>` +
@@ -283,6 +287,31 @@ export function createBotsTab(rootEl, actions) {
       threads.set(selectedId, []);
       actions.onClearThread?.(selectedId);
       render();
+    } else if (act === "export" && selectedId) {
+      const bot = bots.find((b) => b.id === selectedId);
+      if (!bot) return;
+      const s = schedFor(bot.id);
+      const pack = JSON.stringify(
+        {
+          irisBotPack: 1,
+          bot: { name: bot.name, systemPrompt: bot.systemPrompt, mode: bot.mode, model: bot.model || "" },
+          schedule: s ? { cron: s.cron, name: s.name, prompt: s.prompt, mode: s.mode, notifyOn: s.notifyOn } : null,
+        },
+        null,
+        2,
+      );
+      void navigator.clipboard?.writeText(pack).then(() => actions.onNotice?.(`Copied "${bot.name}" Bot Pack JSON`));
+    } else if (act === "import") {
+      const raw = globalThis.prompt?.("Paste Iris Bot Pack JSON:")?.trim();
+      if (!raw) return;
+      try {
+        const pack = JSON.parse(raw);
+        if (!pack?.bot?.name || !pack?.bot?.systemPrompt) throw new Error("missing bot fields");
+        actions.onSaveBotWithSchedule?.({ bot: pack.bot, schedule: pack.schedule || null, deleteScheduleId: null });
+        actions.onNotice?.(`Imported "${pack.bot.name}"`);
+      } catch {
+        actions.onNotice?.("Invalid Bot Pack JSON", true);
+      }
     } else if (act === "runSched") {
       actions.onRunSchedule?.(btn.dataset.id);
     }

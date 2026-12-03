@@ -1,7 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { canonicalModelKey } from "./benchmark-ladder.js";
-import { probePoolStatus } from "./pool-runtime.js";
+import { shouldSoftThrottle } from "./budget-guard.js";
+import { getCurrentPoolSpendUsd, probePoolStatus } from "./pool-runtime.js";
 
 export type BotArchetype = "chat" | "research" | "reasoning" | "fast";
 
@@ -193,7 +194,8 @@ export async function selectBestBotModel(opts: {
       reason: "Pinned bot model",
     };
   }
-  const archetype = opts.archetype ?? inferBotArchetype(opts.prompt);
+  const throttled = shouldSoftThrottle(getCurrentPoolSpendUsd());
+  const archetype = throttled ? "fast" : (opts.archetype ?? inferBotArchetype(opts.prompt));
   const avail = opts.availableModels ?? (await probePoolStatus()).models;
   const ranked = rankVeniceBotModels(archetype, avail);
   const top = ranked[0];
@@ -201,7 +203,7 @@ export async function selectBestBotModel(opts: {
     return {
       modelId: top.modelId,
       archetype,
-      reason: `Top ${archetype} benchmark (${top.name}, score ${top.score}${top.costOutPerM != null ? `, $${top.costOutPerM}/M` : ""})`,
+      reason: `Top ${archetype} benchmark${throttled ? " (budget saver)" : ""} (${top.name}, score ${top.score}${top.costOutPerM != null ? `, $${top.costOutPerM}/M` : ""})`,
     };
   }
   return {

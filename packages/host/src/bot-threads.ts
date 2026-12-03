@@ -6,6 +6,7 @@ export type BotThreadEntry = {
   role: "user" | "bot" | "schedule";
   text: string;
   model?: string | undefined;
+  why?: string | undefined;
   costUsd?: number | undefined;
   ok?: boolean | undefined;
   at: number;
