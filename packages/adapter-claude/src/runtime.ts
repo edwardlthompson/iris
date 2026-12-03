@@ -29,6 +29,10 @@ export type QueryOptions = {
   env?: NodeJS.ProcessEnv | undefined;
   /** CLI alias (`haiku`, `sonnet`, `opus`, `fable`). */
   model?: string | undefined;
+  /** Working directory for the Claude CLI process (the locked repo root). */
+  cwd?: string | undefined;
+  /** Claude CLI `--permission-mode` value (e.g. `acceptEdits`, `bypassPermissions`). */
+  permissionMode?: string | undefined;
 };
 
 /**

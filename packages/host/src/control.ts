@@ -1134,6 +1134,10 @@ export function createControlHandler(deps: ControlDeps) {
           try {
             if (leg === "claude") {
               const model = pick.id.slice(pick.id.indexOf(":") + 1);
+              const approval =
+                parseApprovalLevel((await readPrefs(files.prefs)).approval) ??
+                DEFAULT_APPROVAL_LEVEL;
+              const permissionMode = approval === "turbo" ? "bypassPermissions" : "acceptEdits";
               setPromptStage(`${pick.label} is working…`);
               // Steer messages stop the run and resume the same Claude session with the new text.
               const out = await runClaudeTurn(
@@ -1142,6 +1146,8 @@ export function createControlHandler(deps: ControlDeps) {
                   const session = new ClaudeSession({
                     runtime: createCliClaudeRuntime(),
                     model,
+                    cwd: lock.path,
+                    permissionMode,
                     ...(resume ? { resume } : {}),
                   });
                   const run = await session.run(text);

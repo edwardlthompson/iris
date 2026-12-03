@@ -184,6 +184,7 @@ export function runToEnd(
   onLine?: (line: string) => void,
   idleMs = CLAUDE_IDLE_LIMIT_MS,
   stdinText?: string,
+  cwd?: string,
 ): Promise<{
   stdout: string;
   stderr: string;
@@ -197,6 +198,7 @@ export function runToEnd(
       shell: process.platform === "win32" && !cmd.toLowerCase().endsWith(".exe"),
       stdio: [stdinText !== undefined ? "pipe" : "ignore", "pipe", "pipe"],
       env: env ?? process.env,
+      ...(cwd ? { cwd } : {}),
     });
     if (stdinText !== undefined && child.stdin) {
       child.stdin.end(stdinText, "utf8");
@@ -267,7 +269,10 @@ export function runToEnd(
 export function createCliClaudeRuntime(): ClaudeRuntime {
   return {
     async *query(prompt, options): AsyncIterable<ClaudeMessage> {
-      const args = buildClaudeArgs(prompt, options?.model, options?.resume, { viaStdin: true });
+      const args = buildClaudeArgs(prompt, options?.model, options?.resume, {
+        viaStdin: true,
+        ...(options?.permissionMode ? { permissionMode: options.permissionMode } : {}),
+      });
       const parser = createAgentParser();
       const { stdout, stderr, code, interrupted, stalled } = await runToEnd(
         claudeCommand(),
@@ -280,6 +285,7 @@ export function createCliClaudeRuntime(): ClaudeRuntime {
         },
         undefined,
         prompt,
+        options?.cwd,
       );
       if (stalled) {
         throw new Error(

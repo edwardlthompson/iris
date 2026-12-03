@@ -206,7 +206,7 @@ const AA_CATEGORY_METRICS: Record<AaRoutingCategory, Set<string>> = {
   ]),
   aa_math: new Set(["aa_aime_2025", "matharena_expected_performance"]),
   aa_knowledge: new Set(["aa_gpqa", "aa_mmlu_pro", "aa_ifbench"]),
-  aa_agentic: new Set(["aa_tau2", "aa_terminal_bench_4", "toolathlon_verified_pass1"]),
+  aa_agentic: new Set(["aa_terminal_bench_4", "toolathlon_verified_pass1"]),
   design: new Set(["design_code_overall_elo", "webdev_elo"]),
 };
 

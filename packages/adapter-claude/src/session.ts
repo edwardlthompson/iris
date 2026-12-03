@@ -31,6 +31,8 @@ export type ClaudeSessionOptions = {
   screen?: boolean;
   signal?: AbortSignal;
   model?: string;
+  cwd?: string;
+  permissionMode?: string;
 };
 
 /** Headless Claude session: query + canUseTool → approvals + quota statusline. */
@@ -44,6 +46,8 @@ export class ClaudeSession {
   private readonly screen: boolean;
   private readonly signal: AbortSignal | undefined;
   private readonly model: string | undefined;
+  private readonly cwd: string | undefined;
+  private readonly permissionMode: string | undefined;
 
   constructor(opts: ClaudeSessionOptions) {
     this.runtime = opts.runtime;
@@ -54,6 +58,8 @@ export class ClaudeSession {
     this.screen = opts.screen ?? false;
     this.signal = opts.signal;
     this.model = opts.model;
+    this.cwd = opts.cwd;
+    this.permissionMode = opts.permissionMode;
   }
 
   async run(prompt: string): Promise<SessionResult> {
@@ -78,6 +84,8 @@ export class ClaudeSession {
       signal: this.signal,
       env,
       model: this.model,
+      cwd: this.cwd,
+      permissionMode: this.permissionMode,
     };
 
     let finalText: string | undefined;
