@@ -112,7 +112,7 @@ import {
   searchRepoFiles,
 } from "./workspace-file.js";
 import { openRouterPrivacyFrom } from "./pool-privacy.js";
-import { readPoolConfig, runPoolTurn } from "./pool-runtime.js";
+import { interruptActivePool, readPoolConfig, runPoolTurn, steerPoolTurn } from "./pool-runtime.js";
 import {
   antigravityBrainBusy,
   latestAntigravityActivity,
@@ -959,9 +959,10 @@ export function createControlHandler(deps: ControlDeps) {
     }
 
     if (msg.type === "stop") {
-      // The phone's Stop ends the command-line run and the Claude run in progress. Each reports its own reply.
+      // The phone's Stop ends the command-line run, Claude run, and Venice pool run in progress.
       stopCliRuns();
       interruptActiveClaude();
+      interruptActivePool();
       return;
     }
 
@@ -982,6 +983,15 @@ export function createControlHandler(deps: ControlDeps) {
           leg: "claude",
           stopReason: "submitted",
           detail: "Steering Claude Code: stopping this step and resuming with your message.",
+        });
+        return;
+      }
+      if (msg.steer && steerPoolTurn(msg.text)) {
+        send(ws, {
+          type: "prompt_result",
+          leg: "pool",
+          stopReason: "submitted",
+          detail: "Steering Venice: delivering your follow-up before the next step.",
         });
         return;
       }
@@ -1197,6 +1207,8 @@ export function createControlHandler(deps: ControlDeps) {
               const out = await runPoolTurn(prompt, model, {
                 images: msg.images,
                 turbo,
+                chatKey: activeChat.get(ws) ?? "unified",
+                newChat: Boolean(msg.newChat || pendingNewChat),
                 onEvent: (event) =>
                   streamLegStep(streamId, {
                     ...(event as Parameters<typeof streamLegStep>[1]),
@@ -1212,6 +1224,7 @@ export function createControlHandler(deps: ControlDeps) {
                         }).then((decision) => resolve(/allow|accept|yes/i.test(decision)));
                       }),
               });
+              pendingNewChat = false;
               rememberTurn("pool", msg.text, out.text, { startedAt: turnStartedAt });
               send(ws, {
                 type: "prompt_result",

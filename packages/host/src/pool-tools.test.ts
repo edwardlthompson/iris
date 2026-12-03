@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  deleteLockedFile,
   diffPaths,
+  editLockedFile,
   fileWindow,
+  grepLockedFiles,
+  listLockedFiles,
   matchCommand,
   runLockedCommand,
   userContent,
@@ -53,6 +57,28 @@ describe("pool tools", () => {
       expect(readFileSync(join(dir, "docs", "REVIEW.md"), "utf8")).toContain("All good.");
       expect(await writeLockedFile("../escape.txt", "nope", dir)).toMatch(/Rejected/);
       expect(await writeLockedFile(".git/config", "nope", dir)).toMatch(/Rejected/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("edits, lists, searches, and deletes files inside the locked repo", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "iris-agent-tools-"));
+    try {
+      await writeLockedFile("src/demo.ts", "export const greeting = 'hello';\n", dir);
+      const listed = await listLockedFiles(".", "demo", dir);
+      expect(listed).toContain("src/demo.ts");
+
+      const edited = await editLockedFile("src/demo.ts", "'hello'", "'world'", dir);
+      expect(edited).toContain("Edited src/demo.ts (1 replacement)");
+      expect(readFileSync(join(dir, "src", "demo.ts"), "utf8")).toContain("'world'");
+
+      const deleted = await deleteLockedFile("src/demo.ts", dir);
+      expect(deleted).toBe("Deleted src/demo.ts");
+      expect(await listLockedFiles(".", "demo", dir)).toBe("(no matching files)");
+
+      const grepOut = await grepLockedFiles("export function matchCommand", "packages/host/src");
+      expect(grepOut).toContain("pool-tools.ts");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

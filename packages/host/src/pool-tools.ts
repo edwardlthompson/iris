@@ -5,6 +5,13 @@ import { dirname, join, relative, resolve } from "node:path";
 import { promisify } from "node:util";
 import { lockedRepo } from "./workspace-lock.js";
 import { readDiff, readNamedFile } from "./workspace-file.js";
+export {
+  deleteLockedFile,
+  editLockedFile,
+  grepLockedFiles,
+  listLockedFiles,
+  resolveLockedPath,
+} from "./pool-agent-tools.js";
 
 const execAsync = promisify(exec);
 const execFileAsync = promisify(execFile);
@@ -213,6 +220,23 @@ export const POOL_TOOLS = [
   {
     type: "function",
     function: {
+      name: "edit_file",
+      description:
+        "Replace an exact target snippet in an existing file inside the locked repo with replacement text. Prefer this over propose_patch for targeted edits.",
+      parameters: {
+        type: "object",
+        properties: {
+          path: { type: "string" },
+          target: { type: "string" },
+          replacement: { type: "string" },
+        },
+        required: ["path", "target", "replacement"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "write_file",
       description:
         "Create or overwrite a file in the locked repo with full UTF-8 content (ideal for new files like CODE_REVIEW.md or clean rewrites).",
@@ -223,6 +247,49 @@ export const POOL_TOOLS = [
           content: { type: "string" },
         },
         required: ["path", "content"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "delete_file",
+      description: "Delete a file inside the locked repo.",
+      parameters: {
+        type: "object",
+        properties: { path: { type: "string" } },
+        required: ["path"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "list_files",
+      description:
+        "List files and directories inside the locked repo (skips node_modules, .git, dist, target). Optional path and substring filter.",
+      parameters: {
+        type: "object",
+        properties: {
+          path: { type: "string" },
+          pattern: { type: "string" },
+        },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "grep_search",
+      description:
+        "Search for an exact text/symbol string across the locked repo using git grep. Returns matching file:line:text lines.",
+      parameters: {
+        type: "object",
+        properties: {
+          query: { type: "string" },
+          path: { type: "string" },
+        },
+        required: ["query"],
       },
     },
   },
