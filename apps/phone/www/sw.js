@@ -20,6 +20,8 @@ const ASSETS = [
   "./bars-ui.js",
   "./diff-sheet.js",
   "./bots-ui.js",
+  "./bots-tab.js",
+  "./css/bots-tab.css",
   "./chat-ui.js",
   "./escalate-ui.js",
   "./run-card-model.js",

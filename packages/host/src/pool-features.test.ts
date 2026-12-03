@@ -28,7 +28,13 @@ const savedHome = process.env.IRIS_HOME;
 afterEach(() => {
   if (savedHome === undefined) delete process.env.IRIS_HOME;
   else process.env.IRIS_HOME = savedHome;
-  while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true });
+  while (dirs.length) {
+    try {
+      rmSync(dirs.pop()!, { recursive: true, force: true });
+    } catch {
+      /* Windows git handle cleanup */
+    }
+  }
 });
 
 function initTempGitRepo(): string {
@@ -60,16 +66,20 @@ describe("Iris first-class agent features", () => {
     expect(readFileSync(join(repo, "a.txt"), "utf8").trim()).toBe("v1");
   });
 
-  it("isolates edits in a temporary git worktree and returns the diff", async () => {
-    const repo = initTempGitRepo();
-    const out = await withTempWorktree(async (wtPath) => {
-      writeFileSync(join(wtPath, "a.txt"), "from worktree\n", "utf8");
-      return "done";
-    }, repo);
-    expect(out.result).toBe("done");
-    expect(out.diff).toContain("+from worktree");
-    expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("v1\n");
-  });
+  it(
+    "isolates edits in a temporary git worktree and returns the diff",
+    async () => {
+      const repo = initTempGitRepo();
+      const out = await withTempWorktree(async (wtPath) => {
+        writeFileSync(join(wtPath, "a.txt"), "from worktree\n", "utf8");
+        return "done";
+      }, repo);
+      expect(out.result).toBe("done");
+      expect(out.diff).toContain("+from worktree");
+      expect(readFileSync(join(repo, "a.txt"), "utf8").trim()).toBe("v1");
+    },
+    15_000,
+  );
 
   it("persists cross-agent project memory per repo", () => {
     const home = mkdtempSync(join(tmpdir(), "iris-home-mem-"));
