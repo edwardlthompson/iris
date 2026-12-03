@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
 ## [0.6.0](https://github.com/edwardlthompson/iris/compare/v0.5.0...v0.6.0) (2026-12-03)
 
 
@@ -33,8 +35,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * **ui:** allow bots mode in setMode and render Bots tab on mount ([3ab788e](https://github.com/edwardlthompson/iris/commit/3ab788eaace1dd441c1106a839305dcc14cbb6da))
 * **ui:** remove Grok branding from Bots tab and strengthen sidebar divider ([69ad223](https://github.com/edwardlthompson/iris/commit/69ad22375a56de6dfbc7c691f29ebf6b9361bfef))
 * **update:** show up-to-date dialog and suppress donate note during install ([9089993](https://github.com/edwardlthompson/iris/commit/9089993c95ac44c3d436d04ac5dd313ef0957eb7))
-
-## [Unreleased]
 
 ## [0.5.0](https://github.com/edwardlthompson/iris/compare/v0.4.0...v0.5.0) (2026-12-02)
 
