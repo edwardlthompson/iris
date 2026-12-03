@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 1 · LOCAL 1 · CLOUD 0 · AUTO 4 · HUMAN 0 · ADB 0 · **5 open**
+**Remaining:** AGENT 1 · LOCAL 1 · CLOUD 0 · AUTO 1 · HUMAN 0 · ADB 0 · **2 open**
 <!-- /remaining-tally -->
 
 
@@ -40,10 +40,7 @@ Keywords: iris, remote, pwa, routing, acp, e2ee, litellm, pool, proteus, chrysao
 
 
 <!-- open-prs-sync:begin -->
-- 🔲 [AUTO] Merge Dependabot [#33](https://github.com/edwardlthompson/iris/pull/33) (chore(deps): bump the github-actions group with 3 updates)
 - 🔲 [AUTO] Merge Dependabot [#32](https://github.com/edwardlthompson/iris/pull/32) (chore(deps): bump gradle-wrapper from 9.9.2 to 9.9.3 in /examples/android in the android-dependencies group)
-- 🔲 [AUTO] Merge Dependabot [#31](https://github.com/edwardlthompson/iris/pull/31) (chore(deps): bump the node-dependencies group in /examples/node with 5 updates)
-- 🔲 [AUTO] Merge Dependabot [#30](https://github.com/edwardlthompson/iris/pull/30) (chore(deps-dev): bump the web-dependencies group in /examples/web with 5 updates)
 - 🔲 [AGENT][LOCAL] Merge release [#29](https://github.com/edwardlthompson/iris/pull/29) (chore(main): release 0.6.0) — scope: .
 <!-- open-prs-sync:end -->
 
