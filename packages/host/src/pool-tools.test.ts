@@ -5,7 +5,11 @@ import {
   matchCommand,
   runLockedCommand,
   userContent,
+  writeLockedFile,
 } from "./pool-tools.js";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { lockedRepo } from "./workspace-lock.js";
 
 describe("pool tools", () => {
@@ -39,5 +43,18 @@ describe("pool tools", () => {
       turbo: true,
     });
     expect(out).toContain("turbo-ok");
+  });
+
+  it("writes files strictly inside the locked root and rejects escapes", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "iris-write-"));
+    try {
+      const ok = await writeLockedFile("docs/REVIEW.md", "# Review\nAll good.\n", dir);
+      expect(ok).toContain("Wrote docs/REVIEW.md");
+      expect(readFileSync(join(dir, "docs", "REVIEW.md"), "utf8")).toContain("All good.");
+      expect(await writeLockedFile("../escape.txt", "nope", dir)).toMatch(/Rejected/);
+      expect(await writeLockedFile(".git/config", "nope", dir)).toMatch(/Rejected/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
