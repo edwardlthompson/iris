@@ -1,5 +1,5 @@
 /**
- * 4th tab: Bots & Schedules (Grok Tasks + Cursor sidebar layout).
+ * 4th tab: Bots & Schedules (multi-model assistants + automated tasks).
  * Supports custom bots, 1-tap starter templates, human-friendly schedule presets,
  * live benchmark-ranked model selection, and persistent per-bot threads.
  */
@@ -31,7 +31,7 @@ export const BOT_TEMPLATES = [
     prompt: "Run a quick repo health check (git status, lint/typecheck) and summarize anything that needs attention.",
   },
   {
-    name: "Grok Chat",
+    name: "Quick Chat",
     mode: "chat",
     cron: "",
     systemPrompt: "You are a witty, direct, super-capable assistant with web search. Answer concisely and skip fluff.",
@@ -110,7 +110,7 @@ export function createBotsTab(rootEl, actions) {
     if (editing) return renderForm();
     const bot = bots.find((b) => b.id === selectedId) || bots[0] || null;
     if (!bot) {
-      return `<div class="botsThread"><p class="hint">Pick a starter template on the left or click <b>+ New Bot</b> to create your first Grok-style chatbot or scheduled patrol.</p></div>`;
+      return `<div class="botsThread"><p class="hint">Pick a starter template on the left or click <b>+ New</b> to create your first multi-model AI assistant or scheduled task.</p></div>`;
     }
     selectedId = bot.id;
     const sched = schedFor(bot.id);
