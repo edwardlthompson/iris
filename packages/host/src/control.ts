@@ -112,7 +112,13 @@ import {
   searchRepoFiles,
 } from "./workspace-file.js";
 import { openRouterPrivacyFrom } from "./pool-privacy.js";
-import { interruptActivePool, readPoolConfig, runPoolTurn, steerPoolTurn } from "./pool-runtime.js";
+import {
+  interruptActivePool,
+  probePoolStatus,
+  readPoolConfig,
+  runPoolTurn,
+  steerPoolTurn,
+} from "./pool-runtime.js";
 import { createCheckpoint, listCheckpoints, rewindToCheckpoint } from "./checkpoints.js";
 import { appendRepoMemory, readRepoMemory } from "./repo-memory.js";
 import { commitRepoChanges, getRepoDiffSummary, revertRepoFile } from "./diff-review.js";
@@ -125,6 +131,7 @@ import {
   saveSchedule,
 } from "./bots-schedules.js";
 import { executeSchedule, startScheduleLoop } from "./schedule-runner.js";
+import { rankVeniceBotModels, selectBestBotModel } from "./bot-router.js";
 import {
   antigravityBrainBusy,
   latestAntigravityActivity,
@@ -1083,15 +1090,12 @@ export function createControlHandler(deps: ControlDeps) {
         return;
       }
       const promptText = `Persona (${bot.name}): ${bot.systemPrompt}\n\nUser: ${msg.text}`;
-      const out = await runPoolTurn(
-        promptText,
-        bot.model || "pool:venice/openai-gpt-4o-mini-2024-07-18",
-        {
-          turbo: bot.mode === "repo",
-          chatOnly: bot.mode === "chat",
-          chatKey: `bot:${bot.id}`,
-        },
-      );
+      const picked = await selectBestBotModel({ prompt: promptText, pinnedModel: bot.model });
+      const out = await runPoolTurn(promptText, picked.modelId, {
+        turbo: bot.mode === "repo",
+        chatOnly: bot.mode === "chat",
+        chatKey: `bot:${bot.id}`,
+      });
       send(ws, {
         type: "prompt_result",
         leg: "pool",
@@ -1166,6 +1170,19 @@ export function createControlHandler(deps: ControlDeps) {
           const id = arg.replace(/^del\s+/i, "").trim();
           reply = deleteBot(id) ? `Deleted bot \`${id}\`.` : `Bot \`${id}\` not found.`;
           broadcast({ type: "bots_list", bots: listBots() });
+        } else if (/^models\b/i.test(arg)) {
+          const avail = (await probePoolStatus()).models;
+          const lines = (["chat", "research", "reasoning", "fast"] as const).map((arch) => {
+            const top = rankVeniceBotModels(arch, avail)
+              .slice(0, 3)
+              .map(
+                (m) =>
+                  `${m.name} (${m.score}${m.costOutPerM != null ? `, $${m.costOutPerM}/M` : ""})`,
+              )
+              .join(" · ");
+            return `- **${arch}:** ${top || "none matched"}`;
+          });
+          reply = `Top Venice chatbot models (live benchmarks):\n${lines.join("\n")}`;
         } else if (/^run\s+/i.test(arg)) {
           const [target, ...rest] = arg.replace(/^run\s+/i, "").split("|");
           const bot = listBots().find(
@@ -1174,15 +1191,13 @@ export function createControlHandler(deps: ControlDeps) {
           if (!bot || !rest.length) {
             reply = "Usage: `/bot run <name or id> | <message>`";
           } else {
-            const out = await runPoolTurn(
-              `Persona (${bot.name}): ${bot.systemPrompt}\n\nUser: ${rest.join("|").trim()}`,
-              bot.model || "pool:venice/openai-gpt-4o-mini-2024-07-18",
-              {
-                turbo: bot.mode === "repo",
-                chatOnly: bot.mode === "chat",
-                chatKey: `bot:${bot.id}`,
-              },
-            );
+            const full = `Persona (${bot.name}): ${bot.systemPrompt}\n\nUser: ${rest.join("|").trim()}`;
+            const picked = await selectBestBotModel({ prompt: full, pinnedModel: bot.model });
+            const out = await runPoolTurn(full, picked.modelId, {
+              turbo: bot.mode === "repo",
+              chatOnly: bot.mode === "chat",
+              chatKey: `bot:${bot.id}`,
+            });
             reply = out.text;
           }
         } else {
