@@ -1,3 +1,4 @@
+import { loadQueue, saveQueue } from "./queue-store.js";
 import {
   bindShell,
   closeSheet,
@@ -114,6 +115,9 @@ let sawBusy = false;
 let holdSince = 0;
 let queued = [];
 let qSeq = 0;
+// A queue saved before a drop or restart waits for the host to report idle, then sends on its own.
+queued = loadQueue(localStorage).map((q) => ({ id: `q${++qSeq}`, t: q.t }));
+let queueRestorePending = queued.length > 0;
 let idlePollCount = 0;
 let activeRunners = [];
 let lastTurnNotifiedAt = 0;
@@ -286,6 +290,7 @@ function refreshBotsTabData() {
 }
 
 function paintQueue() {
+  saveQueue(localStorage, queued);
   refreshRunPin();
   renderQueue(
     queueBar,
@@ -1023,6 +1028,11 @@ function bindSocket(socket) {
     } else if (msg.type === "chat") {
       if (msg.id) activeChatId = msg.id;
       const activeLabel = msg.activeLabel || modelShortLabel(lastAutoModel || pickedModel || "Agent");
+      // After a reconnect, send the restored queue once the host is idle. turn_complete flushes the rest.
+      if (queueRestorePending && !msg.busy && !holdRun && !sending) {
+        queueRestorePending = false;
+        flushQueue();
+      }
       renderChat(msg.items || [], itemsEl, emptyEl, {
         // Up from the moment the prompt is sent until the final reply (turn_complete clears holdRun).
         busy: Boolean(msg.busy) || holdRun,
@@ -1167,6 +1177,9 @@ function bindSocket(socket) {
       paintQueue();
       if (msg.reason === "fingerprint_mismatch") {
         localStorage.removeItem("iris.deviceToken");
+        queued = [];
+        queueRestorePending = false;
+        paintQueue();
         setGateOpen(true);
       }
       setStatusMsg(msg.detail || msg.reason || "error", true);
@@ -1177,7 +1190,8 @@ function bindSocket(socket) {
     stopChatPoll();
     sending = false;
     holdRun = false;
-    queued = [];
+    // The queue survives a dropped socket. Only Stop, New chat and Unpair clear it.
+    queueRestorePending = queued.length > 0;
     paintQueue();
     setConnOk(false);
     ws = null;

@@ -59,6 +59,7 @@ const ASSETS = [
   "./tools-ui.js",
   "./usage-stale.js",
   "./notify-text.js",
+  "./queue-store.js",
   "./celebrate.js",
   "./celebrate-logic.js",
   "./ladder-data.js",
