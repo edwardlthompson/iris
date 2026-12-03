@@ -49,18 +49,19 @@ export function readPoolConfig(): PoolConfigFile | null {
 }
 
 export function readPoolMasterKey(): string {
-  if (process.env.LITELLM_MASTER_KEY) return process.env.LITELLM_MASTER_KEY.trim();
+  // Prefer ~/.iris/litellm.env (the key Iris's local LiteLLM proxy runs with) over a stale OS env var.
   const envFile = join(irisDir(), "litellm.env");
-  if (!existsSync(envFile)) return "";
-  try {
-    for (const line of readFileSync(envFile, "utf8").split(/\r?\n/)) {
-      const m = /^LITELLM_MASTER_KEY\s*=\s*"?([^"\r\n#]+)"?/.exec(line.trim());
-      if (m?.[1]) return m[1].trim();
+  if (existsSync(envFile)) {
+    try {
+      for (const line of readFileSync(envFile, "utf8").split(/\r?\n/)) {
+        const m = /^LITELLM_MASTER_KEY\s*=\s*"?([^"\r\n#]+)"?/.exec(line.trim());
+        if (m?.[1]) return m[1].trim();
+      }
+    } catch {
+      /* ignore */
     }
-  } catch {
-    /* ignore */
   }
-  return "";
+  return process.env.LITELLM_MASTER_KEY?.trim() || "";
 }
 
 function currentMonth(): string {
