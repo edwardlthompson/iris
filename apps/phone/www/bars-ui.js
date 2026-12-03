@@ -69,15 +69,32 @@ export function runningLabel(runners = []) {
   return `${first.label} is working${short ? `: ${short}` : ""}`;
 }
 
-export function renderQueue(bar, { queued = [], busy = false, runners = [] } = {}, onAction) {
+export function renderQueue(
+  bar,
+  { queued = [], busy = false, runners = [], planSteps = [], lastCheckpoint = null } = {},
+  onAction,
+) {
   if (!bar) return;
   let html = "";
+  if (planSteps.length) {
+    const done = planSteps.filter((s) => s.status === "done").length;
+    const cur = planSteps.find((s) => s.status === "in_progress") || planSteps[planSteps.length - 1];
+    const detail = planSteps
+      .map((s) => {
+        const icon = s.status === "done" ? "✓" : s.status === "failed" ? "✗" : s.status === "in_progress" ? "●" : "○";
+        return `<div class="planRow">${icon} ${esc(s.title)}</div>`;
+      })
+      .join("");
+    html += `<details class="planPill"><summary><span>Plan ${done}/${planSteps.length}${cur ? ` · ${esc(cur.title)}` : ""}</span></summary><div class="planList">${detail}</div></details>`;
+  }
   // The running bubble above the composer: a pulsing dot, which agent is working, and a Stop button.
   if (busy) {
     const tail = queued.length
       ? "the messages below are sent in order when this turn ends"
       : "new messages will be queued";
     html += `<div class="run"><i></i><span>${esc(runningLabel(runners))}; ${tail}</span><button type="button" data-stop class="stop-gen">Stop</button></div>`;
+  } else if (lastCheckpoint) {
+    html += `<div class="run"><span>Checkpoint ready (${esc(lastCheckpoint.id)})</span><button type="button" data-rewind="${esc(lastCheckpoint.id)}">Undo turn</button></div>`;
   }
   if (queued.length) {
     html += `<div class="qh">Queued: ${queued.length}</div>`;
@@ -94,6 +111,7 @@ export function renderQueue(bar, { queued = [], busy = false, runners = [] } = {
     const btn = ev.target.closest("button");
     if (!btn) return;
     if ("stop" in btn.dataset) return onAction?.({ action: "stop" });
+    if ("rewind" in btn.dataset) return onAction?.({ action: "rewind", id: btn.dataset.rewind });
     if (btn.dataset.a) onAction?.({ action: btn.dataset.a, id: btn.dataset.q });
   };
 }

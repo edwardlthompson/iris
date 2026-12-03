@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
+import { readRepoMemory } from "./repo-memory.js";
 import { lockedRepo } from "./workspace-lock.js";
 
 const execFileAsync = promisify(execFile);
@@ -54,6 +55,8 @@ export async function buildRepoContext(root = lockedRepo().path): Promise<string
       /* ignore */
     }
   }
+  const mem = readRepoMemory(absRoot);
+  if (mem) parts.push(`Saved project memory:\n${mem}`);
   return parts.join("\n\n");
 }
 

@@ -18,6 +18,11 @@ import {
   pickEscalationModel,
 } from "./pool-context.js";
 import { postPoolStream } from "./pool-stream.js";
+import { runAutoVerify } from "./pool-verify.js";
+import { webFetchUrl, webSearchDocs } from "./pool-web.js";
+import { withTempWorktree } from "./pool-worktree.js";
+import { appendRepoMemory } from "./repo-memory.js";
+import { lockedRepo } from "./workspace-lock.js";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -196,7 +201,15 @@ type ChatMessage = {
   tool_call_id?: string;
 };
 
-const READ_ONLY_TOOLS = new Set(["read_file", "grep_search", "list_files", "git_diff"]);
+const READ_ONLY_TOOLS = new Set([
+  "read_file",
+  "grep_search",
+  "list_files",
+  "git_diff",
+  "web_search",
+  "web_fetch",
+  "update_plan",
+]);
 let poolSessions: Map<string, ChatMessage[]> | null = null;
 type PoolRunState = { controller: AbortController; steerQueue: string[]; depth: number };
 const activePools = new Set<PoolRunState>();
@@ -282,6 +295,7 @@ export async function runPoolTurn(
     chatKey?: string | undefined;
     newChat?: boolean | undefined;
     depth?: number | undefined;
+    cwd?: string | undefined;
     onApproval?: ((summary: string) => Promise<boolean>) | undefined;
     onEvent?: ((event: Record<string, unknown>) => void) | undefined;
   },
@@ -317,16 +331,21 @@ export async function runPoolTurn(
   }
   const prior = opts?.chatKey ? (sessions.get(opts.chatKey) ?? []) : [];
   const depth = opts?.depth ?? 0;
-  const repoCtx = await buildRepoContext().catch(() => "");
+  const workRoot = opts?.cwd ?? lockedRepo().path;
+  const isWorktree = Boolean(opts?.cwd);
+  const repoCtx = await buildRepoContext(workRoot).catch(() => "");
   const baseSystem = opts?.turbo
-    ? "You are the frontier coding agent Iris selected. Use list_files, grep_search, read_file, edit_file, write_file, delete_file, propose_command, and spawn_subagents (up to 4 parallel workers for multi-area tasks) to inspect, edit, and verify the locked repo. Prefer edit_file over propose_patch for targeted changes and write_file for new files. All edits and commands run immediately in Turbo mode. Keep the final reply concise and factual."
-    : "You are the frontier coding agent Iris selected. Use list_files, grep_search, read_file, edit_file, write_file, propose_patch, and propose_command to work in the locked repo. Prefer edit_file for targeted edits. propose_command waits for approval. Keep the final reply concise and factual.";
+    ? "You are the frontier coding agent Iris selected. Tools: list_files, grep_search, read_file, edit_file, write_file, delete_file, propose_command, spawn_subagents (up to 4 parallel workers; set worktree=true for isolated edits), update_plan (live checklist), save_memory (persist repo rules), web_search, and web_fetch. Prefer edit_file over propose_patch for targeted changes and write_file for new files. All edits and commands run immediately in Turbo mode. Keep the final reply concise and factual."
+    : "You are the frontier coding agent Iris selected. Tools: list_files, grep_search, read_file, edit_file, write_file, propose_patch, propose_command, update_plan, save_memory, web_search, and web_fetch. Prefer edit_file for targeted edits. propose_command waits for approval. Keep the final reply concise and factual.";
   const messages: ChatMessage[] = [
     { role: "system", content: repoCtx ? `${baseSystem}\n\n${repoCtx}` : baseSystem },
     ...prior,
     { role: "user", content: userContent(prompt, opts?.images) },
   ];
   const steps: string[] = [];
+  const modifiedPaths = new Set<string>();
+  let ranVerifyCmd = false;
+  let autoVerified = false;
   let imageNote = "";
   let lastModel = model;
   let tools = true;
@@ -363,7 +382,7 @@ export async function runPoolTurn(
         result = "Already shown. Call edit_file or propose_patch. Do not read this file again.";
       } else {
         seenReads.add(rkey);
-        result = await execPoolTool(name, args);
+        result = await execPoolTool(name, args, workRoot);
       }
       steps.push(`${name}: ${String(args.path || "").slice(0, 120)}`);
     } else if (name === "edit_file") {
@@ -373,47 +392,73 @@ export async function runPoolTurn(
         target,
         String(args.target ?? ""),
         String(args.replacement ?? ""),
+        workRoot,
       );
       failed = result.startsWith("Edit failed:") || result.startsWith("Rejected:");
+      if (!failed && target) modifiedPaths.add(target);
       opts?.onEvent?.({ kind: "result", name: "edit_file", text: result.slice(0, 300) });
       steps.push(`${name}: ${result.split("\n")[0]}`);
     } else if (name === "propose_patch") {
       opts?.onEvent?.({ kind: "edit", name: "propose_patch", detail: "Applying unified diff" });
-      result = await applyLockedDiff(String(args.diff || ""));
+      result = await applyLockedDiff(String(args.diff || ""), workRoot);
       failed = result.startsWith("Patch failed:") || result.startsWith("Rejected:");
+      if (!failed) {
+        const applied = result.replace(/^Applied\s+/, "").split(/,\s*/);
+        for (const p of applied) if (p) modifiedPaths.add(p);
+      }
       opts?.onEvent?.({ kind: "result", name: "propose_patch", text: result.slice(0, 300) });
       steps.push(`${name}: ${result.split("\n")[0]}`);
     } else if (name === "write_file") {
       const target = String(args.path || "");
       opts?.onEvent?.({ kind: "edit", name: "write_file", detail: target });
-      result = await writeLockedFile(target, String(args.content ?? ""));
+      result = await writeLockedFile(target, String(args.content ?? ""), workRoot);
       failed = result.startsWith("Write failed:") || result.startsWith("Rejected:");
+      if (!failed && target) modifiedPaths.add(target);
       opts?.onEvent?.({ kind: "result", name: "write_file", text: result.slice(0, 300) });
       steps.push(`${name}: ${result.split("\n")[0]}`);
     } else if (name === "delete_file") {
       const target = String(args.path || "");
       opts?.onEvent?.({ kind: "edit", name: "delete_file", detail: target });
-      result = await deleteLockedFile(target);
+      result = await deleteLockedFile(target, workRoot);
       failed = result.startsWith("Delete failed:") || result.startsWith("Rejected:");
       opts?.onEvent?.({ kind: "result", name: "delete_file", text: result.slice(0, 300) });
       steps.push(`${name}: ${result.split("\n")[0]}`);
     } else if (name === "list_files") {
       const detail = String(args.path || ".");
       opts?.onEvent?.({ kind: "tool", name: "list_files", detail });
-      result = await listLockedFiles(detail, args.pattern);
+      result = await listLockedFiles(detail, args.pattern, workRoot);
       steps.push(`${name}: ${detail}`);
     } else if (name === "grep_search") {
       const q = String(args.query || "");
       opts?.onEvent?.({ kind: "tool", name: "grep_search", detail: q });
-      result = await grepLockedFiles(q, args.path);
+      result = await grepLockedFiles(q, args.path, workRoot);
       steps.push(`${name}: ${q.slice(0, 80)}`);
+    } else if (name === "web_search") {
+      const q = String(args.query || "");
+      opts?.onEvent?.({ kind: "tool", name: "web_search", detail: q });
+      result = await webSearchDocs(q);
+      steps.push(`${name}: ${q.slice(0, 80)}`);
+    } else if (name === "web_fetch") {
+      const u = String(args.url || "");
+      opts?.onEvent?.({ kind: "tool", name: "web_fetch", detail: u });
+      result = await webFetchUrl(u);
+      steps.push(`${name}: ${u.slice(0, 80)}`);
+    } else if (name === "save_memory") {
+      const note = String(args.note || "");
+      result = appendRepoMemory(note, workRoot);
+      opts?.onEvent?.({ kind: "note", text: result });
+      steps.push(`save_memory: ${note.slice(0, 80)}`);
+    } else if (name === "update_plan") {
+      const rawSteps = (args as unknown as { steps?: Array<{ title: string; status: string }> })
+        .steps;
+      const planSteps = Array.isArray(rawSteps) ? rawSteps.slice(0, 12) : [];
+      opts?.onEvent?.({ kind: "plan", steps: planSteps });
+      result = `Plan updated (${planSteps.length} steps).`;
+      steps.push(`update_plan: ${planSteps.length} steps`);
     } else if (name === "propose_command") {
-      const summary = `Run ${args.command}`;
-      opts?.onEvent?.({
-        kind: "tool",
-        name: "propose_command",
-        detail: String(args.command || ""),
-      });
+      const cmdStr = String(args.command || "");
+      const summary = `Run ${cmdStr}`;
+      opts?.onEvent?.({ kind: "tool", name: "propose_command", detail: cmdStr });
       const allowed = opts?.turbo
         ? true
         : opts?.onApproval
@@ -421,18 +466,23 @@ export async function runPoolTurn(
           : false;
       result = !allowed
         ? "Denied"
-        : await runLockedCommand(String(args.command || ""), undefined, { turbo: opts?.turbo });
+        : await runLockedCommand(cmdStr, workRoot, {
+            turbo: opts?.turbo,
+            allowWorktree: isWorktree,
+          });
       failed = result.startsWith("Command failed:");
+      if (!failed && /typecheck|test|lint|verify|check/i.test(cmdStr)) ranVerifyCmd = true;
       opts?.onEvent?.({ kind: "result", name: "propose_command", text: result.slice(0, 300) });
       steps.push(`${name}: ${result.split("\n")[0]}`);
     } else if (name === "spawn_subagents") {
       if (depth > 0) {
         result = "Rejected: subagents cannot recursively spawn more subagents.";
       } else {
-        const rawTasks = (
-          args as unknown as { tasks?: Array<{ role?: string; prompt?: string; model?: string }> }
-        ).tasks;
-        const tasks = Array.isArray(rawTasks) ? rawTasks.slice(0, 4) : [];
+        const parsed = args as unknown as {
+          worktree?: boolean;
+          tasks?: Array<{ role?: string; prompt?: string; model?: string; worktree?: boolean }>;
+        };
+        const tasks = Array.isArray(parsed.tasks) ? parsed.tasks.slice(0, 4) : [];
         if (!tasks.length) {
           result = "Rejected: provide 1 to 4 tasks with { role, prompt }.";
         } else {
@@ -445,20 +495,30 @@ export async function runPoolTurn(
             tasks.map(async (t, i) => {
               const role = t.role || `Worker ${i + 1}`;
               const subPrompt = `Role: ${role}\n\n${String(t.prompt || "")}`;
-              try {
-                const sub = await runPoolTurn(subPrompt, t.model || model, {
+              const useWt = Boolean(t.worktree ?? parsed.worktree);
+              const execSub = async (subCwd?: string) =>
+                runPoolTurn(subPrompt, t.model || model, {
                   turbo: opts?.turbo,
                   depth: depth + 1,
+                  cwd: subCwd,
                   onApproval: opts?.onApproval,
                   onEvent: (ev) => {
                     if (ev.kind === "tool" || ev.kind === "edit") {
-                      opts?.onEvent?.({
-                        ...ev,
-                        detail: `[${role}] ${String(ev.detail || "")}`,
-                      });
+                      opts?.onEvent?.({ ...ev, detail: `[${role}] ${String(ev.detail || "")}` });
                     }
                   },
                 });
+              try {
+                if (useWt) {
+                  const wt = await withTempWorktree((wtPath) => execSub(wtPath), workRoot);
+                  usage.inputTokens += wt.result.usage.inputTokens;
+                  usage.outputTokens += wt.result.usage.outputTokens;
+                  usage.costUsd =
+                    Math.round((usage.costUsd + wt.result.usage.costUsd) * 10000) / 10000;
+                  const diffPart = wt.diff ? `\n\`\`\`diff\n${wt.diff}\n\`\`\`` : "";
+                  return `### Subagent: ${role} (${wt.result.model}, isolated worktree)\n${wt.result.text}${diffPart}`;
+                }
+                const sub = await execSub(undefined);
                 usage.inputTokens += sub.usage.inputTokens;
                 usage.outputTokens += sub.usage.outputTokens;
                 usage.costUsd = Math.round((usage.costUsd + sub.usage.costUsd) * 10000) / 10000;
@@ -479,7 +539,7 @@ export async function runPoolTurn(
       }
     } else {
       opts?.onEvent?.({ kind: "tool", name, detail: String(args.path || "") });
-      result = await execPoolTool(name, args);
+      result = await execPoolTool(name, args, workRoot);
       steps.push(`${name}: ${String(args.path || "").slice(0, 120)}`);
     }
     return { id: call.id, result, failed };
@@ -558,6 +618,33 @@ export async function runPoolTurn(
           });
           step -= 1;
           continue;
+        }
+        // Auto-verify modified code files in Turbo mode and allow one self-heal pass before notifying the user.
+        if (
+          opts?.turbo &&
+          depth === 0 &&
+          modifiedPaths.size > 0 &&
+          !ranVerifyCmd &&
+          !autoVerified
+        ) {
+          autoVerified = true;
+          const v = await runAutoVerify([...modifiedPaths], workRoot);
+          if (v.ran) {
+            opts?.onEvent?.({
+              kind: "note",
+              text: v.ok
+                ? `Auto-verify passed (${v.command}).`
+                : `Auto-verify failed (${v.command}); running self-heal pass…`,
+            });
+            if (!v.ok) {
+              messages.push({ role: "assistant", content: res.content });
+              messages.push({
+                role: "user",
+                content: `Auto-verification (${v.command}) failed after your edits:\n${v.output.slice(0, 3000)}\n\nFix the errors now and verify again.`,
+              });
+              continue;
+            }
+          }
         }
         const finalText = [res.content.trim() || "(empty reply)", imageNote]
           .filter(Boolean)

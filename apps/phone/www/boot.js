@@ -138,23 +138,38 @@ function refreshRunPin() {
   setRunBusy(holdRun);
 }
 
+let planSteps = [];
+let lastCheckpoint = null;
+
 function paintQueue() {
   refreshRunPin();
-  renderQueue(queueBar, { queued, busy: false, runners: activeRunners }, (act) => {
-    if (act.action === "stop") {
-      sending = false;
-      holdRun = false;
-      sawBusy = false;
-      queued = [];
-      ws?.send(JSON.stringify({ type: "stop" }));
-      void playHaptic("stop");
+  renderQueue(
+    queueBar,
+    { queued, busy: false, runners: activeRunners, planSteps, lastCheckpoint },
+    (act) => {
+      if (act.action === "stop") {
+        sending = false;
+        holdRun = false;
+        sawBusy = false;
+        queued = [];
+        planSteps = [];
+        ws?.send(JSON.stringify({ type: "stop" }));
+        void playHaptic("stop");
+        paintQueue();
+        setStatusMsg("Stop requested");
+        return;
+      }
+      if (act.action === "rewind") {
+        ws?.send(JSON.stringify({ type: "rewind", id: act.id }));
+        lastCheckpoint = null;
+        paintQueue();
+        setStatusMsg("Rewinding to checkpoint…");
+        return;
+      }
+      if (act.action === "remove") queued = queued.filter((q) => q.id !== act.id);
       paintQueue();
-      setStatusMsg("Stop requested");
-      return;
-    }
-    if (act.action === "remove") queued = queued.filter((q) => q.id !== act.id);
-    paintQueue();
-  });
+    },
+  );
 }
 
 function flushQueue() {
@@ -635,6 +650,12 @@ function bindSocket(socket) {
       banner.textContent = rows
         .map((row) => `${row.program} is open on “${row.title}”, not ${msg.repo || "the locked repo"}. That program will be skipped.`)
         .join(" ");
+    } else if (msg.type === "plan_update") {
+      planSteps = Array.isArray(msg.steps) ? msg.steps : [];
+      paintQueue();
+    } else if (msg.type === "checkpoint_ready") {
+      lastCheckpoint = msg.checkpoint || null;
+      paintQueue();
     } else if (msg.type === "tool_approval") {
       renderActionBar(actionBar, ["Allow", "Deny"], (label) => {
         ws.send(JSON.stringify({ type: "approval", id: msg.id, decision: label }));
