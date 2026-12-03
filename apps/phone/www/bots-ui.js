@@ -1,4 +1,4 @@
-/** Bots & Schedules sheet: manage custom Iris bots (Grok-bot equivalent) and recurring schedules. */
+/** Bots & Schedules sheet: manage custom multi-model Iris bots and recurring schedules. */
 import { closeSheet, openSheet } from "./shell.js";
 import { closeButtonHtml } from "./close-button.js";
 
