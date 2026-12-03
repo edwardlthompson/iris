@@ -19,6 +19,7 @@ import { renderActionBar, renderQuestions, renderQueue } from "./bars-ui.js";
 import { showDiffReviewSheet } from "./diff-sheet.js";
 import { showBotsSchedulesSheet } from "./bots-ui.js";
 import { createBotsTab } from "./bots-tab.js";
+import { createPlanMode } from "./plan-mode.js";
 import { showBudgetSheet } from "./budget-ui.js";
 import {
   ensureNativeLink,
@@ -484,6 +485,34 @@ function shrinkImage(file) {
   });
 }
 
+const planMode = createPlanMode({
+  btnEl: document.getElementById("planModeBtn"),
+  barEl: document.getElementById("planBar"),
+  promptEl,
+  onSavePlan: (title, steps) => {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    ws.send(JSON.stringify({ type: "plan_save", title, steps }));
+    setStatusMsg("Saving plan to BUILD_PLAN.md…");
+  },
+  onRunStep: (stepPrompt) => {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    sendPrompt(stepPrompt, { planMode: false });
+  },
+  onQueueSteps: (stepPrompts) => {
+    if (!ws || ws.readyState !== WebSocket.OPEN || !stepPrompts.length) return;
+    const [first, ...rest] = stepPrompts;
+    for (const s of rest) queued.push({ id: `q${++qSeq}`, t: s });
+    paintQueue();
+    if (sending) {
+      queued.unshift({ id: `q${++qSeq}`, t: first });
+      paintQueue();
+    } else {
+      sendPrompt(first, { planMode: false });
+    }
+    setStatusMsg(`Queued ${stepPrompts.length} plan steps for step-by-step execution`);
+  },
+});
+
 function sendPrompt(text, extra = {}) {
   // Follow the new prompt down the chat, so the run card and the reply are in view.
   const chatList = document.getElementById("list");
@@ -493,9 +522,11 @@ function sendPrompt(text, extra = {}) {
   sawBusy = false;
   holdSince = Date.now();
   // Shown at once, before the host has reported anything, so the card never looks idle after a send.
-  setRunStage("Sending your prompt…");
+  const usePlan = extra.planMode ?? planMode.isActive();
+  if (usePlan) planMode.noteUserTopic(text);
+  setRunStage(usePlan ? "Brainstorming plan (read-only)…" : "Sending your prompt…");
   paintQueue();
-  const payload = { type: "prompt", text, preset, leg: activeLeg, ...extra };
+  const payload = { type: "prompt", text, preset, leg: activeLeg, planMode: usePlan, ...extra };
   if (pendingPhotos.length) {
     payload.images = pendingPhotos.map(({ data, name, mime }) => ({ data, name, type: mime }));
     pendingPhotos.length = 0;
@@ -907,7 +938,11 @@ function bindSocket(socket) {
         paintQueue();
         flushQueue();
       }
+      if (msg.text) planMode.ingestReply(msg.text);
       ws.send(JSON.stringify({ type: "chat", id: activeChatId || undefined }));
+    } else if (msg.type === "plan_saved") {
+      planMode.markSaved(msg.count || 0);
+      setStatusMsg(`Added ${msg.count || 0} plan steps to BUILD_PLAN.md`);
     } else if (msg.type === "approval") {
       renderActionBar(actionBar, msg.labels || ["Allow", "Deny"], (label) => {
         ws.send(JSON.stringify({ type: "approval", id: msg.id, decision: label }));

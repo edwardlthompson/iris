@@ -132,6 +132,7 @@
         <button type="button" id="takeControl">Take control</button>
       </div>
       <div id="composerPanel">
+        <div id="planBar" hidden></div>
         <div id="slashPreview" class="slashPreview" aria-live="polite" hidden></div>
         <div class="row composer">
           <div id="photoStrip"></div>
@@ -220,6 +221,15 @@
                 <circle cx="10" cy="12" r="2" />
                 <circle cx="18" cy="18" r="2" />
               </svg>
+            </button>
+            <button
+              type="button"
+              id="planModeBtn"
+              title="Plan Mode (brainstorm without executing)"
+              aria-label="Plan Mode"
+              aria-pressed="false"
+            >
+              📋
             </button>
             <button type="button" id="dictate" title="Dictate" aria-label="Dictate" aria-pressed="false">
               <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

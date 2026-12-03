@@ -141,6 +141,7 @@ import {
 import { executeSchedule, startScheduleLoop } from "./schedule-runner.js";
 import { rankVeniceBotModels, selectBestBotModel } from "./bot-router.js";
 import { appendBotThread, clearBotThread, readBotThread } from "./bot-threads.js";
+import { appendStepsToBuildPlan, wrapPlanPrompt } from "./plan-mode.js";
 import {
   antigravityBrainBusy,
   latestAntigravityActivity,
@@ -269,10 +270,12 @@ type InMsg =
   | { type: "new_chat" }
   | { type: "file_index" }
   | { type: "diff"; name: string }
+  | { type: "plan_save"; title: string; steps: string[] }
   | {
       type: "prompt";
       text: string;
       model?: string;
+      planMode?: boolean;
       preset?: string;
       leg?: string;
       newChat?: boolean;
@@ -1313,6 +1316,24 @@ export function createControlHandler(deps: ControlDeps) {
       return;
     }
 
+    if (msg.type === "plan_save") {
+      try {
+        const saved = appendStepsToBuildPlan(
+          lockedRepo().path,
+          msg.title || "Brainstormed Plan",
+          Array.isArray(msg.steps) ? msg.steps : [],
+        );
+        send(ws, { type: "plan_saved", ...saved });
+      } catch (err) {
+        send(ws, {
+          type: "error",
+          reason: "plan_save_failed",
+          detail: err instanceof Error ? err.message : String(err),
+        });
+      }
+      return;
+    }
+
     if (msg.type === "prompt") {
       const trimmedPrompt = msg.text.trim();
       if (/^\/bot(?:\s+([\s\S]+))?$/i.test(trimmedPrompt)) {
@@ -1510,7 +1531,9 @@ export function createControlHandler(deps: ControlDeps) {
         });
         return;
       }
-      const routeText = slash.kind === "run" ? slash.text : msg.text;
+      const planOnly = Boolean(msg.planMode);
+      const rawRouteText = slash.kind === "run" ? slash.text : msg.text;
+      const routeText = planOnly ? wrapPlanPrompt(rawRouteText) : rawRouteText;
       const turnStartedAt = Date.now();
       setPromptStage("Sending your prompt…");
       const streamTurn = beginStreamTurn(msg.text);
@@ -1700,11 +1723,14 @@ export function createControlHandler(deps: ControlDeps) {
               const approval =
                 parseApprovalLevel((await readPrefs(files.prefs)).approval) ??
                 DEFAULT_APPROVAL_LEVEL;
-              const turbo = approval === "turbo";
-              const cp = await createCheckpoint(msg.text, lock.path).catch(() => null);
+              const turbo = !planOnly && approval === "turbo";
+              const cp = planOnly
+                ? null
+                : await createCheckpoint(msg.text, lock.path).catch(() => null);
               const out = await runPoolTurn(prompt, model, {
                 images: msg.images,
                 turbo,
+                chatOnly: planOnly,
                 chatKey: activeChat.get(ws) ?? "unified",
                 newChat: Boolean(msg.newChat || pendingNewChat),
                 onEvent: (event) => {
