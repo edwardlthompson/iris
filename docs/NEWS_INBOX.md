@@ -227,3 +227,15 @@ Catch-up for Nov 17–18 (the daily brief did not run those mornings).
 
 - [x] Switch the Antigravity quota poll from `agy -p /usage --output-format json` to `agy usage --json` (CLI 1.5.22+), check that its JSON matches what parseAgyUsage expects, and keep the `-p /usage` call plus the started-a-model-turn guard as the fallback for older CLIs — the dedicated subcommand reads quota without opening a conversation, so the poll can no longer burn a turn. Label: `[AGENT][LOCAL]` · Priority: P2 · https://github.com/google-antigravity/antigravity-cli/releases/tag/1.5.22 (synced to BUILD_PLAN)
 - [ ] When doing the cross-spawn pnpm override, try adding `tar` >=8.0.2 to the same overrides and confirm `npx cap sync` / `cap copy` for apps/phone still work (tar 8 is ESM-only and needs Node 22) — @capacitor/cli still asks for tar ^7, and 7.x has no fix for most of the Dec 2 advisories. Label: `[AGENT][LOCAL]` · Priority: P3 · https://github.com/isaacs/node-tar/security/advisories
+
+## 2026-12-03
+
+**News and updates**
+
+- Antigravity CLI [1.5.23](https://github.com/google-antigravity/antigravity-cli/releases/tag/1.5.23) (Dec 3) adds the standard ACP `session/fork` method to `agy acp` (advertised as `sessionCapabilities.fork` in `initialize`), which branches an existing conversation into a new session that is ready for prompts without replaying the inherited history. It also changes the error for an unknown `sessionId` on `session/prompt`, `session/set_model`, `session/set_mode` and `session/set_config_option` from `-32602` to `-32002`, and approvals raised by an `Ask` rule now apply to that one call only. Iris's ACP turn already falls back to `session/new` on any `session/load` error (packages/adapter-acp/src/turn.ts), so the error-code change needs no fix.
+
+- Claude Code [2.1.335](https://github.com/anthropics/claude-code/releases/tag/v2.1.335) (Dec 3) fixes the result of a running command going missing from the transcript when `claude -p` is stopped with SIGTERM, which is how Iris's Claude leg stops and steers a turn (`child.kill()` in packages/adapter-claude/src/cli-runtime.ts). It also adds an `Interrupt` hook event that says whether a person, another session or the system stopped a turn, and `/desktop` on Linux. News only: steer/cancel transcripts should be more complete on 2.1.335+.
+
+**Tasks for the planning agent**
+
+- [ ] Offer "branch this chat" for ACP legs whose `initialize` reply advertises `sessionCapabilities.fork`, calling `session/fork` instead of replaying the thread into a new session, and hide it for agents that don't — Antigravity CLI 1.5.23 now supports the standard fork method, so a branch starts instantly without re-sending history. Label: `[AGENT][LOCAL]` · Priority: P3 · https://github.com/google-antigravity/antigravity-cli/releases/tag/1.5.23
