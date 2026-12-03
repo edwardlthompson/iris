@@ -38,11 +38,59 @@ Tier guidance (be cost-conscious — NEVER over-spend on routine work):
 - performance: multi-file refactor, tricky cross-module debugging, non-trivial new subsystem
 - max: ONLY for genuinely hard novel system architecture, deep mathematical proofs, critical cryptography/security design, or when the user explicitly asks for max/deepest reasoning. Never pick max for releases, CI fixes, or routine checklists.`;
 
+const FAST_SLASH_MAP: Array<{
+  re: RegExp;
+  category: AaRoutingCategory;
+  tier: TriageTier;
+  reason: string;
+}> = [
+  {
+    re: /^(?:\/audit\b|#.*audit\b)|feedback-inbox.*CODE_REVIEW\.md/is,
+    category: "aa_agentic",
+    tier: "performance",
+    reason: "Fast-path: repo /audit workflow (aa_agentic · performance)",
+  },
+  {
+    re: /^\/(?:gates|verify|ci|cleanup|docs)\b/i,
+    category: "aa_terminal_bench",
+    tier: "balanced",
+    reason: "Fast-path: repo gate/cleanup command (aa_terminal_bench · balanced)",
+  },
+  {
+    re: /^\/(?:release|ship)\b/i,
+    category: "aa_agentic",
+    tier: "balanced",
+    reason: "Fast-path: release workflow (aa_agentic · balanced)",
+  },
+  {
+    re: /^\/(?:status|tour|mode|lean|balanced|speed)\b/i,
+    category: "aa_knowledge",
+    tier: "savings",
+    reason: "Fast-path: status/info command (aa_knowledge · savings)",
+  },
+];
+
+function fastPathTriage(text: string): SmartTriageResult | null {
+  const trimmed = text.trim();
+  for (const rule of FAST_SLASH_MAP) {
+    if (rule.re.test(trimmed)) {
+      return {
+        category: rule.category,
+        tier: rule.tier,
+        rewrittenPrompt: text,
+        reason: rule.reason,
+        usedLlm: false,
+      };
+    }
+  }
+  return null;
+}
+
 /**
  * Step 1 of the 2-step smart router:
- * Uses a fast, ultra-cheap model on Venice (gemini-3-5-flash-lite) to classify the prompt's
+ * Uses a fast, ultra-cheap model on Venice (openai-gpt-4o-mini-2024-07-18) to classify the prompt's
  * Artificial Analysis category + tier and tighten/clarify the prompt before Step 2 routes it.
- * Falls back immediately to deterministic weighted classification when Venice is unavailable or slow.
+ * Fast-paths known repo slash commands in <1ms and falls back to local weighted classification when unavailable.
  */
 export async function smartTriagePrompt(opts: {
   text: string;
@@ -51,6 +99,9 @@ export async function smartTriagePrompt(opts: {
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
 }): Promise<SmartTriageResult> {
+  const fast = fastPathTriage(opts.text);
+  if (fast) return fast;
+
   const local = classifyPromptForAA(opts.text);
   const fallback: SmartTriageResult = {
     category: local.category,

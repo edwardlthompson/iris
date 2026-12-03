@@ -26,30 +26,24 @@ function irisDir(): string {
 export async function buildRepoContext(root = lockedRepo().path): Promise<string> {
   const absRoot = resolve(root);
   const parts: string[] = [`Locked repo: ${absRoot}`];
-  try {
-    const { stdout: branch } = await execFileAsync("git", ["rev-parse", "--abbrev-ref", "HEAD"], {
+  const [branchRes, statusRes] = await Promise.all([
+    execFileAsync("git", ["rev-parse", "--abbrev-ref", "HEAD"], {
       cwd: absRoot,
       windowsHide: true,
       timeout: 5_000,
-    });
-    if (branch.trim()) parts.push(`Git branch: ${branch.trim()}`);
-  } catch {
-    /* not a git repo */
-  }
-  try {
-    const { stdout: status } = await execFileAsync("git", ["status", "--short"], {
+    }).catch(() => null),
+    execFileAsync("git", ["status", "--short"], {
       cwd: absRoot,
       windowsHide: true,
       timeout: 5_000,
-    });
-    const lines = status.trim().split(/\r?\n/).filter(Boolean);
-    if (lines.length) {
-      const shown = lines.slice(0, 20).join("\n");
-      const more = lines.length > 20 ? `\n…(+${lines.length - 20} more)` : "";
-      parts.push(`Modified files:\n${shown}${more}`);
-    }
-  } catch {
-    /* ignore */
+    }).catch(() => null),
+  ]);
+  if (branchRes?.stdout.trim()) parts.push(`Git branch: ${branchRes.stdout.trim()}`);
+  const lines = statusRes?.stdout.trim().split(/\r?\n/).filter(Boolean) ?? [];
+  if (lines.length) {
+    const shown = lines.slice(0, 20).join("\n");
+    const more = lines.length > 20 ? `\n…(+${lines.length - 20} more)` : "";
+    parts.push(`Modified files:\n${shown}${more}`);
   }
   const agentsPath = join(absRoot, "AGENTS.md");
   if (existsSync(agentsPath)) {
