@@ -1231,11 +1231,12 @@ export function createControlHandler(deps: ControlDeps) {
                 leg: "pool",
                 model: out.model,
                 effort: pick.effort,
+                turnUsage: out.usage,
                 text: out.text,
                 stopReason: out.stopReason,
                 detail: out.text.slice(0, 4000),
               });
-              finishLegStream(streamId, out.text, out.stopReason || "submitted");
+              finishLegStream(streamId, out.text, out.stopReason || "submitted", out.usage);
               publishTurnNotice("Iris · Pool", out.text.slice(0, 180) || "Reply ready");
               broadcast({
                 type: "turn_complete",

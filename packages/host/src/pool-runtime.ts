@@ -6,12 +6,18 @@ import {
   execPoolTool,
   grepLockedFiles,
   listLockedFiles,
-  POOL_TOOLS,
   runLockedCommand,
   userContent,
   writeLockedFile,
   type PoolImage,
 } from "./pool-tools.js";
+import {
+  buildRepoContext,
+  loadPoolSessions,
+  persistPoolSessions,
+  pickEscalationModel,
+} from "./pool-context.js";
+import { postPoolStream } from "./pool-stream.js";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -176,8 +182,14 @@ type ChatMessage = {
   tool_call_id?: string;
 };
 
-const poolSessions = new Map<string, ChatMessage[]>();
+const READ_ONLY_TOOLS = new Set(["read_file", "grep_search", "list_files", "git_diff"]);
+let poolSessions: Map<string, ChatMessage[]> | null = null;
 let activePool: { controller: AbortController; steerQueue: string[] } | null = null;
+
+function getSessions(): Map<string, ChatMessage[]> {
+  if (!poolSessions) poolSessions = loadPoolSessions() as Map<string, ChatMessage[]>;
+  return poolSessions;
+}
 
 /** Stop the active Venice/LiteLLM pool turn immediately (wired to the Stop button). */
 export function interruptActivePool(): boolean {
@@ -195,8 +207,10 @@ export function steerPoolTurn(text: string): boolean {
 
 /** Clear saved multi-turn history for a chat (or all chats). */
 export function clearPoolSession(chatKey?: string): void {
-  if (chatKey) poolSessions.delete(chatKey);
-  else poolSessions.clear();
+  const s = getSessions();
+  if (chatKey) s.delete(chatKey);
+  else s.clear();
+  persistPoolSessions(s);
 }
 
 /** Keep total context well under model limits by trimming older tool outputs while keeping recent steps intact. */
@@ -225,12 +239,20 @@ function saveSessionTurn(
   assistantReply: string,
 ): void {
   if (!chatKey) return;
-  const hist = poolSessions.get(chatKey) ?? [];
+  const s = getSessions();
+  const hist = s.get(chatKey) ?? [];
   hist.push({ role: "user", content: userPrompt.slice(0, 4000) });
   hist.push({ role: "assistant", content: assistantReply.slice(0, 4000) });
   while (hist.length > 20) hist.splice(0, 2);
-  poolSessions.set(chatKey, hist);
+  s.set(chatKey, hist);
+  persistPoolSessions(s);
 }
+
+export type PoolTurnUsage = {
+  inputTokens: number;
+  outputTokens: number;
+  costUsd: number;
+};
 
 export async function runPoolTurn(
   prompt: string,
@@ -243,7 +265,13 @@ export async function runPoolTurn(
     onApproval?: ((summary: string) => Promise<boolean>) | undefined;
     onEvent?: ((event: Record<string, unknown>) => void) | undefined;
   },
-): Promise<{ text: string; model: string; stopReason: string; steps: string[] }> {
+): Promise<{
+  text: string;
+  model: string;
+  stopReason: string;
+  steps: string[];
+  usage: PoolTurnUsage;
+}> {
   const cfg = readPoolConfig();
   if (!cfg || cfg.enabled === false) throw new Error("LiteLLM pool is not configured");
   const spend = readSpend();
@@ -258,19 +286,22 @@ export async function runPoolTurn(
   const key = readPoolMasterKey();
   const status = await probePoolStatus();
   const rawModel = (modelId || "").replace(/^pool:/, "").trim();
-  const model =
+  let model =
     rawModel && rawModel !== "default"
       ? rawModel
       : status.defaultModel || status.models[0] || "venice/default";
-  if (opts?.newChat && opts.chatKey) poolSessions.delete(opts.chatKey);
-  const prior = opts?.chatKey ? (poolSessions.get(opts.chatKey) ?? []) : [];
+  const sessions = getSessions();
+  if (opts?.newChat && opts.chatKey) {
+    sessions.delete(opts.chatKey);
+    persistPoolSessions(sessions);
+  }
+  const prior = opts?.chatKey ? (sessions.get(opts.chatKey) ?? []) : [];
+  const repoCtx = await buildRepoContext().catch(() => "");
+  const baseSystem = opts?.turbo
+    ? "You are the frontier coding agent Iris selected. Use list_files, grep_search, read_file, edit_file, write_file, delete_file, and propose_command to inspect, edit, and verify the locked repo. Prefer edit_file over propose_patch for targeted changes and write_file for new files. All edits and commands run immediately in Turbo mode. Keep the final reply concise and factual."
+    : "You are the frontier coding agent Iris selected. Use list_files, grep_search, read_file, edit_file, write_file, propose_patch, and propose_command to work in the locked repo. Prefer edit_file for targeted edits. propose_command waits for approval. Keep the final reply concise and factual.";
   const messages: ChatMessage[] = [
-    {
-      role: "system",
-      content: opts?.turbo
-        ? "You are the frontier coding agent Iris selected. Use list_files, grep_search, read_file, edit_file, write_file, delete_file, and propose_command to inspect, edit, and verify the locked repo. Prefer edit_file over propose_patch for targeted changes and write_file for new files. All edits and commands run immediately in Turbo mode. Keep the final reply concise and factual."
-        : "You are the frontier coding agent Iris selected. Use list_files, grep_search, read_file, edit_file, write_file, propose_patch, and propose_command to work in the locked repo. Prefer edit_file for targeted edits. propose_command waits for approval. Keep the final reply concise and factual.",
-    },
+    { role: "system", content: repoCtx ? `${baseSystem}\n\n${repoCtx}` : baseSystem },
     ...prior,
     { role: "user", content: userContent(prompt, opts?.images) },
   ];
@@ -281,14 +312,110 @@ export async function runPoolTurn(
   const seenReads = new Set<string>();
   let nudged = false;
   let patchRetry = false;
+  let consecutiveFailures = 0;
+  const triedModels = new Set<string>([model]);
+  const usage: PoolTurnUsage = { inputTokens: 0, outputTokens: 0, costUsd: 0 };
   const maxSteps = opts?.turbo ? 60 : 12;
   const controller = new AbortController();
   const runState = { controller, steerQueue: [] as string[] };
   activePool = runState;
+  const onDelta = (text: string, kind: "thought" | "text") => {
+    opts?.onEvent?.({ kind: "thought", part: kind === "thought" ? "thinking" : "text", text });
+  };
+
+  const runOneTool = async (
+    call: ToolCall,
+  ): Promise<{ id: string; result: string; failed: boolean }> => {
+    const name = call.function?.name || "";
+    let args: Record<string, string> = {};
+    try {
+      args = JSON.parse(call.function?.arguments || "{}") as Record<string, string>;
+    } catch {
+      /* empty args */
+    }
+    let result = "";
+    let failed = false;
+    if (name === "read_file") {
+      opts?.onEvent?.({ kind: "tool", name: "read_file", detail: String(args.path || "") });
+      const rkey = `${args.path || ""}|${args.start || ""}`;
+      if (!opts?.turbo && seenReads.has(rkey)) {
+        result = "Already shown. Call edit_file or propose_patch. Do not read this file again.";
+      } else {
+        seenReads.add(rkey);
+        result = await execPoolTool(name, args);
+      }
+      steps.push(`${name}: ${String(args.path || "").slice(0, 120)}`);
+    } else if (name === "edit_file") {
+      const target = String(args.path || "");
+      opts?.onEvent?.({ kind: "edit", name: "edit_file", detail: target });
+      result = await editLockedFile(
+        target,
+        String(args.target ?? ""),
+        String(args.replacement ?? ""),
+      );
+      failed = result.startsWith("Edit failed:") || result.startsWith("Rejected:");
+      opts?.onEvent?.({ kind: "result", name: "edit_file", text: result.slice(0, 300) });
+      steps.push(`${name}: ${result.split("\n")[0]}`);
+    } else if (name === "propose_patch") {
+      opts?.onEvent?.({ kind: "edit", name: "propose_patch", detail: "Applying unified diff" });
+      result = await applyLockedDiff(String(args.diff || ""));
+      failed = result.startsWith("Patch failed:") || result.startsWith("Rejected:");
+      opts?.onEvent?.({ kind: "result", name: "propose_patch", text: result.slice(0, 300) });
+      steps.push(`${name}: ${result.split("\n")[0]}`);
+    } else if (name === "write_file") {
+      const target = String(args.path || "");
+      opts?.onEvent?.({ kind: "edit", name: "write_file", detail: target });
+      result = await writeLockedFile(target, String(args.content ?? ""));
+      failed = result.startsWith("Write failed:") || result.startsWith("Rejected:");
+      opts?.onEvent?.({ kind: "result", name: "write_file", text: result.slice(0, 300) });
+      steps.push(`${name}: ${result.split("\n")[0]}`);
+    } else if (name === "delete_file") {
+      const target = String(args.path || "");
+      opts?.onEvent?.({ kind: "edit", name: "delete_file", detail: target });
+      result = await deleteLockedFile(target);
+      failed = result.startsWith("Delete failed:") || result.startsWith("Rejected:");
+      opts?.onEvent?.({ kind: "result", name: "delete_file", text: result.slice(0, 300) });
+      steps.push(`${name}: ${result.split("\n")[0]}`);
+    } else if (name === "list_files") {
+      const detail = String(args.path || ".");
+      opts?.onEvent?.({ kind: "tool", name: "list_files", detail });
+      result = await listLockedFiles(detail, args.pattern);
+      steps.push(`${name}: ${detail}`);
+    } else if (name === "grep_search") {
+      const q = String(args.query || "");
+      opts?.onEvent?.({ kind: "tool", name: "grep_search", detail: q });
+      result = await grepLockedFiles(q, args.path);
+      steps.push(`${name}: ${q.slice(0, 80)}`);
+    } else if (name === "propose_command") {
+      const summary = `Run ${args.command}`;
+      opts?.onEvent?.({
+        kind: "tool",
+        name: "propose_command",
+        detail: String(args.command || ""),
+      });
+      const allowed = opts?.turbo
+        ? true
+        : opts?.onApproval
+          ? await opts.onApproval(summary)
+          : false;
+      result = !allowed
+        ? "Denied"
+        : await runLockedCommand(String(args.command || ""), undefined, { turbo: opts?.turbo });
+      failed = result.startsWith("Command failed:");
+      opts?.onEvent?.({ kind: "result", name: "propose_command", text: result.slice(0, 300) });
+      steps.push(`${name}: ${result.split("\n")[0]}`);
+    } else {
+      opts?.onEvent?.({ kind: "tool", name, detail: String(args.path || "") });
+      result = await execPoolTool(name, args);
+      steps.push(`${name}: ${String(args.path || "").slice(0, 120)}`);
+    }
+    return { id: call.id, result, failed };
+  };
+
   try {
     for (let step = 0; step < maxSteps; step += 1) {
       if (controller.signal.aborted) {
-        return { text: "Stopped.", model: lastModel, stopReason: "cancelled", steps };
+        return { text: "Stopped.", model: lastModel, stopReason: "cancelled", steps, usage };
       }
       while (runState.steerQueue.length) {
         const steer = runState.steerQueue.shift()!;
@@ -296,37 +423,56 @@ export async function runPoolTurn(
         messages.push({ role: "user", content: steer });
       }
       pruneMessages(messages);
-      let res = await postPool(base, key, model, messages, tools, controller.signal);
+      let res = await postPoolStream({
+        base,
+        key,
+        model,
+        messages,
+        tools,
+        abortSignal: controller.signal,
+        onDelta,
+      });
       if (!res.ok && res.status === 400 && tools) {
         tools = false;
-        res = await postPool(base, key, model, messages, false, controller.signal);
+        res = await postPoolStream({
+          base,
+          key,
+          model,
+          messages,
+          tools: false,
+          abortSignal: controller.signal,
+          onDelta,
+        });
       }
       if (!res.ok && res.status === 400 && opts?.images?.length && step === 0) {
         messages[messages.length - 1] = { role: "user", content: prompt };
         imageNote = "This model does not accept images.";
-        res = await postPool(base, key, model, messages, true, controller.signal);
+        res = await postPoolStream({
+          base,
+          key,
+          model,
+          messages,
+          tools: true,
+          abortSignal: controller.signal,
+          onDelta,
+        });
       }
       if (!res.ok) {
-        const errBody = redact(await res.text().catch(() => ""));
-        throw new Error(`LiteLLM pool error (${res.status}): ${errBody.slice(0, 240)}`);
+        throw new Error(
+          `LiteLLM pool error (${res.status}): ${redact(res.errorText).slice(0, 240)}`,
+        );
       }
-      const costHdr = Number(res.headers.get("x-litellm-response-cost") || "0");
-      const json = (await res.json()) as {
-        model?: string;
-        choices?: Array<{ message?: ChatMessage & { content?: string } }>;
-        usage?: { prompt_tokens?: number; completion_tokens?: number };
-      };
-      const est =
-        costHdr > 0
-          ? costHdr
-          : ((json.usage?.prompt_tokens ?? 0) + (json.usage?.completion_tokens ?? 0)) * 0.000002;
-      recordSpend(est > 0 ? est : 0.0005);
-      lastModel = json.model || model;
-      const message = json.choices?.[0]?.message;
-      const calls = message?.tool_calls || [];
+      const est = res.costUsd > 0 ? res.costUsd : (res.inputTokens + res.outputTokens) * 0.000002;
+      const stepCost = est > 0 ? est : 0.0005;
+      recordSpend(stepCost);
+      usage.inputTokens += res.inputTokens;
+      usage.outputTokens += res.outputTokens;
+      usage.costUsd = Math.round((usage.costUsd + stepCost) * 10000) / 10000;
+      lastModel = res.model || model;
+      const calls = res.toolCalls;
       if (!calls.length) {
         if (runState.steerQueue.length) {
-          messages.push({ role: "assistant", content: message?.content ?? "" });
+          messages.push({ role: "assistant", content: res.content });
           continue;
         }
         const failed = steps.some((s) => s.startsWith("propose_patch: Patch failed"));
@@ -340,94 +486,44 @@ export async function runPoolTurn(
           step -= 1;
           continue;
         }
-        const text = (typeof message?.content === "string" ? message.content : "").trim();
-        const finalText = [text || "(empty reply)", imageNote].filter(Boolean).join("\n");
+        const finalText = [res.content.trim() || "(empty reply)", imageNote]
+          .filter(Boolean)
+          .join("\n");
         saveSessionTurn(opts?.chatKey, prompt, finalText);
-        return { text: finalText, model: lastModel, stopReason: "end_turn", steps };
+        return { text: finalText, model: lastModel, stopReason: "end_turn", steps, usage };
       }
-      messages.push({ role: "assistant", content: message?.content ?? "", tool_calls: calls });
-      if (typeof message?.content === "string" && message.content.trim()) {
-        opts?.onEvent?.({ kind: "thought", part: "text", text: message.content.trim() });
+      messages.push({ role: "assistant", content: res.content, tool_calls: calls });
+      const allReadOnly =
+        calls.length > 1 && calls.every((c) => READ_ONLY_TOOLS.has(c.function?.name || ""));
+      const outcomes = allReadOnly
+        ? await Promise.all(calls.map((c) => runOneTool(c)))
+        : await (async () => {
+            const list: Array<{ id: string; result: string; failed: boolean }> = [];
+            for (const c of calls) list.push(await runOneTool(c));
+            return list;
+          })();
+      let anyFailed = false;
+      for (const o of outcomes) {
+        if (o.failed) anyFailed = true;
+        messages.push({ role: "tool", tool_call_id: o.id, content: o.result.slice(0, 20000) });
       }
-      for (const call of calls) {
-        const name = call.function?.name || "";
-        let args: Record<string, string> = {};
-        try {
-          args = JSON.parse(call.function?.arguments || "{}") as Record<string, string>;
-        } catch {
-          /* empty args */
-        }
-        let result = "";
-        if (name === "read_file") {
-          opts?.onEvent?.({ kind: "tool", name: "read_file", detail: String(args.path || "") });
-          const rkey = `${args.path || ""}|${args.start || ""}`;
-          if (!opts?.turbo && seenReads.has(rkey)) {
-            result = "Already shown. Call edit_file or propose_patch. Do not read this file again.";
-          } else {
-            seenReads.add(rkey);
-            result = await execPoolTool(name, args);
+      if (anyFailed) {
+        consecutiveFailures += 1;
+        if (consecutiveFailures >= 2) {
+          const stronger = pickEscalationModel(model, status.models, triedModels);
+          if (stronger) {
+            opts?.onEvent?.({
+              kind: "note",
+              text: `Escalating mid-turn from ${model} → ${stronger} after ${consecutiveFailures} consecutive tool failures.`,
+            });
+            opts?.onEvent?.({ kind: "start", model: stronger });
+            model = stronger;
+            triedModels.add(stronger);
+            consecutiveFailures = 0;
           }
-          steps.push(`${name}: ${String(args.path || "").slice(0, 120)}`);
-        } else if (name === "edit_file") {
-          const target = String(args.path || "");
-          opts?.onEvent?.({ kind: "edit", name: "edit_file", detail: target });
-          result = await editLockedFile(
-            target,
-            String(args.target ?? ""),
-            String(args.replacement ?? ""),
-          );
-          opts?.onEvent?.({ kind: "result", name: "edit_file", text: result.slice(0, 300) });
-          steps.push(`${name}: ${result.split("\n")[0]}`);
-        } else if (name === "propose_patch") {
-          opts?.onEvent?.({ kind: "edit", name: "propose_patch", detail: "Applying unified diff" });
-          result = await applyLockedDiff(String(args.diff || ""));
-          opts?.onEvent?.({ kind: "result", name: "propose_patch", text: result.slice(0, 300) });
-          steps.push(`${name}: ${result.split("\n")[0]}`);
-        } else if (name === "write_file") {
-          const target = String(args.path || "");
-          opts?.onEvent?.({ kind: "edit", name: "write_file", detail: target });
-          result = await writeLockedFile(target, String(args.content ?? ""));
-          opts?.onEvent?.({ kind: "result", name: "write_file", text: result.slice(0, 300) });
-          steps.push(`${name}: ${result.split("\n")[0]}`);
-        } else if (name === "delete_file") {
-          const target = String(args.path || "");
-          opts?.onEvent?.({ kind: "edit", name: "delete_file", detail: target });
-          result = await deleteLockedFile(target);
-          opts?.onEvent?.({ kind: "result", name: "delete_file", text: result.slice(0, 300) });
-          steps.push(`${name}: ${result.split("\n")[0]}`);
-        } else if (name === "list_files") {
-          const detail = String(args.path || ".");
-          opts?.onEvent?.({ kind: "tool", name: "list_files", detail });
-          result = await listLockedFiles(detail, args.pattern);
-          steps.push(`${name}: ${detail}`);
-        } else if (name === "grep_search") {
-          const q = String(args.query || "");
-          opts?.onEvent?.({ kind: "tool", name: "grep_search", detail: q });
-          result = await grepLockedFiles(q, args.path);
-          steps.push(`${name}: ${q.slice(0, 80)}`);
-        } else if (name === "propose_command") {
-          const summary = `Run ${args.command}`;
-          opts?.onEvent?.({
-            kind: "tool",
-            name: "propose_command",
-            detail: String(args.command || ""),
-          });
-          const allowed = opts?.turbo
-            ? true
-            : opts?.onApproval
-              ? await opts.onApproval(summary)
-              : false;
-          result = !allowed
-            ? "Denied"
-            : await runLockedCommand(String(args.command || ""), undefined, { turbo: opts?.turbo });
-          opts?.onEvent?.({ kind: "result", name: "propose_command", text: result.slice(0, 300) });
-          steps.push(`${name}: ${result.split("\n")[0]}`);
-        } else {
-          opts?.onEvent?.({ kind: "tool", name, detail: String(args.path || "") });
-          result = await execPoolTool(name, args);
-          steps.push(`${name}: ${String(args.path || "").slice(0, 120)}`);
         }
-        messages.push({ role: "tool", tool_call_id: call.id, content: result.slice(0, 20000) });
+      } else {
+        consecutiveFailures = 0;
       }
       if (
         !opts?.turbo &&
@@ -447,7 +543,6 @@ export async function runPoolTurn(
         });
       }
     }
-    // If the model hit the step cap, ask for one final no-tool summary so completed work and findings are never lost.
     messages.push({
       role: "user",
       content:
@@ -456,49 +551,35 @@ export async function runPoolTurn(
     let summaryText = "";
     try {
       pruneMessages(messages);
-      const finalRes = await postPool(base, key, model, messages, false, controller.signal);
+      const finalRes = await postPoolStream({
+        base,
+        key,
+        model,
+        messages,
+        tools: false,
+        abortSignal: controller.signal,
+        onDelta,
+      });
       if (finalRes.ok) {
-        const json = (await finalRes.json()) as {
-          choices?: Array<{ message?: { content?: string } }>;
-        };
-        summaryText = (json.choices?.[0]?.message?.content || "").trim();
+        usage.inputTokens += finalRes.inputTokens;
+        usage.outputTokens += finalRes.outputTokens;
+        summaryText = finalRes.content.trim();
       }
     } catch {
-      /* fall through to fallback summary */
+      /* fall through */
     }
     const fallback = steps.length
       ? `Reached the ${maxSteps}-step limit after ${steps.length} tool steps: ${steps.slice(-5).join("; ")}.`
       : "Could not finish that edit. No patch was applied.";
     const finalText = [summaryText || fallback, imageNote].filter(Boolean).join("\n");
     saveSessionTurn(opts?.chatKey, prompt, finalText);
-    return { text: finalText, model: lastModel, stopReason: "end_turn", steps };
+    return { text: finalText, model: lastModel, stopReason: "end_turn", steps, usage };
   } catch (err) {
     if (controller.signal.aborted) {
-      return { text: "Stopped.", model: lastModel, stopReason: "cancelled", steps };
+      return { text: "Stopped.", model: lastModel, stopReason: "cancelled", steps, usage };
     }
     throw err;
   } finally {
     if (activePool === runState) activePool = null;
   }
-}
-
-async function postPool(
-  base: string,
-  key: string,
-  model: string,
-  messages: ChatMessage[],
-  tools: boolean,
-  abortSignal?: AbortSignal,
-): Promise<Response> {
-  const timeout = AbortSignal.timeout(180_000);
-  const signal = abortSignal ? AbortSignal.any([abortSignal, timeout]) : timeout;
-  return fetch(`${base}/v1/chat/completions`, {
-    method: "POST",
-    signal,
-    headers: {
-      "content-type": "application/json",
-      ...(key ? { authorization: `Bearer ${key}` } : {}),
-    },
-    body: JSON.stringify({ model, messages, ...(tools ? { tools: POOL_TOOLS } : {}) }),
-  });
 }

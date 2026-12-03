@@ -4,6 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { probePoolStatus, readPoolMasterKey, runPoolTurn } from "./pool-runtime.js";
+import {
+  buildRepoContext,
+  loadPoolSessions,
+  persistPoolSessions,
+  pickEscalationModel,
+} from "./pool-context.js";
 
 const dirs: string[] = [];
 const savedHome = process.env.IRIS_HOME;
@@ -108,5 +114,26 @@ describe("pool-runtime", () => {
     process.env.LITELLM_MASTER_KEY = "sk-stale-env-key";
     writeFileSync(join(root, "litellm.env"), "LITELLM_MASTER_KEY=sk-active-file-key\n");
     expect(readPoolMasterKey()).toBe("sk-active-file-key");
+  });
+
+  it("persists pool sessions to disk, builds repo context, and escalates to stronger models", async () => {
+    const root = mkdtempSync(join(tmpdir(), "iris-pool-ctx-"));
+    dirs.push(root);
+    process.env.IRIS_HOME = root;
+    const map = new Map([["chat-1", [{ role: "user", content: "hi" }]]]);
+    persistPoolSessions(map);
+    const loaded = loadPoolSessions();
+    expect(loaded.get("chat-1")?.[0]?.content).toBe("hi");
+
+    const ctx = await buildRepoContext();
+    expect(ctx).toContain("Locked repo:");
+    expect(ctx).toContain("AGENTS.md");
+
+    const next = pickEscalationModel(
+      "venice/claude-sonnet-5-5",
+      ["venice/claude-sonnet-5-5", "venice/claude-opus-5-5", "venice/claude-fable-5-2"],
+      new Set(["venice/claude-sonnet-5-5"]),
+    );
+    expect(next).toBe("venice/claude-fable-5-2");
   });
 });
