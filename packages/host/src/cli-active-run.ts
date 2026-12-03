@@ -9,6 +9,11 @@ export function trackCliRun(cancel: () => void): () => void {
   };
 }
 
+/** True while a command-line turn can still be cancelled by the phone. */
+export function hasActiveCliRun(): boolean {
+  return running.size > 0;
+}
+
 /** Cancels every running turn. Returns how many were running. */
 export function stopCliRuns(): number {
   const cancels = [...running];

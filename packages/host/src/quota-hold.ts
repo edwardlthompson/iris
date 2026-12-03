@@ -23,7 +23,9 @@ export type QuotaNotice = { retryAt: number };
 export function quotaNoticeIn(text: string, now: number): QuotaNotice | null {
   const flat = text.trim();
   if (flat.length === 0 || flat.length > NOTICE_CHARS) return null;
-  const marked = flat.startsWith("⚠") || /please switch to /i.test(flat);
+  // A reset time is as good a mark as the warning sign: the CLIs do not always print the sign.
+  const marked =
+    flat.startsWith("⚠") || /please switch to /i.test(flat) || /\bresets? in\b/i.test(flat);
   if (!marked || !QUOTA_SPENT.test(flat)) return null;
   const m = RESET_IN.exec(flat);
   const hours = Number(m?.[1] ?? 0) * 24 + Number(m?.[2] ?? 0);

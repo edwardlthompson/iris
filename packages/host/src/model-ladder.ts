@@ -1,5 +1,6 @@
 import type { PoolPrivacy } from "@iris/protocol";
 import { buildPoolLadderModels, formatPoolLabel } from "./pool-models.js";
+import { aaScoreOf, type AaScores } from "./aa-order.js";
 
 /** Best model at each Performance level, then the next one down when quota is gone. */
 
@@ -343,23 +344,25 @@ export function legPriority(m: Pick<LadderModel, "id" | "leg">): number {
   return 2;
 }
 
-/** Funded models at this band, then the next cheaper model, then a richer one only if the band is empty. */
-export function fallbackOrder(level: string, q: Quota): LadderModel[] {
+/**
+ * Funded models at this band, then the next cheaper model, then a richer one only if the band is empty.
+ * Order is Artificial Analysis score only (`aa`, the category ladder); a model the ladder does not list sorts
+ * last. Leg priority and tokens left break ties, so the static `score` column never sets the order.
+ */
+export function fallbackOrder(level: string, q: Quota, aa?: AaScores): LadderModel[] {
   const start = levelIndex(level);
   const funded = ladderInventory(q).filter((m) => m.remainingPct > 0);
-  const byModel = (a: LadderModel, b: LadderModel) =>
-    (b.score ?? 0) - (a.score ?? 0) ||
-    legPriority(b) - legPriority(a) ||
-    b.remainingPct - a.remainingPct;
-  const exact = funded.filter((m) => levelIndex(m.level) === start).sort(byModel);
-  const cheaper = funded.filter((m) => levelIndex(m.level) > start).sort(byModel);
-  const richer = funded.filter((m) => levelIndex(m.level) < start);
-  richer.sort(
-    (a, b) =>
-      (a.score ?? 0) - (b.score ?? 0) ||
-      legPriority(b) - legPriority(a) ||
-      b.remainingPct - a.remainingPct,
-  );
+  const aaOf = (m: LadderModel) => aaScoreOf(m, aa) ?? -1;
+  const byAa = (a: LadderModel, b: LadderModel) =>
+    aaOf(b) - aaOf(a) || legPriority(b) - legPriority(a) || b.remainingPct - a.remainingPct;
+  const exact = funded.filter((m) => levelIndex(m.level) === start).sort(byAa);
+  const cheaper = funded.filter((m) => levelIndex(m.level) > start).sort(byAa);
+  const richer = funded
+    .filter((m) => levelIndex(m.level) < start)
+    .sort(
+      (a, b) =>
+        aaOf(a) - aaOf(b) || legPriority(b) - legPriority(a) || b.remainingPct - a.remainingPct,
+    );
   return [...exact, ...cheaper, ...richer];
 }
 
@@ -371,11 +374,12 @@ export function pickDownLadder(
   level: string,
   q: Quota,
   keep: (model: LadderModel) => boolean = () => true,
+  aa?: AaScores,
 ): LadderModel {
   const inventory = ladderInventory(q);
   const allowed = inventory.filter(keep);
   return (
-    fallbackOrder(level, q).find(keep) ??
+    fallbackOrder(level, q, aa).find(keep) ??
     allowed[allowed.length - 1] ??
     inventory[inventory.length - 1]!
   );

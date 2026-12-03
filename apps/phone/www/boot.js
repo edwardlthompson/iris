@@ -12,15 +12,20 @@ import {
 } from "./shell.js";
 import { notificationOptions, showDesktopPermissions } from "./desktop-permissions.js";
 import { turnNoticeBody } from "./notify-text.js";
-import { paintSlashPreview } from "./slash-preview.js";
+import { paintSlashPreview, resolveClientSlash } from "./slash-preview.js";
 import { glossaryHtml } from "./glossary-sheet.js";
 import { setKeepAwakeEnabled, startKeepAwake } from "./wake-lock.js";
 import { renderActionBar, renderQuestions, renderQueue } from "./bars-ui.js";
 import { showDiffReviewSheet } from "./diff-sheet.js";
-import { showBotsSchedulesSheet } from "./bots-ui.js";
+import { resetKept, showDiffDeck } from "./diff-deck.js";
 import { createBotsTab } from "./bots-tab.js";
 import { createChatModes } from "./plan-mode.js";
 import { showBudgetSheet } from "./budget-ui.js";
+import { showImportSheet } from "./import-sheet.js";
+import { bindQuickChips } from "./quick-chips.js";
+import { renderBriefingCard, shouldAlertTurnEvent } from "./briefing-card.js";
+import { renderPreviewPane } from "./preview-ui.js";
+import { loadRepoPreset, saveRepoPreset } from "./repo-switcher.js";
 import {
   ensureNativeLink,
   isNativeApp,
@@ -70,6 +75,7 @@ import {
 } from "./tools-ui.js";
 import { createCelebrator } from "./celebrate.js";
 import { createLadder } from "./ladder-view.js";
+import { openLadderPlanSheet } from "./ladder-plan-view.js";
 import { aboutLabel, showAboutSheet, startUpdates } from "./update-ui.js";
 
 bindVoice();
@@ -80,6 +86,8 @@ const updates = startUpdates();
 // The release celebration: confetti and a cheer when a release from a repo Iris is locked to finishes (row 34).
 const celebrator = createCelebrator({ status: (text) => setStatusMsg(text) });
 let poolModels = [];
+// The host's routing ladder (per tier and per task type), from each status message. The Settings page reads it.
+let ladderPlan = null;
 // The frontier ladder overlay, opened from Settings (row 35). Availability uses both connected legs and funded Venice pool models.
 const ladder = createLadder({
   getLegs: () => legs,
@@ -119,8 +127,12 @@ function liveRequest() {
 }
 
 /** The one place the live flag changes. Remembers the choice, so a reload does not bring the feed back. */
+let previewOn = false;
+let previewState = { port: 5173, path: "/", ports: [], html: "", error: "", loading: false };
+
 function setLiveMode(on) {
   liveEditOn = Boolean(on);
+  if (liveEditOn) previewOn = false;
   try {
     localStorage.setItem("iris.liveEdit", liveEditOn ? "on" : "off");
   } catch {
@@ -129,13 +141,44 @@ function setLiveMode(on) {
   syncLiveModeUi();
 }
 
+function setPreviewMode(on) {
+  previewOn = Boolean(on);
+  if (previewOn) liveEditOn = false;
+  syncLiveModeUi();
+  if (previewOn && ws?.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({ type: "preview_probe" }));
+    paintPreview();
+  }
+}
+
+function paintPreview() {
+  renderPreviewPane(document.getElementById("panePreviewView"), previewState, {
+    onSelectPort: (port) => {
+      previewState = { ...previewState, port, loading: true, error: "" };
+      paintPreview();
+      ws?.send(JSON.stringify({ type: "preview_fetch", port, path: previewState.path }));
+    },
+    onLoadPath: (port, path) => {
+      previewState = { ...previewState, port, path, loading: true, error: "" };
+      paintPreview();
+      ws?.send(JSON.stringify({ type: "preview_fetch", port, path }));
+    },
+    onProbe: () => ws?.send(JSON.stringify({ type: "preview_probe" })),
+  });
+}
+
 function syncLiveModeUi() {
   const pane = document.getElementById("paneView");
   const btn = document.getElementById("paneLiveBtn");
+  const prevBtn = document.getElementById("panePreviewBtn");
   pane?.classList.toggle("live-mode", liveEditOn);
+  pane?.classList.toggle("preview-mode", previewOn);
   btn?.classList.toggle("on", liveEditOn);
+  prevBtn?.classList.toggle("on", previewOn);
   if (liveEditOn && ws?.readyState === WebSocket.OPEN) ws.send(liveRequest());
 }
+
+document.getElementById("panePreviewBtn")?.addEventListener("click", () => setPreviewMode(!previewOn));
 
 /** The pinned run card follows the run state at once: up on send, down on the final reply. */
 function refreshRunPin() {
@@ -148,7 +191,6 @@ let planSteps = [];
 let lastCheckpoint = null;
 let cachedBots = [];
 let cachedSchedules = [];
-let botsSheetOpen = false;
 
 const botsTab = createBotsTab(document.getElementById("botsView"), {
   onLoadThread: (id) => ws?.send(JSON.stringify({ type: "bot_thread", id })),
@@ -169,44 +211,78 @@ const botsTab = createBotsTab(document.getElementById("botsView"), {
 });
 
 let budgetSheetOpen = false;
+let lastBudgetSummary = null;
+let lastCostReplay = null;
+let lastWorkspaceScan = null;
+let briefingDismissed = false;
+
+function hostOpen() {
+  return !!ws && ws.readyState === WebSocket.OPEN;
+}
+
+function budgetActions() {
+  return {
+    onSave: (patch) => ws?.send(JSON.stringify({ type: "budget_save", ...patch })),
+    onFlushDigest: () => ws?.send(JSON.stringify({ type: "digest_flush" })),
+    onCostReplay: () => ws?.send(JSON.stringify({ type: "cost_replay" })),
+    onImport: () => {
+      budgetSheetOpen = false;
+      openImportSheet();
+    },
+    onQuickStart: () => {
+      budgetSheetOpen = false;
+      openOnboarding?.();
+    },
+  };
+}
+
+/** The Budget sheet is on screen (its Quiet Hours switch is only drawn there). */
+const budgetSheetShown = () => budgetSheetOpen && !!document.querySelector("#sheet.open [data-qh-toggle]");
+
 function openBudgetSheet() {
+  if (!hostOpen()) {
+    setStatusMsg("Not connected to the computer yet. Pair, then open Budget again.", true);
+    return;
+  }
   budgetSheetOpen = true;
-  ws?.send(JSON.stringify({ type: "budget_get" }));
+  // Show the last numbers at once; the fresh summary repaints the sheet when it arrives.
+  if (lastBudgetSummary) showBudgetSheet(lastBudgetSummary, budgetActions(), lastCostReplay);
+  ws.send(JSON.stringify({ type: "budget_get" }));
+}
+
+/** The Import sheet is on screen (its Sync button is only drawn there). */
+const importSheetShown = () => !!document.querySelector("#sheet.open [data-import-sync]");
+
+function paintImportSheet(scan, extra = {}) {
+  showImportSheet(scan, {
+    ...extra,
+    offline: !hostOpen(),
+    onSync: () => {
+      if (!hostOpen()) return paintImportSheet(scan);
+      paintImportSheet(scan, { syncing: true });
+      ws.send(JSON.stringify({ type: "workspace_import" }));
+    },
+    onRefresh: () => {
+      if (!hostOpen()) return paintImportSheet(scan);
+      paintImportSheet(null, { loading: true });
+      ws.send(JSON.stringify({ type: "workspace_scan" }));
+    },
+  });
+}
+
+function openImportSheet() {
+  paintImportSheet(lastWorkspaceScan, { loading: !lastWorkspaceScan });
+  if (hostOpen()) ws.send(JSON.stringify({ type: "workspace_scan" }));
+}
+
+function openDiffReview() {
+  ws?.send(JSON.stringify({ type: "diff_review" }));
 }
 
 function refreshBotsTabData() {
   ws?.send(JSON.stringify({ type: "bots_list" }));
   ws?.send(JSON.stringify({ type: "schedules_list" }));
   ws?.send(JSON.stringify({ type: "bot_ladder" }));
-}
-
-function renderBotsSheet() {
-  showBotsSchedulesSheet(
-    { bots: cachedBots, schedules: cachedSchedules },
-    {
-      onSaveBot: (b) => ws?.send(JSON.stringify({ type: "bot_save", ...b })),
-      onDeleteBot: (id) => ws?.send(JSON.stringify({ type: "bot_delete", id })),
-      onRunBot: (id, text) => {
-        botsSheetOpen = false;
-        ws?.send(JSON.stringify({ type: "bot_run", id, text }));
-        setStatusMsg("Running bot…");
-      },
-      onSaveSchedule: (s) => ws?.send(JSON.stringify({ type: "schedule_save", ...s })),
-      onDeleteSchedule: (id) => ws?.send(JSON.stringify({ type: "schedule_delete", id })),
-      onRunSchedule: (id) => {
-        botsSheetOpen = false;
-        ws?.send(JSON.stringify({ type: "schedule_run_now", id }));
-        setStatusMsg("Running schedule…");
-      },
-    },
-  );
-}
-
-function openBotsSheet() {
-  botsSheetOpen = true;
-  ws?.send(JSON.stringify({ type: "bots_list" }));
-  ws?.send(JSON.stringify({ type: "schedules_list" }));
-  renderBotsSheet();
 }
 
 function paintQueue() {
@@ -278,12 +354,19 @@ let fileInventory = [];
 let pickTimer = 0;
 const pickerQuery = () => document.getElementById("panePickInput")?.value || "";
 const paintPicker = () => renderFileHits(editorTabs, pickerQuery(), { onFocus: pickFile, inventory: fileInventory });
-function pickFile(name) {
+/** Ask the host for a file and make sure the pane can show it (live mode hides the file view). */
+function requestFile(name) {
+  if (!name) return;
   rememberOpen(name);
-  document.getElementById("panePicker")?.classList.remove("show");
-  document.getElementById("panePickHits")?.classList.remove("show");
+  setLiveMode(false);
+  if (!document.body.classList.contains("files-only") && !document.body.classList.contains("dual-pane")) setMode("pane");
   ws?.send(JSON.stringify({ type: "file", name }));
   setStatusMsg(`Opening ${name}…`);
+}
+function pickFile(name) {
+  document.getElementById("panePicker")?.classList.remove("show");
+  document.getElementById("panePickHits")?.classList.remove("show");
+  requestFile(name);
 }
 
 function paintOpenFiles() {
@@ -409,10 +492,7 @@ function startChatPoll() {
 }
 
 function focusEditor(name) {
-  if (!name) return;
-  rememberOpen(name);
-  ws?.send(JSON.stringify({ type: "file", name }));
-  setStatusMsg(`Opening ${name}…`);
+  requestFile(name);
 }
 
 function applySnap(payload) {
@@ -420,6 +500,7 @@ function applySnap(payload) {
   if (document.querySelector("#sheet h3")?.textContent === "Legs") paintLegs();
   models = payload.models || models;
   if (Array.isArray(payload.poolModels)) poolModels = payload.poolModels;
+  if (payload.ladderPlan) ladderPlan = payload.ladderPlan;
   if (payload.usage) usage = payload.usage;
   // Do not let host credit-best overwrite Performance→model mapping.
   if (payload.pickedModel && isManual(preset)) pickedModel = payload.pickedModel;
@@ -524,6 +605,29 @@ const chatModes = createChatModes({
 });
 
 function sendPrompt(text, extra = {}) {
+  const slashUi = !extra.skipClientSlash ? resolveClientSlash(text) : null;
+  if (slashUi) {
+    if (slashUi.action === "new_chat") startNewChat();
+    else if (slashUi.action === "diff_review") openDiffReview();
+    else if (slashUi.action === "import_sheet") openImportSheet();
+    else if (slashUi.action === "model_sheet") {
+      if (slashUi.arg) {
+        const q = slashUi.arg.toLowerCase();
+        const hit = (models || []).find((m) => String(m.id || "").toLowerCase().includes(q) || String(m.label || "").toLowerCase().includes(q));
+        if (hit) {
+          preset = "manual";
+          pickedModel = hit.id;
+          localStorage.setItem("iris.preset", preset);
+          localStorage.setItem("iris.model", pickedModel);
+          syncChips();
+          setStatusMsg(`Model set to ${modelShortLabel(pickedModel)}`);
+          return;
+        }
+      }
+      openModelSheet();
+    }
+    return;
+  }
   // Follow the new prompt down the chat, so the run card and the reply are in view.
   const chatList = document.getElementById("list");
   if (chatList) chatList.scrollTop = chatList.scrollHeight;
@@ -535,7 +639,8 @@ function sendPrompt(text, extra = {}) {
   const activeMode = extra.mode || chatModes.getMode();
   const usePlan = extra.planMode ?? activeMode === "plan";
   chatModes.noteUserTopic(text);
-  setRunStage(chatModes.stageLabel());
+  if (activeMode === "agent") setRunStage("Sending your prompt…");
+  else setRunStage(chatModes.stageLabel());
   paintQueue();
   const payload = {
     type: "prompt",
@@ -616,6 +721,7 @@ function paintRepo(lock) {
   }
   localStorage.setItem("iris.repoKey", next);
   localStorage.setItem("iris.repoName", lockedRepo.name);
+  quickChipsCtl?.refresh();
   const saved = workspace();
   if (saved.mode) setMode(saved.mode);
   if (saved.composer) setComposerCollapsed(saved.composer === "collapsed");
@@ -654,6 +760,8 @@ function applyPaired(msg) {
   ws?.send(JSON.stringify({ type: "chat" }));
   ws?.send(JSON.stringify({ type: "repos" }));
   ws?.send(JSON.stringify({ type: "file_index" }));
+  if (!briefingDismissed) ws?.send(JSON.stringify({ type: "morning_briefing" }));
+  quickChipsCtl.refresh();
   refreshBotsTabData();
   applySnap(msg);
 }
@@ -701,10 +809,7 @@ function bindSocket(socket) {
       setStatusMsg(msg.error ? msg.error : msg.path || msg.name);
     } else if (msg.type === "changes") {
       renderChangedFiles(msg.files || [], {
-        onOpen: (name) => {
-          setLiveMode(false);
-          ws?.send(JSON.stringify({ type: "file", name }));
-        },
+        onOpen: requestFile,
       });
     } else if (msg.type === "stream_history") {
       showStreamHistory(msg.turns);
@@ -736,7 +841,12 @@ function bindSocket(socket) {
       idlePollCount = 0;
       paintQueue();
       flushQueue();
-      if (Date.now() - lastTurnNotifiedAt > 3000) {
+      if (
+        shouldAlertTurnEvent("turn_complete", {
+          quietActive: Boolean(lastBudgetSummary?.config?.quietHours?.enabled),
+        }) &&
+        Date.now() - lastTurnNotifiedAt > 3000
+      ) {
         lastTurnNotifiedAt = Date.now();
         const dest = legLabel(msg.leg);
         // Fires only on the final reply: the host sends turn_complete when a turn settles.
@@ -756,6 +866,13 @@ function bindSocket(socket) {
         showRepoSheet(msg.repos || [], msg.lock?.path || "", {
           onPick: (path) => {
             if (!path) return;
+            if (lockedRepo?.path) saveRepoPreset(lockedRepo.path, preset);
+            const savedRepoPreset = loadRepoPreset(path);
+            if (savedRepoPreset) {
+              preset = savedRepoPreset;
+              localStorage.setItem("iris.preset", preset);
+              syncChips();
+            }
             ws?.send(JSON.stringify({ type: "repo_lock", path }));
           },
         });
@@ -783,17 +900,33 @@ function bindSocket(socket) {
       showDiffReviewSheet(msg, {
         onRevert: (path) => ws?.send(JSON.stringify({ type: "diff_revert_file", path })),
         onCommit: (message) => ws?.send(JSON.stringify({ type: "diff_commit", message })),
+        onRewind: (id) => {
+          ws?.send(JSON.stringify({ type: "rewind", id }));
+          setStatusMsg("Rewinding to checkpoint…");
+        },
+        onDeck: () => {
+          resetKept();
+          ws?.send(JSON.stringify({ type: "diff_hunks" }));
+        },
+      });
+    } else if (msg.type === "diff_hunks") {
+      showDiffDeck(msg.hunks, {
+        onRevert: (path, id) => ws?.send(JSON.stringify({ type: "diff_revert_hunk", path, id })),
+        onComment: (hunk) => {
+          if (!promptEl || !hunk) return;
+          setMode("chat");
+          promptEl.value = `In ${hunk.path} (${hunk.header}), please adjust this hunk:\n`;
+          promptEl.focus();
+        },
       });
     } else if (msg.type === "diff_action_result") {
       setStatusMsg(msg.message || (msg.ok ? "Done" : "Failed"), !msg.ok);
     } else if (msg.type === "bots_list") {
       cachedBots = Array.isArray(msg.bots) ? msg.bots : [];
       botsTab.setData({ bots: cachedBots });
-      if (botsSheetOpen && document.getElementById("sheet")?.classList.contains("open")) renderBotsSheet();
     } else if (msg.type === "schedules_list") {
       cachedSchedules = Array.isArray(msg.schedules) ? msg.schedules : [];
       botsTab.setData({ schedules: cachedSchedules });
-      if (botsSheetOpen && document.getElementById("sheet")?.classList.contains("open")) renderBotsSheet();
     } else if (msg.type === "bot_ladder") {
       botsTab.setData({ ladder: Array.isArray(msg.ladder) ? msg.ladder : [] });
     } else if (msg.type === "bot_thread") {
@@ -803,16 +936,58 @@ function bindSocket(socket) {
     } else if (msg.type === "bot_unread") {
       if (!document.body.classList.contains("bots-only")) setBotsUnread(true);
     } else if (msg.type === "budget_summary") {
-      if (budgetSheetOpen) {
-        showBudgetSheet(msg, {
-          onSave: (patch) => ws?.send(JSON.stringify({ type: "budget_save", ...patch })),
-          onFlushDigest: () => ws?.send(JSON.stringify({ type: "digest_flush" })),
-          onQuickStart: () => {
-            budgetSheetOpen = false;
-            openOnboarding?.();
+      lastBudgetSummary = msg;
+      // First answer after opening (nothing else on screen) or a refresh of the Budget sheet itself.
+      const sheetEl = document.getElementById("sheet");
+      if (budgetSheetOpen && (budgetSheetShown() || !sheetEl?.classList.contains("open"))) {
+        showBudgetSheet(msg, budgetActions(), lastCostReplay);
+      } else budgetSheetOpen = budgetSheetShown();
+    } else if (msg.type === "cost_replay") {
+      lastCostReplay = msg;
+      if (budgetSheetShown() && lastBudgetSummary) showBudgetSheet(lastBudgetSummary, budgetActions(), lastCostReplay);
+    } else if (msg.type === "workspace_scan") {
+      lastWorkspaceScan = msg;
+      // Repaint only the Import sheet; a scan answer must not replace another sheet the person opened.
+      if (importSheetShown()) paintImportSheet(msg);
+    } else if (msg.type === "workspace_import") {
+      lastWorkspaceScan = msg.scan || lastWorkspaceScan;
+      const failed = msg.ok === false;
+      if (importSheetShown()) {
+        paintImportSheet(lastWorkspaceScan, {
+          statusNote: failed ? msg.summary || "Import failed." : `Saved to repo memory. ${msg.summary || ""}`.trim(),
+        });
+      } else setStatusMsg(failed ? "Import failed." : "Workspace setup saved to repo memory.", failed);
+    } else if (msg.type === "morning_briefing") {
+      if (!briefingDismissed) {
+        renderBriefingCard(document.getElementById("briefingCard"), msg, {
+          onDigest: () => ws?.send(JSON.stringify({ type: "digest_flush" })),
+          onDiff: openDiffReview,
+          onImport: openImportSheet,
+          onDismiss: () => {
+            briefingDismissed = true;
           },
         });
       }
+    } else if (msg.type === "preview_probe") {
+      const ports = Array.isArray(msg.ports) ? msg.ports : [];
+      const firstLive = ports.find((p) => p.live)?.port;
+      previewState = { ...previewState, ports, ...(firstLive ? { port: firstLive } : {}) };
+      paintPreview();
+      if (firstLive && !previewState.html) {
+        previewState = { ...previewState, loading: true };
+        paintPreview();
+        ws?.send(JSON.stringify({ type: "preview_fetch", port: firstLive, path: previewState.path }));
+      }
+    } else if (msg.type === "preview_fetch") {
+      previewState = {
+        ...previewState,
+        port: msg.port || previewState.port,
+        path: msg.path || previewState.path,
+        loading: false,
+        html: msg.ok ? msg.html || "" : "",
+        error: msg.ok ? "" : msg.error || `HTTP ${msg.status}`,
+      };
+      paintPreview();
     } else if (msg.type === "morning_digest") {
       if (msg.text) {
         setMode("bots");
@@ -859,6 +1034,11 @@ function bindSocket(socket) {
           setMode("pane");
           pinnedLiveFile = name;
           setLiveMode(true);
+        },
+        onFixFailure: (trace) => {
+          if (!trace || ws?.readyState !== 1) return;
+          chatModes.setMode("debug");
+          sendPrompt(`Diagnose and fix this failing check:\n\n\`\`\`\n${trace}\n\`\`\``, { mode: "debug" });
         },
         onEscalate: () => {
           if (ws?.readyState !== 1) return;
@@ -1122,6 +1302,29 @@ function openApprovalSheet() {
   });
 }
 
+function openRepoPicker() {
+  if (!hostOpen()) {
+    setStatusMsg("Not connected to the computer yet.", true);
+    return;
+  }
+  pendingRepos = true;
+  ws.send(JSON.stringify({ type: "repos" }));
+}
+
+/** Settings row values: what Budget and Import hold right now, in a few words. */
+function budgetRowValue(summary) {
+  if (!summary) return "";
+  const cap = Number(summary.config?.monthlyCapUsd || 0);
+  const spent = Number(summary.spentUsd || 0).toFixed(2);
+  return cap > 0 ? `$${spent} of $${cap}` : `$${spent} · no cap`;
+}
+
+function importRowValue(scan) {
+  if (!scan) return "";
+  const ready = (scan.clis || []).filter((c) => c.ready).length;
+  return `${ready} CLIs · ${(scan.rules || []).length} rules · ${(scan.mcpServers || []).length} MCP`;
+}
+
 async function openSettings() {
   // The VPN notice needs the Android app's answer; elsewhere it is simply absent.
   const vpn = await nativeVpnActive();
@@ -1130,21 +1333,19 @@ async function openSettings() {
     presetName: presetLabel(preset),
     manual: isManual(preset),
     modelName: modelShortLabel(pickedModel),
-    onRepo: () => {
-      if (!ws || ws.readyState !== WebSocket.OPEN) return;
-      pendingRepos = true;
-      ws.send(JSON.stringify({ type: "repos" }));
-    },
+    onRepo: openRepoPicker,
     onLegs: openLegs,
     onHistory: openHistory,
-    onNew: startNewChat,
     onPreset: openPresetPicker,
     themeId: currentTheme(),
     themeName: THEMES[currentTheme()]?.label || "Cyberpunk",
     onTheme: applyTheme,
     onLadder: () => ladder.open(),
-    onBots: openBotsSheet,
+    onRoutingLadder: () => openLadderPlanSheet(ladderPlan),
     onBudget: openBudgetSheet,
+    budgetValue: budgetRowValue(lastBudgetSummary),
+    onImport: openImportSheet,
+    importValue: importRowValue(lastWorkspaceScan),
     onGlossary: () => openGlossary(),
     remote: remoteAccessRow(remoteStatus),
     releaseWatch: releaseWatchStatus,
@@ -1191,6 +1392,19 @@ bindShell({
 });
 syncChips();
 refreshUsage();
+
+const quickChipsCtl = bindQuickChips(document.getElementById("quickChips"), {
+  getRepo: () => lockedRepo?.name || localStorage.getItem("iris.repoName") || "default",
+  getDraft: () => promptEl?.value || "",
+  onPrompt: (text) => {
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      if (promptEl) promptEl.value = text;
+      return;
+    }
+    sendPrompt(text);
+  },
+  onDiff: openDiffReview,
+});
 
 let sendMode = localStorage.getItem("iris.sendMode") === "steer" ? "steer" : "queue";
 function paintSendMode() {
@@ -1570,6 +1784,24 @@ function startNewChat() {
 document.getElementById("paneLiveBtn")?.addEventListener("click", () => {
   setLiveMode(!liveEditOn);
 });
+
+// The + on the message box starts a clean chat in the locked repo.
+document.getElementById("composerNewChat")?.addEventListener("click", startNewChat);
+
+// Diff review lives on the Files tab, beside Live and Preview.
+document.getElementById("paneDiffReviewBtn")?.addEventListener("click", () => {
+  if (!hostOpen()) {
+    setStatusMsg("Not connected to the computer yet.", true);
+    return;
+  }
+  openDiffReview();
+});
+
+// Chat tab shortcuts: Repo, History, Routing, Approvals.
+document.getElementById("chatRepoBtn")?.addEventListener("click", openRepoPicker);
+document.getElementById("chatHistoryBtn")?.addEventListener("click", openHistory);
+document.getElementById("chatRoutingBtn")?.addEventListener("click", openPresetPicker);
+document.getElementById("chatApprovalsBtn")?.addEventListener("click", openApprovalSheet);
 
 promptEl?.addEventListener("keydown", (ev) => {
   if (ev.key === "Enter" && !ev.shiftKey) {

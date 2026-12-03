@@ -65,10 +65,18 @@ import { repoVerifyCommands } from "./prompt-shape/repo-checks.js";
 import { sentAsStep } from "./sent-as.js";
 import { repoCommandFiles, resolveSlashPrompt } from "./slash-prompt.js";
 import { commandList } from "./slash-commands.js";
-import { repoTurnEnded, repoTurnStarted } from "./repo-turns.js";
+import { BUILTIN_SLASH_ALIASES, translateSlashHabit } from "./slash-translator.js";
+import { applyWorkspaceImport, scanWorkspaceImport } from "./workspace-import.js";
+import { runCostReplay } from "./cost-replay.js";
+import { fetchDevPreview, probeDevPorts } from "./dev-preview.js";
+import { repoTurnBusy, repoTurnEnded, repoTurnStarted } from "./repo-turns.js";
 import { legFilter, pinnedLeg } from "./leg-scope.js";
 import { withHostErrorReply } from "./host-error.js";
-import { fallbackOrder } from "./model-ladder.js";
+import { fallbackOrder, type LadderModel } from "./model-ladder.js";
+import { aaScoresFor } from "./aa-order.js";
+import { buildLadderPlan } from "./ladder-plan.js";
+import { repoSignalsFrom } from "./repo-signals.js";
+import { insertAfter, shiftTier, type Tier } from "./tier-shift.js";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import {
@@ -129,6 +137,7 @@ import {
 } from "./quiet-digest.js";
 import { createCheckpoint, listCheckpoints, rewindToCheckpoint } from "./checkpoints.js";
 import { appendRepoMemory, readRepoMemory } from "./repo-memory.js";
+import { getRepoHunks, revertRepoHunk } from "./diff-hunks.js";
 import { commitRepoChanges, getRepoDiffSummary, revertRepoFile } from "./diff-review.js";
 import {
   deleteBot,
@@ -212,6 +221,8 @@ type InMsg =
   | { type: "diff_review" }
   | { type: "diff_revert_file"; path: string }
   | { type: "diff_commit"; message: string }
+  | { type: "diff_hunks" }
+  | { type: "diff_revert_hunk"; path: string; id: string }
   | { type: "bots_list" }
   | {
       type: "bot_save";
@@ -303,7 +314,13 @@ type InMsg =
   | { type: "repo_lock"; path: string }
   | { type: "remote_access"; enabled?: boolean }
   | { type: "release_watch"; enabled?: boolean }
-  | { type: "slash_commands" };
+  | { type: "slash_commands" }
+  | { type: "workspace_scan" }
+  | { type: "workspace_import" }
+  | { type: "cost_replay" }
+  | { type: "morning_briefing" }
+  | { type: "preview_probe" }
+  | { type: "preview_fetch"; port: number; path?: string };
 
 function send(ws: WebSocket, obj: unknown): void {
   if (ws.readyState === ws.OPEN) sendJson(ws, obj);
@@ -317,7 +334,7 @@ export function sendToPhone(ws: WebSocket, obj: unknown): boolean {
 }
 
 /** Legs that run as a command-line agent over ACP, not through an open desktop window. */
-const CLI_LEGS = new Set<string>(["cursor", "antigravity", "grok"]);
+const CLI_LEGS = new Set<string>(["cursor", "antigravity", "grok", "codex"]);
 
 /** Sends one tool request to the phone and waits. No answer in time, or a Deny, means no. */
 function askPhoneApproval(ws: WebSocket, summary: string): Promise<boolean> {
@@ -918,6 +935,7 @@ export function createControlHandler(deps: ControlDeps) {
         return;
       }
       const snap = await legsSnapshot();
+      const ladderAa = (await getLiveAaCategoryLadders().catch(() => null)) ?? undefined;
       send(ws, {
         type: "status",
         paired: true,
@@ -926,6 +944,7 @@ export function createControlHandler(deps: ControlDeps) {
         legs: snap.legs,
         models: snap.models,
         poolModels: snap.poolModels,
+        ladderPlan: buildLadderPlan(snap.models, ladderAa),
         usage: snap.usage,
         pickedModel: snap.pickedModel,
         remoteAccess: deps.remoteAccess?.status() ?? null,
@@ -1028,16 +1047,23 @@ export function createControlHandler(deps: ControlDeps) {
     }
 
     if (msg.type === "slash_commands") {
-      // The command list for the preview and the glossary: the locked repo's own command files, with their descriptions.
+      // The command list for the preview and the glossary: the locked repo's own command files, with built-in aliases.
       const lock = lockedRepo();
-      const commands = lock ? commandList(repoCommandFiles(lock.path)) : [];
+      const repoCmds = lock ? commandList(repoCommandFiles(lock.path)) : [];
+      const seen = new Set(repoCmds.map((c) => c.name));
+      const extras = BUILTIN_SLASH_ALIASES.filter((a) => !seen.has(a.name));
+      const commands = [...repoCmds, ...extras].sort((a, b) => a.name.localeCompare(b.name));
       send(ws, { type: "slash_commands", commands });
       return;
     }
 
     if (msg.type === "repos") {
       const lock = lockedRepo();
-      send(ws, { type: "repos", lock, repos: await listRepoCatalog(lock) });
+      const rows = (await listRepoCatalog(lock)).map((r) => ({
+        ...r,
+        busy: Boolean(r.path && repoTurnBusy(r.path)),
+      }));
+      send(ws, { type: "repos", lock, repos: rows });
       return;
     }
 
@@ -1061,7 +1087,11 @@ export function createControlHandler(deps: ControlDeps) {
             }
           })();
         }
-        send(ws, { type: "repos", lock, repos: await listRepoCatalog(lock) });
+        const rows = (await listRepoCatalog(lock)).map((r) => ({
+          ...r,
+          busy: Boolean(r.path && repoTurnBusy(r.path)),
+        }));
+        send(ws, { type: "repos", lock, repos: rows });
       } catch (err) {
         send(ws, {
           type: "error",
@@ -1074,8 +1104,16 @@ export function createControlHandler(deps: ControlDeps) {
 
     if (msg.type === "history") {
       try {
-        const conversations = await listAllHistory();
-        send(ws, { type: "history", conversations });
+        const [conversations, scan] = await Promise.all([
+          listAllHistory(),
+          scanWorkspaceImport(lockedRepo().path).catch(() => null),
+        ]);
+        const codexRows = (scan?.codexThreads ?? []).map((t) => ({
+          id: t.id,
+          title: t.title,
+          project: "Codex",
+        }));
+        send(ws, { type: "history", conversations: [...conversations, ...codexRows] });
       } catch (err) {
         send(ws, { type: "history", conversations: [], error: String(err) });
       }
@@ -1121,21 +1159,89 @@ export function createControlHandler(deps: ControlDeps) {
     }
 
     if (msg.type === "diff_review") {
-      send(ws, { type: "diff_review", ...(await getRepoDiffSummary(lockedRepo().path)) });
+      const root = lockedRepo().path;
+      send(ws, {
+        type: "diff_review",
+        ...(await getRepoDiffSummary(root)),
+        checkpoints: listCheckpoints(root).slice(0, 8),
+      });
       return;
     }
 
     if (msg.type === "diff_revert_file") {
-      const res = await revertRepoFile(msg.path, lockedRepo().path);
+      const root = lockedRepo().path;
+      const res = await revertRepoFile(msg.path, root);
       send(ws, { type: "diff_action_result", action: "revert", ...res });
-      send(ws, { type: "diff_review", ...(await getRepoDiffSummary(lockedRepo().path)) });
+      send(ws, {
+        type: "diff_review",
+        ...(await getRepoDiffSummary(root)),
+        checkpoints: listCheckpoints(root).slice(0, 8),
+      });
+      return;
+    }
+
+    if (msg.type === "diff_hunks") {
+      send(ws, { type: "diff_hunks", hunks: await getRepoHunks(lockedRepo().path) });
+      return;
+    }
+
+    if (msg.type === "diff_revert_hunk") {
+      const res = await revertRepoHunk(msg.path, msg.id, lockedRepo().path);
+      send(ws, { type: "diff_action_result", action: "revert", ...res });
+      send(ws, { type: "diff_hunks", hunks: await getRepoHunks(lockedRepo().path) });
       return;
     }
 
     if (msg.type === "diff_commit") {
-      const res = await commitRepoChanges(msg.message, lockedRepo().path);
+      const root = lockedRepo().path;
+      const res = await commitRepoChanges(msg.message, root);
       send(ws, { type: "diff_action_result", action: "commit", ...res });
-      send(ws, { type: "diff_review", ...(await getRepoDiffSummary(lockedRepo().path)) });
+      send(ws, {
+        type: "diff_review",
+        ...(await getRepoDiffSummary(root)),
+        checkpoints: listCheckpoints(root).slice(0, 8),
+      });
+      return;
+    }
+
+    if (msg.type === "workspace_scan") {
+      send(ws, { type: "workspace_scan", ...(await scanWorkspaceImport(lockedRepo().path)) });
+      return;
+    }
+
+    if (msg.type === "workspace_import") {
+      send(ws, { type: "workspace_import", ...(await applyWorkspaceImport(lockedRepo().path)) });
+      return;
+    }
+
+    if (msg.type === "cost_replay") {
+      send(ws, { type: "cost_replay", ...runCostReplay() });
+      return;
+    }
+
+    if (msg.type === "morning_briefing") {
+      const lock = lockedRepo();
+      const replay = runCostReplay();
+      const budget = getBudgetSummary(0);
+      send(ws, {
+        type: "morning_briefing",
+        repo: lock.name,
+        digestCount: readDigestQueue().length,
+        checkpointsCount: listCheckpoints(lock.path).length,
+        savedUsd30d: budget.savedUsd30d,
+        turns30d: budget.turns30d,
+        streakDays: replay.streakDays,
+      });
+      return;
+    }
+
+    if (msg.type === "preview_probe") {
+      send(ws, { type: "preview_probe", ports: await probeDevPorts() });
+      return;
+    }
+
+    if (msg.type === "preview_fetch") {
+      send(ws, { type: "preview_fetch", ...(await fetchDevPreview(msg.port, msg.path)) });
       return;
     }
 
@@ -1157,7 +1263,8 @@ export function createControlHandler(deps: ControlDeps) {
     }
 
     if (msg.type === "bot_run") {
-      const bot = listBots().find((b) => b.id === msg.id);
+      const botRunId = msg.id;
+      const bot = listBots().find((b) => b.id === botRunId);
       if (!bot) {
         send(ws, { type: "error", reason: "bot_not_found", detail: "Bot not found." });
         return;
@@ -1275,7 +1382,8 @@ export function createControlHandler(deps: ControlDeps) {
     }
 
     if (msg.type === "schedule_run_now") {
-      const sched = listSchedules().find((s) => s.id === msg.id);
+      const scheduleId = msg.id;
+      const sched = listSchedules().find((s) => s.id === scheduleId);
       if (!sched) {
         send(ws, { type: "error", reason: "schedule_not_found", detail: "Schedule not found." });
         return;
@@ -1545,6 +1653,13 @@ export function createControlHandler(deps: ControlDeps) {
       }
       // A prompt that names one of the repo's commands runs that command's text. A command that writes files or
       // pushes waits for the phone's Allow first. No answer, or a Deny, declines it.
+      // Normalize cross-tool slash habits (/compact -> /save-state, /review -> review mode) before expanding repo commands.
+      const habit = translateSlashHabit(msg.text ?? "");
+      if (habit?.kind === "rewrite") msg.text = habit.to;
+      else if (habit?.kind === "mode") {
+        msg.mode = habit.mode;
+        msg.text = habit.prompt;
+      }
       const slash = await resolveSlashPrompt(
         msg.text,
         () => repoCommandFiles(lockedRepo().path),
@@ -1637,7 +1752,8 @@ export function createControlHandler(deps: ControlDeps) {
           at: Date.now(),
         });
       }
-      // Step 2: target the #1 funded model on the AA benchmark ladder within the chosen tier.
+      // Step 2: Stage 1 reads the repo's pending change, then the #1 funded model on the AA ladder within the tier.
+      const repoChanges = await changesFor(lockedRepo().path).catch(() => []);
       const routed = routePrompt({
         text: triage?.usedLlm ? triage.rewrittenPrompt : routeText,
         preset: msg.preset,
@@ -1645,6 +1761,7 @@ export function createControlHandler(deps: ControlDeps) {
         fallbackModel: snap.pickedModel ?? undefined,
         quota,
         aaLadders,
+        repo: repoSignalsFrom(repoChanges),
         triage: triage?.usedLlm ? triage : undefined,
         verifyCommands: repoVerifyCommands(lockedRepo().path),
       });
@@ -1667,13 +1784,39 @@ export function createControlHandler(deps: ControlDeps) {
       // A model that runs out of tokens hands the work on: the next agent gets the request and what was done so far.
       let prompt = withHandoff(routed.sentText);
       const tokenHandoffs: TokenHandoff[] = [];
-      const funded = fallbackOrder(
-        routed.preset === "manual" ? "max" : (routed.preset ?? "max"),
-        quota,
-      );
+      // Every fallback is ordered by the route's AA category ladder, the same source as the first pick.
+      const aaForRoute = aaScoresFor(routed.aaCategory, aaLadders);
+      const startTier = (routed.preset === "manual" ? "max" : (routed.preset ?? "max")) as Tier;
+      const funded = fallbackOrder(startTier, quota, aaForRoute);
       const baseOrder = [routed.pick, ...funded.filter((m) => m.id !== routed.pick.id)];
       // Only a Manual model pick is pinned, to its own leg. Auto and the presets may run on any leg.
-      const order = baseOrder.filter(legFilter(pinnedLeg(routed.mode, routed.pick.leg)));
+      const legKeep = legFilter(pinnedLeg(routed.mode, routed.pick.leg));
+      const order = baseOrder.filter(legKeep);
+      // Mid-run tier: the run starts on the route's tier and moves when shiftTier says the work asks for it.
+      let tier: Tier = startTier;
+      const shiftAfter = async (pick: LadderModel, failedOnTier: boolean): Promise<void> => {
+        if (routed.mode === "manual") return;
+        const changes = await changesFor(lockedRepo().path).catch(() => []);
+        const shift = shiftTier({
+          floor: "savings",
+          current: tier,
+          failuresOnTier: failedOnTier ? 1 : 0,
+          repo: repoSignalsFrom(changes),
+        });
+        if (shift.move === "hold") return;
+        tier = shift.tier;
+        // The new tier's models go right after the model that just stopped, so the next attempt uses them.
+        insertAfter(
+          order,
+          pick,
+          fallbackOrder(tier, quota, aaForRoute).filter((m) => legKeep(m)),
+        );
+        streamLegStep(streamId, {
+          kind: "note",
+          text: `${shift.reason} (${tier} tier).`,
+          at: Date.now(),
+        });
+      };
       const dead = new Set<string>();
       // Models Claude Code refused before any tool ran, for example Fable without usage credits.
       const refusedModels = new Set<string>();
@@ -1795,14 +1938,16 @@ export function createControlHandler(deps: ControlDeps) {
                 prepared.readOnly || prepared.useSandbox
                   ? null
                   : await createCheckpoint(msg.text, lock.path).catch(() => null);
+              const poolImages = msg.images;
+              const poolNewChat = Boolean(msg.newChat || pendingNewChat);
               const runPoolIn = (cwdPath?: string) =>
                 runPoolTurn(prompt, model, {
-                  images: msg.images,
+                  images: poolImages,
                   turbo,
                   chatOnly: prepared.readOnly,
                   ...(cwdPath ? { cwd: cwdPath } : {}),
                   chatKey: activeChat.get(ws) ?? "unified",
-                  newChat: Boolean(msg.newChat || pendingNewChat),
+                  newChat: poolNewChat,
                   onEvent: (event) => {
                     if (event.kind === "plan" && Array.isArray(event.steps)) {
                       broadcast({ type: "plan_update", steps: event.steps });
@@ -1977,6 +2122,8 @@ export function createControlHandler(deps: ControlDeps) {
               refusedModels.add(pick.id);
               failures.push(`${leg}: ${detail}`);
               tokenHandoffs.push({ from: pick.label, partial: detail });
+              // A drained model hands on to a tier chosen by the change so far: bigger work climbs, small work steps down.
+              await shiftAfter(pick, false);
               const nextPick = order.find((m) => !dead.has(m.leg) && !refusedModels.has(m.id));
               const noteText = nextPick
                 ? `${pick.label} hit its token/quota limit — handing off to ${nextPick.label}.`
@@ -2026,6 +2173,8 @@ export function createControlHandler(deps: ControlDeps) {
               sent = true;
               break;
             }
+            // A failed run is harder work than the tier it ran on: escalate before the next leg takes it.
+            await shiftAfter(pick, true);
             dead.add(leg);
             failures.push(`${leg}: ${detail}`);
           }

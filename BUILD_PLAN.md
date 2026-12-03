@@ -17,7 +17,7 @@ Format: `🔲 [AGENT][LOCAL] Short task — scope: path/prefix`. Sequential `[AG
 
 ## Smoke gate (hard stop)
 
-After every `[AGENT]` row: `pnpm lint` and `pnpm test` must pass (Iris stack). Template gates: `python3 scripts/agent-run.py watch-agent-gates --once --autofix --scope auto` when touching template paths.
+After every `[AGENT]` row: `pnpm typecheck`, `pnpm lint`, and `pnpm test` must pass (Iris stack). Template gates: `python3 scripts/agent-run.py watch-agent-gates --once --autofix --scope auto` when touching template paths.
 
 ### Product (do not drift)
 
@@ -33,6 +33,8 @@ Keywords: iris, remote, pwa, routing, acp, e2ee, litellm, pool, proteus, chrysao
 > Full product index is in [docs/PRODUCT_WORK_ORDER.md](docs/PRODUCT_WORK_ORDER.md) (§A3). Finished rows live in COMPLETED_TASKS.md.
 
 > Sprints 21–40 are completed and archived in [COMPLETED_TASKS.md](COMPLETED_TASKS.md).
+
+> **Feedback fixes & feature plan (2026-12-03)** archived in COMPLETED_TASKS.md @ `8c378d9`.
 
 ### Open PRs (synced)
 
@@ -96,6 +98,7 @@ Sprints 0–20 and Phone UI absorb: see [COMPLETED_TASKS.md](COMPLETED_TASKS.md)
 
 | Sprint                                | Complete   | COMPLETED_TASKS.md |
 | ------------------------------------- | ---------- | ------------------ |
+| Feedback fixes & feature plan         | 2026-12-03 | yes                |
 | 21 — Antigravity live                 | 2026-12-01 | yes                |
 | 22 — Live view and composer           | 2026-11-30 | yes                |
 | 23 — Settings, desktop and screen     | 2026-11-30 | yes                |

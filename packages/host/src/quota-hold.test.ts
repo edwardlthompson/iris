@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { LIMIT_COOLDOWN_MS } from "./cli-usage.js";
 import { clearCreditHolds, creditHolds, holdUntil } from "./credit-memory.js";
 import { fallbackOrder, ladderInventory, type Quota } from "./model-ladder.js";
+import type { AaScores } from "./aa-order.js";
+import { canonicalModelKey } from "./benchmark-ladder.js";
 import { checkCliReply, quotaGroupIds, quotaNoticeIn } from "./quota-hold.js";
 
 const NOW = 1_000_000;
@@ -28,6 +30,12 @@ afterEach(() => clearCreditHolds());
 describe("quotaNoticeIn", () => {
   it("reads Antigravity's notice and waits for its reset time", () => {
     expect(quotaNoticeIn(ANTIGRAVITY_NOTICE, NOW)).toEqual({ retryAt: RESET_AT });
+  });
+
+  it("reads a notice that has no warning sign when it names a reset time", () => {
+    expect(quotaNoticeIn("Third-party quota reached. Resets in 129h49m5s.", NOW)).toEqual({
+      retryAt: RESET_AT,
+    });
   });
 
   it("waits the default cooldown when the notice names no reset", () => {
@@ -84,11 +92,13 @@ describe("checkCliReply", () => {
 
 describe("a spent quota moves the prompt to the next model", () => {
   it("skips the held models, so the Claude Code model comes first on the savings band", () => {
-    expect(fallbackOrder("savings", QUOTA)[0]?.id).toBe("ag:claude");
+    // The savings band is ordered by AA score: Antigravity Claude leads, Claude Haiku follows.
+    const aa: AaScores = { claude: 60, [canonicalModelKey("Claude Haiku 5.5")]: 48 };
+    expect(fallbackOrder("savings", QUOTA, aa)[0]?.id).toBe("ag:claude");
     const held = Object.fromEntries(
       quotaGroupIds(antigravityClaude(), QUOTA).map((id) => [id, 100]),
     );
-    const after = fallbackOrder("savings", { ...QUOTA, creditsOut: held });
+    const after = fallbackOrder("savings", { ...QUOTA, creditsOut: held }, aa);
     expect(after[0]?.id).toBe("claude:haiku-5.5");
     expect(after.some((m) => m.leg === "antigravity" && m.quota === "ag-claudegpt")).toBe(false);
   });

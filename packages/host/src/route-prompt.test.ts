@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { fallbackOrder } from "./model-ladder.js";
+import { fallbackOrder, ladderInventory } from "./model-ladder.js";
+import { canonicalModelKey } from "./benchmark-ladder.js";
 import { routePrompt, type QuotaInput } from "./route-prompt.js";
 
 const FULL_QUOTA: QuotaInput = {
@@ -161,6 +162,8 @@ describe("routePrompt", () => {
     const r = routePrompt({
       text: "Add the repo name to each row in the history sheet",
       preset: "auto",
+      // A 500-line change is balanced work: Stage 1 reads it and ramps up from Savings.
+      repo: { files: ["src/history.ts"], diffLines: 500, diffFileCount: 3 },
       quota: {
         cursorLeft: 40,
         groups: { "ag-claudegpt": 80 },
@@ -362,5 +365,53 @@ describe("routePrompt", () => {
     });
     expect(r.pick.leg).toBe("pool");
     expect(r.pick.id).toBe("pool:venice/deepseek-v4-pro");
+  });
+});
+
+describe("routePrompt Stage 1 default and repo signals", () => {
+  it("starts on Savings when Stage 1 cannot tell how hard the prompt is", () => {
+    const r = routePrompt({ text: "hello there", preset: "auto", quota: FULL_QUOTA });
+    expect(r.stage1?.kind).toBe("unsure");
+    expect(r.preset).toBe("savings");
+  });
+
+  it("keeps a small pending change on Savings", () => {
+    const r = routePrompt({
+      text: "tidy this up",
+      preset: "auto",
+      quota: FULL_QUOTA,
+      repo: { files: ["notes.md"], diffLines: 3, diffFileCount: 1 },
+    });
+    expect(r.preset).toBe("savings");
+  });
+
+  it("escalates from Savings when Stage 1 reads a large pending change", () => {
+    const r = routePrompt({
+      text: "tidy this up",
+      preset: "auto",
+      quota: FULL_QUOTA,
+      repo: { files: ["src/big.ts"], diffLines: 900, diffFileCount: 12 },
+    });
+    expect(r.preset).toBe("balanced");
+  });
+
+  it("orders the pick by AA score, not by the static score column", () => {
+    const inv = ladderInventory({ ...FULL_QUOTA, groups: {} });
+    const keyOf = (m: { label: string }) => canonicalModelKey(m.label);
+    const target = inv.find(
+      (m) =>
+        m.level === "savings" &&
+        m.leg !== "pool" &&
+        m.remainingPct > 0 &&
+        inv.filter((o) => keyOf(o) === keyOf(m)).length === 1,
+    )!;
+    const aaLadders = { aa_coding_agent: { [keyOf(target)]: 99 } };
+    const r = routePrompt({
+      text: "reply with pong",
+      preset: "savings",
+      quota: FULL_QUOTA,
+      aaLadders,
+    });
+    expect(r.pick.id).toBe(target.id);
   });
 });

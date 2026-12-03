@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fallbackOrder, ladderInventory, pickDownLadder } from "./model-ladder.js";
+import { aaScoreOf, type AaScores } from "./aa-order.js";
+import { canonicalModelKey } from "./benchmark-ladder.js";
 
 // The quota the live status showed: Cursor 24% left, Antigravity Gemini 99.9%, Claude and GPT 59.8%.
 const LIVE_QUOTA = {
@@ -11,12 +13,33 @@ const LIVE_QUOTA = {
   poolOn: false,
 };
 
+// AA coding ladder for the live quota: Fable first, then Antigravity's Claude Opus 5.5 High.
+const AA_CODING: AaScores = {
+  [canonicalModelKey("Claude Fable 5.2")]: 60,
+  [canonicalModelKey("Antigravity · Claude Opus 5.5 High")]: 57,
+};
+
 describe("max fallback order", () => {
-  it("tries Fable first, then Antigravity's Claude Opus 5.5 High", () => {
-    const ids = fallbackOrder("max", LIVE_QUOTA).map((m) => m.id);
+  it("tries Fable first, then Antigravity's Claude Opus 5.5 High, by AA score", () => {
+    const ids = fallbackOrder("max", LIVE_QUOTA, AA_CODING).map((m) => m.id);
     expect(ids.slice(0, 2)).toEqual(["claude:fable-5.2", "ag:claude-opus-5.5:high"]);
   });
+
+  it("orders by AA score, not by the static score column", () => {
+    // Give Opus the higher AA score: it must now lead, whatever its static score says.
+    const flipped: AaScores = {
+      [canonicalModelKey("Claude Fable 5.2")]: 40,
+      [canonicalModelKey("Antigravity · Claude Opus 5.5 High")]: 90,
+    };
+    const ids = fallbackOrder("max", LIVE_QUOTA, flipped).map((m) => m.id);
+    expect(ids[0]).toBe("ag:claude-opus-5.5:high");
+  });
 });
+
+// Every live-quota model gets a distinct AA score, so each band has one right order.
+const AA_ALL: AaScores = Object.fromEntries(
+  ladderInventory(LIVE_QUOTA).map((m, i) => [canonicalModelKey(m.label), 100 - i]),
+);
 
 const LEVELS = ["max", "performance", "balanced", "savings"] as const;
 const rank = (level: string) => LEVELS.indexOf(level as (typeof LEVELS)[number]);
@@ -35,7 +58,7 @@ const quotas: [string, typeof LIVE_QUOTA][] = [
 describe("fallback chain", () => {
   for (const [name, quota] of quotas) {
     for (const level of LEVELS) {
-      const chain = fallbackOrder(level, quota);
+      const chain = fallbackOrder(level, quota, AA_ALL);
 
       it(`skips every drained model (${name}, ${level})`, () => {
         expect(chain.every((m) => m.remainingPct > 0)).toBe(true);
@@ -55,7 +78,7 @@ describe("fallback chain", () => {
         const exact = chain.filter((m) => rank(m.level) === start);
         const cheaper = chain.filter((m) => rank(m.level) > start);
         const richer = chain.filter((m) => rank(m.level) < start);
-        const scores = (list: typeof chain) => list.map((m) => m.score ?? 0);
+        const scores = (list: typeof chain) => list.map((m) => aaScoreOf(m, AA_ALL) ?? -1);
         const desc = (xs: number[]) => xs.every((x, i) => i === 0 || xs[i - 1]! >= x);
         expect(desc(scores(exact))).toBe(true);
         expect(desc(scores(cheaper))).toBe(true);

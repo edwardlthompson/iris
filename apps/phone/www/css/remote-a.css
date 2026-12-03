@@ -170,10 +170,10 @@
   /* Every action button is 36 by 36 px (row 71). */
   .composer-actions > button { width: 36px; height: 36px; padding: 0; display: flex; align-items: center; justify-content: center; flex: none; }
   #uiBuild { flex: none; font-size: 11px; color: #777; font-variant-numeric: tabular-nums; letter-spacing: 0.02em; padding: 0 2px; }
-  #usageBar { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0; min-width: 0; flex: 1; overflow-x: auto; scrollbar-width: none; }
+  #usageBar { display: flex; align-items: center; justify-content: safe center; gap: 6px; padding: 0; min-width: 0; flex: 1; overflow-x: auto; overscroll-behavior-x: contain; touch-action: pan-x; -webkit-overflow-scrolling: touch; scroll-snap-type: x proximity; scrollbar-width: none; }
   #usageBar::-webkit-scrollbar { display: none; }
   body.files-only #uiBuild { display: inline; }
-  .uChip { flex: 0 1 auto; display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px 3px 4px; min-height: 34px; border-radius: 17px; background: var(--ctl, #2d2d30); border: 1px solid var(--line, #3c3c40); color: var(--text2, #ddd); cursor: pointer; font-family: inherit; transition: border-color .18s ease, background .18s ease; }
+  .uChip { flex: none; scroll-snap-align: center; display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px 3px 4px; min-height: 34px; border-radius: 17px; background: var(--ctl, #2d2d30); border: 1px solid var(--line, #3c3c40); color: var(--text2, #ddd); cursor: pointer; font-family: inherit; transition: border-color .18s ease, background .18s ease; }
   .uChip:active { background: #36363b; }
   .uChip > svg { flex: none; width: 34px; height: 34px; display: block; }
   .uChip .uMark { flex: none; width: 18px; height: 18px; color: #d7e3f8; display: none; }
@@ -220,6 +220,7 @@
   #photoStrip figure { margin: 0; position: relative; }
   #photoStrip img { display: block; height: 64px; width: 64px; object-fit: cover; border-radius: 8px; background: var(--deep, #111); }
   #photoStrip button { position: absolute; top: -6px; right: -6px; width: 22px; height: 22px; padding: 0; border-radius: 11px; background: var(--deep, #111); color: var(--on-accent, #fff); }
+  #composerNewChat { color: var(--link, #9cc8ff); }
   #img { flex: none; height: 40px; width: 40px; padding: 0; display: flex; align-items: center; justify-content: center; color: var(--muted, #bbb); }
   #mic { display: none; }
   body.voice #mic { flex: none; height: 40px; width: 40px; padding: 0; display: flex; align-items: center; justify-content: center; color: var(--muted, #bbb); }
@@ -249,7 +250,8 @@
   /* bottom sheet */
   #shade { position: fixed; inset: 0; z-index: 30; background: #0008; display: none; }
   #shade.open { display: block; }
-  #sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 31; background: var(--panel, #252526); border-radius: 14px 14px 0 0; padding: 12px 12px calc(14px + env(safe-area-inset-bottom)); max-height: 75dvh; overflow-y: auto; transform: translateY(105%); transition: transform .2s; }
+  /* Every popup fills the window and scrolls inside itself. */
+  #sheet { position: fixed; left: 0; right: 0; top: 0; bottom: 0; z-index: 31; background: var(--panel, #252526); border-radius: 0; padding: calc(12px + env(safe-area-inset-top)) 12px calc(14px + env(safe-area-inset-bottom)); max-height: none; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; transform: translateY(105%); transition: transform .2s; }
   #sheet.open { transform: none; }
   #sheet.top { top: 0; bottom: auto; height: auto; max-height: 100dvh; border-radius: 0; padding-top: calc(12px + env(safe-area-inset-top)); transform: translateY(-105%); }
   #sheet.top.open { transform: none; }

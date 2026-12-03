@@ -1,22 +1,37 @@
 import { closeButtonHtml } from "./close-button.js";
 /** Shell chrome: mode tabs, sheets, composer (no Screen). UI matches cursor-remote-lite. */
-export const UI_BUILD = 136;
+export const UI_BUILD = 140;
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) =>
   String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 const store = {
-  get: (k) => localStorage.getItem(`iris.${k}`),
-  set: (k, v) =>
-    v == null ? localStorage.removeItem(`iris.${k}`) : localStorage.setItem(`iris.${k}`, v),
+  get: (k) => {
+    try {
+      return typeof localStorage !== "undefined" && localStorage?.getItem ? localStorage.getItem(`iris.${k}`) : null;
+    } catch {
+      return null;
+    }
+  },
+  set: (k, v) => {
+    try {
+      if (typeof localStorage === "undefined" || !localStorage?.setItem) return;
+      if (v == null) localStorage.removeItem(`iris.${k}`);
+      else localStorage.setItem(`iris.${k}`, v);
+    } catch {
+      /* ignore */
+    }
+  },
 };
 
 let mode = (() => {
   const m = store.get("mode");
   return m === "pane" || m === "files" || m === "bots" ? m : "chat";
 })();
-if (store.get("composer") === "collapsed") document.body.classList.add("composer-collapsed");
+if (store.get("composer") === "collapsed" && typeof document !== "undefined") {
+  document.body?.classList.add("composer-collapsed");
+}
 
 function isLandscape() {
   return window.matchMedia("(orientation: landscape)").matches;
@@ -198,7 +213,9 @@ export function openSheet(html) {
   if (!sheet || !shade) return;
   sheet.classList.remove("top", "full");
   sheet.innerHTML = html;
-  sheet.classList.add("open");
+  // Every popup fills the available window and scrolls inside itself.
+  sheet.classList.add("full", "open");
+  sheet.scrollTop = 0;
   shade.classList.add("open");
   sheetOpen = true;
   if (!entryOnStack) {
@@ -232,27 +249,29 @@ export function closeSheet() {
   }, 0);
 }
 
-// Back on Android, or back navigation on the desktop app, pops the sheet's entry: that closes the sheet.
-window.addEventListener("popstate", () => {
-  // Our own history.back() lands here after its entry is already cleared, so it is ignored.
-  if (!entryOnStack) return;
-  entryOnStack = false;
-  sheetOpen = false;
-  hideSheet();
-});
+if (typeof window !== "undefined") {
+  // Back on Android, or back navigation on the desktop app, pops the sheet's entry: that closes the sheet.
+  window.addEventListener("popstate", () => {
+    // Our own history.back() lands here after its entry is already cleared, so it is ignored.
+    if (!entryOnStack) return;
+    entryOnStack = false;
+    sheetOpen = false;
+    hideSheet();
+  });
 
-// Escape closes an open sheet on the desktop app.
-document.addEventListener("keydown", (ev) => {
-  if (ev.key === "Escape" && sheetOpen) closeSheet();
-});
+  // Escape closes an open sheet on the desktop app.
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && sheetOpen) closeSheet();
+  });
 
-// The Android back button asks the page first (MainActivity). An open sheet closes and this answers true.
-// With no sheet open it answers false, and the app leaves as it did before.
-window.irisBack = () => {
-  if (!sheetOpen) return false;
-  closeSheet();
-  return true;
-};
+  // The Android back button asks the page first (MainActivity). An open sheet closes and this answers true.
+  // With no sheet open it answers false, and the app leaves as it did before.
+  window.irisBack = () => {
+    if (!sheetOpen) return false;
+    closeSheet();
+    return true;
+  };
+}
 
 export function setGateOpen(open) {
   $("gate")?.classList.toggle("open", open);

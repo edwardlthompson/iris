@@ -2,6 +2,38 @@
 
 > Archive of finished BUILD_PLAN items.
 
+## Routing ladder and tar override (2026-12-03)
+
+- ✅ [AGENT][LOCAL] Pin `tar` >=8.0.2 in the pnpm overrides beside `cross-spawn`, then confirm `npx cap copy` and `npx cap sync android` still work for apps/phone (tar 8 needs Node 22; Node here is v26.13.1) — scope: `package.json`, `pnpm-lock.yaml`, `apps/phone/`. Done: lockfile resolves tar 8.1.0; `cap copy` and `cap sync` both exit 0.
+- ✅ [AGENT][LOCAL] Routing ladder: Stage 1 reads the repo's changed files and diff size; Auto starts on Savings and ramps up only when Stage 1 asks; the model order is by Artificial Analysis score only; mid-run tier shifts on failure or token limit; a Routing ladder settings page shows the models per tier and per task type — scope: `packages/host/src/`, `apps/phone/www/`.
+
+### Routing ladder, what changed
+
+- `route-prompt.ts`: `repo` input to Stage 1; unsure Auto starts on Savings (a named preset keeps its own tier); LLMBenchmark ordering removed, AA only.
+- `model-ladder.ts`: `fallbackOrder` and `pickDownLadder` order by AA score; the static `score` column no longer sets the order.
+- `tier-shift.ts`: `shiftTier` escalates on failure or a diff over 400 lines or 8 files, steps down on a diff of 50 lines or fewer, never below Savings; `insertAfter` queues the new tier's models in `control.ts`.
+- `ladder-plan.ts`: per-tier and per-complication lists, sent in the `status` message as `ladderPlan`.
+- `apps/phone/www/ladder-plan-model.js`, `ladder-plan-view.js`: the settings page, opened from the "Routing ladder" row.
+
+## Feedback fixes & feature plan (2026-12-03)
+
+### Feedback fixes
+
+- ✅ [AGENT][LOCAL] Include typechecking in the agent smoke gate — scope: `BUILD_PLAN.md`.
+- ✅ [AGENT][LOCAL] Fix the file picker: open files from the picker, editor tabs and changed list leave live mode and show the pane (live mode hid the file view) — scope: `apps/phone/www/boot.js`.
+- ✅ [AGENT][LOCAL] Fix the agent selection bar on a vertical phone: chips stay full size and the bar scrolls sideways so hidden agents can be swiped to and chosen — scope: `apps/phone/www/css/remote-a.css`.
+
+### Plan: Give me some feature recommendations for the app for the UX or the UI or feature (2026-12-03)
+
+- ✅ [AGENT][LOCAL] P1 Git checkpoints & swipeable diff deck: Add pre-turn git snapshots in `packages/host` and thumb-friendly accept/revert hunk cards in `apps/phone/www`.
+- ✅ [AGENT][LOCAL] P2 One-tap workspace & credential importer: Scan signed-in CLIs (`claude`, `agy`, `agent`, `codex`), rules, and MCP configs into onboarding and Settings.
+- ✅ [AGENT][LOCAL] P3 "Continue here" session handoff: Index active local threads from Claude Code, Cursor/Grok Build, Antigravity, and Codex into the History sheet.
+- ✅ [AGENT][LOCAL] P4 Codex full CLI leg & slash translator: Wire Codex into `cli-leg-specs.ts` and normalize `/compact`, `/review`, and `/model` across all legs.
+- ✅ [AGENT][LOCAL] P5 Saved prompt chips & CI failure cards: Add per-repo quick-action pills above the composer and one-tap "Fix failing test" cards in the feed.
+- ✅ [AGENT][LOCAL] P6 Savings meter & cost replay: Compute ladder savings against Max pricing in `@iris/ledger` and add the historical transcript estimator.
+- ✅ [AGENT][LOCAL] P7 Morning briefing & smart notifications: Render an overnight digest card on cold open and collapse mid-turn Android/desktop alerts until action is needed.
+- ✅ [AGENT][LOCAL] P8 Live localhost preview & multi-repo switcher: Proxy allowlisted dev ports over the authenticated host link and add instant repo switching with run badges.
+
 ## Cleanup archive (2026-12-01)
 
 47. ✅ [AGENT][LOCAL] Ladder reads the Venice pool's model list, so pool-served models (GPT, Gemini, DeepSeek, GLM, Muse) are not dimmed; test first — scope: apps/phone/www/ladder-model.js, packages/pool/src/. Implemented 2026-12-01: enabled `poolOn: true` and `poolModels` in `packages/host/src/legs.ts`, and mapped `poolModels` to vendors (`OpenAI`, `Google`, `DeepSeek`, `GLM`, `Muse`, `Anthropic`) in `servedVendors()` (`apps/phone/www/ladder-model.js`); `ladder-model.test.ts` (12/12 passed).

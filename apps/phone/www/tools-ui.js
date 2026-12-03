@@ -3,6 +3,8 @@ import { agDialLabel } from "./ag-dial.js";
 import { closeButtonHtml } from "./close-button.js";
 import { closeSheet, openSheet } from "./shell.js";
 import { staleLabel, staleTooltip } from "./usage-stale.js";
+import { historySheetHtml } from "./history-handoff.js";
+import { repoSwitcherHtml, toggleFavoriteRepo } from "./repo-switcher.js";
 import {
   PROGRAM_SORT_OPTIONS,
   loadProgramSort,
@@ -80,6 +82,7 @@ export function modelShortLabel(id) {
     return raw.startsWith("venice/") ? `Venice · ${raw.slice(7)}` : raw;
   }
   if (s.startsWith("claude:")) return `Claude · ${s.slice(7)}`;
+  if (s.startsWith("codex:")) return `Codex · ${s.slice(6)}`;
   const m = /:(low|medium|high|xhigh)$/i.exec(s);
   return m ? `Grok · ${m[1].toLowerCase()}` : s;
 }
@@ -383,34 +386,57 @@ export function showAddWizard(leg, { send } = {}) {
 }
 
 export function showHistorySheet(conversations, activeId, { onPick, loading = false, error = "", repo = "" } = {}) {
-  const rows = (conversations || [])
-    .map((c) => {
-      const cur = c.id === activeId ? " cur" : "";
-      return `<button type="button" class="opt${cur}" data-id="${esc(c.id)}"><span class="lbl">${esc(c.title || c.id)}<span class="sub">${esc(c.project || "")}</span></span></button>`;
-    })
-    .join("");
-  const body = loading
-    ? "<p class='hint'>Loading chats…</p>"
-    : error
-      ? `<p class='hint'>${esc(error)}</p>`
-      : rows || "<p class='hint'>No chats for this repo.</p>";
-  const title = repo ? `History · ${repo}` : "History";
-  openSheet(`<h3>${esc(title)}</h3>${body}${closeButtonHtml()}`);
-  // Bind while loading too, so Close and stale handlers never swallow taps.
-  bindSheet("data-id", onPick);
+  let filter = "all";
+  const paint = () => {
+    openSheet(historySheetHtml(conversations, activeId, { loading, error, repo, filter }));
+    const sheet = document.getElementById("sheet");
+    if (!sheet) return;
+    if (sheet._irisPick) sheet.removeEventListener("click", sheet._irisPick);
+    const h = (ev) => {
+      const fBtn = ev.target.closest("[data-hist-filter]");
+      if (fBtn) {
+        filter = fBtn.getAttribute("data-hist-filter") || "all";
+        paint();
+        return;
+      }
+      if (ev.target.closest("[data-close]")) return closeSheet();
+      const row = ev.target.closest("[data-id]");
+      if (!row || row.disabled) return;
+      sheet.removeEventListener("click", h);
+      closeSheet();
+      onPick?.(row.getAttribute("data-id"));
+    };
+    sheet._irisPick = h;
+    sheet.addEventListener("click", h);
+  };
+  paint();
 }
 
 export function showRepoSheet(repos, currentPath, { onPick } = {}) {
-  const rows = sortAlpha(repos || [], (r) => r.name)
-    .map((r) => {
-      const cur = r.path && currentPath && r.path === currentPath ? " cur" : "";
-      const sub = r.cloned ? (r.branch || r.path || "") : "On GitHub, not cloned";
-      const dis = r.cloned ? "" : " disabled";
-      return `<button type="button" class="opt${cur}" data-path="${esc(r.path || "")}"${dis}><span class="lbl">${esc(r.name)}<span class="sub">${esc(sub)}</span></span></button>`;
-    })
-    .join("");
-  openSheet(`<h3>Repository</h3>${rows || "<p class='hint'>No local repos.</p>"}${closeButtonHtml()}`);
-  bindSheet("data-path", onPick);
+  const paint = () => {
+    openSheet(repoSwitcherHtml(repos, currentPath));
+    const sheet = document.getElementById("sheet");
+    if (!sheet) return;
+    if (sheet._irisPick) sheet.removeEventListener("click", sheet._irisPick);
+    const h = (ev) => {
+      const fav = ev.target.closest("[data-fav-repo]");
+      if (fav) {
+        ev.stopPropagation();
+        toggleFavoriteRepo(fav.getAttribute("data-fav-repo"));
+        paint();
+        return;
+      }
+      if (ev.target.closest("[data-close]")) return closeSheet();
+      const row = ev.target.closest("[data-path]");
+      if (!row || row.disabled) return;
+      sheet.removeEventListener("click", h);
+      closeSheet();
+      onPick?.(row.getAttribute("data-path"));
+    };
+    sheet._irisPick = h;
+    sheet.addEventListener("click", h);
+  };
+  paint();
 }
 
 export function showPresetSheet(current, { onPick }) {
@@ -638,12 +664,11 @@ function onProgramSortClick(ev) {
 
 export function showUsageSheet(usage) {
   const products = usage?.products || [];
-  // Wide screens keep the usage sheet on the top edge; the phone gives it the full screen (row 72).
-  const wide = globalThis.matchMedia?.("(min-width: 1280px)").matches === true;
+  // The usage sheet fills the window on every screen, like every other popup.
   lastUsageForSort = usage;
   if (!products.length) {
     openSheet(`<p class="hint">No usage data yet. Pair with the host.</p>${closeButtonHtml()}`);
-    document.getElementById("sheet")?.classList.add(wide ? "top" : "full");
+    document.getElementById("sheet")?.classList.add("full");
     return;
   }
   const mode = loadProgramSort();
@@ -677,5 +702,5 @@ export function showUsageSheet(usage) {
   const sheet = document.getElementById("sheet");
   sheet?.removeEventListener("click", onProgramSortClick);
   sheet?.addEventListener("click", onProgramSortClick);
-  sheet?.classList.add(wide ? "top" : "full");
+  sheet?.classList.add("full");
 }

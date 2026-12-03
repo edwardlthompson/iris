@@ -124,7 +124,6 @@ describe("the Settings menu: one guide block, single-line rows (Sprint 36, row 7
       "Repo",
       "Legs",
       "History",
-      "New chat",
       "Routing",
       "Approvals",
       "Theme",

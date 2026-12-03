@@ -1,6 +1,7 @@
 /** Agent-native chat thread renderer with program/model/effort/timestamp headers, markdown, tool cards, and live turn pulse. */
 import { escalateButtonHtml, escalateTargetIndex } from "./escalate-ui.js";
 import { formatElapsed, normalizeRunners, runCountLabel, runTitle } from "./run-card-model.js";
+import { extractFailureSummary, failureCardHtml } from "./quick-chips.js";
 
 const esc = (s) =>
   String(s ?? "").replace(
@@ -150,7 +151,8 @@ function renderToolCard(meta) {
     : "";
   const icon = isCmd ? "$" : editMatch ? "✎" : "⚙";
   const fileAttr = editMatch ? ` data-open-file="${esc(editMatch[1].trim())}"` : "";
-  return `${renderMetaBar(meta)}<div class="toolCard${editMatch ? " is-edit" : ""}"${fileAttr}><div class="toolHead"><span class="tIcon">${icon}</span><span class="tCmd">${esc(head)}</span>${exitBadge}</div>${rest ? `<div class="toolOut">${esc(rest)}</div>` : ""}</div>`;
+  const failCard = failureCardHtml(extractFailureSummary(rest));
+  return `${renderMetaBar(meta)}<div class="toolCard${editMatch ? " is-edit" : ""}"${fileAttr}><div class="toolHead"><span class="tIcon">${icon}</span><span class="tCmd">${esc(head)}</span>${exitBadge}</div>${rest ? `<div class="toolOut">${esc(rest)}</div>` : ""}</div>${failCard}`;
 }
 
 let liveTickTimer = 0;
@@ -292,6 +294,15 @@ export function renderChat(items, itemsEl, emptyEl, opts = {}) {
       const card = toggle.closest(".runCard");
       card?.classList.toggle("is-open", runCardOpen);
       toggle.setAttribute("aria-expanded", runCardOpen ? "true" : "false");
+      return;
+    }
+    const fixBtn = ev.target.closest("[data-fix-failure]");
+    if (fixBtn) {
+      try {
+        opts.onFixFailure?.(decodeURIComponent(fixBtn.getAttribute("data-fix-failure") || ""));
+      } catch {
+        opts.onFixFailure?.(fixBtn.getAttribute("data-fix-failure") || "");
+      }
       return;
     }
     const file = ev.target.closest("[data-open-file]");

@@ -70,7 +70,12 @@
   #paneTabStrip .et .en { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100px; }
   #paneTabStrip .et .ex { flex: none; padding: 0 4px; border: none; background: transparent; color: var(--muted, #aaa); font-size: 14px; }
   #paneTabStrip .et.on .ex { color: #cde; }
-  #paneOpen, #paneLiveBtn { flex: none; padding: 5px 10px; font-size: 12.5px; }
+  #paneOpen, #paneLiveBtn, #panePreviewBtn, #paneDiffReviewBtn { flex: none; padding: 5px 10px; font-size: 12.5px; }
+  /* Chat shortcuts: the same strip the Files tab uses for Live and Preview. */
+  #chatTabStrip { flex: none; display: flex; gap: 4px; padding: 6px 8px; overflow-x: auto; scrollbar-width: none; background: var(--panel, #252526); border-bottom: 1px solid var(--line, #333); min-width: 0; align-items: center; }
+  #chatTabStrip::-webkit-scrollbar { display: none; }
+  #chatTabStrip button { flex: none; padding: 5px 10px; font-size: 12.5px; white-space: nowrap; }
+  #chatTabStrip .val { margin-left: 6px; color: var(--muted, #aaa); max-width: 110px; overflow: hidden; text-overflow: ellipsis; display: inline-block; vertical-align: bottom; }
   #paneLiveBtn.on { background: #143d2b; border-color: #2ea043; color: var(--ok, #7ee787); font-weight: 650; }
   #paneLiveView { display: none; flex: 1; flex-direction: column; min-height: 0; background: #16181c; }
   #paneView.live-mode #paneLiveView { display: flex; }

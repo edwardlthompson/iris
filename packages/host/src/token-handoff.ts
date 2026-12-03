@@ -9,7 +9,7 @@ export type TokenHandoff = {
 };
 
 const OUT_OF_TOKENS =
-  /context (window|limit)|maximum context|prompt is too long|token limit|out of tokens|too many tokens|max_tokens|usage limit|quota (exceeded|exhausted|limit)|resource_exhausted|rate[ -]?limit|\b429\b|\b529\b|hit (your|the) limit|limit reached|cap reached|insufficient (credits|quota|balance)|out of credits|credit balance|overloaded_error/i;
+  /context (window|limit)|maximum context|prompt is too long|token limit|out of tokens|too many tokens|max_tokens|usage limit|quota (reached|exceeded|exhausted|limit)|resource_exhausted|rate[ -]?limit|\b429\b|\b529\b|hit (your|the) limit|limit reached|cap reached|insufficient (credits|quota|balance)|out of credits|credit balance|overloaded_error/i;
 
 /**
  * True when a model stopped because it ran out of tokens, hit a rate/quota limit, or exhausted credits.

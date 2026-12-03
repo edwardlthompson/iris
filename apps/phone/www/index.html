@@ -29,6 +29,7 @@
     <link rel="stylesheet" href="./css/live-feed.css?v=84" />
     <link rel="stylesheet" href="./css/iris-gate.css" />
     <link rel="stylesheet" href="./css/bots-tab.css" />
+    <link rel="stylesheet" href="./css/ux-elements.css" />
   </head>
   <body>
     <header>
@@ -52,7 +53,14 @@
 
     <main>
       <section id="chatView" class="view active" aria-label="Chat">
+        <div id="chatTabStrip" role="toolbar" aria-label="Chat shortcuts">
+          <button type="button" id="chatRepoBtn" title="Pick the repo Iris is locked to">Repo</button>
+          <button type="button" id="chatHistoryBtn" title="Older chats in this repo">History</button>
+          <button type="button" id="chatRoutingBtn" title="Which leg a prompt goes to">Routing</button>
+          <button type="button" id="chatApprovalsBtn" title="When a tool waits for your Allow">Approvals</button>
+        </div>
         <div id="repoAlert" hidden></div>
+        <div id="briefingCard" hidden></div>
         <div id="list">
           <button type="button" id="older" hidden>↑ Load earlier messages</button>
           <div id="items"></div>
@@ -79,9 +87,12 @@
       <section id="paneView" class="view" aria-label="Files">
         <div id="paneTabStrip" aria-label="Open editors">
           <button type="button" id="paneLiveBtn" title="Watch live agent edits">● Live</button>
+          <button type="button" id="panePreviewBtn" title="Preview localhost dev servers">Preview</button>
+          <button type="button" id="paneDiffReviewBtn" title="Swipe through changes and checkpoints">Diff review</button>
           <button type="button" id="paneOpen" title="Open file" disabled>Open…</button>
         </div>
         <div id="paneLiveView"></div>
+        <div id="panePreviewView"></div>
         <div id="panePicker">
           <div class="ppRow">
             <input
@@ -134,6 +145,7 @@
       <div id="composerPanel">
         <div id="planBar" hidden></div>
         <div id="slashPreview" class="slashPreview" aria-live="polite" hidden></div>
+        <div id="quickChips" aria-label="Saved quick actions"></div>
         <div class="row composer">
           <div id="photoStrip"></div>
           <div class="textWrap">
@@ -150,6 +162,11 @@
             ></textarea>
           </div>
           <div class="composer-actions">
+            <button type="button" id="composerNewChat" title="New chat" aria-label="New chat">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                <path d="M12 5v14M5 12h14" />
+              </svg>
+            </button>
             <button type="button" id="img" title="Attach image" aria-label="Attach image">
               <svg
                 viewBox="0 0 24 24"
