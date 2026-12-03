@@ -15,6 +15,8 @@ import { paintSlashPreview } from "./slash-preview.js";
 import { glossaryHtml } from "./glossary-sheet.js";
 import { setKeepAwakeEnabled, startKeepAwake } from "./wake-lock.js";
 import { renderActionBar, renderQuestions, renderQueue } from "./bars-ui.js";
+import { showDiffReviewSheet } from "./diff-sheet.js";
+import { showBotsSchedulesSheet } from "./bots-ui.js";
 import {
   ensureNativeLink,
   isNativeApp,
@@ -140,6 +142,38 @@ function refreshRunPin() {
 
 let planSteps = [];
 let lastCheckpoint = null;
+let cachedBots = [];
+let cachedSchedules = [];
+let botsSheetOpen = false;
+
+function renderBotsSheet() {
+  showBotsSchedulesSheet(
+    { bots: cachedBots, schedules: cachedSchedules },
+    {
+      onSaveBot: (b) => ws?.send(JSON.stringify({ type: "bot_save", ...b })),
+      onDeleteBot: (id) => ws?.send(JSON.stringify({ type: "bot_delete", id })),
+      onRunBot: (id, text) => {
+        botsSheetOpen = false;
+        ws?.send(JSON.stringify({ type: "bot_run", id, text }));
+        setStatusMsg("Running bot…");
+      },
+      onSaveSchedule: (s) => ws?.send(JSON.stringify({ type: "schedule_save", ...s })),
+      onDeleteSchedule: (id) => ws?.send(JSON.stringify({ type: "schedule_delete", id })),
+      onRunSchedule: (id) => {
+        botsSheetOpen = false;
+        ws?.send(JSON.stringify({ type: "schedule_run_now", id }));
+        setStatusMsg("Running schedule…");
+      },
+    },
+  );
+}
+
+function openBotsSheet() {
+  botsSheetOpen = true;
+  ws?.send(JSON.stringify({ type: "bots_list" }));
+  ws?.send(JSON.stringify({ type: "schedules_list" }));
+  renderBotsSheet();
+}
 
 function paintQueue() {
   refreshRunPin();
@@ -157,6 +191,10 @@ function paintQueue() {
         void playHaptic("stop");
         paintQueue();
         setStatusMsg("Stop requested");
+        return;
+      }
+      if (act.action === "diff") {
+        ws?.send(JSON.stringify({ type: "diff_review" }));
         return;
       }
       if (act.action === "rewind") {
@@ -656,6 +694,19 @@ function bindSocket(socket) {
     } else if (msg.type === "checkpoint_ready") {
       lastCheckpoint = msg.checkpoint || null;
       paintQueue();
+    } else if (msg.type === "diff_review") {
+      showDiffReviewSheet(msg, {
+        onRevert: (path) => ws?.send(JSON.stringify({ type: "diff_revert_file", path })),
+        onCommit: (message) => ws?.send(JSON.stringify({ type: "diff_commit", message })),
+      });
+    } else if (msg.type === "diff_action_result") {
+      setStatusMsg(msg.message || (msg.ok ? "Done" : "Failed"), !msg.ok);
+    } else if (msg.type === "bots_list") {
+      cachedBots = Array.isArray(msg.bots) ? msg.bots : [];
+      if (botsSheetOpen && document.getElementById("sheet")?.classList.contains("open")) renderBotsSheet();
+    } else if (msg.type === "schedules_list") {
+      cachedSchedules = Array.isArray(msg.schedules) ? msg.schedules : [];
+      if (botsSheetOpen && document.getElementById("sheet")?.classList.contains("open")) renderBotsSheet();
     } else if (msg.type === "tool_approval") {
       renderActionBar(actionBar, ["Allow", "Deny"], (label) => {
         ws.send(JSON.stringify({ type: "approval", id: msg.id, decision: label }));
@@ -968,6 +1019,7 @@ async function openSettings() {
     themeName: THEMES[currentTheme()]?.label || "Cyberpunk",
     onTheme: applyTheme,
     onLadder: () => ladder.open(),
+    onBots: openBotsSheet,
     onGlossary: () => openGlossary(),
     remote: remoteAccessRow(remoteStatus),
     releaseWatch: releaseWatchStatus,

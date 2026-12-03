@@ -94,7 +94,7 @@ export function renderQueue(
       : "new messages will be queued";
     html += `<div class="run"><i></i><span>${esc(runningLabel(runners))}; ${tail}</span><button type="button" data-stop class="stop-gen">Stop</button></div>`;
   } else if (lastCheckpoint) {
-    html += `<div class="run"><span>Checkpoint ready (${esc(lastCheckpoint.id)})</span><button type="button" data-rewind="${esc(lastCheckpoint.id)}">Undo turn</button></div>`;
+    html += `<div class="run"><span>Checkpoint ready (${esc(lastCheckpoint.id)})</span><span style="display:flex;gap:6px"><button type="button" data-diff>Diff</button><button type="button" data-rewind="${esc(lastCheckpoint.id)}">Undo turn</button></span></div>`;
   }
   if (queued.length) {
     html += `<div class="qh">Queued: ${queued.length}</div>`;
@@ -111,6 +111,7 @@ export function renderQueue(
     const btn = ev.target.closest("button");
     if (!btn) return;
     if ("stop" in btn.dataset) return onAction?.({ action: "stop" });
+    if ("diff" in btn.dataset) return onAction?.({ action: "diff" });
     if ("rewind" in btn.dataset) return onAction?.({ action: "rewind", id: btn.dataset.rewind });
     if (btn.dataset.a) onAction?.({ action: btn.dataset.a, id: btn.dataset.q });
   };

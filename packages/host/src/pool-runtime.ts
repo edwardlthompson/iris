@@ -21,7 +21,9 @@ import { postPoolStream } from "./pool-stream.js";
 import { runAutoVerify } from "./pool-verify.js";
 import { webFetchUrl, webSearchDocs } from "./pool-web.js";
 import { withTempWorktree } from "./pool-worktree.js";
+import { callMcpTool, listMcpTools } from "./pool-mcp.js";
 import { appendRepoMemory } from "./repo-memory.js";
+import { findSymbolInRepo } from "./symbol-index.js";
 import { lockedRepo } from "./workspace-lock.js";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -204,10 +206,12 @@ type ChatMessage = {
 const READ_ONLY_TOOLS = new Set([
   "read_file",
   "grep_search",
+  "find_symbol",
   "list_files",
   "git_diff",
   "web_search",
   "web_fetch",
+  "mcp_list",
   "update_plan",
 ]);
 let poolSessions: Map<string, ChatMessage[]> | null = null;
@@ -292,6 +296,7 @@ export async function runPoolTurn(
   opts?: {
     images?: PoolImage[] | undefined;
     turbo?: boolean | undefined;
+    chatOnly?: boolean | undefined;
     chatKey?: string | undefined;
     newChat?: boolean | undefined;
     depth?: number | undefined;
@@ -333,10 +338,12 @@ export async function runPoolTurn(
   const depth = opts?.depth ?? 0;
   const workRoot = opts?.cwd ?? lockedRepo().path;
   const isWorktree = Boolean(opts?.cwd);
-  const repoCtx = await buildRepoContext(workRoot).catch(() => "");
-  const baseSystem = opts?.turbo
-    ? "You are the frontier coding agent Iris selected. Tools: list_files, grep_search, read_file, edit_file, write_file, delete_file, propose_command, spawn_subagents (up to 4 parallel workers; set worktree=true for isolated edits), update_plan (live checklist), save_memory (persist repo rules), web_search, and web_fetch. Prefer edit_file over propose_patch for targeted changes and write_file for new files. All edits and commands run immediately in Turbo mode. Keep the final reply concise and factual."
-    : "You are the frontier coding agent Iris selected. Tools: list_files, grep_search, read_file, edit_file, write_file, propose_patch, propose_command, update_plan, save_memory, web_search, and web_fetch. Prefer edit_file for targeted edits. propose_command waits for approval. Keep the final reply concise and factual.";
+  const repoCtx = opts?.chatOnly ? "" : await buildRepoContext(workRoot).catch(() => "");
+  const baseSystem = opts?.chatOnly
+    ? "You are an Iris assistant bot. Use web_search and web_fetch when live information helps. Do not reference local git files. Be concise, accurate, and helpful."
+    : opts?.turbo
+      ? "You are the frontier coding agent Iris selected. Tools: find_symbol, list_files, grep_search, read_file, edit_file, write_file, delete_file, propose_command, spawn_subagents (up to 4 parallel workers; set worktree=true for isolated edits), update_plan (live checklist), save_memory (persist repo rules), web_search, web_fetch, mcp_list, and mcp_call. Prefer find_symbol for definitions, edit_file over propose_patch for targeted changes, and write_file for new files. All edits and commands run immediately in Turbo mode. Keep the final reply concise and factual."
+      : "You are the frontier coding agent Iris selected. Tools: find_symbol, list_files, grep_search, read_file, edit_file, write_file, propose_patch, propose_command, update_plan, save_memory, web_search, web_fetch, mcp_list, and mcp_call. Prefer edit_file for targeted edits. propose_command waits for approval. Keep the final reply concise and factual.";
   const messages: ChatMessage[] = [
     { role: "system", content: repoCtx ? `${baseSystem}\n\n${repoCtx}` : baseSystem },
     ...prior,
@@ -433,6 +440,23 @@ export async function runPoolTurn(
       opts?.onEvent?.({ kind: "tool", name: "grep_search", detail: q });
       result = await grepLockedFiles(q, args.path, workRoot);
       steps.push(`${name}: ${q.slice(0, 80)}`);
+    } else if (name === "find_symbol") {
+      const q = String(args.query || "");
+      opts?.onEvent?.({ kind: "tool", name: "find_symbol", detail: q });
+      result = await findSymbolInRepo(q, workRoot);
+      steps.push(`${name}: ${q.slice(0, 80)}`);
+    } else if (name === "mcp_list") {
+      opts?.onEvent?.({ kind: "tool", name: "mcp_list", detail: "MCP servers" });
+      result = await listMcpTools(workRoot);
+      steps.push("mcp_list");
+    } else if (name === "mcp_call") {
+      const srv = String(args.server || "");
+      const tool = String(args.tool || "");
+      const toolArgs = (args as unknown as { arguments?: Record<string, unknown> }).arguments ?? {};
+      opts?.onEvent?.({ kind: "tool", name: "mcp_call", detail: `${srv}.${tool}` });
+      result = await callMcpTool(srv, tool, toolArgs, workRoot);
+      opts?.onEvent?.({ kind: "result", name: "mcp_call", text: result.slice(0, 300) });
+      steps.push(`mcp_call: ${srv}.${tool}`);
     } else if (name === "web_search") {
       const q = String(args.query || "");
       opts?.onEvent?.({ kind: "tool", name: "web_search", detail: q });
@@ -562,6 +586,7 @@ export async function runPoolTurn(
         model,
         messages,
         tools,
+        chatOnly: opts?.chatOnly,
         abortSignal: controller.signal,
         onDelta,
       });

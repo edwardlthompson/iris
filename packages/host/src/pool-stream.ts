@@ -1,4 +1,4 @@
-import { POOL_TOOLS } from "./pool-tools.js";
+import { CHAT_ONLY_TOOLS, POOL_TOOLS } from "./pool-tools.js";
 
 export type StreamToolCall = { id: string; function: { name: string; arguments: string } };
 
@@ -42,9 +42,11 @@ export async function postPoolStream(opts: {
   model: string;
   messages: unknown[];
   tools: boolean;
+  chatOnly?: boolean | undefined;
   abortSignal?: AbortSignal | undefined;
   onDelta?: ((text: string, kind: "thought" | "text") => void) | undefined;
 }): Promise<PoolStepResult> {
+  const activeTools = opts.chatOnly ? CHAT_ONLY_TOOLS : POOL_TOOLS;
   let res!: Response;
   for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt += 1) {
     const timeout = AbortSignal.timeout(180_000);
@@ -61,7 +63,7 @@ export async function postPoolStream(opts: {
         messages: opts.messages,
         stream: true,
         stream_options: { include_usage: true },
-        ...(opts.tools ? { tools: POOL_TOOLS } : {}),
+        ...(opts.tools ? { tools: activeTools } : {}),
       }),
     });
     if (!RETRYABLE_STATUS.has(res.status) || attempt === RETRY_DELAYS_MS.length) break;

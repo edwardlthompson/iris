@@ -4,10 +4,22 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createCheckpoint, listCheckpoints, rewindToCheckpoint } from "./checkpoints.js";
+import {
+  cronMatchesDate,
+  deleteBot,
+  deleteSchedule,
+  listBots,
+  listSchedules,
+  saveBot,
+  saveSchedule,
+} from "./bots-schedules.js";
+import { getRepoDiffSummary, revertRepoFile } from "./diff-review.js";
+import { loadMcpServerConfigs } from "./pool-mcp.js";
 import { detectFastVerifyCommand } from "./pool-verify.js";
 import { webFetchUrl } from "./pool-web.js";
 import { withTempWorktree } from "./pool-worktree.js";
 import { appendRepoMemory, readRepoMemory } from "./repo-memory.js";
+import { findSymbolInRepo } from "./symbol-index.js";
 
 const dirs: string[] = [];
 const savedHome = process.env.IRIS_HOME;
@@ -93,5 +105,49 @@ describe("Iris first-class agent features", () => {
     writeFileSync(join(dir, "package.json"), "{}", "utf8");
     expect(detectFastVerifyCommand(["src/foo.ts"], dir)).toBe("pnpm typecheck");
     expect(detectFastVerifyCommand(["README.md"], dir)).toBeNull();
+  });
+
+  it("manages custom Iris bots, schedules, and 5-field cron matching", () => {
+    const home = mkdtempSync(join(tmpdir(), "iris-home-bots-"));
+    dirs.push(home);
+    process.env.IRIS_HOME = home;
+
+    const bot = saveBot({ name: "Morning Brief", systemPrompt: "Summarize AI news", mode: "chat" });
+    expect(listBots().map((b) => b.name)).toContain("Morning Brief");
+    expect(deleteBot(bot.id)).toBe(true);
+
+    const sched = saveSchedule({
+      name: "Daily AI",
+      cron: "30 7 * * 1-5",
+      prompt: "Top 5 stories",
+      mode: "chat",
+    });
+    expect(listSchedules().length).toBe(1);
+    expect(cronMatchesDate("30 7 * * 1-5", new Date(2026, 11, 2, 7, 30))).toBe(true);
+    expect(cronMatchesDate("30 7 * * 1-5", new Date(2026, 11, 2, 8, 30))).toBe(false);
+    expect(deleteSchedule(sched.id)).toBe(true);
+  });
+
+  it("summarizes repo diffs, reverts individual files, finds symbols, and loads MCP config", async () => {
+    const repo = initTempGitRepo();
+    writeFileSync(join(repo, "a.txt"), "changed line\n", "utf8");
+    const diff = await getRepoDiffSummary(repo);
+    expect(diff.files.some((f) => f.path === "a.txt")).toBe(true);
+    expect((await revertRepoFile("a.txt", repo)).ok).toBe(true);
+    expect(readFileSync(join(repo, "a.txt"), "utf8").trim()).toBe("v1");
+
+    const sym = await findSymbolInRepo("findSymbolInRepo");
+    expect(sym).toContain("symbol-index.ts");
+
+    const home = mkdtempSync(join(tmpdir(), "iris-home-mcp-"));
+    dirs.push(home);
+    process.env.IRIS_HOME = home;
+    writeFileSync(
+      join(home, "mcp.json"),
+      JSON.stringify({ mcpServers: { demo: { command: "node", args: ["-v"] } } }),
+      "utf8",
+    );
+    const cfgs = loadMcpServerConfigs(repo);
+    expect(cfgs.some((c) => c.name === "demo")).toBe(true);
   });
 });

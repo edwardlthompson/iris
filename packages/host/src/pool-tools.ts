@@ -398,4 +398,47 @@ export const POOL_TOOLS = [
       },
     },
   },
+  {
+    type: "function",
+    function: {
+      name: "find_symbol",
+      description:
+        "Search the repo's symbol index for exported functions, classes, types, or methods by name (faster than raw grep).",
+      parameters: {
+        type: "object",
+        properties: { query: { type: "string" } },
+        required: ["query"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "mcp_list",
+      description:
+        "List configured MCP servers (from .cursor/mcp.json or ~/.iris/mcp.json) and their available tools.",
+      parameters: { type: "object", properties: {} },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "mcp_call",
+      description: "Call a tool on a configured MCP server by server name and tool name.",
+      parameters: {
+        type: "object",
+        properties: {
+          server: { type: "string" },
+          tool: { type: "string" },
+          arguments: { type: "object" },
+        },
+        required: ["server", "tool"],
+      },
+    },
+  },
 ];
+
+/** Safe tool subset for non-repo Chat / Grok bots (web lookup + memory only, never touches git/files). */
+export const CHAT_ONLY_TOOLS = POOL_TOOLS.filter((t) =>
+  ["web_search", "web_fetch", "save_memory"].includes(t.function.name),
+);

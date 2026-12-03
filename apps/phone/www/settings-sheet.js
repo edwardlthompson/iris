@@ -39,6 +39,7 @@ export function showSettingsSheet(opts) {
     onReleaseWatch,
     vpnNote = null,
     onLadder,
+    onBots,
     onGlossary,
     aboutValue = "",
     onAbout,
@@ -78,6 +79,7 @@ export function showSettingsSheet(opts) {
       (onApproval ? row("approval", "Approvals", approvalName || "Ask") : "") +
       row("theme", "Theme", themeName) +
       (onLadder ? row("ladder", "Model ladder") : "") +
+      (onBots ? row("bots", "Bots & Schedules") : "") +
       (onGlossary ? row("glossary", "Glossary") : "") +
       (onRemoteAccess ? row("remote", "Remote access", remote?.hint || "Checking…") : "") +
       (onReleaseWatch ? row("release", "Release watch", releaseWatch?.on ? "On · tap to turn off" : "Off · tap to turn on") : "") +
@@ -102,6 +104,7 @@ export function showSettingsSheet(opts) {
       model: onModel,
       theme: () => showThemeSheet(themeId, onTheme),
       ladder: onLadder,
+      bots: onBots,
       glossary: () => onGlossary?.(),
       perms: onPermissions,
       approval: onApproval,

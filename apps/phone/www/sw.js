@@ -18,6 +18,8 @@ const ASSETS = [
   "./desktop-permissions.js",
   "./wake-lock.js",
   "./bars-ui.js",
+  "./diff-sheet.js",
+  "./bots-ui.js",
   "./chat-ui.js",
   "./escalate-ui.js",
   "./run-card-model.js",
