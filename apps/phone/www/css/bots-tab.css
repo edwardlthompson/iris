@@ -607,11 +607,98 @@ body.bots-only #paneSplit {
   }
 }
 
-/* Regular Chat Planning Mode */
-#planModeBtn.on {
+/* Regular Chat Unified 6-Mode Pill & Action Cards */
+.modePillBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 9px !important;
+  width: auto !important;
+  border-radius: 999px !important;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.modePillBtn.on {
   background: rgba(46, 168, 255, 0.24) !important;
   border-color: var(--accent, #2ea8ff) !important;
   color: var(--accent, #2ea8ff) !important;
+}
+
+@media (max-width: 480px) {
+  .modePillBtn .mpLabel {
+    display: none;
+  }
+  .modePillBtn {
+    padding: 0 8px !important;
+  }
+}
+
+.modeMenu {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 8px;
+  margin-bottom: 6px;
+  background: var(--surface, #151929);
+  border: 1px solid rgba(125, 145, 235, 0.32);
+  border-radius: 12px;
+  box-shadow: 0 -6px 20px rgba(0, 0, 0, 0.4);
+}
+
+.modeOpt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  padding: 8px 9px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text, #eef2ff);
+  cursor: pointer;
+}
+
+.modeOpt.on,
+.modeOpt:hover {
+  border-color: var(--accent, #2ea8ff);
+  background: rgba(46, 168, 255, 0.14);
+}
+
+.moIcon {
+  font-size: 16px;
+  flex-shrink: 0;
+}
+
+.moText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.moText b {
+  font-size: 12.5px;
+}
+
+.moText small {
+  font-size: 10.5px;
+  opacity: 0.68;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sandboxPre {
+  max-height: 120px;
+  overflow: auto;
+  background: rgba(0, 0, 0, 0.35);
+  border-radius: 7px;
+  padding: 6px 8px;
+  font-size: 11px;
+  margin: 0 0 8px;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 #planBar {

@@ -1,14 +1,21 @@
 /**
- * Regular Chat Planning Mode:
- * - Toggles read-only brainstorming (prevents execution).
- * - Extracts numbered plan steps from replies.
- * - Saves approved plans to BUILD_PLAN.md and executes them step-by-step.
+ * Unified 6-Mode Pill & Action Cards for Iris Chat:
+ * ⚡ Agent | 📋 Plan | 💬 Ask | 🐞 Debug | 🔍 Review | 🌿 Sandbox
  */
 const esc = (s) =>
   String(s ?? "").replace(
     /[&<>"']/g,
     (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
   );
+
+export const CHAT_MODES = [
+  { id: "agent", icon: "⚡", label: "Agent", desc: "Full read, write & run execution", ph: "Message Iris…" },
+  { id: "plan", icon: "📋", label: "Plan", desc: "Read-only brainstorm → BUILD_PLAN.md", ph: "Brainstorm a plan (read-only — won't execute)…" },
+  { id: "ask", icon: "💬", label: "Ask", desc: "Read-only Q&A on fast, low-cost models", ph: "Ask about the codebase (read-only, low-cost)…" },
+  { id: "debug", icon: "🐞", label: "Debug", desc: "Hypothesis-first root-cause hunting", ph: "Describe the bug or paste an error (hypothesis-first)…" },
+  { id: "review", icon: "🔍", label: "Review", desc: "Read-only diff & security audit", ph: "Review current git diff or a file (read-only)…" },
+  { id: "sandbox", icon: "🌿", label: "Sandbox", desc: "Isolated git worktree — Apply or Discard", ph: "Prototype safely in an isolated worktree…" },
+];
 
 export function parsePlanSteps(text) {
   const lines = String(text || "").split(/\r?\n/);
@@ -22,141 +29,238 @@ export function parsePlanSteps(text) {
   return steps.slice(0, 20);
 }
 
-export function createPlanMode({ btnEl, barEl, promptEl, onSavePlan, onRunStep, onQueueSteps }) {
-  let active = localStorage.getItem("iris.planMode") === "1";
+export function createChatModes({
+  btnEl,
+  barEl,
+  promptEl,
+  onSavePlan,
+  onRunStep,
+  onQueueSteps,
+  onApplySandbox,
+  onDiscardSandbox,
+}) {
+  const saved = localStorage.getItem("iris.chatMode") || (localStorage.getItem("iris.planMode") === "1" ? "plan" : "agent");
+  let mode = CHAT_MODES.some((m) => m.id === saved) ? saved : "agent";
+  let menuOpen = false;
   let draftTitle = "";
   let draftSteps = [];
   let nextIndex = 0;
   let savedNote = "";
+  let reviewSummary = "";
+  let sandboxPatch = null; // { id, files, diff }
+
+  const meta = () => CHAT_MODES.find((m) => m.id === mode) || CHAT_MODES[0];
 
   function syncButton() {
+    const m = meta();
     if (btnEl) {
-      btnEl.classList.toggle("on", active);
-      btnEl.setAttribute("aria-pressed", active ? "true" : "false");
-      btnEl.title = active
-        ? "Plan Mode ON (read-only brainstorm — won't execute)"
-        : "Plan Mode OFF — tap to brainstorm without executing";
+      btnEl.classList.toggle("on", mode !== "agent");
+      btnEl.dataset.mode = mode;
+      btnEl.setAttribute("aria-expanded", menuOpen ? "true" : "false");
+      btnEl.innerHTML = `<span class="mpIcon">${m.icon}</span><span class="mpLabel">${m.label}</span>`;
+      btnEl.title = `${m.icon} ${m.label} Mode — ${m.desc}`;
     }
-    if (promptEl) {
-      promptEl.placeholder = active
-        ? "Brainstorm a plan (read-only — won't execute)…"
-        : "Message Iris…";
-    }
+    if (promptEl) promptEl.placeholder = m.ph;
   }
 
-  function renderBar() {
-    if (!barEl) return;
-    if (!active && !draftSteps.length) {
-      barEl.hidden = true;
-      barEl.innerHTML = "";
-      return;
+  function renderMenu() {
+    if (!menuOpen) return "";
+    return (
+      `<div class="modeMenu" role="menu" aria-label="Chat mode">` +
+      CHAT_MODES.map(
+        (m) =>
+          `<button type="button" class="modeOpt${m.id === mode ? " on" : ""}" data-pm="pick" data-mode="${m.id}" role="menuitem">` +
+          `<span class="moIcon">${m.icon}</span>` +
+          `<span class="moText"><b>${m.label}</b><small>${esc(m.desc)}</small></span>` +
+          `</button>`,
+      ).join("") +
+      `</div>`
+    );
+  }
+
+  function renderCard() {
+    if (sandboxPatch) {
+      const files = sandboxPatch.files?.length ? sandboxPatch.files.join(", ") : "modified files";
+      return (
+        `<div class="planCard sandbox">` +
+        `<div class="planCardHead"><span>🌿 <b>Sandbox Diff Ready</b> (${esc(files)})</span>` +
+        `<button type="button" class="planChipBtn" data-pm="sbDiscard" aria-label="Discard">✕</button></div>` +
+        (sandboxPatch.diff
+          ? `<pre class="sandboxPre">${esc(sandboxPatch.diff.slice(0, 1400))}</pre>`
+          : "") +
+        `<div class="planCardAct">` +
+        `<button type="button" class="planChipBtn primary" data-pm="sbApply">✅ Apply to Repo</button>` +
+        `<button type="button" class="planChipBtn" data-pm="sbDiscard">🗑 Discard</button>` +
+        `</div></div>`
+      );
     }
-    barEl.hidden = false;
-    if (!draftSteps.length) {
-      barEl.innerHTML =
+    if (draftSteps.length) {
+      const remaining = draftSteps.length - nextIndex;
+      const items = draftSteps
+        .map(
+          (s, i) =>
+            `<div class="planStep${i < nextIndex ? " done" : i === nextIndex ? " next" : ""}">` +
+            `<span>${i < nextIndex ? "✅" : `${i + 1}.`}</span><span>${esc(s)}</span></div>`,
+        )
+        .join("");
+      return (
+        `<div class="planCard">` +
+        `<div class="planCardHead"><span>📋 <b>Draft Plan</b> (${draftSteps.length} steps)${savedNote ? ` · ${esc(savedNote)}` : ""}</span>` +
+        `<button type="button" class="planChipBtn" data-pm="clear" aria-label="Clear">✕</button></div>` +
+        `<div class="planSteps">${items}</div>` +
+        `<div class="planCardAct">` +
+        `<button type="button" class="planChipBtn primary" data-pm="save">+ Add to BUILD_PLAN.md</button>` +
+        (remaining > 0
+          ? `<button type="button" class="planChipBtn" data-pm="next">▶ Run Step ${nextIndex + 1}/${draftSteps.length}</button>` +
+            (remaining > 1 ? `<button type="button" class="planChipBtn" data-pm="all">⏩ Queue All (${remaining})</button>` : "")
+          : `<span class="planDoneTag">All steps sent</span>`) +
+        `</div></div>`
+      );
+    }
+    if (reviewSummary) {
+      return (
         `<div class="planBanner">` +
-        `<span>📋 <b>Plan Mode</b> — brainstorming only (no edits or commands will run).</span>` +
-        `<button type="button" class="planChipBtn" data-pm="toggle">Exit Plan Mode</button>` +
-        `</div>`;
-      return;
+        `<span>🔍 <b>Review complete</b> — ready to fix findings?</span>` +
+        `<div style="display:flex;gap:6px">` +
+        `<button type="button" class="planChipBtn primary" data-pm="fixReview">🛠 Fix findings</button>` +
+        `<button type="button" class="planChipBtn" data-pm="clearReview">✕</button>` +
+        `</div></div>`
+      );
     }
-    const remaining = draftSteps.length - nextIndex;
-    const items = draftSteps
-      .map(
-        (s, i) =>
-          `<div class="planStep${i < nextIndex ? " done" : i === nextIndex ? " next" : ""}">` +
-          `<span>${i < nextIndex ? "✅" : `${i + 1}.`}</span><span>${esc(s)}</span></div>`,
-      )
-      .join("");
-    barEl.innerHTML =
-      `<div class="planCard">` +
-      `<div class="planCardHead">` +
-      `<span>📋 <b>Draft Plan</b> (${draftSteps.length} steps)${savedNote ? ` · ${esc(savedNote)}` : ""}</span>` +
-      `<button type="button" class="planChipBtn" data-pm="clear" aria-label="Clear plan">✕</button>` +
-      `</div>` +
-      `<div class="planSteps">${items}</div>` +
-      `<div class="planCardAct">` +
-      `<button type="button" class="planChipBtn primary" data-pm="save">+ Add to BUILD_PLAN.md</button>` +
-      (remaining > 0
-        ? `<button type="button" class="planChipBtn" data-pm="next">▶ Run Step ${nextIndex + 1}/${draftSteps.length}</button>` +
-          (remaining > 1
-            ? `<button type="button" class="planChipBtn" data-pm="all">⏩ Queue All (${remaining})</button>`
-            : "")
-        : `<span class="planDoneTag">All steps sent</span>`) +
-      `</div></div>`;
+    if (mode !== "agent") {
+      const m = meta();
+      return (
+        `<div class="planBanner">` +
+        `<span>${m.icon} <b>${m.label} Mode</b> — ${esc(m.desc)}</span>` +
+        `<button type="button" class="planChipBtn" data-pm="agent">⚡ Back to Agent</button>` +
+        `</div>`
+      );
+    }
+    return "";
   }
 
-  function setActive(on) {
-    active = Boolean(on);
-    localStorage.setItem("iris.planMode", active ? "1" : "0");
+  function render() {
     syncButton();
-    renderBar();
+    if (!barEl) return;
+    const html = `${renderMenu()}${renderCard()}`;
+    barEl.hidden = !html;
+    barEl.innerHTML = html;
   }
 
-  btnEl?.addEventListener("click", () => setActive(!active));
+  function setMode(next) {
+    if (!CHAT_MODES.some((m) => m.id === next)) return;
+    mode = next;
+    menuOpen = false;
+    localStorage.setItem("iris.chatMode", mode);
+    localStorage.setItem("iris.planMode", mode === "plan" ? "1" : "0");
+    render();
+  }
+
+  btnEl?.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    menuOpen = !menuOpen;
+    render();
+  });
+
+  document.addEventListener("click", (ev) => {
+    if (!menuOpen) return;
+    if (barEl?.contains(ev.target) || btnEl?.contains(ev.target)) return;
+    menuOpen = false;
+    render();
+  });
 
   barEl?.addEventListener("click", (ev) => {
     const btn = ev.target.closest("[data-pm]");
     if (!btn) return;
     const act = btn.dataset.pm;
-    if (act === "toggle") {
-      setActive(false);
-    } else if (act === "clear") {
+    if (act === "pick") setMode(btn.dataset.mode);
+    else if (act === "agent") setMode("agent");
+    else if (act === "clear") {
       draftSteps = [];
       draftTitle = "";
       nextIndex = 0;
       savedNote = "";
-      renderBar();
+      render();
+    } else if (act === "clearReview") {
+      reviewSummary = "";
+      render();
+    } else if (act === "fixReview") {
+      const findings = reviewSummary;
+      reviewSummary = "";
+      setMode("agent");
+      onRunStep(`Fix the issues found in our code review:\n\n${findings.slice(0, 2000)}`);
     } else if (act === "save") {
-      if (!draftSteps.length) return;
-      onSavePlan(draftTitle || "Brainstormed Plan", draftSteps);
+      if (draftSteps.length) onSavePlan(draftTitle || "Brainstormed Plan", draftSteps);
     } else if (act === "next") {
       if (nextIndex >= draftSteps.length) return;
       const stepNum = nextIndex + 1;
       const stepText = draftSteps[nextIndex++];
-      setActive(false);
-      onRunStep(
-        `Execute step ${stepNum}/${draftSteps.length} of our approved plan (${draftTitle || "Plan"}): ${stepText}`,
-      );
-      renderBar();
+      setMode("agent");
+      onRunStep(`Execute step ${stepNum}/${draftSteps.length} of our approved plan (${draftTitle || "Plan"}): ${stepText}`);
+      render();
     } else if (act === "all") {
       const rest = draftSteps.slice(nextIndex);
       if (!rest.length) return;
       const start = nextIndex;
       nextIndex = draftSteps.length;
-      setActive(false);
+      setMode("agent");
       onQueueSteps(
-        rest.map(
-          (step, i) =>
-            `Execute step ${start + i + 1}/${draftSteps.length} of our approved plan (${draftTitle || "Plan"}): ${step}`,
-        ),
+        rest.map((step, i) => `Execute step ${start + i + 1}/${draftSteps.length} of our approved plan (${draftTitle || "Plan"}): ${step}`),
       );
-      renderBar();
+      render();
+    } else if (act === "sbApply" && sandboxPatch) {
+      const id = sandboxPatch.id;
+      sandboxPatch = null;
+      onApplySandbox(id);
+      render();
+    } else if (act === "sbDiscard" && sandboxPatch) {
+      const id = sandboxPatch.id;
+      sandboxPatch = null;
+      onDiscardSandbox(id);
+      render();
     }
   });
 
-  syncButton();
-  renderBar();
+  render();
 
   return {
-    isActive: () => active,
-    setActive,
-    noteUserTopic(text) {
-      if (active && text && !draftTitle) draftTitle = String(text).trim().slice(0, 80);
+    getMode: () => mode,
+    isPlan: () => mode === "plan",
+    setMode,
+    stageLabel() {
+      const m = meta();
+      if (mode === "plan") return "📋 Brainstorming plan (read-only)…";
+      if (mode === "ask") return "💬 Answering (read-only)…";
+      if (mode === "debug") return "🐞 Investigating root cause…";
+      if (mode === "review") return "🔍 Auditing repo diff (read-only)…";
+      if (mode === "sandbox") return "🌿 Running in isolated sandbox worktree…";
+      return `${m.icon} Sending your prompt…`;
     },
-    ingestReply(text) {
-      if (!active) return;
-      const parsed = parsePlanSteps(text);
-      if (parsed.length >= 2) {
-        draftSteps = parsed;
-        nextIndex = 0;
-        savedNote = "";
-        renderBar();
+    noteUserTopic(text) {
+      if (mode === "plan" && text && !draftTitle) draftTitle = String(text).trim().slice(0, 80);
+    },
+    ingestReply(text, replyMode) {
+      const activeMode = replyMode || mode;
+      if (activeMode === "plan") {
+        const parsed = parsePlanSteps(text);
+        if (parsed.length >= 2) {
+          draftSteps = parsed;
+          nextIndex = 0;
+          savedNote = "";
+          render();
+        }
+      } else if (activeMode === "review" && text && String(text).trim().length > 40) {
+        reviewSummary = String(text).trim();
+        render();
       }
+    },
+    setSandboxResult(patch) {
+      sandboxPatch = patch;
+      render();
     },
     markSaved(count) {
       savedNote = `Added ${count} rows to BUILD_PLAN.md`;
-      renderBar();
+      render();
     },
   };
 }

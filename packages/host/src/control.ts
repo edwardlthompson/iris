@@ -141,7 +141,15 @@ import {
 import { executeSchedule, startScheduleLoop } from "./schedule-runner.js";
 import { rankVeniceBotModels, selectBestBotModel } from "./bot-router.js";
 import { appendBotThread, clearBotThread, readBotThread } from "./bot-threads.js";
-import { appendStepsToBuildPlan, wrapPlanPrompt } from "./plan-mode.js";
+import { appendStepsToBuildPlan } from "./plan-mode.js";
+import {
+  applySandboxPatch,
+  discardSandboxPatch,
+  normalizeChatMode,
+  prepareModePrompt,
+  saveSandboxPatch,
+} from "./chat-modes.js";
+import { withTempWorktree } from "./pool-worktree.js";
 import {
   antigravityBrainBusy,
   latestAntigravityActivity,
@@ -271,10 +279,13 @@ type InMsg =
   | { type: "file_index" }
   | { type: "diff"; name: string }
   | { type: "plan_save"; title: string; steps: string[] }
+  | { type: "sandbox_apply"; id: string }
+  | { type: "sandbox_discard"; id: string }
   | {
       type: "prompt";
       text: string;
       model?: string;
+      mode?: string;
       planMode?: boolean;
       preset?: string;
       leg?: string;
@@ -1334,6 +1345,26 @@ export function createControlHandler(deps: ControlDeps) {
       return;
     }
 
+    if (msg.type === "sandbox_apply") {
+      try {
+        const res = await applySandboxPatch(msg.id);
+        send(ws, { type: "sandbox_applied", id: msg.id, ...res });
+      } catch (err) {
+        send(ws, {
+          type: "error",
+          reason: "sandbox_apply_failed",
+          detail: err instanceof Error ? err.message : String(err),
+        });
+      }
+      return;
+    }
+
+    if (msg.type === "sandbox_discard") {
+      discardSandboxPatch(msg.id);
+      send(ws, { type: "sandbox_discarded", id: msg.id });
+      return;
+    }
+
     if (msg.type === "prompt") {
       const trimmedPrompt = msg.text.trim();
       if (/^\/bot(?:\s+([\s\S]+))?$/i.test(trimmedPrompt)) {
@@ -1531,9 +1562,13 @@ export function createControlHandler(deps: ControlDeps) {
         });
         return;
       }
-      const planOnly = Boolean(msg.planMode);
+      const chatMode = normalizeChatMode(msg.mode, msg.planMode);
       const rawRouteText = slash.kind === "run" ? slash.text : msg.text;
-      const routeText = planOnly ? wrapPlanPrompt(rawRouteText) : rawRouteText;
+      const prepared = await prepareModePrompt(chatMode, rawRouteText, lockedRepo().path);
+      const routeText = prepared.prompt;
+      if (prepared.preferSavings && (!msg.preset || msg.preset === "auto")) {
+        msg = { ...msg, preset: "savings" };
+      }
       const turnStartedAt = Date.now();
       setPromptStage("Sending your prompt…");
       const streamTurn = beginStreamTurn(msg.text);
@@ -1662,32 +1697,62 @@ export function createControlHandler(deps: ControlDeps) {
           let runStarted = false;
           try {
             if (leg === "claude") {
-              void createCheckpoint(msg.text, lock.path).catch(() => null);
+              if (!prepared.readOnly && !prepared.useSandbox) {
+                void createCheckpoint(msg.text, lock.path).catch(() => null);
+              }
               const model = pick.id.slice(pick.id.indexOf(":") + 1);
               const approval =
                 parseApprovalLevel((await readPrefs(files.prefs)).approval) ??
                 DEFAULT_APPROVAL_LEVEL;
-              const permissionMode = approval === "turbo" ? "bypassPermissions" : "acceptEdits";
-              setPromptStage(`${pick.label} is working…`);
-              // Steer messages stop the run and resume the same Claude session with the new text.
-              const out = await runClaudeTurn(
-                prompt,
-                async (text, resume) => {
-                  const session = new ClaudeSession({
-                    runtime: createCliClaudeRuntime(),
-                    model,
-                    cwd: lock.path,
-                    permissionMode,
-                    ...(resume ? { resume } : {}),
-                  });
-                  const run = await session.run(text);
-                  if (run.stopReason.startsWith("error:")) {
-                    throw new ClaudeRunError(run.stopReason, run.texts.join("\n"), run.toolUses);
-                  }
-                  return { stopReason: run.stopReason, sessionId: run.sessionId, texts: run.texts };
-                },
-                () => interruptActiveClaude(),
+              const permissionMode = prepared.readOnly
+                ? "plan"
+                : prepared.useSandbox || approval === "turbo"
+                  ? "bypassPermissions"
+                  : "acceptEdits";
+              setPromptStage(
+                prepared.useSandbox
+                  ? `${pick.label} is running in sandbox worktree…`
+                  : `${pick.label} is working…`,
               );
+              const runClaudeIn = (cwdPath: string) =>
+                runClaudeTurn(
+                  prompt,
+                  async (text, resume) => {
+                    const session = new ClaudeSession({
+                      runtime: createCliClaudeRuntime(),
+                      model,
+                      cwd: cwdPath,
+                      permissionMode,
+                      ...(resume ? { resume } : {}),
+                    });
+                    const run = await session.run(text);
+                    if (run.stopReason.startsWith("error:")) {
+                      throw new ClaudeRunError(run.stopReason, run.texts.join("\n"), run.toolUses);
+                    }
+                    return {
+                      stopReason: run.stopReason,
+                      sessionId: run.sessionId,
+                      texts: run.texts,
+                    };
+                  },
+                  () => interruptActiveClaude(),
+                );
+              let out: Awaited<ReturnType<typeof runClaudeTurn>>;
+              if (prepared.useSandbox) {
+                const wt = await withTempWorktree((wtPath) => runClaudeIn(wtPath), lock.path);
+                out = wt.result;
+                if (wt.diff || wt.changedFiles.length) {
+                  const patch = saveSandboxPatch(lock.path, wt.diff, wt.changedFiles);
+                  send(ws, {
+                    type: "sandbox_result",
+                    id: patch.id,
+                    files: patch.changedFiles,
+                    diff: patch.diff,
+                  });
+                }
+              } else {
+                out = await runClaudeIn(lock.path);
+              }
               const finalText = out.texts[out.texts.length - 1] || out.texts[0] || "";
               if (replyHitTokenLimit(finalText, out.stopReason)) {
                 throw new Error(finalText || `Model hit ${out.stopReason}`);
@@ -1700,9 +1765,11 @@ export function createControlHandler(deps: ControlDeps) {
               send(ws, {
                 type: "prompt_result",
                 leg: "claude",
+                mode: chatMode,
                 model: pick.label,
                 effort: pick.effort,
                 stopReason: out.stopReason,
+                text: finalText,
                 // Separate messages are separate paragraphs; a single newline would run them together.
                 detail: out.texts.join("\n\n").slice(0, 4000) || "Submitted to Claude Code (cloud)",
               });
@@ -1723,36 +1790,55 @@ export function createControlHandler(deps: ControlDeps) {
               const approval =
                 parseApprovalLevel((await readPrefs(files.prefs)).approval) ??
                 DEFAULT_APPROVAL_LEVEL;
-              const turbo = !planOnly && approval === "turbo";
-              const cp = planOnly
-                ? null
-                : await createCheckpoint(msg.text, lock.path).catch(() => null);
-              const out = await runPoolTurn(prompt, model, {
-                images: msg.images,
-                turbo,
-                chatOnly: planOnly,
-                chatKey: activeChat.get(ws) ?? "unified",
-                newChat: Boolean(msg.newChat || pendingNewChat),
-                onEvent: (event) => {
-                  if (event.kind === "plan" && Array.isArray(event.steps)) {
-                    broadcast({ type: "plan_update", steps: event.steps });
-                    return;
-                  }
-                  streamLegStep(streamId, {
-                    ...(event as Parameters<typeof streamLegStep>[1]),
-                    at: Date.now(),
+              const turbo = !prepared.readOnly && (prepared.useSandbox || approval === "turbo");
+              const cp =
+                prepared.readOnly || prepared.useSandbox
+                  ? null
+                  : await createCheckpoint(msg.text, lock.path).catch(() => null);
+              const runPoolIn = (cwdPath?: string) =>
+                runPoolTurn(prompt, model, {
+                  images: msg.images,
+                  turbo,
+                  chatOnly: prepared.readOnly,
+                  ...(cwdPath ? { cwd: cwdPath } : {}),
+                  chatKey: activeChat.get(ws) ?? "unified",
+                  newChat: Boolean(msg.newChat || pendingNewChat),
+                  onEvent: (event) => {
+                    if (event.kind === "plan" && Array.isArray(event.steps)) {
+                      broadcast({ type: "plan_update", steps: event.steps });
+                      return;
+                    }
+                    streamLegStep(streamId, {
+                      ...(event as Parameters<typeof streamLegStep>[1]),
+                      at: Date.now(),
+                    });
+                  },
+                  onApproval: turbo
+                    ? async () => true
+                    : (summary) =>
+                        new Promise((resolve) => {
+                          const id = randomUUID();
+                          void requestPhoneApproval(id, () => {
+                            send(ws, { type: "tool_approval", id, summary });
+                          }).then((decision) => resolve(/allow|accept|yes/i.test(decision)));
+                        }),
+                });
+              let out: Awaited<ReturnType<typeof runPoolTurn>>;
+              if (prepared.useSandbox) {
+                const wt = await withTempWorktree((wtPath) => runPoolIn(wtPath), lock.path);
+                out = wt.result;
+                if (wt.diff || wt.changedFiles.length) {
+                  const patch = saveSandboxPatch(lock.path, wt.diff, wt.changedFiles);
+                  send(ws, {
+                    type: "sandbox_result",
+                    id: patch.id,
+                    files: patch.changedFiles,
+                    diff: patch.diff,
                   });
-                },
-                onApproval: turbo
-                  ? async () => true
-                  : (summary) =>
-                      new Promise((resolve) => {
-                        const id = randomUUID();
-                        void requestPhoneApproval(id, () => {
-                          send(ws, { type: "tool_approval", id, summary });
-                        }).then((decision) => resolve(/allow|accept|yes/i.test(decision)));
-                      }),
-              });
+                }
+              } else {
+                out = await runPoolIn();
+              }
               pendingNewChat = false;
               broadcast({ type: "plan_update", steps: [] });
               if (cp)
@@ -1761,6 +1847,7 @@ export function createControlHandler(deps: ControlDeps) {
               send(ws, {
                 type: "prompt_result",
                 leg: "pool",
+                mode: chatMode,
                 model: out.model,
                 effort: pick.effort,
                 turnUsage: out.usage,

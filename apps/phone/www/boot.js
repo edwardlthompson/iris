@@ -19,7 +19,7 @@ import { renderActionBar, renderQuestions, renderQueue } from "./bars-ui.js";
 import { showDiffReviewSheet } from "./diff-sheet.js";
 import { showBotsSchedulesSheet } from "./bots-ui.js";
 import { createBotsTab } from "./bots-tab.js";
-import { createPlanMode } from "./plan-mode.js";
+import { createChatModes } from "./plan-mode.js";
 import { showBudgetSheet } from "./budget-ui.js";
 import {
   ensureNativeLink,
@@ -485,7 +485,7 @@ function shrinkImage(file) {
   });
 }
 
-const planMode = createPlanMode({
+const chatModes = createChatModes({
   btnEl: document.getElementById("planModeBtn"),
   barEl: document.getElementById("planBar"),
   promptEl,
@@ -496,7 +496,7 @@ const planMode = createPlanMode({
   },
   onRunStep: (stepPrompt) => {
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
-    sendPrompt(stepPrompt, { planMode: false });
+    sendPrompt(stepPrompt, { mode: "agent", planMode: false });
   },
   onQueueSteps: (stepPrompts) => {
     if (!ws || ws.readyState !== WebSocket.OPEN || !stepPrompts.length) return;
@@ -507,9 +507,19 @@ const planMode = createPlanMode({
       queued.unshift({ id: `q${++qSeq}`, t: first });
       paintQueue();
     } else {
-      sendPrompt(first, { planMode: false });
+      sendPrompt(first, { mode: "agent", planMode: false });
     }
     setStatusMsg(`Queued ${stepPrompts.length} plan steps for step-by-step execution`);
+  },
+  onApplySandbox: (id) => {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    ws.send(JSON.stringify({ type: "sandbox_apply", id }));
+    setStatusMsg("Applying sandbox diff to repo…");
+  },
+  onDiscardSandbox: (id) => {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    ws.send(JSON.stringify({ type: "sandbox_discard", id }));
+    setStatusMsg("Discarded sandbox diff.");
   },
 });
 
@@ -522,11 +532,20 @@ function sendPrompt(text, extra = {}) {
   sawBusy = false;
   holdSince = Date.now();
   // Shown at once, before the host has reported anything, so the card never looks idle after a send.
-  const usePlan = extra.planMode ?? planMode.isActive();
-  if (usePlan) planMode.noteUserTopic(text);
-  setRunStage(usePlan ? "Brainstorming plan (read-only)…" : "Sending your prompt…");
+  const activeMode = extra.mode || chatModes.getMode();
+  const usePlan = extra.planMode ?? activeMode === "plan";
+  chatModes.noteUserTopic(text);
+  setRunStage(chatModes.stageLabel());
   paintQueue();
-  const payload = { type: "prompt", text, preset, leg: activeLeg, planMode: usePlan, ...extra };
+  const payload = {
+    type: "prompt",
+    text,
+    preset,
+    leg: activeLeg,
+    mode: activeMode,
+    planMode: usePlan,
+    ...extra,
+  };
   if (pendingPhotos.length) {
     payload.images = pendingPhotos.map(({ data, name, mime }) => ({ data, name, type: mime }));
     pendingPhotos.length = 0;
@@ -938,11 +957,19 @@ function bindSocket(socket) {
         paintQueue();
         flushQueue();
       }
-      if (msg.text) planMode.ingestReply(msg.text);
+      if (msg.text || msg.detail) chatModes.ingestReply(msg.text || msg.detail, msg.mode);
       ws.send(JSON.stringify({ type: "chat", id: activeChatId || undefined }));
     } else if (msg.type === "plan_saved") {
-      planMode.markSaved(msg.count || 0);
+      chatModes.markSaved(msg.count || 0);
       setStatusMsg(`Added ${msg.count || 0} plan steps to BUILD_PLAN.md`);
+    } else if (msg.type === "sandbox_result") {
+      chatModes.setSandboxResult({ id: msg.id, files: msg.files || [], diff: msg.diff || "" });
+      setStatusMsg(`🌿 Sandbox diff ready (${(msg.files || []).length} file(s))`);
+    } else if (msg.type === "sandbox_applied") {
+      setStatusMsg(msg.detail || "Applied sandbox changes to repo.");
+      ws.send(JSON.stringify({ type: "changes" }));
+    } else if (msg.type === "sandbox_discarded") {
+      setStatusMsg("Discarded sandbox diff.");
     } else if (msg.type === "approval") {
       renderActionBar(actionBar, msg.labels || ["Allow", "Deny"], (label) => {
         ws.send(JSON.stringify({ type: "approval", id: msg.id, decision: label }));
