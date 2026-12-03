@@ -20,4 +20,14 @@ describe("buildClaudeArgs", () => {
     expect(args[i + 1]).toBe("sess-1");
     expect(args).toContain("opus");
   });
+
+  it("passes bypassPermissions when explicitly requested (e.g. Turbo approval)", () => {
+    const args = buildClaudeArgs("run audit", "claude:opus", undefined, {
+      viaStdin: true,
+      permissionMode: "bypassPermissions",
+    });
+    const i = args.indexOf("--permission-mode");
+    expect(i).toBeGreaterThan(-1);
+    expect(args[i + 1]).toBe("bypassPermissions");
+  });
 });
