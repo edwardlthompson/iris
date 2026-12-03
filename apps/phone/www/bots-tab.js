@@ -10,7 +10,14 @@ import { createVoiceOverlay } from "./bots-voice-overlay.js";
 export { BOT_TEMPLATES, SCHEDULE_PRESETS } from "./bots-tab-form.js";
 
 export function createBotsTab(rootEl, actions) {
-  let bots = [];
+  let bots = (() => {
+    try {
+      const cached = JSON.parse(localStorage.getItem("iris.botsCache") || "[]");
+      return Array.isArray(cached) ? cached : [];
+    } catch {
+      return [];
+    }
+  })();
   let schedules = [];
   let ladderModels = [];
   let selectedId = null;
@@ -338,6 +345,11 @@ export function createBotsTab(rootEl, actions) {
   return {
     setBots(list) {
       bots = Array.isArray(list) ? list : [];
+      try {
+        localStorage.setItem("iris.botsCache", JSON.stringify(bots));
+      } catch {
+        /* ignore quota */
+      }
       if (!selectedId && bots[0]) {
         selectedId = bots[0].id;
         actions.onSelectBot(selectedId);

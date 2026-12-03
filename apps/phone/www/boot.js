@@ -654,6 +654,7 @@ function applyPaired(msg) {
   ws?.send(JSON.stringify({ type: "chat" }));
   ws?.send(JSON.stringify({ type: "repos" }));
   ws?.send(JSON.stringify({ type: "file_index" }));
+  refreshBotsTabData();
   applySnap(msg);
 }
 
