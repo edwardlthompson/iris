@@ -178,6 +178,7 @@ export async function runPoolTurn(
     images?: PoolImage[] | undefined;
     turbo?: boolean | undefined;
     onApproval?: ((summary: string) => Promise<boolean>) | undefined;
+    onEvent?: ((event: Record<string, unknown>) => void) | undefined;
   },
 ): Promise<{ text: string; model: string; stopReason: string; steps: string[] }> {
   const cfg = readPoolConfig();
@@ -265,6 +266,9 @@ export async function runPoolTurn(
       };
     }
     messages.push({ role: "assistant", content: message?.content ?? "", tool_calls: calls });
+    if (typeof message?.content === "string" && message.content.trim()) {
+      opts?.onEvent?.({ kind: "thought", part: "text", text: message.content.trim() });
+    }
     for (const call of calls) {
       const name = call.function?.name || "";
       let args: Record<string, string> = {};
@@ -275,6 +279,7 @@ export async function runPoolTurn(
       }
       let result = "";
       if (name === "read_file") {
+        opts?.onEvent?.({ kind: "tool", name: "read_file", detail: String(args.path || "") });
         const key = `${args.path || ""}|${args.start || ""}`;
         if (seenReads.has(key)) {
           result = "Already shown. Call propose_patch. Do not read this file again.";
@@ -284,10 +289,17 @@ export async function runPoolTurn(
         }
         steps.push(`${name}: ${String(args.path || "").slice(0, 120)}`);
       } else if (name === "propose_patch") {
+        opts?.onEvent?.({ kind: "edit", name: "propose_patch", detail: "Applying unified diff" });
         result = await applyLockedDiff(String(args.diff || ""));
+        opts?.onEvent?.({ kind: "result", name: "propose_patch", text: result.slice(0, 300) });
         steps.push(`${name}: ${result.split("\n")[0]}`);
       } else if (name === "propose_command") {
         const summary = `Run ${args.command}`;
+        opts?.onEvent?.({
+          kind: "tool",
+          name: "propose_command",
+          detail: String(args.command || ""),
+        });
         const allowed = opts?.turbo
           ? true
           : opts?.onApproval
@@ -296,8 +308,10 @@ export async function runPoolTurn(
         result = !allowed
           ? "Denied"
           : await runLockedCommand(String(args.command || ""), undefined, { turbo: opts?.turbo });
+        opts?.onEvent?.({ kind: "result", name: "propose_command", text: result.slice(0, 300) });
         steps.push(`${name}: ${result.split("\n")[0]}`);
       } else {
+        opts?.onEvent?.({ kind: "tool", name, detail: String(args.path || "") });
         result = await execPoolTool(name, args);
         steps.push(`${name}: ${String(args.path || "").slice(0, 120)}`);
       }
@@ -331,6 +345,7 @@ async function postPool(
 ): Promise<Response> {
   return fetch(`${base}/v1/chat/completions`, {
     method: "POST",
+    signal: AbortSignal.timeout(180_000),
     headers: {
       "content-type": "application/json",
       ...(key ? { authorization: `Bearer ${key}` } : {}),
