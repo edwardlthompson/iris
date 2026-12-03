@@ -1,0 +1,112 @@
+import { execFile } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+import { promisify } from "node:util";
+import { lockedRepo } from "./workspace-lock.js";
+
+const execFileAsync = promisify(execFile);
+
+export type SavedPoolMessage = { role: string; content?: unknown };
+
+const ESCALATION_LADDER = [
+  "venice/claude-fable-5-2",
+  "venice/claude-opus-5-5",
+  "venice/openai-gpt-62-astra-pro",
+  "venice/deepseek-v4-pro",
+  "venice/gemini-4-neon",
+  "venice/claude-sonnet-5-5",
+];
+
+function irisDir(): string {
+  return process.env.IRIS_HOME || join(homedir(), ".iris");
+}
+
+/** Compact repo snapshot (branch, dirty files, AGENTS.md rules) injected on step 1 so Venice starts informed. */
+export async function buildRepoContext(root = lockedRepo().path): Promise<string> {
+  const absRoot = resolve(root);
+  const parts: string[] = [`Locked repo: ${absRoot}`];
+  try {
+    const { stdout: branch } = await execFileAsync("git", ["rev-parse", "--abbrev-ref", "HEAD"], {
+      cwd: absRoot,
+      windowsHide: true,
+      timeout: 5_000,
+    });
+    if (branch.trim()) parts.push(`Git branch: ${branch.trim()}`);
+  } catch {
+    /* not a git repo */
+  }
+  try {
+    const { stdout: status } = await execFileAsync("git", ["status", "--short"], {
+      cwd: absRoot,
+      windowsHide: true,
+      timeout: 5_000,
+    });
+    const lines = status.trim().split(/\r?\n/).filter(Boolean);
+    if (lines.length) {
+      const shown = lines.slice(0, 20).join("\n");
+      const more = lines.length > 20 ? `\n…(+${lines.length - 20} more)` : "";
+      parts.push(`Modified files:\n${shown}${more}`);
+    }
+  } catch {
+    /* ignore */
+  }
+  const agentsPath = join(absRoot, "AGENTS.md");
+  if (existsSync(agentsPath)) {
+    try {
+      const rules = readFileSync(agentsPath, "utf8").trim().slice(0, 2400);
+      if (rules) parts.push(`Repo rules (AGENTS.md excerpt):\n${rules}`);
+    } catch {
+      /* ignore */
+    }
+  }
+  return parts.join("\n\n");
+}
+
+/** Load persisted multi-turn Venice pool sessions from ~/.iris/pool-sessions.json. */
+export function loadPoolSessions(): Map<string, SavedPoolMessage[]> {
+  const out = new Map<string, SavedPoolMessage[]>();
+  const file = join(irisDir(), "pool-sessions.json");
+  if (!existsSync(file)) return out;
+  try {
+    const raw = JSON.parse(readFileSync(file, "utf8")) as Record<string, SavedPoolMessage[]>;
+    for (const [k, v] of Object.entries(raw || {})) {
+      if (Array.isArray(v)) out.set(k, v.slice(-20));
+    }
+  } catch {
+    /* ignore corrupt file */
+  }
+  return out;
+}
+
+/** Persist Venice pool sessions to ~/.iris/pool-sessions.json (bounded to 12 chats). */
+export function persistPoolSessions(sessions: Map<string, SavedPoolMessage[]>): void {
+  try {
+    const dir = irisDir();
+    mkdirSync(dir, { recursive: true });
+    const entries = [...sessions.entries()].slice(-12);
+    const obj: Record<string, SavedPoolMessage[]> = {};
+    for (const [k, v] of entries) obj[k] = v.slice(-20);
+    writeFileSync(join(dir, "pool-sessions.json"), JSON.stringify(obj, null, 2), "utf8");
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Pick a stronger Venice model for mid-turn escalation after consecutive tool failures. */
+export function pickEscalationModel(
+  currentModel: string,
+  availableModels: string[],
+  tried: ReadonlySet<string>,
+): string | null {
+  const avail = new Set(availableModels);
+  const currentIdx = ESCALATION_LADDER.indexOf(currentModel);
+  for (let i = 0; i < ESCALATION_LADDER.length; i += 1) {
+    const cand = ESCALATION_LADDER[i]!;
+    if (cand === currentModel || tried.has(cand)) continue;
+    // Only escalate upward (lower index = stronger); if current isn't on the ladder, any ladder model is an upgrade.
+    if (currentIdx !== -1 && i >= currentIdx) continue;
+    if (avail.size === 0 || avail.has(cand)) return cand;
+  }
+  return null;
+}
