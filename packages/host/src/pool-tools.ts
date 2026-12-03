@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { exec, execFile } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import { lockedRepo } from "./workspace-lock.js";
 import { readDiff, readNamedFile } from "./workspace-file.js";
 
+const execAsync = promisify(exec);
 const execFileAsync = promisify(execFile);
 
 const ALLOW = [
@@ -72,17 +73,39 @@ export async function applyLockedDiff(diff: string, root = lockedRepo().path): P
   }
 }
 
-export async function runLockedCommand(cmd: string, root = lockedRepo().path): Promise<string> {
-  const argv = matchCommand(cmd);
-  if (!argv) return "Rejected: command is not allowlisted.";
+export async function runLockedCommand(
+  cmd: string,
+  root = lockedRepo().path,
+  opts?: { turbo?: boolean | undefined },
+): Promise<string> {
   if (resolve(root) !== resolve(lockedRepo().path))
     return "Rejected: command root is not the lock.";
+  if (opts?.turbo) {
+    const trimmed = cmd.trim();
+    if (!trimmed) return "Rejected: empty command.";
+    try {
+      const { stdout, stderr } = await execAsync(trimmed, {
+        cwd: root,
+        windowsHide: true,
+        timeout: 120_000,
+        maxBuffer: 2_000_000,
+      });
+      return `${stdout}${stderr}`.trim().slice(0, 8000) || "(no output)";
+    } catch (err) {
+      const e = err as { stdout?: string; stderr?: string; message?: string };
+      const out = `${e.stdout || ""}${e.stderr || ""}`.trim();
+      return `Command failed: ${out || e.message || String(err)}`.slice(0, 4000);
+    }
+  }
+  const argv = matchCommand(cmd);
+  if (!argv) return "Rejected: command is not allowlisted.";
   try {
     const { stdout, stderr } = await execFileAsync(argv[0]!, argv.slice(1), {
       cwd: root,
       windowsHide: true,
-      timeout: 60_000,
-      maxBuffer: 1_000_000,
+      shell: process.platform === "win32",
+      timeout: 120_000,
+      maxBuffer: 2_000_000,
     });
     return `${stdout}${stderr}`.trim().slice(0, 8000) || "(no output)";
   } catch (err) {
@@ -158,7 +181,7 @@ export const POOL_TOOLS = [
     function: {
       name: "propose_command",
       description:
-        "Propose git status, git diff, pnpm test, or pnpm lint. Iris runs it only after the user allows it.",
+        "Run a shell command in the locked repo (e.g. git status, pnpm typecheck, pnpm lint, pnpm test, python3 scripts/agent-run.py ...). Runs immediately in Turbo mode, or after user approval otherwise.",
       parameters: {
         type: "object",
         properties: { command: { type: "string" } },

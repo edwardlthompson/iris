@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { diffPaths, fileWindow, matchCommand, userContent } from "./pool-tools.js";
+import {
+  diffPaths,
+  fileWindow,
+  matchCommand,
+  runLockedCommand,
+  userContent,
+} from "./pool-tools.js";
+import { lockedRepo } from "./workspace-lock.js";
 
 describe("pool tools", () => {
   it("allowlists four commands and rejects extras", () => {
@@ -25,5 +32,12 @@ describe("pool tools", () => {
     const content = userContent("look", [{ data: "abc", type: "image/png" }]);
     expect(Array.isArray(content)).toBe(true);
     expect(JSON.stringify(content)).toContain("data:image/png;base64,abc");
+  });
+
+  it("runs shell commands directly in the locked repo when turbo is enabled", async () => {
+    const out = await runLockedCommand("node -e \"console.log('turbo-ok')\"", lockedRepo().path, {
+      turbo: true,
+    });
+    expect(out).toContain("turbo-ok");
   });
 });
