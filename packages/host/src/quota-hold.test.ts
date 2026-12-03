@@ -78,7 +78,7 @@ describe("checkCliReply", () => {
     expect(check.retryAt).toBe(RESET_AT);
   });
 
-  it("reports the notice without a retry once a tool has run", () => {
+  it("marks a notice after a tool run so the next model finishes the prompt", () => {
     const check = checkCliReply({
       text: ANTIGRAVITY_NOTICE,
       ranTools: true,
@@ -87,6 +87,8 @@ describe("checkCliReply", () => {
       now: NOW,
     });
     expect(check.kind).toBe("report");
+    if (check.kind !== "report") return;
+    expect(check.note).toContain("finish the original prompt");
   });
 });
 

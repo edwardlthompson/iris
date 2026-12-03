@@ -46,9 +46,9 @@ export type CliReplyCheck =
   | { kind: "report"; holdIds: string[]; retryAt: number; note: string };
 
 /**
- * What a finished command-line reply means. A quota notice with no tool run is a refusal: nothing ran, so the
- * next model may take the prompt. Once a tool has run, the notice is the reply and the prompt is not run again
- * on another model, because the first run may already have changed files.
+ * What a finished command-line reply means. A quota notice is not an answer. With no tool run, the next model
+ * takes the same prompt. Once a tool has run, the notice is still not the answer: the next model finishes the
+ * original prompt from the work already in the repo.
  */
 export function checkCliReply(input: {
   text: string;
@@ -66,7 +66,7 @@ export function checkCliReply(input: {
       kind: "report",
       holdIds,
       retryAt: notice.retryAt,
-      note: `${input.pick.label} is out of quota until ${until}. The work so far is in the repo; send the prompt again to continue on another model.`,
+      note: `${input.pick.label} is out of quota until ${until}. The next model will finish the original prompt.`,
     };
   }
   return {

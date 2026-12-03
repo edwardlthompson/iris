@@ -30,7 +30,7 @@ import { creditHoldNotes, creditHolds, holdForCredits, holdUntil } from "./credi
 import { holdNote } from "./quota-holds.js";
 import { cardBusy } from "./busy-state.js";
 import { describeNoLeg } from "./no-leg-detail.js";
-import { checkCliReply } from "./quota-hold.js";
+import { planQuotaSwitch, planQuotaSwitchFromError, type QuotaSwitch } from "./quota-switch.js";
 import { runCliPrompt } from "./cli-leg-prompt.js";
 import { withReplyStyle } from "./reply-style.js";
 import { createCliSessionStore } from "./cli-sessions.js";
@@ -101,12 +101,7 @@ import { newChallenge, openText, sessionKeyFor } from "@iris/relay-core";
 import { sendJson, setSessionKey, sessionKeyOf } from "./control-channel.js";
 import { setupLeg } from "./leg-setup.js";
 import { rememberTurn, rememberUserPrompt, withHandoff } from "./thread-handoff.js";
-import {
-  outOfTokens,
-  replyHitTokenLimit,
-  tokenHandoffPrompt,
-  type TokenHandoff,
-} from "./token-handoff.js";
+import { replyHitTokenLimit, type TokenHandoff } from "./token-handoff.js";
 import { publishTurnNotice } from "./turn-notice.js";
 import { readPrefs, savePrefs } from "./prefs.js";
 import { lockedRepo, setLockedRepo } from "./workspace-lock.js";
@@ -1821,6 +1816,27 @@ export function createControlHandler(deps: ControlDeps) {
       // Models Claude Code refused before any tool ran, for example Fable without usage credits.
       const refusedModels = new Set<string>();
       const failures: string[] = [];
+      // Holds the spent quota, then sends the next model the original prompt, or a handoff that finishes it.
+      const continueAfterQuota = async (plan: QuotaSwitch, from: LadderModel): Promise<void> => {
+        if (plan.resume) await shiftAfter(from, false);
+        const held = holdNote(from.label, plan.retryAt);
+        for (const id of plan.holdIds) {
+          holdUntil(id, plan.retryAt, held);
+          refusedModels.add(id);
+        }
+        tokenHandoffs.splice(0, tokenHandoffs.length, ...plan.handoffs);
+        if (plan.prompt) prompt = withHandoff(plan.prompt);
+        const nextPick = order.find((m) => !dead.has(m.leg) && !refusedModels.has(m.id));
+        const noteText = nextPick ? `${plan.note} Next: ${nextPick.label}.` : plan.note;
+        streamLegStep(streamId, { kind: "note", text: noteText, at: Date.now() });
+        setPromptStage(nextPick ? `Failover → ${nextPick.label}…` : "Switching model…");
+        broadcast({
+          type: "turn_failover",
+          from: from.label,
+          to: nextPick?.label ?? null,
+          reason: plan.note.slice(0, 240),
+        });
+      };
       const lock = lockedRepo();
       // The command-line legs run in this repo. Open window titles no longer matter, so none are compared.
       send(ws, { type: "repo_alert", repo: lock.name, mismatches: [] });
@@ -1984,6 +2000,21 @@ export function createControlHandler(deps: ControlDeps) {
               } else {
                 out = await runPoolIn();
               }
+              const poolPlan = planQuotaSwitch({
+                text: out.text,
+                stopReason: out.stopReason,
+                ranTools: out.steps.length > 0,
+                pick,
+                quota,
+                now: Date.now(),
+                original: routed.sentText,
+                handoffs: tokenHandoffs,
+              });
+              if (poolPlan) {
+                failures.push(`pool: ${out.text}`);
+                await continueAfterQuota(poolPlan, pick);
+                continue;
+              }
               pendingNewChat = false;
               broadcast({ type: "plan_update", steps: [] });
               if (cp)
@@ -2054,24 +2085,22 @@ export function createControlHandler(deps: ControlDeps) {
               else if (!out.stopReason.startsWith("error") && out.stopReason !== "cancelled") {
                 cliUsage.clearLimit(cliLeg);
               }
-              // A quota notice is not an answer. Its models are held until the reset. With no tool run, the
-              // prompt moves to the next model; otherwise the notice is the reply and nothing runs again.
-              const check = checkCliReply({
+              // A quota or token limit is not an answer. The next model takes the prompt, and finishes it
+              // when this one already started the work.
+              const plan = planQuotaSwitch({
                 text: out.text,
+                stopReason: out.stopReason,
                 ranTools,
                 pick,
                 quota,
                 now: Date.now(),
+                original: routed.sentText,
+                handoffs: tokenHandoffs,
               });
-              if (check.kind !== "answer") {
-                const held = holdNote(pick.label, check.retryAt);
-                for (const id of check.holdIds) holdUntil(id, check.retryAt, held);
-                streamLegStep(streamId, { kind: "note", text: check.note, at: Date.now() });
-                if (check.kind === "retry") {
-                  for (const id of check.holdIds) refusedModels.add(id);
-                  failures.push(`${leg}: ${out.text}`);
-                  continue;
-                }
+              if (plan) {
+                failures.push(`${leg}: ${out.text}`);
+                await continueAfterQuota(plan, pick);
+                continue;
               }
               if (replyHitTokenLimit(out.text, out.stopReason)) {
                 throw new Error(out.text || `Model hit ${out.stopReason}`);
@@ -2116,31 +2145,16 @@ export function createControlHandler(deps: ControlDeps) {
             }
           } catch (err) {
             const detail = err instanceof Error ? err.message : String(err);
-            if (outOfTokens(err)) {
-              // This model is drained: hold it, notify Iris, and hand its work to the next funded model.
-              holdForCredits(pick.id, Date.now());
-              refusedModels.add(pick.id);
+            const quotaPlan = planQuotaSwitchFromError(err, {
+              pick,
+              quota,
+              now: Date.now(),
+              original: routed.sentText,
+              handoffs: tokenHandoffs,
+            });
+            if (quotaPlan) {
               failures.push(`${leg}: ${detail}`);
-              tokenHandoffs.push({ from: pick.label, partial: detail });
-              // A drained model hands on to a tier chosen by the change so far: bigger work climbs, small work steps down.
-              await shiftAfter(pick, false);
-              const nextPick = order.find((m) => !dead.has(m.leg) && !refusedModels.has(m.id));
-              const noteText = nextPick
-                ? `${pick.label} hit its token/quota limit — handing off to ${nextPick.label}.`
-                : `${pick.label} hit its token/quota limit; checking next available model.`;
-              streamLegStep(streamId, {
-                kind: "note",
-                text: noteText,
-                at: Date.now(),
-              });
-              setPromptStage(nextPick ? `Failover → ${nextPick.label}…` : "Switching model…");
-              broadcast({
-                type: "turn_failover",
-                from: pick.label,
-                to: nextPick?.label ?? null,
-                reason: detail.slice(0, 240),
-              });
-              prompt = withHandoff(tokenHandoffPrompt(routed.sentText, tokenHandoffs));
+              await continueAfterQuota(quotaPlan, pick);
               continue;
             }
             if (!mayFailOver(err, runStarted)) {
