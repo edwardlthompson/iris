@@ -16,7 +16,7 @@ describe("opening a file from the picker", () => {
 
   it("leaves live mode, shows the pane, then asks the host for the file", () => {
     expect(fn).toContain("setLiveMode(false)");
-    expect(fn).toContain('setMode("pane")');
+    expect(fn).toContain("showFiles()");
     expect(fn.indexOf("setLiveMode(false)")).toBeLessThan(fn.indexOf('type: "file"'));
   });
 

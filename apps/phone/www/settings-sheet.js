@@ -9,27 +9,20 @@ const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 /**
- * Everything that used to sit in the header: repo, legs, history, preset and model.
+ * Repo, History, Routing and Approvals live on the Chat tab's shortcut strip, so they are not repeated here.
  * New chat is the + on the message box, Bots have their own tab, and Diff review lives on the Files tab.
  */
 
 export function showSettingsSheet(opts) {
   const {
-    repoName = "",
-    presetName = "Auto",
     manual = false,
     modelName = "",
-    onRepo,
     onLegs,
-    onHistory,
-    onPreset,
     onModel,
     themeId = "cyberpunk",
     themeName = "Cyberpunk",
     onTheme,
     onPermissions,
-    approvalName = "",
-    onApproval,
     remote = null,
     onRemoteAccess,
     releaseWatch = null,
@@ -49,11 +42,7 @@ export function showSettingsSheet(opts) {
   const row = (act, label, value = "") =>
     `<button type="button" class="opt setRow" data-act="${act}"><span class="lbl">${esc(label)}</span>${value ? `<span class="val">${esc(value)}</span>` : ""}</button>`;
   const guide = [
-    ["Repo", "the repo Iris is locked to", true],
     ["Legs", "agent sources and status", true],
-    ["History", "older chats in this repo", true],
-    ["Routing", "which leg a prompt goes to", true],
-    ["Approvals", "when a tool waits for your Allow", Boolean(onApproval)],
     ["Theme", "the colours of the app", true],
     ["Model ladder", "75 models by score and cost", Boolean(onLadder)],
     ["Routing ladder", "models by tier and task", Boolean(onRoutingLadder)],
@@ -74,11 +63,7 @@ export function showSettingsSheet(opts) {
     `<h3>Settings</h3>` +
       (vpnNote ? `<p class="hint">${esc(vpnNote)}</p>` : "") +
       `<div class="setGuide">${lines}</div>` +
-      row("repo", "Repo", repoName || "not locked") +
       row("legs", "Legs") +
-      row("history", "History") +
-      row("preset", "Routing", presetName) +
-      (onApproval ? row("approval", "Approvals", approvalName || "Ask") : "") +
       row("theme", "Theme", themeName) +
       (onLadder ? row("ladder", "Model ladder") : "") +
       (onRoutingLadder ? row("routing-ladder", "Routing ladder") : "") +
@@ -99,10 +84,7 @@ export function showSettingsSheet(opts) {
     if (!t) return;
     if (t.hasAttribute("data-close")) return closeSheet();
     const handlers = {
-      repo: onRepo,
       legs: onLegs,
-      history: onHistory,
-      preset: onPreset,
       model: onModel,
       theme: () => showThemeSheet(themeId, onTheme),
       ladder: onLadder,
@@ -111,7 +93,6 @@ export function showSettingsSheet(opts) {
       import: onImport,
       glossary: () => onGlossary?.(),
       perms: onPermissions,
-      approval: onApproval,
       // The row turns remote access on when it is off, and off when it is on.
       remote: () => onRemoteAccess?.(remote?.on !== true),
       // The release watch asks GitHub about this PC's repos, so it is a switch the owner turns on (row 52).

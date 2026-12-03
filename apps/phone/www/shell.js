@@ -29,6 +29,10 @@ let mode = (() => {
   const m = store.get("mode");
   return m === "pane" || m === "files" || m === "bots" ? m : "chat";
 })();
+/** The view that sits beside the chat in dual pane: Files, or Bots for a side chat while the agent codes. */
+let side = store.get("side") === "bots" ? "bots" : "files";
+/** The single view to go back to when dual pane is toggled off. */
+let single = store.get("single") === "files" || store.get("single") === "bots" ? store.get("single") : "chat";
 if (store.get("composer") === "collapsed" && typeof document !== "undefined") {
   document.body?.classList.add("composer-collapsed");
 }
@@ -42,23 +46,33 @@ export function applyViews() {
   const pane = $("paneView");
   const bots = $("botsView");
   const dual = mode === "pane";
+  const filesOn = mode === "files" || (dual && side === "files");
+  const botsOn = mode === "bots" || (dual && side === "bots");
   document.body.classList.toggle("tablet-dash", true);
   document.body.classList.toggle("dual-pane", dual);
+  document.body.classList.toggle("dual-bots", dual && side === "bots");
   document.body.classList.toggle("files-only", mode === "files");
   document.body.classList.toggle("bots-only", mode === "bots");
   chat?.classList.toggle("active", mode === "chat" || dual);
-  pane?.classList.toggle("active", mode === "files" || dual);
-  bots?.classList.toggle("active", mode === "bots");
+  pane?.classList.toggle("active", filesOn);
+  bots?.classList.toggle("active", botsOn);
   for (const [id, on] of [
-    ["tabChat", mode === "chat"],
-    ["tabPane", mode === "pane"],
-    ["tabFiles", mode === "files"],
-    ["tabBots", mode === "bots"],
+    ["tabChat", mode === "chat" || dual],
+    ["tabFiles", filesOn],
+    ["tabBots", botsOn],
   ]) {
     const el = $(id);
     if (!el) continue;
     el.classList.toggle("on", on);
     el.setAttribute("aria-selected", on ? "true" : "false");
+  }
+  const toggle = $("tabPane");
+  if (toggle) {
+    toggle.classList.toggle("on", dual);
+    toggle.setAttribute("aria-pressed", dual ? "true" : "false");
+    const label = dual ? "Single pane" : "Dual pane";
+    toggle.setAttribute("aria-label", dual ? "Dual pane on. Tap for single pane" : "Dual pane off. Tap for dual pane");
+    toggle.title = label;
   }
 }
 
@@ -176,11 +190,44 @@ function bindComposerGrow() {
   fit();
 }
 
-export function setMode(next) {
+/**
+ * Switch the workspace view. "pane" is dual pane: the chat beside the side view (Files by default, or Bots).
+ * Pass `{ side }` to choose which view sits beside the chat.
+ */
+export function setMode(next, opts = {}) {
   mode = next === "pane" || next === "files" || next === "bots" ? next : "chat";
+  if (mode === "pane") side = opts.side === "bots" ? "bots" : "files";
+  else single = mode;
   store.set("mode", mode);
-  saveRepoState({ mode });
+  store.set("side", side);
+  store.set("single", single);
+  saveRepoState({ mode, side });
   applyViews();
+}
+
+export function getMode() {
+  return { mode, side, dual: mode === "pane" };
+}
+
+/** The dual pane icon: split the chat with the current side view, or go back to the single view. */
+export function toggleDual() {
+  if (mode === "pane") {
+    setMode(single);
+    return;
+  }
+  setMode("pane", { side: mode === "bots" || mode === "files" ? mode : side });
+}
+
+/** Make sure the Files view is on screen: keeps dual pane (moving it to Files) or opens it. */
+export function showFiles() {
+  if (mode === "files" || (mode === "pane" && side === "files")) return;
+  setMode("pane", { side: "files" });
+}
+
+/** A side tab (Files or Bots): in dual pane it swaps what sits beside the chat; otherwise it opens full screen. */
+function pickSide(next) {
+  if (mode === "pane") setMode("pane", { side: next });
+  else setMode(next);
 }
 
 export function setComposerCollapsed(collapsed) {
@@ -367,10 +414,10 @@ export function bindShell({ onUnpair, getConn, getOverflow, onSettings, onBotsTa
   bindToBottom();
 
   $("tabChat")?.addEventListener("click", () => setMode("chat"));
-  $("tabPane")?.addEventListener("click", () => setMode("pane"));
-  $("tabFiles")?.addEventListener("click", () => setMode("files"));
+  $("tabPane")?.addEventListener("click", toggleDual);
+  $("tabFiles")?.addEventListener("click", () => pickSide("files"));
   $("tabBots")?.addEventListener("click", () => {
-    setMode("bots");
+    pickSide("bots");
     setBotsUnread(false);
     onBotsTab?.();
   });
@@ -408,4 +455,4 @@ export function bindShell({ onUnpair, getConn, getOverflow, onSettings, onBotsTa
   }
 }
 
-globalThis.__IRIS_SHELL__ = { setMode, applyViews, UI_BUILD };
+globalThis.__IRIS_SHELL__ = { setMode, toggleDual, showFiles, getMode, applyViews, UI_BUILD };

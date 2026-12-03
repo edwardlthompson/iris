@@ -88,6 +88,6 @@ describe("the service worker caches what the page loads", () => {
   });
 
   it("bumps the shell cache name past v100 when the list changes", () => {
-    expect(sw).toMatch(/const CACHE = "iris-shell-v141";/);
+    expect(sw).toMatch(/const CACHE = "iris-shell-v143";/);
   });
 });

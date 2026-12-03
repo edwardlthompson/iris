@@ -63,18 +63,52 @@
   #dashStrip { display: none !important; }
 
   /* Files pane — editor tabs + changed files (chat-like chrome) */
-  #paneTabStrip { flex: none; display: flex; gap: 4px; padding: 6px 8px; overflow-x: auto; scrollbar-width: none; background: var(--panel, #252526); border-bottom: 1px solid var(--line, #333); min-width: 0; align-items: center; }
+  #paneTabStrip { flex: none; display: flex; gap: 4px; padding: 2px 8px; height: 48px; box-sizing: border-box; overflow-x: auto; scrollbar-width: none; background: var(--panel, #252526); border-bottom: 1px solid var(--line, #333); min-width: 0; align-items: center; }
   #paneTabStrip::-webkit-scrollbar { display: none; }
-  #paneTabStrip .et { flex: none; max-width: 140px; padding: 5px 8px; font-size: 12.5px; border-radius: 6px; display: flex; align-items: center; gap: 4px; background: var(--ctl, #2d2d2d); }
+  #paneTabStrip .et { flex: none; max-width: 140px; min-height: 44px; padding: 5px 8px; font-size: 12.5px; border-radius: 6px; display: flex; align-items: center; gap: 4px; background: var(--ctl, #2d2d2d); }
   #paneTabStrip .et.on { background: var(--accent, #0e639c); border-color: var(--accent2, #1177bb); color: var(--on-accent, #fff); }
   #paneTabStrip .et .en { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100px; }
-  #paneTabStrip .et .ex { flex: none; padding: 0 4px; border: none; background: transparent; color: var(--muted, #aaa); font-size: 14px; }
+  #paneTabStrip .et .ex { flex: none; min-width: 44px; min-height: 44px; padding: 0 4px; border: none; background: transparent; color: var(--muted, #aaa); font-size: 14px; }
   #paneTabStrip .et.on .ex { color: #cde; }
-  #paneOpen, #paneLiveBtn, #panePreviewBtn, #paneDiffReviewBtn { flex: none; padding: 5px 10px; font-size: 12.5px; }
+  #paneOpen, #paneLiveBtn, #panePreviewBtn, #paneDiffReviewBtn { flex: none; min-height: 44px; min-width: 44px; padding: 5px 10px; font-size: 12.5px; }
   /* Chat shortcuts: the same strip the Files tab uses for Live and Preview. */
-  #chatTabStrip { flex: none; display: flex; gap: 4px; padding: 6px 8px; overflow-x: auto; scrollbar-width: none; background: var(--panel, #252526); border-bottom: 1px solid var(--line, #333); min-width: 0; align-items: center; }
+  #chatTabStrip { flex: none; display: flex; gap: 4px; padding: 2px 8px; height: 48px; box-sizing: border-box; overflow-x: auto; scrollbar-width: none; background: var(--panel, #252526); border-bottom: 1px solid var(--line, #333); min-width: 0; align-items: center; }
   #chatTabStrip::-webkit-scrollbar { display: none; }
-  #chatTabStrip button { flex: none; padding: 5px 10px; font-size: 12.5px; white-space: nowrap; }
+  #chatTabStrip button { flex: none; min-height: 44px; min-width: 44px; padding: 5px 10px; font-size: 12.5px; white-space: nowrap; }
+/* Icon-first chrome: in portrait a button shows only its icon; in landscape it shows the icon and its title. */
+.iconTitleBtn { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.iconTitleBtn > svg { flex: none; display: block; }
+@media (orientation: portrait) {
+  .iconTitleBtn .itLabel { display: none; }
+  #chatTabStrip .iconTitleBtn { padding: 5px 8px; min-width: 44px; justify-content: center; }
+}
+#quickActionsBtn.on { color: var(--link, #9cc8ff); }
+
+/* The pinned quick actions menu: a card under the chat shortcut strip, opened from the pin button. */
+/* The strip and the menu share this block, so the menu hangs just below the strip. */
+.chatTop {
+  position: relative;
+  flex: none;
+  min-width: 0;
+}
+.quickMenu {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 100%;
+  margin-top: 4px;
+  z-index: 20;
+  max-height: 45vh;
+  overflow-y: auto;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--panel, #252526);
+  border: 1px solid var(--line, #3c3c40);
+  box-shadow: 0 8px 24px #0008;
+}
+.quickMenu[hidden] { display: none; }
+.quickMenu .qmHead { font-size: 12px; color: var(--muted, #999); margin-bottom: 6px; }
+.quickMenu #quickChips { flex-wrap: wrap; overflow: visible; padding: 0; }
   #chatTabStrip .val { margin-left: 6px; color: var(--muted, #aaa); max-width: 110px; overflow: hidden; text-overflow: ellipsis; display: inline-block; vertical-align: bottom; }
   #paneLiveBtn.on { background: #143d2b; border-color: #2ea043; color: var(--ok, #7ee787); font-weight: 650; }
   #paneLiveView { display: none; flex: 1; flex-direction: column; min-height: 0; background: #16181c; }
@@ -660,14 +694,20 @@
 }
 
 /* The foot: the activity line, and while text is still queued, the Show all pill that shows it at once. */
+/* The bar at the foot of the live view is always the same height, so the feed does not jump when the pill comes and goes. */
 #paneLiveView .leFoot {
+  flex: none;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 8px;
-  padding: 4px 10px 6px;
+  box-sizing: border-box;
+  min-height: 40px;
+  padding: 4px 10px;
+  border-top: 1px solid #2d323b;
+  background: #1e2228;
 }
-#paneLiveView .leFoot:empty {
+#paneLiveView .leShowAll[hidden] {
   display: none;
 }
 #paneLiveView .leFoot .fx-think {
@@ -675,7 +715,7 @@
 }
 #paneLiveView .leShowAll {
   flex: none;
-  min-height: 44px;
+  min-height: 32px;
   margin-left: auto;
   padding: 0 14px;
   border-radius: 99px;
@@ -737,13 +777,34 @@
 /* The run card, pinned above the composer for the whole run. */
 #runPin {
   flex: none;
-  padding: 6px 10px 0;
+  padding: 0;
+  --foot-bar-h: 40px;
 }
 #runPin[hidden] {
   display: none;
 }
+/* A bar like the foot of the live view: full width, one fixed height, text at the standard size. */
 #runPin .runCard {
-  margin: 0 0 6px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: var(--foot-bar-h);
+  margin: 0;
+  padding: 4px 10px;
+  border: 0;
+  border-top: 1px solid #2d323b;
+  border-radius: 0;
+  background: #1e2228;
+}
+#runPin .runHead {
+  font-size: 15px;
+  line-height: 1.55;
+}
+#runPin .runStop {
+  min-height: 32px;
+  padding: 0 12px;
+  font-size: 14px;
 }
 
 /* The jump-to-end button sits at the bottom of the visible chat, clear of the message box and its mic. */
@@ -768,3 +829,36 @@
   font-size: 18px; box-shadow: 0 2px 8px #000a; cursor: pointer;
 }
 #paneLiveView .leToEnd[hidden] { display: none; }
+
+/* Dual pane toggle: an icon in the header. It shows the current layout and lights up while dual pane is on. */
+.paneToggle .ptDual { display: none; }
+body.dual-pane .paneToggle .ptSingle { display: none; }
+body.dual-pane .paneToggle .ptDual { display: block; }
+body.dual-pane .paneToggle { color: var(--link, #9cc8ff); background: var(--ctl, #2d2d2d); }
+/* Portrait stacks the panes in rows, so the icon's divider lies flat. */
+@media (orientation: portrait) {
+  .paneToggle .ptDual { transform: rotate(90deg); }
+}
+
+/* Dual pane with Bots: a side chat with a bot beside the coding chat. The bot pane uses the one-column layout. */
+body.tablet-dash.dual-pane #botsView.active {
+  position: relative; inset: auto; display: flex !important;
+  flex-direction: column; flex: 1; min-width: 0; min-height: 0; height: auto;
+  border-top: 1px solid var(--line, #333);
+}
+@media (orientation: landscape) {
+  body.tablet-dash.dual-pane #botsView.active { height: 100%; border-top: 0; }
+}
+body.dual-pane #botsView.mobile-list .botsRail { width: 100%; max-width: 100%; flex: 1; border-right: 0; box-shadow: none; }
+body.dual-pane #botsView.mobile-list .botsMain { display: none; }
+body.dual-pane #botsView.mobile-detail .botsRail { display: none; }
+body.dual-pane #botsView.mobile-detail .botsMain { display: flex; width: 100%; flex: 1; }
+body.dual-pane #botsView .botsBackBtn,
+body.dual-pane #botsView .botsMoreBtn { display: inline-flex; }
+body.dual-pane #botsView .botsDesktopAct { display: none; }
+
+/* Landscape: the pinned chips sit above the message box, each one in full, wrapping onto a second line if needed. */
+.composerChips[hidden] { display: none; }
+.composerChips { margin-bottom: 6px; }
+.composerChips #quickChips { flex-wrap: wrap; overflow: visible; padding: 0; gap: 6px; }
+.composerChips .qcPill { white-space: nowrap; max-width: none; }

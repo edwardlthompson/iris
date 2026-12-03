@@ -4,10 +4,28 @@
  * with 1-thumb bot switcher pills, compact header + overflow sheet, and Voice Call overlay.
  */
 import { speakText, stopSpeaking, toggleBotMic } from "./bot-voice.js";
-import { BOT_TEMPLATES, cronLabel, escHtml as esc, fmtTime, renderBotForm } from "./bots-tab-form.js";
+import { BOT_TEMPLATES, botSaveBundle, cronLabel, escHtml as esc, fmtTime, renderBotForm } from "./bots-tab-form.js";
 import { createVoiceOverlay } from "./bots-voice-overlay.js";
 
 export { BOT_TEMPLATES, SCHEDULE_PRESETS } from "./bots-tab-form.js";
+
+/**
+ * What a "Share to chat" tap sends: the text selected inside that reply, if the reader selected some,
+ * otherwise the whole reply.
+ */
+export function sharedText(full, selection, msgEl) {
+  const picked = selection && !selection.isCollapsed ? String(selection.toString() || "").trim() : "";
+  if (picked && msgEl && selection.anchorNode && msgEl.contains(selection.anchorNode)) return picked;
+  return String(full || "").trim();
+}
+
+/** Adds shared text to the coding chat draft, below anything already typed. */
+export function appendToDraft(current, text) {
+  const add = String(text || "").trim();
+  if (!add) return String(current || "");
+  const base = String(current || "").replace(/\s+$/, "");
+  return base ? `${base}\n\n${add}` : add;
+}
 
 export function createBotsTab(rootEl, actions) {
   let bots = (() => {
@@ -86,7 +104,10 @@ export function createBotsTab(rootEl, actions) {
               `<div class="botMsg ${e.role === "user" ? "user" : "assistant"}">` +
               `<div class="bmMeta"><span>${e.role === "user" ? "You" : esc(bot.name)}${e.scheduled ? " · ⏰" : ""}${e.model ? ` · ${esc(e.model.replace(/^pool:/, ""))}` : ""} · ${fmtTime(e.ts)}</span>` +
               (e.role !== "user"
-                ? `<button type="button" class="botsSpeakMsg" data-bt="speak" data-idx="${idx}" title="Read aloud" aria-label="Read aloud">🔊</button>`
+                ? `<span class="bmAct">` +
+                  `<button type="button" class="botsShareMsg" data-bt="share" data-idx="${idx}" title="Share to the coding chat (only the selected text, if any)" aria-label="Share to chat">↪ Chat</button>` +
+                  `<button type="button" class="botsSpeakMsg" data-bt="speak" data-idx="${idx}" title="Read aloud" aria-label="Read aloud">🔊</button>` +
+                  `</span>`
                 : "") +
               `</div>` +
               `<div>${esc(e.text)}</div>` +
@@ -250,17 +271,26 @@ export function createBotsTab(rootEl, actions) {
     } else if (act === "save") {
       const name = rootEl.querySelector("#btName")?.value.trim();
       const systemPrompt = rootEl.querySelector("#btSys")?.value.trim();
-      if (!name || !systemPrompt) return;
+      if (!name || !systemPrompt) {
+        actions.onNotice?.("Give the bot a name and instructions before you save.", true);
+        return;
+      }
       const model = rootEl.querySelector("#btModel")?.value || undefined;
       const mode = rootEl.querySelector("#btMode")?.value === "repo" ? "repo" : "chat";
       const preset = rootEl.querySelector("#btPreset")?.value || "";
       const cron = preset === "__custom__" ? rootEl.querySelector("#btCron")?.value.trim() : preset;
       const taskPrompt = rootEl.querySelector("#btTask")?.value.trim() || `Run ${name}`;
       const notifyOn = rootEl.querySelector("#btNotify")?.value === "error" ? "error" : "always";
-      const botPayload = { ...(editing.isNew ? {} : { id: editing.bot.id }), name, systemPrompt, mode, model };
-      const schedPayload = cron ? { id: editing.sched?.id, cron, prompt: taskPrompt, notifyOn, enabled: true } : null;
+      const bundle = botSaveBundle({
+        id: editing.isNew ? undefined : editing.bot.id,
+        form: { name, systemPrompt, mode, model },
+        sched: editing.sched,
+        cron,
+        taskPrompt,
+        notifyOn,
+      });
       editing = null;
-      actions.onSaveBot(botPayload, schedPayload, editing?.sched?.id && !cron ? editing.sched.id : null);
+      actions.onSaveBotWithSchedule(bundle);
       render();
     } else if (act === "runNow") {
       moreOpen = false;
@@ -297,10 +327,13 @@ export function createBotsTab(rootEl, actions) {
           const data = JSON.parse(await f.text());
           const b = data.bot || data;
           if (!b?.name || !b?.systemPrompt) return;
-          actions.onSaveBot(
-            { name: b.name, systemPrompt: b.systemPrompt, mode: b.mode === "repo" ? "repo" : "chat", model: b.model },
-            data.schedule?.cron ? { cron: data.schedule.cron, prompt: data.schedule.prompt || `Run ${b.name}`, notifyOn: data.schedule.notifyOn || "always", enabled: true } : null,
-            null,
+          actions.onSaveBotWithSchedule(
+            botSaveBundle({
+              form: { name: b.name, systemPrompt: b.systemPrompt, mode: b.mode === "repo" ? "repo" : "chat", model: b.model },
+              cron: data.schedule?.cron || "",
+              taskPrompt: data.schedule?.prompt || `Run ${b.name}`,
+              notifyOn: data.schedule?.notifyOn || "always",
+            }),
           );
         } catch {
           /* ignore invalid json */
@@ -316,6 +349,11 @@ export function createBotsTab(rootEl, actions) {
       if (!bot) return;
       voiceMode = true;
       voiceOverlay.open(bot.name);
+    } else if (act === "share") {
+      const entry = (threads.get(selectedId) || [])[Number(el.dataset.idx)];
+      const msgEl = el.closest(".botMsg");
+      const text = sharedText(entry?.text, globalThis.getSelection?.(), msgEl);
+      if (text) actions.onShareToChat?.(text);
     } else if (act === "speak") {
       const entry = (threads.get(selectedId) || [])[Number(el.dataset.idx)];
       if (entry?.text) speakText(entry.text);

@@ -51,6 +51,18 @@ export const BOT_TEMPLATES = [
   },
 ];
 
+/**
+ * The bot_save_bundle message for the create/edit form. `schedule` is null for a manual bot. `deleteScheduleId`
+ * names the schedule to remove when the schedule was switched off. The host needs a name on every schedule.
+ */
+export function botSaveBundle({ id, form, sched, cron, taskPrompt, notifyOn }) {
+  const bot = { ...(id ? { id } : {}), ...form };
+  const schedule = cron
+    ? { ...(sched?.id ? { id: sched.id } : {}), name: form.name, cron, prompt: taskPrompt, notifyOn, enabled: true }
+    : null;
+  return { bot, schedule, deleteScheduleId: sched?.id && !cron ? sched.id : null };
+}
+
 export function cronLabel(cron) {
   if (!cron) return "Manual";
   return SCHEDULE_PRESETS.find((p) => p.cron === cron)?.label || cron;

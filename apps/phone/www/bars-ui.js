@@ -5,6 +5,9 @@ const esc = (s) =>
 
 const PRIMARY = /^(allow|approve|accept|yes|submit|continue|run|ok)$/i;
 
+/** Whether the reader has the plan menu open. It survives the rebuilds of the queue bar. */
+let planMenuOpen = false;
+
 export function renderActionBar(bar, labels, onTap) {
   if (!bar) return;
   const list = labels || [];
@@ -69,12 +72,18 @@ export function runningLabel(runners = []) {
   return `${first.label} is working${short ? `: ${short}` : ""}`;
 }
 
+/**
+ * The queue bar is rebuilt on every host poll. Before it is rebuilt, the open state of the plan menu is read from
+ * the menu that is on screen, so a plan the reader opened stays open.
+ */
 export function renderQueue(
   bar,
   { queued = [], busy = false, runners = [], planSteps = [], lastCheckpoint = null } = {},
   onAction,
 ) {
   if (!bar) return;
+  const onScreen = bar.querySelector?.("details.planPill");
+  if (onScreen) planMenuOpen = Boolean(onScreen.open);
   let html = "";
   if (planSteps.length) {
     const done = planSteps.filter((s) => s.status === "done").length;
@@ -85,7 +94,7 @@ export function renderQueue(
         return `<div class="planRow">${icon} ${esc(s.title)}</div>`;
       })
       .join("");
-    html += `<details class="planPill"><summary><span>Plan ${done}/${planSteps.length}${cur ? ` · ${esc(cur.title)}` : ""}</span></summary><div class="planList">${detail}</div></details>`;
+    html += `<details class="planPill"${planMenuOpen ? " open" : ""}><summary><span>Plan ${done}/${planSteps.length}${cur ? ` · ${esc(cur.title)}` : ""}</span></summary><div class="planList">${detail}</div></details>`;
   }
   // The running bubble above the composer: a pulsing dot, which agent is working, and a Stop button.
   if (busy) {

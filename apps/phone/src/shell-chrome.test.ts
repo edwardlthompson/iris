@@ -112,7 +112,8 @@ describe("@iris/phone shell chrome (remote absorb)", () => {
     expect(shell).toMatch(/Connected/);
     expect(shell).toMatch(/UI \$\{UI_BUILD\}/);
     expect(gear).toMatch(/row\("legs"/);
-    expect(gear).toMatch(/row\("repo"/);
+    // Repo, History, Routing and Approvals now sit on the Chat tab's shortcut strip, not in Settings.
+    expect(gear).not.toMatch(/row\("repo"/);
     expect(boot).toMatch(/getOverflow/);
     expect(boot).toMatch(/showSettingsSheet/);
   });

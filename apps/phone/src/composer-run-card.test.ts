@@ -46,8 +46,8 @@ describe("the run card keeps Stop in view", () => {
     expect(declarationsOf(".runStop")).toMatch(/flex:\s*none/);
   });
 
-  it("keeps Stop at a 44 px touch target", () => {
-    expect(declarationsOf(".runStop")).toMatch(/min-height:\s*44px/);
+  it("keeps Stop compact (22 px), so the pinned run card stays about half its old height", () => {
+    expect(declarationsOf(".runStop")).toMatch(/min-height:\s*22px/);
   });
 });
 

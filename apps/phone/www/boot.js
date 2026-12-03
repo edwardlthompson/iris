@@ -7,6 +7,8 @@ import {
   setConnOk,
   setGateOpen,
   setMode,
+  showFiles,
+  getMode,
   setComposerCollapsed,
   setStatusMsg,
   setUnread,
@@ -19,11 +21,12 @@ import { setKeepAwakeEnabled, startKeepAwake } from "./wake-lock.js";
 import { renderActionBar, renderQuestions, renderQueue } from "./bars-ui.js";
 import { showDiffReviewSheet } from "./diff-sheet.js";
 import { resetKept, showDiffDeck } from "./diff-deck.js";
-import { createBotsTab } from "./bots-tab.js";
+import { appendToDraft, createBotsTab } from "./bots-tab.js";
 import { createChatModes } from "./plan-mode.js";
 import { showBudgetSheet } from "./budget-ui.js";
 import { showImportSheet } from "./import-sheet.js";
 import { bindQuickChips } from "./quick-chips.js";
+import { bindQuickMenu, placeQuickChips } from "./quick-menu.js";
 import { renderBriefingCard, shouldAlertTurnEvent } from "./briefing-card.js";
 import { renderPreviewPane } from "./preview-ui.js";
 import { loadRepoPreset, saveRepoPreset } from "./repo-switcher.js";
@@ -58,12 +61,11 @@ import { bindVoice } from "./voice-ui.js";
 import { renderChangedFiles, renderEditorTabs, renderFileHits, showDiff, showWorkspaceFile, hideWorkspaceFile } from "./files-ui.js";
 import { liveFeedLastId, pushAgentEvents, renderLiveEditPane, showStreamHistory } from "./live-edit-ui.js";
 import { SEND_MODES, THEMES, showApprovalSheet, showSendModeSheet, showSettingsSheet } from "./settings-sheet.js";
-import { APPROVAL_LABELS, DEFAULT_APPROVAL, parseApprovalLevel } from "./approval-model.js";
+import { DEFAULT_APPROVAL, parseApprovalLevel } from "./approval-model.js";
 import {
   autoModelForPreset,
   isManual,
   modelShortLabel,
-  presetLabel,
   renderUsageBar,
   showAddWizard,
   showHistorySheet,
@@ -198,6 +200,8 @@ let cachedSchedules = [];
 
 const botsTab = createBotsTab(document.getElementById("botsView"), {
   onLoadThread: (id) => ws?.send(JSON.stringify({ type: "bot_thread", id })),
+  // Picking a bot asks the host for its conversation, so the thread is ready when the bot opens.
+  onSelectBot: (id) => ws?.send(JSON.stringify({ type: "bot_thread", id })),
   onClearThread: (id) => ws?.send(JSON.stringify({ type: "bot_thread_clear", id })),
   onRunBot: (id, text) => {
     ws?.send(JSON.stringify({ type: "bot_run", id, text }));
@@ -212,6 +216,15 @@ const botsTab = createBotsTab(document.getElementById("botsView"), {
   },
   onSaveBotWithSchedule: (bundle) => ws?.send(JSON.stringify({ type: "bot_save_bundle", ...bundle })),
   onNotice: (text, err) => setStatusMsg(text, err),
+  // Share to chat: the bot reply goes into the coding chat draft. Dual pane keeps the bot beside the chat;
+  // a full-screen Bots tab switches to the chat so the draft can be read and sent.
+  onShareToChat: (text) => {
+    if (!promptEl) return;
+    promptEl.value = appendToDraft(promptEl.value, text);
+    promptEl.dispatchEvent(new Event("input", { bubbles: true }));
+    if (!getMode().dual) setMode("chat");
+    setStatusMsg("Shared to the coding chat. Edit it, then Send.");
+  },
 });
 
 let budgetSheetOpen = false;
@@ -364,7 +377,7 @@ function requestFile(name) {
   if (!name) return;
   rememberOpen(name);
   setLiveMode(false);
-  if (!document.body.classList.contains("files-only") && !document.body.classList.contains("dual-pane")) setMode("pane");
+  showFiles();
   ws?.send(JSON.stringify({ type: "file", name }));
   setStatusMsg(`Opening ${name}…`);
 }
@@ -728,7 +741,7 @@ function paintRepo(lock) {
   localStorage.setItem("iris.repoName", lockedRepo.name);
   quickChipsCtl?.refresh();
   const saved = workspace();
-  if (saved.mode) setMode(saved.mode);
+  if (saved.mode) setMode(saved.mode, { side: saved.side });
   if (saved.composer) setComposerCollapsed(saved.composer === "collapsed");
   paintOpenFiles();
   if (prev !== next) {
@@ -928,12 +941,12 @@ function bindSocket(socket) {
       setStatusMsg(msg.message || (msg.ok ? "Done" : "Failed"), !msg.ok);
     } else if (msg.type === "bots_list") {
       cachedBots = Array.isArray(msg.bots) ? msg.bots : [];
-      botsTab.setData({ bots: cachedBots });
+      botsTab.setBots(cachedBots);
     } else if (msg.type === "schedules_list") {
       cachedSchedules = Array.isArray(msg.schedules) ? msg.schedules : [];
-      botsTab.setData({ schedules: cachedSchedules });
+      botsTab.setSchedules(cachedSchedules);
     } else if (msg.type === "bot_ladder") {
-      botsTab.setData({ ladder: Array.isArray(msg.ladder) ? msg.ladder : [] });
+      botsTab.setModels(Array.isArray(msg.ladder) ? msg.ladder : []);
     } else if (msg.type === "bot_thread") {
       botsTab.setThread(msg.id, msg.entries, Boolean(msg.speak));
     } else if (msg.type === "bot_busy") {
@@ -1041,7 +1054,7 @@ function bindSocket(socket) {
         activeLabel,
         onOpenFile: (name) => {
           if (!name) return;
-          setMode("pane");
+          showFiles();
           pinnedLiveFile = name;
           setLiveMode(true);
         },
@@ -1343,14 +1356,9 @@ async function openSettings() {
   // The VPN notice needs the Android app's answer; elsewhere it is simply absent.
   const vpn = await nativeVpnActive();
   showSettingsSheet({
-    repoName: lockedRepo?.name || localStorage.getItem("iris.repoName") || "",
-    presetName: presetLabel(preset),
     manual: isManual(preset),
     modelName: modelShortLabel(pickedModel),
-    onRepo: openRepoPicker,
     onLegs: openLegs,
-    onHistory: openHistory,
-    onPreset: openPresetPicker,
     themeId: currentTheme(),
     themeName: THEMES[currentTheme()]?.label || "Cyberpunk",
     onTheme: applyTheme,
@@ -1383,8 +1391,6 @@ async function openSettings() {
       : isDesktop()
         ? () => showDesktopPermissions({ openSheet, closeSheet, onKeepAwake: setKeepAwakeEnabled })
         : null,
-    approvalName: APPROVAL_LABELS[approval],
-    onApproval: openApprovalSheet,
     onModel: () => {
       if (isManual(preset)) openModelSheet();
     },
@@ -1418,6 +1424,15 @@ const quickChipsCtl = bindQuickChips(document.getElementById("quickChips"), {
     sendPrompt(text);
   },
   onDiff: openDiffReview,
+});
+const quickMenuCtl = bindQuickMenu(document.getElementById("quickActionsBtn"), document.getElementById("quickMenu"));
+placeQuickChips({
+  chips: document.getElementById("quickChips"),
+  menu: document.getElementById("quickMenu"),
+  row: document.getElementById("composerChips"),
+  btn: document.getElementById("quickActionsBtn"),
+  close: quickMenuCtl.close,
+  landscape: globalThis.matchMedia?.("(orientation: landscape)"),
 });
 
 let sendMode = localStorage.getItem("iris.sendMode") === "steer" ? "steer" : "queue";
@@ -1766,14 +1781,16 @@ document.getElementById("send")?.addEventListener("click", () => {
   promptEl.value = "";
   promptEl.dispatchEvent(new Event("input"));
   closeSheet();
-  if (sending && sendMode === "queue") {
+  // A run counts as going when this phone sent it (sending) or the host reports it busy (holdRun).
+  const runGoing = sending || holdRun;
+  if (runGoing && sendMode === "queue") {
     queued.push({ id: `q${++qSeq}`, t: text });
     paintQueue();
     setStatusMsg("Queued");
     return;
   }
   // Steer: send into the run already going. The host forwards it as a follow-up turn.
-  if (sending) {
+  if (runGoing) {
     sendPrompt(text, { steer: true });
     setStatusMsg("Steering…");
     return;
@@ -1828,7 +1845,7 @@ document.getElementById("paneOpen")?.addEventListener("click", () => {
   // Open… always lands on the file picker: leave the live feed and any open diff, and show the pane.
   setLiveMode(false);
   hideWorkspaceFile();
-  if (document.body.classList.contains("files-only") === false && !document.body.classList.contains("dual-pane")) setMode("pane");
+  showFiles();
   document.getElementById("panePicker")?.classList.add("show");
   document.getElementById("panePickInput")?.focus();
   paintPicker();

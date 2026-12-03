@@ -148,12 +148,11 @@ function panelHtml(enabled) {
 }
 
 function footHtml() {
-  // While text is still queued behind the typing, a pill lets the reader see all of it at once.
-  // Active tool/command status stays under the expanded run-card (not duplicated here).
+  // The foot is always drawn, so the feed never moves when it appears. While text is still queued behind the
+  // typing, a pill in it lets the reader see all of it at once. Active tool/command status stays under the run-card.
   const queue = revealQueue();
-  return queue
-    ? `<button type="button" class="leShowAll" data-le-show-all>${queue === "typing" ? "Typing the rest" : "Finishing"} · Show all</button>`
-    : "";
+  const label = queue === "typing" ? "Typing the rest" : "Finishing";
+  return `<button type="button" class="leShowAll" data-le-show-all${queue ? "" : " hidden"}>${label} · Show all</button>`;
 }
 
 /**
