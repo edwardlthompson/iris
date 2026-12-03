@@ -3,6 +3,8 @@
  * Supports custom bots, 1-tap starter templates, human-friendly schedule presets,
  * live benchmark-ranked model selection, and persistent per-bot threads.
  */
+import { speakText, stopSpeaking, toggleBotMic } from "./bot-voice.js";
+
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
@@ -66,6 +68,9 @@ export function createBotsTab(rootEl, actions) {
   let ladderModels = [];
   let selectedId = null;
   let editing = null; // null | { isNew, bot, sched }
+  let voiceMode = false;
+  let micListening = false;
+  const busyBots = new Set();
   const threads = new Map();
 
   const schedFor = (botId) => schedules.find((s) => s.botId === botId) || null;
@@ -117,31 +122,40 @@ export function createBotsTab(rootEl, actions) {
     const msgs = threads.get(bot.id) || [];
     const feed = msgs.length
       ? msgs
-          .map((m) => {
+          .map((m, idx) => {
             const meta =
               m.role === "user"
                 ? `You · ${fmtTime(m.at)}`
                 : `${m.role === "schedule" ? "⏰ Scheduled" : esc(bot.name)}${m.model ? ` · ${esc(m.model)}` : ""}${typeof m.costUsd === "number" && m.costUsd > 0 ? ` · $${m.costUsd.toFixed(4)}` : ""} · ${fmtTime(m.at)}`;
+            const speakBtn =
+              m.role !== "user"
+                ? ` <button type="button" class="botsBtn" style="padding:1px 6px;font-size:11px;margin-left:6px" data-speak="${idx}" title="Read aloud">🔊</button>`
+                : "";
             const whyPill = m.why
               ? `<div class="botPills" style="margin-top:6px"><span class="botPill" title="${esc(m.why)}">★ ${esc(m.why)}</span></div>`
               : "";
-            return `<div class="botMsg ${esc(m.role)}"><div class="botMsgMeta">${meta}</div><div>${esc(m.text)}</div>${whyPill}</div>`;
+            return `<div class="botMsg ${esc(m.role)}"><div class="botMsgMeta">${meta}${speakBtn}</div><div>${esc(m.text)}</div>${whyPill}</div>`;
           })
           .join("")
       : `<p class="hint">No messages yet. Ask ${esc(bot.name)} anything below${sched ? ", or click <b>Run Now</b> to trigger its scheduled briefing" : ""}.</p>`;
+    const thinking = busyBots.has(bot.id)
+      ? `<div class="botThinking">● ${esc(bot.name)} is thinking…</div>`
+      : "";
     return (
       `<div class="botsDetailHead">` +
       `<div><b>${esc(bot.name)}</b> <span class="botPill">${esc(bot.mode)}</span> <span class="botPill">${esc(bot.model ? bot.model.replace(/^pool:venice\//, "") : "Auto (Benchmark Best)")}</span>${sched ? ` <span class="botPill">⏰ ${esc(cronLabel(sched.cron))}</span>` : ""}</div>` +
       `<div class="botsDetailActions">` +
+      `<button type="button" class="botsBtn${voiceMode ? " on" : ""}" data-bt="voice" title="Auto-speak bot replies">🔊 ${voiceMode ? "Voice On" : "Voice"}</button>` +
       (sched ? `<button type="button" class="botsPrimaryBtn" data-bt="runSched" data-id="${esc(sched.id)}">Run Now</button>` : "") +
       `<button type="button" class="botsBtn" data-bt="edit">Edit</button>` +
       `<button type="button" class="botsBtn" data-bt="export">Export</button>` +
       `<button type="button" class="botsBtn" data-bt="clear">Clear</button>` +
       `<button type="button" class="botsBtn danger" data-bt="del">Delete</button>` +
       `</div></div>` +
-      `<div class="botsThread" id="botsThreadEl">${feed}</div>` +
+      `<div class="botsThread" id="botsThreadEl">${feed}${thinking}</div>` +
       `<form class="botsComposer" id="botsFormAsk">` +
-      `<input id="botsAskInput" placeholder="Message ${esc(bot.name)}…" autocomplete="off">` +
+      `<button type="button" class="botsMicBtn${micListening ? " live" : ""}" data-bt="mic" title="Voice input (tap to speak)" aria-label="Voice input">🎤</button>` +
+      `<input id="botsAskInput" placeholder="${micListening ? "Listening…" : `Message ${esc(bot.name)}…`}" autocomplete="off">` +
       `<button type="submit" class="botsPrimaryBtn">Send</button>` +
       `</form>`
     );
@@ -174,8 +188,10 @@ export function createBotsTab(rootEl, actions) {
     rootEl.innerHTML =
       `<aside class="botsRail">` +
       `<div class="botsRailHead"><h3>Bots & Tasks</h3><span style="display:flex;gap:4px"><button type="button" class="botsBtn" data-bt="import">Import</button><button type="button" class="botsPrimaryBtn" data-bt="new">+ New</button></span></div>` +
-      `<div class="botsTemplates">${tpls}</div>` +
+      `<div class="botsSecTitle">Your Bots</div>` +
       cards +
+      `<div class="botsSecTitle">Starter Templates</div>` +
+      `<div class="botsTemplates">${tpls}</div>` +
       `</aside>` +
       `<div class="botsMain">${renderMain()}</div>`;
 
@@ -208,6 +224,12 @@ export function createBotsTab(rootEl, actions) {
   }
 
   rootEl?.addEventListener("click", (ev) => {
+    const speakBtn = ev.target.closest("[data-speak]");
+    if (speakBtn && selectedId) {
+      const msg = (threads.get(selectedId) || [])[Number(speakBtn.dataset.speak)];
+      if (msg?.text) speakText(msg.text);
+      return;
+    }
     const toggleBtn = ev.target.closest("[data-toggle]");
     if (toggleBtn) {
       ev.stopPropagation();
@@ -312,6 +334,32 @@ export function createBotsTab(rootEl, actions) {
       } catch {
         actions.onNotice?.("Invalid Bot Pack JSON", true);
       }
+    } else if (act === "voice") {
+      voiceMode = !voiceMode;
+      if (!voiceMode) stopSpeaking();
+      actions.onNotice?.(voiceMode ? "Voice replies enabled" : "Voice replies muted");
+      render();
+    } else if (act === "mic") {
+      toggleBotMic({
+        onState: (live) => {
+          micListening = live;
+          render();
+        },
+        onTranscript: (text, isFinal) => {
+          const inp = document.getElementById("botsAskInput");
+          if (inp) inp.value = text;
+          if (isFinal && text && selectedId) {
+            if (inp) inp.value = "";
+            const list = threads.get(selectedId) || [];
+            list.push({ role: "user", text, at: Date.now() });
+            threads.set(selectedId, list);
+            busyBots.add(selectedId);
+            render();
+            actions.onRunBot?.(selectedId, text);
+          }
+        },
+        onError: (msg) => actions.onNotice?.(msg, true),
+      });
     } else if (act === "runSched") {
       actions.onRunSchedule?.(btn.dataset.id);
     }
@@ -330,8 +378,18 @@ export function createBotsTab(rootEl, actions) {
       }
       render();
     },
-    setThread(botId, entries) {
-      threads.set(botId, Array.isArray(entries) ? entries : []);
+    setThread(botId, entries, speak = false) {
+      const list = Array.isArray(entries) ? entries : [];
+      threads.set(botId, list);
+      if (botId === selectedId) render();
+      if (speak && voiceMode) {
+        const last = list[list.length - 1];
+        if (last && last.role !== "user" && last.text) speakText(last.text);
+      }
+    },
+    setBusy(botId, isBusy) {
+      if (isBusy) busyBots.add(botId);
+      else busyBots.delete(botId);
       if (botId === selectedId) render();
     },
     selectBot(botId) {

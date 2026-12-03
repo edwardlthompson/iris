@@ -627,6 +627,7 @@ function bindSocket(socket) {
     if (msg.type === "release") celebrator.onRelease(msg);
     if (msg.type === "paired") {
       applyPaired(msg);
+      refreshBotsTabData();
     } else if (msg.type === "setup_result") {
       setStatusMsg(msg.detail || "Setting up leg");
     } else if (msg.type === "cli_status_result") {
@@ -745,7 +746,9 @@ function bindSocket(socket) {
     } else if (msg.type === "bot_ladder") {
       botsTab.setData({ ladder: Array.isArray(msg.ladder) ? msg.ladder : [] });
     } else if (msg.type === "bot_thread") {
-      botsTab.setThread(msg.id, msg.entries);
+      botsTab.setThread(msg.id, msg.entries, Boolean(msg.speak));
+    } else if (msg.type === "bot_busy") {
+      botsTab.setBusy(msg.id, Boolean(msg.busy));
     } else if (msg.type === "bot_unread") {
       if (!document.body.classList.contains("bots-only")) setBotsUnread(true);
     } else if (msg.type === "budget_summary") {

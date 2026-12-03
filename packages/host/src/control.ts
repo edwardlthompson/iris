@@ -1149,13 +1149,41 @@ export function createControlHandler(deps: ControlDeps) {
         return;
       }
       appendBotThread(bot.id, { role: "user", text: msg.text });
+      broadcast({ type: "bot_thread", id: bot.id, entries: readBotThread(bot.id) });
+      broadcast({ type: "bot_busy", id: bot.id, busy: true });
       const promptText = `Persona (${bot.name}): ${bot.systemPrompt}\n\nUser: ${msg.text}`;
       const picked = await selectBestBotModel({ prompt: promptText, pinnedModel: bot.model });
-      const out = await runPoolTurn(promptText, picked.modelId, {
-        turbo: bot.mode === "repo",
-        chatOnly: bot.mode === "chat",
-        chatKey: `bot:${bot.id}`,
-      });
+      const avail = (await probePoolStatus()).models;
+      const candidates = bot.model
+        ? [picked.modelId]
+        : [
+            picked.modelId,
+            ...rankVeniceBotModels(picked.archetype, avail)
+              .slice(1, 3)
+              .map((m) => m.modelId),
+            "pool:venice/openai-gpt-4o-mini-2024-07-18",
+          ].filter((v, i, a) => a.indexOf(v) === i);
+      let out: Awaited<ReturnType<typeof runPoolTurn>> | null = null;
+      let lastErr = "";
+      for (const cand of candidates) {
+        try {
+          out = await runPoolTurn(promptText, cand, {
+            turbo: bot.mode === "repo",
+            chatOnly: bot.mode === "chat",
+            chatKey: `bot:${bot.id}`,
+          });
+          break;
+        } catch (err) {
+          lastErr = err instanceof Error ? err.message : String(err);
+        }
+      }
+      broadcast({ type: "bot_busy", id: bot.id, busy: false });
+      if (!out) {
+        const errText = `Could not get a reply: ${lastErr || "all candidate models failed"}`;
+        appendBotThread(bot.id, { role: "bot", text: errText, ok: false });
+        broadcast({ type: "bot_thread", id: bot.id, entries: readBotThread(bot.id) });
+        return;
+      }
       appendBotThread(bot.id, {
         role: "bot",
         text: out.text,
@@ -1164,7 +1192,7 @@ export function createControlHandler(deps: ControlDeps) {
         costUsd: out.usage.costUsd,
         ok: true,
       });
-      broadcast({ type: "bot_thread", id: bot.id, entries: readBotThread(bot.id) });
+      broadcast({ type: "bot_thread", id: bot.id, entries: readBotThread(bot.id), speak: true });
       send(ws, {
         type: "prompt_result",
         leg: "pool",

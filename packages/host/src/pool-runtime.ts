@@ -684,7 +684,11 @@ export async function runPoolTurn(
         recordRoutingSavings(lastModel, usage.costUsd, usage.outputTokens);
         return { text: finalText, model: lastModel, stopReason: "end_turn", steps, usage };
       }
-      messages.push({ role: "assistant", content: res.content, tool_calls: calls });
+      messages.push({
+        role: "assistant",
+        ...(res.content ? { content: res.content } : {}),
+        tool_calls: calls,
+      });
       const allReadOnly =
         calls.length > 1 && calls.every((c) => READ_ONLY_TOOLS.has(c.function?.name || ""));
       const outcomes = allReadOnly
