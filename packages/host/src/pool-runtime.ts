@@ -104,7 +104,10 @@ function recordSpend(deltaUsd: number): void {
   writeFileSync(join(irisDir(), "pool-spend.json"), JSON.stringify(next, null, 2));
 }
 
-export async function probePoolStatus(): Promise<PoolStatus> {
+let poolStatusCache: { key: string; at: number; status: PoolStatus } | null = null;
+const POOL_STATUS_TTL_MS = 5 * 60 * 1000;
+
+export async function probePoolStatus(opts?: { fresh?: boolean }): Promise<PoolStatus> {
   const cfg = readPoolConfig();
   if (!cfg || cfg.enabled === false) {
     return {
@@ -119,6 +122,15 @@ export async function probePoolStatus(): Promise<PoolStatus> {
   }
   const base = (cfg.proxyUrl || "http://127.0.0.1:4000").replace(/\/$/, "");
   const key = readMasterKeyOrEmpty();
+  const cacheKey = `${base}|${key}`;
+  if (
+    !opts?.fresh &&
+    poolStatusCache &&
+    poolStatusCache.key === cacheKey &&
+    Date.now() - poolStatusCache.at < POOL_STATUS_TTL_MS
+  ) {
+    return poolStatusCache.status;
+  }
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 1500);
   try {
@@ -144,7 +156,7 @@ export async function probePoolStatus(): Promise<PoolStatus> {
       typeof cfg.monthlyCapUsd === "number" && cfg.monthlyCapUsd > 0 ? cfg.monthlyCapUsd : null;
     const rem = cap ? Math.max(0, Math.round(((cap - spend.spentUsd) / cap) * 100)) : 100;
     const def = cfg.defaultModel || models[0] || null;
-    return {
+    const out: PoolStatus = {
       configured: true,
       connected: true,
       models,
@@ -155,6 +167,8 @@ export async function probePoolStatus(): Promise<PoolStatus> {
         : `${models.length} models on :4000`,
       disabledReason: rem <= 0 ? "cap_reached" : null,
     };
+    poolStatusCache = { key: cacheKey, at: Date.now(), status: out };
+    return out;
   } catch {
     return {
       configured: true,
@@ -184,25 +198,30 @@ type ChatMessage = {
 
 const READ_ONLY_TOOLS = new Set(["read_file", "grep_search", "list_files", "git_diff"]);
 let poolSessions: Map<string, ChatMessage[]> | null = null;
-let activePool: { controller: AbortController; steerQueue: string[] } | null = null;
+type PoolRunState = { controller: AbortController; steerQueue: string[]; depth: number };
+const activePools = new Set<PoolRunState>();
 
 function getSessions(): Map<string, ChatMessage[]> {
   if (!poolSessions) poolSessions = loadPoolSessions() as Map<string, ChatMessage[]>;
   return poolSessions;
 }
 
-/** Stop the active Venice/LiteLLM pool turn immediately (wired to the Stop button). */
+/** Stop all active Venice/LiteLLM pool turns (lead agent + any parallel subagents) immediately. */
 export function interruptActivePool(): boolean {
-  if (!activePool) return false;
-  activePool.controller.abort();
+  if (!activePools.size) return false;
+  for (const run of activePools) run.controller.abort();
   return true;
 }
 
-/** Queue a mid-turn steer message for the active Venice/LiteLLM pool turn. */
+/** Queue a mid-turn steer message for the active top-level Venice/LiteLLM pool turn. */
 export function steerPoolTurn(text: string): boolean {
-  if (!activePool) return false;
-  activePool.steerQueue.push(text);
-  return true;
+  for (const run of activePools) {
+    if (run.depth === 0) {
+      run.steerQueue.push(text);
+      return true;
+    }
+  }
+  return false;
 }
 
 /** Clear saved multi-turn history for a chat (or all chats). */
@@ -262,6 +281,7 @@ export async function runPoolTurn(
     turbo?: boolean | undefined;
     chatKey?: string | undefined;
     newChat?: boolean | undefined;
+    depth?: number | undefined;
     onApproval?: ((summary: string) => Promise<boolean>) | undefined;
     onEvent?: ((event: Record<string, unknown>) => void) | undefined;
   },
@@ -296,9 +316,10 @@ export async function runPoolTurn(
     persistPoolSessions(sessions);
   }
   const prior = opts?.chatKey ? (sessions.get(opts.chatKey) ?? []) : [];
+  const depth = opts?.depth ?? 0;
   const repoCtx = await buildRepoContext().catch(() => "");
   const baseSystem = opts?.turbo
-    ? "You are the frontier coding agent Iris selected. Use list_files, grep_search, read_file, edit_file, write_file, delete_file, and propose_command to inspect, edit, and verify the locked repo. Prefer edit_file over propose_patch for targeted changes and write_file for new files. All edits and commands run immediately in Turbo mode. Keep the final reply concise and factual."
+    ? "You are the frontier coding agent Iris selected. Use list_files, grep_search, read_file, edit_file, write_file, delete_file, propose_command, and spawn_subagents (up to 4 parallel workers for multi-area tasks) to inspect, edit, and verify the locked repo. Prefer edit_file over propose_patch for targeted changes and write_file for new files. All edits and commands run immediately in Turbo mode. Keep the final reply concise and factual."
     : "You are the frontier coding agent Iris selected. Use list_files, grep_search, read_file, edit_file, write_file, propose_patch, and propose_command to work in the locked repo. Prefer edit_file for targeted edits. propose_command waits for approval. Keep the final reply concise and factual.";
   const messages: ChatMessage[] = [
     { role: "system", content: repoCtx ? `${baseSystem}\n\n${repoCtx}` : baseSystem },
@@ -315,10 +336,10 @@ export async function runPoolTurn(
   let consecutiveFailures = 0;
   const triedModels = new Set<string>([model]);
   const usage: PoolTurnUsage = { inputTokens: 0, outputTokens: 0, costUsd: 0 };
-  const maxSteps = opts?.turbo ? 60 : 12;
+  const maxSteps = depth > 0 ? 12 : opts?.turbo ? 60 : 12;
   const controller = new AbortController();
-  const runState = { controller, steerQueue: [] as string[] };
-  activePool = runState;
+  const runState: PoolRunState = { controller, steerQueue: [], depth };
+  activePools.add(runState);
   const onDelta = (text: string, kind: "thought" | "text") => {
     opts?.onEvent?.({ kind: "thought", part: kind === "thought" ? "thinking" : "text", text });
   };
@@ -404,6 +425,58 @@ export async function runPoolTurn(
       failed = result.startsWith("Command failed:");
       opts?.onEvent?.({ kind: "result", name: "propose_command", text: result.slice(0, 300) });
       steps.push(`${name}: ${result.split("\n")[0]}`);
+    } else if (name === "spawn_subagents") {
+      if (depth > 0) {
+        result = "Rejected: subagents cannot recursively spawn more subagents.";
+      } else {
+        const rawTasks = (
+          args as unknown as { tasks?: Array<{ role?: string; prompt?: string; model?: string }> }
+        ).tasks;
+        const tasks = Array.isArray(rawTasks) ? rawTasks.slice(0, 4) : [];
+        if (!tasks.length) {
+          result = "Rejected: provide 1 to 4 tasks with { role, prompt }.";
+        } else {
+          const roles = tasks.map((t, i) => t.role || `Worker ${i + 1}`).join(", ");
+          opts?.onEvent?.({
+            kind: "note",
+            text: `Launching ${tasks.length} parallel subagent${tasks.length === 1 ? "" : "s"}: ${roles}`,
+          });
+          const reports = await Promise.all(
+            tasks.map(async (t, i) => {
+              const role = t.role || `Worker ${i + 1}`;
+              const subPrompt = `Role: ${role}\n\n${String(t.prompt || "")}`;
+              try {
+                const sub = await runPoolTurn(subPrompt, t.model || model, {
+                  turbo: opts?.turbo,
+                  depth: depth + 1,
+                  onApproval: opts?.onApproval,
+                  onEvent: (ev) => {
+                    if (ev.kind === "tool" || ev.kind === "edit") {
+                      opts?.onEvent?.({
+                        ...ev,
+                        detail: `[${role}] ${String(ev.detail || "")}`,
+                      });
+                    }
+                  },
+                });
+                usage.inputTokens += sub.usage.inputTokens;
+                usage.outputTokens += sub.usage.outputTokens;
+                usage.costUsd = Math.round((usage.costUsd + sub.usage.costUsd) * 10000) / 10000;
+                return `### Subagent: ${role} (${sub.model})\n${sub.text}`;
+              } catch (err) {
+                return `### Subagent: ${role} (error)\n${err instanceof Error ? err.message : String(err)}`;
+              }
+            }),
+          );
+          result = reports.join("\n\n");
+          opts?.onEvent?.({
+            kind: "result",
+            name: "spawn_subagents",
+            text: `Completed ${tasks.length} parallel subagents (${roles}).`,
+          });
+          steps.push(`spawn_subagents: ${roles}`);
+        }
+      }
     } else {
       opts?.onEvent?.({ kind: "tool", name, detail: String(args.path || "") });
       result = await execPoolTool(name, args);
@@ -580,6 +653,6 @@ export async function runPoolTurn(
     }
     throw err;
   } finally {
-    if (activePool === runState) activePool = null;
+    activePools.delete(runState);
   }
 }

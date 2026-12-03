@@ -306,4 +306,30 @@ export const POOL_TOOLS = [
       },
     },
   },
+  {
+    type: "function",
+    function: {
+      name: "spawn_subagents",
+      description:
+        "Run up to 4 independent subagents in parallel to inspect, audit, or verify different areas of the repo concurrently (like Cursor parallel agents). Returns all subagent reports.",
+      parameters: {
+        type: "object",
+        properties: {
+          tasks: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                role: { type: "string" },
+                prompt: { type: "string" },
+                model: { type: "string" },
+              },
+              required: ["role", "prompt"],
+            },
+          },
+        },
+        required: ["tasks"],
+      },
+    },
+  },
 ];

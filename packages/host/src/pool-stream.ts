@@ -14,9 +14,27 @@ export type PoolStepResult = {
   costUsd: number;
 };
 
+const RETRYABLE_STATUS = new Set([429, 502, 503, 504]);
+const RETRY_DELAYS_MS = [1500, 4000];
+
+async function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) throw new Error("aborted");
+  await new Promise<void>((resolve, reject) => {
+    const t = setTimeout(resolve, ms);
+    signal?.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(t);
+        reject(new Error("aborted"));
+      },
+      { once: true },
+    );
+  });
+}
+
 /**
  * Calls LiteLLM `/v1/chat/completions` with `stream: true` and streams text/reasoning deltas live.
- * Automatically handles standard JSON responses if a mock or provider ignores `stream: true`.
+ * Automatically retries transient 429/502/503/504 responses and handles non-SSE JSON responses.
  */
 export async function postPoolStream(opts: {
   base: string;
@@ -27,23 +45,28 @@ export async function postPoolStream(opts: {
   abortSignal?: AbortSignal | undefined;
   onDelta?: ((text: string, kind: "thought" | "text") => void) | undefined;
 }): Promise<PoolStepResult> {
-  const timeout = AbortSignal.timeout(180_000);
-  const signal = opts.abortSignal ? AbortSignal.any([opts.abortSignal, timeout]) : timeout;
-  const res = await fetch(`${opts.base}/v1/chat/completions`, {
-    method: "POST",
-    signal,
-    headers: {
-      "content-type": "application/json",
-      ...(opts.key ? { authorization: `Bearer ${opts.key}` } : {}),
-    },
-    body: JSON.stringify({
-      model: opts.model,
-      messages: opts.messages,
-      stream: true,
-      stream_options: { include_usage: true },
-      ...(opts.tools ? { tools: POOL_TOOLS } : {}),
-    }),
-  });
+  let res!: Response;
+  for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt += 1) {
+    const timeout = AbortSignal.timeout(180_000);
+    const signal = opts.abortSignal ? AbortSignal.any([opts.abortSignal, timeout]) : timeout;
+    res = await fetch(`${opts.base}/v1/chat/completions`, {
+      method: "POST",
+      signal,
+      headers: {
+        "content-type": "application/json",
+        ...(opts.key ? { authorization: `Bearer ${opts.key}` } : {}),
+      },
+      body: JSON.stringify({
+        model: opts.model,
+        messages: opts.messages,
+        stream: true,
+        stream_options: { include_usage: true },
+        ...(opts.tools ? { tools: POOL_TOOLS } : {}),
+      }),
+    });
+    if (!RETRYABLE_STATUS.has(res.status) || attempt === RETRY_DELAYS_MS.length) break;
+    await sleepAbortable(RETRY_DELAYS_MS[attempt]!, opts.abortSignal);
+  }
   const costHdr = Number(res.headers.get("x-litellm-response-cost") || "0");
   if (!res.ok) {
     return {
