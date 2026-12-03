@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { probePoolStatus, runPoolTurn } from "./pool-runtime.js";
+import { probePoolStatus, readPoolMasterKey, runPoolTurn } from "./pool-runtime.js";
 
 const dirs: string[] = [];
 const savedHome = process.env.IRIS_HOME;
@@ -99,5 +99,14 @@ describe("pool-runtime", () => {
     } finally {
       await new Promise<void>((resolve) => srv.close(() => resolve()));
     }
+  });
+
+  it("prefers litellm.env over a stale LITELLM_MASTER_KEY environment variable", () => {
+    const root = mkdtempSync(join(tmpdir(), "iris-pool-key-"));
+    dirs.push(root);
+    process.env.IRIS_HOME = root;
+    process.env.LITELLM_MASTER_KEY = "sk-stale-env-key";
+    writeFileSync(join(root, "litellm.env"), "LITELLM_MASTER_KEY=sk-active-file-key\n");
+    expect(readPoolMasterKey()).toBe("sk-active-file-key");
   });
 });
