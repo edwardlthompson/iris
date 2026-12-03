@@ -19,6 +19,7 @@ import { renderActionBar, renderQuestions, renderQueue } from "./bars-ui.js";
 import { showDiffReviewSheet } from "./diff-sheet.js";
 import { showBotsSchedulesSheet } from "./bots-ui.js";
 import { createBotsTab } from "./bots-tab.js";
+import { showBudgetSheet } from "./budget-ui.js";
 import {
   ensureNativeLink,
   isNativeApp,
@@ -163,7 +164,14 @@ const botsTab = createBotsTab(document.getElementById("botsView"), {
     setStatusMsg("Running scheduled bot…");
   },
   onSaveBotWithSchedule: (bundle) => ws?.send(JSON.stringify({ type: "bot_save_bundle", ...bundle })),
+  onNotice: (text, err) => setStatusMsg(text, err),
 });
+
+let budgetSheetOpen = false;
+function openBudgetSheet() {
+  budgetSheetOpen = true;
+  ws?.send(JSON.stringify({ type: "budget_get" }));
+}
 
 function refreshBotsTabData() {
   ws?.send(JSON.stringify({ type: "bots_list" }));
@@ -740,6 +748,23 @@ function bindSocket(socket) {
       botsTab.setThread(msg.id, msg.entries);
     } else if (msg.type === "bot_unread") {
       if (!document.body.classList.contains("bots-only")) setBotsUnread(true);
+    } else if (msg.type === "budget_summary") {
+      if (budgetSheetOpen) {
+        showBudgetSheet(msg, {
+          onSave: (patch) => ws?.send(JSON.stringify({ type: "budget_save", ...patch })),
+          onFlushDigest: () => ws?.send(JSON.stringify({ type: "digest_flush" })),
+          onQuickStart: () => {
+            budgetSheetOpen = false;
+            openOnboarding?.();
+          },
+        });
+      }
+    } else if (msg.type === "morning_digest") {
+      if (msg.text) {
+        setMode("bots");
+        setStatusMsg(`Morning Digest (${msg.count} items)`);
+        openSheet(`<h3>Morning Digest</h3><div class="setGuide" style="white-space:pre-wrap">${msg.text.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c])}</div><button type="button" class="opt" data-close><span class="lbl">OK</span></button>`);
+      }
     } else if (msg.type === "tool_approval") {
       renderActionBar(actionBar, ["Allow", "Deny"], (label) => {
         ws.send(JSON.stringify({ type: "approval", id: msg.id, decision: label }));
@@ -1053,6 +1078,7 @@ async function openSettings() {
     onTheme: applyTheme,
     onLadder: () => ladder.open(),
     onBots: openBotsSheet,
+    onBudget: openBudgetSheet,
     onGlossary: () => openGlossary(),
     remote: remoteAccessRow(remoteStatus),
     releaseWatch: releaseWatchStatus,

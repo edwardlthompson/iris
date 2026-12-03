@@ -39,6 +39,7 @@ export async function executeSchedule(
       role: "schedule",
       text: out.text,
       model: out.model,
+      why: picked.reason,
       costUsd: out.usage.costUsd,
       ok: true,
     });

@@ -21,6 +21,13 @@ import { withTempWorktree } from "./pool-worktree.js";
 import { appendRepoMemory, readRepoMemory } from "./repo-memory.js";
 import { findSymbolInRepo } from "./symbol-index.js";
 import { inferBotArchetype, rankVeniceBotModels, selectBestBotModel } from "./bot-router.js";
+import {
+  getBudgetSummary,
+  recordRoutingSavings,
+  saveBudgetConfig,
+  shouldSoftThrottle,
+} from "./budget-guard.js";
+import { flushMorningDigest, isQuietHours, queueDigestItem } from "./quiet-digest.js";
 
 const dirs: string[] = [];
 const savedHome = process.env.IRIS_HOME;
@@ -66,20 +73,16 @@ describe("Iris first-class agent features", () => {
     expect(readFileSync(join(repo, "a.txt"), "utf8").trim()).toBe("v1");
   });
 
-  it(
-    "isolates edits in a temporary git worktree and returns the diff",
-    async () => {
-      const repo = initTempGitRepo();
-      const out = await withTempWorktree(async (wtPath) => {
-        writeFileSync(join(wtPath, "a.txt"), "from worktree\n", "utf8");
-        return "done";
-      }, repo);
-      expect(out.result).toBe("done");
-      expect(out.diff).toContain("+from worktree");
-      expect(readFileSync(join(repo, "a.txt"), "utf8").trim()).toBe("v1");
-    },
-    15_000,
-  );
+  it("isolates edits in a temporary git worktree and returns the diff", async () => {
+    const repo = initTempGitRepo();
+    const out = await withTempWorktree(async (wtPath) => {
+      writeFileSync(join(wtPath, "a.txt"), "from worktree\n", "utf8");
+      return "done";
+    }, repo);
+    expect(out.result).toBe("done");
+    expect(out.diff).toContain("+from worktree");
+    expect(readFileSync(join(repo, "a.txt"), "utf8").trim()).toBe("v1");
+  }, 15_000);
 
   it("persists cross-agent project memory per repo", () => {
     const home = mkdtempSync(join(tmpdir(), "iris-home-mem-"));
@@ -182,5 +185,35 @@ describe("Iris first-class agent features", () => {
     });
     expect(picked.archetype).toBe("research");
     expect(picked.modelId).toMatch(/^pool:venice\//);
+  });
+
+  it("enforces budget soft-throttle, tracks routing savings, and queues/flushes Quiet Hours digest", () => {
+    const home = mkdtempSync(join(tmpdir(), "iris-home-budget-"));
+    dirs.push(home);
+    process.env.IRIS_HOME = home;
+
+    const cfg = saveBudgetConfig({
+      monthlyCapUsd: 20,
+      softThrottlePct: 80,
+      quietHours: { enabled: true, startHour: 23, endHour: 7 },
+    });
+    expect(shouldSoftThrottle(15, cfg)).toBe(false);
+    expect(shouldSoftThrottle(16.5, cfg)).toBe(true);
+
+    const saved = recordRoutingSavings("venice/gemini-3-8-flash", 0.002, 1000);
+    expect(saved).toBeGreaterThan(0);
+    const sum = getBudgetSummary(16.5);
+    expect(sum.throttled).toBe(true);
+    expect(sum.turns30d).toBe(1);
+
+    expect(isQuietHours(cfg.quietHours, new Date(2026, 11, 2, 23, 30))).toBe(true);
+    expect(isQuietHours(cfg.quietHours, new Date(2026, 11, 2, 3, 15))).toBe(true);
+    expect(isQuietHours(cfg.quietHours, new Date(2026, 11, 2, 10, 0))).toBe(false);
+
+    queueDigestItem({ botId: "b1", name: "Morning Brief", summary: "5 AI stories", ok: true });
+    const digest = flushMorningDigest();
+    expect(digest.count).toBe(1);
+    expect(digest.text).toContain("Morning Brief");
+    expect(flushMorningDigest().count).toBe(0);
   });
 });

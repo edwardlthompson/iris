@@ -21,6 +21,7 @@ const ASSETS = [
   "./diff-sheet.js",
   "./bots-ui.js",
   "./bots-tab.js",
+  "./budget-ui.js",
   "./css/bots-tab.css",
   "./chat-ui.js",
   "./escalate-ui.js",

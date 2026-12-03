@@ -113,12 +113,20 @@ import {
 } from "./workspace-file.js";
 import { openRouterPrivacyFrom } from "./pool-privacy.js";
 import {
+  getCurrentPoolSpendUsd,
   interruptActivePool,
   probePoolStatus,
   readPoolConfig,
   runPoolTurn,
   steerPoolTurn,
 } from "./pool-runtime.js";
+import { getBudgetSummary, readBudgetConfig, saveBudgetConfig } from "./budget-guard.js";
+import {
+  flushMorningDigest,
+  isQuietHours,
+  queueDigestItem,
+  readDigestQueue,
+} from "./quiet-digest.js";
 import { createCheckpoint, listCheckpoints, rewindToCheckpoint } from "./checkpoints.js";
 import { appendRepoMemory, readRepoMemory } from "./repo-memory.js";
 import { commitRepoChanges, getRepoDiffSummary, revertRepoFile } from "./diff-review.js";
@@ -245,6 +253,14 @@ type InMsg =
     }
   | { type: "schedule_delete"; id: string }
   | { type: "schedule_run_now"; id: string }
+  | { type: "budget_get" }
+  | {
+      type: "budget_save";
+      monthlyCapUsd?: number;
+      softThrottlePct?: number;
+      quietHours?: { enabled: boolean; startHour: number; endHour: number };
+    }
+  | { type: "digest_flush" }
   | { type: "cli_install"; confirmed?: boolean; tools?: string[] }
   | { type: "cli_signin"; confirmed?: boolean; tool: string }
   | { type: "file"; name: string }
@@ -418,20 +434,36 @@ export function createControlHandler(deps: ControlDeps) {
   };
   startScheduleLoop({
     onResult: (sched, text, ok) => {
-      const title = `Iris · ${sched.name}${ok ? "" : " (failed)"}`;
-      publishTurnNotice(title, text.slice(0, 180) || "Scheduled run finished");
       const threadId = sched.botId || `sched_${sched.id}`;
       broadcast({ type: "bot_thread", id: threadId, entries: readBotThread(threadId) });
       broadcast({ type: "bot_unread", id: threadId, name: sched.name });
+      broadcast({ type: "schedules_list", schedules: listSchedules() });
+      const bcfg = readBudgetConfig();
+      if (isQuietHours(bcfg.quietHours)) {
+        queueDigestItem({ botId: threadId, name: sched.name, summary: text.slice(0, 240), ok });
+        return;
+      }
+      const title = `Iris · ${sched.name}${ok ? "" : " (failed)"}`;
+      publishTurnNotice(title, text.slice(0, 180) || "Scheduled run finished");
       broadcast({
         type: "turn_complete",
         leg: "pool",
         model: sched.name,
+        botId: threadId,
         text: text.slice(0, 180) || "Scheduled run finished",
       });
-      broadcast({ type: "schedules_list", schedules: listSchedules() });
     },
   });
+  // Auto-flush queued overnight digest once Quiet Hours end.
+  setInterval(() => {
+    const bcfg = readBudgetConfig();
+    if (isQuietHours(bcfg.quietHours)) return;
+    if (!readDigestQueue().length) return;
+    const digest = flushMorningDigest();
+    if (!digest.count) return;
+    publishTurnNotice("Iris · Morning Digest", `${digest.count} overnight briefing(s) ready`);
+    broadcast({ type: "morning_digest", ...digest });
+  }, 60_000).unref();
   // The run card follows the stage live: no waiting for the next chat poll, which probes the IDEs and can take seconds.
   stageSink = (stage) => broadcast({ type: "run_stage", stage, busy: stage !== null });
 
@@ -1128,6 +1160,7 @@ export function createControlHandler(deps: ControlDeps) {
         role: "bot",
         text: out.text,
         model: out.model,
+        why: picked.reason,
         costUsd: out.usage.costUsd,
         ok: true,
       });
@@ -1218,6 +1251,36 @@ export function createControlHandler(deps: ControlDeps) {
         stopReason: res.ok ? "end_turn" : "error",
         text: res.text,
         detail: res.text.slice(0, 4000),
+      });
+      return;
+    }
+
+    if (msg.type === "budget_get") {
+      send(ws, {
+        type: "budget_summary",
+        ...getBudgetSummary(getCurrentPoolSpendUsd()),
+        digestPending: readDigestQueue().length,
+      });
+      return;
+    }
+
+    if (msg.type === "budget_save") {
+      saveBudgetConfig(msg);
+      broadcast({
+        type: "budget_summary",
+        ...getBudgetSummary(getCurrentPoolSpendUsd()),
+        digestPending: readDigestQueue().length,
+      });
+      return;
+    }
+
+    if (msg.type === "digest_flush") {
+      const digest = flushMorningDigest();
+      send(ws, { type: "morning_digest", ...digest });
+      broadcast({
+        type: "budget_summary",
+        ...getBudgetSummary(getCurrentPoolSpendUsd()),
+        digestPending: 0,
       });
       return;
     }
