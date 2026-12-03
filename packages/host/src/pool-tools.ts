@@ -83,9 +83,9 @@ export async function applyLockedDiff(diff: string, root = lockedRepo().path): P
 export async function runLockedCommand(
   cmd: string,
   root = lockedRepo().path,
-  opts?: { turbo?: boolean | undefined },
+  opts?: { turbo?: boolean | undefined; allowWorktree?: boolean | undefined },
 ): Promise<string> {
-  if (resolve(root) !== resolve(lockedRepo().path))
+  if (!opts?.allowWorktree && resolve(root) !== resolve(lockedRepo().path))
     return "Rejected: command root is not the lock.";
   if (opts?.turbo) {
     const trimmed = cmd.trim();
@@ -311,10 +311,11 @@ export const POOL_TOOLS = [
     function: {
       name: "spawn_subagents",
       description:
-        "Run up to 4 independent subagents in parallel to inspect, audit, or verify different areas of the repo concurrently (like Cursor parallel agents). Returns all subagent reports.",
+        "Run up to 4 independent subagents in parallel to inspect, audit, edit, or verify different areas of the repo concurrently. Set worktree=true to isolate each worker in its own temporary git worktree.",
       parameters: {
         type: "object",
         properties: {
+          worktree: { type: "boolean" },
           tasks: {
             type: "array",
             items: {
@@ -323,12 +324,77 @@ export const POOL_TOOLS = [
                 role: { type: "string" },
                 prompt: { type: "string" },
                 model: { type: "string" },
+                worktree: { type: "boolean" },
               },
               required: ["role", "prompt"],
             },
           },
         },
         required: ["tasks"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "update_plan",
+      description:
+        "Show a live progress checklist in the Iris UI (2-8 short steps with status: pending, in_progress, done, or failed).",
+      parameters: {
+        type: "object",
+        properties: {
+          steps: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                title: { type: "string" },
+                status: { type: "string", enum: ["pending", "in_progress", "done", "failed"] },
+              },
+              required: ["title", "status"],
+            },
+          },
+        },
+        required: ["steps"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "save_memory",
+      description:
+        "Save a durable project preference, architecture rule, or gotcha to cross-agent repo memory so future turns remember it.",
+      parameters: {
+        type: "object",
+        properties: { note: { type: "string" } },
+        required: ["note"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "web_search",
+      description:
+        "Search the public web for up-to-date library docs, APIs, or error solutions. Returns top titles, URLs, and snippets.",
+      parameters: {
+        type: "object",
+        properties: { query: { type: "string" } },
+        required: ["query"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "web_fetch",
+      description:
+        "Fetch a public http(s) documentation page and return clean readable text (capped at 12,000 chars).",
+      parameters: {
+        type: "object",
+        properties: { url: { type: "string" } },
+        required: ["url"],
       },
     },
   },

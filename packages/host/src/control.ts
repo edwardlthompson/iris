@@ -113,6 +113,8 @@ import {
 } from "./workspace-file.js";
 import { openRouterPrivacyFrom } from "./pool-privacy.js";
 import { interruptActivePool, readPoolConfig, runPoolTurn, steerPoolTurn } from "./pool-runtime.js";
+import { createCheckpoint, listCheckpoints, rewindToCheckpoint } from "./checkpoints.js";
+import { appendRepoMemory, readRepoMemory } from "./repo-memory.js";
 import {
   antigravityBrainBusy,
   latestAntigravityActivity,
@@ -171,6 +173,7 @@ type InMsg =
   | { type: "save_leg_key"; envVar?: string; apiKey?: string }
   | { type: "logout_leg"; leg?: string; envVar?: string }
   | { type: "stop" }
+  | { type: "rewind"; id?: string }
   | { type: "cli_install"; confirmed?: boolean; tools?: string[] }
   | { type: "cli_signin"; confirmed?: boolean; tool: string }
   | { type: "file"; name: string }
@@ -963,10 +966,56 @@ export function createControlHandler(deps: ControlDeps) {
       stopCliRuns();
       interruptActiveClaude();
       interruptActivePool();
+      broadcast({ type: "plan_update", steps: [] });
+      return;
+    }
+
+    if (msg.type === "rewind") {
+      const res = await rewindToCheckpoint(msg.id, lockedRepo().path);
+      send(ws, {
+        type: "prompt_result",
+        leg: "iris",
+        stopReason: res.ok ? "end_turn" : "error",
+        text: res.message,
+        detail: res.message,
+      });
+      if (res.ok)
+        broadcast({
+          type: "checkpoint_ready",
+          checkpoint: listCheckpoints(lockedRepo().path)[0] ?? null,
+        });
       return;
     }
 
     if (msg.type === "prompt") {
+      const trimmedPrompt = msg.text.trim();
+      if (/^\/rewind(?:\s+([a-f0-9]+))?$/i.test(trimmedPrompt)) {
+        const id = /^\/rewind\s+([a-f0-9]+)$/i.exec(trimmedPrompt)?.[1];
+        const res = await rewindToCheckpoint(id, lockedRepo().path);
+        send(ws, {
+          type: "prompt_result",
+          leg: "iris",
+          stopReason: res.ok ? "end_turn" : "error",
+          text: res.message,
+          detail: res.message,
+        });
+        return;
+      }
+      if (/^\/remember(?:\s+([\s\S]+))?$/i.test(trimmedPrompt)) {
+        const note = /^\/remember\s+([\s\S]+)$/i.exec(trimmedPrompt)?.[1]?.trim() || "";
+        const reply = note
+          ? appendRepoMemory(note, lockedRepo().path)
+          : readRepoMemory(lockedRepo().path) ||
+            "No project memory saved yet. Use `/remember <note>`.";
+        send(ws, {
+          type: "prompt_result",
+          leg: "iris",
+          stopReason: "end_turn",
+          text: reply,
+          detail: reply,
+        });
+        return;
+      }
       let escalationNote: string | null = null;
       if (msg.escalate) {
         const plan = planEscalation(lastRun, turnsInFlight > 0);
@@ -1143,6 +1192,7 @@ export function createControlHandler(deps: ControlDeps) {
           let runStarted = false;
           try {
             if (leg === "claude") {
+              void createCheckpoint(msg.text, lock.path).catch(() => null);
               const model = pick.id.slice(pick.id.indexOf(":") + 1);
               const approval =
                 parseApprovalLevel((await readPrefs(files.prefs)).approval) ??
@@ -1204,16 +1254,22 @@ export function createControlHandler(deps: ControlDeps) {
                 parseApprovalLevel((await readPrefs(files.prefs)).approval) ??
                 DEFAULT_APPROVAL_LEVEL;
               const turbo = approval === "turbo";
+              const cp = await createCheckpoint(msg.text, lock.path).catch(() => null);
               const out = await runPoolTurn(prompt, model, {
                 images: msg.images,
                 turbo,
                 chatKey: activeChat.get(ws) ?? "unified",
                 newChat: Boolean(msg.newChat || pendingNewChat),
-                onEvent: (event) =>
+                onEvent: (event) => {
+                  if (event.kind === "plan" && Array.isArray(event.steps)) {
+                    broadcast({ type: "plan_update", steps: event.steps });
+                    return;
+                  }
                   streamLegStep(streamId, {
                     ...(event as Parameters<typeof streamLegStep>[1]),
                     at: Date.now(),
-                  }),
+                  });
+                },
                 onApproval: turbo
                   ? async () => true
                   : (summary) =>
@@ -1225,6 +1281,9 @@ export function createControlHandler(deps: ControlDeps) {
                       }),
               });
               pendingNewChat = false;
+              broadcast({ type: "plan_update", steps: [] });
+              if (cp)
+                broadcast({ type: "checkpoint_ready", checkpoint: { id: cp.id, label: cp.label } });
               rememberTurn("pool", msg.text, out.text, { startedAt: turnStartedAt });
               send(ws, {
                 type: "prompt_result",
