@@ -288,6 +288,8 @@ export function createBotsTab(rootEl, actions) {
     }
   });
 
+  render();
+
   return {
     setData({ bots: b, schedules: s, ladder } = {}) {
       if (b) bots = b;
