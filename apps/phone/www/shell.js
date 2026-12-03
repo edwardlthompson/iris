@@ -162,7 +162,7 @@ function bindComposerGrow() {
 }
 
 export function setMode(next) {
-  mode = next === "pane" || next === "files" ? next : "chat";
+  mode = next === "pane" || next === "files" || next === "bots" ? next : "chat";
   store.set("mode", mode);
   saveRepoState({ mode });
   applyViews();
