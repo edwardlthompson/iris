@@ -43,7 +43,7 @@ import {
 } from "./cli-leg-shared.js";
 import { createCliUsageStore } from "./cli-usage-store.js";
 import { limitFromTurn, normalizeCliUsage } from "./cli-usage.js";
-import { stopCliRuns, trackCliRun } from "./cli-active-run.js";
+import { hasActiveCliRun, stopCliRuns, trackCliRun } from "./cli-active-run.js";
 import { createCliRunRegistry, reapStaleCliRuns } from "./cli-run-registry.js";
 import { listProcessLines } from "./process-table.js";
 import { cliConfigFor, type CliLegId } from "./cli-leg-specs.js";
@@ -395,7 +395,7 @@ export function createControlHandler(deps: ControlDeps) {
 
   // A Claude Code turn that started outside Iris ends here; skip if Iris itself is mid-turn so we never emit a premature turn_complete.
   startClaudeActivityWatch((done) => {
-    if (running || activeCliRun()) return;
+    if (turnsInFlight > 0 || hasActiveCliRun()) return;
     broadcast({
       type: "turn_complete",
       leg: "claude",
@@ -1197,6 +1197,11 @@ export function createControlHandler(deps: ControlDeps) {
               const out = await runPoolTurn(prompt, model, {
                 images: msg.images,
                 turbo,
+                onEvent: (event) =>
+                  streamLegStep(streamId, {
+                    ...(event as Parameters<typeof streamLegStep>[1]),
+                    at: Date.now(),
+                  }),
                 onApproval: turbo
                   ? async () => true
                   : (summary) =>
