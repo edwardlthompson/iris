@@ -5,6 +5,7 @@ import {
   recordScheduleRun,
   type IrisSchedule,
 } from "./bots-schedules.js";
+import { selectBestBotModel } from "./bot-router.js";
 import { runPoolTurn } from "./pool-runtime.js";
 
 export type ScheduleRunnerCallbacks = {
@@ -18,12 +19,15 @@ export async function executeSchedule(
 ): Promise<{ ok: boolean; text: string }> {
   const bot = sched.botId ? listBots().find((b) => b.id === sched.botId) : undefined;
   const mode = bot?.mode ?? sched.mode;
-  const model = sched.model || bot?.model || "pool:venice/openai-gpt-4o-mini-2024-07-18";
   const fullPrompt = bot?.systemPrompt
     ? `Persona (${bot.name}): ${bot.systemPrompt}\n\nTask: ${sched.prompt}`
     : sched.prompt;
+  const picked = await selectBestBotModel({
+    prompt: fullPrompt,
+    pinnedModel: sched.model || bot?.model,
+  });
   try {
-    const out = await runPoolTurn(fullPrompt, model, {
+    const out = await runPoolTurn(fullPrompt, picked.modelId, {
       turbo: mode === "repo",
       chatOnly: mode === "chat",
       chatKey: `sched:${sched.id}`,

@@ -20,6 +20,7 @@ import { webFetchUrl } from "./pool-web.js";
 import { withTempWorktree } from "./pool-worktree.js";
 import { appendRepoMemory, readRepoMemory } from "./repo-memory.js";
 import { findSymbolInRepo } from "./symbol-index.js";
+import { inferBotArchetype, rankVeniceBotModels, selectBestBotModel } from "./bot-router.js";
 
 const dirs: string[] = [];
 const savedHome = process.env.IRIS_HOME;
@@ -149,5 +150,27 @@ describe("Iris first-class agent features", () => {
     );
     const cfgs = loadMcpServerConfigs(repo);
     expect(cfgs.some((c) => c.name === "demo")).toBe(true);
+  });
+
+  it("ranks Venice chatbot models dynamically from live benchmark snapshot", async () => {
+    expect(inferBotArchetype("Summarize today's AI news headlines")).toBe("research");
+    expect(inferBotArchetype("Analyze legal and financial tradeoffs")).toBe("reasoning");
+    expect(inferBotArchetype("Quick tldr reminder")).toBe("fast");
+    expect(inferBotArchetype("Let's brainstorm podcast topics")).toBe("chat");
+
+    const sample = [
+      "venice/claude-opus-5-5",
+      "venice/gemini-4-neon",
+      "venice/claude-sonnet-5-5",
+      "venice/openai-gpt-62-astra-pro",
+    ];
+    const ranked = rankVeniceBotModels("chat", sample);
+    expect(ranked.length).toBeGreaterThan(0);
+    const picked = await selectBestBotModel({
+      prompt: "Summarize today's AI news headlines",
+      availableModels: sample,
+    });
+    expect(picked.archetype).toBe("research");
+    expect(picked.modelId).toMatch(/^pool:venice\//);
   });
 });
