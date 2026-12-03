@@ -115,6 +115,16 @@ import { openRouterPrivacyFrom } from "./pool-privacy.js";
 import { interruptActivePool, readPoolConfig, runPoolTurn, steerPoolTurn } from "./pool-runtime.js";
 import { createCheckpoint, listCheckpoints, rewindToCheckpoint } from "./checkpoints.js";
 import { appendRepoMemory, readRepoMemory } from "./repo-memory.js";
+import { commitRepoChanges, getRepoDiffSummary, revertRepoFile } from "./diff-review.js";
+import {
+  deleteBot,
+  deleteSchedule,
+  listBots,
+  listSchedules,
+  saveBot,
+  saveSchedule,
+} from "./bots-schedules.js";
+import { executeSchedule, startScheduleLoop } from "./schedule-runner.js";
 import {
   antigravityBrainBusy,
   latestAntigravityActivity,
@@ -174,6 +184,36 @@ type InMsg =
   | { type: "logout_leg"; leg?: string; envVar?: string }
   | { type: "stop" }
   | { type: "rewind"; id?: string }
+  | { type: "diff_review" }
+  | { type: "diff_revert_file"; path: string }
+  | { type: "diff_commit"; message: string }
+  | { type: "bots_list" }
+  | {
+      type: "bot_save";
+      id?: string;
+      name: string;
+      systemPrompt: string;
+      model?: string;
+      mode?: "chat" | "repo";
+      webSearch?: boolean;
+    }
+  | { type: "bot_delete"; id: string }
+  | { type: "bot_run"; id: string; text: string }
+  | { type: "schedules_list" }
+  | {
+      type: "schedule_save";
+      id?: string;
+      name: string;
+      cron: string;
+      prompt: string;
+      botId?: string;
+      model?: string;
+      mode?: "chat" | "repo";
+      notifyOn?: "always" | "error";
+      enabled?: boolean;
+    }
+  | { type: "schedule_delete"; id: string }
+  | { type: "schedule_run_now"; id: string }
   | { type: "cli_install"; confirmed?: boolean; tools?: string[] }
   | { type: "cli_signin"; confirmed?: boolean; tool: string }
   | { type: "file"; name: string }
@@ -345,6 +385,19 @@ export function createControlHandler(deps: ControlDeps) {
   const broadcast = (obj: unknown) => {
     for (const sock of sockets) send(sock, obj);
   };
+  startScheduleLoop({
+    onResult: (sched, text, ok) => {
+      const title = `Iris · ${sched.name}${ok ? "" : " (failed)"}`;
+      publishTurnNotice(title, text.slice(0, 180) || "Scheduled run finished");
+      broadcast({
+        type: "turn_complete",
+        leg: "pool",
+        model: sched.name,
+        text: text.slice(0, 180) || "Scheduled run finished",
+      });
+      broadcast({ type: "schedules_list", schedules: listSchedules() });
+    },
+  });
   // The run card follows the stage live: no waiting for the next chat poll, which probes the IDEs and can take seconds.
   stageSink = (stage) => broadcast({ type: "run_stage", stage, busy: stage !== null });
 
@@ -987,8 +1040,222 @@ export function createControlHandler(deps: ControlDeps) {
       return;
     }
 
+    if (msg.type === "diff_review") {
+      send(ws, { type: "diff_review", ...(await getRepoDiffSummary(lockedRepo().path)) });
+      return;
+    }
+
+    if (msg.type === "diff_revert_file") {
+      const res = await revertRepoFile(msg.path, lockedRepo().path);
+      send(ws, { type: "diff_action_result", action: "revert", ...res });
+      send(ws, { type: "diff_review", ...(await getRepoDiffSummary(lockedRepo().path)) });
+      return;
+    }
+
+    if (msg.type === "diff_commit") {
+      const res = await commitRepoChanges(msg.message, lockedRepo().path);
+      send(ws, { type: "diff_action_result", action: "commit", ...res });
+      send(ws, { type: "diff_review", ...(await getRepoDiffSummary(lockedRepo().path)) });
+      return;
+    }
+
+    if (msg.type === "bots_list") {
+      send(ws, { type: "bots_list", bots: listBots() });
+      return;
+    }
+
+    if (msg.type === "bot_save") {
+      const bot = saveBot(msg);
+      broadcast({ type: "bots_list", bots: listBots(), saved: bot });
+      return;
+    }
+
+    if (msg.type === "bot_delete") {
+      deleteBot(msg.id);
+      broadcast({ type: "bots_list", bots: listBots() });
+      return;
+    }
+
+    if (msg.type === "bot_run") {
+      const bot = listBots().find((b) => b.id === msg.id);
+      if (!bot) {
+        send(ws, { type: "error", reason: "bot_not_found", detail: "Bot not found." });
+        return;
+      }
+      const promptText = `Persona (${bot.name}): ${bot.systemPrompt}\n\nUser: ${msg.text}`;
+      const out = await runPoolTurn(
+        promptText,
+        bot.model || "pool:venice/openai-gpt-4o-mini-2024-07-18",
+        {
+          turbo: bot.mode === "repo",
+          chatOnly: bot.mode === "chat",
+          chatKey: `bot:${bot.id}`,
+        },
+      );
+      send(ws, {
+        type: "prompt_result",
+        leg: "pool",
+        model: `${bot.name} (${out.model})`,
+        turnUsage: out.usage,
+        stopReason: out.stopReason,
+        text: out.text,
+        detail: out.text.slice(0, 4000),
+      });
+      return;
+    }
+
+    if (msg.type === "schedules_list") {
+      send(ws, { type: "schedules_list", schedules: listSchedules() });
+      return;
+    }
+
+    if (msg.type === "schedule_save") {
+      const sched = saveSchedule(msg);
+      broadcast({ type: "schedules_list", schedules: listSchedules(), saved: sched });
+      return;
+    }
+
+    if (msg.type === "schedule_delete") {
+      deleteSchedule(msg.id);
+      broadcast({ type: "schedules_list", schedules: listSchedules() });
+      return;
+    }
+
+    if (msg.type === "schedule_run_now") {
+      const sched = listSchedules().find((s) => s.id === msg.id);
+      if (!sched) {
+        send(ws, { type: "error", reason: "schedule_not_found", detail: "Schedule not found." });
+        return;
+      }
+      const res = await executeSchedule(sched, {
+        onResult: (s, text, ok) => {
+          publishTurnNotice(`Iris · ${s.name}${ok ? "" : " (failed)"}`, text.slice(0, 180));
+        },
+      });
+      broadcast({ type: "schedules_list", schedules: listSchedules() });
+      send(ws, {
+        type: "prompt_result",
+        leg: "pool",
+        model: sched.name,
+        stopReason: res.ok ? "end_turn" : "error",
+        text: res.text,
+        detail: res.text.slice(0, 4000),
+      });
+      return;
+    }
+
     if (msg.type === "prompt") {
       const trimmedPrompt = msg.text.trim();
+      if (/^\/bot(?:\s+([\s\S]+))?$/i.test(trimmedPrompt)) {
+        const arg = /^\/bot\s+([\s\S]+)$/i.exec(trimmedPrompt)?.[1]?.trim() || "list";
+        let reply = "";
+        if (/^add\s+/i.test(arg)) {
+          const [name, ...rest] = arg.replace(/^add\s+/i, "").split("|");
+          if (!name?.trim() || !rest.length) {
+            reply = "Usage: `/bot add <name> | <system prompt>`";
+          } else {
+            const b = saveBot({
+              name: name.trim(),
+              systemPrompt: rest.join("|").trim(),
+              mode: "chat",
+            });
+            reply = `Saved bot **${b.name}** (\`${b.id}\`, chat-only). Run with \`/bot run ${b.name} | <message>\`.`;
+            broadcast({ type: "bots_list", bots: listBots() });
+          }
+        } else if (/^del\s+/i.test(arg)) {
+          const id = arg.replace(/^del\s+/i, "").trim();
+          reply = deleteBot(id) ? `Deleted bot \`${id}\`.` : `Bot \`${id}\` not found.`;
+          broadcast({ type: "bots_list", bots: listBots() });
+        } else if (/^run\s+/i.test(arg)) {
+          const [target, ...rest] = arg.replace(/^run\s+/i, "").split("|");
+          const bot = listBots().find(
+            (b) => b.id === target?.trim() || b.name.toLowerCase() === target?.trim().toLowerCase(),
+          );
+          if (!bot || !rest.length) {
+            reply = "Usage: `/bot run <name or id> | <message>`";
+          } else {
+            const out = await runPoolTurn(
+              `Persona (${bot.name}): ${bot.systemPrompt}\n\nUser: ${rest.join("|").trim()}`,
+              bot.model || "pool:venice/openai-gpt-4o-mini-2024-07-18",
+              {
+                turbo: bot.mode === "repo",
+                chatOnly: bot.mode === "chat",
+                chatKey: `bot:${bot.id}`,
+              },
+            );
+            reply = out.text;
+          }
+        } else {
+          const bots = listBots();
+          reply = bots.length
+            ? bots
+                .map(
+                  (b) =>
+                    `- **${b.name}** (\`${b.id}\`, ${b.mode}) — ${b.systemPrompt.slice(0, 80)}`,
+                )
+                .join("\n")
+            : "No bots yet. Create one with `/bot add Morning Brief | Summarize top AI & tech news in 5 bullets`.";
+        }
+        send(ws, {
+          type: "prompt_result",
+          leg: "iris",
+          stopReason: "end_turn",
+          text: reply,
+          detail: reply,
+        });
+        return;
+      }
+      if (/^\/schedule(?:\s+([\s\S]+))?$/i.test(trimmedPrompt)) {
+        const arg = /^\/schedule\s+([\s\S]+)$/i.exec(trimmedPrompt)?.[1]?.trim() || "list";
+        let reply = "";
+        if (/^add\s+/i.test(arg)) {
+          const [cron, name, ...rest] = arg.replace(/^add\s+/i, "").split("|");
+          if (!cron?.trim() || !name?.trim() || !rest.length) {
+            reply =
+              "Usage: `/schedule add <5-field cron> | <name> | <prompt>` (e.g. `0 7 * * * | Morning Brief | Summarize today's AI news`)";
+          } else {
+            const s = saveSchedule({
+              cron: cron.trim(),
+              name: name.trim(),
+              prompt: rest.join("|").trim(),
+              mode: "chat",
+            });
+            reply = `Scheduled **${s.name}** (\`${s.id}\`, \`${s.cron}\`).`;
+            broadcast({ type: "schedules_list", schedules: listSchedules() });
+          }
+        } else if (/^del\s+/i.test(arg)) {
+          const id = arg.replace(/^del\s+/i, "").trim();
+          reply = deleteSchedule(id)
+            ? `Deleted schedule \`${id}\`.`
+            : `Schedule \`${id}\` not found.`;
+          broadcast({ type: "schedules_list", schedules: listSchedules() });
+        } else if (/^run\s+/i.test(arg)) {
+          const id = arg.replace(/^run\s+/i, "").trim();
+          const s = listSchedules().find(
+            (x) => x.id === id || x.name.toLowerCase() === id.toLowerCase(),
+          );
+          if (!s) reply = `Schedule \`${id}\` not found.`;
+          else reply = (await executeSchedule(s)).text;
+        } else {
+          const items = listSchedules();
+          reply = items.length
+            ? items
+                .map(
+                  (s) =>
+                    `- **${s.name}** (\`${s.id}\`) · \`${s.cron}\` · ${s.enabled ? "on" : "paused"}${s.lastStatus ? ` · last: ${s.lastStatus}` : ""}`,
+                )
+                .join("\n")
+            : "No schedules yet. Create one with `/schedule add 0 7 * * * | Morning Brief | Summarize today's AI news`.";
+        }
+        send(ws, {
+          type: "prompt_result",
+          leg: "iris",
+          stopReason: "end_turn",
+          text: reply,
+          detail: reply,
+        });
+        return;
+      }
       if (/^\/rewind(?:\s+([a-f0-9]+))?$/i.test(trimmedPrompt)) {
         const id = /^\/rewind\s+([a-f0-9]+)$/i.exec(trimmedPrompt)?.[1];
         const res = await rewindToCheckpoint(id, lockedRepo().path);
