@@ -1,7 +1,11 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import {
   applyLockedDiff,
+  deleteLockedFile,
+  editLockedFile,
   execPoolTool,
+  grepLockedFiles,
+  listLockedFiles,
   POOL_TOOLS,
   runLockedCommand,
   userContent,
@@ -172,12 +176,70 @@ type ChatMessage = {
   tool_call_id?: string;
 };
 
+const poolSessions = new Map<string, ChatMessage[]>();
+let activePool: { controller: AbortController; steerQueue: string[] } | null = null;
+
+/** Stop the active Venice/LiteLLM pool turn immediately (wired to the Stop button). */
+export function interruptActivePool(): boolean {
+  if (!activePool) return false;
+  activePool.controller.abort();
+  return true;
+}
+
+/** Queue a mid-turn steer message for the active Venice/LiteLLM pool turn. */
+export function steerPoolTurn(text: string): boolean {
+  if (!activePool) return false;
+  activePool.steerQueue.push(text);
+  return true;
+}
+
+/** Clear saved multi-turn history for a chat (or all chats). */
+export function clearPoolSession(chatKey?: string): void {
+  if (chatKey) poolSessions.delete(chatKey);
+  else poolSessions.clear();
+}
+
+/** Keep total context well under model limits by trimming older tool outputs while keeping recent steps intact. */
+function pruneMessages(messages: ChatMessage[], maxChars = 90_000): void {
+  const size = () =>
+    messages.reduce(
+      (sum, m) =>
+        sum +
+        (typeof m.content === "string" ? m.content.length : JSON.stringify(m.content || "").length),
+      0,
+    );
+  if (size() <= maxChars) return;
+  const keepTail = 8;
+  for (let i = 1; i < Math.max(1, messages.length - keepTail); i += 1) {
+    const m = messages[i];
+    if (m?.role === "tool" && typeof m.content === "string" && m.content.length > 500) {
+      m.content = `${m.content.slice(0, 400)}\n…[trimmed older tool output]`;
+      if (size() <= maxChars) break;
+    }
+  }
+}
+
+function saveSessionTurn(
+  chatKey: string | undefined,
+  userPrompt: string,
+  assistantReply: string,
+): void {
+  if (!chatKey) return;
+  const hist = poolSessions.get(chatKey) ?? [];
+  hist.push({ role: "user", content: userPrompt.slice(0, 4000) });
+  hist.push({ role: "assistant", content: assistantReply.slice(0, 4000) });
+  while (hist.length > 20) hist.splice(0, 2);
+  poolSessions.set(chatKey, hist);
+}
+
 export async function runPoolTurn(
   prompt: string,
   modelId?: string,
   opts?: {
     images?: PoolImage[] | undefined;
     turbo?: boolean | undefined;
+    chatKey?: string | undefined;
+    newChat?: boolean | undefined;
     onApproval?: ((summary: string) => Promise<boolean>) | undefined;
     onEvent?: ((event: Record<string, unknown>) => void) | undefined;
   },
@@ -200,13 +262,16 @@ export async function runPoolTurn(
     rawModel && rawModel !== "default"
       ? rawModel
       : status.defaultModel || status.models[0] || "venice/default";
+  if (opts?.newChat && opts.chatKey) poolSessions.delete(opts.chatKey);
+  const prior = opts?.chatKey ? (poolSessions.get(opts.chatKey) ?? []) : [];
   const messages: ChatMessage[] = [
     {
       role: "system",
       content: opts?.turbo
-        ? "You are the frontier model Iris selected. Edit and verify the locked repo the way a coding agent does. Patches and commands run immediately in Turbo mode (no approval wait). Do not read the same file twice. Keep the final reply concise and factual."
-        : "You are the frontier model Iris selected. Edit the locked repo the way a coding agent does. Read a line window once, then propose_patch. A patch is applied immediately. propose_command still waits for approval. Do not read the same file twice. The final reply is one or two sentences about what changed. Do not narrate tool calls or say the patch is waiting.",
+        ? "You are the frontier coding agent Iris selected. Use list_files, grep_search, read_file, edit_file, write_file, delete_file, and propose_command to inspect, edit, and verify the locked repo. Prefer edit_file over propose_patch for targeted changes and write_file for new files. All edits and commands run immediately in Turbo mode. Keep the final reply concise and factual."
+        : "You are the frontier coding agent Iris selected. Use list_files, grep_search, read_file, edit_file, write_file, propose_patch, and propose_command to work in the locked repo. Prefer edit_file for targeted edits. propose_command waits for approval. Keep the final reply concise and factual.",
     },
+    ...prior,
     { role: "user", content: userContent(prompt, opts?.images) },
   ];
   const steps: string[] = [];
@@ -217,153 +282,204 @@ export async function runPoolTurn(
   let nudged = false;
   let patchRetry = false;
   const maxSteps = opts?.turbo ? 60 : 12;
-  for (let step = 0; step < maxSteps; step += 1) {
-    let res = await postPool(base, key, model, messages, tools);
-    if (!res.ok && res.status === 400 && tools) {
-      tools = false;
-      res = await postPool(base, key, model, messages, false);
-    }
-    if (!res.ok && res.status === 400 && opts?.images?.length && step === 0) {
-      messages[1] = { role: "user", content: prompt };
-      imageNote = "This model does not accept images.";
-      res = await postPool(base, key, model, messages, true);
-    }
-    if (!res.ok) {
-      const errBody = redact(await res.text().catch(() => ""));
-      throw new Error(`LiteLLM pool error (${res.status}): ${errBody.slice(0, 240)}`);
-    }
-    const costHdr = Number(res.headers.get("x-litellm-response-cost") || "0");
-    const json = (await res.json()) as {
-      model?: string;
-      choices?: Array<{ message?: ChatMessage & { content?: string } }>;
-      usage?: { prompt_tokens?: number; completion_tokens?: number };
-    };
-    const est =
-      costHdr > 0
-        ? costHdr
-        : ((json.usage?.prompt_tokens ?? 0) + (json.usage?.completion_tokens ?? 0)) * 0.000002;
-    recordSpend(est > 0 ? est : 0.0005);
-    lastModel = json.model || model;
-    const message = json.choices?.[0]?.message;
-    const calls = message?.tool_calls || [];
-    if (!calls.length) {
-      const failed = steps.some((s) => s.startsWith("propose_patch: Patch failed"));
-      if (failed && !patchRetry) {
-        patchRetry = true;
+  const controller = new AbortController();
+  const runState = { controller, steerQueue: [] as string[] };
+  activePool = runState;
+  try {
+    for (let step = 0; step < maxSteps; step += 1) {
+      if (controller.signal.aborted) {
+        return { text: "Stopped.", model: lastModel, stopReason: "cancelled", steps };
+      }
+      while (runState.steerQueue.length) {
+        const steer = runState.steerQueue.shift()!;
+        opts?.onEvent?.({ kind: "note", text: `Steered: ${steer.slice(0, 120)}` });
+        messages.push({ role: "user", content: steer });
+      }
+      pruneMessages(messages);
+      let res = await postPool(base, key, model, messages, tools, controller.signal);
+      if (!res.ok && res.status === 400 && tools) {
+        tools = false;
+        res = await postPool(base, key, model, messages, false, controller.signal);
+      }
+      if (!res.ok && res.status === 400 && opts?.images?.length && step === 0) {
+        messages[messages.length - 1] = { role: "user", content: prompt };
+        imageNote = "This model does not accept images.";
+        res = await postPool(base, key, model, messages, true, controller.signal);
+      }
+      if (!res.ok) {
+        const errBody = redact(await res.text().catch(() => ""));
+        throw new Error(`LiteLLM pool error (${res.status}): ${errBody.slice(0, 240)}`);
+      }
+      const costHdr = Number(res.headers.get("x-litellm-response-cost") || "0");
+      const json = (await res.json()) as {
+        model?: string;
+        choices?: Array<{ message?: ChatMessage & { content?: string } }>;
+        usage?: { prompt_tokens?: number; completion_tokens?: number };
+      };
+      const est =
+        costHdr > 0
+          ? costHdr
+          : ((json.usage?.prompt_tokens ?? 0) + (json.usage?.completion_tokens ?? 0)) * 0.000002;
+      recordSpend(est > 0 ? est : 0.0005);
+      lastModel = json.model || model;
+      const message = json.choices?.[0]?.message;
+      const calls = message?.tool_calls || [];
+      if (!calls.length) {
+        if (runState.steerQueue.length) {
+          messages.push({ role: "assistant", content: message?.content ?? "" });
+          continue;
+        }
+        const failed = steps.some((s) => s.startsWith("propose_patch: Patch failed"));
+        if (failed && !patchRetry) {
+          patchRetry = true;
+          messages.push({
+            role: "user",
+            content:
+              "The patch failed. Call edit_file or propose_patch once to complete the edit. Do not explain.",
+          });
+          step -= 1;
+          continue;
+        }
+        const text = (typeof message?.content === "string" ? message.content : "").trim();
+        const finalText = [text || "(empty reply)", imageNote].filter(Boolean).join("\n");
+        saveSessionTurn(opts?.chatKey, prompt, finalText);
+        return { text: finalText, model: lastModel, stopReason: "end_turn", steps };
+      }
+      messages.push({ role: "assistant", content: message?.content ?? "", tool_calls: calls });
+      if (typeof message?.content === "string" && message.content.trim()) {
+        opts?.onEvent?.({ kind: "thought", part: "text", text: message.content.trim() });
+      }
+      for (const call of calls) {
+        const name = call.function?.name || "";
+        let args: Record<string, string> = {};
+        try {
+          args = JSON.parse(call.function?.arguments || "{}") as Record<string, string>;
+        } catch {
+          /* empty args */
+        }
+        let result = "";
+        if (name === "read_file") {
+          opts?.onEvent?.({ kind: "tool", name: "read_file", detail: String(args.path || "") });
+          const rkey = `${args.path || ""}|${args.start || ""}`;
+          if (!opts?.turbo && seenReads.has(rkey)) {
+            result = "Already shown. Call edit_file or propose_patch. Do not read this file again.";
+          } else {
+            seenReads.add(rkey);
+            result = await execPoolTool(name, args);
+          }
+          steps.push(`${name}: ${String(args.path || "").slice(0, 120)}`);
+        } else if (name === "edit_file") {
+          const target = String(args.path || "");
+          opts?.onEvent?.({ kind: "edit", name: "edit_file", detail: target });
+          result = await editLockedFile(
+            target,
+            String(args.target ?? ""),
+            String(args.replacement ?? ""),
+          );
+          opts?.onEvent?.({ kind: "result", name: "edit_file", text: result.slice(0, 300) });
+          steps.push(`${name}: ${result.split("\n")[0]}`);
+        } else if (name === "propose_patch") {
+          opts?.onEvent?.({ kind: "edit", name: "propose_patch", detail: "Applying unified diff" });
+          result = await applyLockedDiff(String(args.diff || ""));
+          opts?.onEvent?.({ kind: "result", name: "propose_patch", text: result.slice(0, 300) });
+          steps.push(`${name}: ${result.split("\n")[0]}`);
+        } else if (name === "write_file") {
+          const target = String(args.path || "");
+          opts?.onEvent?.({ kind: "edit", name: "write_file", detail: target });
+          result = await writeLockedFile(target, String(args.content ?? ""));
+          opts?.onEvent?.({ kind: "result", name: "write_file", text: result.slice(0, 300) });
+          steps.push(`${name}: ${result.split("\n")[0]}`);
+        } else if (name === "delete_file") {
+          const target = String(args.path || "");
+          opts?.onEvent?.({ kind: "edit", name: "delete_file", detail: target });
+          result = await deleteLockedFile(target);
+          opts?.onEvent?.({ kind: "result", name: "delete_file", text: result.slice(0, 300) });
+          steps.push(`${name}: ${result.split("\n")[0]}`);
+        } else if (name === "list_files") {
+          const detail = String(args.path || ".");
+          opts?.onEvent?.({ kind: "tool", name: "list_files", detail });
+          result = await listLockedFiles(detail, args.pattern);
+          steps.push(`${name}: ${detail}`);
+        } else if (name === "grep_search") {
+          const q = String(args.query || "");
+          opts?.onEvent?.({ kind: "tool", name: "grep_search", detail: q });
+          result = await grepLockedFiles(q, args.path);
+          steps.push(`${name}: ${q.slice(0, 80)}`);
+        } else if (name === "propose_command") {
+          const summary = `Run ${args.command}`;
+          opts?.onEvent?.({
+            kind: "tool",
+            name: "propose_command",
+            detail: String(args.command || ""),
+          });
+          const allowed = opts?.turbo
+            ? true
+            : opts?.onApproval
+              ? await opts.onApproval(summary)
+              : false;
+          result = !allowed
+            ? "Denied"
+            : await runLockedCommand(String(args.command || ""), undefined, { turbo: opts?.turbo });
+          opts?.onEvent?.({ kind: "result", name: "propose_command", text: result.slice(0, 300) });
+          steps.push(`${name}: ${result.split("\n")[0]}`);
+        } else {
+          opts?.onEvent?.({ kind: "tool", name, detail: String(args.path || "") });
+          result = await execPoolTool(name, args);
+          steps.push(`${name}: ${String(args.path || "").slice(0, 120)}`);
+        }
+        messages.push({ role: "tool", tool_call_id: call.id, content: result.slice(0, 20000) });
+      }
+      if (
+        !opts?.turbo &&
+        !nudged &&
+        seenReads.size > 0 &&
+        !steps.some(
+          (s) =>
+            s.startsWith("edit_file") ||
+            s.startsWith("propose_patch") ||
+            s.startsWith("write_file"),
+        )
+      ) {
+        nudged = true;
         messages.push({
           role: "user",
-          content:
-            "The patch failed. Call propose_patch once with a corrected unified diff. Do not explain.",
+          content: "You have the lines. Call edit_file or write_file now. Do not read again.",
         });
-        step -= 1;
-        continue;
       }
-      const text = (typeof message?.content === "string" ? message.content : "").trim();
-      return {
-        text: [text || "(empty reply)", imageNote].filter(Boolean).join("\n"),
-        model: lastModel,
-        stopReason: "end_turn",
-        steps,
-      };
     }
-    messages.push({ role: "assistant", content: message?.content ?? "", tool_calls: calls });
-    if (typeof message?.content === "string" && message.content.trim()) {
-      opts?.onEvent?.({ kind: "thought", part: "text", text: message.content.trim() });
-    }
-    for (const call of calls) {
-      const name = call.function?.name || "";
-      let args: Record<string, string> = {};
-      try {
-        args = JSON.parse(call.function?.arguments || "{}") as Record<string, string>;
-      } catch {
-        /* empty args */
+    // If the model hit the step cap, ask for one final no-tool summary so completed work and findings are never lost.
+    messages.push({
+      role: "user",
+      content:
+        "You reached the tool step limit. Do not call any tools. Summarize everything you found, every file you changed, every check you ran, and any remaining recommendations.",
+    });
+    let summaryText = "";
+    try {
+      pruneMessages(messages);
+      const finalRes = await postPool(base, key, model, messages, false, controller.signal);
+      if (finalRes.ok) {
+        const json = (await finalRes.json()) as {
+          choices?: Array<{ message?: { content?: string } }>;
+        };
+        summaryText = (json.choices?.[0]?.message?.content || "").trim();
       }
-      let result = "";
-      if (name === "read_file") {
-        opts?.onEvent?.({ kind: "tool", name: "read_file", detail: String(args.path || "") });
-        const key = `${args.path || ""}|${args.start || ""}`;
-        if (seenReads.has(key)) {
-          result = "Already shown. Call propose_patch. Do not read this file again.";
-        } else {
-          seenReads.add(key);
-          result = await execPoolTool(name, args);
-        }
-        steps.push(`${name}: ${String(args.path || "").slice(0, 120)}`);
-      } else if (name === "propose_patch") {
-        opts?.onEvent?.({ kind: "edit", name: "propose_patch", detail: "Applying unified diff" });
-        result = await applyLockedDiff(String(args.diff || ""));
-        opts?.onEvent?.({ kind: "result", name: "propose_patch", text: result.slice(0, 300) });
-        steps.push(`${name}: ${result.split("\n")[0]}`);
-      } else if (name === "write_file") {
-        const target = String(args.path || "");
-        opts?.onEvent?.({ kind: "edit", name: "write_file", detail: target });
-        result = await writeLockedFile(target, String(args.content ?? ""));
-        opts?.onEvent?.({ kind: "result", name: "write_file", text: result.slice(0, 300) });
-        steps.push(`${name}: ${result.split("\n")[0]}`);
-      } else if (name === "propose_command") {
-        const summary = `Run ${args.command}`;
-        opts?.onEvent?.({
-          kind: "tool",
-          name: "propose_command",
-          detail: String(args.command || ""),
-        });
-        const allowed = opts?.turbo
-          ? true
-          : opts?.onApproval
-            ? await opts.onApproval(summary)
-            : false;
-        result = !allowed
-          ? "Denied"
-          : await runLockedCommand(String(args.command || ""), undefined, { turbo: opts?.turbo });
-        opts?.onEvent?.({ kind: "result", name: "propose_command", text: result.slice(0, 300) });
-        steps.push(`${name}: ${result.split("\n")[0]}`);
-      } else {
-        opts?.onEvent?.({ kind: "tool", name, detail: String(args.path || "") });
-        result = await execPoolTool(name, args);
-        steps.push(`${name}: ${String(args.path || "").slice(0, 120)}`);
-      }
-      messages.push({ role: "tool", tool_call_id: call.id, content: result.slice(0, 20000) });
+    } catch {
+      /* fall through to fallback summary */
     }
-    if (
-      !opts?.turbo &&
-      !nudged &&
-      seenReads.size > 0 &&
-      !steps.some((s) => s.startsWith("propose_patch") || s.startsWith("write_file"))
-    ) {
-      nudged = true;
-      messages.push({
-        role: "user",
-        content: "You have the lines. Call propose_patch or write_file now. Do not read again.",
-      });
+    const fallback = steps.length
+      ? `Reached the ${maxSteps}-step limit after ${steps.length} tool steps: ${steps.slice(-5).join("; ")}.`
+      : "Could not finish that edit. No patch was applied.";
+    const finalText = [summaryText || fallback, imageNote].filter(Boolean).join("\n");
+    saveSessionTurn(opts?.chatKey, prompt, finalText);
+    return { text: finalText, model: lastModel, stopReason: "end_turn", steps };
+  } catch (err) {
+    if (controller.signal.aborted) {
+      return { text: "Stopped.", model: lastModel, stopReason: "cancelled", steps };
     }
+    throw err;
+  } finally {
+    if (activePool === runState) activePool = null;
   }
-  // If the model hit the step cap, ask for one final no-tool summary so completed work and findings are never lost.
-  messages.push({
-    role: "user",
-    content:
-      "You reached the tool step limit. Do not call any tools. Summarize everything you found, every file you changed, every check you ran, and any remaining recommendations.",
-  });
-  let summaryText = "";
-  try {
-    const finalRes = await postPool(base, key, model, messages, false);
-    if (finalRes.ok) {
-      const json = (await finalRes.json()) as {
-        choices?: Array<{ message?: { content?: string } }>;
-      };
-      summaryText = (json.choices?.[0]?.message?.content || "").trim();
-    }
-  } catch {
-    /* fall through to fallback summary */
-  }
-  const fallback = steps.length
-    ? `Reached the ${maxSteps}-step limit after ${steps.length} tool steps: ${steps.slice(-5).join("; ")}.`
-    : "Could not finish that edit. No patch was applied.";
-  return {
-    text: [summaryText || fallback, imageNote].filter(Boolean).join("\n"),
-    model: lastModel,
-    stopReason: "end_turn",
-    steps,
-  };
 }
 
 async function postPool(
@@ -372,10 +488,13 @@ async function postPool(
   model: string,
   messages: ChatMessage[],
   tools: boolean,
+  abortSignal?: AbortSignal,
 ): Promise<Response> {
+  const timeout = AbortSignal.timeout(180_000);
+  const signal = abortSignal ? AbortSignal.any([abortSignal, timeout]) : timeout;
   return fetch(`${base}/v1/chat/completions`, {
     method: "POST",
-    signal: AbortSignal.timeout(180_000),
+    signal,
     headers: {
       "content-type": "application/json",
       ...(key ? { authorization: `Bearer ${key}` } : {}),
