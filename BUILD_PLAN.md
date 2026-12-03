@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 0 · LOCAL 0 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 0 · **0 open**
+**Remaining:** AGENT 1 · LOCAL 1 · CLOUD 0 · AUTO 2 · HUMAN 0 · ADB 0 · **3 open**
 <!-- /remaining-tally -->
 
 
@@ -40,7 +40,9 @@ Keywords: iris, remote, pwa, routing, acp, e2ee, litellm, pool, proteus, chrysao
 
 
 <!-- open-prs-sync:begin -->
-_No open Dependabot or Release Please PRs._
+- 🔲 [AUTO] Merge Dependabot [#31](https://github.com/edwardlthompson/iris/pull/31) (chore(deps): bump the node-dependencies group in /examples/node with 5 updates)
+- 🔲 [AUTO] Merge Dependabot [#30](https://github.com/edwardlthompson/iris/pull/30) (chore(deps-dev): bump the web-dependencies group in /examples/web with 5 updates)
+- 🔲 [AGENT][LOCAL] Merge release [#29](https://github.com/edwardlthompson/iris/pull/29) (chore(main): release 0.6.0) — scope: .
 <!-- open-prs-sync:end -->
 
 
