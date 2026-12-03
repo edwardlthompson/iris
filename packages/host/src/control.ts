@@ -132,6 +132,7 @@ import {
 } from "./bots-schedules.js";
 import { executeSchedule, startScheduleLoop } from "./schedule-runner.js";
 import { rankVeniceBotModels, selectBestBotModel } from "./bot-router.js";
+import { appendBotThread, clearBotThread, readBotThread } from "./bot-threads.js";
 import {
   antigravityBrainBusy,
   latestAntigravityActivity,
@@ -206,6 +207,29 @@ type InMsg =
     }
   | { type: "bot_delete"; id: string }
   | { type: "bot_run"; id: string; text: string }
+  | { type: "bot_thread"; id: string }
+  | { type: "bot_thread_clear"; id: string }
+  | { type: "bot_ladder" }
+  | {
+      type: "bot_save_bundle";
+      bot: {
+        id?: string;
+        name: string;
+        systemPrompt: string;
+        model?: string;
+        mode?: "chat" | "repo";
+      };
+      schedule?: {
+        id?: string;
+        name: string;
+        cron: string;
+        prompt: string;
+        mode?: "chat" | "repo";
+        notifyOn?: "always" | "error";
+        enabled?: boolean;
+      } | null;
+      deleteScheduleId?: string | null;
+    }
   | { type: "schedules_list" }
   | {
       type: "schedule_save";
@@ -396,6 +420,9 @@ export function createControlHandler(deps: ControlDeps) {
     onResult: (sched, text, ok) => {
       const title = `Iris · ${sched.name}${ok ? "" : " (failed)"}`;
       publishTurnNotice(title, text.slice(0, 180) || "Scheduled run finished");
+      const threadId = sched.botId || `sched_${sched.id}`;
+      broadcast({ type: "bot_thread", id: threadId, entries: readBotThread(threadId) });
+      broadcast({ type: "bot_unread", id: threadId, name: sched.name });
       broadcast({
         type: "turn_complete",
         leg: "pool",
@@ -1089,6 +1116,7 @@ export function createControlHandler(deps: ControlDeps) {
         send(ws, { type: "error", reason: "bot_not_found", detail: "Bot not found." });
         return;
       }
+      appendBotThread(bot.id, { role: "user", text: msg.text });
       const promptText = `Persona (${bot.name}): ${bot.systemPrompt}\n\nUser: ${msg.text}`;
       const picked = await selectBestBotModel({ prompt: promptText, pinnedModel: bot.model });
       const out = await runPoolTurn(promptText, picked.modelId, {
@@ -1096,6 +1124,14 @@ export function createControlHandler(deps: ControlDeps) {
         chatOnly: bot.mode === "chat",
         chatKey: `bot:${bot.id}`,
       });
+      appendBotThread(bot.id, {
+        role: "bot",
+        text: out.text,
+        model: out.model,
+        costUsd: out.usage.costUsd,
+        ok: true,
+      });
+      broadcast({ type: "bot_thread", id: bot.id, entries: readBotThread(bot.id) });
       send(ws, {
         type: "prompt_result",
         leg: "pool",
@@ -1105,6 +1141,44 @@ export function createControlHandler(deps: ControlDeps) {
         text: out.text,
         detail: out.text.slice(0, 4000),
       });
+      return;
+    }
+
+    if (msg.type === "bot_thread") {
+      send(ws, { type: "bot_thread", id: msg.id, entries: readBotThread(msg.id) });
+      return;
+    }
+
+    if (msg.type === "bot_thread_clear") {
+      clearBotThread(msg.id);
+      broadcast({ type: "bot_thread", id: msg.id, entries: [] });
+      return;
+    }
+
+    if (msg.type === "bot_ladder") {
+      const avail = (await probePoolStatus()).models;
+      const seen = new Set<string>();
+      const ladder = (["chat", "research", "reasoning", "fast"] as const).flatMap((arch) =>
+        rankVeniceBotModels(arch, avail)
+          .slice(0, 4)
+          .filter((m) => {
+            if (seen.has(m.modelId)) return false;
+            seen.add(m.modelId);
+            return true;
+          }),
+      );
+      send(ws, { type: "bot_ladder", ladder });
+      return;
+    }
+
+    if (msg.type === "bot_save_bundle") {
+      const savedBot = saveBot(msg.bot);
+      if (msg.deleteScheduleId) deleteSchedule(msg.deleteScheduleId);
+      if (msg.schedule) {
+        saveSchedule({ ...msg.schedule, botId: savedBot.id, model: savedBot.model });
+      }
+      broadcast({ type: "bots_list", bots: listBots(), saved: savedBot });
+      broadcast({ type: "schedules_list", schedules: listSchedules() });
       return;
     }
 

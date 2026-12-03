@@ -14,7 +14,7 @@ const store = {
 
 let mode = (() => {
   const m = store.get("mode");
-  return m === "pane" || m === "files" ? m : "chat";
+  return m === "pane" || m === "files" || m === "bots" ? m : "chat";
 })();
 if (store.get("composer") === "collapsed") document.body.classList.add("composer-collapsed");
 
@@ -25,22 +25,31 @@ function isLandscape() {
 export function applyViews() {
   const chat = $("chatView");
   const pane = $("paneView");
+  const bots = $("botsView");
   const dual = mode === "pane";
   document.body.classList.toggle("tablet-dash", true);
   document.body.classList.toggle("dual-pane", dual);
   document.body.classList.toggle("files-only", mode === "files");
+  document.body.classList.toggle("bots-only", mode === "bots");
   chat?.classList.toggle("active", mode === "chat" || dual);
   pane?.classList.toggle("active", mode === "files" || dual);
+  bots?.classList.toggle("active", mode === "bots");
   for (const [id, on] of [
     ["tabChat", mode === "chat"],
     ["tabPane", mode === "pane"],
     ["tabFiles", mode === "files"],
+    ["tabBots", mode === "bots"],
   ]) {
     const el = $(id);
     if (!el) continue;
     el.classList.toggle("on", on);
     el.setAttribute("aria-selected", on ? "true" : "false");
   }
+}
+
+export function setBotsUnread(on) {
+  const el = $("botsBadge");
+  if (el) el.hidden = !on;
 }
 
 /** Separator position is remembered per device and per orientation (rows in portrait, columns in landscape). */
@@ -331,7 +340,7 @@ function showMainMenu(onUnpair, info) {
   };
 }
 
-export function bindShell({ onUnpair, getConn, getOverflow, onSettings } = {}) {
+export function bindShell({ onUnpair, getConn, getOverflow, onSettings, onBotsTab } = {}) {
   const build = $("uiBuild");
   if (build) build.textContent = `UI ${UI_BUILD}`;
   bindSplit();
@@ -341,6 +350,11 @@ export function bindShell({ onUnpair, getConn, getOverflow, onSettings } = {}) {
   $("tabChat")?.addEventListener("click", () => setMode("chat"));
   $("tabPane")?.addEventListener("click", () => setMode("pane"));
   $("tabFiles")?.addEventListener("click", () => setMode("files"));
+  $("tabBots")?.addEventListener("click", () => {
+    setMode("bots");
+    setBotsUnread(false);
+    onBotsTab?.();
+  });
   $("shade")?.addEventListener("click", closeSheet);
   $("sheet")?.addEventListener("click", (ev) => {
     if (ev.target.closest("[data-close]")) closeSheet();

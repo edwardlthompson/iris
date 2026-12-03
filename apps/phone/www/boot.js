@@ -2,6 +2,7 @@ import {
   bindShell,
   closeSheet,
   openSheet,
+  setBotsUnread,
   setConnOk,
   setGateOpen,
   setMode,
@@ -17,6 +18,7 @@ import { setKeepAwakeEnabled, startKeepAwake } from "./wake-lock.js";
 import { renderActionBar, renderQuestions, renderQueue } from "./bars-ui.js";
 import { showDiffReviewSheet } from "./diff-sheet.js";
 import { showBotsSchedulesSheet } from "./bots-ui.js";
+import { createBotsTab } from "./bots-tab.js";
 import {
   ensureNativeLink,
   isNativeApp,
@@ -145,6 +147,29 @@ let lastCheckpoint = null;
 let cachedBots = [];
 let cachedSchedules = [];
 let botsSheetOpen = false;
+
+const botsTab = createBotsTab(document.getElementById("botsView"), {
+  onLoadThread: (id) => ws?.send(JSON.stringify({ type: "bot_thread", id })),
+  onClearThread: (id) => ws?.send(JSON.stringify({ type: "bot_thread_clear", id })),
+  onRunBot: (id, text) => {
+    ws?.send(JSON.stringify({ type: "bot_run", id, text }));
+    setStatusMsg("Bot is thinking…");
+  },
+  onDeleteBot: (id) => ws?.send(JSON.stringify({ type: "bot_delete", id })),
+  onSaveSchedule: (s) => ws?.send(JSON.stringify({ type: "schedule_save", ...s })),
+  onDeleteSchedule: (id) => ws?.send(JSON.stringify({ type: "schedule_delete", id })),
+  onRunSchedule: (id) => {
+    ws?.send(JSON.stringify({ type: "schedule_run_now", id }));
+    setStatusMsg("Running scheduled bot…");
+  },
+  onSaveBotWithSchedule: (bundle) => ws?.send(JSON.stringify({ type: "bot_save_bundle", ...bundle })),
+});
+
+function refreshBotsTabData() {
+  ws?.send(JSON.stringify({ type: "bots_list" }));
+  ws?.send(JSON.stringify({ type: "schedules_list" }));
+  ws?.send(JSON.stringify({ type: "bot_ladder" }));
+}
 
 function renderBotsSheet() {
   showBotsSchedulesSheet(
@@ -703,10 +728,18 @@ function bindSocket(socket) {
       setStatusMsg(msg.message || (msg.ok ? "Done" : "Failed"), !msg.ok);
     } else if (msg.type === "bots_list") {
       cachedBots = Array.isArray(msg.bots) ? msg.bots : [];
+      botsTab.setData({ bots: cachedBots });
       if (botsSheetOpen && document.getElementById("sheet")?.classList.contains("open")) renderBotsSheet();
     } else if (msg.type === "schedules_list") {
       cachedSchedules = Array.isArray(msg.schedules) ? msg.schedules : [];
+      botsTab.setData({ schedules: cachedSchedules });
       if (botsSheetOpen && document.getElementById("sheet")?.classList.contains("open")) renderBotsSheet();
+    } else if (msg.type === "bot_ladder") {
+      botsTab.setData({ ladder: Array.isArray(msg.ladder) ? msg.ladder : [] });
+    } else if (msg.type === "bot_thread") {
+      botsTab.setThread(msg.id, msg.entries);
+    } else if (msg.type === "bot_unread") {
+      if (!document.body.classList.contains("bots-only")) setBotsUnread(true);
     } else if (msg.type === "tool_approval") {
       renderActionBar(actionBar, ["Allow", "Deny"], (label) => {
         ws.send(JSON.stringify({ type: "approval", id: msg.id, decision: label }));
@@ -1057,6 +1090,7 @@ bindShell({
   onUnpair: unpair,
   getConn: () => !!ws && ws.readyState === WebSocket.OPEN,
   onSettings: openSettings,
+  onBotsTab: refreshBotsTabData,
   getOverflow: () => ({
     connected: !!ws && ws.readyState === WebSocket.OPEN,
     host: hostEl?.value || "",

@@ -6,6 +6,7 @@ import {
   type IrisSchedule,
 } from "./bots-schedules.js";
 import { selectBestBotModel } from "./bot-router.js";
+import { appendBotThread } from "./bot-threads.js";
 import { runPoolTurn } from "./pool-runtime.js";
 
 export type ScheduleRunnerCallbacks = {
@@ -26,6 +27,7 @@ export async function executeSchedule(
     prompt: fullPrompt,
     pinnedModel: sched.model || bot?.model,
   });
+  const threadId = sched.botId || `sched_${sched.id}`;
   try {
     const out = await runPoolTurn(fullPrompt, picked.modelId, {
       turbo: mode === "repo",
@@ -33,11 +35,19 @@ export async function executeSchedule(
       chatKey: `sched:${sched.id}`,
     });
     recordScheduleRun(sched.id, "ok", out.text);
+    appendBotThread(threadId, {
+      role: "schedule",
+      text: out.text,
+      model: out.model,
+      costUsd: out.usage.costUsd,
+      ok: true,
+    });
     if (sched.notifyOn === "always") callbacks?.onResult?.(sched, out.text, true);
     return { ok: true, text: out.text };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     recordScheduleRun(sched.id, "error", msg);
+    appendBotThread(threadId, { role: "schedule", text: msg, ok: false });
     callbacks?.onResult?.(sched, msg, false);
     return { ok: false, text: msg };
   }
