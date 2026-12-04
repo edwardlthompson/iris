@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 1 · LOCAL 1 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 0 · **1 open**
+**Remaining:** AGENT 3 · LOCAL 3 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 0 · **3 open**
 <!-- /remaining-tally -->
 
 
@@ -68,7 +68,8 @@ Standing queue for This Computer. Rows: `🔲 [AGENT][LOCAL] … — scope: path
 
 
 <!-- local-agent-lane:begin -->
-_No local agent items._
+- 🔲 [AGENT][LOCAL] Add a hybrid ML-KEM-768 step to the phone-to-host session key (mix an ML-KEM shared secret into the SPAKE2+ key, keep SPAKE2+ for code auth) and list every 256-bit curve Iris uses (host X25519 keys, SPAKE2+ ed25519 suite) — scope: packages/host/src/ (news P2, 2026-12-04) https://www.nsa.gov/Press-Room/Press-Releases-Statements/Press-Release-View/Article/4662430/nsa-advises-immediate-transition-to-post-quantum-cryptography-to-protect-nation/
+- 🔲 [AGENT][LOCAL] Move the Antigravity quota poll off agy -p to agy usage --json (keep -p as fallback) and warn in leg setup when agy is older than 1.5.24 — scope: packages/usage/src/antigravity.ts (news P2, 2026-12-04) https://github.com/google-antigravity/antigravity-cli/releases/tag/1.5.24
 <!-- local-agent-lane:end -->
 
 
