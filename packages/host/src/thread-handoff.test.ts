@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   CHAT_LOG_KEEP_LINES,
   clipMiddle,
@@ -145,6 +145,23 @@ describe("handoffPreface", () => {
       rememberUserPrompt("claude", "yes", { startedAt: 2000 });
       rememberTurn("claude", "later", "ok", { startedAt: 3000 });
       expect((handoffPreface().match(/User: yes/g) ?? []).length).toBe(2);
+    });
+  });
+
+  it("keeps replies from two programs that finish in the same millisecond", () => {
+    withHome(() => {
+      const now = Date.now();
+      const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+      try {
+        rememberTurn("claude", "one", "reply one", { startedAt: now - 4000 });
+        rememberTurn("cursor", "two", "reply two", { startedAt: now - 3000 });
+      } finally {
+        clock.mockRestore();
+      }
+      const preface = handoffPreface();
+      expect(preface).toContain("reply one");
+      expect(preface).toContain("reply two");
+      expect(preface).toContain("Assistant (cursor");
     });
   });
 

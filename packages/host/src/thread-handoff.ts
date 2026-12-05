@@ -122,10 +122,11 @@ export function openQuestion(reply: string): string {
 
 function mergeRows(rows: Turn[]): Turn[] {
   // The log holds full text and this process holds a shorter copy of the same turn: keep the longer one.
+  // Two programs can finish in the same millisecond, so the leg belongs in the key too.
   const byKey = new Map<string, Turn>();
   const order: string[] = [];
   for (const row of rows.filter(kept)) {
-    const key = `${row.role}|${row.ts ?? clean(row.text).slice(0, 80)}`;
+    const key = `${row.leg}|${row.role}|${row.ts ?? clean(row.text).slice(0, 80)}`;
     const have = byKey.get(key);
     if (!have) order.push(key);
     if (!have || row.text.length > have.text.length) byKey.set(key, row);
