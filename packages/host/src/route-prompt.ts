@@ -1,5 +1,5 @@
 import { capPreset } from "@iris/adapter-cursor";
-import { classifyStage1, type Stage1Result } from "@iris/router";
+import { classifyStage1, type RepoSignals, type Stage1Result } from "@iris/router";
 import {
   findLadderModel,
   ladderInventory,
@@ -14,9 +14,13 @@ import {
   type AaCategoryLadders,
   type AaRoutingCategory,
 } from "./benchmark-ladder.js";
+import { aaScoreOf, aaScoresFor } from "./aa-order.js";
 import { routeNote } from "./route-note.js";
+import { snapTier, type Tier } from "./tier-shift.js";
 import { familyOf } from "./prompt-shape/family.js";
 import { shapePrompt, type ShapeRecord } from "./prompt-shape/shape.js";
+
+const TIERS_SET = new Set<string>(["savings", "balanced", "performance", "max"]);
 
 export type QuotaInput = {
   cursorLeft: number | null;
@@ -114,10 +118,12 @@ export function routePrompt(opts: {
   quota?: QuotaInput | undefined;
   /** The repo's own pass-or-fail commands, which shaping may name in the sent text. */
   verifyCommands?: string[] | undefined;
-  /** Optional LLMBenchmark.ai scores keyed by category -> lowercase model label -> score (0-100). */
-  benchmarkScores?: Partial<Record<LlmBenchmarkCategory, Record<string, number>>> | undefined;
-  /** Primary Artificial Analysis per-category ladders (canonical model key -> score 0-100). */
+  /** The repo's pending change (changed files, diff size). Stage 1 reads it to decide how hard the work is. */
+  repo?: RepoSignals | undefined;
+  /** Artificial Analysis per-category ladders (canonical model key -> score 0-100). The only ordering source. */
   aaLadders?: Partial<AaCategoryLadders> | undefined;
+  /** Tiers the user switched off. No model from one is picked, and a route aimed at one moves to the nearest tier left on. */
+  disabledTiers?: readonly Tier[] | undefined;
   /** Optional Step-1 LLM triage override (category + tier + reason). */
   triage?:
     | {
@@ -158,31 +164,37 @@ export function routePrompt(opts: {
     ? (opts.preset as string)
     : null;
   const ceiling = opts.preset === "auto" || !named ? "max" : named;
-  const stage1 = classifyStage1({ prompt: opts.text });
-  const suggested =
-    opts.triage?.tier ??
-    (stage1.kind === "preset" ? stage1.preset : ceiling === "max" ? "balanced" : ceiling);
+  const stage1 = classifyStage1({ prompt: opts.text, ...(opts.repo ? { repo: opts.repo } : {}) });
+  // Auto starts on Savings and Stage 1 ramps up only when the prompt or the repo's change asks for more.
+  // A named preset is the user's own choice, so when Stage 1 is unsure it keeps that tier.
+  const start = stage1.kind === "preset" ? stage1.preset : (named ?? "savings");
+  const suggested = opts.triage?.tier ?? start;
   // A named Max always picks from the Max tier, so its fallbacks come from that tier too.
-  const preset = named === "max" ? "max" : capPreset(suggested, ceiling);
-  let pick = pickDownLadder(preset, quota);
+  const wantedPreset = named === "max" ? "max" : capPreset(suggested, ceiling);
+  const off = opts.disabledTiers ?? [];
+  // A tier the user switched off is never used: the route moves to the nearest tier that is on.
+  const preset = TIERS_SET.has(wantedPreset) ? snapTier(wantedPreset as Tier, off) : wantedPreset;
+  const tierOn = (m: LadderModel) => !off.includes(m.level);
+  // Primary source of truth: Artificial Analysis per-category ladder (canonical model matching).
+  const aaScores = aaScoresFor(aaClass.category, opts.aaLadders);
+  let pick = pickDownLadder(preset, quota, tierOn, aaScores);
   const TIER_ORDER = ["savings", "balanced", "performance", "max"];
   // Strictly enforce the chosen preset tier (e.g. Balanced never jumps up to Max/Fable).
   const maxTierIdx = TIER_ORDER.indexOf(preset);
   const eligible = ladderInventory(quota).filter(
-    (m) => m.remainingPct > 0 && (maxTierIdx < 0 || TIER_ORDER.indexOf(m.level) <= maxTierIdx),
+    (m) =>
+      m.remainingPct > 0 &&
+      tierOn(m) &&
+      (maxTierIdx < 0 || TIER_ORDER.indexOf(m.level) <= maxTierIdx),
   );
 
-  // Primary source of truth: Artificial Analysis per-category ladder (canonical model matching).
-  const aaScores = opts.aaLadders?.[aaClass.category] ?? opts.aaLadders?.aa_coding_agent;
   let aaBestScore: number | null = null;
   if (aaScores) {
     let best: LadderModel | null = null;
     let bestScore = -1;
     for (const m of eligible) {
-      const kLabel = canonicalModelKey(m.label);
-      const kId = canonicalModelKey(m.id);
-      const s = aaScores[kLabel] ?? aaScores[kId];
-      if (typeof s === "number" && isBetterCandidate(s, m, bestScore, best)) {
+      const s = aaScoreOf(m, aaScores);
+      if (s !== null && isBetterCandidate(s, m, bestScore, best)) {
         bestScore = s;
         best = m;
       }
@@ -191,28 +203,10 @@ export function routePrompt(opts: {
       pick = best;
       aaBestScore = bestScore;
     }
-  } else {
-    // Fallback to legacy LLMBenchmark.ai category scores if provided directly.
-    const catScores = opts.benchmarkScores?.[category];
-    if (catScores) {
-      let best: LadderModel | null = null;
-      let bestScore = -1;
-      for (const m of eligible) {
-        const s =
-          catScores[m.label.toLowerCase()] ??
-          catScores[m.id.toLowerCase()] ??
-          catScores[canonicalModelKey(m.label)];
-        if (typeof s === "number" && isBetterCandidate(s, m, bestScore, best)) {
-          bestScore = s;
-          best = m;
-        }
-      }
-      if (best) pick = best;
-    }
   }
   pick = preferNativeCli(pick, eligible);
   // The model this prompt would have gone to if nothing were on hold, so the feed can say what moved.
-  const wanted = pickDownLadder(preset, { ...quota, creditsOut: {} });
+  const wanted = pickDownLadder(preset, { ...quota, creditsOut: {} }, tierOn, aaScores);
   const heldMinutes = holds[wanted.id];
   const skipped =
     wanted.id !== pick.id && heldMinutes !== undefined
@@ -228,8 +222,12 @@ export function routePrompt(opts: {
         pickLabel: pick.label,
         skipped,
       });
-  const note =
+  const withAa =
     aaBestScore != null ? `${baseNote} · AA ${aaClass.category} (${aaBestScore}%)` : baseNote;
+  const note =
+    preset !== wantedPreset
+      ? `${withAa} · ${wantedPreset.charAt(0).toUpperCase() + wantedPreset.slice(1)} is switched off`
+      : withAa;
   return {
     mode: "auto",
     preset,

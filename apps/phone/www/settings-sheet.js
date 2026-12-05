@@ -9,38 +9,31 @@ const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 /**
- * Everything that used to sit in the header: repo, legs, history, new chat, preset and model.
- * Each action closes the sheet first, then calls back.
+ * Repo, History, Routing and Approvals live on the Chat tab's shortcut strip, so they are not repeated here.
+ * New chat is the + on the message box, Bots have their own tab, and Diff review lives on the Files tab.
  */
-/** Wide screens (the desktop app) keep their sheets on the edge they came from; the phone gives them the full screen. */
-const wideScreen = () => globalThis.matchMedia?.("(min-width: 1280px)").matches === true;
 
 export function showSettingsSheet(opts) {
   const {
-    repoName = "",
-    presetName = "Auto",
     manual = false,
     modelName = "",
-    onRepo,
     onLegs,
-    onHistory,
-    onNew,
-    onPreset,
     onModel,
     themeId = "cyberpunk",
     themeName = "Cyberpunk",
     onTheme,
     onPermissions,
-    approvalName = "",
-    onApproval,
     remote = null,
     onRemoteAccess,
     releaseWatch = null,
     onReleaseWatch,
     vpnNote = null,
     onLadder,
-    onBots,
+    onRoutingLadder,
     onBudget,
+    budgetValue = "",
+    onImport,
+    importValue = "",
     onGlossary,
     aboutValue = "",
     onAbout,
@@ -49,14 +42,12 @@ export function showSettingsSheet(opts) {
   const row = (act, label, value = "") =>
     `<button type="button" class="opt setRow" data-act="${act}"><span class="lbl">${esc(label)}</span>${value ? `<span class="val">${esc(value)}</span>` : ""}</button>`;
   const guide = [
-    ["Repo", "the repo Iris is locked to", true],
     ["Legs", "agent sources and status", true],
-    ["History", "older chats in this repo", true],
-    ["New chat", "start clean in the locked repo", true],
-    ["Routing", "which leg a prompt goes to", true],
-    ["Approvals", "when a tool waits for your Allow", Boolean(onApproval)],
     ["Theme", "the colours of the app", true],
     ["Model ladder", "75 models by score and cost", Boolean(onLadder)],
+    ["Routing ladder", "models by tier and task", Boolean(onRoutingLadder)],
+    ["Budget", "monthly cap, savings, quiet hours", Boolean(onBudget)],
+    ["Import", "pull CLIs, rules, MCP into Iris", Boolean(onImport)],
     ["Glossary", "what each slash command does", Boolean(onGlossary)],
     ["Remote access", "reach this PC off the Wi-Fi", Boolean(onRemoteAccess)],
     ["Release watch", "a GitHub release, celebrated once", Boolean(onReleaseWatch)],
@@ -72,16 +63,12 @@ export function showSettingsSheet(opts) {
     `<h3>Settings</h3>` +
       (vpnNote ? `<p class="hint">${esc(vpnNote)}</p>` : "") +
       `<div class="setGuide">${lines}</div>` +
-      row("repo", "Repo", repoName || "not locked") +
       row("legs", "Legs") +
-      row("history", "History") +
-      row("new", "New chat") +
-      row("preset", "Routing", presetName) +
-      (onApproval ? row("approval", "Approvals", approvalName || "Ask") : "") +
       row("theme", "Theme", themeName) +
       (onLadder ? row("ladder", "Model ladder") : "") +
-      (onBots ? row("bots", "Bots & Schedules") : "") +
-      (onBudget ? row("budget", "Budget & Quiet Hours") : "") +
+      (onRoutingLadder ? row("routing-ladder", "Routing ladder") : "") +
+      (onBudget ? row("budget", "Budget", budgetValue || "Set a cap") : "") +
+      (onImport ? row("import", "Import", importValue || "Scan this PC") : "") +
       (onGlossary ? row("glossary", "Glossary") : "") +
       (onRemoteAccess ? row("remote", "Remote access", remote?.hint || "Checking…") : "") +
       (onReleaseWatch ? row("release", "Release watch", releaseWatch?.on ? "On · tap to turn off" : "Off · tap to turn on") : "") +
@@ -92,25 +79,20 @@ export function showSettingsSheet(opts) {
   );
   const sheet = document.getElementById("sheet");
   if (!sheet) return;
-  if (!wideScreen()) sheet.classList.add("full");
   sheet.onclick = (ev) => {
     const t = ev.target.closest("[data-act],[data-close]");
     if (!t) return;
     if (t.hasAttribute("data-close")) return closeSheet();
     const handlers = {
-      repo: onRepo,
       legs: onLegs,
-      history: onHistory,
-      new: onNew,
-      preset: onPreset,
       model: onModel,
       theme: () => showThemeSheet(themeId, onTheme),
       ladder: onLadder,
-      bots: onBots,
+      "routing-ladder": onRoutingLadder,
       budget: onBudget,
+      import: onImport,
       glossary: () => onGlossary?.(),
       perms: onPermissions,
-      approval: onApproval,
       // The row turns remote access on when it is off, and off when it is on.
       remote: () => onRemoteAccess?.(remote?.on !== true),
       // The release watch asks GitHub about this PC's repos, so it is a switch the owner turns on (row 52).

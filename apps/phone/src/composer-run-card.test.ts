@@ -46,7 +46,7 @@ describe("the run card keeps Stop in view", () => {
     expect(declarationsOf(".runStop")).toMatch(/flex:\s*none/);
   });
 
-  it("keeps Stop at a 44 px touch target", () => {
+  it("keeps the Stop button at a 44 px touch target", () => {
     expect(declarationsOf(".runStop")).toMatch(/min-height:\s*44px/);
   });
 });

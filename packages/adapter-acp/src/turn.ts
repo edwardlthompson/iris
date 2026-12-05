@@ -17,6 +17,8 @@ export type AcpTurnOptions = {
   prompt: string;
   cwd: string;
   resumeSessionId?: string | null;
+  /** Branch this session with session/fork instead of replaying the thread. Ignored by agents that do not advertise fork. */
+  forkFromSessionId?: string | null;
   mode?: string | null;
   /** Shorthand for a session/set_config_option with configId "model". */
   model?: string | null;
@@ -38,6 +40,10 @@ export type AcpTurnResult = {
   stopReason: string;
   sessionId: string | null;
   resumed: boolean;
+  /** True when the session came from session/fork. */
+  forked: boolean;
+  /** Whether the agent advertised session/fork. Null when the turn never got as far as initialize. */
+  canFork: boolean | null;
   text: string;
   usage: unknown;
   configErrors: string[];
@@ -66,6 +72,8 @@ export function startAcpTurn(opts: AcpTurnOptions): AcpTurnHandle {
   let finished = false;
   let sessionId: string | null = null;
   let resumed = false;
+  let forked = false;
+  let canFork: boolean | null = null;
   // session/load replays the earlier conversation as updates before it answers. Only updates after the
   // prompt is sent belong to this turn, so the replay is not counted as the reply or shown as live steps.
   let promptSent = false;
@@ -142,6 +150,8 @@ export function startAcpTurn(opts: AcpTurnOptions): AcpTurnHandle {
     stopReason,
     sessionId,
     resumed,
+    forked,
+    canFork,
     text: replyText.text(),
     usage,
     configErrors: [...configErrors],
@@ -150,8 +160,17 @@ export function startAcpTurn(opts: AcpTurnOptions): AcpTurnHandle {
 
   const run = async (): Promise<AcpTurnResult> => {
     await client.initialize();
+    canFork = client.agentSupportsFork;
     if (opts.authMethodId) await client.authenticate(opts.authMethodId);
-    if (opts.resumeSessionId && client.agentSupportsLoad) {
+    if (opts.forkFromSessionId && client.agentSupportsFork) {
+      try {
+        sessionId = await client.forkSession(opts.forkFromSessionId, opts.cwd);
+        forked = true;
+      } catch {
+        /* the agent does not know this session: start a new one below */
+      }
+    }
+    if (!sessionId && opts.resumeSessionId && client.agentSupportsLoad) {
       try {
         await client.loadSession(opts.resumeSessionId, opts.cwd);
         sessionId = opts.resumeSessionId;

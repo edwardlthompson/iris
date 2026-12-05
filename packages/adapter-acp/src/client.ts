@@ -30,7 +30,11 @@ export type ElicitationRequest = {
 export type InitResult = {
   protocolVersion: number;
   agentInfo?: { name: string; version: string };
-  agentCapabilities?: { loadSession?: boolean; [key: string]: unknown };
+  agentCapabilities?: {
+    loadSession?: boolean;
+    sessionCapabilities?: { fork?: unknown; [key: string]: unknown };
+    [key: string]: unknown;
+  };
   authMethods?: Array<{ id: string; name?: string }>;
 };
 
@@ -51,6 +55,7 @@ export const ACP_TIMEOUTS_MS: Record<string, number> = {
   authenticate: 60_000,
   "session/new": 60_000,
   "session/load": 60_000,
+  "session/fork": 60_000,
   "session/set_mode": 15_000,
   "session/set_config_option": 15_000,
 };
@@ -87,6 +92,12 @@ export class AcpClient extends EventEmitter {
     return this.init?.agentCapabilities?.loadSession === true;
   }
 
+  /** True when the agent's initialize reply advertises sessionCapabilities.fork. */
+  get agentSupportsFork(): boolean {
+    const fork = this.init?.agentCapabilities?.sessionCapabilities?.fork;
+    return fork !== undefined && fork !== null && fork !== false;
+  }
+
   async authenticate(methodId: string): Promise<void> {
     this.requireInit();
     await this.rpc.request("authenticate", { methodId });
@@ -113,6 +124,20 @@ export class AcpClient extends EventEmitter {
     })) as SessionResult | null;
     this.sessionId = sessionId;
     this.session = result ?? {};
+  }
+
+  /** Branches an existing session: the agent copies its history into a new session and returns that id. */
+  async forkSession(sessionId: string, cwd: string): Promise<string> {
+    this.requireInit();
+    const result = (await this.rpc.request("session/fork", {
+      sessionId,
+      cwd,
+      mcpServers: [],
+    })) as SessionResult;
+    if (!result?.sessionId) throw new Error("session/fork returned no sessionId");
+    this.sessionId = result.sessionId;
+    this.session = result;
+    return result.sessionId;
   }
 
   /** The last session/new or session/load result: modes, models and config options. */

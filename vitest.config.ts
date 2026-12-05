@@ -19,6 +19,7 @@ export default defineConfig({
       "@iris/ledger": iris("ledger"),
       "@iris/pool": iris("pool"),
       "@iris/router": iris("router"),
+      "@iris/usage": iris("usage"),
       "@iris/handoff": iris("handoff"),
       "@iris/wizard": iris("wizard"),
       "@iris/plutus": iris("plutus"),

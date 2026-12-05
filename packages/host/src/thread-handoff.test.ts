@@ -2,7 +2,16 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { CHAT_LOG_KEEP_LINES, rememberTurn, splitChatLog, tidyReply } from "./thread-handoff.js";
+import {
+  CHAT_LOG_KEEP_LINES,
+  clipMiddle,
+  forgetChatMemory,
+  handoffPreface,
+  rememberTurn,
+  rememberUserPrompt,
+  splitChatLog,
+  tidyReply,
+} from "./thread-handoff.js";
 import { claudeFailureText } from "./claude-failure.js";
 
 describe("splitChatLog", () => {
@@ -81,5 +90,75 @@ describe("reply formatting", () => {
       if (before === undefined) delete process.env.IRIS_HOME;
       else process.env.IRIS_HOME = before;
     }
+  });
+});
+
+describe("handoffPreface", () => {
+  function withHome<T>(fn: () => T): T {
+    forgetChatMemory();
+    const dir = mkdtempSync(join(tmpdir(), "iris-handoff-"));
+    const before = process.env.IRIS_HOME;
+    process.env.IRIS_HOME = dir;
+    try {
+      return fn();
+    } finally {
+      if (before === undefined) delete process.env.IRIS_HOME;
+      else process.env.IRIS_HOME = before;
+    }
+  }
+
+  it("keeps the end of a long reply, where its question is", () => {
+    withHome(() => {
+      const long = `${"Background detail. ".repeat(400)}\n\nShall I bring Venice in too?`;
+      rememberTurn("claude", "first ask", long, { startedAt: Date.now() - 5000 });
+      rememberUserPrompt("codex", "yes");
+      const preface = handoffPreface();
+      expect(preface).toContain("Shall I bring Venice in too?");
+      expect(preface).toContain("waiting for the user's answer to: Shall I bring Venice in too?");
+    });
+  });
+
+  it("does not repeat the prompt that is being sent now", () => {
+    withHome(() => {
+      rememberTurn("claude", "first ask", "Done. Want tests?", { startedAt: Date.now() - 5000 });
+      rememberUserPrompt("codex", "yes please");
+      expect(handoffPreface()).not.toContain("yes please");
+    });
+  });
+
+  it("shows several turns from different programs", () => {
+    withHome(() => {
+      rememberTurn("claude", "one", "reply one", { startedAt: Date.now() - 4000 });
+      rememberTurn("cursor", "two", "reply two", { startedAt: Date.now() - 3000 });
+      rememberTurn("pool", "three", "reply three", { startedAt: Date.now() - 2000 });
+      rememberUserPrompt("antigravity", "four");
+      const preface = handoffPreface();
+      for (const t of ["one", "reply one", "two", "reply two", "three", "reply three"])
+        expect(preface).toContain(t);
+      expect(preface).toContain("Assistant (cursor");
+    });
+  });
+
+  it("keeps two identical short replies as two turns", () => {
+    withHome(() => {
+      rememberUserPrompt("claude", "yes", { startedAt: 1000 });
+      rememberUserPrompt("claude", "yes", { startedAt: 2000 });
+      rememberTurn("claude", "later", "ok", { startedAt: 3000 });
+      expect((handoffPreface().match(/User: yes/g) ?? []).length).toBe(2);
+    });
+  });
+
+  it("is empty with no history", () => {
+    withHome(() => expect(handoffPreface()).toBe(""));
+  });
+});
+
+describe("clipMiddle", () => {
+  it("leaves short text and keeps both ends of long text", () => {
+    expect(clipMiddle("short", 100)).toBe("short");
+    const out = clipMiddle(`START${"x".repeat(500)}END`, 100);
+    expect(out.startsWith("START")).toBe(true);
+    expect(out.endsWith("END")).toBe(true);
+    expect(out.length).toBeLessThan(130);
   });
 });

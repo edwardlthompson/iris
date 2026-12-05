@@ -130,6 +130,37 @@ describe("startAcpTurn against a real ACP agent process", () => {
     expect(result.sessionId).toBe("fake-1");
   });
 
+  it("forks the session with session/fork when the agent advertises it", async () => {
+    const turn = startAcpTurn(options({ prompt: "echo:branch", forkFromSessionId: "fake-1" }));
+    const result = await turn.result;
+    expect(result.forked).toBe(true);
+    expect(result.canFork).toBe(true);
+    expect(result.resumed).toBe(false);
+    expect(result.sessionId).toBe("fake-1-fork");
+    expect(result.text).toBe("echo:branch");
+  });
+
+  it("starts a plain new session when the agent does not advertise fork", async () => {
+    const turn = startAcpTurn(
+      options({
+        prompt: "echo:branch",
+        forkFromSessionId: "fake-1",
+        launch: launch({ FAKE_NO_FORK: "1" }),
+      }),
+    );
+    const result = await turn.result;
+    expect(result.forked).toBe(false);
+    expect(result.canFork).toBe(false);
+    expect(result.sessionId).toBe("fake-1");
+  });
+
+  it("starts a plain new session when the agent does not know the session to fork", async () => {
+    const turn = startAcpTurn(options({ prompt: "echo:branch", forkFromSessionId: "gone-404" }));
+    const result = await turn.result;
+    expect(result.forked).toBe(false);
+    expect(result.sessionId).toBe("fake-1");
+  });
+
   it("starts a new session when the agent does not know the one asked for", async () => {
     const turn = startAcpTurn(options({ prompt: "echo:new", resumeSessionId: "gone-404" }));
     const result = await turn.result;

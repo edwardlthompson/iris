@@ -1,8 +1,11 @@
 /** Composer tool sheets: Legs, History, Preset, Model, Usage. */
 import { agDialLabel } from "./ag-dial.js";
 import { closeButtonHtml } from "./close-button.js";
+import { cleanDisabledTiers, tierChecklist, toggleTier } from "./routing-tiers-model.js";
 import { closeSheet, openSheet } from "./shell.js";
 import { staleLabel, staleTooltip } from "./usage-stale.js";
+import { historySheetHtml } from "./history-handoff.js";
+import { repoSwitcherHtml, toggleFavoriteRepo } from "./repo-switcher.js";
 import {
   PROGRAM_SORT_OPTIONS,
   loadProgramSort,
@@ -15,18 +18,18 @@ import {
 const PRESETS = [
   { id: "auto", label: "Auto", hint: "Pick the model from the task" },
   { id: "manual", label: "Manual", hint: "Pick any model yourself" },
-  { id: "savings", label: "Savings", hint: "Through $1.58" },
-  { id: "balanced", label: "Balanced", hint: "Through $3.49" },
-  { id: "performance", label: "Performance", hint: "Through $4.69" },
-  { id: "max", label: "Max", hint: "Above $4.69" },
+  { id: "savings", label: "Savings", hint: "Under $1.50 per M output tokens (AA)" },
+  { id: "balanced", label: "Balanced", hint: "$1.50 to $3.49 per M output tokens (AA)" },
+  { id: "performance", label: "Performance", hint: "$3.50 to $4.99 per M output tokens (AA)" },
+  { id: "max", label: "Max", hint: "$5.00 and up per M output tokens (AA)" },
 ];
 
-/** Ranked Grok ladder fallback when host has not sent inventory yet. */
+/** Grok ladder fallback when host has not sent inventory yet. No scores here: the host's AA scores decide the order. */
 export const GROK_MODELS = [
-  { id: "grok-4.7:xhigh", label: "Grok 4.7 · xhigh", score: 46.3, effort: "xhigh", rank: 4 },
-  { id: "grok-4.7:high", label: "Grok 4.7 · high", score: 43.9, effort: "high", rank: 3 },
-  { id: "grok-4.7:medium", label: "Grok 4.7 · medium", score: 41.6, effort: "medium", rank: 2 },
-  { id: "grok-4.7:low", label: "Grok 4.7 · low", score: 33.1, effort: "low", rank: 1 },
+  { id: "grok-4.7:xhigh", label: "Grok 4.7 · xhigh", effort: "xhigh" },
+  { id: "grok-4.7:high", label: "Grok 4.7 · high", effort: "high" },
+  { id: "grok-4.7:medium", label: "Grok 4.7 · medium", effort: "medium" },
+  { id: "grok-4.7:low", label: "Grok 4.7 · low", effort: "low" },
 ];
 
 const PRESET_MODEL = {
@@ -80,6 +83,7 @@ export function modelShortLabel(id) {
     return raw.startsWith("venice/") ? `Venice · ${raw.slice(7)}` : raw;
   }
   if (s.startsWith("claude:")) return `Claude · ${s.slice(7)}`;
+  if (s.startsWith("codex:")) return `Codex · ${s.slice(6)}`;
   const m = /:(low|medium|high|xhigh)$/i.exec(s);
   return m ? `Grok · ${m[1].toLowerCase()}` : s;
 }
@@ -383,45 +387,106 @@ export function showAddWizard(leg, { send } = {}) {
 }
 
 export function showHistorySheet(conversations, activeId, { onPick, loading = false, error = "", repo = "" } = {}) {
-  const rows = (conversations || [])
-    .map((c) => {
-      const cur = c.id === activeId ? " cur" : "";
-      return `<button type="button" class="opt${cur}" data-id="${esc(c.id)}"><span class="lbl">${esc(c.title || c.id)}<span class="sub">${esc(c.project || "")}</span></span></button>`;
-    })
-    .join("");
-  const body = loading
-    ? "<p class='hint'>Loading chats…</p>"
-    : error
-      ? `<p class='hint'>${esc(error)}</p>`
-      : rows || "<p class='hint'>No chats for this repo.</p>";
-  const title = repo ? `History · ${repo}` : "History";
-  openSheet(`<h3>${esc(title)}</h3>${body}${closeButtonHtml()}`);
-  // Bind while loading too, so Close and stale handlers never swallow taps.
-  bindSheet("data-id", onPick);
+  let filter = "all";
+  const paint = () => {
+    openSheet(historySheetHtml(conversations, activeId, { loading, error, repo, filter }));
+    const sheet = document.getElementById("sheet");
+    if (!sheet) return;
+    if (sheet._irisPick) sheet.removeEventListener("click", sheet._irisPick);
+    const h = (ev) => {
+      const fBtn = ev.target.closest("[data-hist-filter]");
+      if (fBtn) {
+        filter = fBtn.getAttribute("data-hist-filter") || "all";
+        paint();
+        return;
+      }
+      if (ev.target.closest("[data-close]")) return closeSheet();
+      const row = ev.target.closest("[data-id]");
+      if (!row || row.disabled) return;
+      sheet.removeEventListener("click", h);
+      closeSheet();
+      onPick?.(row.getAttribute("data-id"));
+    };
+    sheet._irisPick = h;
+    sheet.addEventListener("click", h);
+  };
+  paint();
 }
 
 export function showRepoSheet(repos, currentPath, { onPick } = {}) {
-  const rows = sortAlpha(repos || [], (r) => r.name)
-    .map((r) => {
-      const cur = r.path && currentPath && r.path === currentPath ? " cur" : "";
-      const sub = r.cloned ? (r.branch || r.path || "") : "On GitHub, not cloned";
-      const dis = r.cloned ? "" : " disabled";
-      return `<button type="button" class="opt${cur}" data-path="${esc(r.path || "")}"${dis}><span class="lbl">${esc(r.name)}<span class="sub">${esc(sub)}</span></span></button>`;
-    })
-    .join("");
-  openSheet(`<h3>Repository</h3>${rows || "<p class='hint'>No local repos.</p>"}${closeButtonHtml()}`);
-  bindSheet("data-path", onPick);
+  const paint = () => {
+    openSheet(repoSwitcherHtml(repos, currentPath));
+    const sheet = document.getElementById("sheet");
+    if (!sheet) return;
+    if (sheet._irisPick) sheet.removeEventListener("click", sheet._irisPick);
+    const h = (ev) => {
+      const fav = ev.target.closest("[data-fav-repo]");
+      if (fav) {
+        ev.stopPropagation();
+        toggleFavoriteRepo(fav.getAttribute("data-fav-repo"));
+        paint();
+        return;
+      }
+      if (ev.target.closest("[data-close]")) return closeSheet();
+      const row = ev.target.closest("[data-path]");
+      if (!row || row.disabled) return;
+      sheet.removeEventListener("click", h);
+      closeSheet();
+      onPick?.(row.getAttribute("data-path"));
+    };
+    sheet._irisPick = h;
+    sheet.addEventListener("click", h);
+  };
+  paint();
 }
 
-export function showPresetSheet(current, { onPick }) {
-  const rows = PRESETS.map((p) => {
-    const cur = p.id === current ? " cur" : "";
-    return `<button type="button" class="opt${cur}" data-preset="${p.id}"><span class="lbl">${p.label}<span class="sub">${p.hint}</span></span></button>`;
-  }).join("");
-  openSheet(
-    `<h3>Performance mode</h3>${rows}${closeButtonHtml()}`,
-  );
-  bindSheet("data-preset", onPick);
+/**
+ * Routing menu: Auto or Manual on top, then a checklist of the tiers Auto may use. Ticking a tier saves at once and
+ * leaves the sheet open; the last tier left on cannot be switched off.
+ */
+export function showPresetSheet(current, { onPick, disabledTiers = [], onTiers } = {}) {
+  let off = cleanDisabledTiers(disabledTiers);
+  const paint = () => {
+    const modes = PRESETS.filter((p) => p.id === "auto" || p.id === "manual")
+      .map((p) => {
+        const cur = p.id === current ? " cur" : "";
+        return `<button type="button" class="opt${cur}" data-preset="${p.id}"><span class="lbl">${p.label}<span class="sub">${p.hint}</span></span></button>`;
+      })
+      .join("");
+    const tiers = tierChecklist(off)
+      .map((t) => {
+        const note = t.last ? `${t.hint} · keep at least one on` : t.hint;
+        return `<button type="button" class="opt tierOpt${t.on ? " cur" : ""}" role="checkbox" aria-checked="${t.on}" data-tier="${t.id}"${t.last ? " aria-disabled=\"true\"" : ""}><span class="lbl">${t.on ? "☑" : "☐"} ${t.label}<span class="sub">${t.on ? note : `${t.hint} · off, Auto skips it`}</span></span></button>`;
+      })
+      .join("");
+    openSheet(
+      `<h3>Routing</h3>${modes}<h4>Tiers Auto may use</h4>${tiers}${closeButtonHtml()}`,
+    );
+    const sheet = document.getElementById("sheet");
+    if (!sheet) return;
+    if (sheet._irisPick) sheet.removeEventListener("click", sheet._irisPick);
+    const h = (ev) => {
+      if (ev.target.closest("[data-close]")) return;
+      const tier = ev.target.closest("[data-tier]");
+      if (tier) {
+        const next = toggleTier(off, tier.getAttribute("data-tier"));
+        if (next.join() === off.join()) return;
+        off = next;
+        onTiers?.(off);
+        sheet.removeEventListener("click", h);
+        paint();
+        return;
+      }
+      const row = ev.target.closest("[data-preset]");
+      if (!row) return;
+      sheet.removeEventListener("click", h);
+      closeSheet();
+      onPick?.(row.getAttribute("data-preset"));
+    };
+    sheet._irisPick = h;
+    sheet.addEventListener("click", h);
+  };
+  paint();
 }
 
 /**
@@ -437,7 +502,7 @@ export function showModelSheet(models, picked, { locked = false, activeLeg = "",
     const label = m.label || modelShortLabel(id);
     const on = id === picked;
     const parts = [];
-    if (typeof m.score === "number") parts.push(`${m.score}% bench`);
+    if (typeof m.score === "number") parts.push(`${m.score}% AA`);
     if (m.leg) parts.push(m.leg);
     if (m.level) parts.push(m.level);
     if (m.effort) parts.push(m.effort);
@@ -638,12 +703,11 @@ function onProgramSortClick(ev) {
 
 export function showUsageSheet(usage) {
   const products = usage?.products || [];
-  // Wide screens keep the usage sheet on the top edge; the phone gives it the full screen (row 72).
-  const wide = globalThis.matchMedia?.("(min-width: 1280px)").matches === true;
+  // The usage sheet fills the window on every screen, like every other popup.
   lastUsageForSort = usage;
   if (!products.length) {
     openSheet(`<p class="hint">No usage data yet. Pair with the host.</p>${closeButtonHtml()}`);
-    document.getElementById("sheet")?.classList.add(wide ? "top" : "full");
+    document.getElementById("sheet")?.classList.add("full");
     return;
   }
   const mode = loadProgramSort();
@@ -677,5 +741,5 @@ export function showUsageSheet(usage) {
   const sheet = document.getElementById("sheet");
   sheet?.removeEventListener("click", onProgramSortClick);
   sheet?.addEventListener("click", onProgramSortClick);
-  sheet?.classList.add(wide ? "top" : "full");
+  sheet?.classList.add("full");
 }

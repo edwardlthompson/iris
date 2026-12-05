@@ -2,6 +2,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { parseApprovalLevel } from "./approval-ladder.js";
+import { parseDisabledTiers } from "./tier-shift.js";
 
 export type UiPrefs = {
   preset?: string | undefined;
@@ -9,6 +10,8 @@ export type UiPrefs = {
   leg?: string | undefined;
   /** The approval ladder level for command-line legs: turbo, auto, ask or ultra. */
   approval?: string | undefined;
+  /** Routing tiers the user switched off (savings, balanced, performance, max). Auto never picks a model from one. */
+  disabledTiers?: string[] | undefined;
 };
 
 const MODES = new Set(["auto", "manual", "savings", "balanced", "performance", "max"]);
@@ -36,6 +39,9 @@ export async function savePrefs(patch: UiPrefs, file?: string): Promise<UiPrefs>
   if (patch.leg && typeof patch.leg === "string") next.leg = patch.leg;
   const level = parseApprovalLevel(patch.approval);
   if (level) next.approval = level;
+  // The whole list is replaced, so re-checking a tier removes it. An empty list turns every tier back on.
+  if (Array.isArray(patch.disabledTiers))
+    next.disabledTiers = parseDisabledTiers(patch.disabledTiers);
   await mkdir(dirname(path), { recursive: true });
   await writeFile(path, JSON.stringify(next), "utf8");
   return next;

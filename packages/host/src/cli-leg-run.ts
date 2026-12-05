@@ -20,6 +20,7 @@ export type CliLegRunInput = {
   prompt: string;
   cwd: string;
   resumeSessionId?: string | null;
+  forkFromSessionId?: string | null;
   configOptions?: Array<{ configId: string; value: string }>;
   configFor?: CliConfigFor;
   idleTimeoutMs?: number;
@@ -45,6 +46,7 @@ export function runCliLegTurn(input: CliLegRunInput): AcpTurnHandle {
     prompt: input.prompt,
     cwd: input.cwd,
     resumeSessionId: input.resumeSessionId ?? null,
+    forkFromSessionId: input.forkFromSessionId ?? null,
     mode: spec.modeFor(level),
     configOptions: input.configOptions ?? [],
     ...(input.configFor ? { configFor: input.configFor } : {}),

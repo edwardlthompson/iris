@@ -10,9 +10,14 @@ export type CliSessionStore = {
   get(leg: string, chatKey: string): string | null;
   set(leg: string, chatKey: string, sessionId: string): void;
   forget(leg: string, chatKey: string): void;
+  /** Whether the leg's agent advertised session/fork the last time it started. Null until a turn has run. */
+  canFork(leg: string): boolean | null;
+  setCanFork(leg: string, value: boolean): void;
 };
 
 type Shape = Record<string, string>;
+
+const forkKey = (leg: string): string => `${leg}|#canFork`;
 
 const keyOf = (leg: string, chatKey: string): string => `${leg}|${chatKey}`;
 
@@ -40,6 +45,15 @@ export function createCliSessionStore(
     set: (leg, chatKey, sessionId) => {
       const data = read();
       data[keyOf(leg, chatKey)] = sessionId;
+      write(data);
+    },
+    canFork: (leg) => {
+      const v = read()[forkKey(leg)];
+      return v === "1" ? true : v === "0" ? false : null;
+    },
+    setCanFork: (leg, value) => {
+      const data = read();
+      data[forkKey(leg)] = value ? "1" : "0";
       write(data);
     },
     forget: (leg, chatKey) => {

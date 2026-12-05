@@ -1,7 +1,9 @@
 import { homedir, networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { LanDiscovery, RelayServer } from "@iris/relay-core";
-import { createControlHandler, sendToPhone } from "./control.js";
+import { createControlHandler, imageHostDir, sendToPhone } from "./control.js";
+import { refreshHardwareCache } from "./image-hardware-cache.js";
+import { defaultRunner, probeHardware } from "./image-hardware.js";
 import { createReleaseDelivery } from "./release-delivery.js";
 import { startReleaseWatch } from "./release-runtime.js";
 import { createReleaseWatchSwitch } from "./release-watch-switch.js";
@@ -154,6 +156,10 @@ export async function startHostRuntime(
   // The relay is listening now, so a tunnel that is saved as on can forward to it.
   remoteAccess.resume();
   releaseWatch.resume();
+  // The video memory probe is refreshed in the background, so the Images tab reads this start's card. Never waited on.
+  void refreshHardwareCache(imageHostDir(undefined), () =>
+    probeHardware({ run: defaultRunner }),
+  ).catch(() => undefined);
   const port = relay.port;
   return {
     relay,

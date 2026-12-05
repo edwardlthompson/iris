@@ -23,7 +23,9 @@ export type QuotaNotice = { retryAt: number };
 export function quotaNoticeIn(text: string, now: number): QuotaNotice | null {
   const flat = text.trim();
   if (flat.length === 0 || flat.length > NOTICE_CHARS) return null;
-  const marked = flat.startsWith("⚠") || /please switch to /i.test(flat);
+  // A reset time is as good a mark as the warning sign: the CLIs do not always print the sign.
+  const marked =
+    flat.startsWith("⚠") || /please switch to /i.test(flat) || /\bresets? in\b/i.test(flat);
   if (!marked || !QUOTA_SPENT.test(flat)) return null;
   const m = RESET_IN.exec(flat);
   const hours = Number(m?.[1] ?? 0) * 24 + Number(m?.[2] ?? 0);
@@ -44,9 +46,9 @@ export type CliReplyCheck =
   | { kind: "report"; holdIds: string[]; retryAt: number; note: string };
 
 /**
- * What a finished command-line reply means. A quota notice with no tool run is a refusal: nothing ran, so the
- * next model may take the prompt. Once a tool has run, the notice is the reply and the prompt is not run again
- * on another model, because the first run may already have changed files.
+ * What a finished command-line reply means. A quota notice is not an answer. With no tool run, the next model
+ * takes the same prompt. Once a tool has run, the notice is still not the answer: the next model finishes the
+ * original prompt from the work already in the repo.
  */
 export function checkCliReply(input: {
   text: string;
@@ -64,7 +66,7 @@ export function checkCliReply(input: {
       kind: "report",
       holdIds,
       retryAt: notice.retryAt,
-      note: `${input.pick.label} is out of quota until ${until}. The work so far is in the repo; send the prompt again to continue on another model.`,
+      note: `${input.pick.label} is out of quota until ${until}. The next model will finish the original prompt.`,
     };
   }
   return {

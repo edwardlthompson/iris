@@ -1,0 +1,197 @@
+import { randomUUID } from "node:crypto";
+import type { ImageBenchLog } from "@iris/ledger";
+import { summarizeImageBench } from "@iris/ledger";
+import type { ImageRegistry } from "@iris/pool";
+import { runImageJob } from "@iris/pool";
+import type {
+  EngineInfo,
+  ImageContentMode,
+  ImageJob,
+  ImageProgress,
+  PresetId,
+} from "@iris/protocol";
+import {
+  checkImagePrompt,
+  classifyImagePrompt,
+  gateEngines,
+  rankImageEngines,
+  translatePrompt,
+} from "@iris/router";
+import type { ImageReceipt, ImageStore } from "./image-store.js";
+
+/** The only text a notification or the lock screen may show for an image, in every mode. */
+export const IMAGE_NOTICE_TEXT = "Image ready";
+
+export type ImageRunInput = {
+  registry: ImageRegistry;
+  store: ImageStore;
+  bench: ImageBenchLog;
+  threadId: string;
+  prompt: string;
+  /** "auto" or one engine id. */
+  engine: string;
+  mode: ImageContentMode;
+  preset: PresetId;
+  size?: { width: number; height: number };
+  steps?: number;
+  count?: number;
+  /** A checkpoint name for an engine that holds several. Absent means the engine's own default. */
+  model?: string;
+  signal: AbortSignal;
+  onProgress: (p: ImageProgress & { engineId?: string }) => void;
+  /** Spend cap and quota check per engine. Defaults to allowed. */
+  quotaOk?: (engineId: string, info: EngineInfo) => boolean;
+  /** Hardware fit for a local engine. Defaults to fits. */
+  fits?: (engineId: string) => boolean;
+  now?: () => number;
+};
+
+export type ImageRunOutput =
+  | { ok: false; kind: "blocked"; reason: string }
+  | { ok: false; kind: "no-engine"; reason: string }
+  | { ok: false; kind: "failed"; reason: string }
+  | {
+      ok: true;
+      receipts: ImageReceipt[];
+      why: string;
+      notes: string[];
+      skipped: Array<{ id: string; reason: string }>;
+    };
+
+const sizeOf = (j: { size?: { width: number; height: number } }) =>
+  j.size ?? { width: 1024, height: 1024 };
+
+/** One prompt, start to finish. The hard-block and mode checks run here, before any engine is called. */
+export async function runImagePrompt(input: ImageRunInput): Promise<ImageRunOutput> {
+  const check = checkImagePrompt(input.prompt);
+  if (check.blocked) return { ok: false, kind: "blocked", reason: check.reason };
+
+  const infos = new Map<string, EngineInfo>();
+  const health = new Map<string, "healthy" | "degraded" | "down">();
+  for (const e of input.registry.all()) {
+    infos.set(e.id, await e.describe());
+    health.set(e.id, await e.health());
+  }
+  const allowed = gateEngines([...infos.values()], { mode: input.mode, op: "generate" });
+  const wanted = input.engine === "auto" ? allowed : allowed.filter((e) => e.id === input.engine);
+  if (wanted.length === 0) {
+    const named = input.engine === "auto" ? "Any engine" : `Engine ${input.engine}`;
+    return {
+      ok: false,
+      kind: "no-engine",
+      reason:
+        input.engine !== "auto" && infos.has(input.engine)
+          ? `${named} is not available in ${input.mode} mode.`
+          : `${named} is not available. Start an image engine on this computer or add a cloud key.`,
+    };
+  }
+
+  const category = classifyImagePrompt(input.prompt);
+  const rows = summarizeImageBench(await input.bench.read());
+  const ranked = rankImageEngines({
+    category,
+    preset: input.preset,
+    summaries: rows,
+    candidates: wanted.map((e) => ({
+      id: e.id,
+      health: health.get(e.id) ?? "down",
+      quotaOk: input.quotaOk?.(e.id, e) ?? true,
+      fitsHardware: e.kind === "cloud" || (input.fits?.(e.id) ?? true),
+      priceUsd: e.pricePerImageUsd,
+    })),
+  });
+  const order = ranked.order.map((o) => o.id);
+  if (order.length === 0) {
+    const why = ranked.skipped.map((s) => `${s.id} ${s.reason}`).join("; ");
+    return { ok: false, kind: "no-engine", reason: `No engine can run this now: ${why}.` };
+  }
+
+  const notes = new Map<string, string[]>();
+  const job: ImageJob = {
+    prompt: input.prompt,
+    ...sizeOf(input),
+    ...(input.steps ? { steps: input.steps } : {}),
+    ...(input.model ? { model: input.model } : {}),
+    count: input.count ?? 1,
+    op: "generate",
+    contentMode: input.mode,
+  };
+  const jobFor = (id: string, j: ImageJob): ImageJob => {
+    const info = infos.get(id)!;
+    const t = translatePrompt(input.prompt, {
+      dialect: info.dialect,
+      supportsNegative: info.dialect === "tags",
+      sizes: info.sizes,
+      requested: { width: j.width, height: j.height },
+    });
+    notes.set(id, t.notes);
+    return {
+      ...j,
+      prompt: t.prompt,
+      ...(t.negativePrompt ? { negativePrompt: t.negativePrompt } : {}),
+      ...t.size,
+      ...(t.seed !== undefined ? { seed: t.seed } : {}),
+    };
+  };
+
+  let out;
+  try {
+    out = await runImageJob({
+      registry: input.registry,
+      order,
+      job,
+      jobFor,
+      signal: input.signal,
+      onProgress: (p) => input.onProgress(p),
+    });
+  } catch (err) {
+    return { ok: false, kind: "failed", reason: err instanceof Error ? err.message : String(err) };
+  }
+
+  const now = (input.now ?? Date.now)();
+  const receipts: ImageReceipt[] = [];
+  for (const img of out.result.images) {
+    const receipt: ImageReceipt = {
+      id: `img-${randomUUID().slice(0, 12)}`,
+      threadId: input.threadId,
+      engineId: out.result.engineId,
+      model: out.result.model,
+      seed: out.result.seed,
+      width: out.result.width,
+      height: out.result.height,
+      steps: out.result.steps,
+      seconds: out.result.seconds,
+      costUsd: out.result.costUsd,
+      prompt: input.prompt,
+      sentPrompt: out.result.sentPrompt,
+      contentMode: input.mode,
+      createdAt: now,
+    };
+    await input.store.save(img.bytes, receipt);
+    receipts.push(receipt);
+  }
+  // Unrestricted images are not logged with their prompt anywhere; the ledger row carries timing and cost only.
+  const perImage = out.result.images.length || 1;
+  await input.bench.append({
+    at: now,
+    engineId: out.result.engineId,
+    model: out.result.model,
+    category,
+    seconds: out.result.seconds / perImage,
+    costUsd: out.result.costUsd / perImage,
+    quality: null,
+    source: "use",
+    preset: input.preset,
+  });
+  const pick = ranked.order.find((o) => o.id === out.result.engineId);
+  return {
+    ok: true,
+    receipts,
+    why:
+      input.engine === "auto"
+        ? (pick?.why ?? `${out.result.engineId} ran this.`)
+        : `You chose ${out.result.engineId}.`,
+    notes: notes.get(out.result.engineId) ?? [],
+    skipped: out.skipped,
+  };
+}

@@ -184,7 +184,6 @@ Append-only log. Do not relitigate Appendix F of `docs/BUILD_PLAN.md`. New choic
 | C-34 | Reply text from an agent joins the chunks of one message with no gap. A tool call, a thought, a plan or a new message id starts a new paragraph | The sentences either side of a tool call ran together, for example "Running the tests.0 failures." |
 | C-35 | The routing check is `pnpm -C packages/host smoke:routing`. It sends one trivial prompt at each preset and reports the leg and model that answered. It needs a live host and spends a few model tokens, so it is run on demand and has no unit test | The check needs a running host and a live model, so the test suite cannot cover it. The script is its validation |
 | C-36 | A Claude run's count comes from its result line when that line has usage. When it does not, the count adds up the usage that each assistant message reported, counting each message once | Live runs from the host came back with no usage on the result line, though their assistant messages had it. The cause is not confirmed: replays without the host's permission flags kept the usage on the result line. Claude repeats a message's usage on each of its block lines, so counting by message id stops a message counting twice |
-
 ## 2026-11-30 — Release version and secret scan
 
 | # | Decision | Why |
@@ -194,7 +193,6 @@ Append-only log. Do not relitigate Appendix F of `docs/BUILD_PLAN.md`. New choic
 | R-3 | The tag gates in `release.yml` check the tag against the manifest. The winget stub keeps the template's identity and version | The tag must match the release version. The stub is the template's package identity |
 | R-4 | `.gitleaks.toml` allows one value: Cursor's public OAuth client ID, and only in `packages/usage/src/session-db.ts` (path AND value). Every other line is still scanned | The ID has no client secret and ships in Cursor's own app bundle. The refresh token it is sent with is read at run time and never committed |
 | R-5 | The fixture allowlist moved from `[allowlist]` to `[[allowlists]]` with the same paths | gitleaks 8.30.1 rejects the two forms together, and the per-file rule needs the array form |
-
 ## 2026-12-01 — Board reevaluation
 
 | # | Decision | Why |
@@ -230,7 +228,6 @@ Append-only log. Do not relitigate Appendix F of `docs/BUILD_PLAN.md`. New choic
 | B-29 | Desktop Permissions gets an unblock path for a blocked Notifications state, which closes UX-001 (row 51) | A Blocked state with no way to fix it is a dead end |
 | B-30 | Closed without a row: the 0.4.0 APK on all three devices and the 0.4.0 desktop installer (both 2026-12-01), and the Stage 2 backoff (already applied) | Done today, or already in the code |
 | B-31 | Kept as they are: the pnpm upgrade row, the Venice backlog, the Dependabot item and the Product section | Still needed on this reevaluation, and nothing about their state changed |
-
 ## 2026-12-01 — Local items and requests a–f
 
 Decisions for the local-lane items and the requests on the Live view, composer, sheets, ladder, slash commands and README (Sprints 34–40). Each has its reason, so the owner can overrule any one of them on the board.
@@ -254,7 +251,6 @@ Decisions for the local-lane items and the requests on the Live view, composer, 
 | E-15 | The phone check (row 82) is run by the owner or with the owner present. No system setting on the phone is changed | Standing rule for the test phone |
 | E-16 | The 18 unsynced local news items become 17 lane rows: the two uv items are one row. Each new row puts its scope last. The three existing lane rows were moved the same way | The venue parser reads everything after the scope marker as the scope, so news text inside a scope would never match a file |
 | E-17 | The evaluate items (issue types, UI SDK, the Antigravity conversation API) end in a written decision in the docs, not in code | There is nothing to build until the decision is made |
-
 ## 2026-12-01 — BUILD_PLAN owners and GitHub issue types (decision)
 
 Decision: keep the owner tags in `BUILD_PLAN.md` as plain text (`[AGENT]`, `[HUMAN]`, `[ADB]`, `[AUTO]`, `[LOCAL]`, `[CLOUD]`). Do not map them to GitHub issue types or fields.
@@ -276,3 +272,155 @@ See `docs/BUILD_PLAN.md` Appendix F for product decisions 1–14 already made.
 |---|---|---|
 | LQ-165 | Do not adopt UI SDK (ui-sdk.dev) for agent-driven settings or approval UI now. Keep the phone's own approval and settings sheets. Revisit when it leaves beta and its license is confirmed. | The site calls itself a behaviour library for agents ("beta, so some APIs may still change"); its docs read did not show a `needs-a-person` mark or any approval component; the license is not stated on the pages read (the source is github.com/vercel-labs/ui, not opened). The phone is plain JavaScript with its own tests, so a beta library would add a dependency and frameworks Iris does not use. Sources read: https://ui-sdk.dev/ and https://ui-sdk.dev/docs (2026-12-01). |
 | LQ-166 | Defer the adapter-antigravity thread listing. Build it only once the SDK documents a callable method that works headless from the host. | The Antigravity changelog v2.35.0 (2026-11-23) says agents, scripts and automations "can now use the built-in Conversation Management API" to list and inspect local conversations, but the page read does not name the method or its surface. The dynamic-workflows page documents `trajectory(...)`, which reads only the current conversation's earlier steps, so it does not list threads. Sources: https://antigravity.google/docs/changelog and https://antigravity.google/docs/dynamic-workflows/ (2026-12-01). The changelog read was truncated after about 40k of 509k characters. |
+## 2026-12-04 — Images tab: answers to the spec's seven open questions
+
+Decided on judgment under the standing board-decisions rule. Each can be reversed by editing `docs/specs/images-tab.md`.
+
+| # | Question | Decision | Why |
+|---|---|---|---|
+| IMG-1 | Which engines first | ComfyUI, Automatic1111/Forge, and one OpenAI-style images endpoint through the pool | Two local engines cover most home setups; one cloud shape covers many providers. All three are plain HTTP, so no new dependency. |
+| IMG-2 | Cloud engines in Unrestricted | Local only, unless the user marks a cloud engine whose terms allow it | Provider terms, not Iris, decide what a cloud engine may make. The user marks the exception on their own account. |
+| IMG-3 | Quality score | The user's own picks (keep, discard, re-roll, blind A/B). No automated scorer | A scorer needs a new dependency and a model that disagrees with the user's taste. |
+| IMG-4 | Safe mode check on local engines | Prompt check plus the engine's own safety checker. No image classifier now | An image classifier is a new dependency and cannot be verified here. The limit is stated in the spec. |
+| IMG-5 | Image storage and size | Full images stay on the host under the Iris home folder; the phone gets a thumbnail first and the full image on request; cap 8 MB per image over the control channel (one constant, not measured on a device) | Keeps the pairing and control path light, and matches the "never await heavy work on pair" rule. |
+| IMG-6 | Where Unrestricted is set | Once per host, in Settings | A per-thread switch is easy to leave on by mistake. One visible host setting, with a badge, is harder to miss. |
+| IMG-7 | "Use in repo" | Not in the first build | It crosses into the approvals flow and needs its own row. |
+### Images tab: two deviations from the spec, 2026-12-04
+
+- IMG-5 follow-up: there are no thumbnails. Resizing needs an image library and none may be added, so the gallery asks for each full image on its own, up to the 8 MB cap. A thumbnail row can follow if a library is approved.
+- IMG-6 follow-up: the Unrestricted switch sits in the Images tab's Settings sheet, not the main Settings sheet, because the main sheet is outside the Images rows' scope.
+
+## 2026-12-04 — Board row 75: pinned actions and composer titles
+
+Decided on judgment under the standing board-decisions rule. Each can be reversed by editing the CSS or `quick-menu.js` named here.
+
+| # | Decision | Why |
+|---|---|---|
+| R75-1 | Pinned quick actions stay behind the pin button in every orientation. The chip row above the message box is removed. | The row asks for them back out of the box. The pin menu already shows every chip, and the regression test forbids the row. |
+| R75-2 | The icons under the message box show their titles in landscape and on desktop, and stay icon-only in portrait. The switch is `orientation`, the breakpoint the existing CSS and test already use. | Matches the row's wide and narrow split for phones. A portrait tablet, or a desktop window narrower than tall, stays icon-only. Accepted for now. |
+| R75-3 | The title widths and padding use `!important`. | Each button has an id rule (`#sendMode`, `#img`, `#clipPush`, `#clipPull`, `#dictate`) that sets a 44 px width and 0 padding. An id outranks a class. The composer test pins those 44 px id rules, so the override has to win by importance. |
+| R75-4 | `#clipPush` and `#clipPull` lose their `display: flex`, so the phone rule that hides them under 520 px applies. | `remote-b.css` loads after `remote-a.css`, so its flex rule beat the hide. With the clipboard buttons showing, Send ran off a 390 px screen. No script in `www` refers to these two ids, so hiding them on phones removes no working control. |
+| R75-5 | The dead `.textWrap #dictate` rule and the 44 px right padding on the message box are removed. | The mic moved into the action row (E-4). Nothing sits in the box now, so the padding only narrowed the text. |
+| R75-6 | Shell cache bumped to v145 (`sw.js`, `app-version.js`, and the pinned literal in `sw-assets.test.ts`). The `?v=` cache-busters on `remote-a.css`, `remote-b.css` and `boot.js` go up by one. | Installed phones keep the old shell and old assets until the cache name changes. The cache-busters need the same bump. |
+## 2026-12-04 — Board row 73: live file view
+
+Decided on judgment under the standing board-decisions rule.
+
+| # | Decision | Why |
+|---|---|---|
+| LF-1 | The host pushes `files_refresh` after every turn end, on all five turn-complete paths in `control.ts`. The phone does not poll. | A turn end is when an agent can have changed files. Polling would run git with nothing new to see. |
+| LF-2 | The host reads the changed files fresh, not through the 6 s cache, and sends the list even when it is empty. | A cached list right after a turn could miss the agent's edits. An empty list clears the phone's list once the changes are gone. |
+| LF-3 | `files_refresh` goes only to paired phones. A failed read sends nothing. | Matches the permission prompts. If git fails, the phone keeps the list it has. |
+| LF-4 | The open file reloads only when the file view is on screen and the file is in the changed list. A diff is never replaced. | A refresh should not change what the reader is looking at. |
+| LF-5 | The reload repaints in place and keeps the scroll position. | A jump to the top while reading is the annoyance the row asks to remove. |
+| LF-6 | Known limit: git lists only files it tracks, so a new file the agent creates does not appear until git tracks it. The Changes list has always worked this way. | Listing untracked files needs a second git call and a diff for files git has not seen. That is a separate change. |
+| LF-7 | Shell bumped to v146 and UI_VERSION 146. `files-live.js` is added to the precache, and `boot.js` goes to `?v=89`. | The same reason as R75-6. The new module must be cached for offline use. |
+## 2026-12-04 — Board row 72: full-chat turn memory log
+
+Decided on judgment under the standing board-decisions rule.
+
+| # | Decision | Why |
+|---|---|---|
+| CM-1 | Each chat gets its own append-only `turns.jsonl` (every turn, never rotated). The shared `chat-log.jsonl` keeps its 300-line rotation and still feeds the recent-turns preface. | The shared log drops early turns: it is rotated, and only its last 40 lines are read. A per-chat file keeps the first turn. |
+| CM-2 | The summary is rule-based, not a model call: turn count, first request, the last six requests, and the latest reply, capped at 2,000 characters. | A model summary would spend tokens, and token spend needs the owner's approval. Rules keep the file short and predictable. |
+| CM-3 | Notice-only copy ("Reply ready", "Image ready", "Submitted to Claude Code (cloud)", "Stopped: …") is never logged. | This is status text the host shows on phones and notifications, not something anyone said. The row's "lock-screen text" is read as this copy; the row does not define it. |
+| CM-4 | Pairing codes and common keys and tokens (`sk-`, `pk-`, `rk-`, GitHub, Google, Slack, AWS, and bearer tokens) are removed before a turn is written. | The files are read by agents and may be shared. The patterns extend the redaction in `pool-runtime.ts` and the pairing-code rule in `thread-handoff.ts`. |
+| CM-5 | The handoff names the two files relative to the Iris home (`chats/<chat>/turns.jsonl`), not by absolute path, and only once they exist. | The preface can reach a cloud model, and an absolute path carries the user's account name. A pointer to a missing file would send the next model nowhere. |
+| CM-6 | A turn is kept in full up to 200,000 characters. A longer turn is cut in the middle with a marker. | "In full" needs a limit, so one runaway reply cannot fill the disk. |
+| CM-7 | Turns recorded without a chat id go to `chats/default/`. | Scheduled runs and older clients send no chat id. |
+| CM-8 | Known limit: the per-chat files cover turns recorded from this build on. Earlier turns stay only in the shared log and its archive. | There is no migration. Rebuilding old chats from the archive would be a separate change. |
+## 2026-12-04 — Board row 74: live view shelf height
+
+Decided on judgment under the standing board-decisions rule. Each can be reversed in `apps/phone/www/css/remote-b.css` (the token, the foot, the pill) or `live-edit-ui.js` (the comment only).
+
+| # | Decision | Why |
+|---|---|---|
+| S74-1 | The run card's real resting height is 53px, not the 40px the old token said. Its Stop button is 44px, with 4px padding above and below and a 1px border. | The 40px token never bound, because the 44px button set the height. In a page that loads the phone's own CSS, the card measured 52.8px at device pixel ratio 1.25, so the row's "same resting height" needs the measured value. |
+| S74-2 | One token, `--foot-bar-h: 53px`, is set once on `:root`. The run card and the live foot both use it as their minimum height. | One value cannot drift between the two bars. A whole-pixel value avoids a fractional mismatch: the 1px border snaps to device pixels (0.8px at ratio 1.25), so 52.8px would fit only one screen density. The card moves from 52.8px to 53px, which is not visible. |
+| S74-3 | The Show all pill gets `margin: 2px 0`. Its tap target stays 44px. | With the pill at 44px and no margin, the bar would not grow at all: the foot's own padding and border already fill to 53px. The margin makes the pill's box 48px, so the foot grows by about 4px while the pill shows (56.8px at ratio 1.25) and shrinks back to 53px when hidden. |
+| S74-4 | The live foot's resting height moves from 44px to 53px. | This follows from matching the chat card, which the row asks for. The live feed loses 9px at rest, and about 4px while the pill shows. Stated so the trade is visible. |
+| S74-5 | The old assertions are replaced: the live foot's 44px minimum, and the 40px token. The pill's margin is asserted. | Test first. The old assertions pinned the design this row changes. The three changed or new assertions failed before the CSS change, and all pass after it. |
+| S74-6 | Shell bumped to v147 (`sw.js`, `app-version.js`, and the pinned literal in `sw-assets.test.ts`). `remote-b.css` is `?v=87` in `index.html`. The `live-edit-ui.js` change is a comment only. | The same reason as R75-6 and LF-7. |
+| S74-7 | Known limit: the match holds only while the card rests at its 53px minimum. The check used a one-line run title, in a fixture page at ratio 1.25. The running app was not opened, because there is no paired host here. | A taller card, such as one whose title wraps, would no longer match the foot. A fixture is not the running app, so the live view was not seen on a phone. |
+## 2026-12-04 — Board row 70: cross-engine hybrid pipelines
+
+Decided on judgment under the standing board-decisions rule. Each can be reversed in `packages/host/src/image-pipeline.ts` (the step rules), `packages/pool/src/image/a1111.ts` (the request bodies), or `apps/phone/www/images-tab-model.js` (the phone's rules).
+
+| # | Decision | Why |
+|---|---|---|
+| D70-1 | A recipe has at most 8 steps (`MAX_RECIPE_STEPS` on the host, `RECIPE_STEP_LIMIT` on the phone). | Each step can be a paid call. The cap keeps one tap from running away. |
+| D70-2 | The first step must be generate. Every later step takes the previous picture as its input. | img2img, inpaint and upscale need a picture to work on, so a recipe that starts with one has nothing to start from. Refused when saved and again when run. |
+| D70-3 | Each step obeys the mode of the engine it runs on, and the whole plan (engine and cost per step) is made before anything runs. | Row 70 asks that each step obey its engine's content mode. Planning first means every step's engine and cost are known before the first call. |
+| D70-4 | Inpaint runs on the host only. The phone's step list offers generate, img2img and upscale. | The phone has no mask painter, so it cannot make a mask. A host-side inpaint step still fails before any engine runs if its mask is missing. |
+| D70-5 | A mask marks the area to repaint in white. The A1111 body sends `inpainting_mask_invert: 0`, `inpainting_fill: 1` (keep the original under the mask), `inpaint_full_res: false` and `mask_blur: 4`. | White-to-repaint is the convention A1111 expects with invert 0. The other values are sensible defaults, not tuned on a real install. |
+| D70-6 | Upscale uses A1111's built-in Lanczos resizer at 2× by default, in scale mode 0. | Lanczos ships with A1111, so no model download is needed. The 4× option is in the protocol but not on the phone. |
+| D70-7 | img2img strength defaults to 0.6, and upscale scale to 2. The phone does not set either. | Row 70 does not need more controls on the phone. The protocol fields are there for a later control. |
+| D70-8 | The phone requires a recipe name. The host would otherwise save a blank name as "Recipe". | Two recipes called "Recipe" cannot be told apart in the picker. |
+| D70-9 | Save is enabled only when the phone's check passes. The check mirrors the host's step rules, plus the name rule in D70-8. | The phone and the host should never disagree about what a valid recipe is. |
+| D70-10 | A recipe run uses the single-run guard and the Stop button that single images already use. | One run at a time keeps the cost and the GPU predictable. |
+| D70-11 | A finished recipe notifies with the same fixed text as a single image. Its pictures join the same gallery, each with its own receipt. | The lock-screen rule: no prompt, engine or picture on the lock screen. Each receipt shows the engine and mode of its step. |
+| D70-12 | The phone shows no cost before a recipe runs, though the host plans it. | Row 70 does not ask for an estimate on the phone. Showing it needs the plan sent to the phone, a separate change. |
+Known limits: nothing was run against a live A1111 or Forge install. Only the A1111 adapter serves img2img, inpaint and upscale. The phone flow was checked in a browser page with simulated host replies, not on a paired phone.
+
+## 2026-12-04 — Board row 71: local hardware and performance prober
+
+Decided on judgment under the standing board-decisions rule. Each can be reversed in `packages/host/src/image-hardware-cache.ts` (where the probe is kept), `image-tuning.ts` (the step-down and measured-peak rules), or `image-service.ts` (the run path and the one-line summary).
+
+| # | Decision | Why |
+|---|---|---|
+| D71-1 | The probe is kept in `image-hardware.json` in the `images-host` folder, which follows `IRIS_HOME` (else `~/.iris`) like the other host files. The host refreshes it in the background at start, and reads it when the Images tab asks for state. | Start-up never waits on `nvidia-smi`. The card's settings and measurements live in the same file, so they travel together. |
+| D71-2 | Settings and measurements belong to one card. When the card's name or total memory changes, they are cleared. | A step-down or peak measured on one card says nothing about another card. |
+| D71-3 | After an out-of-memory failure the host steps down once (batch, then size, then precision, the order `stepDown` already used), remembers the result for that model, and adds the step to the error line. It does not retry. | A retry could fail again and hold the user up. The remembered step means the next run starts lower. |
+| D71-4 | A model that fails at the lowest settings is left out for that card. | It cannot run there, so Auto should not offer it. |
+| D71-5 | A remembered precision is a ceiling: of the remembered and the computed precision, the lower-quality one is used. A remembered size and batch are caps. | A step-down should only ever lower settings. |
+| D71-6 | A run's peak video memory replaces the prediction for its model and precision. The highest peak seen is kept. | A measurement is better than a prediction, and the highest is the safe number to plan with. |
+| D71-7 | A run is measured only on an NVIDIA card with less than 2 GB in use before it. The card is sampled during the run, at most every two seconds, and once after it. | A busy card's total includes other programs and a loaded model, so its peak is not the run's own. The 2 GB limit leaves room for the desktop. It was not tuned on a real card. |
+| D71-8 | "Another program" means video memory in use, less the Python image engines' processes (`nvidia-smi` compute apps). It is shown only at 1 GB or more, and is unknown when Windows hides a process's memory. | The summary must not guess. Windows hides memory for graphics programs, so a figure there would be a guess. |
+| D71-9 | The budget still uses free memory, so another program's use already lowers what Auto allows. The new figure is for display. | The fit check already reflects other programs at probe time. Counting them twice would be wrong. |
+| D71-10 | The "unknown memory never blocks" test uses a fresh folder. | A probe now lives in its folder, so reusing the folder would test the cache, not the unknown card. |
+| D71-11 | The phone is unchanged. It prints the host's hardware line as sent, and that line now ends with the other-programs note when it applies. | The host already builds that line, so the note needs no phone change. |
+Known limits: the tuned precision, batch size and resolution cap are chosen and remembered, but the A1111 request does not carry them yet, so engines still use their own settings. AMD and Apple cards are not measured. A card with a model already loaded is likely above the 2 GB idle limit, so measurements may be rare. Any Python process counts as an image engine, so a Python job that is not an image engine is not shown as another program. Nothing was run on a real GPU or against a live engine. The new code was tested with fake probes, fake GPU readings and the fake engine.
+
+## 2026-12-04 — Board rows 76–83: ladders, bots, composer, error reports, image install
+
+Decided on judgment under the standing board-decisions rule. Each can be reversed in the files named here.
+
+| # | Decision | Why |
+|---|---|---|
+| R76-1 | The routing plan is in the status a paired phone gets (`status-reply.ts`). The phone asks for a fresh status when the Routing ladder opens. | The plan was missing from the status after pairing, so a new phone showed nothing until a sheet asked for status. |
+| V77-1 | `venice-models.json` in the Iris home keeps the last non-empty live Venice list. `chooseVeniceModels` returns the saved list when the live list is empty (`venice-models-cache.ts`, `legs.ts`). | A Venice outage otherwise drops every Venice model from the chart. An empty list never replaces the saved one. |
+| V77-2 | The routing page and the model chart repaint whenever a status is applied (`applySnap` in `boot.js`). | A status that arrives after a sheet opens would otherwise leave the sheet on old data. |
+| A78-1 | Routing tiers come from each model's AA output price (`aa-tier.ts`). CursorBench plays no part in tiers or order. | The row asks for AA only. |
+| A78-2 | The chart starts empty and opens on the AA coding category, even when a CursorBench category was saved. CursorBench stays labelled "reference only". | Its rows should not set the default view or the order. |
+| A78-3 | Follow-up, not changed here: the Venice bot picker (`bot-router.ts`) ranks chat bots by `cat:overall`. `scripts/refresh-benchmarks.mjs` builds `overall` with no metric filter, so CursorBench is included. | Bot picks are outside this row. Changing them is a separate decision with its own tests. |
+| E79-1 | A funded model is left out when another funded model has an AA score at least as high at a price no higher, and is strictly better on score or price. Models with no AA price or score are never left out. The rule applies in every band. | A Balanced or Performance pick that a cheaper model beats on AA is dropped, so no tokens go to it. |
+| E79-2 | The order stays AA-only. The filter runs on the final list. | Filtering before or after ordering keeps the same models, so the result does not depend on which step comes first. |
+| E79-3 | `quota-hold.test.ts` now checks the balanced band, not savings. The expected first model, `ag:claude`, is unchanged, and the test title says balanced. | Antigravity Claude has no AA price, so it sits in the balanced band as the last-resort tier. |
+| E79-4 | `route-note.test.ts` now expects `ag:gemini-4-neon` for Max, not Opus 5.5 High. | Gemini 4 Neon scores 54.0 on AA against 53.2 for Opus 5.5 High, and costs $15 against $20 per million output tokens. |
+| B80-1 | At 720 px and narrower, the Bots view fills the area above the footer. The results thread and the bot form body scroll inside it. | The view grew under the footer, which hid Save Bot. Measured at 390×844: Save Bot sits above the footer and takes taps. |
+| C81-1 | Every composer action uses `.composer-actions > button`, with no colour set by id. Agent is an icon button with its label, like the others. | Attach, Queue and New chat each had their own colour. One class makes them match. |
+| X82-1 | Errors are kept on the host in `~/.iris/errors/errors.jsonl` (trimmed to 300 lines once past 500) and on the phone in a 20-entry local log. Only paired phones send errors to the host. | Reports stay useful without a server. An unpaired phone has no host to send to. |
+| X82-2 | Redaction follows `scripts/lib/privacy_report_sanitize.py`, the rules `report_issue.py` already uses. The host and the phone share one list, with the `sk-` key prefix added. | One list in both places, so a report is scrubbed the same way on either side. |
+| X82-3 | The report opens a prefilled new-issue page for `edwardlthompson/iris` in a new tab. No token is used, and the user presses Submit. | The user sees and approves the issue before it is posted. |
+| X82-4 | The sheet shows exactly what the issue will contain, and it updates as the user types. A caught error shows a banner that offers the report. | The user should never send something they have not seen. |
+| I83-1 | _(superseded by I83-9)_ Row 83 stays ❌. The catalogue (`image-models.ts`), the resumable download, the SHA-256 check and the free-space check (`image-install.ts`) are built and tested. Nothing is wired to the phone, and nothing has been downloaded. | Downloads and the ComfyUI install need the user's approval of the files, sizes and drive first. |
+| I83-2 | The install drive is D: (186 GB free), not C: (4 GB free, full). | C: cannot hold the models with room to spare. This is a pick the user still has to approve. |
+| I83-3 | The models folder is set once on the phone and kept in `image-settings.json` (`comfyModels`). Nothing guesses a path. | ComfyUI can be installed anywhere, so a default would often be wrong. The Models sheet asks until a folder is saved. |
+| I83-4 | The app installs model files only. ComfyUI itself is installed by hand (a git clone and a PyTorch CUDA venv on D:). `docs/specs/images-tab.md` is narrowed to match. | Installing ComfyUI pulls several GB of Python packages and a GPU-specific PyTorch build. The Models sheet covers the models, which is the part the user asked for. |
+| I83-5 | One download runs at a time in the app. A second install is refused, and the reply names the one running. | Keeps the phone's progress unambiguous. The two test downloads were run in parallel from a script to save time. |
+| I83-6 | The ComfyUI adapter takes its sampler settings from the checkpoint name. Turbo checkpoints get 4 steps, CFG 1 and euler_ancestral; the rest keep 20 steps, CFG 7 and euler. | SDXL-Turbo is built to run without guidance, so CFG 7 would spoil its output. |
+| I83-7 | A job names its checkpoint in a `model` field. The adapter checks it against the engine's list before queuing, and the error says what to check. | ComfyUI's own error is vague. Checking first keeps a bad name out of the queue. |
+| I83-8 | "Test image" sends one fixed Safe prompt, "a lighthouse on a rocky coast at dawn, oil painting", at 512×512. It appears only once ComfyUI lists the model. | A fixed prompt makes the two models comparable, and both handle 512×512 well. |
+| I83-9 | Row 83 is paused at the test-image step and stays ❌. The two models stay on D:. The ComfyUI and preview servers were stopped to free memory, and the open work is in to-do rows on the board. The approvals I83-2 was waiting on are given: the two downloads, the ComfyUI install on D:, and test images with each model. | Windows is short of commit memory: about 60 of 65 GB in use, and the 1.5 GB page file on C: is full. ComfyUI ran out of memory while it loaded or decoded each model, and four restarts with other memory flags did not fix it. The user expects to try Linux, so the test images move there. |
+Known limits: the Models sheet is not checked on a paired phone. The Venice bot picker still reads CursorBench through `cat:overall` (A78-3). The bots view and the error sheet were checked in the built-in browser, not on a paired phone.
+
+## 2026-12-04 — Board fixes: pnpm, Venice ladder, bot fallback, long-press copy
+
+| # | Decision | Why |
+|---|---|---|
+| P84-1 | The root `build` skips `@iris/desktop`, whose `tauri build` needs a Rust toolchain; `pnpm build:desktop` builds it. `pnpm host` builds the host's workspace dependencies, then starts the host. `@iris/usage` has a `tsconfig.build.json` with composite off for its tsup build, and the root and host tsconfigs reference it; `adapter-antigravity` references `adapter-cursor`. The root Vitest config aliases `@iris/usage` to its source. `.gitignore` un-ignores `**/fixtures/**/*.log`. Prettier formatted the files lint flagged and this work's files. | A fresh copy stopped at the desktop app's `tauri build` inside `pnpm build`. `pnpm typecheck` could not find `@iris/usage` or `@iris/adapter-cursor`, which had no project references. `pnpm test` could not resolve `@iris/usage` without its dist, and the cloudflared fixture logs were git-ignored, so 7 test files failed. `pnpm host` imports `usage` through its dist, which a clean checkout lacks. Lint had seven unformatted files before this work (board row 63). The first install prints one `Failed to create bin` warning for `iris-usage`; a reinstall after the build is clean. The CLI stays, because `packages/usage/src/cli.ts` is a real command. No unit test covers P84-1: the check is a fresh-copy run of `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm lint`, `pnpm test` and `pnpm build` in a new folder without `dist`, `node_modules` or `*.tsbuildinfo`. |
+| V84-1 | The Venice key is read first from `litellm.env` in the Iris folder (`IRIS_HOME`, else `~/.iris`), the file the local LiteLLM proxy reads, then from the process environment. `readVeniceKey` serves `legs.ts`, `venice-featured.ts` and `venice-direct.ts`. | A host started before the key was saved has no key in its environment, because `setx` does not reach a running process. The Venice model list then never loaded, and the ladder fell back to three models. |
+| V84-2 | A vendor is lit when the user has access: a connected leg, or a Venice model from that vendor. Quota and token balance no longer dim a vendor. | The user does not want dimming for token balance, and wants every Venice model their keys reach. Venice models from vendors with no ladder row (Qwen, Mistral, Moonshot, MiniMax, Amazon, Cohere) still stay off the chart, because the chart can only place models that have benchmark data. |
+| B84-1 | When the LiteLLM pool cannot answer a bot (every candidate fails, or `/bot run` errors), the prompt goes straight to Venice with `openai-gpt-4o-mini-2024-07-18`, using the key from V84-1. The reply's note says the pool could not answer. The fallback is text only, so a repo-mode bot loses its tools for that reply, and the reply shows no cost. | 19 of 580 pool responses in the log were 402s. A direct Venice call on the same key returned 200 on 2026-12-04, and Venice has its own balance. The same model is already the last pool candidate `bot_run` tries. `control-bot-fallback.test.ts` covers the pool-answers, Venice-answers and both-fail paths. |
+| C84-1 | The Paste and Copy buttons (`clipPush`, `clipPull`) are removed from the message area, with their CSS rules and test references. | Long-press copy on each message replaces them. |
+| L84-1 | A 500 ms hold on a sent message or a reply copies its full stored text (the markdown source for replies), with a 10 px movement limit. A short note reads "Copied" or "Copy failed". Right-clicks are unchanged: the system menu is blocked only while a press is in progress. | One-go copy of a whole message on touch and mouse. Copying the stored text keeps code, lists and links intact. |

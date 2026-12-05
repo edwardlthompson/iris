@@ -2,6 +2,71 @@
 
 > Archive of finished BUILD_PLAN items.
 
+## Local lane fixes (2026-12-04)
+
+- ✅ [AGENT][LOCAL] P1 Copy a whole chat message by long press — long-press a sent message or a reply and copy its entire text in one go, with a short "Copied" confirmation. — scope: `apps/phone/www/` (chat message rendering), `apps/phone/src/` (tests) — Done: `apps/phone/www/message-copy.js` (500 ms hold, 10 px movement limit, copies the stored text, a "Copied" or "Copy failed" note), bound to each sent message and reply in `chat-ui.js`. Tests: `apps/phone/src/message-copy.test.ts` (11). Decision L84-1 in `docs/DECISIONS.md`. Not checked on a phone.
+- ✅ [AGENT][LOCAL] P1 Remove the Copy and Paste buttons from the message area — the long-press copy replaces them. — scope: `apps/phone/www/` (message area), `apps/phone/src/` (tests) — Done: `clipPush` and `clipPull` removed from `index.html`, `css/remote-a.css` and `css/remote-b.css`; tests updated in `composer-buttons.test.ts`, `shell-chrome.test.ts` and `sw-assets.test.ts` (shell cache `iris-shell-v151`, `UI_VERSION` 151). Decision C84-1.
+- ✅ [AGENT][LOCAL] P1 Make pnpm commands run cleanly on a fresh checkout — the user still gets `pnpm` command errors. Find each failing command (install, typecheck, lint, test), fix the cause rather than the symptom, so an end user does not hit it. — scope: root `package.json`, `scripts/`, and the packages whose checks fail — Done: root `build` skips the desktop app (`pnpm build:desktop` builds it); `pnpm host` builds its workspace dependencies first; project references for `usage` and `adapter-antigravity`; `tsconfig.build.json` for usage's tsup build; a Vitest alias for `@iris/usage`; `.gitignore` un-ignores the cloudflared fixture logs; Prettier formatting for the files lint flagged. A fresh copy of the working tree (new folder, no `dist` or `tsbuildinfo`) passes install, typecheck, lint, test, build, reinstall and the usage import. Decision P84-1. The two cloudflared fixture logs stay untracked until they are committed.
+- ✅ [AGENT][LOCAL] P1 Show every Venice model the user has a key for, not dimmed — the Model Ladder dims many Venice models the user can reach. Find out whether dimming means "out of tokens", stop dimming for token balance, and show the whole Venice pool the user has keys for. — scope: `packages/host/src/model-ladder.ts`, `apps/phone/www/ladder-view.js` — Done: the host reads the Venice key from `litellm.env` before the environment (`venice-key.ts`, 7 tests), so a host started before the key was saved still loads the Venice list; a vendor is lit by access (a connected leg, or a Venice model), not by quota (`apps/phone/www/ladder-model.js`, tests renamed and updated). Venice models whose vendor has no ladder row still cannot be drawn, because the chart places only benchmarked models. Decisions V84-1 and V84-2.
+- ✅ [AGENT][LOCAL] P1 Bots fall back to a source with tokens — the user's bots send to the LiteLLM pool, which is out of tokens, and crash instead of moving to another source that has tokens (for example Venice). — scope: the bot runner in `packages/host/src/` — Done: when the LiteLLM pool cannot answer, `bot_run` and `/bot run` send the prompt to Venice directly (`venice-direct.ts`, model `openai-gpt-4o-mini-2024-07-18`), and the reply's note says the pool could not answer. Text only: a repo-mode bot loses its tools for that reply. Tests: `venice-direct.test.ts` (6) and `control-bot-fallback.test.ts` (5, covering `bot_run` and `/bot run`). Decision B84-1.
+
+## BUILD_PLAN cleanup (2026-12-04)
+
+### Local agent lane: finished rows moved from BUILD_PLAN.md
+
+- ✅ [AGENT][LOCAL] P3 Offer "branch this chat" for ACP legs whose `initialize` reply advertises `sessionCapabilities.fork`: call `session/fork` instead of replaying the thread into a new session, and hide the action for agents that don't (Antigravity CLI 1.5.23 added the method; unknown-session errors are now `-32002`) — scope: `packages/adapter-acp/`, `apps/phone/` — Done: adapter `session/fork` (`forkSession`, `agentSupportsFork`, `forkFromSessionId`, result `forked`/`canFork`); host remembers per-leg fork support and branches via `branch_chat`/`branch_caps`; phone `/branch` is offered only when the host reports fork support. Tests: adapter-acp (fork, no-fork fallback, unknown session), host `branch-chat` and `cli-leg-prompt`, phone `branch-chat`; lint, typecheck, test and watch-agent-gates pass. Not checked against a real Antigravity CLI or on the phone.
+- ✅ [AGENT][LOCAL] P2 Images tab spec first: confirm the drafted spec [`docs/specs/images-tab.md`](docs/specs/images-tab.md) with the human (its Open questions list seven decisions). It covers every row below (tab layout, engine/pool layer, content modes, Auto router, dialect translator, hybrid pipelines, hardware prober) and what sets Iris apart: one tab over local and cloud engines, Auto picks by measured results not by brand, prompts carry across engines, and runs chain across engines. Source: Images tab brainstorm (brief: censored + uncensored generation, unified engine/pool layer, benchmark-driven Auto router, prompt dialect translator, cross-engine hybrid pipelines, differentiation). Drafted 2026-12-04; build none of the rows below until the human confirms — scope: `docs/specs/` — Done 2026-12-04: the seven open questions are answered in `docs/DECISIONS.md` (IMG-1 to IMG-7) by board judgment, and the spec status says so.
+- ✅ [AGENT][LOCAL] P2 Image engine adapter layer: treat every image backend (engines the user already runs locally, plus cloud providers in the pool) as an adapter behind one shared `ImageEngine` interface (capabilities, content-mode support, cost, queue state), so routing and the pool see one shape. Brainstorm section 1, "Unified Engine & Pool Abstraction Layer" — needs the spec row — scope: `packages/pool/`, `packages/router/` — Done: `ImageEngine` and zod schemas in `packages/protocol/src/image.ts`; registry, pool strategies, per-engine queue and fallback in `packages/pool/src/image/`; ComfyUI, Automatic1111/Forge and OpenAI-style adapters; mode gate and hard blocks in `packages/router/src/image-gate.ts`. Tests use a fake engine and injected `fetch`. Not checked against a live ComfyUI, Forge or cloud endpoint: routes follow each engine's public API. Real adapters only offer `generate`; img2img, inpaint and upscale are not built.
+- ✅ [AGENT][LOCAL] P2 Images tab on the phone: a new tab with prompt box, engine picker (Auto first), size/steps controls, live progress and a gallery of past results per thread; reuse the existing tab bar and 44px tap rules — needs the adapter layer — scope: `apps/phone/` — Done: Images tab (prompt, engine picker with Auto first, size, steps, progress, Stop, per-thread gallery, receipt with "Sent as", Keep/Discard) in `apps/phone/www/images-tab*.js`, host messages in `packages/host/src/image-service.ts`. Not opened on a phone yet. Full images are fetched one at a time; there are no thumbnails because no image library is allowed (see IMG-5 note in `docs/DECISIONS.md`).
+- ✅ [AGENT][LOCAL] P2 Image content modes: Safe by default on every engine; an Unrestricted mode the user turns on explicitly in Settings, offered only for engines whose own terms allow it (in practice local engines), and shown as a clear badge on the tab. Hard blocks stay on in every mode: no sexual content involving minors and no sexual or deceptive images of real, identifiable people. Unrestricted results never appear in notifications or on the lock screen — scope: `packages/router/`, `packages/host/`, `apps/phone/` — Done: hard blocks and mode gate before any engine call, Unrestricted off by default and set once per host, badge on the tab, blur until tapped, notice text fixed to "Image ready", no cross-mode fallback in Auto, fallback or pipelines. The switch sits in the Images tab's Settings sheet, not the main Settings sheet. The prompt check is rules only and cannot see a finished image. Not checked on a device or the lock screen.
+- ✅ [AGENT][LOCAL] P2 Benchmark-driven Auto mode for images: run a fixed prompt set against each available engine, record speed, cost and a quality score in the ledger, and have Auto pick the engine for each prompt from those results, falling back down the list on quota stop or failure (same pattern as the text-model quota fallback) — needs the adapter layer — scope: `packages/router/`, `packages/ledger/` — Done: prompt classifier, preset-weighted ranking from the user's own ledger rows, fallback down the list, "Measure my engines" with the cost shown first and a spend cap (`image-auto.ts`, `image-measure.ts`, `packages/ledger/src/image-bench.ts`). Quality comes from Keep/Discard only. Not run against real engines.
+- ✅ [AGENT][LOCAL] P3 Prompt dialect translator: rewrite one user prompt into each engine's preferred form (tag-style vs natural-language prompts, weight syntax, negative prompts, aspect and size flags) so switching engines or Auto keeps the intent; show the translated prompt on request — scope: `packages/router/` — Done: `packages/router/src/image-dialect.ts` parses weights, avoid terms, aspect, size and seed, and writes tag or sentence form per engine; the receipt shows "Sent as". Rules only.
+- ✅ [AGENT][LOCAL] P3 Cross-engine hybrid pipelines: chain steps across engines in one run (e.g. draft on a fast local engine, refine or upscale on another, inpaint with a third), saved as reusable recipes, with each step obeying the content mode of the engine it runs on — needs the adapter layer and the dialect translator — scope: `packages/router/`, `packages/host/`, `apps/phone/` — Done: a recipe chains up to 8 steps (generate, img2img, inpaint, upscale), each on its own engine, in one run. The host plans every step's engine and cost before anything runs, and each step obeys the mode (Safe or Unrestricted) of the engine it runs on, so an Unrestricted picture never reaches a Safe-only engine (`packages/host/src/image-pipeline.ts`). Recipes are kept in `image-recipes.json`, and `image-service.ts` handles the recipe messages. The Images tab lists, runs, saves and removes recipes (`apps/phone/www/images-tab.js`, `images-tab-model.js`); a finished recipe notifies with the same fixed text as a single image. The A1111 adapter serves img2img, inpaint and upscale (`packages/pool/src/image/a1111.ts`), and the protocol carries the input picture plus strength and scale (`packages/protocol/src/image.ts`). Limits: inpaint runs only on the host, because the phone cannot paint a mask yet; the phone does not show a recipe's cost before it runs; only A1111 serves these ops; nothing was run against a live A1111 or Forge; the phone flow was checked in a browser page with simulated host replies, not on a paired phone. Tests: `image-pipeline` and `image-recipes` (host), the pool adapter and registry tests, the protocol image tests, and `images-tab-model` and `images-recipes` (phone); protocol 16, pool 43, phone suite 599 passing.
+- ✅ [AGENT][LOCAL] P3 Local hardware and performance spec prober: detect the host's GPU, VRAM, RAM and CPU, then pick the best local image model and tune inference parameters (precision, batch size, resolution caps) from it, and feed the results to Auto. Brainstorm section 4, "Local Hardware & Performance Spec Prober (Hardware-Aware Optimization)" — scope: `packages/host/` — Done: the probe is kept in `image-hardware.json` in the images folder under the Iris home, and refreshed in the background at host start (`packages/host/src/image-hardware-cache.ts`, `runtime.ts`). The Images tab reads it, and the card is probed only when nothing is kept yet. Settings and measurements belong to one card and are cleared when the card changes. After an out-of-memory failure the host steps down once, remembers the step for that model, and names it in the error line (`image-tuning.ts` `rememberStepDown`, `tuneFor`, `image-service.ts`). A model that fails at the lowest settings is left out for that card. A run's peak video memory replaces the prediction when the NVIDIA card was nearly idle before the run. Other programs' video memory is read from `nvidia-smi` (`heldByOthersMb`) and named on the one-line summary at 1 GB or more, or left unknown when Windows hides a process. Limits: the tuned precision, batch and resolution are chosen and remembered but not yet sent with the engine request, so engines still use their own settings; AMD and Apple cards are not measured; a card with a model already loaded is likely above the 2 GB idle limit, so measurements may be rare; any Python process counts as an image engine, so another Python job is not named as another program; nothing was run on a real GPU or against a live engine. Tests: `image-hardware-memory`, `image-tuning-memory`, `image-hardware-cache` and `image-service` (memory of the card). The host's image and control suites pass (16 files, 140 tests) and the host type-checks.
+- ✅ [AGENT][LOCAL] P2 Full-chat turn memory log: record every prompt and response in a chat from its first turn (not only the last 10 turns / 40 log lines), so agents can look back many steps. Keep two files per chat: a detailed log with every turn in full, and a short summary file for quick reference that is updated as the chat grows; the handoff prompt points the next model at both. Tests cover a long chat keeping its first turn, the summary staying short, and no secrets or lock-screen text leaking into either file — scope: `packages/host/src/thread-handoff.ts`, `packages/host/` — Done: each chat gets two files under the Iris home: `chats/<chat>/turns.jsonl` (every turn in full, append-only, never rotated) and `chats/<chat>/summary.md` (rule-based: turn count, first request, last six requests, latest reply; capped at 2,000 characters). Written by `packages/host/src/chat-memory.ts` on every prompt and reply in `thread-handoff.ts`. The chat handler passes its chat id at all six call sites in `control.ts`. Pairing codes and API keys are removed before writing, and notice-only copy ("Reply ready", "Image ready") is not logged. The handoff names both files once they exist. Tests: `chat-memory` (first turn kept in a 401-row log, summary under the cap after 601 turns, secrets removed, folder safety, handoff pointer, an end-to-end run through `rememberTurn`, and a check that every call site passes the chat id). The shared recent-turns preface is unchanged. Not checked against a live chat.
+- ✅ [AGENT][LOCAL] P2 Live file view updates: when an agent finishes a Build Plan step and changes files, the open file view refreshes on its own (changed files appear, open files reload) without the user pulling to refresh — scope: `apps/phone/www/files-ui.js`, `packages/host/` — Done: every turn end on the host reads the changed files fresh from git and pushes `files_refresh` to the paired phones (`packages/host/src/files-refresh.ts`, five turn-complete paths in `control.ts`). The phone updates the Changes list, and reloads the open file if it changed and the file view (not a diff) is on screen; the reload repaints in place and keeps the scroll position (`apps/phone/www/files-live.js`, `files-ui.js`, `boot.js`). Tests: host `files-refresh` (4) and phone `files-live` (helpers plus wiring checks). Not checked against a live agent run or a paired phone. Known limit: git lists only tracked files, so a brand-new file the agent creates does not appear until git tracks it; the Changes list has always worked this way.
+- ✅ [AGENT][LOCAL] P3 Live view shelf height matches the chat view shelf: same resting height, grows by about 4px while the Show all button is showing and shrinks back after; tap targets stay 44px — scope: `apps/phone/www/live-edit-ui.js`, `apps/phone/www/css/` — Done: the live foot rests at the run card's height. One `--foot-bar-h` token of 53px on `:root` sets both bars. The Show all pill has 2px margin above and below, so the foot grows about 4px while the pill shows and shrinks back after. The pill stays a 44px tap target. Measured in a page that loads the phone's own CSS, at device pixel ratio 1.25: card 53px, foot 53px at rest, 56.8px with the pill.
+- ✅ [AGENT][LOCAL] P2 Regression: pinned actions show inside the message box again; move them back out. Also, on wide (landscape or desktop) screens the icons under the message box expand to show their text labels, and stay icon-only on narrow screens. Add a test so the pinned-actions regression can't come back — scope: `apps/phone/www/quick-menu.js`, `apps/phone/www/css/`, `apps/phone/www/index.html`, `apps/phone/www/boot.js` — Done: pinned actions sit behind the pin button in every orientation (`placeQuickChips({ chips, menu, btn })`); the chip row above the box is removed from `index.html`, `boot.js` and `remote-b.css`. The six icons under the box show their titles at landscape and desktop widths and stay icon-only in portrait (`iconTitleBtn` + `.itLabel`, `remote-a.css`, `remote-b.css`). Two fixes found in the browser: the title widths use `!important` to beat the per-button id rules, and the clipboard buttons no longer force `display: flex`, so the phone rule hides them and Send fits a 390 px screen. Shell bumped to v145. Tests: `quick-menu`, `side-chat`, `composer-buttons`, `sw-assets`; phone suite 574 passing. Checked in the built-in browser at 390×844 and 844×390 on the static page (no host): titles hidden and shown as above, buttons 44 px high, no overflow. Not checked on a phone or with a paired host.
+- ✅ [AGENT][LOCAL] P2 Routing ladder shows nothing: after pairing, the host's `paired` reply and its follow-up `status` leave out `ladderPlan`, and the phone asks for `status` only when the Usage or Legs sheet opens. Fix: put the routing plan in the post-pairing status and in every status reply, request status when the Routing ladder opens, and test that a freshly paired phone gets the plan without opening another sheet — scope: `packages/host/src/control.ts`, `apps/phone/www/boot.js`, `apps/phone/www/ladder-plan-view.js` — Done: `status-reply.ts` puts the routing plan in the status a paired phone gets, including the one sent right after pairing. `boot.js` asks for a fresh status when the Routing ladder opens. Tests: `control-pair` (the status after pairing has the plan) and phone `routing-ladder-refresh`. Not checked on a paired phone.
+- ✅ [AGENT][LOCAL] P2 Model ladder dims models Venice serves: after pairing the phone has no legs or pool models until a status arrives, and when Venice's live list fails, the 3-model fallback in `legs.ts` has no Anthropic, OpenAI or Google models. Fix: send the full status after pairing (as in the row above), keep the last good Venice model list in the Iris home and use it when the live call fails, and repaint the open chart when a status arrives — scope: `packages/host/src/legs.ts`, `packages/host/src/venice-featured.ts`, `apps/phone/www/ladder-view.js`, `apps/phone/www/boot.js` — Done: the status after pairing carries the routing plan (`control-pair`). `venice-models.json` in the Iris home keeps the last non-empty live Venice list, and `chooseVeniceModels` (used in `legs.ts`) returns it when the live list is empty (`venice-models-cache.ts`). `applySnap` in `boot.js` repaints the routing page and the model chart when a status arrives (`routing-ladder-refresh`). Tests: `venice-models-cache`, `control-pair`, `routing-ladder-refresh`. Not checked against a live Venice account or a paired phone.
+- ✅ [AGENT][LOCAL] P2 AA ladder only, not CursorBench: routing tiers (Savings to Max) come from CursorBench-frontier numbers in `model-ladder.ts` and `pool-models.ts`, and the chart shows CursorBench rows until its AA snapshot loads. Fix: set each model's tier from its output price in the Artificial Analysis export (the same bands the chart uses), order by AA score only, remove CursorBench numbers from routing and display, and start the chart on the AA category. CursorBench stays a labelled reference view — scope: `packages/host/src/model-ladder.ts`, `packages/host/src/pool-models.ts`, `packages/host/src/benchmark-ladder.ts`, `apps/phone/www/ladder-view.js` — Done: routing tiers come from each model's AA output price (`aa-tier.ts`), and CursorBench plays no part in tiers or order (`model-ladder.ts`). The chart starts empty, opens on the AA coding category, and labels CursorBench as reference only (`ladder-view.js`). Tests: `aa-tier`, `ladder-aa-only`. Not in this row: the Venice bot picker (`bot-router.ts`) ranks chat bots by `cat:overall`, which `scripts/refresh-benchmarks.mjs` builds from every source, CursorBench included. That needs its own decision.
+- ✅ [AGENT][LOCAL] P2 Efficiency fallback: when a cheaper model scores at least as high on AA as a Balanced or Performance model, route to the cheaper one, and never to a dearer model that does no better. Fix: drop dominated models (same or higher price with no higher AA score) from each tier's candidates before the AA order is applied — scope: `packages/host/src/model-ladder.ts` — Done: `dominated()` leaves out a funded model when another funded model has an AA score at least as high at a price no higher, and is strictly better on score or price. Models with no AA price or score are never left out. The rule applies in every band, and the order stays AA-only. Tests: `model-ladder`, "efficiency fallback" (Gemini 4 Neon stays, Opus 5.5 High is left out, Fable 5.2 stays). Two test expectations changed: `quota-hold` and `route-note` (see DECISIONS, 2026-12-04).
+- ✅ [AGENT][LOCAL] P2 Bot view on mobile: the bots screen puts a 300px rail beside the form, so on a 390px screen nothing scrolls and the bottom bar covers Save Bot. Fix: stack the rail above the content on narrow screens, make the content region scroll, and reserve room for the bottom bar and the safe-area inset, so Save Bot and the results can be reached. Check at 390×844 that they scroll and that Save Bot is the element at its tap point — scope: `apps/phone/www/css/bots-tab.css`, `apps/phone/www/index.html` — Done: at 720 px and narrower, the Bots view fills the area above the footer and scrolls inside it (`bots-tab.css`). Measured in the built-in browser at 390×844 on the static page (no host): the view ends at the footer (y 777), Save Bot sits at y 703–747 and is the element at its tap point, the results thread scrolls (2814 px of content in a 399 px box), and the bot form body scrolls. Tests: `bots-mobile-scroll` (CSS rules). Not checked on a paired phone.
+- ✅ [AGENT][LOCAL] P2 Composer buttons match: Attach and Queue use a different colour from the others, New chat is blue, and Agent is a separate mode pill. Fix: give every composer action one button class, colour and height, and style Agent as one of them while keeping its label. Test that all composer actions share the class — scope: `apps/phone/www/index.html`, `apps/phone/www/css/remote-a.css`, `apps/phone/www/css/remote-b.css`, `apps/phone/src/composer-buttons.test.ts` — Done: every composer action uses `.composer-actions > button` (44 × 44 px, one surface, border, radius and icon colour), and no action sets its colour by id, so New chat, Attach and Queue match the rest. Agent is an icon button with its label, like the others, and the mode pill is gone. Test: `composer-buttons` checks the shared class, the look and the Agent markup. Not checked on a phone.
+- ✅ [AGENT][LOCAL] P2 Error reporting, local and for users: record errors and crashes locally (host in `~/.iris/errors/`, phone in a capped local log), redacted with the rules in `scripts/lib/report_issue.py`. Add a "Report an error" button and an automatic prompt after an error. Both open a sheet that shows what will be sent, with a button that opens a prefilled GitHub new-issue page for `edwardlthompson/iris` (no token needed; the user presses Submit). Test the redaction, the link and the sheet — scope: `packages/host/src/error-log.ts`, `apps/phone/www/error-report.js`, `apps/phone/www/boot.js`, `apps/phone/www/index.html`, `packages/host/src/control.ts` — Done: the host keeps errors in `~/.iris/errors/errors.jsonl` (`error-log.ts`, trimmed to 300 lines once past 500), and paired phones send theirs over (`control.ts`). The phone keeps its newest 20 in local storage (`error-report.js`). Redaction follows `scripts/lib/privacy_report_sanitize.py`, which `report_issue.py` uses, with the `sk-` key prefix added; the host and the phone keep the same list. A caught error shows a banner ("Report it?"), and "Report an error" in the menu opens the sheet. The sheet shows exactly what the issue will hold and opens a prefilled new-issue page for `edwardlthompson/iris` in a new tab; the user presses Submit. Tests: `error-redact`, `error-log`, and phone `error-report` (redaction, link, sheet and banner wiring). The sheet was also opened in the built-in browser. Not checked against a live GitHub submit.
+
+## Routing ladder and tar override (2026-12-03)
+
+- ✅ [AGENT][LOCAL] Pin `tar` >=8.0.2 in the pnpm overrides beside `cross-spawn`, then confirm `npx cap copy` and `npx cap sync android` still work for apps/phone (tar 8 needs Node 22; Node here is v26.13.1) — scope: `package.json`, `pnpm-lock.yaml`, `apps/phone/`. Done: lockfile resolves tar 8.1.0; `cap copy` and `cap sync` both exit 0.
+- ✅ [AGENT][LOCAL] Routing ladder: Stage 1 reads the repo's changed files and diff size; Auto starts on Savings and ramps up only when Stage 1 asks; the model order is by Artificial Analysis score only; mid-run tier shifts on failure or token limit; a Routing ladder settings page shows the models per tier and per task type — scope: `packages/host/src/`, `apps/phone/www/`.
+
+### Routing ladder, what changed
+
+- `route-prompt.ts`: `repo` input to Stage 1; unsure Auto starts on Savings (a named preset keeps its own tier); LLMBenchmark ordering removed, AA only.
+- `model-ladder.ts`: `fallbackOrder` and `pickDownLadder` order by AA score; the static `score` column no longer sets the order.
+- `tier-shift.ts`: `shiftTier` escalates on failure or a diff over 400 lines or 8 files, steps down on a diff of 50 lines or fewer, never below Savings; `insertAfter` queues the new tier's models in `control.ts`.
+- `ladder-plan.ts`: per-tier and per-complication lists, sent in the `status` message as `ladderPlan`.
+- `apps/phone/www/ladder-plan-model.js`, `ladder-plan-view.js`: the settings page, opened from the "Routing ladder" row.
+
+## Feedback fixes & feature plan (2026-12-03)
+
+### Feedback fixes
+
+- ✅ [AGENT][LOCAL] Include typechecking in the agent smoke gate — scope: `BUILD_PLAN.md`.
+- ✅ [AGENT][LOCAL] Fix the file picker: open files from the picker, editor tabs and changed list leave live mode and show the pane (live mode hid the file view) — scope: `apps/phone/www/boot.js`.
+- ✅ [AGENT][LOCAL] Fix the agent selection bar on a vertical phone: chips stay full size and the bar scrolls sideways so hidden agents can be swiped to and chosen — scope: `apps/phone/www/css/remote-a.css`.
+
+### Plan: Give me some feature recommendations for the app for the UX or the UI or feature (2026-12-03)
+
+- ✅ [AGENT][LOCAL] P1 Git checkpoints & swipeable diff deck: Add pre-turn git snapshots in `packages/host` and thumb-friendly accept/revert hunk cards in `apps/phone/www`.
+- ✅ [AGENT][LOCAL] P2 One-tap workspace & credential importer: Scan signed-in CLIs (`claude`, `agy`, `agent`, `codex`), rules, and MCP configs into onboarding and Settings.
+- ✅ [AGENT][LOCAL] P3 "Continue here" session handoff: Index active local threads from Claude Code, Cursor/Grok Build, Antigravity, and Codex into the History sheet.
+- ✅ [AGENT][LOCAL] P4 Codex full CLI leg & slash translator: Wire Codex into `cli-leg-specs.ts` and normalize `/compact`, `/review`, and `/model` across all legs.
+- ✅ [AGENT][LOCAL] P5 Saved prompt chips & CI failure cards: Add per-repo quick-action pills above the composer and one-tap "Fix failing test" cards in the feed.
+- ✅ [AGENT][LOCAL] P6 Savings meter & cost replay: Compute ladder savings against Max pricing in `@iris/ledger` and add the historical transcript estimator.
+- ✅ [AGENT][LOCAL] P7 Morning briefing & smart notifications: Render an overnight digest card on cold open and collapse mid-turn Android/desktop alerts until action is needed.
+- ✅ [AGENT][LOCAL] P8 Live localhost preview & multi-repo switcher: Proxy allowlisted dev ports over the authenticated host link and add instant repo switching with run badges.
+
 ## Cleanup archive (2026-12-01)
 
 47. ✅ [AGENT][LOCAL] Ladder reads the Venice pool's model list, so pool-served models (GPT, Gemini, DeepSeek, GLM, Muse) are not dimmed; test first — scope: apps/phone/www/ladder-model.js, packages/pool/src/. Implemented 2026-12-01: enabled `poolOn: true` and `poolModels` in `packages/host/src/legs.ts`, and mapped `poolModels` to vendors (`OpenAI`, `Google`, `DeepSeek`, `GLM`, `Muse`, `Anthropic`) in `servedVendors()` (`apps/phone/www/ladder-model.js`); `ladder-model.test.ts` (12/12 passed).
@@ -188,130 +253,129 @@
 
 ### Sprint 1 — protocol and schemas
 
-**Goal:** typed events and validated boundaries.  
-**Build:** `packages/protocol` with `zod` schemas for every event, `handoff.v1`, ledger rows, capability flags, provenance block, `Pool` and `ModelCard`. Export inferred types. Round-trip and rejection tests.  
-**Done when:** a full-thread fixture validates, a malformed event is rejected with a path, tests green.  
+**Goal:** typed events and validated boundaries.
+**Build:** `packages/protocol` with `zod` schemas for every event, `handoff.v1`, ledger rows, capability flags, provenance block, `Pool` and `ModelCard`. Export inferred types. Round-trip and rejection tests.
+**Done when:** a full-thread fixture validates, a malformed event is rejected with a path, tests green.
 **Do not:** touch network or filesystem.
 
 ### Sprint 2 — host daemon and pairing
 
-**Goal:** a daemon that starts, pairs, idles.  
-**Build:** `packages/host`. CLI entry, config, X25519 keypair in keychain, six-digit fingerprint, pairing handshake, supervisor with `maxConcurrent` and `idleTtl`, structured logs, graceful shutdown.  
-**Done when:** matching fingerprints pair, mismatched refused, children reaped, `SIGTERM` clean.  
+**Goal:** a daemon that starts, pairs, idles.
+**Build:** `packages/host`. CLI entry, config, X25519 keypair in keychain, six-digit fingerprint, pairing handshake, supervisor with `maxConcurrent` and `idleTtl`, structured logs, graceful shutdown.
+**Done when:** matching fingerprints pair, mismatched refused, children reaped, `SIGTERM` clean.
 **Do not:** bind public or implement transport.
 
 ### Sprint 3 — LAN transport
 
-**Goal:** the phone reaches the host on LAN.  
-**Build:** ladder rank 1 only, mDNS discovery, `packages/relay-core` framing over WSS with XSalsa20-Poly1305, reconnect with backoff, active-rung reporting.  
-**Done when:** a test client completes a paired round-trip and survives a dropped socket.  
+**Goal:** the phone reaches the host on LAN.
+**Build:** ladder rank 1 only, mDNS discovery, `packages/relay-core` framing over WSS with XSalsa20-Poly1305, reconnect with backoff, active-rung reporting.
+**Done when:** a test client completes a paired round-trip and survives a dropped socket.
 **Do not:** add ranks 2–4.
 
 ### Sprint 4 — ACP adapter
 
-**Goal:** drive one external agent end to end.  
-**Build:** `packages/adapter-acp`. JSON-RPC over stdio, initialise, session setup, prompt turn, tool-call surfacing, elicitation, cancellation, capabilities including `baseUrlOverride`. Fixture agent for tests.  
-**Done when:** a scripted session against the fixture streams, requests approval, cancels cleanly.  
+**Goal:** drive one external agent end to end.
+**Build:** `packages/adapter-acp`. JSON-RPC over stdio, initialise, session setup, prompt turn, tool-call surfacing, elicitation, cancellation, capabilities including `baseUrlOverride`. Fixture agent for tests.
+**Done when:** a scripted session against the fixture streams, requests approval, cancels cleanly.
 **Do not:** hardcode one agent's quirks.
 
 ### Sprint 5 — Claude adapter
 
-**Goal:** Claude Code runs headless.  
-**Build:** `packages/adapter-claude` on the Agent SDK `query()`, `canUseTool` to the approval channel, statusline `rate_limits` into the quota store, resume, `ANTHROPIC_BASE_URL` override for pool mode.  
-**Done when:** a session runs with no terminal, an approval round-trips, quota recorded, base URL override honoured.  
+**Goal:** Claude Code runs headless.
+**Build:** `packages/adapter-claude` on the Agent SDK `query()`, `canUseTool` to the approval channel, statusline `rate_limits` into the quota store, resume, `ANTHROPIC_BASE_URL` override for pool mode.
+**Done when:** a session runs with no terminal, an approval round-trips, quota recorded, base URL override honoured.
 **Do not:** use PTY except behind a `screen` flag.
 
 ### Sprint 6 — thread store
 
-**Goal:** every session recorded and replayable.  
-**Build:** `packages/thread`. Append-only writer with `seq`, atomic flush, replay, redaction, rotation at 500 turns.  
+**Goal:** every session recorded and replayable.
+**Build:** `packages/thread`. Append-only writer with `seq`, atomic flush, replay, redaction, rotation at 500 turns.
 **Done when:** a fixture replays to identical state and holds no secret-shaped strings.
 
 ### Sprint 7 — ledger
 
-**Goal:** real cost per task.  
-**Build:** `packages/ledger`. Row writer with `topology` and `pool_id`, calibration per leg, estimate-versus-actual, shadow flag.  
+**Goal:** real cost per task.
+**Build:** `packages/ledger`. Row writer with `topology` and `pool_id`, calibration per leg, estimate-versus-actual, shadow flag.
 **Done when:** a session produces a row whose actuals override the reference estimate for that leg.
 
 ### Sprint 8 — topology and pool layer
 
-**Goal:** the user picks direct or pool, and both work.  
-**Build:** `packages/pool` (`chrysaor`). Topology enum on the repo config. `Pool` and `ModelCard` implementations, canonical reconciliation table, health probes with degraded marking, preference ordering, local monthly and per-turn cap accounting. LiteLLM launch and config generation bound to `127.0.0.1`. A stub pool for tests.  
-**Done when:** direct mode routes with no pool configured; pool mode routes through the stub; an over-cap turn stops; two failed probes mark a pool degraded and routing skips it; swapping the pool config requires no code change.  
+**Goal:** the user picks direct or pool, and both work.
+**Build:** `packages/pool` (`chrysaor`). Topology enum on the repo config. `Pool` and `ModelCard` implementations, canonical reconciliation table, health probes with degraded marking, preference ordering, local monthly and per-turn cap accounting. LiteLLM launch and config generation bound to `127.0.0.1`. A stub pool for tests.
+**Done when:** direct mode routes with no pool configured; pool mode routes through the stub; an over-cap turn stops; two failed probes mark a pool degraded and routing skips it; swapping the pool config requires no code change.
 **Do not:** store a pool key in Iris; do not bind LiteLLM to `0.0.0.0`.
 
 ### Sprint 9 — stage 1 classifier
 
-**Goal:** local difficulty judgement.  
-**Build:** `packages/router` stage 1 only. Regex table and weights per Appendix B, repo signals, `unsure` emission, override ordering.  
+**Goal:** local difficulty judgement.
+**Build:** `packages/router` stage 1 only. Regex table and weights per Appendix B, repo signals, `unsure` emission, override ordering.
 **Done when:** fixtures classify to the expected preset and ambiguous ones emit `unsure`.
 
 ### Sprint 10 — stage 2 and policy gate
 
-**Goal:** Venice routing with a working fallback.  
-**Build:** Venice client, schema-validated response, cache, timeout, backoff, pause, `unclassified` path. Gate filtering by credentials, quota, cap, topology and pool health.  
+**Goal:** Venice routing with a working fallback.
+**Build:** Venice client, schema-validated response, cache, timeout, backoff, pause, `unclassified` path. Gate filtering by credentials, quota, cap, topology and pool health.
 **Done when:** a slow Venice is bypassed inside 400 ms, malformed output falls back, a leg without credentials or a degraded pool is excluded.
 
 ### Sprint 11 — presets and cost chip
 
-**Goal:** price visible before send.  
-**Build:** preset policies from B8, chip with 400 ms debounce and budget colouring, pin, leg picker, topology toggle, pool indicator, `suggest` mode, `ref. CursorBench` label.  
+**Goal:** price visible before send.
+**Build:** preset policies from B8, chip with 400 ms debounce and budget colouring, pin, leg picker, topology toggle, pool indicator, `suggest` mode, `ref. CursorBench` label.
 **Done when:** the chip shows leg, model, effort, estimate and pool, and a pin survives reload.
 
 ### Sprint 12 — handoff v1
 
-**Goal:** survive quota exhaustion.  
-**Build:** `handoff.v1` writer, quota-exhausted trigger, manual confirm, target selection from configured fallbacks, resume at the next turn boundary. In pool mode, handoff may stay inside one pool and switch model only.  
+**Goal:** survive quota exhaustion.
+**Build:** `handoff.v1` writer, quota-exhausted trigger, manual confirm, target selection from configured fallbacks, resume at the next turn boundary. In pool mode, handoff may stay inside one pool and switch model only.
 **Done when:** a killed host resumes on the target with goal, state, constraints and next step intact.
 
 ### Sprint 13 — benchmark refresh
 
-**Goal:** a table that never goes stale silently.  
-**Build:** `scripts/refresh-benchmarks.mjs` per Appendix D, weekly workflow, provenance, guardrails, staleness and badge.  
+**Goal:** a table that never goes stale silently.
+**Build:** `scripts/refresh-benchmarks.mjs` per Appendix D, weekly workflow, provenance, guardrails, staleness and badge.
 **Done when:** an unchanged page commits nothing, a shrunken page opens a `needs review` PR, a 31-day-old table shows the badge.
 
 ### Sprint 14 — Antigravity adapter
 
-**Goal:** the leg with no Auto mode gets one.  
-**Build:** custom driver over the running IDE, `headless: false`, disabled-state handling.  
+**Goal:** the leg with no Auto mode gets one.
+**Build:** custom driver over the running IDE, `headless: false`, disabled-state handling.
 **Done when:** with the IDE closed the leg is disabled with a reason and routing continues.
 
 ### Sprint 15 — packaging
 
-**Goal:** installable.  
-**Build:** Capacitor wrapper, unsigned APK, MSI tray build, deb and systemd unit, first-run wizard, optional LiteLLM component.  
+**Goal:** installable.
+**Build:** Capacitor wrapper, unsigned APK, MSI tray build, deb and systemd unit, first-run wizard, optional LiteLLM component.
 **Done when:** each artifact installs and the wizard completes a pairing.
 
 ### Sprint 16 — fit report
 
-**Goal:** buying recommendations.  
-**Build:** `packages/plutus` metrics, dominance, card, report, empty state, apply and keep-two. Per-pool and per-model reporting in pool mode.  
+**Goal:** buying recommendations.
+**Build:** `packages/plutus` metrics, dominance, card, report, empty state, apply and keep-two. Per-pool and per-model reporting in pool mode.
 **Done when:** the acceptance list in B9 passes.
 
 ### Sprint 17 — shadow to auto
 
-**Goal:** automatic routing, earned.  
-**Build:** shadow logging, 20-prompt gate, auto mode, badge, override, escalation notes.  
+**Goal:** automatic routing, earned.
+**Build:** shadow logging, 20-prompt gate, auto mode, badge, override, escalation notes.
 **Done when:** shadow produces paired rows and auto is offered only past the gate.
 
 ### Sprint 18 — push and wrapper
 
-**Goal:** approvals that wake the phone.  
-**Build:** APNs and FCM, permission flow, deep link to the approval sheet, background socket.  
+**Goal:** approvals that wake the phone.
+**Build:** APNs and FCM, permission flow, deep link to the approval sheet, background socket.
 **Done when:** a backgrounded app receives an approval push and lands on the right thread.
 
 ### Sprint 19 — stay paired off LAN
 
-**Goal:** a paired phone stays paired, including when it leaves the LAN.  
-**Build:** host stores a device token after the first 6-digit pair (same host key, no new code on restart). Phone keeps that token and tries addresses in ladder order: LAN, Tailscale if the host has it, then Cloudflare quick tunnel, then a custom tunnel. First working path wins; the active rung is shown and pinnable. Reconnect with backoff. The host still does not listen on the public internet.  
+**Goal:** a paired phone stays paired, including when it leaves the LAN.
+**Build:** host stores a device token after the first 6-digit pair (same host key, no new code on restart). Phone keeps that token and tries addresses in ladder order: LAN, Tailscale if the host has it, then Cloudflare quick tunnel, then a custom tunnel. First working path wins; the active rung is shown and pinnable. Reconnect with backoff. The host still does not listen on the public internet.
 **Done when:** after one pair, killing the host or leaving Wi-Fi does not show the gate again, as long as one rung answers.
 
 ### Sprint 20 — Android APK and notifications
 
-**Goal:** the connected phone runs Iris as an app and gets the same alerts as Cursor Remote and Antigravity Remote.  
-**Build:** unsigned Capacitor APK, `adb install` onto every authorized device (`adb devices`). Local Android notifications when an agent finishes or is waiting (shade alert with an Open action), including while the WebView is backgrounded. Deep link opens the matching thread. FCM stays optional; the local notify path is the one the other remotes use.  
+**Goal:** the connected phone runs Iris as an app and gets the same alerts as Cursor Remote and Antigravity Remote.
+**Build:** unsigned Capacitor APK, `adb install` onto every authorized device (`adb devices`). Local Android notifications when an agent finishes or is waiting (shade alert with an Open action), including while the WebView is backgrounded. Deep link opens the matching thread. FCM stays optional; the local notify path is the one the other remotes use.
 **Done when:** `adb install` succeeds on each connected device and a finished turn posts a notification that opens Iris.
-
 
 ## Sprint 20 — Android APK and notifications (2026-11-26)
 

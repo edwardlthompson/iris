@@ -8,6 +8,7 @@
 import { createInterface } from "node:readline";
 
 const out = (msg) => process.stdout.write(`${JSON.stringify(msg)}\n`);
+const NO_FORK = process.env.FAKE_NO_FORK === "1" || process.argv.includes("--no-fork");
 const sessions = new Set(["fake-1"]);
 let nextAgentId = 1000;
 const waiting = new Map();
@@ -159,7 +160,9 @@ function handle(msg) {
       return reply(id, {
         protocolVersion: 1,
         agentInfo: { name: "fake-acp-agent", version: "0.0.0" },
-        agentCapabilities: { loadSession: true },
+        agentCapabilities: NO_FORK
+          ? { loadSession: true }
+          : { loadSession: true, sessionCapabilities: { fork: {} } },
         authMethods: [{ id: "test_login", name: "Test login" }],
       });
     case "authenticate":
@@ -185,6 +188,13 @@ function handle(msg) {
         content: { type: "text", text: "history" },
       });
       return reply(id, {});
+    case "session/fork": {
+      if (NO_FORK) return fail(id, -32601, "method not found: session/fork");
+      if (!sessions.has(params.sessionId)) return fail(id, -32002, "unknown session");
+      const sessionId = `${params.sessionId}-fork`;
+      sessions.add(sessionId);
+      return reply(id, { sessionId });
+    }
     case "session/set_mode":
       return reply(id, {});
     case "session/set_config_option":

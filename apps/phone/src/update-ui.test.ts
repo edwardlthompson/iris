@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -14,6 +14,23 @@ const boot = read("boot.js");
 describe("version numbers", () => {
   it("keeps the UI number equal to the shell cache number", () => {
     expect(read("sw.js")).toContain(`const CACHE = "iris-shell-v${UI_VERSION}";`);
+  });
+
+  it("shows one UI number everywhere: shell chrome reads UI_VERSION instead of its own copy", () => {
+    const shell = read("shell.js");
+    expect(shell).toContain('import { UI_VERSION } from "./app-version.js";');
+    expect(shell).toMatch(/export const UI_BUILD = UI_VERSION;/);
+    expect(shell).not.toMatch(/UI_BUILD\s*=\s*\d/);
+  });
+
+  it("has no other hard-coded UI build number in the shipped UI", () => {
+    const offenders = readdirSync(www)
+      .filter((f) => f.endsWith(".js") && f !== "app-version.js")
+      .filter(
+        (f) =>
+          /\b(?:UI_BUILD|UI_VERSION)\s*=\s*\d/.test(read(f)) || /`UI \d+`|"UI \d+"/.test(read(f)),
+      );
+    expect(offenders).toEqual([]);
   });
 
   it("is a plain version that release-please bumps", () => {

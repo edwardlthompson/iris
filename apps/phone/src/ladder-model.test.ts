@@ -76,14 +76,16 @@ describe("what is routed now", () => {
     expect(servedVendors([{ id: "cursor", connected: true, quotaRoom: true }])).toEqual([]);
   });
 
-  it("counts a connected leg only while its quota has room", () => {
-    expect(servedVendors([{ id: "claude", connected: true, quotaRoom: false }])).toEqual([]);
-    expect(servedVendors([{ id: "claude", connected: true }])).toEqual([]);
+  it("keeps a connected program lit while it is out of quota, since the user still has access", () => {
+    expect(servedVendors([{ id: "claude", connected: true, quotaRoom: false }])).toEqual([
+      "Anthropic",
+    ]);
+    expect(servedVendors([{ id: "claude", connected: true }])).toEqual(["Anthropic"]);
     expect(servedVendors([{ id: "grok", connected: true, quotaOk: true }])).toEqual(["Grok"]);
-    expect(servedVendors([{ id: "grok", connected: true, quotaOk: false }])).toEqual([]);
+    expect(servedVendors([{ id: "grok", connected: true, quotaOk: false }])).toEqual(["Grok"]);
   });
 
-  it("does not count the Venice pool, which the phone cannot see yet", () => {
+  it("does not count a bare pool leg; Venice models count through poolModels", () => {
     expect(servedVendors([{ id: "pool", connected: true, quotaRoom: true }])).toEqual([]);
   });
 

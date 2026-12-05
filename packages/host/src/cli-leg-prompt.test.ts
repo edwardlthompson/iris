@@ -55,6 +55,31 @@ describe("runCliPrompt", () => {
     expect(fresh.resumed).toBe(false);
   });
 
+  it("branches a chat with session/fork and remembers that the agent can fork", async () => {
+    const sessions = createCliSessionStore(join(dir, "sessions.json"));
+    sessions.set("cursor", "chat-1", "fake-1");
+    expect(sessions.canFork("cursor")).toBeNull();
+    const out = await runCliPrompt(
+      input({ sessions, chatKey: "chat-2", branchFromChatKey: "chat-1" }).input,
+    );
+    expect(out.forked).toBe(true);
+    expect(sessions.get("cursor", "chat-2")).toBe("fake-1-fork");
+    expect(sessions.get("cursor", "chat-1")).toBe("fake-1");
+    expect(sessions.canFork("cursor")).toBe(true);
+  });
+
+  it("falls back to a new session and records no fork support for an agent without it", async () => {
+    const sessions = createCliSessionStore(join(dir, "sessions.json"));
+    sessions.set("cursor", "chat-1", "fake-1");
+    const run = input({ sessions, chatKey: "chat-2", branchFromChatKey: "chat-1" }).input;
+    const out = await runCliPrompt({
+      ...run,
+      spec: { ...run.spec, args: [fakeAgent, "--no-fork"] },
+    });
+    expect(out.forked).toBe(false);
+    expect(sessions.canFork("cursor")).toBe(false);
+  });
+
   it("streams the tool steps of a turn to the live feed", async () => {
     const { events, input: run } = input({ text: "perm", level: "turbo" });
     await runCliPrompt(run);

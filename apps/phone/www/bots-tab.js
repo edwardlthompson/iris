@@ -1,343 +1,431 @@
 /**
  * 4th tab: Bots & Schedules (multi-model assistants + automated tasks).
- * Supports custom bots, 1-tap starter templates, human-friendly schedule presets,
- * live benchmark-ranked model selection, and persistent per-bot threads.
+ * Desktop: 2-column split-pane. Mobile (<=720px): full-screen Master-Detail
+ * with 1-thumb bot switcher pills, compact header + overflow sheet, and Voice Call overlay.
  */
-const esc = (s) =>
-  String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+import { speakText, stopSpeaking, toggleBotMic } from "./bot-voice.js";
+import { BOT_TEMPLATES, botSaveBundle, cronLabel, escHtml as esc, fmtTime, renderBotForm } from "./bots-tab-form.js";
+import { createVoiceOverlay } from "./bots-voice-overlay.js";
 
-export const SCHEDULE_PRESETS = [
-  { label: "Manual only (no schedule)", cron: "" },
-  { label: "Daily at 7:00 AM", cron: "0 7 * * *" },
-  { label: "Daily at 8:00 AM", cron: "0 8 * * *" },
-  { label: "Weekdays at 8:30 AM", cron: "30 8 * * 1-5" },
-  { label: "Every 6 hours", cron: "0 */6 * * *" },
-  { label: "Weekly Mon 9:00 AM", cron: "0 9 * * 1" },
-];
+export { BOT_TEMPLATES, SCHEDULE_PRESETS } from "./bots-tab-form.js";
 
-export const BOT_TEMPLATES = [
-  {
-    name: "Morning AI Brief",
-    mode: "chat",
-    cron: "0 7 * * *",
-    systemPrompt: "You are a sharp morning news analyst. Use web_search to verify today's top AI, tech, and dev headlines and summarize in 5 crisp bullets with links.",
-    prompt: "Give me today's Morning AI & Tech Brief in 5 concise bullets.",
-  },
-  {
-    name: "Daily Repo Patrol",
-    mode: "repo",
-    cron: "0 6 * * *",
-    systemPrompt: "You are a careful software maintainer. Check repo health, tests, and hygiene without making destructive changes.",
-    prompt: "Run a quick repo health check (git status, lint/typecheck) and summarize anything that needs attention.",
-  },
-  {
-    name: "Quick Chat",
-    mode: "chat",
-    cron: "",
-    systemPrompt: "You are a witty, direct, super-capable assistant with web search. Answer concisely and skip fluff.",
-    prompt: "",
-  },
-  {
-    name: "Deep Analyst",
-    mode: "chat",
-    cron: "",
-    systemPrompt: "You are a rigorous research & strategy analyst. Verify facts with web_search and lay out clear tradeoffs.",
-    prompt: "",
-  },
-];
-
-function cronLabel(cron) {
-  if (!cron) return "Manual";
-  return SCHEDULE_PRESETS.find((p) => p.cron === cron)?.label || cron;
+/**
+ * What a "Share to chat" tap sends: the text selected inside that reply, if the reader selected some,
+ * otherwise the whole reply.
+ */
+export function sharedText(full, selection, msgEl) {
+  const picked = selection && !selection.isCollapsed ? String(selection.toString() || "").trim() : "";
+  if (picked && msgEl && selection.anchorNode && msgEl.contains(selection.anchorNode)) return picked;
+  return String(full || "").trim();
 }
 
-function fmtTime(ts) {
-  if (!ts) return "";
-  try {
-    return new Date(ts).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  } catch {
-    return "";
-  }
+/** Adds shared text to the coding chat draft, below anything already typed. */
+export function appendToDraft(current, text) {
+  const add = String(text || "").trim();
+  if (!add) return String(current || "");
+  const base = String(current || "").replace(/\s+$/, "");
+  return base ? `${base}\n\n${add}` : add;
 }
 
 export function createBotsTab(rootEl, actions) {
-  let bots = [];
+  let bots = (() => {
+    try {
+      const cached = JSON.parse(localStorage.getItem("iris.botsCache") || "[]");
+      return Array.isArray(cached) ? cached : [];
+    } catch {
+      return [];
+    }
+  })();
   let schedules = [];
   let ladderModels = [];
   let selectedId = null;
-  let editing = null; // null | { isNew, bot, sched }
+  let editing = null;
+  let voiceMode = false;
+  let micListening = false;
+  let mobileView = "list"; // "list" | "detail"
+  let moreOpen = false;
+  const busyBots = new Set();
   const threads = new Map();
+  let touchStartX = 0;
+  let touchStartY = 0;
 
   const schedFor = (botId) => schedules.find((s) => s.botId === botId) || null;
+  const sendCurrentBotPrompt = (text) => {
+    if (!text || !selectedId) return;
+    actions.onRunBot(selectedId, text);
+  };
+  const voiceOverlay = createVoiceOverlay(rootEl, { onSend: sendCurrentBotPrompt });
 
-  function renderForm() {
-    const b = editing.bot;
-    const s = editing.sched;
-    const currentCron = s?.cron || "";
-    const isPreset = SCHEDULE_PRESETS.some((p) => p.cron === currentCron);
-    const modelOpts = [
-      `<option value="">Auto (Best benchmark model)</option>`,
-      ...ladderModels.map(
-        (m) =>
-          `<option value="${esc(m.modelId)}"${b.model === m.modelId ? " selected" : ""}>${esc(m.name)} (${esc(m.archetype)} · ${m.score}${m.costOutPerM != null ? ` · $${m.costOutPerM}/M` : ""})</option>`,
-      ),
-    ].join("");
-    const presetOpts = [
-      ...SCHEDULE_PRESETS.map(
-        (p) => `<option value="${esc(p.cron)}"${currentCron === p.cron ? " selected" : ""}>${esc(p.label)}</option>`,
-      ),
-      `<option value="__custom__"${currentCron && !isPreset ? " selected" : ""}>Custom cron…</option>`,
-    ].join("");
+  function renderQuickBar(activeId) {
+    if (bots.length < 2) return "";
     return (
-      `<div class="botsForm">` +
-      `<h3>${editing.isNew ? "New Bot" : `Edit ${esc(b.name)}`}</h3>` +
-      `<label>Name<input id="btName" value="${esc(b.name || "")}" placeholder="e.g. Morning AI Brief"></label>` +
-      `<label>Persona / Instructions<textarea id="btSys" rows="3" placeholder="How should this bot behave?">${esc(b.systemPrompt || "")}</textarea></label>` +
-      `<label>Model<select id="btModel">${modelOpts}</select></label>` +
-      `<label>Mode<select id="btMode"><option value="chat"${b.mode !== "repo" ? " selected" : ""}>Chat & Web Search (no repo access)</option><option value="repo"${b.mode === "repo" ? " selected" : ""}>Repo Agent (can read/edit/run tools)</option></select></label>` +
-      `<label>Schedule<select id="btPreset">${presetOpts}</select></label>` +
-      `<label id="btCustomWrap" ${currentCron && !isPreset ? "" : "hidden"}>Custom 5-field cron<input id="btCron" value="${esc(currentCron)}" placeholder="0 7 * * *"></label>` +
-      `<label>Scheduled task prompt (if scheduled)<input id="btTask" value="${esc(s?.prompt || "")}" placeholder="What should it run on schedule?"></label>` +
-      `<label>Notify<select id="btNotify"><option value="always"${s?.notifyOn !== "error" ? " selected" : ""}>Always notify when done</option><option value="error"${s?.notifyOn === "error" ? " selected" : ""}>Only notify on errors</option></select></label>` +
-      `<div style="display:flex;gap:8px;margin-top:4px">` +
-      `<button type="button" class="botsPrimaryBtn" data-bt="save">Save Bot</button>` +
-      `<button type="button" class="botsBtn" data-bt="cancel">Cancel</button>` +
+      `<div class="botsQuickBar" role="tablist" aria-label="Switch bot">` +
+      bots
+        .map(
+          (b) =>
+            `<button type="button" class="botsQuickPill${b.id === activeId ? " on" : ""}" data-bt="pick" data-id="${esc(b.id)}">${esc(b.name)}</button>`,
+        )
+        .join("") +
+      `</div>`
+    );
+  }
+
+  function renderMoreSheet(bot, sched) {
+    if (!moreOpen) return "";
+    return (
+      `<div class="botsMoreBackdrop" data-bt="closeMore">` +
+      `<div class="botsMoreSheet" role="menu">` +
+      `<div class="botsSheetHandle" aria-hidden="true"></div>` +
+      `<div class="botsMoreTitle">${esc(bot.name)}</div>` +
+      (sched ? `<button type="button" class="botsMoreItem" data-bt="runNow">▶ Run scheduled task now</button>` : "") +
+      `<button type="button" class="botsMoreItem" data-bt="edit">✎ Edit bot & schedule</button>` +
+      `<button type="button" class="botsMoreItem" data-bt="export">⤓ Export bot JSON</button>` +
+      `<button type="button" class="botsMoreItem danger" data-bt="del">🗑 Delete bot</button>` +
+      `<button type="button" class="botsMoreItem" data-bt="closeMore">Cancel</button>` +
       `</div></div>`
     );
   }
 
   function renderMain() {
-    if (editing) return renderForm();
+    if (editing) return renderBotForm(editing, ladderModels);
     const bot = bots.find((b) => b.id === selectedId) || bots[0] || null;
     if (!bot) {
-      return `<div class="botsThread"><p class="hint">Pick a starter template on the left or click <b>+ New</b> to create your first multi-model AI assistant or scheduled task.</p></div>`;
+      return `<div class="botsThread"><p class="hint">Pick a starter template or tap <b>+ New</b> to create your first multi-model AI assistant or scheduled task.</p></div>`;
     }
     selectedId = bot.id;
     const sched = schedFor(bot.id);
-    const msgs = threads.get(bot.id) || [];
-    const feed = msgs.length
-      ? msgs
-          .map((m) => {
-            const meta =
-              m.role === "user"
-                ? `You · ${fmtTime(m.at)}`
-                : `${m.role === "schedule" ? "⏰ Scheduled" : esc(bot.name)}${m.model ? ` · ${esc(m.model)}` : ""}${typeof m.costUsd === "number" && m.costUsd > 0 ? ` · $${m.costUsd.toFixed(4)}` : ""} · ${fmtTime(m.at)}`;
-            const whyPill = m.why
-              ? `<div class="botPills" style="margin-top:6px"><span class="botPill" title="${esc(m.why)}">★ ${esc(m.why)}</span></div>`
-              : "";
-            return `<div class="botMsg ${esc(m.role)}"><div class="botMsgMeta">${meta}</div><div>${esc(m.text)}</div>${whyPill}</div>`;
-          })
+    const entries = threads.get(bot.id) || [];
+    const modelInfo = ladderModels.find((m) => m.modelId === bot.model);
+    const modelLabel = modelInfo ? `${modelInfo.name} (${modelInfo.score})` : bot.model || "Auto (best benchmark)";
+    const msgs = entries.length
+      ? entries
+          .map(
+            (e, idx) =>
+              `<div class="botMsg ${e.role === "user" ? "user" : "assistant"}">` +
+              `<div class="bmMeta"><span>${e.role === "user" ? "You" : esc(bot.name)}${e.scheduled ? " · ⏰" : ""}${e.model ? ` · ${esc(e.model.replace(/^pool:/, ""))}` : ""} · ${fmtTime(e.ts)}</span>` +
+              (e.role !== "user"
+                ? `<span class="bmAct">` +
+                  `<button type="button" class="botsShareMsg" data-bt="share" data-idx="${idx}" title="Share to the coding chat (only the selected text, if any)" aria-label="Share to chat">↪ Chat</button>` +
+                  `<button type="button" class="botsSpeakMsg" data-bt="speak" data-idx="${idx}" title="Read aloud" aria-label="Read aloud">🔊</button>` +
+                  `</span>`
+                : "") +
+              `</div>` +
+              `<div>${esc(e.text)}</div>` +
+              `</div>`,
+          )
           .join("")
-      : `<p class="hint">No messages yet. Ask ${esc(bot.name)} anything below${sched ? ", or click <b>Run Now</b> to trigger its scheduled briefing" : ""}.</p>`;
+      : `<p class="hint">Send a message below or tap <b>🎙 Call</b> for hands-free voice chat with <b>${esc(bot.name)}</b>.</p>`;
+    const thinking = busyBots.has(bot.id)
+      ? `<div class="botThinking">● ${esc(bot.name)} is thinking…</div>`
+      : "";
     return (
-      `<div class="botsDetailHead">` +
-      `<div><b>${esc(bot.name)}</b> <span class="botPill">${esc(bot.mode)}</span> <span class="botPill">${esc(bot.model ? bot.model.replace(/^pool:venice\//, "") : "Auto (Benchmark Best)")}</span>${sched ? ` <span class="botPill">⏰ ${esc(cronLabel(sched.cron))}</span>` : ""}</div>` +
-      `<div class="botsDetailActions">` +
-      (sched ? `<button type="button" class="botsPrimaryBtn" data-bt="runSched" data-id="${esc(sched.id)}">Run Now</button>` : "") +
+      `<div class="botsHead">` +
+      `<button type="button" class="botsBtn botsBackBtn" data-bt="back" aria-label="Back to bots">←</button>` +
+      `<div class="botsHeadMeta"><h3>${esc(bot.name)}</h3><div class="botsSub">${esc(modelLabel)}${sched ? ` · ⏰ ${esc(cronLabel(sched.cron))}` : ""}</div></div>` +
+      `<div class="botsHeadAct">` +
+      `<button type="button" class="botsBtn${voiceMode ? " on" : ""}" data-bt="voice" title="Auto-read replies">${voiceMode ? "🔊 On" : "🔊"}</button>` +
+      `<button type="button" class="botsBtn" data-bt="call" title="Hands-free voice mode">🎙 Call</button>` +
+      `<span class="botsDesktopAct">` +
+      (sched ? `<button type="button" class="botsBtn" data-bt="runNow">▶ Run</button>` : "") +
       `<button type="button" class="botsBtn" data-bt="edit">Edit</button>` +
       `<button type="button" class="botsBtn" data-bt="export">Export</button>` +
-      `<button type="button" class="botsBtn" data-bt="clear">Clear</button>` +
       `<button type="button" class="botsBtn danger" data-bt="del">Delete</button>` +
+      `</span>` +
+      `<button type="button" class="botsBtn botsMoreBtn" data-bt="more" aria-label="More actions">⋯</button>` +
       `</div></div>` +
-      `<div class="botsThread" id="botsThreadEl">${feed}</div>` +
-      `<form class="botsComposer" id="botsFormAsk">` +
-      `<input id="botsAskInput" placeholder="Message ${esc(bot.name)}…" autocomplete="off">` +
+      renderQuickBar(bot.id) +
+      `<div class="botsThread" id="botsThreadBody">${msgs}${thinking}</div>` +
+      `<form class="botsComposer" id="botsCompForm">` +
+      `<button type="button" class="botsMicBtn${micListening ? " live" : ""}" data-bt="mic" title="Voice input" aria-label="Voice input">🎤</button>` +
+      `<input id="botsCompInput" placeholder="Message ${esc(bot.name)}…" autocomplete="off">` +
       `<button type="submit" class="botsPrimaryBtn">Send</button>` +
-      `</form>`
+      `</form>` +
+      renderMoreSheet(bot, sched)
     );
   }
 
   function render() {
-    if (!rootEl) return;
-    const tpls = BOT_TEMPLATES.map(
-      (t, i) => `<button type="button" class="botsTplChip" data-tpl="${i}">+ ${esc(t.name)}</button>`,
-    ).join("");
+    rootEl.classList.toggle("mobile-detail", mobileView === "detail");
+    rootEl.classList.toggle("mobile-list", mobileView !== "detail");
     const cards = bots.length
       ? bots
           .map((b) => {
             const s = schedFor(b.id);
-            const on = b.id === selectedId;
             return (
-              `<div class="botCard${on ? " on" : ""}" data-sel="${esc(b.id)}">` +
-              `<div class="botCardTop"><span class="botCardName">${esc(b.name)}</span>` +
-              (s
-                ? `<button type="button" class="botToggle${s.enabled ? " on" : ""}" data-toggle="${esc(s.id)}">${s.enabled ? "On" : "Off"}</button>`
-                : "") +
-              `</div>` +
-              `<div class="botPills"><span class="botPill">${esc(b.mode)}</span><span class="botPill">${esc(s ? cronLabel(s.cron) : "Manual")}</span>${s?.lastStatus ? `<span class="botPill">${s.lastStatus === "ok" ? "●" : "✗"} ${esc(fmtTime(s.lastRunAt))}</span>` : ""}</div>` +
-              `</div>`
+              `<div class="botCard${b.id === selectedId && !editing ? " on" : ""}" data-bt="pick" data-id="${esc(b.id)}">` +
+              `<div class="bcName">${esc(b.name)}</div>` +
+              `<div class="bcMeta">` +
+              `<span>${b.mode === "repo" ? "🛠 Repo" : "💬 Chat"}</span>` +
+              `<span>${esc(s ? `⏰ ${cronLabel(s.cron)}` : "Manual")}</span>` +
+              `</div></div>`
             );
           })
           .join("")
-      : `<p class="hint">No bots yet.</p>`;
-
-    rootEl.innerHTML =
+      : `<p class="hint" style="margin:4px 0 6px">No saved bots yet — pick a template below or tap <b>+ New</b>.</p>`;
+    const tpls = BOT_TEMPLATES.map(
+      (t, i) => `<button type="button" class="botsTplChip" data-bt="tpl" data-i="${i}">+ ${esc(t.name)}</button>`,
+    ).join("");
+    const rail =
       `<aside class="botsRail">` +
-      `<div class="botsRailHead"><h3>Bots & Tasks</h3><span style="display:flex;gap:4px"><button type="button" class="botsBtn" data-bt="import">Import</button><button type="button" class="botsPrimaryBtn" data-bt="new">+ New</button></span></div>` +
+      `<div class="botsRailHead"><h3>Bots & Tasks</h3><div style="display:flex;gap:6px"><button type="button" class="botsBtn" data-bt="import">Import</button><button type="button" class="botsPrimaryBtn" data-bt="new">+ New</button></div></div>` +
+      `<div class="botsSecTitle">Your Bots</div>` +
+      `<div class="botsList">${cards}</div>` +
+      `<div class="botsSecTitle">Starter Templates</div>` +
       `<div class="botsTemplates">${tpls}</div>` +
-      cards +
-      `</aside>` +
-      `<div class="botsMain">${renderMain()}</div>`;
-
-    const threadEl = document.getElementById("botsThreadEl");
+      `</aside>`;
+    const existingOverlay = rootEl.querySelector(".botsVoiceOverlay");
+    rootEl.innerHTML = `${rail}<section class="botsMain">${renderMain()}</section>`;
+    if (existingOverlay) rootEl.appendChild(existingOverlay);
+    const threadEl = rootEl.querySelector("#botsThreadBody");
     if (threadEl) threadEl.scrollTop = threadEl.scrollHeight;
-
-    const presetEl = document.getElementById("btPreset");
-    if (presetEl) {
-      presetEl.onchange = () => {
-        const wrap = document.getElementById("btCustomWrap");
-        if (wrap) wrap.hidden = presetEl.value !== "__custom__";
-      };
-    }
-
-    const askForm = document.getElementById("botsFormAsk");
-    if (askForm) {
-      askForm.onsubmit = (ev) => {
-        ev.preventDefault();
-        const inp = document.getElementById("botsAskInput");
-        const text = inp?.value?.trim();
-        if (!text || !selectedId) return;
-        inp.value = "";
-        const list = threads.get(selectedId) || [];
-        list.push({ role: "user", text, at: Date.now() });
-        threads.set(selectedId, list);
-        render();
-        actions.onRunBot?.(selectedId, text);
-      };
-    }
   }
 
-  rootEl?.addEventListener("click", (ev) => {
-    const toggleBtn = ev.target.closest("[data-toggle]");
-    if (toggleBtn) {
-      ev.stopPropagation();
-      const s = schedules.find((x) => x.id === toggleBtn.dataset.toggle);
-      if (s) actions.onSaveSchedule?.({ ...s, enabled: !s.enabled });
-      return;
+  rootEl.addEventListener("touchstart", (ev) => {
+    const t = ev.touches?.[0];
+    if (!t) return;
+    touchStartX = t.clientX;
+    touchStartY = t.clientY;
+  }, { passive: true });
+
+  rootEl.addEventListener("touchend", (ev) => {
+    if (mobileView !== "detail" || voiceOverlay.isOpen()) return;
+    const t = ev.changedTouches?.[0];
+    if (!t) return;
+    const dx = t.clientX - touchStartX;
+    const dy = Math.abs(t.clientY - touchStartY);
+    if (touchStartX < 42 && dx > 72 && dy < 55) {
+      editing = null;
+      moreOpen = false;
+      mobileView = "list";
+      render();
     }
-    const tplBtn = ev.target.closest("[data-tpl]");
-    if (tplBtn) {
-      const tpl = BOT_TEMPLATES[Number(tplBtn.dataset.tpl)];
-      if (!tpl) return;
+  }, { passive: true });
+
+  rootEl.addEventListener("change", (ev) => {
+    if (ev.target.id === "btPreset") {
+      const wrap = rootEl.querySelector("#btCustomWrap");
+      if (wrap) wrap.hidden = ev.target.value !== "__custom__";
+    }
+  });
+
+  rootEl.addEventListener("submit", (ev) => {
+    if (ev.target.id !== "botsCompForm") return;
+    ev.preventDefault();
+    const inp = rootEl.querySelector("#botsCompInput");
+    const text = inp?.value.trim();
+    if (!text || !selectedId) return;
+    inp.value = "";
+    actions.onRunBot(selectedId, text);
+  });
+
+  rootEl.addEventListener("click", (ev) => {
+    const el = ev.target.closest("[data-bt]");
+    if (!el) return;
+    const act = el.dataset.bt;
+    if (act === "back") {
+      moreOpen = false;
+      mobileView = "list";
+      render();
+    } else if (act === "more") {
+      moreOpen = true;
+      render();
+    } else if (act === "closeMore") {
+      if (ev.target === el || el.tagName === "BUTTON") {
+        moreOpen = false;
+        render();
+      }
+    } else if (act === "pick") {
+      editing = null;
+      moreOpen = false;
+      selectedId = el.dataset.id;
+      mobileView = "detail";
+      actions.onSelectBot(selectedId);
+      render();
+    } else if (act === "new") {
+      moreOpen = false;
+      editing = { isNew: true, bot: { name: "", systemPrompt: "", mode: "chat", model: "" }, sched: null };
+      mobileView = "detail";
+      render();
+    } else if (act === "tpl") {
+      const t = BOT_TEMPLATES[Number(el.dataset.i)];
+      if (!t) return;
+      moreOpen = false;
       editing = {
         isNew: true,
-        bot: { name: tpl.name, systemPrompt: tpl.systemPrompt, mode: tpl.mode, model: "" },
-        sched: tpl.cron ? { cron: tpl.cron, prompt: tpl.prompt, notifyOn: "always", enabled: true } : null,
+        bot: { name: t.name, systemPrompt: t.systemPrompt, mode: t.mode, model: "" },
+        sched: t.cron ? { cron: t.cron, prompt: t.prompt, notifyOn: "always" } : null,
       };
-      render();
-      return;
-    }
-    const card = ev.target.closest("[data-sel]");
-    if (card) {
-      selectedId = card.dataset.sel;
-      editing = null;
-      actions.onLoadThread?.(selectedId);
-      render();
-      return;
-    }
-    const btn = ev.target.closest("[data-bt]");
-    if (!btn) return;
-    const act = btn.dataset.bt;
-    if (act === "new") {
-      editing = { isNew: true, bot: { name: "", systemPrompt: "", mode: "chat", model: "" }, sched: null };
+      mobileView = "detail";
       render();
     } else if (act === "edit") {
       const bot = bots.find((b) => b.id === selectedId);
-      if (bot) {
-        editing = { isNew: false, bot: { ...bot }, sched: schedFor(bot.id) ? { ...schedFor(bot.id) } : null };
-        render();
-      }
+      if (!bot) return;
+      moreOpen = false;
+      editing = { isNew: false, bot: { ...bot }, sched: schedFor(bot.id) ? { ...schedFor(bot.id) } : null };
+      mobileView = "detail";
+      render();
     } else if (act === "cancel") {
       editing = null;
+      if (!bots.length) mobileView = "list";
       render();
     } else if (act === "save") {
-      const name = document.getElementById("btName")?.value?.trim();
-      const systemPrompt = document.getElementById("btSys")?.value?.trim();
-      if (!name || !systemPrompt) return;
-      const model = document.getElementById("btModel")?.value || "";
-      const mode = document.getElementById("btMode")?.value || "chat";
-      const presetVal = document.getElementById("btPreset")?.value || "";
-      const cron = presetVal === "__custom__" ? document.getElementById("btCron")?.value?.trim() || "" : presetVal;
-      const taskPrompt = document.getElementById("btTask")?.value?.trim() || "";
-      const notifyOn = document.getElementById("btNotify")?.value || "always";
-      actions.onSaveBotWithSchedule?.({
-        bot: { ...(editing.bot.id ? { id: editing.bot.id } : {}), name, systemPrompt, model, mode },
-        schedule: cron
-          ? {
-              ...(editing.sched?.id ? { id: editing.sched.id } : {}),
-              name,
-              cron,
-              prompt: taskPrompt || systemPrompt,
-              mode,
-              notifyOn,
-              enabled: editing.sched?.enabled !== false,
-            }
-          : null,
-        deleteScheduleId: !cron && editing.sched?.id ? editing.sched.id : null,
+      const name = rootEl.querySelector("#btName")?.value.trim();
+      const systemPrompt = rootEl.querySelector("#btSys")?.value.trim();
+      if (!name || !systemPrompt) {
+        actions.onNotice?.("Give the bot a name and instructions before you save.", true);
+        return;
+      }
+      const model = rootEl.querySelector("#btModel")?.value || undefined;
+      const mode = rootEl.querySelector("#btMode")?.value === "repo" ? "repo" : "chat";
+      const preset = rootEl.querySelector("#btPreset")?.value || "";
+      const cron = preset === "__custom__" ? rootEl.querySelector("#btCron")?.value.trim() : preset;
+      const taskPrompt = rootEl.querySelector("#btTask")?.value.trim() || `Run ${name}`;
+      const notifyOn = rootEl.querySelector("#btNotify")?.value === "error" ? "error" : "always";
+      const bundle = botSaveBundle({
+        id: editing.isNew ? undefined : editing.bot.id,
+        form: { name, systemPrompt, mode, model },
+        sched: editing.sched,
+        cron,
+        taskPrompt,
+        notifyOn,
       });
       editing = null;
+      actions.onSaveBotWithSchedule(bundle);
       render();
-    } else if (act === "del" && selectedId) {
+    } else if (act === "runNow") {
+      moreOpen = false;
       const s = schedFor(selectedId);
-      if (s) actions.onDeleteSchedule?.(s.id);
-      actions.onDeleteBot?.(selectedId);
+      if (s) actions.onRunSchedule(s.id);
+      render();
+    } else if (act === "del") {
+      moreOpen = false;
+      if (!selectedId) return;
+      const s = schedFor(selectedId);
+      actions.onDeleteBot(selectedId, s?.id || null);
       selectedId = null;
+      mobileView = "list";
       render();
-    } else if (act === "clear" && selectedId) {
-      threads.set(selectedId, []);
-      actions.onClearThread?.(selectedId);
-      render();
-    } else if (act === "export" && selectedId) {
+    } else if (act === "export") {
+      moreOpen = false;
       const bot = bots.find((b) => b.id === selectedId);
       if (!bot) return;
-      const s = schedFor(bot.id);
-      const pack = JSON.stringify(
-        {
-          irisBotPack: 1,
-          bot: { name: bot.name, systemPrompt: bot.systemPrompt, mode: bot.mode, model: bot.model || "" },
-          schedule: s ? { cron: s.cron, name: s.name, prompt: s.prompt, mode: s.mode, notifyOn: s.notifyOn } : null,
-        },
-        null,
-        2,
-      );
-      void navigator.clipboard?.writeText(pack).then(() => actions.onNotice?.(`Copied "${bot.name}" Bot Pack JSON`));
+      const payload = JSON.stringify({ bot, schedule: schedFor(bot.id) }, null, 2);
+      const blob = new Blob([payload], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `${bot.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.iris-bot.json`;
+      a.click();
+      render();
     } else if (act === "import") {
-      const raw = globalThis.prompt?.("Paste Iris Bot Pack JSON:")?.trim();
-      if (!raw) return;
-      try {
-        const pack = JSON.parse(raw);
-        if (!pack?.bot?.name || !pack?.bot?.systemPrompt) throw new Error("missing bot fields");
-        actions.onSaveBotWithSchedule?.({ bot: pack.bot, schedule: pack.schedule || null, deleteScheduleId: null });
-        actions.onNotice?.(`Imported "${pack.bot.name}"`);
-      } catch {
-        actions.onNotice?.("Invalid Bot Pack JSON", true);
+      const inp = document.createElement("input");
+      inp.type = "file";
+      inp.accept = "application/json,.json";
+      inp.onchange = async () => {
+        const f = inp.files?.[0];
+        if (!f) return;
+        try {
+          const data = JSON.parse(await f.text());
+          const b = data.bot || data;
+          if (!b?.name || !b?.systemPrompt) return;
+          actions.onSaveBotWithSchedule(
+            botSaveBundle({
+              form: { name: b.name, systemPrompt: b.systemPrompt, mode: b.mode === "repo" ? "repo" : "chat", model: b.model },
+              cron: data.schedule?.cron || "",
+              taskPrompt: data.schedule?.prompt || `Run ${b.name}`,
+              notifyOn: data.schedule?.notifyOn || "always",
+            }),
+          );
+        } catch {
+          /* ignore invalid json */
+        }
+      };
+      inp.click();
+    } else if (act === "voice") {
+      voiceMode = !voiceMode;
+      if (!voiceMode) stopSpeaking();
+      render();
+    } else if (act === "call") {
+      const bot = bots.find((b) => b.id === selectedId);
+      if (!bot) return;
+      voiceMode = true;
+      voiceOverlay.open(bot.name);
+    } else if (act === "share") {
+      const entry = (threads.get(selectedId) || [])[Number(el.dataset.idx)];
+      const msgEl = el.closest(".botMsg");
+      const text = sharedText(entry?.text, globalThis.getSelection?.(), msgEl);
+      if (text) actions.onShareToChat?.(text);
+    } else if (act === "speak") {
+      const entry = (threads.get(selectedId) || [])[Number(el.dataset.idx)];
+      if (entry?.text) speakText(entry.text);
+    } else if (act === "mic") {
+      const ok = toggleBotMic({
+        onState: (on) => {
+          micListening = on;
+          render();
+        },
+        onTranscript: (text, isFinal) => {
+          const inp = rootEl.querySelector("#botsCompInput");
+          if (inp) inp.value = text;
+          if (isFinal && text.trim() && selectedId) {
+            if (inp) inp.value = "";
+            actions.onRunBot(selectedId, text.trim());
+          }
+        },
+      });
+      if (!ok) {
+        const inp = rootEl.querySelector("#botsCompInput");
+        if (inp) inp.placeholder = "Voice recognition unavailable in this browser";
       }
-    } else if (act === "runSched") {
-      actions.onRunSchedule?.(btn.dataset.id);
     }
   });
 
   render();
-
   return {
-    setData({ bots: b, schedules: s, ladder } = {}) {
-      if (b) bots = b;
-      if (s) schedules = s;
-      if (ladder) ladderModels = ladder;
-      if (!selectedId && bots.length) {
+    setBots(list) {
+      bots = Array.isArray(list) ? list : [];
+      try {
+        localStorage.setItem("iris.botsCache", JSON.stringify(bots));
+      } catch {
+        /* ignore quota */
+      }
+      if (!selectedId && bots[0]) {
         selectedId = bots[0].id;
-        actions.onLoadThread?.(selectedId);
+        actions.onSelectBot(selectedId);
       }
       render();
     },
-    setThread(botId, entries) {
-      threads.set(botId, Array.isArray(entries) ? entries : []);
+    setSchedules(list) {
+      schedules = Array.isArray(list) ? list : [];
+      render();
+    },
+    setModels(list) {
+      ladderModels = Array.isArray(list) ? list : [];
+      render();
+    },
+    setBusy(botId, busy) {
+      if (busy) busyBots.add(botId);
+      else busyBots.delete(botId);
+      if (botId === selectedId) voiceOverlay.setBusy(busy);
+      render();
+    },
+    setThread(botId, entries, speak = false) {
+      const list = Array.isArray(entries) ? entries : [];
+      threads.set(botId, list);
+      if (speak && botId === selectedId) {
+        const last = list[list.length - 1];
+        if (last?.role === "assistant" && last.text) {
+          if (voiceOverlay.isOpen()) voiceOverlay.onReply(last.text);
+          else if (voiceMode) speakText(last.text);
+        }
+      }
       if (botId === selectedId) render();
     },
     selectBot(botId) {
       selectedId = botId;
       editing = null;
-      actions.onLoadThread?.(botId);
+      moreOpen = false;
+      mobileView = "detail";
+      actions.onSelectBot(botId);
       render();
     },
   };

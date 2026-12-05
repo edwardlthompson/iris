@@ -17,10 +17,11 @@
     "test:benchmarks": "node --test scripts/refresh-benchmarks.test.mjs",
     "test:packaging": "node --test packaging/verify-artifacts.test.mjs",
     "typecheck": "tsc -b",
-    "build": "pnpm -r run build",
+    "build": "pnpm -r --filter \"!@iris/desktop\" run build",
+    "build:desktop": "pnpm --filter @iris/desktop build",
     "sync:apps": "node scripts/sync-apps.mjs",
     "refresh:benchmarks": "node scripts/refresh-benchmarks.mjs",
-    "host": "pnpm --filter @iris/host build && pnpm --filter @iris/host start",
+    "host": "pnpm --filter \"@iris/host...\" run build && pnpm --filter @iris/host start",
     "phone": "node scripts/serve-phone.mjs",
     "dev:pair": "node scripts/dev-pair.mjs"
   },
@@ -46,7 +47,8 @@
   "pnpm": {
     "overrides": {
       "esbuild": "^0.28.1",
-      "cross-spawn": ">=7.1.0"
+      "cross-spawn": ">=7.1.0",
+      "tar": ">=8.0.2"
     }
   }
 }

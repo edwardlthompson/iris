@@ -24,3 +24,27 @@ export {
 export { ShadowLog, pairShadow, type ShadowPair } from "./shadow.js";
 export { buildBadge, modeAllowsAutoRoute, type AutoBadge } from "./badge.js";
 export { pickBestAvailable, type RankedLeg } from "./available.js";
+export {
+  checkImagePrompt,
+  engineAllowsMode,
+  gateEngines,
+  type PromptCheck,
+  type GateNeeds,
+} from "./image-gate.js";
+export {
+  parseImagePrompt,
+  snapSize,
+  translatePrompt,
+  type ParsedImagePrompt,
+  type PromptTerm,
+  type DialectTarget,
+  type TranslatedPrompt,
+} from "./image-dialect.js";
+export {
+  classifyImagePrompt,
+  rankImageEngines,
+  type AutoCandidate,
+  type AutoSummary,
+  type AutoPick,
+  type AutoResult,
+} from "./image-auto.js";

@@ -86,16 +86,22 @@ describe("llmbenchmark", () => {
     expect(classifyPromptCategory("Run the multi-step agent workflow")).toBe("agentic");
   });
 
-  it("factors category benchmark scores into routePrompt", () => {
+  it("orders routePrompt picks by AA category scores, not LLMBenchmark scores", () => {
     // Named Max keeps the Performance-tier Opus inside the tier cap; the cap itself is covered elsewhere.
+    // The same AA ladder answers for every category, so the prompt's classifier cannot change the pick.
+    const aa = { "claude haiku 5 5": 60, "claude opus 5 5": 94 };
     const route = routePrompt({
       text: "Prove this calculus theorem",
       preset: "max",
-      benchmarkScores: {
-        math: {
-          "claude haiku 5.5": 60,
-          "claude opus 5.5": 94,
-        },
+      aaLadders: {
+        aa_coding_agent: aa,
+        aa_terminal_bench: aa,
+        aa_frontiercode: aa,
+        aa_reasoning: aa,
+        aa_math: aa,
+        aa_knowledge: aa,
+        aa_agentic: aa,
+        design: aa,
       },
     });
     expect(route.category).toBe("math");

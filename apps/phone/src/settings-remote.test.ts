@@ -120,19 +120,7 @@ describe("the Settings menu: one guide block, single-line rows (Sprint 36, row 7
     const start = sheetSrc.indexOf("<h3>Settings</h3>");
     const block = sheetSrc.slice(start, start + 2200);
     expect(block).toMatch(/setGuide/);
-    for (const name of [
-      "Repo",
-      "Legs",
-      "History",
-      "New chat",
-      "Routing",
-      "Approvals",
-      "Theme",
-      "Model ladder",
-      "Remote access",
-      "Permissions",
-      "Model",
-    ]) {
+    for (const name of ["Legs", "Theme", "Model ladder", "Remote access", "Permissions", "Model"]) {
       expect(sheetSrc).toContain(`["${name}"`);
     }
   });

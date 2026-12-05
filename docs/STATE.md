@@ -8,7 +8,7 @@ PR: none open
 Blockers:
 - Remaining physical-device soak/TalkBack checks and GitHub Actions PR creation toggle are listed under `Device & Owner Checks (post-0.5)` in `BUILD_PLAN.md` and `HUMAN_BACKLOG.md`.
 Notes for the next agent:
-- Rebuild and restart the host: `pnpm --filter @iris/host run build`, then `node packages/host/dist/cli.js` (port 7842).
+- Rebuild and restart the host: `pnpm host` (it builds the packages the host needs, then starts it on port 7842).
 - Rebuild the APK from `apps/phone`: `pnpm exec cap copy android`, then `./gradlew assembleDebug` in `android` (JDK 21).
 - Signed release: `./gradlew assembleRelease` in `apps/phone/android` signs automatically when `IRIS_UPLOAD_STORE_FILE` or `~/.iris-release/iris-release.jks` is present; unsigned otherwise (JDK 21).
 - Cursor's CLI is `%LOCALAPPDATA%\cursor-agent\agent.cmd`. Antigravity's is `%LOCALAPPDATA%\agy\bin\agy.exe`. Call the CLIs by full path on Windows.

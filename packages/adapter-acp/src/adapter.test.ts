@@ -122,6 +122,40 @@ describe("@iris/adapter-acp session", () => {
     agent.close();
   });
 
+  it("forks a session the agent knows into a new session id", async () => {
+    const { client, agent } = pair({ streamDelayMs: 1 });
+    await client.initialize();
+    expect(client.agentSupportsFork).toBe(true);
+    const original = await client.newSession(process.cwd());
+
+    const forked = await client.forkSession(original, process.cwd());
+    expect(forked).toMatch(/^sess_/);
+    expect(forked).not.toBe(original);
+    expect(client.activeSessionId).toBe(forked);
+    expect(agent.lastForkedFrom).toBe(original);
+
+    client.close();
+    agent.close();
+  });
+
+  it("does not report fork support when the agent does not advertise it", async () => {
+    const { client, agent } = pair({ streamDelayMs: 1, fork: false });
+    await client.initialize();
+    expect(client.agentSupportsFork).toBe(false);
+    client.close();
+    agent.close();
+  });
+
+  it("rejects a fork of a session the agent does not know", async () => {
+    const { client, agent } = pair({ streamDelayMs: 1 });
+    await client.initialize();
+    await expect(client.forkSession("sess_missing", process.cwd())).rejects.toThrow(
+      /unknown session/,
+    );
+    client.close();
+    agent.close();
+  });
+
   it("times out a request that gets no reply", async () => {
     const c2a = new PassThrough();
     const a2c = new PassThrough();

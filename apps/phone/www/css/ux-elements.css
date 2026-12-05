@@ -1,0 +1,380 @@
+/* Semantic UX/UI styles for P1–P8 (no raw hex; ≥44px targets; WCAG focus rings; reduced motion). */
+
+.dkCard {
+  touch-action: pan-y;
+  border: 1px solid var(--line);
+  background: var(--panel, var(--bg));
+  border-radius: 12px;
+  padding: 12px;
+  margin: 8px 0;
+}
+
+.dkHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.dkCode {
+  max-height: 38vh;
+  overflow: auto;
+  font: 12px/1.45 ui-monospace, Menlo, monospace;
+  white-space: pre;
+  padding: 6px;
+  border-radius: 8px;
+  background: var(--deep, var(--bg));
+}
+
+.dkLine.add { color: var(--ok); }
+.dkLine.del { color: var(--bad); }
+.dkLine.ctx { color: var(--muted); }
+
+.dkActions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.dkBtn,
+.uxPrimaryBtn,
+.uxSecondaryBtn,
+.uxInlineBtn,
+.uxFilterPill,
+.qcPill,
+.uxFailBtn,
+.uxStarBtn,
+.uxIconDismiss {
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.dkBtn {
+  flex: 1;
+  justify-content: center;
+  text-align: center;
+  margin: 0;
+}
+
+.dkBtn.primary,
+.uxPrimaryBtn,
+.uxInlineBtn.primary,
+.uxFailBtn {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent, var(--text));
+  font-weight: 600;
+}
+
+.dkBtn.danger {
+  border-color: var(--bad);
+  color: var(--bad);
+}
+
+.uxPrimaryBtn,
+.uxSecondaryBtn {
+  margin-top: 8px;
+  justify-content: center;
+}
+
+.uxSplitRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+}
+
+.uxTrunc {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.uxInlineBtn {
+  width: auto;
+  min-width: 44px;
+  padding: 8px 12px;
+  margin: 0;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--ctl, var(--bg));
+  color: var(--text);
+}
+
+.uxSectionHead,
+.uxFieldLabel {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  margin: 12px 0 6px;
+}
+
+.uxInputRow {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 4px;
+}
+
+.uxInputRow input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--ctl, var(--bg));
+  color: var(--text);
+}
+
+.uxFilterBar,
+#quickChips {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 4px 0 8px;
+  scrollbar-width: none;
+}
+
+#quickChips {
+  padding: 4px 12px 2px;
+}
+
+#quickChips[hidden] {
+  display: none;
+}
+
+.uxFilterPill,
+.qcPill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--ctl, var(--bg));
+  color: var(--text);
+  font-size: 13px;
+}
+
+.uxFilterPill.on,
+.qcPill.qcSave {
+  border-color: var(--accent);
+  color: var(--accent2, var(--text));
+}
+
+.qcRemove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  color: var(--muted);
+}
+
+.uxBadge,
+.uxPill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+
+.uxBadge.ok {
+  border-color: var(--ok);
+  color: var(--ok);
+}
+
+.uxPillWrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.uxMeter {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--deep, var(--bg));
+  border: 1px solid var(--line);
+  overflow: hidden;
+  margin: 6px 0;
+}
+
+.uxMeter > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 200ms ease-out;
+}
+
+.uxCapRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.uxGapTop {
+  margin-top: 12px;
+}
+
+.uxReplayCard,
+.uxNotice,
+.uxBriefing,
+.uxFailCard {
+  margin-top: 8px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--ctl, var(--bg));
+}
+
+.uxBriefing {
+  margin: 8px 12px 4px;
+}
+
+.uxBriefHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.uxBriefMeta {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 4px 0 8px;
+}
+
+.uxBriefActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.uxIconDismiss {
+  min-width: 44px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+}
+
+.uxFailCard {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  border-color: var(--bad);
+}
+
+.uxFailInfo {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.uxFailInfo span {
+  font-size: 12px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.uxFailBtn {
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--accent);
+}
+
+.uxRepoRow {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.uxRepoPick {
+  flex: 1;
+  margin: 0;
+}
+
+.uxStarBtn {
+  min-width: 44px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--ctl, var(--bg));
+  color: var(--muted);
+  font-size: 18px;
+}
+
+.uxStarBtn.on {
+  color: var(--accent2, var(--text));
+  border-color: var(--accent);
+}
+
+#panePreviewView {
+  display: none;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  padding: 8px 12px;
+}
+
+#paneView.preview-mode #panePreviewView {
+  display: flex;
+}
+
+#paneView.preview-mode #paneLiveView,
+#paneView.preview-mode #paneFiles,
+#paneView.preview-mode #paneDiff {
+  display: none;
+}
+
+.uxPrevBody {
+  flex: 1;
+  min-height: 240px;
+  display: flex;
+  flex-direction: column;
+  margin-top: 8px;
+}
+
+.uxPrevFrame {
+  flex: 1;
+  width: 100%;
+  min-height: 280px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+}
+
+.dkBtn:focus-visible,
+.uxInlineBtn:focus-visible,
+.uxFilterPill:focus-visible,
+.qcPill:focus-visible,
+.uxFailBtn:focus-visible,
+.uxStarBtn:focus-visible,
+.uxIconDismiss:focus-visible {
+  outline: 2px solid var(--accent2, var(--accent));
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .uxMeter > span {
+    transition: none;
+  }
+}

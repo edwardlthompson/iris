@@ -12,6 +12,10 @@ export type PoolStepResult = {
   inputTokens: number;
   outputTokens: number;
   costUsd: number;
+  /** Upstream `finish_reason` (e.g. stop, length); empty when the stream never reported one. */
+  finishReason?: string;
+  /** True when the stream ended without a usage report. */
+  usageMissing?: boolean;
 };
 
 const RETRYABLE_STATUS = new Set([429, 502, 503, 504]);
@@ -92,6 +96,7 @@ export async function postPoolStream(opts: {
           content?: string;
           tool_calls?: Array<{ id?: string; function?: { name?: string; arguments?: string } }>;
         };
+        finish_reason?: string | null;
       }>;
       usage?: { prompt_tokens?: number; completion_tokens?: number };
     };
@@ -109,6 +114,8 @@ export async function postPoolStream(opts: {
       inputTokens: json.usage?.prompt_tokens ?? 0,
       outputTokens: json.usage?.completion_tokens ?? 0,
       costUsd: costHdr,
+      finishReason: json.choices?.[0]?.finish_reason || "",
+      usageMissing: !json.usage,
     };
   }
 
@@ -116,6 +123,8 @@ export async function postPoolStream(opts: {
   let content = "";
   let inputTokens = 0;
   let outputTokens = 0;
+  let finishReason = "";
+  let sawUsage = false;
   const callMap = new Map<number, StreamToolCall>();
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
@@ -149,6 +158,7 @@ export async function postPoolStream(opts: {
         model?: string;
         usage?: { prompt_tokens?: number; completion_tokens?: number };
         choices?: Array<{
+          finish_reason?: string | null;
           delta?: {
             content?: string;
             reasoning_content?: string;
@@ -167,9 +177,11 @@ export async function postPoolStream(opts: {
       }
       if (chunk.model) resolvedModel = chunk.model;
       if (chunk.usage) {
+        sawUsage = true;
         inputTokens = chunk.usage.prompt_tokens ?? inputTokens;
         outputTokens = chunk.usage.completion_tokens ?? outputTokens;
       }
+      if (chunk.choices?.[0]?.finish_reason) finishReason = chunk.choices[0].finish_reason;
       const delta = chunk.choices?.[0]?.delta;
       if (!delta) continue;
       if (delta.reasoning_content) {
@@ -212,5 +224,7 @@ export async function postPoolStream(opts: {
     inputTokens,
     outputTokens,
     costUsd: costHdr,
+    finishReason,
+    usageMissing: !sawUsage,
   };
 }

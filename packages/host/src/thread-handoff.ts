@@ -3,6 +3,12 @@ import { repoLockLine } from "./workspace-lock.js";
 import { invalidateChatView } from "./chat-view-cache.js";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import {
+  appendChatTurn,
+  chatMemoryFiles,
+  chatMemoryHint,
+  type ChatMemoryRow,
+} from "./chat-memory.js";
 
 /** The live chat log keeps this many lines. Older rows move to the archive, not the hot path. */
 export const CHAT_LOG_KEEP_LINES = 300;
@@ -70,7 +76,7 @@ export function tidyReply(text: string): string {
 
 function readLog(): Turn[] {
   try {
-    const lines = readFileSync(logFile(), "utf8").trim().split(/\n/).slice(-24);
+    const lines = readFileSync(logFile(), "utf8").trim().split(/\n/).slice(-40);
     return lines.flatMap((line) => {
       try {
         const row = JSON.parse(line) as Turn;
@@ -88,24 +94,105 @@ function kept(row: Turn): boolean {
   return Boolean(row.text) && !/reply not captured yet/i.test(row.text);
 }
 
-/** Last few real turns from this process and the log, so the next program can continue. */
-export function handoffPreface(): string {
-  const seen = new Set<string>();
-  const rows = [...readLog(), ...turns]
-    .filter(kept)
-    .filter((row) => {
-      const key = `${row.leg}|${row.role}|${row.text}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    })
-    .slice(-2);
+/** How many recent turns the next model is shown, and how much of each is kept. */
+export const HANDOFF_TURNS = 10;
+export const HANDOFF_LATEST_REPLY_CHARS = 3000;
+export const HANDOFF_OLDER_REPLY_CHARS = 500;
+export const HANDOFF_OLDER_PROMPT_CHARS = 400;
+
+/** Keep the start and the end of a long text. A reply's question sits at its end, so the end must survive. */
+export function clipMiddle(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const head = Math.floor(max * 0.3);
+  const tail = max - head;
+  return `${text.slice(0, head).trimEnd()}\n[…cut…]\n${text.slice(text.length - tail).trimStart()}`;
+}
+
+/** The last paragraph of a reply that asks something, so a short answer like "yes" has a target. */
+export function openQuestion(reply: string): string {
+  const paras = tidyReply(reply)
+    .split(/\n{2,}/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  for (let i = paras.length - 1; i >= Math.max(0, paras.length - 3); i -= 1) {
+    if (/\?/.test(paras[i]!)) return clipMiddle(paras[i]!, 700);
+  }
+  return "";
+}
+
+function mergeRows(rows: Turn[]): Turn[] {
+  // The log holds full text and this process holds a shorter copy of the same turn: keep the longer one.
+  const byKey = new Map<string, Turn>();
+  const order: string[] = [];
+  for (const row of rows.filter(kept)) {
+    const key = `${row.role}|${row.ts ?? clean(row.text).slice(0, 80)}`;
+    const have = byKey.get(key);
+    if (!have) order.push(key);
+    if (!have || row.text.length > have.text.length) byKey.set(key, row);
+  }
+  return order
+    .map((k) => byKey.get(k)!)
+    .sort((a, b) => (a.ts ?? 0) - (b.ts ?? 0))
+    .slice(-HANDOFF_TURNS);
+}
+
+/**
+ * The recent chat, across every program, so the next model sees what the user is answering.
+ * The newest reply is kept nearly whole, with its end intact; older turns are shortened.
+ */
+export function handoffPreface(chatId?: string): string {
+  const rows = mergeRows([...readLog(), ...turns]);
+  // The prompt being sent now is already logged as the newest user turn. It follows the preface, so drop it here.
+  if (rows[rows.length - 1]?.role === "user") rows.pop();
   if (!rows.length) return "";
-  const lines = rows.map((t) => `${t.leg} ${t.role}: ${clean(t.text).slice(0, 180)}`);
-  return `Earlier Iris chat:\n${lines.join("\n")}`;
+  let latestReply = -1;
+  rows.forEach((r, i) => {
+    if (r.role === "assistant") latestReply = i;
+  });
+  const lines = rows.map((t, i) => {
+    const who = t.role === "user" ? "User" : `Assistant (${t.leg}${t.model ? `, ${t.model}` : ""})`;
+    const limit =
+      i === latestReply
+        ? HANDOFF_LATEST_REPLY_CHARS
+        : t.role === "user"
+          ? HANDOFF_OLDER_PROMPT_CHARS
+          : HANDOFF_OLDER_REPLY_CHARS;
+    return `${who}: ${clipMiddle(tidyReply(t.text), limit)}`;
+  });
+  const last = rows[rows.length - 1]!;
+  // Point at the chat's files only once they exist, so a new chat never names a file that is not there yet.
+  const memoryHint = existsSync(join(irisDir(), chatMemoryFiles(chatId).log))
+    ? `${chatMemoryHint(chatId)}\n\n`
+    : "";
+  const question = last.role === "assistant" ? openQuestion(last.text) : "";
+  const awaiting = question
+    ? `\n\nThe assistant is waiting for the user's answer to: ${question}`
+    : "";
+  return (
+    "Earlier Iris chat (oldest first, from every program the user has used here). " +
+    "The user's new message may be a reply to the latest assistant turn, so read it in that light; " +
+    "it does not restate what it answers.\n" +
+    `${memoryHint}` +
+    `${lines.join("\n\n")}${awaiting}`
+  );
 }
 
 const lockedPrompts = new Set<string>();
+
+/** The full per-chat record. Best effort: a write failure must not stop the turn. */
+function recordChat(chatId: string | undefined, row: ChatMemoryRow): void {
+  try {
+    appendChatTurn(irisDir(), chatId, row);
+  } catch {
+    /* the per-chat record is best effort */
+  }
+}
+
+/** Forget the in-process copy of the chat (the log file is untouched). Used by tests. */
+export function forgetChatMemory(): void {
+  turns.length = 0;
+  lockedPrompts.clear();
+}
 
 /**
  * Lock the user's original prompt into chat-log.jsonl immediately on submit, before the turn runs.
@@ -114,7 +201,7 @@ const lockedPrompts = new Set<string>();
 export function rememberUserPrompt(
   leg: string,
   text: string,
-  meta?: { model?: string; effort?: string; startedAt?: number },
+  meta?: { model?: string; effort?: string; startedAt?: number; chatId?: string | undefined },
 ): void {
   const saidRaw = tidyReply(text);
   if (!saidRaw) return;
@@ -126,7 +213,7 @@ export function rememberUserPrompt(
     const first = lockedPrompts.values().next().value;
     if (first) lockedPrompts.delete(first);
   }
-  const said = saidRaw.slice(0, 400);
+  const said = saidRaw.slice(0, 4000);
   const model = meta?.model;
   const effort = meta?.effort;
   turns.push({ leg, role: "user", text: said, ts: promptTs, model, effort });
@@ -141,6 +228,7 @@ export function rememberUserPrompt(
   } catch {
     /* in-memory copy still preserves this session */
   }
+  recordChat(meta?.chatId, { leg, role: "user", text: saidRaw, ts: promptTs, model, effort });
   invalidateChatView();
 }
 
@@ -148,12 +236,12 @@ export function rememberTurn(
   leg: string,
   text: string,
   detail = "",
-  meta?: { model?: string; effort?: string; startedAt?: number },
+  meta?: { model?: string; effort?: string; startedAt?: number; chatId?: string | undefined },
 ): void {
   const saidRaw = tidyReply(text);
   const replyRaw = clean(detail) === "submitted" ? "" : tidyReply(detail);
-  const said = saidRaw.slice(0, 400);
-  const reply = replyRaw.slice(0, 400);
+  const said = saidRaw.slice(0, 4000);
+  const reply = replyRaw.slice(0, 8000);
   const ts = Date.now();
   // The prompt is stamped when the turn started, so it sorts before the reply it produced.
   const promptTs = meta?.startedAt ?? ts;
@@ -185,11 +273,15 @@ export function rememberTurn(
   } catch {
     /* the in-memory copy still hands off this session */
   }
+  if (saidRaw && !alreadyLocked)
+    recordChat(meta?.chatId, { leg, role: "user", text: saidRaw, ts: promptTs, model, effort });
+  if (replyRaw)
+    recordChat(meta?.chatId, { leg, role: "assistant", text: replyRaw, ts, model, effort });
   invalidateChatView();
 }
 
-export function withHandoff(text: string): string {
-  const prior = handoffPreface();
+export function withHandoff(text: string, chatId?: string): string {
+  const prior = handoffPreface(chatId);
   const body = prior ? `${prior}\n\n${text}` : text;
   return `${repoLockLine()}\n\n${body}`;
 }

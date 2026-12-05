@@ -102,6 +102,8 @@ examples/android/captures/
 # Logs
 *.log
 !state/remote.log
+# Test fixtures are captured output that the tests read, so keep them tracked.
+!**/fixtures/**/*.log
 
 # Optional Nix (flake.nix wraps scripts/ only)
 result
@@ -114,3 +116,6 @@ scratchpad.md
 .cursor/handoff-*.md
 packaging/.artifacts/
 apps/phone/www/pair-code.json
+
+# Chat mirror (readable copy of Claude Code sessions; may contain pasted secrets)
+.agent/chat-mirror/

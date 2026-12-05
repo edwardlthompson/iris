@@ -18,6 +18,7 @@ import {
   pickEscalationModel,
 } from "./pool-context.js";
 import { postPoolStream } from "./pool-stream.js";
+import { classifyQuotaText, QuotaLimitError } from "./quota-failure.js";
 import { runAutoVerify } from "./pool-verify.js";
 import { webFetchUrl, webSearchDocs } from "./pool-web.js";
 import { withTempWorktree } from "./pool-worktree.js";
@@ -622,9 +623,11 @@ export async function runPoolTurn(
         });
       }
       if (!res.ok) {
-        throw new Error(
-          `LiteLLM pool error (${res.status}): ${redact(res.errorText).slice(0, 240)}`,
-        );
+        const detail = redact(res.errorText).slice(0, 240);
+        const message = `LiteLLM pool error (${res.status}): ${detail}`;
+        const quota = classifyQuotaText(detail, String(res.status));
+        if (quota) throw new QuotaLimitError(quota.kind, message, steps.length, quota.retryAt);
+        throw new Error(message);
       }
       const est = res.costUsd > 0 ? res.costUsd : (res.inputTokens + res.outputTokens) * 0.000002;
       const stepCost = est > 0 ? est : 0.0005;
@@ -677,14 +680,23 @@ export async function runPoolTurn(
             }
           }
         }
-        const finalText = [res.content.trim() || "(empty reply)", imageNote]
-          .filter(Boolean)
-          .join("\n");
+        if (!res.content.trim()) {
+          // An empty reply is a failed turn, not an answer: surface the real reason so the caller can fail over.
+          const reason = res.finishReason || "none reported";
+          const detail = `Model ${lastModel} returned no reply text (finish_reason: ${reason}${res.usageMissing ? ", no usage reported" : ""}).`;
+          if (reason === "length") throw new QuotaLimitError("tokens", detail, steps.length);
+          throw new Error(detail);
+        }
+        const finalText = [res.content.trim(), imageNote].filter(Boolean).join("\n");
         saveSessionTurn(opts?.chatKey, prompt, finalText);
         recordRoutingSavings(lastModel, usage.costUsd, usage.outputTokens);
         return { text: finalText, model: lastModel, stopReason: "end_turn", steps, usage };
       }
-      messages.push({ role: "assistant", content: res.content, tool_calls: calls });
+      messages.push({
+        role: "assistant",
+        ...(res.content ? { content: res.content } : {}),
+        tool_calls: calls,
+      });
       const allReadOnly =
         calls.length > 1 && calls.every((c) => READ_ONLY_TOOLS.has(c.function?.name || ""));
       const outcomes = allReadOnly

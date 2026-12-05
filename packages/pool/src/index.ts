@@ -3,3 +3,19 @@ export { CapAccountant, type CapDecision } from "./caps.js";
 export { HealthTracker, type PoolHealth } from "./health.js";
 export { generateLiteLLMConfig, LITELLM_MIN_VERSION } from "./litellm.js";
 export { poolPrivacyLabel, DEFAULT_OPENROUTER_PRIVACY } from "./privacy.js";
+export {
+  createImageRegistry,
+  orderPool,
+  splitBatch,
+  runImageJob,
+  type ImageRegistry,
+  type PoolStrategy,
+  type PoolInfoRow,
+  type RunImageJobInput,
+  type RunImageJobOutput,
+} from "./image/registry.js";
+export { FakeImageEngine, type FakeImageEngineOptions } from "./image/fake-engine.js";
+export { createA1111Engine, type A1111Options } from "./image/a1111.js";
+export { createOpenAiImagesEngine, type OpenAiImagesOptions } from "./image/openai-images.js";
+export type { FetchLike } from "./image/http.js";
+export { createComfyEngine, txt2imgGraph, type ComfyOptions } from "./image/comfyui.js";

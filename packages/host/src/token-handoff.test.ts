@@ -11,6 +11,7 @@ describe("outOfTokens", () => {
     expect(outOfTokens(new ClaudeRunError("error:success", "Claude usage limit reached.", 3))).toBe(
       true,
     );
+    expect(outOfTokens(new Error("Third-party quota reached. Resets in 129h49m5s."))).toBe(true);
   });
 
   it("does not treat turn limits, refusals for credits, or other errors as running out", () => {

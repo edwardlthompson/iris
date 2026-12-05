@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { HostDaemon } from "./daemon.js";
 import { FileKeyStore } from "./keystore.js";
 import { configureHoldFile } from "./credit-memory.js";
+import { installProcessErrorLog } from "./error-log.js";
 import { createLogger } from "./logger.js";
 import { listTransportRungs, startHostRuntime } from "./runtime.js";
 
@@ -24,6 +25,8 @@ async function publishPairCode(fingerprint: string, port: number): Promise<void>
 
 async function main(): Promise<void> {
   const log = createLogger();
+  // An uncaught error or unhandled rejection is written to the local error log before the host exits, as before.
+  installProcessErrorLog();
   // Models that ran out stay held until their quota resets, and that survives a restart.
   configureHoldFile(join(process.env.IRIS_HOME || join(homedir(), ".iris"), "quota-holds.json"));
   const daemon = new HostDaemon({ logger: log, keyStore: new FileKeyStore() });

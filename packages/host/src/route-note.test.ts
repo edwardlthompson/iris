@@ -125,7 +125,8 @@ describe("a credit hold in the note", () => {
       preset: "max",
       quota: { ...FULL_QUOTA, creditsOut: { "claude:fable-5.2": 12 } },
     });
-    expect(r.pick.id).toBe("ag:claude-opus-5.5:high");
+    // Gemini 4 Neon costs less than Opus 5.5 High and scores at least as well on AA, so Opus is left out of the Max band.
+    expect(r.pick.id).toBe("ag:gemini-4-neon");
     expect(r.note).toBe(
       "Max preset: top model first, then the next one down. Claude Fable 5.2 has no usage credits (retry in 12 min).",
     );
