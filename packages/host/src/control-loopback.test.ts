@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import WebSocket from "ws";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   MemoryDiscovery,
   RelayServer,
@@ -16,6 +16,13 @@ import {
 import { createControlHandler } from "./control.js";
 import { issueDeviceToken } from "./devices.js";
 import type { PairingService } from "./pairing.js";
+
+// The control handler starts Claude Code's permission watch and never stops it. The watch writes a heartbeat into
+// IRIS_HOME every half second, which here is the live Iris folder. This stub keeps it off that folder.
+vi.mock("./permission-bridge.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./permission-bridge.js")>()),
+  startPermissionWatch: () => ({ stop: () => {} }),
+}));
 
 const CODE = "000000";
 const MARKER = "PROMPT-MARKER-7f3a";

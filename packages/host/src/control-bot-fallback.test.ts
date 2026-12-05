@@ -13,6 +13,13 @@ import type { PairingService } from "./pairing.js";
 import { runPoolTurn } from "./pool-runtime.js";
 import { askVeniceDirect } from "./venice-direct.js";
 
+// The control handler starts Claude Code's permission watch and never stops it. The watch writes a heartbeat into
+// IRIS_HOME every half second, which here is the live Iris folder. This stub keeps it off that folder.
+vi.mock("./permission-bridge.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./permission-bridge.js")>()),
+  startPermissionWatch: () => ({ stop: () => {} }),
+}));
+
 // The pool is out of tokens in these tests, so every pool call is a stub. Venice is a stub too: nothing reaches the network.
 vi.mock("./pool-runtime.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./pool-runtime.js")>()),
