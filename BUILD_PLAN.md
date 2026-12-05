@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 9 · LOCAL 9 · CLOUD 0 · AUTO 1 · HUMAN 0 · ADB 1 · **11 open**
+**Remaining:** AGENT 8 · LOCAL 8 · CLOUD 0 · AUTO 1 · HUMAN 0 · ADB 1 · **10 open**
 <!-- /remaining-tally -->
 
 **Sprint state:** [`docs/STATE.md`](docs/STATE.md) · **Decisions:** [`docs/DECISIONS.md`](docs/DECISIONS.md)
@@ -39,7 +39,6 @@ Keywords: iris, remote, pwa, routing, acp, e2ee, litellm, pool, proteus, chrysao
 
 <!-- open-prs-sync:begin -->
 - 🔲 [AUTO] Merge Dependabot [#36](https://github.com/edwardlthompson/iris/pull/36) (chore(deps): bump minimatch from 11.0.9 to 11.0.10 in /examples/web)
-- 🔲 [AGENT][LOCAL] Merge release [#35](https://github.com/edwardlthompson/iris/pull/35) (chore(main): release 0.7.0) — scope: .
 <!-- open-prs-sync:end -->
 
 ### Template gaps (synced)
