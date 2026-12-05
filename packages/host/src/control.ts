@@ -1,5 +1,6 @@
 import type { WebSocket } from "ws";
 import { respondSpake2Server, verifySpake2Client, type Spake2ServerState } from "./spake2-pair.js";
+import { createLogger } from "./logger.js";
 import { killTree } from "@iris/adapter-acp";
 import { checkVeniceStackStatus, runVeniceAutomatedSetup } from "./venice-featured.js";
 import { getLiveAaCategoryLadders } from "./benchmark-ladder.js";
@@ -34,6 +35,8 @@ import { planQuotaSwitch, planQuotaSwitchFromError, type QuotaSwitch } from "./q
 import { runCliPrompt } from "./cli-leg-prompt.js";
 import { withReplyStyle } from "./reply-style.js";
 import { createCliSessionStore } from "./cli-sessions.js";
+import { branchCaps, planBranch } from "./branch-chat.js";
+import { createImageService, type ImageMessage } from "./image-service.js";
 import { CLI_LEG_LABELS, resolveCliSpec } from "./cli-leg-registry.js";
 import {
   cliLegReadiness,
@@ -74,10 +77,11 @@ import { legFilter, pinnedLeg } from "./leg-scope.js";
 import { withHostErrorReply } from "./host-error.js";
 import { fallbackOrder, type LadderModel } from "./model-ladder.js";
 import { aaScoresFor } from "./aa-order.js";
-import { buildLadderPlan } from "./ladder-plan.js";
+import { statusReply } from "./status-reply.js";
 import { repoSignalsFrom } from "./repo-signals.js";
-import { insertAfter, shiftTier, type Tier } from "./tier-shift.js";
+import { insertAfter, parseDisabledTiers, shiftTier, type Tier } from "./tier-shift.js";
 import { randomUUID } from "node:crypto";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import {
   PHONE_APPROVAL_TIMEOUT_MS,
@@ -114,6 +118,7 @@ import {
   readNamedFile,
   searchRepoFiles,
 } from "./workspace-file.js";
+import { readFilesRefresh } from "./files-refresh.js";
 import { openRouterPrivacyFrom } from "./pool-privacy.js";
 import {
   getCurrentPoolSpendUsd,
@@ -124,6 +129,7 @@ import {
   steerPoolTurn,
 } from "./pool-runtime.js";
 import { getBudgetSummary, readBudgetConfig, saveBudgetConfig } from "./budget-guard.js";
+import { askVeniceDirect } from "./venice-direct.js";
 import {
   flushMorningDigest,
   isQuietHours,
@@ -131,6 +137,7 @@ import {
   readDigestQueue,
 } from "./quiet-digest.js";
 import { createCheckpoint, listCheckpoints, rewindToCheckpoint } from "./checkpoints.js";
+import { phoneErrorEntry, recordError } from "./error-log.js";
 import { appendRepoMemory, readRepoMemory } from "./repo-memory.js";
 import { getRepoHunks, revertRepoHunk } from "./diff-hunks.js";
 import { commitRepoChanges, getRepoDiffSummary, revertRepoFile } from "./diff-review.js";
@@ -171,6 +178,7 @@ import {
   type TaggedEvent,
 } from "./stream-history.js";
 import { readClaudeSessions, startClaudeActivityWatch } from "./claude-activity.js";
+import { startPermissionWatch } from "./permission-bridge.js";
 import { recordPairTiming } from "./pair-timing.js";
 import { listAllHistory, loadChatView } from "./unified-chat.js";
 
@@ -183,6 +191,10 @@ export type ControlDeps = {
   stateDir?: string;
   /** Accept the legacy plaintext token pairing. Unset: IRIS_LEGACY_PLAINTEXT_PAIR=1 decides. */
   legacyPlainPair?: boolean;
+  /** Reads the legs, models and usage. Unset: the real snapshot. Tests pass a stub. */
+  snapshotLegs?: typeof snapshotLegs;
+  /** Loads the live AA ladders for the routing plan. Unset: the real loader. Tests pass a stub, so no request goes out. */
+  liveLadders?: typeof getLiveAaCategoryLadders;
   /** Remote access (the Cloudflare quick tunnel): its status, and the switch the phone sends. Unset: not offered. */
   remoteAccess?: Pick<RemoteAccess, "status" | "set">;
   /** The release watch switch the phone sends. Unset: not offered. */
@@ -193,14 +205,28 @@ export type ControlDeps = {
   onPhonePaired?: (ws: WebSocket) => void;
 };
 
+/** The image router knows four presets. Auto and manual fall back to balanced. */
+function imagePreset(value: unknown): "savings" | "balanced" | "performance" | "max" {
+  return value === "savings" || value === "performance" || value === "max" ? value : "balanced";
+}
+
 function stateFile(dir: string | undefined, name: string): string | undefined {
   return dir ? join(dir, name) : undefined;
+}
+
+/**
+ * The image folder: kept beside the other host files, and the start-up probe writes to it as well.
+ * Without a state folder it follows IRIS_HOME, as the other host files do, else ~/.iris.
+ */
+export function imageHostDir(stateDir: string | undefined): string {
+  return join(stateDir || process.env.IRIS_HOME || join(homedir(), ".iris"), "images-host");
 }
 
 type InMsg =
   | { type: "pair"; code?: string; token?: string; proof?: string }
   | { type: "pair_spake2"; shareP?: string; confirmP?: string }
   | { type: "status" }
+  | { type: "client_error"; message?: string; stack?: string; where?: string; kind?: string }
   | { type: "stream_history"; limit?: number }
   | { type: "chat"; id?: string }
   | { type: "history"; leg?: string }
@@ -282,6 +308,9 @@ type InMsg =
   | { type: "changes" }
   | { type: "live_edit"; file?: string; since?: number }
   | { type: "new_chat" }
+  | { type: "branch_caps" }
+  | ImageMessage
+  | { type: "branch_chat"; leg: string }
   | { type: "file_index" }
   | { type: "diff"; name: string }
   | { type: "plan_save"; title: string; steps: string[] }
@@ -303,7 +332,14 @@ type InMsg =
       images?: { data: string; name?: string; type?: string }[];
     }
   | { type: "approval"; id?: string; decision: string }
-  | { type: "prefs"; preset?: string; model?: string; leg?: string; approval?: string }
+  | {
+      type: "prefs";
+      preset?: string;
+      model?: string;
+      leg?: string;
+      approval?: string;
+      disabledTiers?: string[];
+    }
   | { type: "setup"; leg?: string }
   | { type: "repos" }
   | { type: "repo_lock"; path: string }
@@ -385,7 +421,21 @@ function latestToolSummary(items: Array<{ k: string; body?: string; t: string }>
   return null;
 }
 
+const chatLog = createLogger();
+
+// Chat refreshes run fire-and-forget from many call sites. A failure is logged here instead of
+// rejecting unhandled, which would exit Node and take the whole host down.
 async function pushChat(ws: WebSocket, id?: string): Promise<void> {
+  try {
+    await pushChatUnguarded(ws, id);
+  } catch (err) {
+    chatLog.error("chat refresh skipped", {
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
+
+async function pushChatUnguarded(ws: WebSocket, id?: string): Promise<void> {
   const agBusy = antigravityBrainBusy() || (await cdpAgentBusy(9000));
   const windows = await cdpBusyWindows(9222);
   const curBusy = windows.some((w) => w.busy);
@@ -450,13 +500,30 @@ export function createControlHandler(deps: ControlDeps) {
   const failures = createFailureLimiter();
   const legacyPlainPair = deps.legacyPlainPair ?? legacyPlainPairAllowed();
   // Callers within the time to live share one status snapshot and one change list (see ttl-single-flight.ts).
-  const legsSnapshot = ttlSingleFlight(() => snapshotLegs(), LEGS_SNAPSHOT_TTL_MS);
+  const legsSnapshot = ttlSingleFlight(
+    () => (deps.snapshotLegs ?? snapshotLegs)(),
+    LEGS_SNAPSHOT_TTL_MS,
+  );
+  const liveLadders = deps.liveLadders ?? getLiveAaCategoryLadders;
   const changesFor = keyedTtlSingleFlight((cwd: string) => listChanges(cwd), CHANGES_TTL_MS);
   const sockets = new Set<WebSocket>();
   const activeChat = new WeakMap<WebSocket, string | undefined>();
   let pendingNewChat = false;
+  let imageService: ReturnType<typeof createImageService> | undefined;
+  /** Set by branch_chat: the next prompt forks from this chat's session instead of starting empty. */
+  let pendingBranchFrom: string | null = null;
   const broadcast = (obj: unknown) => {
     for (const sock of sockets) send(sock, obj);
+  };
+  /**
+   * An agent turn ended, so its files may have changed. The list is read fresh (not from the cache) and sent to the
+   * paired phones, which reload an open file that changed.
+   */
+  const pushFilesRefresh = () => {
+    void readFilesRefresh(() => listChanges(lockPath())).then((msg) => {
+      if (!msg) return;
+      for (const sock of sockets) if (paired.has(sock)) sendToPhone(sock, msg);
+    });
   };
   startScheduleLoop({
     onResult: (sched, text, ok) => {
@@ -478,6 +545,7 @@ export function createControlHandler(deps: ControlDeps) {
         botId: threadId,
         text: text.slice(0, 180) || "Scheduled run finished",
       });
+      pushFilesRefresh();
     },
   });
   // Auto-flush queued overnight digest once Quiet Hours end.
@@ -550,6 +618,22 @@ export function createControlHandler(deps: ControlDeps) {
       model: `Claude Code · ${done.folder}`,
       text: (done.text || "Reply ready").slice(0, 180),
     });
+    pushFilesRefresh();
+  });
+
+  // Claude Code's own permission prompts (PermissionRequest hook) come to the paired phones, one at a time.
+  startPermissionWatch({
+    phoneCount: () => [...sockets].filter((s) => paired.has(s) && s.readyState === s.OPEN).length,
+    show: (req) =>
+      requestTimedPhoneApproval(
+        req.id,
+        (labels) => {
+          const msg = { type: "tool_approval", id: req.id, summary: req.summary, labels };
+          for (const sock of sockets) if (paired.has(sock)) send(sock, msg);
+        },
+        PHONE_APPROVAL_TIMEOUT_MS,
+        ["Allow", "Deny", "timeout"],
+      ),
   });
 
   const cliStatus = cliStatusReader;
@@ -620,21 +704,21 @@ export function createControlHandler(deps: ControlDeps) {
     // The new phone needs its own file in the gist. Not awaited: the reply above is already on its way.
     void deps.remotePublisher?.refresh().catch(() => undefined);
     void legsSnapshot()
-      .then((fresh) => {
+      .then(async (fresh) => {
         if (!sockets.has(ws)) return;
-        send(ws, {
-          type: "status",
-          paired: true,
-          fingerprint: deps.fingerprint,
-          bestLeg: fresh.bestLeg,
-          legs: fresh.legs,
-          models: fresh.models,
-          poolModels: fresh.poolModels,
-          usage: fresh.usage,
-          pickedModel: fresh.pickedModel,
-          remoteAccess: deps.remoteAccess?.status() ?? null,
-          releaseWatch: deps.releaseWatch?.status() ?? null,
-        });
+        const ladderAa = (await liveLadders().catch(() => null)) ?? undefined;
+        if (!sockets.has(ws)) return;
+        send(
+          ws,
+          statusReply({
+            fingerprint: deps.fingerprint,
+            snap: fresh,
+            ladderAa,
+            remoteAccess: deps.remoteAccess?.status() ?? null,
+            releaseWatch: deps.releaseWatch?.status() ?? null,
+            remoteGist: deps.remotePublisher?.gistId() ?? null,
+          }),
+        );
       })
       .catch(() => undefined);
     pushChat(ws);
@@ -893,7 +977,13 @@ export function createControlHandler(deps: ControlDeps) {
 
     if (msg.type === "prefs") {
       const prefs = await savePrefs(
-        { preset: msg.preset, model: msg.model, leg: msg.leg, approval: msg.approval },
+        {
+          preset: msg.preset,
+          model: msg.model,
+          leg: msg.leg,
+          approval: msg.approval,
+          disabledTiers: msg.disabledTiers,
+        },
         files.prefs,
       );
       broadcast({ type: "prefs", ...prefs });
@@ -923,6 +1013,12 @@ export function createControlHandler(deps: ControlDeps) {
       return;
     }
 
+    if (msg.type === "client_error") {
+      // A paired phone reports an error it caught, a crash it saved, or a manual report. Unpaired sockets cannot write.
+      if (paired.has(ws)) recordError(phoneErrorEntry(msg));
+      return;
+    }
+
     if (msg.type === "status") {
       // Before pairing, a socket learns only that the host is here. The legs, models and usage are for paired phones.
       if (!paired.has(ws)) {
@@ -930,22 +1026,18 @@ export function createControlHandler(deps: ControlDeps) {
         return;
       }
       const snap = await legsSnapshot();
-      const ladderAa = (await getLiveAaCategoryLadders().catch(() => null)) ?? undefined;
-      send(ws, {
-        type: "status",
-        paired: true,
-        fingerprint: deps.fingerprint,
-        bestLeg: snap.bestLeg,
-        legs: snap.legs,
-        models: snap.models,
-        poolModels: snap.poolModels,
-        ladderPlan: buildLadderPlan(snap.models, ladderAa),
-        usage: snap.usage,
-        pickedModel: snap.pickedModel,
-        remoteAccess: deps.remoteAccess?.status() ?? null,
-        releaseWatch: deps.releaseWatch?.status() ?? null,
-        remote: { gist: deps.remotePublisher?.gistId() ?? null },
-      });
+      const ladderAa = (await liveLadders().catch(() => null)) ?? undefined;
+      send(
+        ws,
+        statusReply({
+          fingerprint: deps.fingerprint,
+          snap,
+          ladderAa,
+          remoteAccess: deps.remoteAccess?.status() ?? null,
+          releaseWatch: deps.releaseWatch?.status() ?? null,
+          remoteGist: deps.remotePublisher?.gistId() ?? null,
+        }),
+      );
       return;
     }
 
@@ -991,7 +1083,40 @@ export function createControlHandler(deps: ControlDeps) {
       return;
     }
 
+    if (typeof msg.type === "string" && msg.type.startsWith("image_")) {
+      // Built on first use, so pairing and start-up never wait on image engines.
+      imageService ??= createImageService({
+        dir: imageHostDir(deps.stateDir),
+        preset: async () => imagePreset((await readPrefs(files.prefs)).preset),
+      });
+      try {
+        await imageService.handle(msg as ImageMessage, (reply) => send(ws, reply));
+      } catch (err) {
+        send(ws, { type: "image_error", reason: err instanceof Error ? err.message : String(err) });
+      }
+      return;
+    }
+
+    if (msg.type === "branch_caps") {
+      send(ws, { type: "branch_caps", legs: branchCaps(cliSessions, [...CLI_LEGS] as CliLegId[]) });
+      return;
+    }
+
+    if (msg.type === "branch_chat") {
+      const plan = planBranch(cliSessions, msg.leg, activeChat.get(ws) ?? "unified");
+      if (!plan.ok) {
+        send(ws, { type: "branch_chat_ack", ok: false, reason: plan.reason });
+        return;
+      }
+      pendingBranchFrom = plan.fromChatKey;
+      pendingNewChat = true;
+      activeChat.delete(ws);
+      send(ws, { type: "branch_chat_ack", ok: true, repo: lockedRepo().name });
+      return;
+    }
+
     if (msg.type === "new_chat") {
+      pendingBranchFrom = null;
       pendingNewChat = true;
       activeChat.delete(ws);
       const lock = lockedRepo();
@@ -1294,7 +1419,38 @@ export function createControlHandler(deps: ControlDeps) {
         }
       }
       broadcast({ type: "bot_busy", id: bot.id, busy: false });
-      if (!out) {
+      // The pool could not answer (out of tokens, or every candidate failed). Venice has its own balance, so the
+      // prompt goes there directly rather than ending the bot's reply.
+      let reply: {
+        text: string;
+        model: string;
+        why: string;
+        usage: { inputTokens: number; outputTokens: number; costUsd: number };
+        stopReason: string;
+      } | null = null;
+      if (out) {
+        reply = {
+          text: out.text,
+          model: out.model,
+          why: picked.reason,
+          usage: out.usage,
+          stopReason: out.stopReason,
+        };
+      } else {
+        const direct = await askVeniceDirect({ prompt: promptText });
+        if (direct.ok) {
+          reply = {
+            text: direct.text,
+            model: direct.model,
+            why: `The LiteLLM pool could not answer (${lastErr || "no candidate answered"}), so Venice answered directly.`,
+            usage: { inputTokens: 0, outputTokens: 0, costUsd: 0 },
+            stopReason: "stop",
+          };
+        } else {
+          lastErr = `${lastErr || "all candidate models failed"}. Venice could not answer either: ${direct.error}`;
+        }
+      }
+      if (!reply) {
         const errText = `Could not get a reply: ${lastErr || "all candidate models failed"}`;
         appendBotThread(bot.id, { role: "bot", text: errText, ok: false });
         broadcast({ type: "bot_thread", id: bot.id, entries: readBotThread(bot.id) });
@@ -1302,21 +1458,21 @@ export function createControlHandler(deps: ControlDeps) {
       }
       appendBotThread(bot.id, {
         role: "bot",
-        text: out.text,
-        model: out.model,
-        why: picked.reason,
-        costUsd: out.usage.costUsd,
+        text: reply.text,
+        model: reply.model,
+        why: reply.why,
+        costUsd: reply.usage.costUsd,
         ok: true,
       });
       broadcast({ type: "bot_thread", id: bot.id, entries: readBotThread(bot.id), speak: true });
       send(ws, {
         type: "prompt_result",
         leg: "pool",
-        model: `${bot.name} (${out.model})`,
-        turnUsage: out.usage,
-        stopReason: out.stopReason,
-        text: out.text,
-        detail: out.text.slice(0, 4000),
+        model: `${bot.name} (${reply.model})`,
+        turnUsage: reply.usage,
+        stopReason: reply.stopReason,
+        text: reply.text,
+        detail: reply.text.slice(0, 4000),
       });
       return;
     }
@@ -1436,6 +1592,7 @@ export function createControlHandler(deps: ControlDeps) {
           lockedRepo().path,
           msg.title || "Brainstormed Plan",
           Array.isArray(msg.steps) ? msg.steps : [],
+          await readPrefs(files.prefs),
         );
         send(ws, { type: "plan_saved", ...saved });
       } catch (err) {
@@ -1513,12 +1670,21 @@ export function createControlHandler(deps: ControlDeps) {
           } else {
             const full = `Persona (${bot.name}): ${bot.systemPrompt}\n\nUser: ${rest.join("|").trim()}`;
             const picked = await selectBestBotModel({ prompt: full, pinnedModel: bot.model });
-            const out = await runPoolTurn(full, picked.modelId, {
-              turbo: bot.mode === "repo",
-              chatOnly: bot.mode === "chat",
-              chatKey: `bot:${bot.id}`,
-            });
-            reply = out.text;
+            try {
+              const out = await runPoolTurn(full, picked.modelId, {
+                turbo: bot.mode === "repo",
+                chatOnly: bot.mode === "chat",
+                chatKey: `bot:${bot.id}`,
+              });
+              reply = out.text;
+            } catch (err) {
+              // The pool could not answer. Venice has its own balance, so the message goes there directly.
+              const poolErr = err instanceof Error ? err.message : String(err);
+              const direct = await askVeniceDirect({ prompt: full });
+              reply = direct.ok
+                ? `${direct.text}\n\n_The LiteLLM pool could not answer (${poolErr}), so Venice answered directly._`
+                : `Could not get a reply: ${poolErr}. Venice could not answer either: ${direct.error}`;
+            }
           }
         } else {
           const bots = listBots();
@@ -1749,7 +1915,10 @@ export function createControlHandler(deps: ControlDeps) {
       }
       // Step 2: Stage 1 reads the repo's pending change, then the #1 funded model on the AA ladder within the tier.
       const repoChanges = await changesFor(lockedRepo().path).catch(() => []);
+      // Tiers the user switched off in the Routing menu: no pick, fallback or mid-run escalation lands on one.
+      const disabledTiers = parseDisabledTiers((await readPrefs(files.prefs)).disabledTiers);
       const routed = routePrompt({
+        disabledTiers,
         text: triage?.usedLlm ? triage.rewrittenPrompt : routeText,
         preset: msg.preset,
         model: msg.model,
@@ -1772,17 +1941,21 @@ export function createControlHandler(deps: ControlDeps) {
         startedAt: turnStartedAt,
         model: routed.pick.label,
         effort: routed.pick.effort || routed.pick.level,
+        chatId: activeChat.get(ws),
       });
       pushChat(ws);
       // A route with nothing left to run does not name a model it cannot use.
       setPromptStage(routed.nothingFunded ? null : `Routing to ${routed.pick.label}…`);
       // A model that runs out of tokens hands the work on: the next agent gets the request and what was done so far.
-      let prompt = withHandoff(routed.sentText);
+      let prompt = withHandoff(routed.sentText, activeChat.get(ws));
       const tokenHandoffs: TokenHandoff[] = [];
       // Every fallback is ordered by the route's AA category ladder, the same source as the first pick.
       const aaForRoute = aaScoresFor(routed.aaCategory, aaLadders);
       const startTier = (routed.preset === "manual" ? "max" : (routed.preset ?? "max")) as Tier;
-      const funded = fallbackOrder(startTier, quota, aaForRoute);
+      // A Manual pick is the user's own choice, so only Auto and the presets drop models from switched-off tiers.
+      const tierOn = (m: LadderModel) =>
+        routed.mode === "manual" || !disabledTiers.includes(m.level);
+      const funded = fallbackOrder(startTier, quota, aaForRoute).filter(tierOn);
       const baseOrder = [routed.pick, ...funded.filter((m) => m.id !== routed.pick.id)];
       // Only a Manual model pick is pinned, to its own leg. Auto and the presets may run on any leg.
       const legKeep = legFilter(pinnedLeg(routed.mode, routed.pick.leg));
@@ -1797,6 +1970,7 @@ export function createControlHandler(deps: ControlDeps) {
           current: tier,
           failuresOnTier: failedOnTier ? 1 : 0,
           repo: repoSignalsFrom(changes),
+          disabled: disabledTiers,
         });
         if (shift.move === "hold") return;
         tier = shift.tier;
@@ -1804,7 +1978,7 @@ export function createControlHandler(deps: ControlDeps) {
         insertAfter(
           order,
           pick,
-          fallbackOrder(tier, quota, aaForRoute).filter((m) => legKeep(m)),
+          fallbackOrder(tier, quota, aaForRoute).filter((m) => legKeep(m) && tierOn(m)),
         );
         streamLegStep(streamId, {
           kind: "note",
@@ -1825,7 +1999,7 @@ export function createControlHandler(deps: ControlDeps) {
           refusedModels.add(id);
         }
         tokenHandoffs.splice(0, tokenHandoffs.length, ...plan.handoffs);
-        if (plan.prompt) prompt = withHandoff(plan.prompt);
+        if (plan.prompt) prompt = withHandoff(plan.prompt, activeChat.get(ws));
         const nextPick = order.find((m) => !dead.has(m.leg) && !refusedModels.has(m.id));
         const noteText = nextPick ? `${plan.note} Next: ${nextPick.label}.` : plan.note;
         streamLegStep(streamId, { kind: "note", text: noteText, at: Date.now() });
@@ -1920,6 +2094,7 @@ export function createControlHandler(deps: ControlDeps) {
                 startedAt: turnStartedAt,
                 model: pick.label,
                 effort: pick.effort || pick.level,
+                chatId: activeChat.get(ws),
               });
               send(ws, {
                 type: "prompt_result",
@@ -1940,6 +2115,7 @@ export function createControlHandler(deps: ControlDeps) {
                 model: pick.label,
                 text: (finalText || "Reply ready").slice(0, 180),
               });
+              pushFilesRefresh();
               void pushChat(ws, activeChat.get(ws));
               setTimeout(() => void pushChat(ws, activeChat.get(ws)), 1500);
               sent = true;
@@ -2019,7 +2195,10 @@ export function createControlHandler(deps: ControlDeps) {
               broadcast({ type: "plan_update", steps: [] });
               if (cp)
                 broadcast({ type: "checkpoint_ready", checkpoint: { id: cp.id, label: cp.label } });
-              rememberTurn("pool", msg.text, out.text, { startedAt: turnStartedAt });
+              rememberTurn("pool", msg.text, out.text, {
+                startedAt: turnStartedAt,
+                chatId: activeChat.get(ws),
+              });
               send(ws, {
                 type: "prompt_result",
                 leg: "pool",
@@ -2039,6 +2218,7 @@ export function createControlHandler(deps: ControlDeps) {
                 model: out.model,
                 text: (out.text || "Reply ready").slice(0, 180),
               });
+              pushFilesRefresh();
               void pushChat(ws, activeChat.get(ws));
               sent = true;
               break;
@@ -2064,6 +2244,7 @@ export function createControlHandler(deps: ControlDeps) {
                 cwd: lock.path,
                 chatKey: activeChat.get(ws) ?? "unified",
                 newChat: Boolean(msg.newChat || pendingNewChat),
+                branchFromChatKey: pendingBranchFrom,
                 sessions: cliSessions,
                 configFor: cliConfigFor(cliLeg, pick),
                 askPhone: (summary) => askPhoneApproval(ws, summary),
@@ -2077,6 +2258,7 @@ export function createControlHandler(deps: ControlDeps) {
                 runs: cliRuns,
               });
               pendingNewChat = false;
+              pendingBranchFrom = null;
               // What the turn consumed, and any limit it hit. A limit parks the leg until its cooldown ends.
               const turnUsage = normalizeCliUsage(out.usage);
               cliUsage.recordTurn(cliLeg, turnUsage);
@@ -2109,6 +2291,7 @@ export function createControlHandler(deps: ControlDeps) {
                 startedAt: turnStartedAt,
                 model: pick.label,
                 effort: pick.effort || pick.level,
+                chatId: activeChat.get(ws),
               });
               send(ws, {
                 type: "prompt_result",
@@ -2138,6 +2321,7 @@ export function createControlHandler(deps: ControlDeps) {
                 model: pick.label,
                 text: (out.text || "Reply ready").slice(0, 180),
               });
+              pushFilesRefresh();
               void pushChat(ws, activeChat.get(ws));
               setTimeout(() => void pushChat(ws, activeChat.get(ws)), 1500);
               sent = true;

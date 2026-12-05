@@ -72,7 +72,6 @@ Each claim below is checked by the file in its last column. Status words: **Buil
 | The pool's LiteLLM listens on 127.0.0.1 only, and pool keys stay in LiteLLM | Built | `packages/pool/src/litellm.ts` |
 | Second-stage classifier for unclear prompts | Not wired | `packages/router/src/stage2.ts` |
 | Ledger that learns from estimate-versus-actual cost | Not wired | `packages/ledger/src/calibration.ts` |
-
 The sprint board is `BUILD_PLAN.md`. Each feature doc in `docs/features/` lists its own open checks.
 
 ## Legs
@@ -84,7 +83,6 @@ The sprint board is `BUILD_PLAN.md`. Each feature doc in `docs/features/` lists 
 | Antigravity | `agy acp`, with no window | Turbo, Auto, Ask, Ultra safe |
 | Grok Build | `grok agent stdio`, with no window | Turbo, Auto, Ask, Ultra safe |
 | Codex | Setup only: the host lists it and asks for its credentials. It runs no prompts yet | None |
-
 **Approval levels** (Cursor, Antigravity and Grok Build):
 
 - **Turbo (YOLO)** runs everything without asking.
@@ -108,6 +106,7 @@ flowchart LR
   Host --> Router["Router: rules-based classifier"]
   Router --> Legs["Claude Code and command-line legs"]
   Router -.->|optional| Pool["Pool: LiteLLM on 127.0.0.1"]
+
 ```
 
 A prompt goes from the phone to the host on your PC, then through the router to Claude Code or a command-line leg. The pool is optional.
@@ -120,19 +119,21 @@ TypeScript · Node 22 · pnpm workspaces · vitest · eslint + prettier · tsup 
 pnpm install
 pnpm lint
 pnpm test
+
 ```
 
-Run the host (build it first):
+Run the host (this builds the packages it needs, then starts it):
 
 ```bash
-pnpm --filter @iris/host run build
-node packages/host/dist/cli.js
+pnpm host
+
 ```
 
 Serve the phone web app on your network. It listens on port 8787 by default. The host does not serve it:
 
 ```bash
 pnpm phone
+
 ```
 
 Build the Android app (from `apps/phone`, with JDK 21; on Windows run `gradlew.bat`):
@@ -141,6 +142,7 @@ Build the Android app (from `apps/phone`, with JDK 21; on Windows run `gradlew.b
 pnpm exec cap sync android
 cd android
 ./gradlew assembleDebug
+
 ```
 
 The debug APK is written to `apps/phone/android/app/build/outputs/apk/debug/`.
@@ -160,7 +162,6 @@ Comparisons with similar remotes are in [Appendix E of the product work order](d
 | [`docs/PRODUCT_WORK_ORDER.md`](docs/PRODUCT_WORK_ORDER.md) | The product work order, with its appendices |
 | [`docs/DECISIONS.md`](docs/DECISIONS.md) | Choices made during sprints |
 | [`docs/features/cli-legs.md`](docs/features/cli-legs.md) | Command-line legs: how each runs, the approval ladder, usage and limits, and the live check |
-
 Read `docs/STATE.md`, then execute exactly one sprint from `BUILD_PLAN.md`. Commit on `sprint/NN-slug`. Never continue into the next sprint.
 
 ## For humans

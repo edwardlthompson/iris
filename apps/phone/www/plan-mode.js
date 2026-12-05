@@ -9,12 +9,12 @@ const esc = (s) =>
   );
 
 export const CHAT_MODES = [
-  { id: "agent", icon: "⚡", label: "Agent", desc: "Full read, write & run execution", ph: "Message Iris…" },
-  { id: "plan", icon: "📋", label: "Plan", desc: "Read-only brainstorm → BUILD_PLAN.md", ph: "Brainstorm a plan (read-only — won't execute)…" },
-  { id: "ask", icon: "💬", label: "Ask", desc: "Read-only Q&A on fast, low-cost models", ph: "Ask about the codebase (read-only, low-cost)…" },
-  { id: "debug", icon: "🐞", label: "Debug", desc: "Hypothesis-first root-cause hunting", ph: "Describe the bug or paste an error (hypothesis-first)…" },
-  { id: "review", icon: "🔍", label: "Review", desc: "Read-only diff & security audit", ph: "Review current git diff or a file (read-only)…" },
-  { id: "sandbox", icon: "🌿", label: "Sandbox", desc: "Isolated git worktree — Apply or Discard", ph: "Prototype safely in an isolated worktree…" },
+  { id: "agent", icon: "⚡", glyph: '<path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z" />', label: "Agent", desc: "Full read, write & run execution", ph: "Message Iris…" },
+  { id: "plan", icon: "📋", glyph: '<rect x="7" y="4" width="10" height="4" rx="1" /><path d="M9 4H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2" /><path d="M9 13h6M9 17h4" />', label: "Plan", desc: "Read-only brainstorm → BUILD_PLAN.md", ph: "Brainstorm a plan (read-only — won't execute)…" },
+  { id: "ask", icon: "💬", glyph: '<path d="M4 5h16v11H9l-5 4V5z" />', label: "Ask", desc: "Read-only Q&A on fast, low-cost models", ph: "Ask about the codebase (read-only, low-cost)…" },
+  { id: "debug", icon: "🐞", glyph: '<rect x="8" y="7" width="8" height="12" rx="4" /><path d="M12 7V4M9 4l2 2M15 4l-2 2M8 11H4M20 11h-4M8 15H4M20 15h-4" />', label: "Debug", desc: "Hypothesis-first root-cause hunting", ph: "Describe the bug or paste an error (hypothesis-first)…" },
+  { id: "review", icon: "🔍", glyph: '<circle cx="11" cy="11" r="6" /><path d="m20 20-4.5-4.5" />', label: "Review", desc: "Read-only diff & security audit", ph: "Review current git diff or a file (read-only)…" },
+  { id: "sandbox", icon: "🌿", glyph: '<path d="M12 3 4 7v10l8 4 8-4V7l-8-4z" /><path d="M4 7l8 4 8-4M12 11v10" />', label: "Sandbox", desc: "Isolated git worktree — Apply or Discard", ph: "Prototype safely in an isolated worktree…" },
 ];
 
 export function parsePlanSteps(text) {
@@ -57,7 +57,7 @@ export function createChatModes({
       btnEl.classList.toggle("on", mode !== "agent");
       btnEl.dataset.mode = mode;
       btnEl.setAttribute("aria-expanded", menuOpen ? "true" : "false");
-      btnEl.innerHTML = `<span class="mpIcon">${m.icon}</span><span class="mpLabel">${m.label}</span>`;
+      btnEl.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${m.glyph}</svg><span class="itLabel">${m.label}</span>`;
       btnEl.title = `${m.icon} ${m.label} Mode — ${m.desc}`;
     }
     if (promptEl) promptEl.placeholder = m.ph;

@@ -102,6 +102,8 @@ examples/android/captures/
 # Logs
 *.log
 !state/remote.log
+# Test fixtures are captured output that the tests read, so keep them tracked.
+!**/fixtures/**/*.log
 
 # Optional Nix (flake.nix wraps scripts/ only)
 result

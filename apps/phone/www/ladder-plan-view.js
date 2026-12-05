@@ -22,6 +22,14 @@ function listHtml(rows) {
 
 /** The page's HTML: one block per performance tier, then one collapsible block per complication type. */
 export function ladderPlanHtml(plan) {
+  // Before the host's first status, the page says so. "Nothing funded" would claim the host has no models.
+  if (!plan) {
+    return (
+      `<h3>Routing ladder</h3>` +
+      `<p class="hint">Loading the routing ladder from your Iris host.</p>` +
+      `${closeButtonHtml()}`
+    );
+  }
   const view = ladderPlanView(plan);
   const note = view.aaAvailable
     ? "Each list is ordered by Artificial Analysis score. Only models with quota left are shown."
@@ -47,4 +55,13 @@ export function ladderPlanHtml(plan) {
 /** Opens the routing ladder page over the current sheet. */
 export function openLadderPlanSheet(plan) {
   openSheet(ladderPlanHtml(plan));
+}
+
+/** Repaints the routing ladder page in place when a status brings a plan. Any other open sheet is left alone. */
+export function repaintLadderPlanSheet(plan) {
+  const sheet = document.getElementById("sheet");
+  if (sheet?.querySelector("h3")?.textContent !== "Routing ladder") return;
+  const scroll = sheet.scrollTop;
+  openSheet(ladderPlanHtml(plan));
+  sheet.scrollTop = scroll;
 }

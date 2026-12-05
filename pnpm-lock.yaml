@@ -249,6 +249,12 @@ importers:
       '@iris/adapter-cursor':
         specifier: workspace:*
         version: link:../adapter-cursor
+      '@iris/ledger':
+        specifier: workspace:*
+        version: link:../ledger
+      '@iris/pool':
+        specifier: workspace:*
+        version: link:../pool
       '@iris/protocol':
         specifier: workspace:*
         version: link:../protocol

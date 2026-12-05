@@ -57,8 +57,6 @@
   #gateMsg.err { color: var(--bad, #f77); }
   #gateInfo { font-size: 12px; color: #777; }
 
-  /* clipboard + tablet dashboard */
-  #clipPush, #clipPull { flex: none; height: 40px; width: 40px; padding: 0; display: flex; align-items: center; justify-content: center; color: var(--muted, #bbb); }
   /* Window status strip removed — reclaim vertical space for chat/files (switch windows via title). */
   #dashStrip { display: none !important; }
 
@@ -83,6 +81,15 @@
   #chatTabStrip .iconTitleBtn { padding: 5px 8px; min-width: 44px; justify-content: center; }
 }
 #quickActionsBtn.on { color: var(--link, #9cc8ff); }
+/* Error banner: shown above the footer when Iris catches an error. Report opens the issue sheet; × dismisses. */
+.errorBanner { position: fixed; left: 10px; right: 10px; top: calc(env(safe-area-inset-top, 0px) + 64px); z-index: 60; display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 12px; background: var(--panel, #252526); border: 1px solid var(--bad, #c33); color: var(--text, #eee); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); }
+.errorBanner[hidden] { display: none; }
+.errorBanner #errorBannerText { flex: 1; min-width: 0; font-size: 13.5px; }
+.errorBanner button { min-height: 44px; min-width: 44px; padding: 6px 12px; }
+/* The report sheet shows the exact text the GitHub issue will carry. It is plain text, so it scrolls rather than wraps wide. */
+.errReportPreview { max-height: 14em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0 10px; padding: 8px; border-radius: 8px; border: 1px solid var(--line, #3c3c3c); background: var(--ctl, #1e1e1e); color: var(--muted, #bbb); font: 12px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace; }
+/* The dual pane toggle sits at the far right of the shortcut strip. */
+#chatTabStrip #tabPane { margin-left: auto; }
 
 /* The pinned quick actions menu: a card under the chat shortcut strip, opened from the pin button. */
 /* The strip and the menu share this block, so the menu hangs just below the strip. */
@@ -339,8 +346,8 @@
 /* Voice input: the dictation button in the composer. Hidden when the device cannot dictate. */
 #dictate {
   flex: none;
-  height: 40px;
-  width: 40px;
+  height: 44px;
+  width: 44px;
   padding: 0;
   display: flex;
   align-items: center;
@@ -429,24 +436,12 @@
   color: var(--link, #8cc4ff);
 }
 
-/* The dictation button sits inside the message box, at its right edge, like the mic in Cursor. */
+/* The message box's wrapper. The dictation button is in the action row under it, not inside the box. */
 .textWrap {
   position: relative;
   display: flex;
   width: 100%;
   min-width: 0;
-}
-.textWrap textarea {
-  padding-right: 44px;
-}
-.textWrap #dictate {
-  position: absolute;
-  right: 4px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
 }
 
 /* Live view filter: a sliders button in the head, and a panel of five category checkboxes under the head. */
@@ -693,8 +688,14 @@
   animation: fxBlink 1s steps(2, start) infinite;
 }
 
+/* One bar height for the live view's foot and the run card above the composer. The run card's Stop button is 44 px,
+   so the card needs 53 px with its padding and border. The value is whole, so it holds on any screen density. */
+:root {
+  --foot-bar-h: 53px;
+}
 /* The foot: the activity line, and while text is still queued, the Show all pill that shows it at once. */
-/* The bar at the foot of the live view is always the same height, so the feed does not jump when the pill comes and goes. */
+/* The foot rests at the bar height. The pill has 2 px of air above and below, so the foot grows by about 4 px while
+   the pill shows, and shrinks back when it is hidden. */
 #paneLiveView .leFoot {
   flex: none;
   display: flex;
@@ -702,7 +703,7 @@
   justify-content: flex-end;
   gap: 8px;
   box-sizing: border-box;
-  min-height: 40px;
+  min-height: var(--foot-bar-h);
   padding: 4px 10px;
   border-top: 1px solid #2d323b;
   background: #1e2228;
@@ -715,8 +716,8 @@
 }
 #paneLiveView .leShowAll {
   flex: none;
-  min-height: 32px;
-  margin-left: auto;
+  min-height: 44px;
+  margin: 2px 0 2px auto;
   padding: 0 14px;
   border-radius: 99px;
   border: 1px solid #3d5a80;
@@ -778,7 +779,6 @@
 #runPin {
   flex: none;
   padding: 0;
-  --foot-bar-h: 40px;
 }
 #runPin[hidden] {
   display: none;
@@ -802,7 +802,7 @@
   line-height: 1.55;
 }
 #runPin .runStop {
-  min-height: 32px;
+  min-height: 44px;
   padding: 0 12px;
   font-size: 14px;
 }
@@ -823,7 +823,7 @@
 #paneLiveView { position: relative; }
 #paneLiveView .leToEnd {
   position: absolute; right: 14px; bottom: 64px; z-index: 2;
-  width: 40px; height: 40px; border-radius: 20px; padding: 0;
+  width: 44px; height: 44px; border-radius: 22px; padding: 0;
   display: flex; align-items: center; justify-content: center;
   background: var(--accent, #0e639c); border: 1px solid var(--accent2, #1177bb); color: var(--on-accent, #fff);
   font-size: 18px; box-shadow: 0 2px 8px #000a; cursor: pointer;
@@ -857,8 +857,3 @@ body.dual-pane #botsView .botsBackBtn,
 body.dual-pane #botsView .botsMoreBtn { display: inline-flex; }
 body.dual-pane #botsView .botsDesktopAct { display: none; }
 
-/* Landscape: the pinned chips sit above the message box, each one in full, wrapping onto a second line if needed. */
-.composerChips[hidden] { display: none; }
-.composerChips { margin-bottom: 6px; }
-.composerChips #quickChips { flex-wrap: wrap; overflow: visible; padding: 0; gap: 6px; }
-.composerChips .qcPill { white-space: nowrap; max-width: none; }

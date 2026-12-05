@@ -3,6 +3,12 @@ import { repoLockLine } from "./workspace-lock.js";
 import { invalidateChatView } from "./chat-view-cache.js";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import {
+  appendChatTurn,
+  chatMemoryFiles,
+  chatMemoryHint,
+  type ChatMemoryRow,
+} from "./chat-memory.js";
 
 /** The live chat log keeps this many lines. Older rows move to the archive, not the hot path. */
 export const CHAT_LOG_KEEP_LINES = 300;
@@ -134,7 +140,7 @@ function mergeRows(rows: Turn[]): Turn[] {
  * The recent chat, across every program, so the next model sees what the user is answering.
  * The newest reply is kept nearly whole, with its end intact; older turns are shortened.
  */
-export function handoffPreface(): string {
+export function handoffPreface(chatId?: string): string {
   const rows = mergeRows([...readLog(), ...turns]);
   // The prompt being sent now is already logged as the newest user turn. It follows the preface, so drop it here.
   if (rows[rows.length - 1]?.role === "user") rows.pop();
@@ -154,6 +160,10 @@ export function handoffPreface(): string {
     return `${who}: ${clipMiddle(tidyReply(t.text), limit)}`;
   });
   const last = rows[rows.length - 1]!;
+  // Point at the chat's files only once they exist, so a new chat never names a file that is not there yet.
+  const memoryHint = existsSync(join(irisDir(), chatMemoryFiles(chatId).log))
+    ? `${chatMemoryHint(chatId)}\n\n`
+    : "";
   const question = last.role === "assistant" ? openQuestion(last.text) : "";
   const awaiting = question
     ? `\n\nThe assistant is waiting for the user's answer to: ${question}`
@@ -162,11 +172,21 @@ export function handoffPreface(): string {
     "Earlier Iris chat (oldest first, from every program the user has used here). " +
     "The user's new message may be a reply to the latest assistant turn, so read it in that light; " +
     "it does not restate what it answers.\n" +
+    `${memoryHint}` +
     `${lines.join("\n\n")}${awaiting}`
   );
 }
 
 const lockedPrompts = new Set<string>();
+
+/** The full per-chat record. Best effort: a write failure must not stop the turn. */
+function recordChat(chatId: string | undefined, row: ChatMemoryRow): void {
+  try {
+    appendChatTurn(irisDir(), chatId, row);
+  } catch {
+    /* the per-chat record is best effort */
+  }
+}
 
 /** Forget the in-process copy of the chat (the log file is untouched). Used by tests. */
 export function forgetChatMemory(): void {
@@ -181,7 +201,7 @@ export function forgetChatMemory(): void {
 export function rememberUserPrompt(
   leg: string,
   text: string,
-  meta?: { model?: string; effort?: string; startedAt?: number },
+  meta?: { model?: string; effort?: string; startedAt?: number; chatId?: string | undefined },
 ): void {
   const saidRaw = tidyReply(text);
   if (!saidRaw) return;
@@ -208,6 +228,7 @@ export function rememberUserPrompt(
   } catch {
     /* in-memory copy still preserves this session */
   }
+  recordChat(meta?.chatId, { leg, role: "user", text: saidRaw, ts: promptTs, model, effort });
   invalidateChatView();
 }
 
@@ -215,7 +236,7 @@ export function rememberTurn(
   leg: string,
   text: string,
   detail = "",
-  meta?: { model?: string; effort?: string; startedAt?: number },
+  meta?: { model?: string; effort?: string; startedAt?: number; chatId?: string | undefined },
 ): void {
   const saidRaw = tidyReply(text);
   const replyRaw = clean(detail) === "submitted" ? "" : tidyReply(detail);
@@ -252,11 +273,15 @@ export function rememberTurn(
   } catch {
     /* the in-memory copy still hands off this session */
   }
+  if (saidRaw && !alreadyLocked)
+    recordChat(meta?.chatId, { leg, role: "user", text: saidRaw, ts: promptTs, model, effort });
+  if (replyRaw)
+    recordChat(meta?.chatId, { leg, role: "assistant", text: replyRaw, ts, model, effort });
   invalidateChatView();
 }
 
-export function withHandoff(text: string): string {
-  const prior = handoffPreface();
+export function withHandoff(text: string, chatId?: string): string {
+  const prior = handoffPreface(chatId);
   const body = prior ? `${prior}\n\n${text}` : text;
   return `${repoLockLine()}\n\n${body}`;
 }

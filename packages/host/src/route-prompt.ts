@@ -16,8 +16,11 @@ import {
 } from "./benchmark-ladder.js";
 import { aaScoreOf, aaScoresFor } from "./aa-order.js";
 import { routeNote } from "./route-note.js";
+import { snapTier, type Tier } from "./tier-shift.js";
 import { familyOf } from "./prompt-shape/family.js";
 import { shapePrompt, type ShapeRecord } from "./prompt-shape/shape.js";
+
+const TIERS_SET = new Set<string>(["savings", "balanced", "performance", "max"]);
 
 export type QuotaInput = {
   cursorLeft: number | null;
@@ -119,6 +122,8 @@ export function routePrompt(opts: {
   repo?: RepoSignals | undefined;
   /** Artificial Analysis per-category ladders (canonical model key -> score 0-100). The only ordering source. */
   aaLadders?: Partial<AaCategoryLadders> | undefined;
+  /** Tiers the user switched off. No model from one is picked, and a route aimed at one moves to the nearest tier left on. */
+  disabledTiers?: readonly Tier[] | undefined;
   /** Optional Step-1 LLM triage override (category + tier + reason). */
   triage?:
     | {
@@ -165,15 +170,22 @@ export function routePrompt(opts: {
   const start = stage1.kind === "preset" ? stage1.preset : (named ?? "savings");
   const suggested = opts.triage?.tier ?? start;
   // A named Max always picks from the Max tier, so its fallbacks come from that tier too.
-  const preset = named === "max" ? "max" : capPreset(suggested, ceiling);
+  const wantedPreset = named === "max" ? "max" : capPreset(suggested, ceiling);
+  const off = opts.disabledTiers ?? [];
+  // A tier the user switched off is never used: the route moves to the nearest tier that is on.
+  const preset = TIERS_SET.has(wantedPreset) ? snapTier(wantedPreset as Tier, off) : wantedPreset;
+  const tierOn = (m: LadderModel) => !off.includes(m.level);
   // Primary source of truth: Artificial Analysis per-category ladder (canonical model matching).
   const aaScores = aaScoresFor(aaClass.category, opts.aaLadders);
-  let pick = pickDownLadder(preset, quota, undefined, aaScores);
+  let pick = pickDownLadder(preset, quota, tierOn, aaScores);
   const TIER_ORDER = ["savings", "balanced", "performance", "max"];
   // Strictly enforce the chosen preset tier (e.g. Balanced never jumps up to Max/Fable).
   const maxTierIdx = TIER_ORDER.indexOf(preset);
   const eligible = ladderInventory(quota).filter(
-    (m) => m.remainingPct > 0 && (maxTierIdx < 0 || TIER_ORDER.indexOf(m.level) <= maxTierIdx),
+    (m) =>
+      m.remainingPct > 0 &&
+      tierOn(m) &&
+      (maxTierIdx < 0 || TIER_ORDER.indexOf(m.level) <= maxTierIdx),
   );
 
   let aaBestScore: number | null = null;
@@ -194,7 +206,7 @@ export function routePrompt(opts: {
   }
   pick = preferNativeCli(pick, eligible);
   // The model this prompt would have gone to if nothing were on hold, so the feed can say what moved.
-  const wanted = pickDownLadder(preset, { ...quota, creditsOut: {} }, undefined, aaScores);
+  const wanted = pickDownLadder(preset, { ...quota, creditsOut: {} }, tierOn, aaScores);
   const heldMinutes = holds[wanted.id];
   const skipped =
     wanted.id !== pick.id && heldMinutes !== undefined
@@ -210,8 +222,12 @@ export function routePrompt(opts: {
         pickLabel: pick.label,
         skipped,
       });
-  const note =
+  const withAa =
     aaBestScore != null ? `${baseNote} · AA ${aaClass.category} (${aaBestScore}%)` : baseNote;
+  const note =
+    preset !== wantedPreset
+      ? `${withAa} · ${wantedPreset.charAt(0).toUpperCase() + wantedPreset.slice(1)} is switched off`
+      : withAa;
   return {
     mode: "auto",
     preset,

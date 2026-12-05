@@ -37,7 +37,8 @@ describe("a model on credit hold", () => {
 
   it("is passed over for the next model in its band", () => {
     const pick = pickDownLadder("max", quota({ "claude:fable-5.2": 12 }));
-    expect(pick.id).toBe("ag:claude-opus-5.5:high");
+    // AA scores Gemini 4 Neon (54.0) above Opus 5.5 High (53.2), so Neon is the next model in the Max band.
+    expect(pick.id).toBe("ag:gemini-4-neon");
   });
 
   it("is left out of the fallback order while held", () => {

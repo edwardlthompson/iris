@@ -4,6 +4,22 @@ import type { RepoSignals } from "@iris/router";
 export type Tier = "savings" | "balanced" | "performance" | "max";
 export const TIERS: readonly Tier[] = ["savings", "balanced", "performance", "max"];
 
+/** The tiers a stored list names, cheapest first. Unknown names drop out, and a list that would switch off every tier is ignored. */
+export function parseDisabledTiers(value: unknown): Tier[] {
+  if (!Array.isArray(value)) return [];
+  const off = TIERS.filter((t) => value.includes(t));
+  return off.length >= TIERS.length ? [] : off;
+}
+
+/** The enabled tier closest to `tier`: itself, else the next one down, else the next one up. */
+export function snapTier(tier: Tier, disabled: readonly Tier[] = []): Tier {
+  if (!disabled.includes(tier)) return tier;
+  const i = TIERS.indexOf(tier);
+  for (let j = i - 1; j >= 0; j -= 1) if (!disabled.includes(TIERS[j]!)) return TIERS[j]!;
+  for (let j = i + 1; j < TIERS.length; j += 1) if (!disabled.includes(TIERS[j]!)) return TIERS[j]!;
+  return tier;
+}
+
 /** Same thresholds as the Stage 1 diff override: a bigger change is at least Balanced work. */
 export const BIG_DIFF_LINES = 400;
 export const BIG_DIFF_FILES = 8;
@@ -20,6 +36,8 @@ export type TierShiftInput = {
   failuresOnTier: number;
   /** The repo's pending change, re-read at the moment of the shift. */
   repo: RepoSignals;
+  /** Tiers the user switched off. A shift never lands on one. */
+  disabled?: readonly Tier[];
 };
 
 export type TierShift = {
@@ -40,15 +58,22 @@ export function shiftTier(input: TierShiftInput): TierShift {
   const failing = input.failuresOnTier > 0;
   const big = lines > BIG_DIFF_LINES || files > BIG_DIFF_FILES;
 
+  const off = input.disabled ?? [];
+
   if (failing || big) {
     if (i >= TIERS.length - 1)
       return { tier: input.current, move: "hold", reason: "already at Max" };
+    const up = TIERS.slice(i + 1).find((t) => !off.includes(t));
+    if (!up) return { tier: input.current, move: "hold", reason: "no higher tier is switched on" };
     const why = failing ? "a model failed mid-run" : "the change is large";
-    return { tier: TIERS[i + 1]!, move: "up", reason: `escalated: ${why}` };
+    return { tier: up, move: "up", reason: `escalated: ${why}` };
   }
   const small = lines <= SMALL_DIFF_LINES && files <= SMALL_DIFF_FILES;
   if (small && i > floorIdx) {
-    return { tier: TIERS[i - 1]!, move: "down", reason: "stepped down: the change is small" };
+    const down = TIERS.slice(floorIdx, i)
+      .reverse()
+      .find((t) => !off.includes(t));
+    if (down) return { tier: down, move: "down", reason: "stepped down: the change is small" };
   }
   return { tier: input.current, move: "hold", reason: "kept the current tier" };
 }

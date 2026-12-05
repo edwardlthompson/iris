@@ -24,11 +24,12 @@
       })();
     </script>
     <link rel="stylesheet" href="./css/themes.css?v=84" />
-    <link rel="stylesheet" href="./css/remote-a.css?v=84" />
-    <link rel="stylesheet" href="./css/remote-b.css?v=85" />
+    <link rel="stylesheet" href="./css/remote-a.css?v=86" />
+    <link rel="stylesheet" href="./css/remote-b.css?v=88" />
     <link rel="stylesheet" href="./css/live-feed.css?v=84" />
     <link rel="stylesheet" href="./css/iris-gate.css" />
     <link rel="stylesheet" href="./css/bots-tab.css" />
+    <link rel="stylesheet" href="./css/images-tab.css" />
     <link rel="stylesheet" href="./css/ux-elements.css" />
   </head>
   <body>
@@ -41,11 +42,8 @@
         <button type="button" id="tabChat" class="on" role="tab" aria-selected="true">Chat</button>
         <button type="button" id="tabFiles" role="tab" aria-selected="false">Files</button>
         <button type="button" id="tabBots" role="tab" aria-selected="false">Bots<span id="botsBadge" class="botsBadge" hidden></span></button>
+        <button type="button" id="tabImages" role="tab" aria-selected="false">Images</button>
       </div>
-      <button type="button" id="tabPane" class="iconBtn paneToggle" aria-pressed="false" aria-label="Dual pane off. Tap for dual pane" title="Dual pane">
-        <svg class="ptSingle" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /></svg>
-        <svg class="ptDual" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M12 4v16" /></svg>
-      </button>
       <button type="button" id="settingsBtn" class="iconBtn" aria-label="Settings" title="Settings">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <circle cx="12" cy="12" r="3" />
@@ -72,6 +70,10 @@
           </button>
           <button type="button" id="quickActionsBtn" class="iconTitleBtn" aria-label="Pinned quick actions" aria-controls="quickMenu" aria-expanded="false" title="Pinned quick actions">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6l-1 6 3 3H7l3-3z" /><path d="M12 15v6" /></svg><span class="itLabel">Pinned</span>
+          </button>
+          <button type="button" id="tabPane" class="iconTitleBtn paneToggle" aria-pressed="false" aria-label="Dual pane off. Tap for dual pane" title="Dual pane">
+            <svg class="ptSingle" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /></svg>
+            <svg class="ptDual" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M12 4v16" /></svg><span class="itLabel">Dual pane</span>
           </button>
         </div>
         <div id="quickMenu" class="quickMenu" role="dialog" aria-label="Pinned quick actions" hidden>
@@ -155,8 +157,14 @@
       </section>
 
       <section id="botsView" class="view" aria-label="Bots"></section>
+      <section id="imagesView" class="view" aria-label="Images"></section>
     </main>
 
+    <div id="errorBanner" class="errorBanner" role="status" hidden>
+      <span id="errorBannerText">Iris hit an error. Report it?</span>
+      <button type="button" id="errorBannerReport">Report</button>
+      <button type="button" id="errorBannerDismiss" aria-label="Dismiss">×</button>
+    </div>
     <footer>
       <div id="presenceBar">
         <span id="presenceText"></span>
@@ -164,7 +172,6 @@
       </div>
       <div id="composerPanel">
         <div id="planBar" hidden></div>
-        <div id="composerChips" class="composerChips" aria-label="Pinned quick actions" hidden></div>
         <div id="slashPreview" class="slashPreview" aria-live="polite" hidden></div>
         <div class="row composer">
           <div id="photoStrip"></div>
@@ -182,12 +189,13 @@
             ></textarea>
           </div>
           <div class="composer-actions">
-            <button type="button" id="composerNewChat" title="New chat" aria-label="New chat">
+            <button type="button" id="composerNewChat" class="iconTitleBtn" title="New chat" aria-label="New chat">
               <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
                 <path d="M12 5v14M5 12h14" />
               </svg>
+              <span class="itLabel">New chat</span>
             </button>
-            <button type="button" id="img" title="Attach image" aria-label="Attach image">
+            <button type="button" id="img" class="iconTitleBtn" title="Attach image" aria-label="Attach image">
               <svg
                 viewBox="0 0 24 24"
                 width="20"
@@ -202,52 +210,13 @@
                 <circle cx="9" cy="10" r="2" />
                 <path d="m21 16-5-5-9 9" />
               </svg>
+              <span class="itLabel">Attach</span>
             </button>
             <input id="imgFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden />
             <button
               type="button"
-              id="clipPush"
-              title="Paste clipboard to host"
-              aria-label="Paste clipboard"
-              disabled
-            >
-              <svg
-                viewBox="0 0 24 24"
-                width="18"
-                height="18"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-              >
-                <rect x="8" y="3" width="10" height="4" rx="1" />
-                <path d="M9 3v2H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2" />
-                <path d="M12 11v6M9 14h6" />
-              </svg>
-            </button>
-            <button
-              type="button"
-              id="clipPull"
-              title="Copy from host"
-              aria-label="Copy from host"
-              disabled
-            >
-              <svg
-                viewBox="0 0 24 24"
-                width="18"
-                height="18"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-              >
-                <rect x="9" y="9" width="11" height="11" rx="1" />
-                <path d="M5 15V5a1 1 0 0 1 1-1h10" />
-              </svg>
-            </button>
-            <button
-              type="button"
               id="sendMode"
+              class="iconTitleBtn"
               data-mode="queue"
               title="While the agent runs: queue or steer"
               aria-label="Send mode: queue while the agent runs"
@@ -258,22 +227,27 @@
                 <circle cx="10" cy="12" r="2" />
                 <circle cx="18" cy="18" r="2" />
               </svg>
+              <span class="itLabel">Queue</span>
             </button>
             <button
               type="button"
               id="planModeBtn"
-              class="modePillBtn"
+              class="iconTitleBtn"
               title="Chat Mode (Agent, Plan, Ask, Debug, Review, Sandbox)"
               aria-label="Chat Mode"
               aria-expanded="false"
             >
-              ⚡ Agent
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z" />
+              </svg>
+              <span class="itLabel">Agent</span>
             </button>
-            <button type="button" id="dictate" title="Dictate" aria-label="Dictate" aria-pressed="false">
+            <button type="button" id="dictate" class="iconTitleBtn" title="Dictate" aria-label="Dictate" aria-pressed="false">
               <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <rect x="9" y="3" width="6" height="11" rx="3" />
               <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
               </svg>
+              <span class="itLabel">Dictate</span>
             </button>
             <button type="button" id="send">Send</button>
           </div>
@@ -346,7 +320,7 @@
       <div id="gateInfo">ADB: adb reverse tcp:7842 tcp:7842 · phone PWA :8787</div>
     </div>
 
-    <script type="module" src="./shell.js?v=84"></script>
-    <script type="module" src="./boot.js?v=87"></script>
+    <script type="module" src="./shell.js?v=85"></script>
+    <script type="module" src="./boot.js?v=90"></script>
   </body>
 </html>

@@ -1,5 +1,6 @@
 /** Mirror Cursor editor tabs into the Files strip + search. */
 import { sortAlpha } from "./list-sort.js";
+import { withScrollKept } from "./files-live.js";
 
 const esc = (s) =>
   String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -54,6 +55,9 @@ export function renderChangedFiles(files, { onOpen } = {}) {
   };
 }
 
+/** What the pane shows now: "file", "diff", or null when it is closed. The live refresh reloads only a file. */
+let paneShows = null;
+
 export function showDiff(diff) {
   const pane = document.getElementById("paneView");
   const box = document.getElementById("paneDiff");
@@ -61,6 +65,7 @@ export function showDiff(diff) {
   const body = document.getElementById("paneDiffBody");
   const mode = document.getElementById("paneMdMode");
   if (!pane || !box || !body) return;
+  paneShows = "diff";
   pane.classList.add("diffing");
   box.classList.add("show");
   mode?.classList.remove("show");
@@ -349,20 +354,29 @@ function bindMdToggle() {
   });
 }
 
-export function showWorkspaceFile(file) {
+/** `keepScroll` repaints in place for a live reload, so the reader keeps their place in the file. */
+export function showWorkspaceFile(file, { keepScroll = false } = {}) {
   const pane = document.getElementById("paneView");
   const diff = document.getElementById("paneDiff");
   const title = document.getElementById("paneDiffTitle");
   if (!pane || !diff) return;
   paneFile = file;
+  paneShows = "file";
   bindMdToggle();
   pane.classList.add("diffing");
   diff.classList.add("show");
   if (title) title.textContent = file?.path || file?.name || "File";
-  paintFile(file);
+  if (keepScroll) withScrollKept(document.getElementById("paneDiffBody"), () => paintFile(file));
+  else paintFile(file);
+}
+
+/** The open file's name as the host knows it, and what the pane shows. */
+export function workspaceFileView() {
+  return { view: paneShows, name: paneFile?.name || null };
 }
 
 export function hideWorkspaceFile() {
+  paneShows = null;
   document.getElementById("paneView")?.classList.remove("diffing");
   document.getElementById("paneDiff")?.classList.remove("show");
 }

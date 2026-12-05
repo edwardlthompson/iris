@@ -17,7 +17,6 @@
 | Wiring | `.claude/settings.json` (hooks) |
 | Output (gitignored) | `.agent/chat-mirror/` |
 | Tests | `tests/test_chat_mirror.py` |
-
 ## Tests
 
 - Automated: yes — rendering filters, incremental append, partial line, rewrite recovery, inject selection and truncation, fail-open stdin
@@ -27,6 +26,10 @@
 - Why tests are not feasible: N/A
 - Command: `python3 -m pytest tests/test_chat_mirror.py -q`
 - Manual smoke: `echo '{"session_id":"x","transcript_path":"<path to .jsonl>"}' | python3 scripts/chat-mirror.py update`, then `echo '{"session_id":"y"}' | python3 scripts/chat-mirror.py inject`
+
+## Smoke scenario
+
+Create a temporary JSONL transcript with a user turn and an assistant text reply. Run `python3 scripts/chat-mirror.py update` with that transcript and session `x`, then run `python3 scripts/chat-mirror.py inject` with session `y`. Confirm the injected context contains the earlier conversation and the full mirror path, without tool-result bodies or system reminders. Run the same update twice and confirm no turn is duplicated.
 
 ## Known limits
 

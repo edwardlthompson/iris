@@ -1,10 +1,12 @@
 """Parse BUILD_PLAN sprint blocks and numbered owner rows for sprint smoke."""
+
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
 
 HEADER = re.compile(r"^###\s+(?P<title>(?:M\d+|Sprint\s+).+)$")
+SPRINT_LIKE = re.compile(r"^###\s+(?:M\d|sprint\b)", re.IGNORECASE)
 ROW = re.compile(
     r"^(?P<num>\d+[a-z]?)\.\s+(?P<status>🔲|✅|❌)\s+"
     r"\[(?P<owner>AGENT|AUTO|HUMAN|ADB)\]"
@@ -86,3 +88,9 @@ def find_sprint(sprints: list[SmokeSprint], query: str | None) -> SmokeSprint | 
     if finished:
         return finished[-1]
     return next((s for s in sprints if s.open_agent_auto), None)
+
+
+def unreadable_headings(text: str) -> list[str]:
+    """Sprint-looking ### headings that HEADER would not read."""
+    near = [ln for ln in text.splitlines() if SPRINT_LIKE.match(ln)]
+    return [ln for ln in near if not HEADER.match(ln)]

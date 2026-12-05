@@ -1,8 +1,9 @@
 """Map BUILD_PLAN task text to sprint-smoke probe names."""
+
 from __future__ import annotations
 
 import re
-from typing import Iterable
+from collections.abc import Iterable
 
 from sprint_smoke_parse import SmokeItem
 
@@ -92,6 +93,11 @@ def probes_for_items(items: Iterable[SmokeItem]) -> dict[str, list[str]]:
     return {f"{item.number}:{item.task}": infer_probes(item.task) for item in items}
 
 
+def feature_gate_stacks(items: Iterable[SmokeItem]) -> list[str]:
+    found = {p for item in items for p in infer_probes(item.task)}
+    return sorted(found & {"web", "android", "node", "python"})
+
+
 def _is_slash_command(text: str) -> bool:
     token = text.split()[0] if text else ""
     return token.startswith("/") and token.count("/") == 1 and "." not in token
@@ -108,10 +114,14 @@ def backtick_paths(task: str) -> list[str]:
         if token.startswith("<"):
             continue
         # Host paths are not repo docs probes (e.g. `~/.local/bin`, absolute SDK trees).
-        if token.startswith("~") or token.startswith("/") or re.match(r"^[A-Za-z]:[\\/]", token):
+        if token.startswith(("~", "/")) or re.match(r"^[A-Za-z]:[\\/]", token):
             continue
         # "no `foo`" / "without `foo`" means absence is the requirement.
-        if re.search(rf"\b(?:no|without|forbid(?:den)?)\s+`{re.escape(raw)}`", task, re.I):
+        if re.search(
+            rf"\b(?:no|without|forbid(?:den)?)\s+`{re.escape(raw)}`",
+            task,
+            re.IGNORECASE,
+        ):
             continue
         if "/" in text or token.endswith((".md", ".json", ".yml", ".yaml", ".html")):
             paths.append(token)

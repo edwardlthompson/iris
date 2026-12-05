@@ -40,6 +40,18 @@
           }
         ]
       }
+    ],
+    "PermissionRequest": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/packages/host/dist/permission-hook.js\"",
+            "timeout": 160
+          }
+        ]
+      }
     ]
   }
 }

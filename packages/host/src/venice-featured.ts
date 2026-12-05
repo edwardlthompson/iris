@@ -4,6 +4,7 @@ import { access, mkdir, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { readVeniceKey } from "./venice-key.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -185,7 +186,7 @@ async function fileExists(path: string): Promise<boolean> {
 export async function checkVeniceStackStatus(
   fetchImpl: typeof fetch = fetch,
 ): Promise<VeniceStackStatus> {
-  const veniceKey = Boolean(process.env.VENICE_API_KEY?.trim());
+  const veniceKey = Boolean(readVeniceKey());
   const [litellmInstalled, opencodeInstalled, opencodeConfigured] = await Promise.all([
     hasBinary("litellm"),
     hasBinary("opencode"),

@@ -1,0 +1,106 @@
+import { z } from "zod";
+
+/** Safe is the default everywhere. Unrestricted is opt-in per host (decision IMG-6). */
+export const ImageContentModeSchema = z.enum(["safe", "unrestricted"]);
+export type ImageContentMode = z.infer<typeof ImageContentModeSchema>;
+
+export const ImageOpSchema = z.enum(["generate", "img2img", "inpaint", "upscale"]);
+export type ImageOp = z.infer<typeof ImageOpSchema>;
+
+/** How an engine wants its prompt written (see the dialect translator). */
+export const ImageDialectSchema = z.enum(["tags", "sentence"]);
+export type ImageDialect = z.infer<typeof ImageDialectSchema>;
+
+export const ImageSizeSchema = z.object({
+  width: z.number().int().min(64).max(8192),
+  height: z.number().int().min(64).max(8192),
+});
+export type ImageSize = z.infer<typeof ImageSizeSchema>;
+
+export const EngineInfoSchema = z.object({
+  id: z.string().min(1),
+  kind: z.enum(["local", "cloud"]),
+  models: z.array(z.string()).default([]),
+  ops: z.array(ImageOpSchema).min(1),
+  /** Every engine supports Safe. Unrestricted is listed only when the engine's own terms allow it. */
+  contentModes: z
+    .array(ImageContentModeSchema)
+    .refine((m) => m.includes("safe"), { message: "every engine must support safe mode" }),
+  dialect: ImageDialectSchema,
+  /** Sizes the model handles well. The translator snaps a request to the closest one. */
+  sizes: z.array(ImageSizeSchema).min(1),
+  /** Price per image in USD. Zero for a local engine. Null when unknown. */
+  pricePerImageUsd: z.number().min(0).nullable().default(null),
+  /** Cloud only: the user marked this engine's terms as allowing Unrestricted content. */
+  userMarkedUnrestricted: z.boolean().default(false),
+});
+export type EngineInfo = z.infer<typeof EngineInfoSchema>;
+
+export const ImageJobSchema = z
+  .object({
+    prompt: z.string().trim().min(1).max(4000),
+    negativePrompt: z.string().max(2000).optional(),
+    width: z.number().int().min(64).max(8192),
+    height: z.number().int().min(64).max(8192),
+    steps: z.number().int().min(1).max(150).optional(),
+    seed: z.number().int().min(0).optional(),
+    /** A checkpoint file name, for an engine that holds several. Absent means the engine's own default. */
+    model: z
+      .string()
+      .trim()
+      .min(1)
+      .max(260)
+      .refine((m) => !m.includes("..") && !m.includes("\\"), {
+        message: "a model is named by its file name, with no folders above it",
+      })
+      .optional(),
+    count: z.number().int().min(1).max(8).default(1),
+    op: ImageOpSchema.default("generate"),
+    contentMode: ImageContentModeSchema.default("safe"),
+    /** Id of an image already stored on the host. Required for img2img, inpaint and upscale. */
+    inputImageId: z.string().min(1).optional(),
+    /** img2img: how far the picture may change, from 0 (keep the input) to 1 (replace it). The adapter defaults to 0.6. */
+    strength: z.number().min(0).max(1).optional(),
+    /** upscale: the factor. The adapter defaults to 2. */
+    scale: z.union([z.literal(2), z.literal(4)]).optional(),
+  })
+  .refine((j) => j.op === "generate" || Boolean(j.inputImageId), {
+    message: "this op needs an input image",
+    path: ["inputImageId"],
+  });
+export type ImageJob = z.infer<typeof ImageJobSchema>;
+
+export type ImageProgress = { step: number; of: number };
+
+/** The picture bytes an op works on. The host reads them from its store and never sends them over the wire. */
+export type ImageRunInput = { image?: Uint8Array; mask?: Uint8Array };
+
+export type ImageResult = {
+  engineId: string;
+  model: string | null;
+  seed: number | null;
+  width: number;
+  height: number;
+  steps: number | null;
+  seconds: number;
+  costUsd: number;
+  /** The text actually sent to the engine, shown as "Sent as". */
+  sentPrompt: string;
+  images: Array<{ id: string; bytes: Uint8Array }>;
+};
+
+export type EngineHealth = "healthy" | "degraded" | "down";
+
+/** The one shape the router, the pool and the phone see for every image backend. */
+export type ImageEngine = {
+  id: string;
+  kind: "local" | "cloud";
+  describe(): Promise<EngineInfo>;
+  health(): Promise<EngineHealth>;
+  run(
+    job: ImageJob,
+    onProgress: (p: ImageProgress) => void,
+    signal: AbortSignal,
+    input?: ImageRunInput,
+  ): Promise<ImageResult>;
+};

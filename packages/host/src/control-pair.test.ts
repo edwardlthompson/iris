@@ -3,10 +3,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { WebSocket } from "ws";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openText, proofFor, sealText, sessionKeyFor } from "@iris/relay-core";
-import { createControlHandler } from "./control.js";
+import { createControlHandler, type ControlDeps } from "./control.js";
 import { issueDeviceToken } from "./devices.js";
+import { ladderInventory } from "./model-ladder.js";
 import type { PairingService } from "./pairing.js";
 import { finishSpake2Client, startSpake2Client } from "./spake2-pair.js";
 
@@ -61,7 +62,9 @@ describe("control handler: challenge-response pairing", () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  function makeHandler(opts: { legacyPlainPair?: boolean } = {}) {
+  function makeHandler(
+    opts: Partial<Pick<ControlDeps, "legacyPlainPair" | "snapshotLegs" | "liveLadders">> = {},
+  ) {
     const pairing = {
       pair: (code: string) =>
         code === CODE
@@ -100,6 +103,39 @@ describe("control handler: challenge-response pairing", () => {
     expect(paired).toBeDefined();
     expect(paired).not.toHaveProperty("token");
     expect(ws.wireText()).not.toContain(token);
+  });
+
+  it("sends the routing plan in the status that follows a pairing", async () => {
+    const token = await issueDeviceToken(devices);
+    // Stubs keep the test off the network: the legs snapshot and the live AA ladders are both fixed here.
+    const models = ladderInventory({
+      cursorLeft: 80,
+      groups: {},
+      claudeOn: true,
+      antiOn: false,
+      creditsOut: {},
+    });
+    const legs = (async () => ({
+      bestLeg: "claude",
+      legs: [],
+      models,
+      poolModels: [],
+      usage: null,
+      pickedModel: "claude:sonnet-5.5",
+    })) as unknown as NonNullable<ControlDeps["snapshotLegs"]>;
+    const handle = makeHandler({ snapshotLegs: legs, liveLadders: async () => null });
+    const ws = new FakeSocket();
+    handle.open(ws as unknown as WebSocket, LAN);
+    await handle(
+      ws as unknown as WebSocket,
+      JSON.stringify({ type: "pair", proof: proofFor(token, challengeOf(ws)) }),
+    );
+    const key = sessionKeyFor(token, challengeOf(ws));
+    const statusFrame = () =>
+      sealedFrames(ws, key).find((f) => f.type === "status" && f.paired === true);
+    await vi.waitFor(() => expect(statusFrame()).toBeDefined());
+    const plan = statusFrame()?.ladderPlan as { tiers: Array<{ models: unknown[] }> };
+    expect(plan.tiers.some((tier) => tier.models.length > 0)).toBe(true);
   });
 
   it("refuses a wrong proof, and keeps the socket unpaired", async () => {

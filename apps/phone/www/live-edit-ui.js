@@ -148,8 +148,9 @@ function panelHtml(enabled) {
 }
 
 function footHtml() {
-  // The foot is always drawn, so the feed never moves when it appears. While text is still queued behind the
-  // typing, a pill in it lets the reader see all of it at once. Active tool/command status stays under the run-card.
+  // The foot is always drawn, so it never comes and goes. While text is still queued behind the typing, a pill in
+  // it lets the reader see all of it at once; the foot grows by about 4 px while the pill shows (remote-b.css).
+  // Active tool/command status stays under the run-card.
   const queue = revealQueue();
   const label = queue === "typing" ? "Typing the rest" : "Finishing";
   return `<button type="button" class="leShowAll" data-le-show-all${queue ? "" : " hidden"}>${label} · Show all</button>`;

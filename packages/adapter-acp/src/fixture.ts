@@ -6,6 +6,8 @@ export type FixtureOptions = {
   streamDelayMs?: number;
   requireApproval?: boolean;
   elicit?: boolean;
+  /** Advertise sessionCapabilities.fork. Default true. */
+  fork?: boolean;
 };
 
 /** In-process ACP fixture: streams, elicits, permission options, cancel, load, mode and config. */
@@ -16,15 +18,18 @@ export class FixtureAgent {
   private readonly streamDelayMs: number;
   private readonly requireApproval: boolean;
   private readonly elicit: boolean;
+  private readonly fork: boolean;
   /** The outcome the client answered the last permission request with. */
   lastPermissionOutcome: unknown = null;
   lastMode: string | null = null;
+  lastForkedFrom: string | null = null;
   lastConfig: { configId: string; value: string } | null = null;
 
   constructor(stdin: Readable, stdout: Writable, opts: FixtureOptions = {}) {
     this.streamDelayMs = opts.streamDelayMs ?? 5;
     this.requireApproval = opts.requireApproval ?? true;
     this.elicit = opts.elicit ?? false;
+    this.fork = opts.fork ?? true;
     this.rpc = new NdjsonRpc(stdout, stdin);
     this.rpc.on("message", (msg: JsonRpcMessage) => void this.onMessage(msg));
   }
@@ -53,7 +58,11 @@ export class FixtureAgent {
       this.ready = true;
       this.rpc.respond(id, {
         protocolVersion: 1,
-        agentCapabilities: { loadSession: true, baseUrlOverride: true },
+        agentCapabilities: {
+          loadSession: true,
+          baseUrlOverride: true,
+          ...(this.fork ? { sessionCapabilities: { fork: {} } } : {}),
+        },
         agentInfo: { name: "iris-fixture-agent", version: "0.0.0" },
         authMethods: [],
       });
@@ -85,6 +94,21 @@ export class FixtureAgent {
         return;
       }
       this.rpc.respond(id, {});
+      return;
+    }
+    if (method === "session/fork") {
+      if (!this.fork) {
+        this.rpc.respondError(id, -32601, "method not found: session/fork");
+        return;
+      }
+      if (!params.sessionId || !this.sessions.has(params.sessionId)) {
+        this.rpc.respondError(id, -32002, "unknown session");
+        return;
+      }
+      this.lastForkedFrom = params.sessionId;
+      const sessionId = `sess_${randomUUID().slice(0, 8)}`;
+      this.sessions.set(sessionId, { cancelled: false });
+      this.rpc.respond(id, { sessionId });
       return;
     }
     if (method === "session/set_mode") {

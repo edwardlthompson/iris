@@ -14,6 +14,9 @@
     { "path": "../adapter-antigravity" },
     { "path": "../adapter-claude" },
     { "path": "../adapter-cursor" },
-    { "path": "../router" }
+    { "path": "../router" },
+    { "path": "../pool" },
+    { "path": "../ledger" },
+    { "path": "../usage" }
   ]
 }

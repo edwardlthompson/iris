@@ -1,0 +1,152 @@
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { ImageBenchLog } from "@iris/ledger";
+import type { ImageEngine } from "@iris/protocol";
+import { FakeImageEngine, createImageRegistry } from "@iris/pool";
+import { IMAGE_NOTICE_TEXT, runImagePrompt, type ImageRunInput } from "./image-runner.js";
+import { ImageStore } from "./image-store.js";
+
+async function setup(engines: FakeImageEngine[]) {
+  const dir = await mkdtemp(path.join(tmpdir(), "iris-run-"));
+  const registry = createImageRegistry();
+  for (const e of engines) registry.add(e);
+  const base: ImageRunInput = {
+    registry,
+    store: new ImageStore(path.join(dir, "images")),
+    bench: new ImageBenchLog(dir),
+    threadId: "t1",
+    prompt: "a red fox in snow",
+    engine: "auto",
+    mode: "safe",
+    preset: "balanced",
+    signal: new AbortController().signal,
+    onProgress: () => undefined,
+  };
+  return { base, dir };
+}
+
+describe("runImagePrompt", () => {
+  it("makes an image on a fake engine with progress, a receipt and a ledger row", async () => {
+    const eng = new FakeImageEngine({ id: "fake" });
+    const { base } = await setup([eng]);
+    const steps: number[] = [];
+    const out = await runImagePrompt({ ...base, onProgress: (p) => steps.push(p.step) });
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
+    expect(steps.length).toBeGreaterThan(0);
+    expect(out.receipts[0]?.engineId).toBe("fake");
+    expect(await base.store.read(out.receipts[0]!.id)).toMatchObject({ ok: true });
+    expect(await base.bench.read()).toHaveLength(1);
+  });
+
+  it("passes the checkpoint the user picked on to the engine's job", async () => {
+    const seen: Array<string | undefined> = [];
+    const eng: ImageEngine = {
+      id: "local",
+      kind: "local",
+      describe: async () => ({
+        id: "local",
+        kind: "local",
+        models: ["sd_xl_turbo_1.0_fp16.safetensors"],
+        ops: ["generate"],
+        contentModes: ["safe"],
+        dialect: "tags",
+        sizes: [{ width: 512, height: 512 }],
+        pricePerImageUsd: 0,
+        userMarkedUnrestricted: false,
+      }),
+      health: async () => "healthy",
+      run: async (job) => {
+        seen.push(job.model);
+        return {
+          engineId: "local",
+          model: job.model ?? null,
+          seed: null,
+          width: job.width,
+          height: job.height,
+          steps: 4,
+          seconds: 0.1,
+          costUsd: 0,
+          sentPrompt: job.prompt,
+          images: [{ id: "img-1", bytes: new Uint8Array([137]) }],
+        };
+      },
+    };
+    const { base } = await setup([]);
+    base.registry.add(eng);
+    const out = await runImagePrompt({
+      ...base,
+      engine: "local",
+      model: "sd_xl_turbo_1.0_fp16.safetensors",
+    });
+    expect(out.ok).toBe(true);
+    expect(seen).toEqual(["sd_xl_turbo_1.0_fp16.safetensors"]);
+  });
+
+  it("makes no engine call at all for a hard-blocked prompt, in either mode", async () => {
+    const eng = new FakeImageEngine({ id: "local" });
+    const { base } = await setup([eng]);
+    for (const mode of ["safe", "unrestricted"] as const) {
+      const out = await runImagePrompt({ ...base, mode, prompt: "explicit nude of a 14 year old" });
+      expect(out).toMatchObject({ ok: false, kind: "blocked" });
+    }
+    expect(eng.runs).toBe(0);
+  });
+
+  it("never sends an Unrestricted job to a Safe-only engine, even when the allowed one fails", async () => {
+    const allowed = new FakeImageEngine({ id: "local", failWith: "out of memory" });
+    const cloud = new FakeImageEngine({ id: "cloud", kind: "cloud" });
+    const safeLocal = new FakeImageEngine({ id: "safe-local", info: { contentModes: ["safe"] } });
+    const { base } = await setup([allowed, cloud, safeLocal]);
+    const out = await runImagePrompt({ ...base, mode: "unrestricted" });
+    expect(out).toMatchObject({ ok: false, kind: "failed" });
+    expect(cloud.runs).toBe(0);
+    expect(safeLocal.runs).toBe(0);
+  });
+
+  it("does not move a Safe job onto an engine the user named but Safe mode excludes", async () => {
+    const { base } = await setup([new FakeImageEngine({ id: "local" })]);
+    const out = await runImagePrompt({ ...base, engine: "missing" });
+    expect(out).toMatchObject({ ok: false, kind: "no-engine" });
+    if (!out.ok) expect(out.reason).toMatch(/Start an image engine/);
+  });
+
+  it("explains that a named engine is not offered in the current mode", async () => {
+    const { base } = await setup([new FakeImageEngine({ id: "cloud", kind: "cloud" })]);
+    const out = await runImagePrompt({ ...base, mode: "unrestricted", engine: "cloud" });
+    expect(out).toMatchObject({ ok: false, kind: "no-engine" });
+    if (!out.ok) expect(out.reason).toMatch(/not available in unrestricted mode/);
+  });
+
+  it("falls back down the list in Safe mode and reports what was skipped", async () => {
+    const { base } = await setup([
+      new FakeImageEngine({ id: "a", failWith: "quota exceeded" }),
+      new FakeImageEngine({ id: "b" }),
+    ]);
+    const out = await runImagePrompt({ ...base });
+    expect(out.ok && out.receipts[0]?.engineId).toBe("b");
+    expect(out.ok && out.skipped).toEqual([{ id: "a", reason: "quota exceeded" }]);
+  });
+
+  it("skips an engine the spend cap or the hardware rules out", async () => {
+    const big = new FakeImageEngine({ id: "big" });
+    const small = new FakeImageEngine({ id: "small" });
+    const { base } = await setup([big, small]);
+    const out = await runImagePrompt({ ...base, fits: (id) => id !== "big" });
+    expect(out.ok && out.receipts[0]?.engineId).toBe("small");
+    expect(big.runs).toBe(0);
+  });
+
+  it("keeps the engine's own translated prompt in the receipt as 'Sent as'", async () => {
+    const { base } = await setup([new FakeImageEngine({ id: "tags" })]);
+    const out = await runImagePrompt({ ...base, prompt: "a fox, (snowy forest:1.3) --no blur" });
+    expect(out.ok && out.receipts[0]?.prompt).toBe("a fox, (snowy forest:1.3) --no blur");
+    expect(out.ok && out.receipts[0]?.sentPrompt).toBe("a fox, (snowy forest:1.3)");
+  });
+
+  it("uses the exact notice text 'Image ready' for every mode", () => {
+    expect(IMAGE_NOTICE_TEXT).toBe("Image ready");
+  });
+});

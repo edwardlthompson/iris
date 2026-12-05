@@ -1,15 +1,22 @@
+import { UI_VERSION } from "./app-version.js";
 import { closeButtonHtml } from "./close-button.js";
 /** Shell chrome: mode tabs, sheets, composer (no Screen). UI matches cursor-remote-lite. */
-export const UI_BUILD = 140;
+/** The UI build shown in the chrome. Always app-version.js's UI_VERSION, so it can't fall behind. */
+export const UI_BUILD = UI_VERSION;
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) =>
-  String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  String(s).replace(
+    /[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
+  );
 
 const store = {
   get: (k) => {
     try {
-      return typeof localStorage !== "undefined" && localStorage?.getItem ? localStorage.getItem(`iris.${k}`) : null;
+      return typeof localStorage !== "undefined" && localStorage?.getItem
+        ? localStorage.getItem(`iris.${k}`)
+        : null;
     } catch {
       return null;
     }
@@ -27,12 +34,17 @@ const store = {
 
 let mode = (() => {
   const m = store.get("mode");
-  return m === "pane" || m === "files" || m === "bots" ? m : "chat";
+  return m === "pane" || m === "files" || m === "bots" || m === "images" ? m : "chat";
 })();
 /** The view that sits beside the chat in dual pane: Files, or Bots for a side chat while the agent codes. */
 let side = store.get("side") === "bots" ? "bots" : "files";
 /** The single view to go back to when dual pane is toggled off. */
-let single = store.get("single") === "files" || store.get("single") === "bots" ? store.get("single") : "chat";
+let single =
+  store.get("single") === "files" ||
+  store.get("single") === "bots" ||
+  store.get("single") === "images"
+    ? store.get("single")
+    : "chat";
 if (store.get("composer") === "collapsed" && typeof document !== "undefined") {
   document.body?.classList.add("composer-collapsed");
 }
@@ -45,6 +57,7 @@ export function applyViews() {
   const chat = $("chatView");
   const pane = $("paneView");
   const bots = $("botsView");
+  const images = $("imagesView");
   const dual = mode === "pane";
   const filesOn = mode === "files" || (dual && side === "files");
   const botsOn = mode === "bots" || (dual && side === "bots");
@@ -53,13 +66,16 @@ export function applyViews() {
   document.body.classList.toggle("dual-bots", dual && side === "bots");
   document.body.classList.toggle("files-only", mode === "files");
   document.body.classList.toggle("bots-only", mode === "bots");
+  document.body.classList.toggle("images-only", mode === "images");
   chat?.classList.toggle("active", mode === "chat" || dual);
   pane?.classList.toggle("active", filesOn);
   bots?.classList.toggle("active", botsOn);
+  images?.classList.toggle("active", mode === "images");
   for (const [id, on] of [
     ["tabChat", mode === "chat" || dual],
     ["tabFiles", filesOn],
     ["tabBots", botsOn],
+    ["tabImages", mode === "images"],
   ]) {
     const el = $(id);
     if (!el) continue;
@@ -71,7 +87,10 @@ export function applyViews() {
     toggle.classList.toggle("on", dual);
     toggle.setAttribute("aria-pressed", dual ? "true" : "false");
     const label = dual ? "Single pane" : "Dual pane";
-    toggle.setAttribute("aria-label", dual ? "Dual pane on. Tap for single pane" : "Dual pane off. Tap for dual pane");
+    toggle.setAttribute(
+      "aria-label",
+      dual ? "Dual pane on. Tap for single pane" : "Dual pane off. Tap for dual pane",
+    );
     toggle.title = label;
   }
 }
@@ -133,7 +152,11 @@ function bindSplit() {
       split.classList.remove("dragging");
       split.removeEventListener("pointermove", move);
       split.removeEventListener("pointerup", up);
-      try { split.releasePointerCapture(e.pointerId); } catch { /* already released */ }
+      try {
+        split.releasePointerCapture(e.pointerId);
+      } catch {
+        /* already released */
+      }
     };
     split.addEventListener("pointermove", move);
     split.addEventListener("pointerup", up);
@@ -195,7 +218,8 @@ function bindComposerGrow() {
  * Pass `{ side }` to choose which view sits beside the chat.
  */
 export function setMode(next, opts = {}) {
-  mode = next === "pane" || next === "files" || next === "bots" ? next : "chat";
+  mode =
+    next === "pane" || next === "files" || next === "bots" || next === "images" ? next : "chat";
   if (mode === "pane") side = opts.side === "bots" ? "bots" : "files";
   else single = mode;
   store.set("mode", mode);
@@ -358,6 +382,7 @@ function showMainMenu(onUnpair, info) {
   openSheet(
     `<h3>Iris</h3><div class="statusConn ${connected ? "ok" : ""}"><i></i><span>${connected ? "Connected" : "Disconnected"}</span></div>` +
       `<p class="hint">${esc(info?.host || "No host")}</p><p class="hint">Legs: ${legs}</p><p class="hint">UI ${UI_BUILD}</p>` +
+      `<button type="button" class="opt" data-act="report"><span class="lbl">Report an error</span></button>` +
       `<button type="button" class="opt" data-act="reload"><span class="lbl">Reload UI</span></button>` +
       `<button type="button" class="opt danger" data-act="unpair"><span class="lbl">Disconnect</span></button>` +
       `${closeButtonHtml()}`,
@@ -368,7 +393,10 @@ function showMainMenu(onUnpair, info) {
     const t = ev.target.closest("[data-act],[data-close]");
     if (!t) return;
     if (t.hasAttribute("data-close")) closeSheet();
-    else if (t.dataset.act === "reload") {
+    else if (t.dataset.act === "report") {
+      closeSheet();
+      document.dispatchEvent(new CustomEvent("iris:report-error"));
+    } else if (t.dataset.act === "reload") {
       void (async () => {
         try {
           if ("caches" in window) {
@@ -381,12 +409,17 @@ function showMainMenu(onUnpair, info) {
           }
         } catch {}
         // On Desktop (Tauri) only, pull the live PC UI on :8787 if reachable. (Android Capacitor stays in-app.)
-        const isDesktopTauri = Boolean(window.__TAURI_INTERNALS__ || window.__TAURI__) && location.hostname === "tauri.localhost";
+        const isDesktopTauri =
+          Boolean(window.__TAURI_INTERNALS__ || window.__TAURI__) &&
+          location.hostname === "tauri.localhost";
         if (isDesktopTauri) {
           try {
             const ctrl = new AbortController();
             const timer = setTimeout(() => ctrl.abort(), 1500);
-            const r = await fetch(`http://127.0.0.1:8787/shell.js?_r=${Date.now()}`, { signal: ctrl.signal, mode: "no-cors" });
+            const r = await fetch(`http://127.0.0.1:8787/shell.js?_r=${Date.now()}`, {
+              signal: ctrl.signal,
+              mode: "no-cors",
+            });
             clearTimeout(timer);
             if (r) {
               location.href = `http://127.0.0.1:8787/?_r=${Date.now()}`;
@@ -398,15 +431,21 @@ function showMainMenu(onUnpair, info) {
         u.searchParams.set("_r", String(Date.now()));
         location.replace(u.toString());
       })();
-    }
-    else if (t.dataset.act === "unpair") {
+    } else if (t.dataset.act === "unpair") {
       closeSheet();
       onUnpair?.();
     }
   };
 }
 
-export function bindShell({ onUnpair, getConn, getOverflow, onSettings, onBotsTab } = {}) {
+export function bindShell({
+  onUnpair,
+  getConn,
+  getOverflow,
+  onSettings,
+  onBotsTab,
+  onImagesTab,
+} = {}) {
   const build = $("uiBuild");
   if (build) build.textContent = `UI ${UI_BUILD}`;
   bindSplit();
@@ -421,12 +460,16 @@ export function bindShell({ onUnpair, getConn, getOverflow, onSettings, onBotsTa
     setBotsUnread(false);
     onBotsTab?.();
   });
+  // Images is a single view only. It does not take a side of the dual pane.
+  $("tabImages")?.addEventListener("click", () => {
+    setMode("images");
+    onImagesTab?.();
+  });
   $("shade")?.addEventListener("click", closeSheet);
   $("sheet")?.addEventListener("click", (ev) => {
     if (ev.target.closest("[data-close]")) closeSheet();
   });
-  const overflow = () =>
-    getOverflow?.() || { connected: getConn?.() ?? false, host: "", legs: [] };
+  const overflow = () => getOverflow?.() || { connected: getConn?.() ?? false, host: "", legs: [] };
   $("settingsBtn")?.addEventListener("click", () => onSettings?.());
   $("connDot")?.addEventListener("click", () => {
     setUnread(false);

@@ -2,6 +2,7 @@
 import { escalateButtonHtml, escalateTargetIndex } from "./escalate-ui.js";
 import { formatElapsed, normalizeRunners, runCountLabel, runTitle } from "./run-card-model.js";
 import { extractFailureSummary, failureCardHtml } from "./quick-chips.js";
+import { bindLongPressCopy } from "./message-copy.js";
 
 const esc = (s) =>
   String(s ?? "").replace(
@@ -221,6 +222,26 @@ function syncLiveTimer(itemsEl, busy, busySince) {
 /** The last chat the page drew, so the run card can be updated on its own (for example, when a prompt is sent). */
 let lastRender = null;
 
+/** A long press on a sent message or a reply copies its whole text (message-copy.js); the result shows beside it. */
+function bindMessageCopy(row, body) {
+  const target = row.querySelector(".bubble, .assistantBody");
+  if (!target) return;
+  bindLongPressCopy(target, {
+    getText: () => body,
+    onCopied: (ok) => flashCopyNote(row, ok),
+  });
+}
+
+function flashCopyNote(row, ok) {
+  row.querySelector(".copyNote")?.remove();
+  const note = document.createElement("span");
+  note.className = "copyNote";
+  note.setAttribute("role", "status");
+  note.textContent = ok ? "Copied" : "Copy failed";
+  row.appendChild(note);
+  setTimeout(() => note.remove(), 1500);
+}
+
 export function renderChat(items, itemsEl, emptyEl, opts = {}) {
   if (!itemsEl) return;
   lastRender = { items, itemsEl, emptyEl, opts };
@@ -267,6 +288,7 @@ export function renderChat(items, itemsEl, emptyEl, opts = {}) {
     } else {
       row.innerHTML = `${renderMetaBar(meta)}<div class="assistant assistantBody">${renderAgentMarkdown(meta.body)}</div>${at === escalateAt ? escalateButtonHtml() : ""}`;
     }
+    if (it.k !== "tool") bindMessageCopy(row, meta.body);
     itemsEl.appendChild(row);
   }
 

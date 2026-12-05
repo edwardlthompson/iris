@@ -31,10 +31,11 @@ describe("routePrompt", () => {
     });
     expect(r.mode).toBe("auto");
     expect(r.preset).toBe("savings");
-    expect(r.pick.score ?? 0).toBeGreaterThan(48);
+    // Claude Haiku 5.5's AA coding score (the static table; CursorBench's 48.4 is no longer used).
+    expect(r.pick.score).toBeCloseTo(33.9, 1);
   });
 
-  it("uses Antigravity Claude before Grok when that group has quota", () => {
+  it("uses an Antigravity model before Grok when that group has quota", () => {
     const r = routePrompt({
       text: "fix the typo in the readme title",
       preset: "max",
@@ -45,7 +46,9 @@ describe("routePrompt", () => {
         antiOn: true,
       },
     });
-    expect(r.pick.id).toBe("ag:claude-opus-5.5:high");
+    // Gemini 4 Neon (AA 54.0) ranks above Opus 5.5 High (AA 53.2). Both are Antigravity, so the group rule holds.
+    expect(r.pick.leg).toBe("antigravity");
+    expect(r.pick.id).toBe("ag:gemini-4-neon");
   });
 
   it("uses Grok when Claude is not signed in", () => {
@@ -158,7 +161,7 @@ describe("routePrompt", () => {
     expect(r.pick.level).toBe("savings");
   });
 
-  it("sends a balanced Auto prompt to Sonnet while a Sonnet still has tokens", () => {
+  it("sends a balanced Auto prompt to a funded balanced-band model, not to a Max-band Sonnet", () => {
     const r = routePrompt({
       text: "Add the repo name to each row in the history sheet",
       preset: "auto",
@@ -179,7 +182,9 @@ describe("routePrompt", () => {
         ],
       },
     });
-    expect(r.pick.id).toMatch(/sonnet/i);
+    // AA prices Sonnet 5.5 at $10/M, the Max band, so it is not a balanced pick.
+    expect(r.pick.level).toBe("balanced");
+    expect(r.pick.id).not.toMatch(/sonnet/i);
   });
 
   it("supports Venice frontier models in manual pool routing", () => {
@@ -213,7 +218,8 @@ describe("routePrompt", () => {
     const fallbacks = fallbackOrder(r.preset ?? "max", FULL_QUOTA).filter(
       (m) => m.id !== r.pick.id,
     );
-    expect(fallbacks[0]?.id).toBe("ag:claude-opus-5.5:high");
+    // After Fable, AA's next best Max-band model is Gemini 4 Neon (54.0), ahead of Opus 5.5 High (53.2).
+    expect(fallbacks[0]?.id).toBe("ag:gemini-4-neon");
   });
 
   it("runs a Max prompt on Antigravity when Claude is not signed in and Cursor is out", () => {
@@ -290,7 +296,8 @@ describe("routePrompt", () => {
     // Claude Code native CLI beats Antigravity and Venice Pool
     const r1 = routePrompt({
       text: "Refactor the sidebar component",
-      preset: "balanced",
+      // Sonnet 5.5 is in the Max band by AA price, so the Max preset is the one that reaches it.
+      preset: "max",
       aaLadders,
       quota: {
         cursorLeft: 0,
@@ -308,7 +315,7 @@ describe("routePrompt", () => {
     // Once Claude Code is out, Antigravity native CLI still beats Venice Pool (even at 20% vs 100%)
     const r2 = routePrompt({
       text: "Refactor the sidebar component",
-      preset: "balanced",
+      preset: "max",
       aaLadders,
       quota: {
         cursorLeft: 0,
@@ -326,7 +333,7 @@ describe("routePrompt", () => {
     // Once all native CLIs are exhausted, falls back to Venice Pool
     const r3 = routePrompt({
       text: "Refactor the sidebar component",
-      preset: "balanced",
+      preset: "max",
       aaLadders,
       quota: {
         cursorLeft: 0,

@@ -30,7 +30,11 @@ describe("live view CSS does not cap what it shows", () => {
     expect(declarationsOf(".as.fresh")).toMatch(/animation:\s*fxIn/);
   });
 
-  it("keeps the Show all pill inside the 40 px foot bar", () => {
-    expect(declarationsOf("#paneLiveView .leShowAll")).toMatch(/min-height:\s*32px/);
+  it("keeps the Show all pill at a 44 px touch target", () => {
+    expect(declarationsOf("#paneLiveView .leShowAll")).toMatch(/min-height:\s*44px/);
+  });
+
+  it("gives the pill 2 px of air above and below, so the bar grows by about 4 px while the pill shows", () => {
+    expect(declarationsOf("#paneLiveView .leShowAll")).toMatch(/margin:\s*2px 0/);
   });
 });

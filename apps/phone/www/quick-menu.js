@@ -30,24 +30,11 @@ export function bindQuickMenu(btn, menu, doc = globalThis.document) {
 }
 
 /**
- * Where the pinned chips live. Portrait keeps them behind the pin button, in the menu. Landscape has the width,
- * so every chip shows in full in a row just above the message box, and the pin button hides.
- * `landscape` is a MediaQueryList (or anything with `matches` and `addEventListener("change")`).
+ * Where the pinned chips live: always behind the pin button, in the menu, in every orientation. They are never
+ * drawn above the message box, and the pin button stays visible.
  */
-export function placeQuickChips({ chips, menu, row, btn, close, landscape }) {
-  if (!chips || !menu || !row || !landscape) return () => {};
-  const place = () => {
-    const wide = Boolean(landscape.matches);
-    if (wide) {
-      close?.();
-      if (chips.parentNode !== row) row.appendChild(chips);
-    } else if (chips.parentNode !== menu) {
-      menu.appendChild(chips);
-    }
-    row.hidden = !wide;
-    if (btn) btn.hidden = wide;
-  };
-  place();
-  landscape.addEventListener?.("change", place);
-  return place;
+export function placeQuickChips({ chips, menu, btn }) {
+  if (!chips || !menu) return;
+  if (chips.parentNode !== menu) menu.appendChild(chips);
+  if (btn) btn.hidden = false;
 }

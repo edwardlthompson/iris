@@ -1,16 +1,15 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 0 · LOCAL 0 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 0 · **0 open**
+**Remaining:** AGENT 5 · LOCAL 5 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 1 · **6 open**
 <!-- /remaining-tally -->
-
 
 **Sprint state:** [`docs/STATE.md`](docs/STATE.md) · **Decisions:** [`docs/DECISIONS.md`](docs/DECISIONS.md)
 
 This file is the live board. The product work order (sprints 0–21) is [docs/PRODUCT_WORK_ORDER.md](docs/PRODUCT_WORK_ORDER.md). Finished work: [COMPLETED_TASKS.md](COMPLETED_TASKS.md).
 
-**Who:** `AGENT` code · `HUMAN` person · `ADB` device · `AUTO` CI/scripts  
-**Venue (AGENT only):** `[LOCAL]` This Computer · `[CLOUD]` Cursor Cloud  
+**Who:** `AGENT` code · `HUMAN` person · `ADB` device · `AUTO` CI/scripts
+**Venue (AGENT only):** `[LOCAL]` This Computer · `[CLOUD]` Cursor Cloud
 **State:** 🔲 open · ✅ done · ❌ blocked — reason
 
 Format: `🔲 [AGENT][LOCAL] Short task — scope: path/prefix`. Sequential `[AGENT]` first.
@@ -23,12 +22,10 @@ After every `[AGENT]` row: `pnpm typecheck`, `pnpm lint`, and `pnpm test` must p
 
 > Auto-managed from `AGENT.md`. Do not hand-edit inside markers. Read `AGENT.md` before any sprint row.
 
-
 <!-- product-brief-sync:begin -->
-Self-hosted phone remote for coding agents with cost-aware routing (direct or pool).  
+Self-hosted phone remote for coding agents with cost-aware routing (direct or pool).
 Keywords: iris, remote, pwa, routing, acp, e2ee, litellm, pool, proteus, chrysaor
 <!-- product-brief-sync:end -->
-
 
 > Full product index is in [docs/PRODUCT_WORK_ORDER.md](docs/PRODUCT_WORK_ORDER.md) (§A3). Finished rows live in COMPLETED_TASKS.md.
 
@@ -40,49 +37,43 @@ Keywords: iris, remote, pwa, routing, acp, e2ee, litellm, pool, proteus, chrysao
 
 > Auto-managed. Do not hand-edit rows inside the markers.
 
-
 <!-- open-prs-sync:begin -->
-_No open Dependabot or Release Please PRs._
+- 🔲 [AGENT][LOCAL] Merge release [#29](https://github.com/edwardlthompson/iris/pull/29) (chore(main): release 0.6.0) — scope: .
 <!-- open-prs-sync:end -->
-
 
 ### Template gaps (synced)
 
 > Auto-managed. Do not hand-edit inside markers.
 
-
 <!-- template-gaps-sync:begin -->
 _No template gaps; .template-version matches upstream (or template maintainer N/A)._
 <!-- template-gaps-sync:end -->
 
-
 ### UX & UI inventory
-
 
 <!-- ux-inventory:begin -->
 _No UX inventory items._
 <!-- ux-inventory:end -->
 
-
 ### Local agent (This Computer)
 
-Standing queue for This Computer. Rows: `🔲 [AGENT][LOCAL] … — scope: path`.
-
+Standing queue for This Computer. Rows: `🔲 [AGENT][LOCAL] … — scope: path`. Finished rows move to [COMPLETED_TASKS.md](COMPLETED_TASKS.md) (2026-12-04 cleanup).
 
 <!-- local-agent-lane:begin -->
-_No local agent items._
+- ❌ [AGENT][LOCAL] P2 Install free image models and test each — scope: `packages/host/src/image-models.ts`, `packages/host/src/image-install.ts`, `packages/host/src/image-model-install.ts`, `apps/phone/www/images-tab.js`. Paused 2026-12-04 at the test-image step. Done: ComfyUI 0.47.0 is installed on D:; SD 1.5 (`v1-5-pruned-emaonly.safetensors`, 4,265,146,304 bytes, SHA-256 checked) and SDXL-Turbo (`sd_xl_turbo_1.0_fp16.safetensors`, 6,938,081,905 bytes) are in `D:/ComfyUI/models/checkpoints`. The catalogue, download, free-space check, adapter and Models sheet are built with unit tests. Blocked: no test image yet, because ComfyUI runs out of memory on this Windows PC (about 60 of 65 GB commit in use; the 1.5 GB page file on C: is full). Done when both test images pass and are checked by eye, I83-9 is recorded in `docs/DECISIONS.md`, this row is ✅ and moved to `COMPLETED_TASKS.md`, and the gate passes (`pnpm typecheck`, `pnpm lint`, `pnpm test`). The seven files that failed lint before this work were formatted on 2026-12-04 (see `COMPLETED_TASKS.md`), so lint passes.
+- 🔲 [AGENT][LOCAL] P2 Make the SD 1.5 test image in ComfyUI — start ComfyUI with `--listen 127.0.0.1 --port 8188 --disable-auto-launch --disable-pinned-memory`, with TEMP and TMP set to a folder on D:. Then, from `packages/host`, run `IRIS_LIVE_COMFY=1 IRIS_LIVE_OUT=<folder> pnpm exec vitest run src/image-comfy-live.test.ts -t "Stable Diffusion 1.5"` and check the PNG by eye. It needs free memory: close the large apps first, or do it on Linux, where ComfyUI is installed by hand (see I83-4) and the two checkpoint files can be copied into its `models/checkpoints` folder. — scope: `packages/host/src/image-comfy-live.test.ts`
+- 🔲 [AGENT][LOCAL] P2 Make the SDXL-Turbo test image in ComfyUI — the same run with `-t "SDXL-Turbo"` (the test is labelled SDXL-Turbo (fp16)), then check the PNG by eye. Same memory need as the SD 1.5 row. — scope: `packages/host/src/image-comfy-live.test.ts`
+- 🔲 [AGENT][LOCAL] P2 Name the reason when ComfyUI fails — the adapter reports "comfyui returned no image" and drops the `execution_error` message and node that ComfyUI sends, so the error gives no reason. Put ComfyUI's message in the error, with a test. — scope: `packages/pool/src/image/comfyui.ts`, `packages/pool/src/image/comfyui.test.ts`
+- 🔲 [ADB] P2 Check the Models sheet on the paired phone — so far it has only been checked in the built-in browser at 375 px. Check that no live run is going, rebuild and restart the Iris host (the sheet is not served until then), then in the Images tab tap Image models on device 8bf09993 (`adb -s 8bf09993`). Both models should be listed, with the folder shown. Ask before changing any system setting. — scope: `apps/phone/www/images-models-model.js`, `apps/phone/www/images-tab.js`
 <!-- local-agent-lane:end -->
-
 
 ### Cloud agent (Cursor Cloud)
 
 Standing queue for Cursor Cloud. Rows: `🔲 [AGENT][CLOUD] … — scope: path`.
 
-
 <!-- cloud-agent-lane:begin -->
 _No cloud agent items._
 <!-- cloud-agent-lane:end -->
-
 
 ---
 
@@ -115,5 +106,4 @@ Sprints 0–20 and Phone UI absorb: see [COMPLETED_TASKS.md](COMPLETED_TASKS.md)
 | 38 — Slash preview and command glossary | 2026-12-01 | yes               |
 | 39 — README refresh                   | 2026-12-01 | yes                |
 | 40 — Device checks for Sprints 34–39  | 2026-12-01 | yes                |
-
 Product work order: [docs/PRODUCT_WORK_ORDER.md](docs/PRODUCT_WORK_ORDER.md).

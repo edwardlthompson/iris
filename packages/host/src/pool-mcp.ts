@@ -98,7 +98,7 @@ async function rpcMcpServer(
       params: {
         protocolVersion: "2024-11-05",
         capabilities: {},
-        clientInfo: { name: "iris", version: "0.5.1" },
+        clientInfo: { name: "iris", version: "0.6.0" },
       },
     });
     send({ jsonrpc: "2.0", method: "notifications/initialized", params: {} });

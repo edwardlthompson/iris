@@ -492,9 +492,12 @@ body.bots-only #paneSplit {
 }
 
 @media (max-width: 720px) {
+  /* Absolute, like every view: the Bots view fills the area above the tab bar and scrolls inside it. A view that
+     grows to its content runs under the tab bar, which hides Save Bot. */
   #botsView.active {
     flex-direction: column;
-    position: relative;
+    position: absolute;
+    inset: 0;
   }
   #botsView.mobile-list .botsRail {
     width: 100%;
@@ -514,14 +517,18 @@ body.bots-only #paneSplit {
     display: flex;
     width: 100%;
     flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: max(16px, env(safe-area-inset-bottom));
   }
   .botsBackBtn,
   .botsMoreBtn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: 36px;
-    min-height: 36px;
+    min-width: 44px;
+    min-height: 44px;
   }
   .botsDesktopAct {
     display: none;
@@ -607,35 +614,7 @@ body.bots-only #paneSplit {
   }
 }
 
-/* Regular Chat Unified 6-Mode Pill & Action Cards */
-.modePillBtn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 0 9px !important;
-  width: auto !important;
-  border-radius: 999px !important;
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.modePillBtn.on {
-  background: rgba(46, 168, 255, 0.24) !important;
-  border-color: var(--accent, #2ea8ff) !important;
-  color: var(--accent, #2ea8ff) !important;
-}
-
-/* Portrait shows the mode icon only; landscape shows the icon and the mode name. */
-@media (orientation: portrait) {
-  .modePillBtn .mpLabel {
-    display: none;
-  }
-  .modePillBtn {
-    padding: 0 8px !important;
-  }
-}
-
+/* Regular Chat 6-Mode menu. The mode button is an icon button in the composer row (see .composer-actions in remote-a.css). */
 .modeMenu {
   display: grid;
   /* minmax(0, …) lets long descriptions ellipsize instead of pushing a column off the screen. */
@@ -805,7 +784,7 @@ body.bots-only #paneSplit {
 }
 .botsShareMsg,
 .botsSpeakMsg {
-  min-height: 28px;
+  min-height: 44px;
   padding: 2px 8px;
   border-radius: 7px;
   border: 1px solid rgba(255, 255, 255, 0.14);

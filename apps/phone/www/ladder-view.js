@@ -79,8 +79,9 @@ const esc = (s) =>
  * The overlay. `getLegs` is read at each open, so the route states are current. `doc` and `win` default to the page.
  */
 export function createLadder({ getLegs = () => [], getPoolModels = () => [], doc = document, win = window } = {}) {
+  // The CursorBench rows are a labelled reference only. The chart starts empty and fills from the AA ladder.
   const baseCards = byScore(ladderCards());
-  let cards = baseCards;
+  let cards = [];
   let root = null;
   let served = [];
   const PREFS_KEY = "iris.ladder.prefs";
@@ -102,7 +103,12 @@ export function createLadder({ getLegs = () => [], getPoolModels = () => [], doc
   const savedPrefs = readJson(PREFS_KEY) || {};
   /** Dots are always coloured by company; vertical chart regions are shaded by performance band. */
   const colourMode = "company";
-  let category = typeof savedPrefs.category === "string" ? savedPrefs.category : "aa_coding_agent";
+  // The chart opens on the Artificial Analysis coding ladder. A saved CursorBench choice does not bring it back as the
+  // default, since CursorBench is a reference only.
+  let category =
+    typeof savedPrefs.category === "string" && savedPrefs.category !== "cursorbench"
+      ? savedPrefs.category
+      : "aa_coding_agent";
   let showNames = savedPrefs.showNames === true;
   let showLines = savedPrefs.showLines !== false;
   let dataDate = "";
@@ -309,7 +315,7 @@ export function createLadder({ getLegs = () => [], getPoolModels = () => [], doc
         [
           "Independent Sources",
           [
-            ["cursorbench", "CursorBench 4.0"],
+            ["cursorbench", "CursorBench 4.0 (reference only)"],
             ["swebench", "SWE-bench Resolved"],
             ["aider", "Aider Polyglot"],
             ["toolathlon", "Toolathlon"],
@@ -684,6 +690,11 @@ export function createLadder({ getLegs = () => [], getPoolModels = () => [], doc
 
   function repaint() {
     if (!root) return;
+    if (!cards.length) {
+      // Until the AA ladder loads, the chart says so. It never draws CursorBench rows in its place.
+      root.innerHTML = `<div class="lhead"><h2>Model ladder</h2>${closeButtonHtml({ cls: "lclose" })}</div><div class="ldetail">Loading the Artificial Analysis ladder…</div>`;
+      return;
+    }
     root.innerHTML = markup(colourMode);
     root.classList.toggle("names", showNames);
     root.classList.toggle("no-lines", !showLines);
@@ -955,5 +966,12 @@ export function createLadder({ getLegs = () => [], getPoolModels = () => [], doc
     return true;
   };
 
-  return { open, close, isOpen: () => root !== null };
+  /** Recomputes which vendors are served, and repaints, when a status that changes them arrives while the chart is open. */
+  function refresh() {
+    if (!root) return;
+    served = servedVendors(getLegs(), getPoolModels());
+    repaint();
+  }
+
+  return { open, close, refresh, isOpen: () => root !== null };
 }

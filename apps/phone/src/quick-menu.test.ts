@@ -146,6 +146,12 @@ describe("the pinned quick actions live behind one icon button, not above the te
     expect(composer).not.toContain('id="quickChips"');
     expect(composer).not.toContain('id="quickActionsBtn"');
   });
+
+  it("draws no chip row above the text box in landscape either, and no CSS for one", () => {
+    const cssB = readFileSync(join(www, "css", "remote-b.css"), "utf8");
+    expect(html).not.toContain('id="composerChips"');
+    expect(cssB).not.toContain(".composerChips");
+  });
 });
 
 describe("icon-first chrome: icon only in portrait, icon and title in landscape", () => {
@@ -172,8 +178,12 @@ describe("icon-first chrome: icon only in portrait, icon and title in landscape"
     expect(cssB).not.toMatch(/@media \(orientation: landscape\) \{[^}]*\.itLabel/);
   });
 
-  it("uses the same rule for the mode pill: icon in portrait, icon and name in landscape", () => {
-    expect(bots).toMatch(/@media \(orientation: portrait\) \{\s*\.modePillBtn \.mpLabel \{/);
-    expect(bots).not.toMatch(/max-width: 480px\) \{\s*\.modePillBtn \.mpLabel/);
+  it("uses the same rule for the mode button: icon in portrait, icon and name in landscape", () => {
+    const html = readFileSync(join(www, "index.html"), "utf8");
+    const at = html.indexOf('id="planModeBtn"');
+    const button = html.slice(at, html.indexOf("</button>", at));
+    expect(button).toMatch(/class="iconTitleBtn"/);
+    expect(button).toMatch(/<span class="itLabel">Agent<\/span>/);
+    expect(bots).not.toMatch(/\.modePillBtn/);
   });
 });

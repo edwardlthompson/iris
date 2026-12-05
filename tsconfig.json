@@ -17,6 +17,7 @@
     { "path": "./packages/pool" },
     { "path": "./packages/router" },
     { "path": "./apps/remote" },
-    { "path": "./packages/handoff" }
+    { "path": "./packages/handoff" },
+    { "path": "./packages/usage" }
   ]
 }

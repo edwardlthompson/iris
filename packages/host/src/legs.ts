@@ -24,6 +24,13 @@ import { applyUsageHolds, familyOf } from "./quota-holds.js";
 import { readActionsMinutes } from "./actions-minutes.js";
 import { claudeUsageRow } from "./claude-usage-row.js";
 import { fetchVeniceLiveInventory } from "./venice-featured.js";
+import { readVeniceKey } from "./venice-key.js";
+import {
+  chooseVeniceModels,
+  recallVeniceModels,
+  rememberVeniceModels,
+  veniceHome,
+} from "./venice-models-cache.js";
 import { pickBestAvailable } from "@iris/router";
 
 const execFileAsync = promisify(execFile);
@@ -201,7 +208,7 @@ export async function snapshotLegs() {
       };
     }
     if (meta.id === "venice") {
-      const on = Boolean(process.env.VENICE_API_KEY?.trim());
+      const on = Boolean(readVeniceKey());
       return {
         id: meta.id,
         label: meta.label,
@@ -233,9 +240,7 @@ export async function snapshotLegs() {
       };
     }
     if (meta.id === "opencode" || meta.id === "aider" || meta.id === "cline") {
-      const on = Boolean(
-        process.env.DEEPSEEK_API_KEY?.trim() || process.env.VENICE_API_KEY?.trim(),
-      );
+      const on = Boolean(process.env.DEEPSEEK_API_KEY?.trim() || readVeniceKey());
       return {
         id: meta.id,
         label: meta.label,
@@ -352,8 +357,16 @@ export async function snapshotLegs() {
       h5Disabled: true,
     });
   }
-  const veniceKey = process.env.VENICE_API_KEY?.trim() || "";
+  const veniceKey = readVeniceKey();
   const veniceLive = veniceKey ? await fetchVeniceLiveInventory(veniceKey).catch(() => null) : null;
+  // The live list is saved, so a Venice outage keeps the models this key reaches on the ladder. Without it the
+  // pool would fall back to a short list with no Anthropic, OpenAI or Google models.
+  const veniceLiveIds = veniceLive?.models ?? [];
+  if (veniceKey) rememberVeniceModels(veniceHome(), veniceLiveIds);
+  const veniceIds = chooseVeniceModels(
+    veniceLiveIds,
+    veniceKey ? recallVeniceModels(veniceHome()) : [],
+  );
   if (veniceKey) {
     const usd =
       veniceLive?.usdBalance != null ? `$${veniceLive.usdBalance.toFixed(2)} USD` : "Connected";
@@ -404,6 +417,7 @@ export async function snapshotLegs() {
     antiOn: antigravityCli.ready,
     grokOn: grokCli.ready,
     poolOn: true,
+    poolModels: veniceIds.map((id) => `venice/${id}`),
     creditsOut: creditHolds(Date.now()),
   });
   return {
@@ -412,8 +426,8 @@ export async function snapshotLegs() {
     cursor,
     models: inventory,
     poolModels:
-      veniceLive && veniceLive.models.length > 0
-        ? veniceLive.models.map((id) => `venice/${id}`)
+      veniceIds.length > 0
+        ? veniceIds.map((id) => `venice/${id}`)
         : ["venice/zai-org-glm-5.3", "venice/deepseek-v4.1-flash", "venice/qwen-3.6-plus"],
     usage,
     antiGroups,

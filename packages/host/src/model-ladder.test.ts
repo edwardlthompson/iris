@@ -93,6 +93,22 @@ describe("fallback chain", () => {
   it("picks the first funded model and never a drained one when something is funded", () => {
     const picked = pickDownLadder("max", { ...LIVE_QUOTA, claudeOn: false });
     expect(picked.remainingPct).toBeGreaterThan(0);
-    expect(picked.id).toBe("ag:claude-opus-5.5:high");
+    // AA scores Gemini 4 Neon (54.0) above Opus 5.5 High (53.2), so Neon is the top funded Max-band model.
+    expect(picked.id).toBe("ag:gemini-4-neon");
+  });
+});
+
+describe("efficiency fallback", () => {
+  it("leaves out a model that a cheaper model beats on AA, so no tokens go to it", () => {
+    const ids = fallbackOrder("max", LIVE_QUOTA).map((m) => m.id);
+    // Gemini 4 Neon scores higher than Opus 5.5 High on AA and costs less per million output tokens ($15 vs $20).
+    expect(ids).toContain("ag:gemini-4-neon");
+    expect(ids).not.toContain("ag:claude-opus-5.5:high");
+  });
+
+  it("keeps the model that no cheaper model beats", () => {
+    // Fable 5.2 has the top AA score in the Max band, so nothing beats it on score and price.
+    const ids = fallbackOrder("max", LIVE_QUOTA).map((m) => m.id);
+    expect(ids).toContain("claude:fable-5.2");
   });
 });

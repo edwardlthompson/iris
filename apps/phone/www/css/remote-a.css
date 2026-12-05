@@ -12,18 +12,17 @@
   header { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: var(--panel, #252526); border-bottom: 1px solid var(--line, #333); min-width: 0; }
   /* Header status dot: green connected, red disconnected. Replaces the bell. */
   /* The connection dot is the menu button: tap for status, legs, reload and disconnect. */
-  .connDot { flex: none; position: relative; width: 36px; height: 36px; padding: 0; margin: 0; display: flex; align-items: center; justify-content: center; background: transparent; border: none; border-radius: 8px; }
+  .connDot { flex: none; position: relative; width: 44px; height: 44px; padding: 0; margin: 0; display: flex; align-items: center; justify-content: center; background: transparent; border: none; border-radius: 8px; }
   .connDot:active { background: var(--line, #333); }
   .connCore { display: block; width: 12px; height: 12px; border-radius: 50%; background: #f44747; box-shadow: 0 0 0 3px rgba(244, 71, 71, 0.18); transition: background .2s, box-shadow .2s; }
   .connDot.ok .connCore { background: var(--ok, #3fb950); box-shadow: 0 0 0 3px rgba(63, 185, 80, 0.2); }
-  .iconBtn { flex: none; width: 36px; height: 36px; padding: 0; display: flex; align-items: center; justify-content: center; color: var(--muted, #bbb); background: transparent; border: none; border-radius: 8px; position: relative; }
+  .iconBtn { flex: none; width: 44px; height: 44px; padding: 0; display: flex; align-items: center; justify-content: center; color: var(--muted, #bbb); background: transparent; border: none; border-radius: 8px; position: relative; }
   .iconBtn:active { background: var(--line, #333); }
   .connDot.unread::after { content: ""; position: absolute; top: 4px; right: 4px; width: 9px; height: 9px; border-radius: 50%; background: #ff2a2a; box-shadow: 0 0 0 2px var(--deep, #111); }
   .seg { display: flex; flex: 1; min-width: 0; border: 1px solid var(--line, #3c3c3c); border-radius: 8px; overflow: hidden; justify-content: stretch; }
   .seg button { border: none; border-radius: 0; padding: 5px 7px; background: var(--ctl, #2d2d2d); font-size: 12.5px; flex: 1; }
   .seg button.on { background: var(--accent, #0e639c); }
-  #sendMode { flex: none; width: 36px; height: 36px; padding: 0; display: flex; align-items: center; justify-content: center; background: var(--ctl, #2d2d2d); border: 1px solid var(--line, #3c3c3c); border-radius: 8px; color: var(--muted, #bbb); }
-  #sendMode[data-mode="steer"] { color: var(--ok, #7ee787); border-color: #2ea043; background: var(--ctl, #2d2d2d); }
+  #sendMode[data-mode="steer"] { color: var(--ok, #7ee787); border-color: #2ea043; }
   /* Slash preview: the command's description above the text box (row 79). */
   #slashPreview { margin: 0 0 6px; padding: 8px 10px; border-radius: 8px; background: var(--ctl, #2d2d2d); font-size: 13px; line-height: 1.35; }
   #slashPreview[hidden] { display: none; }
@@ -81,7 +80,7 @@
   .runCount { flex: 1; min-width: 0; color: var(--link, #8ab4f8); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .runChevron { flex: none; color: var(--link, #8ab4f8); }
   .runCard.is-open .runChevron { transform: rotate(180deg); }
-  .runStop { flex: none; min-height: 22px; background: #a32020; border-color: #c44; color: var(--on-accent, #fff); padding: 0 8px; font-size: 11.5px; line-height: 1.2; }
+  .runStop { flex: none; min-height: 44px; background: #a32020; border-color: #c44; color: var(--on-accent, #fff); padding: 0 8px; font-size: 11.5px; line-height: 1.2; }
   .runList { display: none; margin: 8px 0 0; padding: 0; list-style: none; }
   .runCard.is-open .runList { display: block; }
   .runRow { display: flex; align-items: baseline; gap: 8px; padding: 4px 0; font-size: 12px; font-weight: 450; }
@@ -163,17 +162,26 @@
   #chatTools { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; min-width: 0; }
   #chatTools[hidden], .row.composer[hidden], #usageBar[hidden] { display: none !important; }
   #chatTools::-webkit-scrollbar { display: none; }
-  #chatTools button { font-size: 12.5px; padding: 3px 10px; border-radius: 14px; flex: none; white-space: nowrap; }
+  #chatTools button { font-size: 12.5px; padding: 3px 10px; min-height: 44px; border-radius: 14px; flex: none; white-space: nowrap; }
   #chatTools #pickModel { flex: 0 1 auto; min-width: 84px; overflow: hidden; text-overflow: ellipsis; }
   
   #composerDock { display: flex; align-items: center; gap: 8px; min-width: 0; padding-top: 2px; margin-top: 6px; }
-  /* Every action button is 36 by 36 px (row 71). */
-  .composer-actions > button { width: 36px; height: 36px; padding: 0; display: flex; align-items: center; justify-content: center; flex: none; }
+  /* Every button under the message box has one look (row 71): the same 44 by 44 px square, surface, border, radius and
+     icon colour. Only a state changes it (Steer, Listening, a non-Agent mode); Send stays the accent primary. */
+  .composer-actions > button { width: 44px; height: 44px; padding: 0; display: flex; align-items: center; justify-content: center; flex: none; background: var(--ctl, #2d2d2d); border: 1px solid var(--line, #3c3c3c); border-radius: 8px; color: var(--muted, #bbb); }
+  .composer-actions > button.on { color: var(--link, #9cc8ff); border-color: var(--link, #9cc8ff); }
+  /* Landscape: each action under the message box shows its title beside the icon. Portrait keeps icons only.
+     The id rules in remote-a.css and remote-b.css (#sendMode, #img, #dictate) set a 44px width
+     and 0 padding. An id outranks a class, so the width and padding here need !important to win. */
+  @media (orientation: landscape) {
+    .composer-actions > button.iconTitleBtn { width: auto !important; min-width: 44px; padding: 0 10px !important; }
+    .composer-actions { flex-wrap: wrap; }
+  }
   #uiBuild { flex: none; font-size: 11px; color: #777; font-variant-numeric: tabular-nums; letter-spacing: 0.02em; padding: 0 2px; }
   #usageBar { display: flex; align-items: center; justify-content: safe center; gap: 6px; padding: 0; min-width: 0; flex: 1; overflow-x: auto; overscroll-behavior-x: contain; touch-action: pan-x; -webkit-overflow-scrolling: touch; scroll-snap-type: x proximity; scrollbar-width: none; }
   #usageBar::-webkit-scrollbar { display: none; }
   body.files-only #uiBuild { display: inline; }
-  .uChip { flex: none; scroll-snap-align: center; display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px 3px 4px; min-height: 34px; border-radius: 17px; background: var(--ctl, #2d2d30); border: 1px solid var(--line, #3c3c40); color: var(--text2, #ddd); cursor: pointer; font-family: inherit; transition: border-color .18s ease, background .18s ease; }
+  .uChip { flex: none; scroll-snap-align: center; display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px 3px 4px; min-height: 44px; border-radius: 17px; background: var(--ctl, #2d2d30); border: 1px solid var(--line, #3c3c40); color: var(--text2, #ddd); cursor: pointer; font-family: inherit; transition: border-color .18s ease, background .18s ease; }
   .uChip:active { background: #36363b; }
   .uChip > svg { flex: none; width: 34px; height: 34px; display: block; }
   .uChip .uMark { flex: none; width: 18px; height: 18px; color: #d7e3f8; display: none; }
@@ -204,7 +212,7 @@
   .uBarFill { height: 100%; border-radius: 4px; transition: width .25s ease, background .25s ease; }
   .uBarPct { text-align: right; font-weight: 600; }
   .uBarRst { font-size: 11px; color: var(--muted, #888); white-space: nowrap; }
-  #composerToggle { flex: none; width: 36px; height: 36px; padding: 0; display: flex; align-items: center; justify-content: center; color: var(--muted, #bbb); border-radius: 8px; }
+  #composerToggle { flex: none; width: 44px; height: 44px; padding: 0; display: flex; align-items: center; justify-content: center; color: var(--muted, #bbb); border-radius: 8px; }
   #composerToggle[aria-expanded="true"] { color: var(--link, #9cc8ff); }
   .row.composer { display: flex; flex-direction: column; gap: 6px; min-width: 0; align-items: stretch; }
   .composer-actions { display: flex; gap: 8px; min-width: 0; align-items: center; padding: 2px 0; }
@@ -220,16 +228,10 @@
   #photoStrip figure { margin: 0; position: relative; }
   #photoStrip img { display: block; height: 64px; width: 64px; object-fit: cover; border-radius: 8px; background: var(--deep, #111); }
   #photoStrip button { position: absolute; top: -6px; right: -6px; width: 22px; height: 22px; padding: 0; border-radius: 11px; background: var(--deep, #111); color: var(--on-accent, #fff); }
-  #composerNewChat { color: var(--link, #9cc8ff); }
-  #img { flex: none; height: 40px; width: 40px; padding: 0; display: flex; align-items: center; justify-content: center; color: var(--muted, #bbb); }
   #mic { display: none; }
-  body.voice #mic { flex: none; height: 40px; width: 40px; padding: 0; display: flex; align-items: center; justify-content: center; color: var(--muted, #bbb); }
+  body.voice #mic { flex: none; height: 44px; width: 44px; padding: 0; display: flex; align-items: center; justify-content: center; color: var(--muted, #bbb); }
   #mic.on { color: var(--on-accent, #fff); background: var(--bad, #c33); border-color: var(--bad, #e55); animation: pulse 1.2s ease-in-out infinite; }
-  #send { flex: none; height: 36px; padding: 0 16px; margin-left: auto; background: var(--accent, #0e639c); border-color: var(--accent2, #1177bb); color: var(--on-accent, #fff); font-weight: 600; }
-  /* Clipboard icons stay in ⋯ menu on phones; show inline when there is room. */
-  @media (max-width: 520px) {
-    #clipPush, #clipPull { display: none; }
-  }
+  #send { flex: none; height: auto; min-height: 44px; min-width: max-content; padding: 6px 18px; line-height: 1.25; overflow: visible; margin-left: auto; background: var(--accent, #0e639c); border-color: var(--accent2, #1177bb); color: var(--on-accent, #fff); font-weight: 600; }
   /* Files tab = reading only — no chat composer / History tools. Dock stays for usage. */
   body.files-only footer #composerPanel,
   body.files-only footer #presenceBar,
@@ -288,4 +290,4 @@
   }
   /* A meter showing an old reading from a closed app is dimmed, so no one reads it as live. */
   .uChip.uStale { opacity: 0.62; }
-  .escalateBtn { margin-top: 6px; padding: 6px 12px; min-height: 36px; border-radius: 999px; border: 1px solid #3a3f49; background: transparent; color: #aab0bb; font-size: 12px; }
+  .escalateBtn { margin-top: 6px; padding: 6px 12px; min-height: 44px; border-radius: 999px; border: 1px solid #3a3f49; background: transparent; color: #aab0bb; font-size: 12px; }

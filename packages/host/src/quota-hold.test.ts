@@ -93,10 +93,11 @@ describe("checkCliReply", () => {
 });
 
 describe("a spent quota moves the prompt to the next model", () => {
-  it("skips the held models, so the Claude Code model comes first on the savings band", () => {
-    // The savings band is ordered by AA score: Antigravity Claude leads, Claude Haiku follows.
+  it("skips the held models, so the Claude Code model comes first on the balanced band", () => {
+    // Antigravity Claude has no AA price, so it sits in the balanced band, the last-resort tier. Its AA score is the
+    // highest here, so it leads that band while its quota lasts.
     const aa: AaScores = { claude: 60, [canonicalModelKey("Claude Haiku 5.5")]: 48 };
-    expect(fallbackOrder("savings", QUOTA, aa)[0]?.id).toBe("ag:claude");
+    expect(fallbackOrder("balanced", QUOTA, aa)[0]?.id).toBe("ag:claude");
     const held = Object.fromEntries(
       quotaGroupIds(antigravityClaude(), QUOTA).map((id) => [id, 100]),
     );

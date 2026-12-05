@@ -1,0 +1,377 @@
+import { mkdtemp, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { ImageBenchLog } from "@iris/ledger";
+import { FakeImageEngine, type FetchLike } from "@iris/pool";
+import { createImageService, discoverLocalEngines } from "./image-service.js";
+
+async function service(engines: FakeImageEngine[]) {
+  const dir = await mkdtemp(path.join(tmpdir(), "iris-svc-"));
+  const svc = createImageService({
+    dir,
+    discover: async () => engines,
+    probe: async () => ({
+      gpu: null,
+      ramMb: null,
+      cpuCores: null,
+      arch: null,
+      unifiedMemory: false,
+      freeDiskMb: null,
+      probedAt: 0,
+    }),
+  });
+  const sent: Array<Record<string, unknown>> = [];
+  const send = (r: Record<string, unknown>) => void sent.push(r);
+  return { dir, svc, sent, send };
+}
+
+describe("image service", () => {
+  it("saves a ComfyUI models folder and lists each model with the engines that hold it", async () => {
+    const folder = await mkdtemp(path.join(tmpdir(), "iris-models-"));
+    const eng = new FakeImageEngine({
+      id: "comfyui",
+      info: { models: ["v1-5-pruned-emaonly.safetensors"] },
+    });
+    const { svc, sent, send } = await service([eng]);
+    await svc.handle({ type: "image_models_folder", folder }, send);
+    expect(sent[sent.length - 1]).toMatchObject({ type: "image_models", folder });
+    await svc.handle({ type: "image_models" }, send);
+    const view = sent[sent.length - 1] as {
+      models: Array<{ id: string; state: string; seenByEngine: boolean }>;
+    };
+    expect(view.models.find((m) => m.id === "sd15")).toMatchObject({
+      state: "missing",
+      seenByEngine: true,
+    });
+    expect(view.models.find((m) => m.id === "sdxl-turbo")).toMatchObject({
+      state: "missing",
+      seenByEngine: false,
+    });
+  });
+
+  it("keeps a saved models folder with its own service, not with the next one", async () => {
+    const folder = await mkdtemp(path.join(tmpdir(), "iris-models-"));
+    const first = await service([]);
+    await first.svc.handle({ type: "image_models_folder", folder }, first.send);
+    const second = await service([]);
+    await second.svc.handle({ type: "image_models" }, second.send);
+    expect(second.sent[second.sent.length - 1]).toMatchObject({
+      type: "image_models",
+      folder: null,
+    });
+  });
+
+  it("refuses a models folder that is not on this computer", async () => {
+    const { svc, sent, send } = await service([]);
+    await svc.handle(
+      { type: "image_models_folder", folder: path.join(tmpdir(), "iris-no-such-folder-xyz") },
+      send,
+    );
+    expect(sent[sent.length - 1]).toMatchObject({ type: "image_error", kind: "models" });
+  });
+
+  it("answers a model download request with an error when no folder is set", async () => {
+    const { svc, sent, send } = await service([]);
+    await svc.handle({ type: "image_install", id: "sd15" }, send);
+    expect(sent[sent.length - 1]).toMatchObject({
+      type: "image_error",
+      kind: "models",
+      reason: expect.stringMatching(/models folder/),
+    });
+  });
+
+  it("starts in Safe mode and lists engines it finds", async () => {
+    const { svc, sent, send } = await service([new FakeImageEngine({ id: "fake" })]);
+    await svc.handle({ type: "image_state" }, send);
+    expect(sent[0]).toMatchObject({ type: "image_state", unrestricted: false });
+    expect((sent[0]?.engines as Array<{ id: string }>)[0]?.id).toBe("fake");
+  });
+
+  it("turns Unrestricted on only when asked, and keeps it after a restart", async () => {
+    const { dir, svc, send } = await service([]);
+    await svc.handle({ type: "image_settings", unrestricted: true }, send);
+    const again = createImageService({
+      dir,
+      discover: async () => [],
+      probe: async () => ({
+        gpu: null,
+        ramMb: null,
+        cpuCores: null,
+        arch: null,
+        unifiedMemory: false,
+        freeDiskMb: null,
+        probedAt: 0,
+      }),
+    });
+    const sent: Array<Record<string, unknown>> = [];
+    await again.handle({ type: "image_state" }, (r) => void sent.push(r));
+    expect(sent[0]?.unrestricted).toBe(true);
+  });
+
+  it("generates, lists the gallery, and sends an image on request", async () => {
+    const { svc, sent, send } = await service([new FakeImageEngine({ id: "fake" })]);
+    await svc.handle({ type: "image_generate", threadId: "t1", prompt: "a fox" }, send);
+    const done = sent.find((m) => m.type === "image_done") as {
+      receipts: Array<{ id: string }>;
+      notice: string;
+    };
+    expect(done.notice).toBe("Image ready");
+    expect(sent.some((m) => m.type === "image_progress")).toBe(true);
+
+    await svc.handle({ type: "image_list", threadId: "t1" }, send);
+    const list = sent.find((m) => m.type === "image_list") as { receipts: unknown[] };
+    expect(list.receipts).toHaveLength(1);
+
+    await svc.handle({ type: "image_get", id: done.receipts[0]!.id }, send);
+    expect(sent.find((m) => m.type === "image_data")).toBeTruthy();
+  });
+
+  it("never includes the prompt in the notice text", async () => {
+    const { svc, sent, send } = await service([new FakeImageEngine({ id: "fake" })]);
+    await svc.handle({ type: "image_settings", unrestricted: true }, send);
+    await svc.handle({ type: "image_generate", threadId: "t", prompt: "a secret garden" }, send);
+    const done = sent.find((m) => m.type === "image_done") as { notice: string };
+    expect(done.notice).toBe("Image ready");
+    expect(done.notice).not.toContain("secret");
+  });
+
+  it("reports a blocked prompt as an error without calling any engine", async () => {
+    const eng = new FakeImageEngine({ id: "fake" });
+    const { svc, sent, send } = await service([eng]);
+    await svc.handle(
+      { type: "image_generate", threadId: "t", prompt: "nude photo of Taylor Swift" },
+      send,
+    );
+    expect(sent.at(-1)).toMatchObject({ type: "image_error", kind: "blocked" });
+    expect(eng.runs).toBe(0);
+  });
+
+  it("says so when no engine is reachable", async () => {
+    const { svc, sent, send } = await service([]);
+    await svc.handle({ type: "image_generate", threadId: "t", prompt: "a fox" }, send);
+    expect(sent.at(-1)).toMatchObject({ type: "image_error", kind: "no-engine" });
+  });
+
+  it("records a keep or discard as a quality row", async () => {
+    const { dir, svc, sent, send } = await service([new FakeImageEngine({ id: "fake" })]);
+    await svc.handle({ type: "image_generate", threadId: "t", prompt: "a photo of a lake" }, send);
+    const done = sent.find((m) => m.type === "image_done") as { receipts: Array<{ id: string }> };
+    await svc.handle({ type: "image_rate", id: done.receipts[0]!.id, keep: false }, send);
+    const rows = await new ImageBenchLog(dir).read();
+    expect(rows.at(-1)).toMatchObject({ quality: 0, category: "photo" });
+  });
+
+  it("refuses a second run while one is going, and Stop ends it", async () => {
+    const slow = new FakeImageEngine({ id: "slow", delayMs: 60 });
+    const { svc, sent, send } = await service([slow]);
+    const first = svc.handle({ type: "image_generate", threadId: "t", prompt: "a fox" }, send);
+    await new Promise((r) => setTimeout(r, 10));
+    await svc.handle({ type: "image_generate", threadId: "t", prompt: "a cat" }, send);
+    expect(sent.some((m) => m.type === "image_error" && /already/.test(String(m.reason)))).toBe(
+      true,
+    );
+    await first;
+  });
+});
+
+describe("discoverLocalEngines", () => {
+  it("lists only the engines that answer on their usual port", async () => {
+    const f: FetchLike = async (url) => {
+      if (url.includes(":7860/")) return new Response("ok", { status: 200 });
+      throw new Error("ECONNREFUSED");
+    };
+    const found = await discoverLocalEngines(f);
+    expect(found.map((e) => e.id)).toEqual(["a1111"]);
+  });
+
+  it("returns nothing when no engine answers", async () => {
+    const f: FetchLike = async () => {
+      throw new Error("ECONNREFUSED");
+    };
+    expect(await discoverLocalEngines(f)).toEqual([]);
+  });
+});
+
+describe("image service: measuring and hardware", () => {
+  const smallGpu = async () => ({
+    gpu: { vendor: "nvidia" as const, name: "x", vramTotalMb: 3000, vramFreeMb: 3000 },
+    ramMb: 16000,
+    cpuCores: 8,
+    arch: "x64",
+    unifiedMemory: false,
+    freeDiskMb: null,
+    probedAt: 0,
+  });
+
+  it("shows the cost of measuring first, and runs nothing until confirmed", async () => {
+    const eng = new FakeImageEngine({ id: "cloud", kind: "cloud" });
+    const dir = await mkdtemp(path.join(tmpdir(), "iris-svc-"));
+    const svc = createImageService({ dir, discover: async () => [eng], probe: smallGpu });
+    const sent: Array<Record<string, unknown>> = [];
+    await svc.handle({ type: "image_measure" }, (r) => void sent.push(r));
+    expect(sent[0]?.type).toBe("image_measure_plan");
+    expect((sent[0]?.plan as { totalCostUsd: number }).totalCostUsd).toBeGreaterThan(0);
+    expect(eng.runs).toBe(0);
+  });
+
+  it("measures within the cap once confirmed", async () => {
+    const eng = new FakeImageEngine({ id: "local" });
+    const dir = await mkdtemp(path.join(tmpdir(), "iris-svc-"));
+    const svc = createImageService({ dir, discover: async () => [eng], probe: smallGpu });
+    const sent: Array<Record<string, unknown>> = [];
+    await svc.handle({ type: "image_measure", confirm: true, capUsd: 0 }, (r) => void sent.push(r));
+    expect(sent.at(-1)?.type).toBe("image_measure_done");
+    expect(eng.runs).toBeGreaterThan(0);
+  });
+
+  it("gives the phone one line about the hardware and no more", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "iris-svc-"));
+    const svc = createImageService({ dir, discover: async () => [], probe: smallGpu });
+    const sent: Array<Record<string, unknown>> = [];
+    await svc.handle({ type: "image_state" }, (r) => void sent.push(r));
+    expect(sent[0]?.hardware).toBe("3 GB video memory (under-6)");
+    expect(JSON.stringify(sent[0])).not.toContain("nvidia");
+  });
+
+  it("skips a local engine whose models do not fit, but never blocks when memory is unknown", async () => {
+    const big = new FakeImageEngine({ id: "big", info: { models: ["flux1-dev.safetensors"] } });
+    const small = new FakeImageEngine({ id: "small", info: { models: ["sd15.safetensors"] } });
+    const dir = await mkdtemp(path.join(tmpdir(), "iris-svc-"));
+    const svc = createImageService({ dir, discover: async () => [big, small], probe: smallGpu });
+    const sent: Array<Record<string, unknown>> = [];
+    await svc.handle(
+      { type: "image_generate", threadId: "t", prompt: "a fox" },
+      (r) => void sent.push(r),
+    );
+    expect(big.runs).toBe(0);
+    expect(small.runs).toBe(1);
+
+    // A new folder: no probe is cached in it yet, so the unknown memory is read live.
+    const unknown = createImageService({
+      dir: await mkdtemp(path.join(tmpdir(), "iris-svc-")),
+      discover: async () => [big],
+      probe: async () => ({ ...(await smallGpu()), gpu: null }),
+    });
+    await unknown.handle(
+      { type: "image_generate", threadId: "t", prompt: "a fox" },
+      (r) => void sent.push(r),
+    );
+    expect(big.runs).toBe(1);
+  });
+});
+
+describe("image service: memory of the card", () => {
+  const card =
+    (over: { totalMb: number; freeMb?: number; heldByOthersMb?: number }) => async () => ({
+      gpu: {
+        vendor: "nvidia" as const,
+        name: "test card",
+        vramTotalMb: over.totalMb,
+        vramFreeMb: over.freeMb ?? over.totalMb,
+        heldByOthersMb: over.heldByOthersMb ?? null,
+      },
+      ramMb: 16000,
+      cpuCores: 8,
+      arch: "x64",
+      unifiedMemory: false,
+      freeDiskMb: null,
+      probedAt: 0,
+    });
+  const memoryFile = async (dir: string) =>
+    JSON.parse(await readFile(path.join(dir, "image-hardware.json"), "utf8")) as {
+      memory: {
+        learned: Record<string, { precision: string | null; resolutionCap: number | null }>;
+        measuredPeakMb: Record<string, number>;
+      };
+    };
+  const FLUX = "flux1-dev.safetensors";
+
+  it("keeps the probe in the image folder, so a later service reads it without probing again", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "iris-svc-"));
+    const first = createImageService({
+      dir,
+      discover: async () => [],
+      probe: card({ totalMb: 3000 }),
+    });
+    await first.handle({ type: "image_state" }, () => {});
+    const later = createImageService({
+      dir,
+      discover: async () => [],
+      probe: async () => {
+        throw new Error("probed again");
+      },
+    });
+    const sent: Array<Record<string, unknown>> = [];
+    await later.handle({ type: "image_state" }, (r) => void sent.push(r));
+    expect(sent[0]?.hardware).toBe("3 GB video memory (under-6)");
+  });
+
+  it("remembers an out-of-memory step-down, so the next start uses smaller settings", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "iris-svc-"));
+    const engine = new FakeImageEngine({
+      id: "local",
+      info: { models: [FLUX] },
+      failWith: "out of memory",
+    });
+    const svc = createImageService({
+      dir,
+      discover: async () => [engine],
+      probe: card({ totalMb: 24000 }),
+    });
+    const sent: Array<Record<string, unknown>> = [];
+    await svc.handle(
+      { type: "image_generate", threadId: "t", prompt: "a fox" },
+      (r) => void sent.push(r),
+    );
+    expect(String(sent.at(-1)?.reason)).toMatch(/Out of memory: smaller images\./);
+    const saved = await memoryFile(dir);
+    expect(saved.memory.learned[FLUX]).toMatchObject({ precision: "fp16", resolutionCap: 512 });
+  });
+
+  it("records the video memory a run used, when the card was idle before it", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "iris-svc-"));
+    const engine = new FakeImageEngine({ id: "local", info: { models: [FLUX] } });
+    // Reads: the card before the run, then during it.
+    const readings = [500, 6100];
+    const svc = createImageService({
+      dir,
+      discover: async () => [engine],
+      probe: card({ totalMb: 12000 }),
+      gpuUsedMb: async () => readings.shift() ?? null,
+    });
+    const sent: Array<Record<string, unknown>> = [];
+    await svc.handle(
+      { type: "image_generate", threadId: "t", prompt: "a fox" },
+      (r) => void sent.push(r),
+    );
+    expect(sent.at(-1)?.type).toBe("image_done");
+    expect((await memoryFile(dir)).memory.measuredPeakMb).toEqual({ [`${FLUX}|fp8`]: 6100 });
+  });
+
+  it("does not record a run when another load was already on the card", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "iris-svc-"));
+    const engine = new FakeImageEngine({ id: "local", info: { models: [FLUX] } });
+    const readings = [5000, 9000];
+    const svc = createImageService({
+      dir,
+      discover: async () => [engine],
+      probe: card({ totalMb: 12000 }),
+      gpuUsedMb: async () => readings.shift() ?? null,
+    });
+    await svc.handle({ type: "image_generate", threadId: "t", prompt: "a fox" }, () => {});
+    expect((await memoryFile(dir)).memory.measuredPeakMb).toEqual({});
+  });
+
+  it("says how much video memory other programs hold, in the one line", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "iris-svc-"));
+    const svc = createImageService({
+      dir,
+      discover: async () => [],
+      probe: card({ totalMb: 12000, freeMb: 5000, heldByOthersMb: 3000 }),
+    });
+    const sent: Array<Record<string, unknown>> = [];
+    await svc.handle({ type: "image_state" }, (r) => void sent.push(r));
+    expect(sent[0]?.hardware).toBe("5 GB video memory (under-6) · 3 GB used by other programs");
+  });
+});

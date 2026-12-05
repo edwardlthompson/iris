@@ -1,0 +1,177 @@
+/* Images tab: one prompt box over local and cloud engines. 44px taps (docs/ux-ui-guidelines.md). */
+body.images-only footer #composerPanel,
+body.images-only footer #presenceBar,
+body.images-only #paneSplit {
+  display: none !important;
+}
+
+#imagesView.active {
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  background: var(--bg, #0e101a);
+}
+
+.imgWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+}
+
+.imgTop {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.imgTop .imgBtn {
+  margin-left: auto;
+}
+
+.imgBadge {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #b3261e;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.imgRow {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.imgRow select,
+.imgRow input,
+.imgBtn {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+}
+
+.imgRow select {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+
+.imgPrimary {
+  background: var(--accent, #2ea8ff);
+  color: #04121f;
+  font-weight: 600;
+}
+
+.imgPrimary:disabled {
+  opacity: 0.45;
+}
+
+#imgPrompt {
+  min-height: 88px;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.04);
+  color: inherit;
+  font: inherit;
+}
+
+.imgRun {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.imgBar {
+  flex: 1;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.imgBar i {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--accent, #2ea8ff);
+}
+
+.imgNote,
+.imgEmpty {
+  margin: 0;
+  opacity: 0.8;
+  font-size: 14px;
+}
+
+.mdlRows {
+  display: grid;
+  gap: 2px;
+}
+
+.mdlRow {
+  display: grid;
+  gap: 6px;
+  padding: 10px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.mdlRow > b {
+  font-size: 15px;
+}
+
+.mdlRow .imgBtn {
+  justify-self: start;
+  min-height: 44px;
+}
+
+#mdlFolder {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 44px;
+}
+
+.imgErr {
+  margin: 0;
+  color: #ff8a80;
+  font-size: 14px;
+}
+
+.imgGallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 8px;
+}
+
+.imgThumb {
+  min-height: 140px;
+  padding: 0;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.04);
+  color: inherit;
+  overflow: hidden;
+}
+
+.imgThumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.imgBlur img {
+  filter: blur(24px);
+}
+
+.imgCheck {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}

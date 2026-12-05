@@ -91,17 +91,15 @@ export function byScore(cards) {
   return [...cards].sort((a, b) => b.score - a.score || a.cost - b.cost);
 }
 
-/** A leg has quota room when the host says so: quotaRoom, or the leg's quotaOk flag where there is no quotaRoom. */
-function hasRoom(leg) {
-  return (leg.quotaRoom ?? leg.quotaOk) === true;
-}
-
-/** The vendors whose legs are connected and have quota room now, or are served by the Venice pool. */
+/**
+ * The vendors the user has access to: a connected leg (its key or login is there), or a model the Venice pool serves.
+ * Quota does not count. A program that is out of tokens for now stays lit, because the user still has it.
+ */
 export function servedVendors(legs, poolModels = []) {
   const out = [];
   for (const leg of legs || []) {
     const vendor = LEG_VENDOR[leg.id];
-    if (leg.connected && hasRoom(leg) && vendor && !out.includes(vendor)) out.push(vendor);
+    if (leg.connected && vendor && !out.includes(vendor)) out.push(vendor);
   }
   for (const model of poolModels || []) {
     for (const [re, vendor] of POOL_VENDOR_MATCHERS) {

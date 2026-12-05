@@ -113,14 +113,20 @@ describe("dual pane icon", () => {
     expect(els.botsView.classes.has("active")).toBe(false);
   });
 
-  it("is an icon in the header, not a Dual pane tab title", () => {
+  it("sits last in the chat shortcut strip with an icon and a landscape title, not in the header", () => {
     const html = read("index.html");
-    expect(html).not.toMatch(/>Dual pane</);
+    const header = html.slice(html.indexOf("<header>"), html.indexOf("</header>"));
+    expect(header).not.toContain('id="tabPane"');
+    const strip = html.slice(html.indexOf('id="chatTabStrip"'), html.indexOf('id="quickMenu"'));
+    expect(strip.indexOf('id="tabPane"')).toBeGreaterThan(strip.indexOf('id="quickActionsBtn"'));
+    expect(strip.lastIndexOf("<button")).toBe(strip.indexOf('<button type="button" id="tabPane"'));
     const btn = html.slice(
       html.indexOf('id="tabPane"') - 40,
       html.indexOf("</button>", html.indexOf('id="tabPane"')),
     );
-    expect(btn).toMatch(/class="iconBtn paneToggle"/);
+    expect(btn).toMatch(/class="iconTitleBtn paneToggle"/);
+    expect(btn).toMatch(/class="itLabel">Dual pane</);
+    expect(read("css/remote-b.css")).toMatch(/#chatTabStrip #tabPane \{ margin-left: auto; \}/);
     expect(btn).toMatch(/aria-pressed="false"/);
     expect(btn).toMatch(/class="ptSingle"/);
     expect(btn).toMatch(/class="ptDual"/);
@@ -179,36 +185,22 @@ describe("pinned chips placement", () => {
     return n;
   }
 
-  it("shows every chip above the message box in landscape and keeps them in the pin menu in portrait", () => {
+  it("keeps every chip in the pin menu, and the pin button visible, in every orientation", () => {
     const menu = node("menu");
-    const row = node("row");
     const btn = node("btn");
     const chips = node("chips");
-    chips.parentNode = menu;
-    let onChange: () => void = () => {};
-    let closed = 0;
-    const landscape = {
-      matches: true,
-      addEventListener: (_t: string, fn: () => void) => {
-        onChange = fn;
-      },
-    };
-    placeQuickChips({ chips, menu, row, btn, close: () => closed++, landscape } as never);
-    expect(chips.parentNode).toBe(row);
-    expect(row.hidden).toBe(false);
-    expect(btn.hidden).toBe(true);
-    expect(closed).toBe(1);
-    landscape.matches = false;
-    onChange();
+    btn.hidden = true;
+    placeQuickChips({ chips, menu, btn } as never);
     expect(chips.parentNode).toBe(menu);
-    expect(row.hidden).toBe(true);
     expect(btn.hidden).toBe(false);
   });
 
-  it("has the composer chip row in the page", () => {
-    const html = read("index.html");
-    expect(html.indexOf('id="composerChips"')).toBeGreaterThan(html.indexOf('id="composerPanel"'));
-    expect(html.indexOf('id="composerChips"')).toBeLessThan(html.indexOf('id="text"'));
+  it("never passes a composer row or a landscape switch, so no chips land in the message box", () => {
+    const boot = read("boot.js");
+    const start = boot.indexOf("placeQuickChips({");
+    const call = boot.slice(start, boot.indexOf("});", start));
+    expect(call).not.toMatch(/\brow:|\blandscape:|\bclose:/);
+    expect(read("index.html")).not.toContain('id="composerChips"');
   });
 });
 

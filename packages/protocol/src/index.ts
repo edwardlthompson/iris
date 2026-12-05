@@ -44,3 +44,28 @@ export {
   type ParseFail,
   type ParseResult,
 } from "./parse.js";
+export {
+  ImageContentModeSchema,
+  ImageOpSchema,
+  ImageDialectSchema,
+  ImageSizeSchema,
+  EngineInfoSchema,
+  ImageJobSchema,
+  type ImageContentMode,
+  type ImageOp,
+  type ImageDialect,
+  type ImageSize,
+  type EngineInfo,
+  type ImageJob,
+  type ImageProgress,
+  type ImageResult,
+  type ImageRunInput,
+  type EngineHealth,
+  type ImageEngine,
+} from "./image.js";
+export {
+  ImageCategorySchema,
+  ImageBenchRowSchema,
+  type ImageCategory,
+  type ImageBenchRow,
+} from "./image-bench.js";

@@ -112,12 +112,16 @@ describe("the live view keeps its foot bar at a fixed height", () => {
 
   it("does not collapse the foot when it is empty", () => {
     expect(cssB).not.toMatch(/#paneLiveView \.leFoot:empty/);
-    expect(cssB).toMatch(/#paneLiveView \.leFoot \{[^}]*min-height: 40px/);
+    expect(cssB).toMatch(/#paneLiveView \.leFoot \{[^}]*min-height: var\(--foot-bar-h\)/);
+    expect(cssB).not.toMatch(/#paneLiveView \.leFoot \{[^}]*min-height: 44px/);
   });
 
   it("matches the height of the run card bar", () => {
-    const bar = cssB.match(/--foot-bar-h: (\d+)px/)?.[1];
-    expect(bar).toBe("40");
+    // One token sets both bars. The run card rests at its 44 px Stop button, 4 px above and below, and a
+    // border: 53 px. The live foot uses the same token, so both bars rest at the same height on any screen.
+    expect(cssB.match(/--foot-bar-h:/g)?.length).toBe(1);
+    const bar = cssB.match(/:root \{\s*--foot-bar-h: (\d+)px;/)?.[1];
+    expect(bar).toBe("53");
     expect(cssB).toMatch(/#runPin \.runCard \{[^}]*min-height: var\(--foot-bar-h\)/);
     expect(cssB).toMatch(/#runPin \.runCard \{[^}]*border-radius: 0/);
     expect(cssB).toMatch(/#runPin \.runHead \{[^}]*font-size: 15px/);

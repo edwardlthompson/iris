@@ -1,4 +1,5 @@
 """Sprint wrap smoke parser, probe map, and require lock."""
+
 from __future__ import annotations
 
 import json
@@ -12,10 +13,10 @@ LIB = Path(__file__).resolve().parent.parent / "scripts" / "lib"
 if str(LIB) not in sys.path:
     sys.path.insert(0, str(LIB))
 
-from sprint_smoke import run  # noqa: E402
-from sprint_smoke_map import backtick_paths, infer_probes  # noqa: E402
-from sprint_smoke_parse import find_sprint, parse_sprints  # noqa: E402
-from sprint_smoke_probes import probe_docs  # noqa: E402
+from sprint_smoke import run
+from sprint_smoke_map import backtick_paths, infer_probes
+from sprint_smoke_parse import find_sprint, parse_sprints
+from sprint_smoke_probes import probe_docs
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -65,9 +66,13 @@ class SprintSmokeTests(unittest.TestCase):
     def test_slash_commands_are_not_doc_paths(self) -> None:
         self.assertEqual(backtick_paths("Skills for `/emulator` and `/adr`"), [])
         self.assertEqual(backtick_paths("`/tour` + COACH: Settings-only chrome"), [])
-        self.assertEqual(backtick_paths("Land `docs/GROK_BOTS.md` on main"), ["docs/GROK_BOTS.md"])
         self.assertEqual(
-            backtick_paths("markers `<!-- ux-inventory:begin/end -->` on `BUILD_PLAN.md`"),
+            backtick_paths("Land `docs/GROK_BOTS.md` on main"), ["docs/GROK_BOTS.md"]
+        )
+        self.assertEqual(
+            backtick_paths(
+                "markers `<!-- ux-inventory:begin/end -->` on `BUILD_PLAN.md`"
+            ),
             ["BUILD_PLAN.md"],
         )
 
@@ -89,6 +94,23 @@ class SprintSmokeTests(unittest.TestCase):
             ns = _ns(if_complete=True, sprint="M50")
             self.assertEqual(run(root, ns), 0)
 
+    def test_if_complete_skips_when_no_sprint_section(self) -> None:
+        # An archived board keeps only "### Local agent" style sections, so there is nothing to smoke.
+        archived = "# Build Plan\n\n### Local agent (This Computer)\n\n_No local agent items._\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "BUILD_PLAN.md").write_text(archived, encoding="utf-8")
+            self.assertEqual(run(root, _ns(if_complete=True)), 0)
+            self.assertEqual(run(root, _ns(require=True)), 2)
+            self.assertEqual(run(root, _ns(if_complete=True, sprint="M50")), 2)
+
+    def test_if_complete_fails_on_unreadable_sprint_heading(self) -> None:
+        plan = "# Build Plan\n\n### sprint 41 — typo in the heading\n\n1. 🔲 [AGENT] Something\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "BUILD_PLAN.md").write_text(plan, encoding="utf-8")
+            self.assertEqual(run(root, _ns(if_complete=True)), 2)
+
     def test_dry_run_complete_child(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -106,7 +128,9 @@ class SprintSmokeTests(unittest.TestCase):
             (root / "BUILD_PLAN.md").write_text(done, encoding="utf-8")
             ns = _ns(require=True, sprint="M99")
             self.assertEqual(run(root, ns), 0)
-            report = json.loads((root / ".cursor/sprint-smoke.json").read_text(encoding="utf-8"))
+            report = json.loads(
+                (root / ".cursor/sprint-smoke.json").read_text(encoding="utf-8")
+            )
             self.assertTrue(report["ok"])
             self.assertEqual(len(report["items"]), 1)
 
@@ -115,7 +139,9 @@ class SprintSmokeTests(unittest.TestCase):
         sprints = parse_sprints(text)
         queued = []
         for sprint in sprints:
-            if sprint.title.startswith(("M51", "M52", "M53", "M54", "M55", "M56", "M57")):
+            if sprint.title.startswith(
+                ("M51", "M52", "M53", "M54", "M55", "M56", "M57")
+            ):
                 queued.extend(sprint.agent_auto)
         archived = _archived_idea_rows(
             (ROOT / "COMPLETED_TASKS.md").read_text(encoding="utf-8")

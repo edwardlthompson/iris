@@ -38,10 +38,37 @@ export function resolveBuildPlanPath(repoRoot: string): string {
   return rootFile;
 }
 
+export type PlanRouting = {
+  preset?: string | undefined;
+  model?: string | undefined;
+  disabledTiers?: string[] | undefined;
+};
+
+/** One line that keeps the routing choice with the plan; empty when nothing was chosen. */
+export function routingLine(routing?: PlanRouting): string {
+  if (!routing) return "";
+  const clean = (v: unknown): string =>
+    String(v ?? "")
+      .replace(/[\r\n|]/g, " ")
+      .trim()
+      .slice(0, 80);
+  const parts: string[] = [];
+  const mode = clean(routing.preset);
+  const model = clean(routing.model);
+  if (mode) parts.push(`mode ${mode}`);
+  if (model) parts.push(`model ${model}`);
+  const off = (Array.isArray(routing.disabledTiers) ? routing.disabledTiers : [])
+    .map(clean)
+    .filter(Boolean);
+  if (off.length) parts.push(`tiers off ${off.join(", ")}`);
+  return parts.length ? `Routing: ${parts.join(" · ")}` : "";
+}
+
 export function appendStepsToBuildPlan(
   repoRoot: string,
   title: string,
   steps: string[],
+  routing?: PlanRouting,
 ): { file: string; count: number; title: string } {
   const cleanSteps = steps.map((s) => String(s || "").trim()).filter(Boolean);
   if (!cleanSteps.length) {
@@ -56,10 +83,12 @@ export function appendStepsToBuildPlan(
   const rows = cleanSteps
     .map((step, i) => `| P${i + 1} | ${step.replace(/\|/g, "/")} | [AGENT][LOCAL] | 🔲 |`)
     .join("\n");
+  const routeLine = routingLine(routing);
   const block = [
     "",
     `## Plan: ${safeTitle} (${date})`,
     "",
+    ...(routeLine ? [routeLine, ""] : []),
     "| ID | Task | Owner | Status |",
     "|----|------|-------|--------|",
     rows,

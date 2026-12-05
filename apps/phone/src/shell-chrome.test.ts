@@ -33,9 +33,14 @@ describe("@iris/phone shell chrome (remote absorb)", () => {
     expect(html).not.toMatch(/id="menuBtn"/);
     expect(html).toMatch(/<button[^>]*id="connDot"/);
     expect(html).not.toMatch(/statusBell/);
-    // Send-mode icon sits in the composer, after the photo and clipboard buttons.
-    expect(html.indexOf('id="clipPull"')).toBeLessThan(html.indexOf('id="sendMode"'));
+    // Send-mode icon sits in the composer, after the photo button.
+    expect(html).toMatch(/id="img"/);
+    expect(html).toMatch(/id="sendMode"/);
+    expect(html).toMatch(/id="send"/);
+    expect(html.indexOf('id="img"')).toBeLessThan(html.indexOf('id="sendMode"'));
     expect(html.indexOf('id="sendMode"')).toBeLessThan(html.indexOf('id="send"'));
+    // The message-area Copy and Paste buttons were removed; long-press copies a whole message instead.
+    expect(html).not.toMatch(/Paste clipboard|Copy from host/);
   });
 
   it("ports cursor-remote-lite VS Code dark tokens", () => {

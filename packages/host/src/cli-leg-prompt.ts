@@ -17,6 +17,8 @@ export type CliPromptInput = {
   chatKey: string;
   /** A new chat starts a new session instead of resuming the last one. */
   newChat: boolean;
+  /** Branch this chat from another chat's session (session/fork) instead of resuming or replaying. */
+  branchFromChatKey?: string | null;
   sessions: CliSessionStore;
   configOptions?: Array<{ configId: string; value: string }>;
   configFor?: CliConfigFor;
@@ -36,13 +38,18 @@ export type CliPromptInput = {
  */
 export async function runCliPrompt(input: CliPromptInput): Promise<AcpTurnResult> {
   const now = input.now ?? Date.now;
-  const resume = input.newChat ? null : input.sessions.get(input.spec.id, input.chatKey);
+  const forkFrom = input.branchFromChatKey
+    ? input.sessions.get(input.spec.id, input.branchFromChatKey)
+    : null;
+  const resume =
+    input.newChat || forkFrom ? null : input.sessions.get(input.spec.id, input.chatKey);
   const handle = runCliLegTurn({
     spec: input.spec,
     level: input.level,
     prompt: input.text,
     cwd: input.cwd,
     resumeSessionId: resume,
+    forkFromSessionId: forkFrom,
     configOptions: input.configOptions ?? [],
     ...(input.configFor ? { configFor: input.configFor } : {}),
     askPhone: input.askPhone,
@@ -57,6 +64,7 @@ export async function runCliPrompt(input: CliPromptInput): Promise<AcpTurnResult
   }
   try {
     const result = await handle.result;
+    if (result.canFork !== null) input.sessions.setCanFork(input.spec.id, result.canFork);
     if (result.sessionId) input.sessions.set(input.spec.id, input.chatKey, result.sessionId);
     return result;
   } finally {

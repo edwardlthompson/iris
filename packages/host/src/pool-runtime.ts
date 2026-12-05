@@ -680,9 +680,14 @@ export async function runPoolTurn(
             }
           }
         }
-        const finalText = [res.content.trim() || "(empty reply)", imageNote]
-          .filter(Boolean)
-          .join("\n");
+        if (!res.content.trim()) {
+          // An empty reply is a failed turn, not an answer: surface the real reason so the caller can fail over.
+          const reason = res.finishReason || "none reported";
+          const detail = `Model ${lastModel} returned no reply text (finish_reason: ${reason}${res.usageMissing ? ", no usage reported" : ""}).`;
+          if (reason === "length") throw new QuotaLimitError("tokens", detail, steps.length);
+          throw new Error(detail);
+        }
+        const finalText = [res.content.trim(), imageNote].filter(Boolean).join("\n");
         saveSessionTurn(opts?.chatKey, prompt, finalText);
         recordRoutingSavings(lastModel, usage.costUsd, usage.outputTokens);
         return { text: finalText, model: lastModel, stopReason: "end_turn", steps, usage };

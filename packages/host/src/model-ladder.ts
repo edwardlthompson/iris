@@ -1,5 +1,6 @@
 import type { PoolPrivacy } from "@iris/protocol";
 import { buildPoolLadderModels, formatPoolLabel } from "./pool-models.js";
+import { aaPriceOf, aaStaticScoreOf, tierForModel } from "./aa-tier.js";
 import { aaScoreOf, type AaScores } from "./aa-order.js";
 
 /** Best model at each Performance level, then the next one down when quota is gone. */
@@ -7,11 +8,12 @@ import { aaScoreOf, type AaScores } from "./aa-order.js";
 export type LadderModel = {
   id: string;
   leg: "cursor" | "antigravity" | "claude" | "pool" | "grok";
+  /** The tier, from the model's AA output price (see aa-tier.ts). CursorBench plays no part. */
   level: "max" | "performance" | "balanced" | "savings";
-  rank: number;
   label: string;
   quota: string;
   effort?: string;
+  /** The static AA coding score, when AA lists the model. The live AA ladder orders the models; this is the fallback. */
   score?: number;
   pickerLabel?: string;
   remainingPct: number;
@@ -19,222 +21,165 @@ export type LadderModel = {
   heldMinutes?: number;
 };
 
-/** Rank is efficiency on the CursorBench frontier (higher first). Dominated rows, including every Grok effort, sit last. */
-const ROWS: Omit<LadderModel, "remainingPct">[] = [
+/**
+ * The model rows. A row carries no tier or score: the tier comes from the AA price (aa-tier.ts), so this table never
+ * reads CursorBench. Rows AA does not price are tiered by their effort word or name.
+ */
+const ROWS: Omit<LadderModel, "remainingPct" | "level" | "score">[] = [
   {
     id: "claude:haiku-5.5",
     leg: "claude",
-    level: "savings",
-    rank: 100,
     label: "Claude Haiku 5.5",
     quota: "claude",
     effort: "max",
-    score: 48.4,
   },
   {
     id: "claude:sonnet-5.5",
     leg: "claude",
-    level: "balanced",
-    rank: 90,
     label: "Claude Sonnet 5.5",
     quota: "claude",
     effort: "xhigh",
-    score: 53.1,
   },
   {
     id: "claude:opus-5.5",
     leg: "claude",
-    level: "performance",
-    rank: 80,
     label: "Claude Opus 5.5",
     quota: "claude",
     effort: "high",
-    score: 56,
   },
   {
     id: "claude:fable-5.2",
     leg: "claude",
-    level: "max",
-    rank: 70,
     label: "Claude Fable 5.2",
     quota: "claude",
     effort: "max",
-    score: 60,
   },
   {
     id: "ag:claude-opus-5.5:high",
     leg: "antigravity",
-    level: "max",
-    rank: 69,
     label: "Antigravity · Claude Opus 5.5 High",
     quota: "ag-claudegpt",
     effort: "high",
     pickerLabel: "Claude Opus 5.5",
-    score: 58,
   },
   {
     id: "ag:claude-opus-5.5",
     leg: "antigravity",
-    level: "performance",
-    rank: 68,
     label: "Antigravity · Claude Opus 5.5",
     quota: "ag-claudegpt",
     effort: "medium",
     pickerLabel: "Claude Opus 5.5",
-    score: 56,
   },
   {
     id: "ag:claude-sonnet-5.5",
     leg: "antigravity",
-    level: "balanced",
-    rank: 66,
     label: "Antigravity · Claude Sonnet 5.5",
     quota: "ag-claudegpt",
     effort: "medium",
     pickerLabel: "Claude Sonnet 5.5",
-    score: 53.1,
   },
   {
     id: "ag:claude",
     leg: "antigravity",
-    level: "savings",
-    rank: 60,
     label: "Antigravity · Claude",
     quota: "ag-claudegpt",
     effort: "low",
     pickerLabel: "Claude Sonnet 5.5",
-    score: 53,
   },
   {
     id: "ag:gemini-4-neon",
     leg: "antigravity",
-    level: "performance",
-    rank: 52,
     label: "Antigravity · Gemini 4 Neon",
     quota: "ag-gemini",
     effort: "medium",
     pickerLabel: "Gemini 4 Neon",
-    score: 51,
   },
   {
     id: "ag:gemini-4-carbon",
     leg: "antigravity",
-    level: "balanced",
-    rank: 50,
     label: "Antigravity · Gemini 4 Carbon",
     quota: "ag-gemini",
     effort: "medium",
     pickerLabel: "Gemini 4 Carbon",
-    score: 49,
   },
   {
     id: "ag:gpt-oss-120b",
     leg: "antigravity",
-    level: "savings",
-    rank: 45,
     label: "Antigravity · GPT-OSS 120B",
     quota: "ag-claudegpt",
     pickerLabel: "GPT-OSS 120B",
-    score: 44,
   },
   {
     id: "grok-4.7:low",
     leg: "cursor",
-    level: "savings",
-    rank: 40,
     label: "Grok 4.7 · low",
     quota: "cursor",
     effort: "low",
-    score: 33.1,
     pickerLabel: "Grok 4.7",
   },
   {
     id: "grok-4.7:medium",
     leg: "cursor",
-    level: "balanced",
-    rank: 30,
     label: "Grok 4.7 · medium",
     quota: "cursor",
     effort: "medium",
-    score: 41.6,
     pickerLabel: "Grok 4.7",
   },
   {
     id: "grok-4.7:high",
     leg: "cursor",
-    level: "performance",
-    rank: 20,
     label: "Grok 4.7 · high",
     quota: "cursor",
     effort: "high",
-    score: 43.9,
     pickerLabel: "Grok 4.7",
   },
   {
     id: "grok-4.7:xhigh",
     leg: "cursor",
-    level: "max",
-    rank: 10,
     label: "Grok 4.7 · xhigh",
     quota: "cursor",
     effort: "xhigh",
-    score: 46.3,
     pickerLabel: "Grok 4.7",
   },
   {
     id: "grok-build:low",
     leg: "grok",
-    level: "savings",
-    rank: 40,
     label: "Grok Build · Grok 4.7 · low",
     quota: "grok",
     effort: "low",
-    score: 33.1,
     pickerLabel: "Grok 4.7",
   },
   {
     id: "grok-build:medium",
     leg: "grok",
-    level: "balanced",
-    rank: 39,
     label: "Grok Build · Grok 4.7 · medium",
     quota: "grok",
     effort: "medium",
-    score: 34.6,
     pickerLabel: "Grok 4.7",
   },
   {
     id: "grok-build:high",
     leg: "grok",
-    level: "performance",
-    rank: 38,
     label: "Grok Build · Grok 4.7 · high",
     quota: "grok",
     effort: "high",
-    score: 36.2,
     pickerLabel: "Grok 4.7",
   },
   {
     id: "grok-build:xhigh",
     leg: "grok",
-    level: "performance",
-    rank: 37,
     label: "Grok Build · Grok 4.7 · xhigh",
     quota: "grok",
     effort: "xhigh",
-    score: 37,
     pickerLabel: "Grok 4.7",
   },
   {
     id: "ag:flash",
     leg: "antigravity",
-    level: "savings",
-    rank: 5,
     label: "Antigravity · Gemini Flash",
     quota: "ag-gemini",
     effort: "low",
     pickerLabel: "Gemini 3.8 Flash",
-    score: 28,
   },
 ];
 
@@ -286,8 +231,11 @@ export function ladderLabel(id: string): string {
 export function ladderInventory(q: Quota): LadderModel[] {
   const base = ROWS.map((row) => {
     const held = q.creditsOut?.[row.id];
+    const score = aaStaticScoreOf(row);
     return {
       ...row,
+      level: tierForModel(row),
+      ...(score === undefined ? {} : { score }),
       remainingPct: leftOf(row, q),
       ...(held === undefined ? {} : { heldMinutes: held }),
     };
@@ -314,11 +262,9 @@ export function findLadderModel(id: string, q: Quota): LadderModel {
     return {
       id,
       leg: "pool",
-      level: "balanced",
-      rank: 65,
+      level: tierForModel({ id, label: formatPoolLabel(id) }),
       label: formatPoolLabel(id),
       quota: "pool",
-      score: 52,
       remainingPct: q.poolOn ? (q.poolLeft ?? 100) : 0,
     };
   }
@@ -344,17 +290,63 @@ export function legPriority(m: Pick<LadderModel, "id" | "leg">): number {
   return 2;
 }
 
+const EFFORT_LEVEL: Readonly<Record<string, LadderModel["level"]>> = {
+  minimal: "savings",
+  low: "savings",
+  medium: "balanced",
+  high: "performance",
+  xhigh: "max",
+  max: "max",
+};
+
+/**
+ * AA prices a model, not an effort, so the effort variants of one model share a tier and a score. Among such ties,
+ * the effort that fits the requested tier wins: 0 for an exact fit, lower the further apart.
+ */
+function effortFit(m: LadderModel, level: string): number {
+  const word = (m.effort ?? m.id.split(":").pop() ?? "").toLowerCase();
+  const own = EFFORT_LEVEL[word];
+  return own === undefined ? 0 : -Math.abs(levelIndex(own) - levelIndex(level));
+}
+
+/** The live AA score for a model, else the static one, else undefined. */
+function scoreOf(m: LadderModel, aa?: AaScores): number | undefined {
+  return aaScoreOf(m, aa) ?? m.score;
+}
+
+/**
+ * A funded model that another funded model beats on AA while costing no more is not worth a try. The fallback leaves
+ * it out, so no tokens go to the less efficient model. A model with no AA price or score is never left out.
+ */
+function dominated(m: LadderModel, funded: LadderModel[], aa?: AaScores): boolean {
+  const price = aaPriceOf(m);
+  const score = scoreOf(m, aa);
+  if (price === undefined || score === undefined) return false;
+  return funded.some((n) => {
+    if (n.id === m.id) return false;
+    const nPrice = aaPriceOf(n);
+    const nScore = scoreOf(n, aa);
+    if (nPrice === undefined || nScore === undefined) return false;
+    return nScore >= score && nPrice <= price && (nScore > score || nPrice < price);
+  });
+}
+
 /**
  * Funded models at this band, then the next cheaper model, then a richer one only if the band is empty.
+ * Models a cheaper one beats on AA are left out (see dominated).
  * Order is Artificial Analysis score only (`aa`, the category ladder); a model the ladder does not list sorts
  * last. Leg priority and tokens left break ties, so the static `score` column never sets the order.
  */
 export function fallbackOrder(level: string, q: Quota, aa?: AaScores): LadderModel[] {
   const start = levelIndex(level);
   const funded = ladderInventory(q).filter((m) => m.remainingPct > 0);
-  const aaOf = (m: LadderModel) => aaScoreOf(m, aa) ?? -1;
+  // The live AA ladder when loaded, else the static AA score, so a tie is broken by AA and never by table order.
+  const aaOf = (m: LadderModel) => scoreOf(m, aa) ?? -1;
   const byAa = (a: LadderModel, b: LadderModel) =>
-    aaOf(b) - aaOf(a) || legPriority(b) - legPriority(a) || b.remainingPct - a.remainingPct;
+    aaOf(b) - aaOf(a) ||
+    effortFit(b, level) - effortFit(a, level) ||
+    legPriority(b) - legPriority(a) ||
+    b.remainingPct - a.remainingPct;
   const exact = funded.filter((m) => levelIndex(m.level) === start).sort(byAa);
   const cheaper = funded.filter((m) => levelIndex(m.level) > start).sort(byAa);
   const richer = funded
@@ -363,7 +355,7 @@ export function fallbackOrder(level: string, q: Quota, aa?: AaScores): LadderMod
       (a, b) =>
         aaOf(a) - aaOf(b) || legPriority(b) - legPriority(a) || b.remainingPct - a.remainingPct,
     );
-  return [...exact, ...cheaper, ...richer];
+  return [...exact, ...cheaper, ...richer].filter((m) => !dominated(m, funded, aa));
 }
 
 /**

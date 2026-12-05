@@ -1,5 +1,6 @@
 import {
   closeSync,
+  type Dirent,
   existsSync,
   openSync,
   readdirSync,
@@ -211,17 +212,35 @@ function parseFile(file: string, proj: string, seqBase: number): UnifiedEvent[] 
   return events;
 }
 
+// A Cursor folder can fail to list (locked, mid-rename, or a cloud placeholder). Skip it rather than fail every chat view.
+function listDirents(dir: string): Dirent[] {
+  try {
+    return readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+}
+
+// One unreadable transcript must not blank the chat for every other session.
+function parseFileSafe(file: string, proj: string, seqBase: number): UnifiedEvent[] {
+  try {
+    return parseFile(file, proj, seqBase);
+  } catch {
+    return [];
+  }
+}
+
 function listFiles(): { proj: string; file: string; mtimeMs: number }[] {
   const base = cursorDir();
   if (!existsSync(base)) return [];
   const out: { proj: string; file: string; mtimeMs: number }[] = [];
-  for (const proj of readdirSync(base, { withFileTypes: true })) {
+  for (const proj of listDirents(base)) {
     if (!proj.isDirectory()) continue;
     const root = join(base, proj.name, "agent-transcripts");
     if (!existsSync(root)) continue;
-    for (const ent of readdirSync(root, { withFileTypes: true })) {
+    for (const ent of listDirents(root)) {
       const dir = ent.isDirectory() ? join(root, ent.name) : root;
-      const names = ent.isDirectory() ? readdirSync(dir) : [ent.name];
+      const names = ent.isDirectory() ? listDirents(dir).map((d) => d.name) : [ent.name];
       for (const n of names) {
         if (!n.endsWith(".jsonl") || n.includes("compaction") || n === "subagents") continue;
         try {
@@ -241,7 +260,7 @@ function listFiles(): { proj: string; file: string; mtimeMs: number }[] {
 export function readCursorUnifiedEvents(maxFiles = 3): UnifiedEvent[] {
   return listFiles()
     .slice(0, maxFiles)
-    .flatMap((f, i) => parseFile(f.file, f.proj, i * 10_000));
+    .flatMap((f, i) => parseFileSafe(f.file, f.proj, i * 10_000));
 }
 
 export function readCursorThreadEvents(id: string): { title: string; events: UnifiedEvent[] } {
@@ -249,6 +268,6 @@ export function readCursorThreadEvents(id: string): { title: string; events: Uni
   if (!hit) return { title: id, events: [] };
   return {
     title: hit.proj.replace(/^c-Users-[^-]+-/, "") || "Cursor",
-    events: parseFile(hit.file, hit.proj, 0),
+    events: parseFileSafe(hit.file, hit.proj, 0),
   };
 }

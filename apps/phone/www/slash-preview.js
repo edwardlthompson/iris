@@ -11,12 +11,17 @@ export const CLIENT_SLASH_HABITS = {
 };
 
 /** Resolve client-side instant slash actions (/clear, /diff, /import, /model) before network send. */
-export function resolveClientSlash(text) {
+export function resolveClientSlash(text, opts = {}) {
   const m = /^\/([a-z0-9][a-z0-9-]*)(?:\s+(.*))?$/i.exec(String(text ?? "").trim());
   if (!m) return null;
   const cmd = m[1].toLowerCase();
   const arg = (m[2] || "").trim();
-  const entry = CLIENT_SLASH_HABITS[cmd];
+  const entry =
+    cmd === "branch"
+      ? opts.canBranch
+        ? { action: "branch_chat", description: "Branch this chat into a new one that starts from here" }
+        : null
+      : CLIENT_SLASH_HABITS[cmd];
   if (!entry) return null;
   return { name: cmd, action: entry.action, arg, description: entry.description };
 }
