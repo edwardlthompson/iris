@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 5 · LOCAL 5 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 1 · **6 open**
+**Remaining:** AGENT 9 · LOCAL 9 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 1 · **10 open**
 <!-- /remaining-tally -->
 
 **Sprint state:** [`docs/STATE.md`](docs/STATE.md) · **Decisions:** [`docs/DECISIONS.md`](docs/DECISIONS.md)
@@ -65,6 +65,10 @@ Standing queue for This Computer. Rows: `🔲 [AGENT][LOCAL] … — scope: path
 - 🔲 [AGENT][LOCAL] P2 Make the SDXL-Turbo test image in ComfyUI — the same run with `-t "SDXL-Turbo"` (the test is labelled SDXL-Turbo (fp16)), then check the PNG by eye. Same memory need as the SD 1.5 row. — scope: `packages/host/src/image-comfy-live.test.ts`
 - 🔲 [AGENT][LOCAL] P2 Name the reason when ComfyUI fails — the adapter reports "comfyui returned no image" and drops the `execution_error` message and node that ComfyUI sends, so the error gives no reason. Put ComfyUI's message in the error, with a test. — scope: `packages/pool/src/image/comfyui.ts`, `packages/pool/src/image/comfyui.test.ts`
 - 🔲 [ADB] P2 Check the Models sheet on the paired phone — so far it has only been checked in the built-in browser at 375 px. Check that no live run is going, rebuild and restart the Iris host (the sheet is not served until then), then in the Images tab tap Image models on device 8bf09993 (`adb -s 8bf09993`). Both models should be listed, with the folder shown. Ask before changing any system setting. — scope: `apps/phone/www/images-models-model.js`, `apps/phone/www/images-tab.js`
+- 🔲 [AGENT][LOCAL] Add a hybrid ML-KEM-768 step to the phone-to-host session key (mix an ML-KEM shared secret into the SPAKE2+ key, keep SPAKE2+ for code auth) and list every 256-bit curve Iris uses (host X25519 keys, SPAKE2+ ed25519 suite) — scope: packages/host/src/ (news P2, 2026-12-04) https://www.nsa.gov/Press-Room/Press-Releases-Statements/Press-Release-View/Article/4662430/nsa-advises-immediate-transition-to-post-quantum-cryptography-to-protect-nation/
+- 🔲 [AGENT][LOCAL] Move the Antigravity quota poll off agy -p to agy usage --json (keep -p as fallback) and warn in leg setup when agy is older than 1.5.24 — scope: packages/usage/src/antigravity.ts (news P2, 2026-12-04) https://github.com/google-antigravity/antigravity-cli/releases/tag/1.5.24
+- 🔲 [AGENT][LOCAL] Raise the LiteLLM pool floor from 1.111.0 to 1.112.2 (accept 1.108.25 LTS) in the generated config, MSI/deb metadata, start-litellm.ps1 and THREAT_MODEL — scope: packages/pool/,packaging/,docs/THREAT_MODEL.md (news P2, 2026-12-05) https://github.com/BerriAI/litellm/security/advisories/GHSA-mr5r-2ffj-28wp
+- 🔲 [AGENT][LOCAL] Raise MCP optional_min_pins and the MCP_RECIPES table to mcp-server-git/mcp-server-fetch 2026.12.5, server-filesystem 2.4.2, server-everything 2.4.1 (server-memory 2.2.3 if listed) and the Inspector floor to >=2.18.0 / >=1.0.8 — scope: .cursor/mcp-allowlist.json,docs/MCP_RECIPES.md,scripts/lib/mcp_allowlist.py,tests/test_mcp_recipes.py (news P2, 2026-12-05) https://github.com/modelcontextprotocol/servers/releases/tag/v2.7.0
 <!-- local-agent-lane:end -->
 
 ### Cloud agent (Cursor Cloud)
