@@ -60,7 +60,6 @@
 - **Alternatives considered:** Keep full history locally (rejected for portfolio hygiene); force-delete remotes without [HUMAN] (deferred).
 - **Consequences:** Local git tag shows 10 tags. Re-fetch restores remotes until a maintainer prunes origin.
 
-
 ### 2026-10-16 — v1.10.0 /ship
 - **Status:** Accepted
 - **Context:** M66 shape ecosystem + PREFERENCES + commercial Golden Path ready; upd applied a bogus CodeQL `vcodeql-bundle-v2.27.2` ref; About keyword gate broke upgrade sims while branding stayed `mode: template`; axe 4.14 flagged settings About nav `aria-label` vs hint text.
@@ -660,7 +659,6 @@ _Seed template ADR: `docs/adr/0000-template-baseline.md`. Child repos use `docs/
 - Open: code pairing still sends the new token once in clear on the LAN (SPAKE2 is out of scope); `IRIS_LEGACY_PLAINTEXT_PAIR` is removed one release after this; the live device check and the tunnel `CF-Ray` check are not yet run.
 - Validated: `pnpm test` (784 vitest tests pass), `pnpm lint`, `pnpm typecheck`, `watch-agent-gates` (OK 10 stages), `smoke-sprint --require` for Sprint 25 (PASS); Android `testDebugUnitTest` (ControlCryptoTest 7/7) on JDK 21; `assembleDebug` builds an APK that contains the new PWA files and crypto classes.
 
-
 ## 2026-12-02 — In-app updates, donate note and Settings → About
 
 - What: GitHub release check at launch and every 24 h, Install | Later prompt, in-place install (Windows: Tauri `install_update` runs the NSIS installer with `/P /UPDATE /R`; Android: `IrisLink.installUpdate` hands the APK to the system installer), one-time No Thanks | Donate (Venmo) note after an update, Settings → About (version, UI number, changelog, Venmo). Spec: `docs/features/app-updates.md`.
@@ -672,3 +670,10 @@ _Seed template ADR: `docs/adr/0000-template-baseline.md`. Child repos use `docs/
 - What: Pin `image-size` to `^2.0.3` (lockfile resolves 2.3.0) so Trivy no longer flags CVE-2025-71329 and CVE-2025-71330 in `image-size` 1.2.1. Refresh `pnpm-lock.yaml` for pnpm 12.25.1 frozen installs, and raise the workspace `cross-spawn` override to `>=7.1.1` so the relock does not drop that floor. Point `docs/specs/bot-parity-plan.md` links at real files and fill the feature-spec sections the upgrade simulation requires. Version stays 0.8.0.
 - Validated: OSV marks `image-size` 2.0.3 and 2.3.0 clean; `pnpm install --frozen-lockfile`; `packaging/image-size-floor.test.mjs`; feature-spec and doc-link checks; `pnpm lint`. `pnpm test` on Node 22 fails only `pq-hybrid` (`ml-kem-768` needs Node 24, which CI uses).
 - Deferred: move `v0.8.0` onto the fix commit and upload the missing SBOM, OpenVEX, and Winget stub after Security Scan and CI are green on main.
+
+## 2026-12-06 — /audit (Cloud)
+
+- Wrote gitignored CODE_REVIEW.md; feedback inbox empty → no F-xxx rows executed.
+- Archived Feedback usage/Stop/parity ✅ row from BUILD_PLAN local lane → COMPLETED_TASKS.
+- Noted Medium: examples/* golden-path lint without install; Low: Dependabot/CodeQL 403.
+- Validated: validate-bootstrap --quick, check-repo-hygiene, check-readme-health, pnpm typecheck/lint.

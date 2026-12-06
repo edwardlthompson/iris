@@ -2,6 +2,12 @@
 
 > Archive of finished BUILD_PLAN items.
 
+## Feedback audit + usage / Stop / parity (2026-12-06)
+
+Gate: `pnpm typecheck`, `pnpm lint`, package tests for touched scopes; PR [#40](https://github.com/edwardlthompson/iris/pull/40) CI green. `/audit` inbox empty — no F-xxx executed.
+
+- ✅ [AGENT][CLOUD] Claude CLI usage + Venice $ remaining + Stop/queue + Android approval notify + AGY parity — scope: packages/adapter-claude,packages/host,packages/adapter-acp,packages/adapter-antigravity,apps/phone
+
 ## Autonomous Unblock & Parity Wrap-up (2026-12-06)
 
 Gate for this group: `pnpm typecheck`, `pnpm lint`, `vitest run` (`32/32` across 8 test files), and `pnpm --filter @iris/host build` all pass.

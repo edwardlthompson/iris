@@ -33,6 +33,12 @@ Keywords: iris, remote, pwa, routing, acp, e2ee, litellm, pool, proteus, chrysao
 
 > **Feedback fixes & feature plan (2026-12-03)** archived in COMPLETED_TASKS.md @ `8c378d9`.
 
+> **Feedback audit 2026-12-06** — inbox empty (no F-xxx). Usage/Stop/parity ✅ archived in COMPLETED_TASKS.md.
+
+## Feedback fixes (audit 2026-12-06)
+
+Inbox empty (`feedback-inbox`: no `fixes` / `features` / `blocked` / `security_suspect`). No F-xxx rows this cycle. See gitignored `CODE_REVIEW.md`.
+
 ### Open PRs (synced)
 
 > Auto-managed. Do not hand-edit rows inside the markers.
@@ -62,7 +68,7 @@ Standing queue for This Computer. Rows: `🔲 [AGENT][LOCAL] … — scope: path
 Bot parity plan: [docs/specs/bot-parity-plan.md](docs/specs/bot-parity-plan.md). Its Phase 0 rows come first, in order, then the later phases in the spec's sequencing.
 
 <!-- local-agent-lane:begin -->
-- ✅ [AGENT][CLOUD] Claude CLI usage + Venice $ remaining + Stop/queue + Android approval notify + AGY parity — scope: packages/adapter-claude,packages/host,packages/adapter-acp,packages/adapter-antigravity,apps/phone
+_No local agent items._
 <!-- local-agent-lane:end -->
 
 ### Owner decisions and device checks
@@ -93,6 +99,7 @@ Sprints 0–20 and Phone UI absorb: see [COMPLETED_TASKS.md](COMPLETED_TASKS.md)
 
 | Sprint                                | Complete   | COMPLETED_TASKS.md |
 | ------------------------------------- | ---------- | ------------------ |
+| Feedback audit (empty inbox) + usage/Stop/parity | 2026-12-06 | yes     |
 | Feedback fixes & feature plan         | 2026-12-03 | yes                |
 | 21 — Antigravity live                 | 2026-12-01 | yes                |
 | 22 — Live view and composer           | 2026-11-30 | yes                |

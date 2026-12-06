@@ -249,6 +249,13 @@ Golden Path Settings/About/Feedback are a route stack, not three booleans. Web H
 - Open: Play Console needs `remoteMessaging` and `dataSync` declarations before any release.
 - Open: `pnpm test` times out at 5 s in `workspace-file.test.ts` and `cli-runtime-idle.test.ts` under full-suite load. Both pass alone, and neither file changed in this sprint. Not fixed here (same as the Sprint 23 open item).
 
+### Milestone — 2026-12-06 (/audit + Feedback usage/Stop/parity)
+
+- Shipped on `cursor/feedback-usage-stop-parity-64b3` / PR #40: Claude CLI `/usage` polling, Venice remaining USD, Android Allow/Deny vibrate+notify, Stop killTree + `userStopped` latch, Antigravity capability sync + gap doc, pipeline feature notes.
+- `/audit`: validate-bootstrap/hygiene/readme OK; feedback-inbox empty; open issues none; Iris typecheck/lint OK; `feature-gate --stack multi` fails only on `examples/node` + `examples/web` missing deps (deferred). Dependabot/CodeQL API 403.
+- BUILD_PLAN: Feedback sprint note (no F-xxx); local agent lane archived to COMPLETED_TASKS.
+- Open: merge PR #38 [HUMAN]; install example deps before multi-stack gate on cold VMs.
+
 ### Retrospective — 2026-11-30 (Iris Sprint 23 — settings, desktop and screen)
 
 - Rows 7–10 ✅: settings rows (`.setRow`; hints beside the name in landscape, under it in portrait, hidden below 360 px); desktop Permissions sheet (`desktop-permissions.js`, boot.js wiring only); keep awake (Android `FLAG_KEEP_SCREEN_ON` in `MainActivity`, PWA wake lock in `wake-lock.js`, no Rust fallback); service-worker precache and shell cache v99. Five new test files, 48 tests. The debug APK builds with JDK 21. Feature docs: `docs/features/settings-sheet.md`, `docs/features/keep-awake.md`.
