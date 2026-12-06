@@ -88,6 +88,7 @@ import {
   requestPhoneApproval,
   requestTimedPhoneApproval,
   settleApproval,
+  BOT_APPROVAL_TIMEOUT_MS,
 } from "./approvals.js";
 import { deviceTokenOk, issueDeviceToken, matchDeviceProof } from "./devices.js";
 import {
@@ -129,7 +130,6 @@ import {
   steerPoolTurn,
 } from "./pool-runtime.js";
 import { getBudgetSummary, readBudgetConfig, saveBudgetConfig } from "./budget-guard.js";
-import { askVeniceDirect } from "./venice-direct.js";
 import {
   flushMorningDigest,
   isQuietHours,
@@ -150,9 +150,26 @@ import {
   saveSchedule,
 } from "./bots-schedules.js";
 import { executeSchedule, startScheduleLoop } from "./schedule-runner.js";
-import { rankVeniceBotModels, selectBestBotModel } from "./bot-router.js";
+import {
+  deleteRoutine,
+  listRoutines,
+  saveRoutine,
+  type RoutineTrigger,
+} from "./triggers/routines.js";
+import { routineRunner, startRoutineLoop } from "./triggers/production.js";
+import { rankVeniceBotModels } from "./bot-router.js";
 import { appendBotThread, clearBotThread, readBotThread } from "./bot-threads.js";
+import {
+  liveReplySender,
+  recordPeerAnswer,
+  runBotTurn,
+  type BotApprovalRequest,
+  type LiveBotReply,
+} from "./bot-run.js";
+import { newBotCallBudget } from "./bot-peers.js";
+import { readBotDocument } from "./documents/serve.js";
 import { appendStepsToBuildPlan } from "./plan-mode.js";
+import { handleBotExtraMessage, type ExtraBotMsg } from "./control-bot-extras.js";
 import {
   applySandboxPatch,
   discardSandboxPatch,
@@ -255,10 +272,18 @@ type InMsg =
       webSearch?: boolean;
     }
   | { type: "bot_delete"; id: string }
-  | { type: "bot_run"; id: string; text: string }
+  | {
+      type: "bot_run";
+      id: string;
+      text: string;
+      /** Pictures to answer with, as base64. The first four reach the model. */
+      images?: { data: string; name?: string; type?: string }[];
+    }
   | { type: "bot_thread"; id: string }
   | { type: "bot_thread_clear"; id: string }
+  | { type: "document_get"; botId: string; id: string }
   | { type: "bot_ladder" }
+  | ExtraBotMsg
   | {
       type: "bot_save_bundle";
       bot: {
@@ -294,6 +319,19 @@ type InMsg =
     }
   | { type: "schedule_delete"; id: string }
   | { type: "schedule_run_now"; id: string }
+  | { type: "routines_list" }
+  | {
+      type: "routine_save";
+      id?: string;
+      botId: string;
+      name: string;
+      trigger: RoutineTrigger;
+      rule?: string;
+      prompt: string;
+      enabled?: boolean;
+    }
+  | { type: "routine_delete"; id: string }
+  | { type: "routine_run_now"; id: string }
   | { type: "budget_get" }
   | {
       type: "budget_save";
@@ -367,13 +405,17 @@ export function sendToPhone(ws: WebSocket, obj: unknown): boolean {
 /** Legs that run as a command-line agent over ACP, not through an open desktop window. */
 const CLI_LEGS = new Set<string>(["cursor", "antigravity", "grok", "codex"]);
 
-/** Sends one tool request to the phone and waits. No answer in time, or a Deny, means no. */
-function askPhoneApproval(ws: WebSocket, summary: string): Promise<boolean> {
+/** Sends one tool request to the phone and waits. No answer in time, or a Deny, means no. A bot's wait is longer. */
+function askPhoneApproval(
+  ws: WebSocket,
+  summary: string,
+  timeoutMs = PHONE_APPROVAL_TIMEOUT_MS,
+): Promise<boolean> {
   const id = randomUUID();
   return requestTimedPhoneApproval(
     id,
     (labels) => send(ws, { type: "tool_approval", id, summary, labels }),
-    PHONE_APPROVAL_TIMEOUT_MS,
+    timeoutMs,
   ).then((decision) => /allow|accept|yes/i.test(decision));
 }
 
@@ -516,6 +558,36 @@ export function createControlHandler(deps: ControlDeps) {
     for (const sock of sockets) send(sock, obj);
   };
   /**
+   * A bot's step waits for the phone's Allow. The prompt goes to every open paired phone, so the one showing the Bots tab
+   * sees it, not only the phone that sent the message. With no open phone there is nobody to answer, so the step is
+   * refused at once instead of waiting out the bot's timeout.
+   */
+  const askBotApproval = (req: BotApprovalRequest): Promise<boolean> => {
+    const anyOpen = [...sockets].some((s) => paired.has(s) && s.readyState === s.OPEN);
+    if (!anyOpen) return Promise.resolve(false);
+    const id = randomUUID();
+    return requestTimedPhoneApproval(
+      id,
+      (labels) => {
+        // The sheet names the bot whose step it is, who asked it, the step, its whole text, and when it stops waiting.
+        const msg = {
+          type: "tool_approval",
+          id,
+          summary: req.summary,
+          detail: req.detail,
+          labels,
+          bot: req.bot,
+          askedBy: req.askedBy ?? null,
+          timeoutMin: Math.round(BOT_APPROVAL_TIMEOUT_MS / 60_000),
+        };
+        for (const sock of sockets) if (paired.has(sock)) send(sock, msg);
+      },
+      BOT_APPROVAL_TIMEOUT_MS,
+    ).then((decision) => /allow|accept|yes/i.test(decision));
+  };
+  /** The reply each bot is writing now. It is not saved: once the turn ends, the saved reply is in the thread. */
+  const liveBotReplies = new Map<string, LiveBotReply>();
+  /**
    * An agent turn ended, so its files may have changed. The list is read fresh (not from the cache) and sent to the
    * paired phones, which reload an open file that changed.
    */
@@ -547,6 +619,34 @@ export function createControlHandler(deps: ControlDeps) {
       });
       pushFilesRefresh();
     },
+  });
+  // Routines (Phase 1): a pass every 30 seconds. A run shows in its bot's thread, like a schedule run.
+  startRoutineLoop((routine, record) => {
+    const threadId = routine.botId;
+    const ok = record.outcome === "ran";
+    broadcast({ type: "bot_thread", id: threadId, entries: readBotThread(threadId) });
+    broadcast({ type: "bot_unread", id: threadId, name: routine.name });
+    broadcast({ type: "routines_list", routines: listRoutines() });
+    const bcfg = readBudgetConfig();
+    if (isQuietHours(bcfg.quietHours)) {
+      queueDigestItem({
+        botId: threadId,
+        name: routine.name,
+        summary: record.detail.slice(0, 240),
+        ok,
+      });
+      return;
+    }
+    const title = `Iris · ${routine.name}${ok ? "" : " (failed)"}`;
+    publishTurnNotice(title, record.detail.slice(0, 180) || "Routine run finished");
+    broadcast({
+      type: "turn_complete",
+      leg: "pool",
+      model: routine.name,
+      botId: threadId,
+      text: record.detail.slice(0, 180) || "Routine run finished",
+    });
+    pushFilesRefresh();
   });
   // Auto-flush queued overnight digest once Quiet Hours end.
   setInterval(() => {
@@ -976,16 +1076,27 @@ export function createControlHandler(deps: ControlDeps) {
     }
 
     if (msg.type === "prefs") {
-      const prefs = await savePrefs(
-        {
-          preset: msg.preset,
-          model: msg.model,
-          leg: msg.leg,
-          approval: msg.approval,
-          disabledTiers: msg.disabledTiers,
-        },
-        files.prefs,
-      );
+      let prefs: Awaited<ReturnType<typeof savePrefs>>;
+      try {
+        prefs = await savePrefs(
+          {
+            preset: msg.preset,
+            model: msg.model,
+            leg: msg.leg,
+            approval: msg.approval,
+            disabledTiers: msg.disabledTiers,
+          },
+          files.prefs,
+        );
+      } catch (err) {
+        // An unreadable prefs file is left as it is, and the phone is told why the change did not save.
+        send(ws, {
+          type: "error",
+          reason: "prefs_not_saved",
+          detail: err instanceof Error ? err.message : String(err),
+        });
+        return;
+      }
       broadcast({ type: "prefs", ...prefs });
       // The model for a command-line leg is set on its own session when a prompt runs. The window is not touched.
       return;
@@ -1389,73 +1500,42 @@ export function createControlHandler(deps: ControlDeps) {
         send(ws, { type: "error", reason: "bot_not_found", detail: "Bot not found." });
         return;
       }
-      appendBotThread(bot.id, { role: "user", text: msg.text });
+      const pictures = Array.isArray(msg.images) ? msg.images : [];
+      const shown = pictures.length
+        ? `${msg.text}\n[${pictures.length} image${pictures.length === 1 ? "" : "s"} attached]`
+        : msg.text;
+      appendBotThread(bot.id, { role: "user", text: shown });
       broadcast({ type: "bot_thread", id: bot.id, entries: readBotThread(bot.id) });
       broadcast({ type: "bot_busy", id: bot.id, busy: true });
-      const promptText = `Persona (${bot.name}): ${bot.systemPrompt}\n\nUser: ${msg.text}`;
-      const picked = await selectBestBotModel({ prompt: promptText, pinnedModel: bot.model });
-      const avail = (await probePoolStatus()).models;
-      const candidates = bot.model
-        ? [picked.modelId]
-        : [
-            picked.modelId,
-            ...rankVeniceBotModels(picked.archetype, avail)
-              .slice(1, 3)
-              .map((m) => m.modelId),
-            "pool:venice/openai-gpt-4o-mini-2024-07-18",
-          ].filter((v, i, a) => a.indexOf(v) === i);
-      let out: Awaited<ReturnType<typeof runPoolTurn>> | null = null;
-      let lastErr = "";
-      for (const cand of candidates) {
-        try {
-          out = await runPoolTurn(promptText, cand, {
-            turbo: bot.mode === "repo",
-            chatOnly: bot.mode === "chat",
-            chatKey: `bot:${bot.id}`,
-          });
-          break;
-        } catch (err) {
-          lastErr = err instanceof Error ? err.message : String(err);
-        }
-      }
+      // The reply is shown as it is written. The phones get it at most every 250 milliseconds, and the end of the turn at once.
+      const live = liveReplySender((state) => {
+        if (state) liveBotReplies.set(bot.id, state);
+        else liveBotReplies.delete(bot.id);
+        broadcast({ type: "bot_live", id: bot.id, live: state });
+      });
+      const result = await runBotTurn({
+        bot,
+        text: msg.text,
+        images: pictures,
+        approve: askBotApproval,
+        chain: [bot.id],
+        budget: newBotCallBudget(),
+        listBots,
+        onPeer: (p) => recordPeerAnswer(bot.id, p),
+        onLive: (state) => live.update(state),
+      }).finally(() => live.update(null));
       broadcast({ type: "bot_busy", id: bot.id, busy: false });
-      // The pool could not answer (out of tokens, or every candidate failed). Venice has its own balance, so the
-      // prompt goes there directly rather than ending the bot's reply.
-      let reply: {
-        text: string;
-        model: string;
-        why: string;
-        usage: { inputTokens: number; outputTokens: number; costUsd: number };
-        stopReason: string;
-      } | null = null;
-      if (out) {
-        reply = {
-          text: out.text,
-          model: out.model,
-          why: picked.reason,
-          usage: out.usage,
-          stopReason: out.stopReason,
-        };
-      } else {
-        const direct = await askVeniceDirect({ prompt: promptText });
-        if (direct.ok) {
-          reply = {
-            text: direct.text,
-            model: direct.model,
-            why: `The LiteLLM pool could not answer (${lastErr || "no candidate answered"}), so Venice answered directly.`,
-            usage: { inputTokens: 0, outputTokens: 0, costUsd: 0 },
-            stopReason: "stop",
-          };
-        } else {
-          lastErr = `${lastErr || "all candidate models failed"}. Venice could not answer either: ${direct.error}`;
-        }
-      }
-      if (!reply) {
-        const errText = `Could not get a reply: ${lastErr || "all candidate models failed"}`;
-        appendBotThread(bot.id, { role: "bot", text: errText, ok: false });
+      if (!result.ok) {
+        appendBotThread(bot.id, {
+          role: "bot",
+          text: `Could not get a reply: ${result.error}`,
+          ok: false,
+          timing: result.timing,
+        });
         broadcast({ type: "bot_thread", id: bot.id, entries: readBotThread(bot.id) });
         return;
       }
+      const reply = result.reply;
       appendBotThread(bot.id, {
         role: "bot",
         text: reply.text,
@@ -1463,6 +1543,8 @@ export function createControlHandler(deps: ControlDeps) {
         why: reply.why,
         costUsd: reply.usage.costUsd,
         ok: true,
+        attachments: reply.documents.length ? reply.documents : undefined,
+        timing: reply.timing,
       });
       broadcast({ type: "bot_thread", id: bot.id, entries: readBotThread(bot.id), speak: true });
       send(ws, {
@@ -1478,13 +1560,44 @@ export function createControlHandler(deps: ControlDeps) {
     }
 
     if (msg.type === "bot_thread") {
-      send(ws, { type: "bot_thread", id: msg.id, entries: readBotThread(msg.id) });
+      send(ws, {
+        type: "bot_thread",
+        id: msg.id,
+        entries: readBotThread(msg.id),
+        live: liveBotReplies.get(msg.id) ?? null,
+      });
       return;
     }
 
     if (msg.type === "bot_thread_clear") {
       clearBotThread(msg.id);
       broadcast({ type: "bot_thread", id: msg.id, entries: [] });
+      return;
+    }
+
+    if (msg.type === "document_get") {
+      const doc = readBotDocument(msg.botId, msg.id);
+      if (!doc.ok) {
+        send(ws, { type: "error", reason: "document_not_found", detail: doc.error });
+        return;
+      }
+      send(ws, {
+        type: "document_data",
+        id: msg.id,
+        filename: doc.filename,
+        mime: doc.mime,
+        base64: doc.bytes.toString("base64"),
+      });
+      return;
+    }
+
+    if (
+      await handleBotExtraMessage(
+        msg as { type: string } & Record<string, unknown>,
+        (p) => send(ws, p),
+        (p) => broadcast(p),
+      )
+    ) {
       return;
     }
 
@@ -1512,6 +1625,41 @@ export function createControlHandler(deps: ControlDeps) {
       }
       broadcast({ type: "bots_list", bots: listBots(), saved: savedBot });
       broadcast({ type: "schedules_list", schedules: listSchedules() });
+      return;
+    }
+
+    if (msg.type === "routines_list") {
+      send(ws, { type: "routines_list", routines: listRoutines() });
+      return;
+    }
+
+    if (msg.type === "routine_save") {
+      try {
+        const saved = saveRoutine(msg);
+        broadcast({ type: "routines_list", routines: listRoutines(), saved });
+      } catch (err) {
+        send(ws, {
+          type: "error",
+          reason: "routine_invalid",
+          detail: err instanceof Error ? err.message : String(err),
+        });
+      }
+      return;
+    }
+
+    if (msg.type === "routine_delete") {
+      deleteRoutine(msg.id);
+      broadcast({ type: "routines_list", routines: listRoutines() });
+      return;
+    }
+
+    if (msg.type === "routine_run_now") {
+      const ran = await routineRunner().runNow(msg.id);
+      if (!ran) {
+        send(ws, { type: "error", reason: "routine_not_found", detail: "Routine not found." });
+        return;
+      }
+      broadcast({ type: "routines_list", routines: listRoutines() });
       return;
     }
 
@@ -1668,23 +1816,19 @@ export function createControlHandler(deps: ControlDeps) {
           if (!bot || !rest.length) {
             reply = "Usage: `/bot run <name or id> | <message>`";
           } else {
-            const full = `Persona (${bot.name}): ${bot.systemPrompt}\n\nUser: ${rest.join("|").trim()}`;
-            const picked = await selectBestBotModel({ prompt: full, pinnedModel: bot.model });
-            try {
-              const out = await runPoolTurn(full, picked.modelId, {
-                turbo: bot.mode === "repo",
-                chatOnly: bot.mode === "chat",
-                chatKey: `bot:${bot.id}`,
-              });
-              reply = out.text;
-            } catch (err) {
-              // The pool could not answer. Venice has its own balance, so the message goes there directly.
-              const poolErr = err instanceof Error ? err.message : String(err);
-              const direct = await askVeniceDirect({ prompt: full });
-              reply = direct.ok
-                ? `${direct.text}\n\n_The LiteLLM pool could not answer (${poolErr}), so Venice answered directly._`
-                : `Could not get a reply: ${poolErr}. Venice could not answer either: ${direct.error}`;
-            }
+            const result = await runBotTurn({
+              bot,
+              text: rest.join("|").trim(),
+              approve: askBotApproval,
+              chain: [bot.id],
+              budget: newBotCallBudget(),
+              listBots,
+              onPeer: (p) => recordPeerAnswer(bot.id, p),
+            });
+            if (!result.ok) reply = `Could not get a reply: ${result.error}`;
+            else if (result.reply.fromVenice)
+              reply = `${result.reply.text}\n\n_${result.reply.why}_`;
+            else reply = result.reply.text;
           }
         } else {
           const bots = listBots();

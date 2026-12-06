@@ -1,9 +1,20 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { agyVersionWarning } from "@iris/usage";
 
 const ROOT = join(import.meta.dirname, "..", "..", "..");
+
+/** The installed Antigravity CLI's version output, or "" when agy cannot run. Waits at most five seconds. */
+function agyVersionText(): string {
+  const res = spawnSync("agy", ["--version"], {
+    encoding: "utf8",
+    timeout: 5_000,
+    windowsHide: true,
+  });
+  return res.status === 0 ? String(res.stdout) : "";
+}
 
 function ps1(name: string): string {
   return join(ROOT, "packaging", "windows", name);
@@ -29,7 +40,9 @@ export function setupLeg(id: string): string {
     const script = ps1("start-antigravity.ps1");
     if (!existsSync(script)) return "start-antigravity.ps1 is missing";
     launch(script, []);
-    return "Restarting Antigravity on port 9000";
+    const status = "Restarting Antigravity on port 9000";
+    const warning = agyVersionWarning(agyVersionText());
+    return warning ? `${status}. ${warning}` : status;
   }
   if (id === "claude") {
     const claude = join(process.env.LOCALAPPDATA ?? "", "CursorRemoteLite", "node", "claude.cmd");

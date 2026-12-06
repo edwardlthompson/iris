@@ -1,63 +1,200 @@
+import { newBotCallBudget } from "./bot-peers.js";
+import { NO_REPO_REASON, recordPeerAnswer, runBotTurn } from "./bot-run.js";
+import { selectBestBotModel } from "./bot-router.js";
+import { appendBotThread, type BotAttachment, type BotTiming } from "./bot-threads.js";
 import {
+  botApproval,
+  botReplyTier,
   cronMatchesDate,
   listBots,
   listSchedules,
   recordScheduleRun,
   type IrisSchedule,
 } from "./bots-schedules.js";
-import { selectBestBotModel } from "./bot-router.js";
-import { appendBotThread } from "./bot-threads.js";
+import { createScheduleKeepAwake, type KeepAwake } from "./keep-awake.js";
 import { runPoolTurn } from "./pool-runtime.js";
+import { explicitLockPath } from "./workspace-lock.js";
 
 export type ScheduleRunnerCallbacks = {
   onResult?: (sched: IrisSchedule, text: string, ok: boolean) => void;
 };
 
-/** Run one Iris schedule immediately (chat-only bot or repo agent) and persist its outcome. */
+/** How far back a missed time is still caught up. */
+const CATCH_UP_WINDOW_MS = 12 * 60 * 60_000;
+
+/**
+ * The newest time a schedule was due and the PC missed it: a minute in the last 12 hours, after the schedule was last
+ * switched on, before this minute, with no run since. Null when nothing was missed. This minute is left to the tick.
+ */
+export function missedRunDue(sched: IrisSchedule, now: Date): Date | null {
+  if (!sched.enabled || sched.enabledAt === undefined) return null;
+  const thisMinute = Math.floor(now.getTime() / 60_000) * 60_000;
+  const earliest = Math.max(now.getTime() - CATCH_UP_WINDOW_MS, sched.enabledAt);
+  for (let t = thisMinute - 60_000; t >= earliest; t -= 60_000) {
+    if (cronMatchesDate(sched.cron, new Date(t))) {
+      return sched.lastRunAt !== undefined && sched.lastRunAt >= t ? null : new Date(t);
+    }
+  }
+  return null;
+}
+
+/** The thread note for a run that catches up a missed time: it names the time due and says why it ran late. */
+function catchUpNote(caughtUpFrom: Date | undefined, why: string): string {
+  if (!caughtUpFrom) return why;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const d = caughtUpFrom;
+  const due = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return `Caught up: this run was due at ${due}, while the PC was asleep or the host was off. ${why}`;
+}
+
+type RunOutcome = {
+  text: string;
+  model: string;
+  why: string;
+  costUsd: number;
+  heldFor?: string | undefined;
+  /** Documents the run made. They stay in the thread with the run. */
+  documents?: BotAttachment[] | undefined;
+  /** How the bot reached the reply. Kept with the thread entry. */
+  timing?: BotTiming | undefined;
+};
+
+/** Saves one finished run to the schedule and to the thread it belongs to. A held run says so and names the step. */
+function recordOutcome(
+  sched: IrisSchedule,
+  threadId: string,
+  out: RunOutcome,
+  callbacks?: ScheduleRunnerCallbacks,
+): { ok: boolean; text: string } {
+  if (out.heldFor) {
+    const text = `Held for approval: ${out.heldFor}. The run stopped at that step, and nothing after it ran.`;
+    recordScheduleRun(sched.id, "ok", text);
+    appendBotThread(threadId, {
+      role: "schedule",
+      text,
+      why: out.why,
+      ok: true,
+      attachments: out.documents?.length ? out.documents : undefined,
+      timing: out.timing,
+    });
+    if (sched.notifyOn === "always") callbacks?.onResult?.(sched, text, true);
+    return { ok: true, text };
+  }
+  recordScheduleRun(sched.id, "ok", out.text);
+  appendBotThread(threadId, {
+    role: "schedule",
+    text: out.text,
+    model: out.model,
+    why: out.why,
+    costUsd: out.costUsd,
+    ok: true,
+    attachments: out.documents?.length ? out.documents : undefined,
+    timing: out.timing,
+  });
+  if (sched.notifyOn === "always") callbacks?.onResult?.(sched, out.text, true);
+  return { ok: true, text: out.text };
+}
+
+/**
+ * Run one Iris schedule immediately and persist its outcome. A schedule linked to a bot runs as that bot's turn, with
+ * the bot's tools and approval level. Nobody is at the phone for a scheduled run, so a step that needs approval holds
+ * the run there rather than asking.
+ */
 export async function executeSchedule(
   sched: IrisSchedule,
   callbacks?: ScheduleRunnerCallbacks,
+  opts?: { caughtUpFrom?: Date | undefined },
 ): Promise<{ ok: boolean; text: string }> {
+  const caughtUpFrom = opts?.caughtUpFrom;
   const bot = sched.botId ? listBots().find((b) => b.id === sched.botId) : undefined;
-  const mode = bot?.mode ?? sched.mode;
-  const fullPrompt = bot?.systemPrompt
-    ? `Persona (${bot.name}): ${bot.systemPrompt}\n\nTask: ${sched.prompt}`
-    : sched.prompt;
-  const picked = await selectBestBotModel({
-    prompt: fullPrompt,
-    pinnedModel: sched.model || bot?.model,
-  });
   const threadId = sched.botId || `sched_${sched.id}`;
+  let failedTiming: BotTiming | undefined;
   try {
-    const out = await runPoolTurn(fullPrompt, picked.modelId, {
-      turbo: mode === "repo",
-      chatOnly: mode === "chat",
+    if (bot) {
+      const result = await runBotTurn({
+        bot: { ...bot, model: sched.model || bot.model },
+        text: sched.prompt,
+        chain: [bot.id],
+        budget: newBotCallBudget(),
+        listBots,
+        onPeer: (p) => recordPeerAnswer(bot.id, p),
+        holdForApproval: true,
+      });
+      if (!result.ok) {
+        failedTiming = result.timing;
+        throw new Error(result.error);
+      }
+      return recordOutcome(
+        sched,
+        threadId,
+        {
+          text: result.reply.text,
+          model: result.reply.model,
+          why: catchUpNote(caughtUpFrom, result.reply.why),
+          costUsd: result.reply.usage.costUsd,
+          heldFor: result.reply.heldFor,
+          documents: result.reply.documents,
+          timing: result.reply.timing,
+        },
+        callbacks,
+      );
+    }
+    // A schedule with no bot is a plain prompt. A repo one still needs the owner's chosen repo.
+    if (sched.mode === "repo" && !explicitLockPath()) throw new Error(NO_REPO_REASON);
+    const approval = botApproval(undefined);
+    const picked = await selectBestBotModel({
+      prompt: sched.prompt,
+      pinnedModel: sched.model,
+      tier: botReplyTier(undefined),
+    });
+    const out = await runPoolTurn(sched.prompt, picked.modelId, {
+      turbo: approval === "turbo" && sched.mode === "repo",
+      approval,
+      onApproval: async () => false,
+      holdForApproval: true,
+      chatOnly: sched.mode === "chat",
       chatKey: `sched:${sched.id}`,
     });
-    recordScheduleRun(sched.id, "ok", out.text);
-    appendBotThread(threadId, {
-      role: "schedule",
-      text: out.text,
-      model: out.model,
-      why: picked.reason,
-      costUsd: out.usage.costUsd,
-      ok: true,
-    });
-    if (sched.notifyOn === "always") callbacks?.onResult?.(sched, out.text, true);
-    return { ok: true, text: out.text };
+    return recordOutcome(
+      sched,
+      threadId,
+      {
+        text: out.text,
+        model: out.model,
+        why: catchUpNote(caughtUpFrom, picked.reason),
+        costUsd: out.usage.costUsd,
+        heldFor: out.heldFor,
+      },
+      callbacks,
+    );
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     recordScheduleRun(sched.id, "error", msg);
-    appendBotThread(threadId, { role: "schedule", text: msg, ok: false });
+    appendBotThread(threadId, { role: "schedule", text: msg, ok: false, timing: failedTiming });
     callbacks?.onResult?.(sched, msg, false);
     return { ok: false, text: msg };
   }
 }
 
 /** Start the 60-second background scheduler inside the Iris host daemon. Returns a stop function. */
-export function startScheduleLoop(callbacks?: ScheduleRunnerCallbacks): () => void {
+export function startScheduleLoop(
+  callbacks?: ScheduleRunnerCallbacks,
+  opts?: { startKeepAwake?: () => KeepAwake },
+): () => void {
   const firedMinute = new Map<string, number>();
+  // A time missed while the PC slept or the host was off runs once now, and its thread says it was caught up.
+  for (const sched of listSchedules()) {
+    const due = missedRunDue(sched, new Date());
+    if (due) void executeSchedule(sched, callbacks, { caughtUpFrom: due });
+  }
+  // The PC stays awake while any schedule is on. The helper stops when the last one is off.
+  const power = createScheduleKeepAwake({
+    anyEnabled: () => listSchedules().some((s) => s.enabled),
+    start: opts?.startKeepAwake,
+  });
+  power.sync();
   const tick = () => {
+    power.sync();
     const now = new Date();
     const minuteStamp = Math.floor(now.getTime() / 60_000);
     for (const sched of listSchedules()) {
@@ -70,5 +207,8 @@ export function startScheduleLoop(callbacks?: ScheduleRunnerCallbacks): () => vo
   };
   const timer = setInterval(tick, 30_000);
   timer.unref();
-  return () => clearInterval(timer);
+  return () => {
+    clearInterval(timer);
+    power.stop();
+  };
 }

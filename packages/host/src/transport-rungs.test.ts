@@ -28,6 +28,11 @@ describe("listTransportRungs (Sprint 26, row 19)", () => {
     expect(rungs.map((r) => r.ws)).toEqual(["ws://127.0.0.1:7842", "ws://10.0.0.7:7842"]);
   });
 
+  it("never lists a link-local address (169.254.0.0/16) as a rung", () => {
+    const rungs = listTransportRungs(7842, {}, { interfaces: nics("169.254.10.2", "10.0.0.7") });
+    expect(rungs.map((r) => r.ws)).toEqual(["ws://127.0.0.1:7842", "ws://10.0.0.7:7842"]);
+  });
+
   it("omits the tunnel rungs when no tunnel is up or configured", () => {
     const rungs = listTransportRungs(7842, {}, { interfaces: nics("10.0.0.7") });
     expect(rungs.map((r) => r.rung)).toEqual(["loopback", "lan"]);

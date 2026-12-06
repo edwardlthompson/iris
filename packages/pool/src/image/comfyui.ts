@@ -15,7 +15,42 @@ type HistoryEntry = {
     string,
     { images?: Array<{ filename: string; subfolder: string; type: string }> }
   >;
+  /** ComfyUI's run status. Its messages carry an execution_error when the run failed. */
+  status?: { status_str?: string; messages?: unknown[] };
 };
+
+/** The details of a run's execution_error message, as ComfyUI sends them. */
+type ExecutionError = {
+  node_id?: string | number;
+  node_type?: string;
+  exception_type?: string;
+  exception_message?: string;
+};
+
+/** The longest reason kept in an error, so one long message cannot fill a phone screen. */
+const REASON_CHARS = 300;
+
+/**
+ * The reason a run stopped, from ComfyUI's execution_error message: the node, the exception type and its message, on one
+ * line. Null when ComfyUI sent no such message or it has no text.
+ */
+function executionErrorReason(entry: HistoryEntry): string | null {
+  const found = (entry.status?.messages ?? []).find(
+    (m): m is ["execution_error", unknown] => Array.isArray(m) && m[0] === "execution_error",
+  );
+  const detail = found?.[1];
+  if (typeof detail !== "object" || detail === null) return null;
+  const e = detail as ExecutionError;
+  const message = String(e.exception_message ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!message) return null;
+  const nodeId = e.node_id !== undefined ? `node ${e.node_id}` : "";
+  const node = [e.node_type ?? "", nodeId ? `(${nodeId})` : ""].filter(Boolean).join(" ");
+  const kind = e.exception_type ? `${e.exception_type}: ` : "";
+  const text = `${node ? `${node}: ` : ""}${kind}${message}`;
+  return text.length > REASON_CHARS ? `${text.slice(0, REASON_CHARS)}...` : text;
+}
 
 /** The sampler settings a checkpoint wants. Turbo checkpoints run in a few steps with no guidance; the rest use the classic recipe. */
 export function samplerPresetFor(checkpoint: string): {
@@ -138,7 +173,10 @@ export function createComfyEngine(opts: ComfyOptions): ImageEngine {
         if (!entry) await new Promise((r) => setTimeout(r, opts.pollMs ?? 500));
       }
       const files = Object.values(entry.outputs ?? {}).flatMap((o) => o.images ?? []);
-      if (files.length === 0) throw new Error(`${opts.id} returned no image`);
+      if (files.length === 0) {
+        const reason = executionErrorReason(entry);
+        throw new Error(`${opts.id} returned no image${reason ? `. ComfyUI said: ${reason}` : ""}`);
+      }
       const images = await Promise.all(
         files.map(async (file, i) => {
           const q = new URLSearchParams({

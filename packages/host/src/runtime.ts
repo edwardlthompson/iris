@@ -17,7 +17,7 @@ export function lanIpv4(): string {
   const nets = networkInterfaces();
   for (const entries of Object.values(nets)) {
     for (const e of entries ?? []) {
-      if (e.family === "IPv4" && !e.internal) return e.address;
+      if (e.family === "IPv4" && !e.internal && isLanCandidate(e.address)) return e.address;
     }
   }
   return "127.0.0.1";
@@ -43,9 +43,19 @@ function isOverlayRange(address: string): boolean {
   return a === 100 && b !== undefined && b >= 64 && b <= 127;
 }
 
+/** 169.254.0.0/16 (RFC 3927): the self-assigned range a PC takes when no DHCP answers. A phone cannot reach it. */
+function isLinkLocal(address: string): boolean {
+  return address.startsWith("169.254.");
+}
+
+/** True for an address a phone on the same network can reach: not an overlay address and not link-local. */
+export function isLanCandidate(address: string): boolean {
+  return !isOverlayRange(address) && !isLinkLocal(address);
+}
+
 /**
  * The host's transport rungs: loopback (the USB reverse), each LAN address, the Cloudflare quick tunnel while it is up,
- * then IRIS_TUNNEL_WS when it is set. Overlay-range addresses are left out, so no Tailscale rung is sent.
+ * then IRIS_TUNNEL_WS when it is set. Overlay-range and link-local addresses are left out, so no unreachable rung is sent.
  */
 export function listTransportRungs(
   port: number,
@@ -55,7 +65,7 @@ export function listTransportRungs(
   const rungs: TransportRung[] = [{ rung: "loopback", ws: `ws://127.0.0.1:${port}` }];
   for (const entries of Object.values(opts.interfaces ?? networkInterfaces())) {
     for (const e of entries ?? []) {
-      if (e.family !== "IPv4" || e.internal || isOverlayRange(e.address)) continue;
+      if (e.family !== "IPv4" || e.internal || !isLanCandidate(e.address)) continue;
       const ws = `ws://${e.address}:${port}`;
       if (!rungs.some((r) => r.ws === ws)) rungs.push({ rung: "lan", ws });
     }

@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { probePoolStatus, readPoolMasterKey, runPoolTurn } from "./pool-runtime.js";
 import {
   buildRepoContext,
@@ -32,6 +32,8 @@ describe("pool-runtime", () => {
 
     let failNext = false;
     const srv = createServer((req, res) => {
+      // Close each connection after its answer, so a kept-alive socket is never reused as the stub closes it.
+      res.setHeader("connection", "close");
       if (req.headers.authorization !== "Bearer sk-iris-testkey99") {
         res.writeHead(401, { "content-type": "application/json" });
         res.end(JSON.stringify({ error: "unauthorized" }));
@@ -79,11 +81,20 @@ describe("pool-runtime", () => {
         }),
       );
 
+      // The probe has a 1.5-second limit, which a loaded run can miss. Retry until it answers; the answer is then cached.
+      await vi.waitFor(
+        async () => {
+          expect((await probePoolStatus({ fresh: true })).connected).toBe(true);
+        },
+        { timeout: 15_000 },
+      );
       const st = await probePoolStatus();
       expect(st.connected).toBe(true);
       expect(st.models).toEqual(["venice/claude-sonnet-4-5"]);
 
-      const out = await runPoolTurn("hello", "pool:venice/claude-sonnet-4-5");
+      // The repo context is read from the working folder. This temp folder is not a repo, so a loaded run does not
+      // wait on git status of the Iris repo.
+      const out = await runPoolTurn("hello", "pool:venice/claude-sonnet-4-5", { cwd: root });
       expect(out.text).toBe("pong from pool");
       expect(out.model).toBe("venice/claude-sonnet-4-5");
 
@@ -93,19 +104,19 @@ describe("pool-runtime", () => {
       expect(spend.spentUsd).toBe(0.25);
 
       failNext = true;
-      await expect(runPoolTurn("fail")).rejects.toThrow(/\*\*\*/);
+      await expect(runPoolTurn("fail", undefined, { cwd: root })).rejects.toThrow(/\*\*\*/);
 
       // Exceed cap
-      await runPoolTurn("second", undefined).catch(() => {});
+      await runPoolTurn("second", undefined, { cwd: root }).catch(() => {});
       writeFileSync(
         join(root, "pool-spend.json"),
         JSON.stringify({ month: new Date().toISOString().slice(0, 7), spentUsd: 0.5 }),
       );
-      await expect(runPoolTurn("blocked")).rejects.toThrow(/cap/i);
+      await expect(runPoolTurn("blocked", undefined, { cwd: root })).rejects.toThrow(/cap/i);
     } finally {
       await new Promise<void>((resolve) => srv.close(() => resolve()));
     }
-  });
+  }, 60_000); // The probe can wait up to 15 seconds on a loaded run, so the test gets a longer budget.
 
   it("prefers litellm.env over a stale LITELLM_MASTER_KEY environment variable", () => {
     const root = mkdtempSync(join(tmpdir(), "iris-pool-key-"));

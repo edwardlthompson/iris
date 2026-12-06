@@ -57,7 +57,7 @@ describe("readNamedFile", () => {
       if (prev === undefined) delete process.env.IRIS_HOME;
       else process.env.IRIS_HOME = prev;
     }
-  });
+  }, 60_000); // Git calls and a search under a loaded run can pass the 15-second default.
   it("lists working tree changes as an array", async () => {
     const files = await listChanges(resolve(root, "packages/host"));
     expect(Array.isArray(files)).toBe(true);

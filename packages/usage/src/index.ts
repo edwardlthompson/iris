@@ -21,4 +21,10 @@ export {
   resetGrokQuotaCache,
   type XaiFetch,
 } from "./xai.js";
-export { readAntigravityQuotaCli, parseAgyUsage, type RunAgy } from "./antigravity.js";
+export {
+  AGY_MIN_VERSION,
+  agyVersionWarning,
+  readAntigravityQuotaCli,
+  parseAgyUsage,
+  type RunAgy,
+} from "./antigravity.js";

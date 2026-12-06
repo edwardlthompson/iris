@@ -46,8 +46,8 @@ describe("LiteLLM floor stays in step", () => {
     const msi = await readFile(new URL("./windows/build-msi.mjs", import.meta.url), "utf8");
     const deb = await readFile(new URL("./linux/build-deb.mjs", import.meta.url), "utf8");
     const pin = /LITELLM_MIN_VERSION = "([^"]+)"/;
-    assert.equal(src.match(pin)?.[1], "1.111.0");
-    assert.equal(msi.match(pin)?.[1], "1.111.0");
-    assert.equal(deb.match(pin)?.[1], "1.111.0");
+    assert.equal(src.match(pin)?.[1], "1.112.2");
+    assert.equal(msi.match(pin)?.[1], "1.112.2");
+    assert.equal(deb.match(pin)?.[1], "1.112.2");
   });
 });

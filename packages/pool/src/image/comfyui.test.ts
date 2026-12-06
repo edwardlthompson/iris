@@ -153,4 +153,54 @@ describe("ComfyUI adapter", () => {
     ).rejects.toThrow(/does not have missing\.safetensors/);
     expect(calls.some((u) => u.endsWith("/prompt"))).toBe(false);
   });
+
+  it("names the node and the error ComfyUI gives when a run fails with no image", async () => {
+    const f: FetchLike = async (url) => {
+      if (url.includes("/object_info/")) return json(ckptInfo);
+      if (url.endsWith("/prompt")) return json({ prompt_id: "p1" });
+      if (url.includes("/history/p1")) {
+        return json({
+          p1: {
+            outputs: {},
+            status: {
+              status_str: "error",
+              completed: true,
+              messages: [
+                ["execution_start", { prompt_id: "p1", timestamp: 1 }],
+                [
+                  "execution_error",
+                  {
+                    prompt_id: "p1",
+                    node_id: 5,
+                    node_type: "KSampler",
+                    exception_type: "torch.OutOfMemoryError",
+                    exception_message: "CUDA out of memory.\n Tried to allocate 2.00 GiB.",
+                    timestamp: 2,
+                  },
+                ],
+              ],
+            },
+          },
+        });
+      }
+      return json({}, 404);
+    };
+    const engine = createComfyEngine({ id: "comfy", baseUrl: "http://x", pollMs: 1, fetch: f });
+    await expect(engine.run(job, () => undefined, new AbortController().signal)).rejects.toThrow(
+      "comfy returned no image. ComfyUI said: KSampler (node 5): torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 2.00 GiB.",
+    );
+  });
+
+  it("keeps the plain no-image error when ComfyUI gives no reason", async () => {
+    const f: FetchLike = async (url) => {
+      if (url.includes("/object_info/")) return json(ckptInfo);
+      if (url.endsWith("/prompt")) return json({ prompt_id: "p1" });
+      if (url.includes("/history/p1")) return json({ p1: { outputs: {} } });
+      return json({}, 404);
+    };
+    const engine = createComfyEngine({ id: "comfy", baseUrl: "http://x", pollMs: 1, fetch: f });
+    await expect(engine.run(job, () => undefined, new AbortController().signal)).rejects.toThrow(
+      /^comfy returned no image$/,
+    );
+  });
 });

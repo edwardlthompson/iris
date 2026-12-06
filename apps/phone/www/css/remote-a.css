@@ -266,6 +266,11 @@
   #sheet h3 { margin: 2px 4px 10px; font-size: 15px; color: var(--text2, #ccc); font-weight: 600; }
   /* Settings guide: removed from top of menu; descriptions live on each .setRow .hint in landscape. */
   #sheet .setGuide { display: none; }
+  /* A bot's approval sheet: who wants the step, the step, its whole text when it was cut short, and what the answers do. */
+  #sheet .approvalWho { margin: 0 4px 4px; font-size: 13px; color: var(--muted, #aaa); overflow-wrap: anywhere; }
+  #sheet .approvalStep { margin: 0 4px 10px; font-size: 16px; font-weight: 600; color: var(--text, #eee); overflow-wrap: anywhere; white-space: pre-wrap; }
+  #sheet .approvalDetail { margin: 0 4px 12px; padding: 10px 12px; max-height: 40vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 14px; line-height: 1.5; color: var(--text2, #ccc); border-radius: 10px; background: rgba(255, 255, 255, 0.05); border: 1px solid var(--border, rgba(255, 255, 255, 0.12)); }
+  #sheet .approvalNote { margin: 0 4px 12px; font-size: 12.5px; line-height: 1.5; color: var(--muted, #aaa); }
   #sheet .setLine { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.6; }
   #sheet .setLine b { color: var(--text2, #ccc); font-weight: 600; }
   #sheet .setRow .val { margin-left: auto; color: var(--muted, #aaa); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 55%; }

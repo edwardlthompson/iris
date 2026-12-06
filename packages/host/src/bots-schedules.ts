@@ -2,6 +2,12 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import {
+  DEFAULT_APPROVAL_LEVEL,
+  parseApprovalLevel,
+  type ApprovalLevel,
+} from "./approval-ladder.js";
+import { DEFAULT_REPLY_TIER, parseTier, type Tier } from "./tier-shift.js";
 
 export type IrisBot = {
   id: string;
@@ -10,6 +16,16 @@ export type IrisBot = {
   model?: string | undefined;
   mode: "chat" | "repo";
   webSearch: boolean;
+  /** How much the bot may do before the phone is asked. A bot saved before levels existed reads as Ask. */
+  approval?: ApprovalLevel | undefined;
+  /** The benchmark band its replies come from. A bot saved before tiers existed reads as Balanced. */
+  replyTier?: Tier | undefined;
+  /** Phase 7.1: restrict this bot to local-only runtimes (Ollama / LM Studio). */
+  localOnly?: boolean | undefined;
+  /** Phase 7.4: optional monthly spend cap in USD for this bot. */
+  monthlyCapUsd?: number | undefined;
+  /** Phase 5: starred primary bot that suggests routines. */
+  primary?: boolean | undefined;
   createdAt: number;
 };
 
@@ -26,6 +42,11 @@ export type IrisSchedule = {
   lastRunAt?: number | undefined;
   lastStatus?: "ok" | "error" | undefined;
   lastSummary?: string | undefined;
+  /**
+   * When the schedule was last switched on, or first saved. A time due before this is not caught up, so a schedule that
+   * was off does not run the times it missed when it is switched back on. Unset on schedules saved before catch-up.
+   */
+  enabledAt?: number | undefined;
 };
 
 function irisFile(name: string): string {
@@ -51,11 +72,31 @@ function writeJson<T>(name: string, items: T[]): void {
 
 const newId = () => randomBytes(4).toString("hex");
 
+/** The level a bot runs at: its own, or Ask for a bot saved before levels existed, and for a schedule with no bot. */
+export function botApproval(bot: Pick<IrisBot, "approval"> | undefined): ApprovalLevel {
+  return parseApprovalLevel(bot?.approval) ?? DEFAULT_APPROVAL_LEVEL;
+}
+
+/** The reply tier a bot answers at: its own, or Balanced for a bot saved before tiers existed. */
+export function botReplyTier(bot: Pick<IrisBot, "replyTier"> | undefined): Tier {
+  return parseTier(bot?.replyTier) ?? DEFAULT_REPLY_TIER;
+}
+
 export const listBots = (): IrisBot[] => readJson<IrisBot>("bots.json");
 
-export function saveBot(input: Partial<IrisBot> & { name: string; systemPrompt: string }): IrisBot {
+export function saveBot(
+  input: Partial<Omit<IrisBot, "approval" | "replyTier">> & {
+    name: string;
+    systemPrompt: string;
+    /** From the phone, so any value may arrive. An unknown level keeps the saved one, or Ask. */
+    approval?: unknown;
+    /** From the phone, so any value may arrive. An unknown tier keeps the saved one, or Balanced. */
+    replyTier?: unknown;
+  },
+): IrisBot {
   const bots = listBots();
   const existingIdx = input.id ? bots.findIndex((b) => b.id === input.id) : -1;
+  const prev = existingIdx >= 0 ? bots[existingIdx] : undefined;
   const bot: IrisBot = {
     id: input.id || newId(),
     name: input.name.trim().slice(0, 60),
@@ -63,6 +104,15 @@ export function saveBot(input: Partial<IrisBot> & { name: string; systemPrompt: 
     model: input.model?.trim() || undefined,
     mode: input.mode === "repo" ? "repo" : "chat",
     webSearch: input.webSearch !== false,
+    approval:
+      parseApprovalLevel(input.approval) ?? (prev ? botApproval(prev) : DEFAULT_APPROVAL_LEVEL),
+    replyTier: parseTier(input.replyTier) ?? (prev ? botReplyTier(prev) : DEFAULT_REPLY_TIER),
+    localOnly: input.localOnly ?? prev?.localOnly ?? false,
+    monthlyCapUsd:
+      typeof input.monthlyCapUsd === "number" && input.monthlyCapUsd > 0
+        ? input.monthlyCapUsd
+        : prev?.monthlyCapUsd,
+    primary: input.primary ?? prev?.primary ?? false,
     createdAt: existingIdx >= 0 ? bots[existingIdx]!.createdAt : Date.now(),
   };
   if (existingIdx >= 0) bots[existingIdx] = bot;
@@ -80,6 +130,17 @@ export function deleteBot(id: string): boolean {
 }
 
 export const listSchedules = (): IrisSchedule[] => readJson<IrisSchedule>("schedules.json");
+
+/** The time a schedule has been on since: its last switch-on, or now when it is off, new, or just switched on. */
+function enabledSince(
+  prev: IrisSchedule | undefined,
+  enabled: boolean,
+  now: number,
+): number | undefined {
+  if (!enabled) return undefined;
+  if (prev?.enabled && prev.enabledAt !== undefined) return prev.enabledAt;
+  return now;
+}
 
 export function saveSchedule(
   input: Partial<IrisSchedule> & { name: string; cron: string; prompt: string },
@@ -100,6 +161,7 @@ export function saveSchedule(
     lastRunAt: prev?.lastRunAt,
     lastStatus: prev?.lastStatus,
     lastSummary: prev?.lastSummary,
+    enabledAt: enabledSince(prev, input.enabled !== false, Date.now()),
   };
   if (idx >= 0) items[idx] = sched;
   else items.push(sched);

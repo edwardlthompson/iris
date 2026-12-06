@@ -104,3 +104,32 @@ export function startKeepAwake(opts: KeepAwakeOpts = {}): KeepAwake {
     },
   };
 }
+
+/**
+ * Keeps the PC awake while `anyEnabled()` is true. Call `sync()` now and then: it starts the helper when a schedule is on,
+ * starts another if the last one stopped, and stops it when the last schedule is off.
+ */
+export function createScheduleKeepAwake(opts: {
+  anyEnabled: () => boolean;
+  start?: (() => KeepAwake) | undefined;
+}): { sync(): void; stop(): void; readonly active: boolean } {
+  const start = opts.start ?? (() => startKeepAwake());
+  let awake: KeepAwake | null = null;
+  return {
+    sync(): void {
+      if (opts.anyEnabled()) {
+        if (!awake || !awake.active) awake = start();
+      } else if (awake) {
+        awake.stop();
+        awake = null;
+      }
+    },
+    stop(): void {
+      awake?.stop();
+      awake = null;
+    },
+    get active(): boolean {
+      return awake?.active ?? false;
+    },
+  };
+}

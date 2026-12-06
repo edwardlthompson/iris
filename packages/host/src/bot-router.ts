@@ -1,8 +1,10 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { canonicalModelKey } from "./benchmark-ladder.js";
 import { shouldSoftThrottle } from "./budget-guard.js";
 import { getCurrentPoolSpendUsd, probePoolStatus } from "./pool-runtime.js";
+import { DEFAULT_REPLY_TIER, TIERS, parseTier, type Tier } from "./tier-shift.js";
 
 export type BotArchetype = "chat" | "research" | "reasoning" | "fast";
 
@@ -13,6 +15,8 @@ export type RankedBotModel = {
   score: number;
   costOutPerM: number | null;
   signals: string[];
+  /** The benchmark band of this model (Savings to Max), or null when the snapshot names none. */
+  band: Tier | null;
 };
 
 const ARCHETYPE_METRICS: Record<Exclude<BotArchetype, "fast">, ReadonlySet<string>> = {
@@ -52,32 +56,48 @@ type SnapshotRow = {
   name?: string;
   score?: number;
   cost?: number | null;
+  band?: string;
   provenance?: Array<{ label?: string; score?: number }>;
+};
+
+type BenchEntry = {
+  name: string;
+  cost: number | null;
+  band: Tier | null;
+  metrics: Map<string, number>;
 };
 
 let cachedSnapshot: {
   at: number;
-  byKey: Map<string, { name: string; cost: number | null; metrics: Map<string, number> }>;
+  path: string;
+  byKey: Map<string, BenchEntry>;
 } | null = null;
 
-function findSnapshotPath(): string | null {
+/**
+ * Where the benchmark snapshot is. IRIS_LADDER_SNAPSHOT, when it is set, is the only path tried. Otherwise the copies
+ * beside the repo are tried. Null means there is no snapshot, so routing has no benchmark data.
+ */
+export function benchmarkSnapshotPath(): string | null {
+  const override = process.env.IRIS_LADDER_SNAPSHOT?.trim();
+  if (override) return existsSync(override) ? override : null;
   const candidates = [
     resolve(process.cwd(), "apps", "phone", "www", "ladder-snapshot.json"),
     resolve(process.cwd(), "..", "..", "apps", "phone", "www", "ladder-snapshot.json"),
+    fileURLToPath(new URL("../../../apps/phone/www/ladder-snapshot.json", import.meta.url)),
   ];
   return candidates.find((p) => existsSync(p)) ?? null;
 }
 
-function loadBenchmarkMetrics(): Map<
-  string,
-  { name: string; cost: number | null; metrics: Map<string, number> }
-> {
-  if (cachedSnapshot && Date.now() - cachedSnapshot.at < 5 * 60_000) return cachedSnapshot.byKey;
-  const byKey = new Map<
-    string,
-    { name: string; cost: number | null; metrics: Map<string, number> }
-  >();
-  const path = findSnapshotPath();
+function loadBenchmarkMetrics(): Map<string, BenchEntry> {
+  const path = benchmarkSnapshotPath();
+  if (
+    cachedSnapshot &&
+    cachedSnapshot.path === path &&
+    Date.now() - cachedSnapshot.at < 5 * 60_000
+  ) {
+    return cachedSnapshot.byKey;
+  }
+  const byKey = new Map<string, BenchEntry>();
   if (!path) return byKey;
   try {
     const raw = JSON.parse(readFileSync(path, "utf8")) as {
@@ -87,12 +107,14 @@ function loadBenchmarkMetrics(): Map<
       for (const r of rows || []) {
         const key = canonicalModelKey(r.name || "");
         if (!key) continue;
-        const entry = byKey.get(key) ?? {
+        const entry: BenchEntry = byKey.get(key) ?? {
           name: r.name || key,
           cost: typeof r.cost === "number" ? r.cost : null,
+          band: null,
           metrics: new Map<string, number>(),
         };
         if (entry.cost === null && typeof r.cost === "number") entry.cost = r.cost;
+        if (entry.band === null) entry.band = parseTier(String(r.band ?? "").toLowerCase());
         if (typeof r.score === "number" && Number.isFinite(r.score)) {
           entry.metrics.set(
             `cat:${catName}`,
@@ -107,7 +129,7 @@ function loadBenchmarkMetrics(): Map<
         byKey.set(key, entry);
       }
     }
-    cachedSnapshot = { at: Date.now(), byKey };
+    cachedSnapshot = { at: Date.now(), path, byKey };
   } catch {
     /* ignore corrupt snapshot */
   }
@@ -117,11 +139,7 @@ function loadBenchmarkMetrics(): Map<
 /** Infer the best chatbot archetype from a bot's persona + task prompt. */
 export function inferBotArchetype(text: string): BotArchetype {
   const t = String(text || "");
-  if (
-    /\b(news|brief|headline|search|trend|weather|price|stock|crypto|digest|daily|today|latest)\b/i.test(
-      t,
-    )
-  ) {
+  if (/\b(news|brief|headline|search|trend|weather|price|stock|crypto|digest|latest)\b/i.test(t)) {
     return "research";
   }
   if (
@@ -174,9 +192,122 @@ export function rankVeniceBotModels(
       score,
       costOutPerM: entry.cost,
       signals: signals.slice(0, 4),
+      band: entry.band,
     });
   }
   return out.sort((a, b) => b.score - a.score);
+}
+
+/**
+ * The ranked models in the reply tier's band, best first. A band with no model is skipped for the next band down,
+ * then the next band up, as snapTier does. A list with no band data at all comes back whole, with band null.
+ */
+export function tierCandidates(
+  ranked: RankedBotModel[],
+  tier: Tier,
+): { list: RankedBotModel[]; band: Tier | null; shifted: boolean } {
+  if (!ranked.some((m) => m.band)) return { list: ranked, band: null, shifted: false };
+  const start = TIERS.indexOf(tier);
+  const order: number[] = [];
+  for (let i = start; i >= 0; i -= 1) order.push(i);
+  for (let i = start + 1; i < TIERS.length; i += 1) order.push(i);
+  for (const i of order) {
+    const band = TIERS[i]!;
+    const list = ranked.filter((m) => m.band === band);
+    if (list.length) return { list, band, shifted: i !== start };
+  }
+  return { list: [], band: null, shifted: false };
+}
+
+/** A model with this many HTTP 400 or 5xx failures from one bot within an hour is skipped for that bot for the next hour. */
+const FAILURE_LIMIT = 3;
+const HOUR_MS = 60 * 60 * 1000;
+/** The first-token times kept for each model. Their median ranks the model. */
+const FIRST_TOKEN_SAMPLES = 5;
+/** Ranks a model with no measured first token as if it took this long, so a new model is neither favoured nor held back. */
+const UNMEASURED_FIRST_TOKEN_MS = 2_000;
+
+type FailureRecord = { at: number[]; skipUntil: number };
+/** Failures by bot and model, kept in memory. A restart clears them, and the next call tests the model again. */
+const failuresByPair = new Map<string, FailureRecord>();
+/** Recent first-token times by model. */
+const firstTokenByModel = new Map<string, number[]>();
+
+function bareModel(model: string): string {
+  return model.replace(/^pool:/, "");
+}
+
+function pairKey(botId: string, model: string): string {
+  return `${botId}\u0000${bareModel(model)}`;
+}
+
+/** Records one failed call to a model from a bot. Only an HTTP 400 or a 5xx counts. Other failures say nothing about the model. */
+export function noteModelFailure(
+  botId: string,
+  model: string,
+  httpStatus: number | undefined,
+  now = Date.now(),
+): void {
+  const counts =
+    httpStatus === 400 || (httpStatus !== undefined && httpStatus >= 500 && httpStatus < 600);
+  if (!counts) return;
+  const key = pairKey(botId, model);
+  const record = failuresByPair.get(key) ?? { at: [], skipUntil: 0 };
+  record.at = record.at.filter((t) => now - t < HOUR_MS);
+  record.at.push(now);
+  if (record.at.length >= FAILURE_LIMIT) {
+    record.skipUntil = now + HOUR_MS;
+    record.at = [];
+  }
+  failuresByPair.set(key, record);
+}
+
+/** True while a model is skipped for a bot. */
+export function isModelSkipped(botId: string, model: string, now = Date.now()): boolean {
+  return now < (failuresByPair.get(pairKey(botId, model))?.skipUntil ?? 0);
+}
+
+/** Records how long a model took to send its first token in an answer. The last few answers are kept. */
+export function noteFirstToken(model: string, ms: number): void {
+  const key = bareModel(model);
+  firstTokenByModel.set(
+    key,
+    [...(firstTokenByModel.get(key) ?? []), ms].slice(-FIRST_TOKEN_SAMPLES),
+  );
+}
+
+/** The median time a model took to send its first token, or undefined before it has answered. */
+export function measuredFirstToken(model: string): number | undefined {
+  const samples = firstTokenByModel.get(bareModel(model));
+  if (!samples?.length) return undefined;
+  const sorted = [...samples].sort((a, b) => a - b);
+  return sorted[Math.floor(sorted.length / 2)];
+}
+
+/** Words that ask for depth in plain words. Only a prompt with one of them keeps the quality-first order. */
+const DEPTH_WORDS = /\b(in[ -]depth|thorough(?:ly)?|deep[ -]dive|comprehensive(?:ly)?|detailed)\b/i;
+
+/** True when the prompt asks for depth in plain words, such as "in depth" or "thorough". */
+export function asksForDepth(text: string): boolean {
+  return DEPTH_WORDS.test(String(text || ""));
+}
+
+/**
+ * The models of one reply tier, in the order to try them. A prompt that asks for depth keeps the benchmark order.
+ * Any other prompt weighs the benchmark score against the measured first token, so a fast model is not held back by
+ * a slow one that scores a little higher. A model the bot has failed on three times in the hour is left out.
+ */
+export function orderReplyModels(
+  list: RankedBotModel[],
+  opts: { deep: boolean; botId?: string | undefined; now?: number | undefined },
+): RankedBotModel[] {
+  const usable = list.filter(
+    (m) => !opts.botId || !isModelSkipped(opts.botId, m.modelId, opts.now),
+  );
+  if (opts.deep) return [...usable].sort((a, b) => b.score - a.score);
+  const weight = (m: RankedBotModel) =>
+    m.score / Math.log2(2 + (measuredFirstToken(m.modelId) ?? UNMEASURED_FIRST_TOKEN_MS) / 1000);
+  return [...usable].sort((a, b) => weight(b) - weight(a));
 }
 
 /** Select the best available Venice model dynamically for a bot/schedule based on live benchmarks. */
@@ -185,6 +316,10 @@ export async function selectBestBotModel(opts: {
   archetype?: BotArchetype | undefined;
   pinnedModel?: string | undefined;
   availableModels?: string[] | undefined;
+  /** The reply tier: the answer comes from that benchmark band. Defaults to Balanced. */
+  tier?: Tier | undefined;
+  /** The bot the pick is for. A model it has failed on three times in the hour is passed over. */
+  botId?: string | undefined;
 }): Promise<{ modelId: string; archetype: BotArchetype; reason: string }> {
   if (opts.pinnedModel?.trim()) {
     const id = opts.pinnedModel.trim();
@@ -197,13 +332,29 @@ export async function selectBestBotModel(opts: {
   const throttled = shouldSoftThrottle(getCurrentPoolSpendUsd());
   const archetype = throttled ? "fast" : (opts.archetype ?? inferBotArchetype(opts.prompt));
   const avail = opts.availableModels ?? (await probePoolStatus()).models;
-  const ranked = rankVeniceBotModels(archetype, avail);
-  const top = ranked[0];
+  const tier = opts.tier ?? DEFAULT_REPLY_TIER;
+  const banded = tierCandidates(rankVeniceBotModels(archetype, avail), tier);
+  const list = orderReplyModels(banded.list, {
+    deep: asksForDepth(opts.prompt),
+    botId: opts.botId,
+  });
+  const top = list[0];
   if (top) {
+    const moved = banded.shifted
+      ? `No ${tier} model is in this pool, so the ${banded.band} band was used. `
+      : "";
     return {
       modelId: top.modelId,
       archetype,
-      reason: `Top ${archetype} benchmark${throttled ? " (budget saver)" : ""} (${top.name}, score ${top.score}${top.costOutPerM != null ? `, $${top.costOutPerM}/M` : ""})`,
+      reason: `${moved}Top ${archetype} benchmark${throttled ? " (budget saver)" : ""} (${top.name}, score ${top.score}${top.costOutPerM != null ? `, $${top.costOutPerM}/M` : ""})`,
+    };
+  }
+  if (!benchmarkSnapshotPath()) {
+    return {
+      modelId: "pool:venice/openai-gpt-4o-mini-2024-07-18",
+      archetype,
+      reason:
+        "No benchmark data: no ladder-snapshot.json was found (set IRIS_LADDER_SNAPSHOT, or keep the file beside the host), so this reply used a fixed model.",
     };
   }
   return {

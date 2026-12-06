@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -125,6 +125,29 @@ describe("askIrisPermission (hook side)", () => {
     watch.stop();
     expect(decision).toBe("allow");
     expect(readdirSync(dir).filter((f) => f.endsWith(".json"))).toEqual([]);
+  });
+});
+
+describe("startPermissionWatch keeps the host up when the heartbeat cannot be written", () => {
+  it("ticks on with no unhandled rejection while host.alive.json is blocked", async () => {
+    // A directory at host.alive.json fails every heartbeat write, as a Windows reader holding the file does.
+    mkdirSync(join(dir, "host.alive.json"));
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown): void => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    const watch = startPermissionWatch({
+      dir,
+      phoneCount: () => 1,
+      show: async () => "Deny",
+      waitMs: 1000,
+      intervalMs: 5,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    watch.stop();
+    process.off("unhandledRejection", onUnhandled);
+    expect(unhandled).toEqual([]);
   });
 });
 

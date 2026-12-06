@@ -1,8 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { createCheckpoint, listCheckpoints, rewindToCheckpoint } from "./checkpoints.js";
 import {
   cronMatchesDate,
@@ -44,15 +44,34 @@ afterEach(() => {
   }
 });
 
+/** One repo with one commit, made once for this file. Each test copies it, so a loaded run spawns git once here. */
+let template = "";
+
+beforeAll(() => {
+  template = mkdtempSync(join(tmpdir(), "iris-git-template-"));
+  execFileSync("git", ["init"], { cwd: template, stdio: "ignore" });
+  execFileSync("git", ["config", "user.email", "test@iris.local"], {
+    cwd: template,
+    stdio: "ignore",
+  });
+  execFileSync("git", ["config", "user.name", "Iris Test"], { cwd: template, stdio: "ignore" });
+  writeFileSync(join(template, "a.txt"), "v1\n", "utf8");
+  execFileSync("git", ["add", "a.txt"], { cwd: template, stdio: "ignore" });
+  execFileSync("git", ["commit", "-m", "init"], { cwd: template, stdio: "ignore" });
+}, 60_000); // Five git processes on a loaded Windows run can pass vitest's 10-second hook default.
+
+afterAll(() => {
+  try {
+    rmSync(template, { recursive: true, force: true });
+  } catch {
+    /* Windows git handle cleanup */
+  }
+});
+
 function initTempGitRepo(): string {
   const dir = mkdtempSync(join(tmpdir(), "iris-git-feat-"));
   dirs.push(dir);
-  execFileSync("git", ["init"], { cwd: dir, stdio: "ignore" });
-  execFileSync("git", ["config", "user.email", "test@iris.local"], { cwd: dir, stdio: "ignore" });
-  execFileSync("git", ["config", "user.name", "Iris Test"], { cwd: dir, stdio: "ignore" });
-  writeFileSync(join(dir, "a.txt"), "v1\n", "utf8");
-  execFileSync("git", ["add", "a.txt"], { cwd: dir, stdio: "ignore" });
-  execFileSync("git", ["commit", "-m", "init"], { cwd: dir, stdio: "ignore" });
+  cpSync(template, dir, { recursive: true });
   return dir;
 }
 

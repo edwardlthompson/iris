@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseAgyUsage, readAntigravityQuotaCli } from "./antigravity.js";
+import { agyVersionWarning, parseAgyUsage, readAntigravityQuotaCli } from "./antigravity.js";
 
 const now = Date.UTC(2026, 10, 29, 16, 0);
 
@@ -54,5 +54,53 @@ describe("readAntigravityQuotaCli", () => {
       };
     });
     expect(r).toMatchObject({ ok: true, credits: 12, d7Left: 55 });
+  });
+
+  it("reads the quota from agy usage --json, not from print mode", async () => {
+    const calls: string[][] = [];
+    const r = await readAntigravityQuotaCli("agy", async (_agy, args) => {
+      calls.push(args);
+      if (args[0] === "usage") return { code: 0, stdout: sampleUsage };
+      return {
+        code: 0,
+        stdout: JSON.stringify({ num_turns: 0, command: { data: { remaining_credits: 7 } } }),
+      };
+    });
+    expect(r).toMatchObject({ ok: true, h5Left: 80, d7Left: 55, credits: 7 });
+    expect(calls[0]).toEqual(["usage", "--json"]);
+    expect(calls.some((a) => a.includes("/usage"))).toBe(false);
+  });
+
+  it("falls back to print-mode /usage when agy usage --json fails", async () => {
+    const calls: string[][] = [];
+    const r = await readAntigravityQuotaCli("agy", async (_agy, args) => {
+      calls.push(args);
+      if (args[0] === "usage") return { code: 2, stdout: "error: unknown command usage" };
+      if (args[1] === "/usage") return { code: 0, stdout: sampleUsage };
+      return {
+        code: 0,
+        stdout: JSON.stringify({ num_turns: 0, command: { data: { remaining_credits: 3 } } }),
+      };
+    });
+    expect(r).toMatchObject({ ok: true, h5Left: 80, credits: 3 });
+    expect(calls).toContainEqual(["-p", "/usage", "--output-format", "json"]);
+  });
+});
+
+describe("agyVersionWarning", () => {
+  it("is silent for 1.5.24 and later", () => {
+    expect(agyVersionWarning("1.5.24\n")).toBeNull();
+    expect(agyVersionWarning("1.5.25")).toBeNull();
+    expect(agyVersionWarning("2.0.0")).toBeNull();
+  });
+
+  it("warns for an older CLI and names its version", () => {
+    expect(agyVersionWarning("1.5.23")).toMatch(/1\.5\.23[\s\S]*1\.5\.24/);
+    expect(agyVersionWarning("1.4.9")).toMatch(/1\.4\.9/);
+  });
+
+  it("says nothing when the output holds no version", () => {
+    expect(agyVersionWarning("")).toBeNull();
+    expect(agyVersionWarning("command not found")).toBeNull();
   });
 });

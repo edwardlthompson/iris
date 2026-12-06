@@ -2,13 +2,54 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { homedir } from "node:os";
 import { join } from "node:path";
 
+/** A document a bot made. The file stays on this host until the user saves it from the phone. */
+export type BotAttachment = { id: string; filename: string; mime: string; bytes: number };
+
+/** One model a turn tried: whether it answered, and if not, how the proxy refused it. */
+export type BotAttempt = {
+  /** The model asked, without the pool prefix. */
+  model: string;
+  ok: boolean;
+  /** The HTTP status the proxy answered with, when it refused the call. */
+  httpStatus?: number | undefined;
+  /** Why the attempt failed: the proxy's error text when it refused, else the error message. Redacted and cut short. */
+  detail?: string | undefined;
+  /** Milliseconds this attempt took. */
+  ms: number;
+};
+
+/** How a bot reply was reached. Kept with its thread entry, so a slow or failed reply can be read back. */
+export type BotTiming = {
+  /** Milliseconds from the start of the turn to the first token streamed. Unset when no token streamed. */
+  firstTokenMs?: number | undefined;
+  /** Milliseconds from the start of the turn to its end. */
+  totalMs: number;
+  /** Requests sent to the proxy across every attempt, retries included. */
+  modelCalls: number;
+  /** Tool steps the answer ran. */
+  toolSteps: number;
+  /** The model the router picked, without the pool prefix. */
+  picked: string;
+  /** The model that answered, without the pool prefix. Unset when nothing answered. */
+  answered?: string | undefined;
+  /** Every model tried, in order. Its length is the number of candidates tried. */
+  attempts: BotAttempt[];
+};
+
 export type BotThreadEntry = {
-  role: "user" | "bot" | "schedule";
+  role: "user" | "bot" | "schedule" | "peer";
   text: string;
+  /** For a peer message: the name of the bot that answered. */
+  from?: string | undefined;
+  /** For a peer message: the question that was asked. */
+  question?: string | undefined;
   model?: string | undefined;
   why?: string | undefined;
   costUsd?: number | undefined;
   ok?: boolean | undefined;
+  attachments?: BotAttachment[] | undefined;
+  /** How the reply was reached. Set on a bot's reply, and on a failed turn. */
+  timing?: BotTiming | undefined;
   at: number;
 };
 

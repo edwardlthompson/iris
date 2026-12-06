@@ -18,7 +18,12 @@ export type PoolStepResult = {
   usageMissing?: boolean;
 };
 
-const RETRYABLE_STATUS = new Set([429, 502, 503, 504]);
+// 500 is retried too: LiteLLM returns it when Venice fails, and Venice often answers the next request.
+const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+
+function toolName(tool: unknown): string {
+  return (tool as { function?: { name?: string } }).function?.name ?? "";
+}
 const RETRY_DELAYS_MS = [1500, 4000];
 
 async function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
@@ -38,7 +43,7 @@ async function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
 
 /**
  * Calls LiteLLM `/v1/chat/completions` with `stream: true` and streams text/reasoning deltas live.
- * Automatically retries transient 429/502/503/504 responses and handles non-SSE JSON responses.
+ * Automatically retries transient 429/500/502/503/504 responses and handles non-SSE JSON responses.
  */
 export async function postPoolStream(opts: {
   base: string;
@@ -47,10 +52,18 @@ export async function postPoolStream(opts: {
   messages: unknown[];
   tools: boolean;
   chatOnly?: boolean | undefined;
+  /** Tools added for this call only, such as the bot tools for a bot turn. */
+  extraTools?: readonly unknown[] | undefined;
+  /** Tool names left out of this call, such as the web tools when a bot's web search is off. */
+  omitTools?: readonly string[] | undefined;
   abortSignal?: AbortSignal | undefined;
   onDelta?: ((text: string, kind: "thought" | "text") => void) | undefined;
 }): Promise<PoolStepResult> {
-  const activeTools = opts.chatOnly ? CHAT_ONLY_TOOLS : POOL_TOOLS;
+  const omit = new Set(opts.omitTools ?? []);
+  const activeTools = [
+    ...(opts.chatOnly ? CHAT_ONLY_TOOLS : POOL_TOOLS),
+    ...(opts.extraTools ?? []),
+  ].filter((tool) => !omit.has(toolName(tool)));
   let res!: Response;
   for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt += 1) {
     const timeout = AbortSignal.timeout(180_000);

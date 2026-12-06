@@ -16,6 +16,22 @@ export const SCHEDULE_PRESETS = [
   { label: "Weekly Mon 9:00 AM", cron: "0 9 * * 1" },
 ];
 
+/** The four approval levels a bot can run at. The names match the coding chat's. */
+export const APPROVAL_OPTIONS = [
+  { value: "turbo", label: "Turbo (YOLO)" },
+  { value: "auto", label: "Auto" },
+  { value: "ask", label: "Ask" },
+  { value: "ultra", label: "Ultra safe" },
+];
+
+/** The reply tiers: the benchmark band a bot's replies come from. */
+export const REPLY_TIER_OPTIONS = [
+  { value: "savings", label: "Savings" },
+  { value: "balanced", label: "Balanced" },
+  { value: "performance", label: "Performance" },
+  { value: "max", label: "Max" },
+];
+
 export const BOT_TEMPLATES = [
   {
     name: "Morning AI Brief",
@@ -89,6 +105,14 @@ export function renderBotForm(editing, ladderModels) {
         `<option value="${escHtml(m.modelId)}"${b.model === m.modelId ? " selected" : ""}>${escHtml(m.name)} (${escHtml(m.archetype)} · ${m.score}${m.costOutPerM != null ? ` · $${m.costOutPerM}/M` : ""})</option>`,
     ),
   ].join("");
+  const approvalOpts = APPROVAL_OPTIONS.map(
+    (o) =>
+      `<option value="${o.value}"${(b.approval || "ask") === o.value ? " selected" : ""}>${escHtml(o.label)}</option>`,
+  ).join("");
+  const tierOpts = REPLY_TIER_OPTIONS.map(
+    (o) =>
+      `<option value="${o.value}"${(b.replyTier || "balanced") === o.value ? " selected" : ""}>${escHtml(o.label)}</option>`,
+  ).join("");
   const presetOpts = [
     ...SCHEDULE_PRESETS.map(
       (p) =>
@@ -108,6 +132,9 @@ export function renderBotForm(editing, ladderModels) {
     `<label>Persona / Instructions<textarea id="btSys" rows="3" placeholder="How should this bot behave?">${escHtml(b.systemPrompt || "")}</textarea></label>` +
     `<label>Model<select id="btModel">${modelOpts}</select></label>` +
     `<label>Mode<select id="btMode"><option value="chat"${b.mode !== "repo" ? " selected" : ""}>Chat & Web Search (no repo access)</option><option value="repo"${b.mode === "repo" ? " selected" : ""}>Repo Agent (can read/edit/run tools)</option></select></label>` +
+    `<label>Approval<select id="btApproval">${approvalOpts}</select></label>` +
+    `<label>Reply tier<select id="btTier">${tierOpts}</select></label>` +
+    `<label>Web search<select id="btWeb"><option value="on"${b.webSearch === false ? "" : " selected"}>On</option><option value="off"${b.webSearch === false ? " selected" : ""}>Off</option></select></label>` +
     `<label>Schedule<select id="btPreset">${presetOpts}</select></label>` +
     `<label id="btCustomWrap" ${currentCron && !isPreset ? "" : "hidden"}>Custom 5-field cron<input id="btCron" value="${escHtml(currentCron)}" placeholder="0 7 * * *"></label>` +
     `<label>Scheduled task prompt (if scheduled)<input id="btTask" value="${escHtml(s?.prompt || "")}" placeholder="What should it run on schedule?"></label>` +
@@ -118,4 +145,188 @@ export function renderBotForm(editing, ladderModels) {
     `<button type="button" class="botsBtn" data-bt="cancel">Cancel</button>` +
     `</div></div>`
   );
+}
+
+/** The kinds of trigger a routine can have, in the order the form lists them. */
+export const ROUTINE_KINDS = [
+  { value: "schedule", label: "On a schedule" },
+  { value: "watch", label: "When a web page changes" },
+  { value: "github", label: "When GitHub has new activity" },
+];
+
+/** What counts as GitHub activity. The values match the host's GithubFilter type. */
+export const ROUTINE_GITHUB_FILTERS = [
+  { value: "any", label: "Any pull request or issue" },
+  { value: "pr", label: "Pull requests" },
+  { value: "issue", label: "Issues" },
+  { value: "mention", label: "Mentions of me" },
+];
+
+const ROUTINE_OUTCOME_TEXT = {
+  ran: "ran",
+  judged_no: "its rule said no, so nothing ran",
+  limited: "held back by a limit",
+  error: "failed",
+};
+
+/** A routine's trigger in words. */
+export function routineTriggerText(routine) {
+  const t = routine?.trigger;
+  if (t?.kind === "schedule") return `⏰ ${cronLabel(t.cron)}`;
+  if (t?.kind === "watch") return `🌐 Page changes: ${t.url}`;
+  if (t?.kind === "github") {
+    return `GitHub: ${ROUTINE_GITHUB_FILTERS.find((f) => f.value === t.filter)?.label || t.filter}`;
+  }
+  return "No trigger";
+}
+
+/** When the routine last ran and what came of it. Its newest run record is last. */
+export function routineLastRunText(routine) {
+  const last = routine?.runs?.[routine.runs.length - 1];
+  if (!last) return "Not run yet";
+  return `Last run ${fmtWhen(last.at)}: ${ROUTINE_OUTCOME_TEXT[last.outcome] || last.outcome}`;
+}
+
+function fmtWhen(ts) {
+  if (!ts) return "";
+  try {
+    return new Date(ts).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  } catch {
+    return "";
+  }
+}
+
+/** One routine as a card: its name, bot, trigger, last run, and the buttons that act on it. */
+function routineCardHtml(routine, bots) {
+  const bot = bots.find((b) => b.id === routine.botId);
+  const id = escHtml(routine.id);
+  return (
+    `<div class="routineCard${routine.enabled === false ? " paused" : ""}">` +
+    `<div class="rcName">${escHtml(routine.name)}${routine.enabled === false ? ` <span class="rcTag">Paused</span>` : ""}</div>` +
+    `<div class="rcMeta">${escHtml(bot ? bot.name : "Bot removed")} · ${escHtml(routineTriggerText(routine))}</div>` +
+    `<div class="rcMeta">${escHtml(routineLastRunText(routine))}</div>` +
+    (routine.rule ? `<div class="rcMeta">Only when: ${escHtml(routine.rule)}</div>` : "") +
+    `<div class="rcActions">` +
+    `<button type="button" class="botsBtn" data-bt="routineRun" data-id="${id}">▶ Run now</button>` +
+    `<button type="button" class="botsBtn" data-bt="routineEdit" data-id="${id}">Edit</button>` +
+    `<button type="button" class="botsBtn danger" data-bt="routineDel" data-id="${id}">Delete</button>` +
+    `</div></div>`
+  );
+}
+
+/**
+ * The routine form. `editing` is the routine being changed, or null for a new one. Each trigger's fields sit in a block
+ * the change handler shows for that kind, and routineInputFromForm reads only the block for the chosen kind.
+ */
+export function routineFormHtml(editing, bots) {
+  if (!bots.length) return `<p class="hint">Make a bot first. A routine runs one of your bots.</p>`;
+  const r = editing || null;
+  const trigger = r?.trigger || null;
+  const kind = trigger?.kind || "schedule";
+  const cron = trigger?.kind === "schedule" ? trigger.cron : "";
+  const url = trigger?.kind === "watch" ? trigger.url : "";
+  const filter = trigger?.kind === "github" ? trigger.filter : "any";
+  const customCron = cron && !SCHEDULE_PRESETS.some((p) => p.cron === cron) ? cron : "";
+  const enabled = r ? r.enabled !== false : true;
+  const botOpts = bots
+    .map((b) => `<option value="${escHtml(b.id)}"${b.id === r?.botId ? " selected" : ""}>${escHtml(b.name)}</option>`)
+    .join("");
+  const kindOpts = ROUTINE_KINDS.map(
+    (o) => `<option value="${o.value}"${kind === o.value ? " selected" : ""}>${escHtml(o.label)}</option>`,
+  ).join("");
+  const cronOpts = [
+    ...SCHEDULE_PRESETS.filter((p) => p.cron).map(
+      (p) => `<option value="${escHtml(p.cron)}"${cron === p.cron ? " selected" : ""}>${escHtml(p.label)}</option>`,
+    ),
+    `<option value="__custom__"${customCron ? " selected" : ""}>Custom cron…</option>`,
+  ].join("");
+  const filterOpts = ROUTINE_GITHUB_FILTERS.map(
+    (o) => `<option value="${o.value}"${filter === o.value ? " selected" : ""}>${escHtml(o.label)}</option>`,
+  ).join("");
+  return (
+    `<form id="routineForm" class="routineForm">` +
+    `<input type="hidden" name="id" value="${escHtml(r?.id || "")}">` +
+    `<label>Name<input name="name" id="rtName" maxlength="80" value="${escHtml(r?.name || "")}" placeholder="e.g. Check the release PR"></label>` +
+    `<label>Bot<select name="botId" id="rtBot">${botOpts}</select></label>` +
+    `<label>Starts when<select name="kind" id="rtKind">${kindOpts}</select></label>` +
+    `<div data-rt-kind="schedule"${kind === "schedule" ? "" : " hidden"}>` +
+    `<label>Schedule<select name="cron" id="rtCron">${cronOpts}</select></label>` +
+    `<label id="rtCustomWrap"${customCron ? "" : " hidden"}>Custom 5-field cron<input name="customCron" value="${escHtml(customCron)}" placeholder="0 7 * * *"></label>` +
+    `</div>` +
+    `<div data-rt-kind="watch"${kind === "watch" ? "" : " hidden"}>` +
+    `<label>Page address<input name="url" value="${escHtml(url)}" placeholder="https://example.com/page"></label>` +
+    `<p class="hint">Checked at most every 15 minutes. Private and local addresses are refused.</p>` +
+    `</div>` +
+    `<div data-rt-kind="github"${kind === "github" ? "" : " hidden"}>` +
+    `<label>GitHub activity<select name="filter">${filterOpts}</select></label>` +
+    `</div>` +
+    `<label>What the bot should do<textarea name="prompt" id="rtPrompt" rows="3" maxlength="4000" placeholder="e.g. Summarize what changed and what it means">${escHtml(r?.prompt || "")}</textarea></label>` +
+    `<label>Only when (optional; a cheap model checks it first)<input name="rule" maxlength="500" value="${escHtml(r?.rule || "")}" placeholder="e.g. the PR is ready to merge"></label>` +
+    `<label class="routineCheck"><input type="checkbox" name="enabled"${enabled ? " checked" : ""}> Turned on</label>` +
+    `<div class="botsFormFoot">` +
+    `<button type="submit" class="botsPrimaryBtn">${r ? "Save routine" : "Add routine"}</button>` +
+    (r ? `<button type="button" class="botsBtn" data-bt="routineNew">Cancel edit</button>` : "") +
+    `</div></form>`
+  );
+}
+
+/** The Routines panel: the routines the owner has, then the form to add one or change the one being edited. */
+export function routinesPanelHtml({ routines = [], bots = [], editing = null, loading = false } = {}) {
+  const list = Array.isArray(routines) ? routines : [];
+  const cards = loading
+    ? `<p class="hint">Loading routines…</p>`
+    : list.length
+      ? list.map((r) => routineCardHtml(r, bots)).join("")
+      : `<p class="hint">No routines yet. A routine has one of your bots run a task on a schedule, when a web page changes, or when GitHub has new activity.</p>`;
+  return (
+    `<div class="botsForm routinesPanel">` +
+    `<div class="botsSheetHandle" aria-hidden="true"></div>` +
+    `<div class="botsFormHead">` +
+    `<button type="button" class="botsBtn botsBackBtn" data-bt="routinesBack" aria-label="Back to bots">←</button>` +
+    `<h3>Routines</h3>` +
+    `</div>` +
+    `<div class="botsFormBody">` +
+    `<div class="botsSecTitle">Your routines</div>` +
+    `<div class="routinesList">${cards}</div>` +
+    `<div class="botsSecTitle">${editing ? "Edit routine" : "New routine"}</div>` +
+    routineFormHtml(editing, bots) +
+    `</div></div>`
+  );
+}
+
+/**
+ * Reads the routine form's fields into the host's routine_save input, or says what is missing. `values` maps each field
+ * name to its value, as FormData gives it, so an unticked box is absent. The host still checks everything it stores.
+ */
+export function routineInputFromForm(values = {}) {
+  const field = (key) => String(values[key] ?? "").trim();
+  const botId = field("botId");
+  if (!botId) return { error: "Pick a bot for this routine." };
+  const name = field("name");
+  if (!name) return { error: "Give the routine a name." };
+  const prompt = field("prompt");
+  if (!prompt) return { error: "Tell the bot what to do." };
+  const kind = field("kind");
+  let trigger;
+  if (kind === "schedule") {
+    const cron = field("cron") === "__custom__" ? field("customCron") : field("cron");
+    if (!cron) return { error: "Pick a schedule, or type a cron expression." };
+    trigger = { kind: "schedule", cron };
+  } else if (kind === "watch") {
+    const url = field("url");
+    if (!/^https?:\/\//i.test(url)) return { error: "The page address must start with http:// or https://." };
+    trigger = { kind: "watch", url };
+  } else if (kind === "github") {
+    const filter = field("filter") || "any";
+    if (!ROUTINE_GITHUB_FILTERS.some((f) => f.value === filter)) return { error: "Pick a GitHub activity filter." };
+    trigger = { kind: "github", filter };
+  } else {
+    return { error: "Pick what starts this routine." };
+  }
+  const routine = { botId, name, prompt, trigger, enabled: Boolean(values.enabled) };
+  const rule = field("rule");
+  if (rule) routine.rule = rule;
+  const id = field("id");
+  if (id) routine.id = id;
+  return { routine };
 }

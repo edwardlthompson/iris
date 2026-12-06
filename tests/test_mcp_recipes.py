@@ -54,15 +54,18 @@ class McpRecipesTests(unittest.TestCase):
     def test_reference_servers_audit_and_pins(self) -> None:
         text = (ROOT / "docs/MCP_RECIPES.md").read_text(encoding="utf-8")
         self.assertIn("Reference servers (filesystem / git / fetch)", text)
-        self.assertIn("@modelcontextprotocol/server-filesystem@2.4.1", text)
-        self.assertIn("mcp-server-git==2026.11.27", text)
-        self.assertIn("mcp-server-fetch==2026.11.27", text)
+        self.assertIn("@modelcontextprotocol/server-filesystem@2.4.2", text)
+        self.assertIn("mcp-server-git==2026.12.5", text)
+        self.assertIn("mcp-server-fetch==2026.12.5", text)
+        self.assertIn("**≥2.18.0** or **≥1.0.8**", text)
         allow = json.loads(
             (ROOT / ".cursor/mcp-allowlist.json").read_text(encoding="utf-8")
         )
         pins = allow.get("optional_min_pins") or {}
-        self.assertEqual(pins.get("@modelcontextprotocol/server-filesystem"), "2.4.1")
-        self.assertEqual(pins.get("mcp-server-git"), "2026.11.27")
+        self.assertEqual(pins.get("@modelcontextprotocol/server-filesystem"), "2.4.2")
+        self.assertEqual(pins.get("@modelcontextprotocol/server-everything"), "2.4.1")
+        self.assertEqual(pins.get("mcp-server-git"), "2026.12.5")
+        self.assertEqual(pins.get("mcp-server-fetch"), "2026.12.5")
         for name in ("mcp.foss.example", "mcp.web.example"):
             data = json.loads((ROOT / ".cursor" / name).read_text(encoding="utf-8"))
             keys = set(data.get("mcpServers") or {})

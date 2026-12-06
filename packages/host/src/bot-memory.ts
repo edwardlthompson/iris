@@ -1,0 +1,135 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+/** Notes kept on disk for one bot, in characters. The oldest lines go first. */
+const STORE_LIMIT = 6000;
+/** Notes a bot reads in its prompt, in characters. */
+const PROMPT_LIMIT = 4000;
+
+function botMemoryDir(): string {
+  return join(process.env.IRIS_HOME || join(homedir(), ".iris"), "bot-memory");
+}
+
+/**
+ * The file that holds one chat bot's notes. The id keeps only letters, digits, `_` and `-`,
+ * so a strange id cannot leave the bot-memory folder.
+ */
+export function botMemoryPath(botId: string): string {
+  return join(botMemoryDir(), `${botId.replace(/[^A-Za-z0-9_-]/g, "_")}.md`);
+}
+
+/** The newest `max` characters of the text, cut at a line break so no note is cut in half. */
+function newestLines(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const tail = text.slice(text.length - max);
+  const firstBreak = tail.indexOf("\n");
+  return firstBreak === -1 ? tail : tail.slice(firstBreak + 1);
+}
+
+/** This bot's own notes, newest last, as far as the prompt reads them. Empty when it has none. */
+export function readBotMemory(botId: string): string {
+  const file = botMemoryPath(botId);
+  if (!existsSync(file)) return "";
+  try {
+    return newestLines(readFileSync(file, "utf8").trim(), PROMPT_LIMIT);
+  } catch {
+    return "";
+  }
+}
+
+/** Saves a note that only this bot reads. Repo memory is not touched. */
+export function appendBotMemory(botId: string, note: string): string {
+  const clean = String(note || "").trim();
+  if (!clean) return "Rejected: memory note cannot be empty.";
+  const file = botMemoryPath(botId);
+  mkdirSync(botMemoryDir(), { recursive: true });
+  const existing = existsSync(file) ? readFileSync(file, "utf8").trim() : "";
+  const date = new Date().toISOString().slice(0, 10);
+  const line = `- [${date}] ${clean.replace(/\r?\n+/g, " ").slice(0, 500)}`;
+  const next = existing ? `${existing}\n${line}` : line;
+  writeFileSync(file, `${newestLines(next, STORE_LIMIT)}\n`, "utf8");
+  return `Saved to this bot's memory: ${clean.slice(0, 140)}`;
+}
+
+/** The part of a chat bot's system prompt about its notes: what it has saved, and when to save more. */
+export function botMemoryPrompt(botId: string): string {
+  const notes = readBotMemory(botId);
+  const facts = readProfileFacts();
+  const factLines = Object.entries(facts)
+    .map(([k, v]) => `- ${k}: ${v}`)
+    .join("\n");
+  const how =
+    "Keep a note with save_memory when the user asks you to remember something or states a lasting preference. Only this bot reads its notes.";
+  return (
+    (factLines ? `\n\nShared user profile:\n${factLines}` : "") +
+    (notes ? `\n\nYour notes from earlier conversations:\n${notes}\n\n${how}` : `\n\n${how}`)
+  );
+}
+
+/** Phase 2: view, edit, and forget per-bot memory lines. */
+export function listBotMemoryLines(botId: string): string[] {
+  const file = botMemoryPath(botId);
+  if (!existsSync(file)) return [];
+  return readFileSync(file, "utf8")
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+}
+
+export function updateBotMemoryLine(botId: string, index: number, text: string): boolean {
+  const lines = listBotMemoryLines(botId);
+  if (index < 0 || index >= lines.length || !text.trim()) return false;
+  lines[index] = text
+    .trim()
+    .replace(/\r?\n+/g, " ")
+    .slice(0, 500);
+  mkdirSync(botMemoryDir(), { recursive: true });
+  writeFileSync(botMemoryPath(botId), `${lines.join("\n")}\n`, "utf8");
+  return true;
+}
+
+export function deleteBotMemoryLine(botId: string, index: number): boolean {
+  const lines = listBotMemoryLines(botId);
+  if (index < 0 || index >= lines.length) return false;
+  lines.splice(index, 1);
+  mkdirSync(botMemoryDir(), { recursive: true });
+  writeFileSync(botMemoryPath(botId), lines.length ? `${lines.join("\n")}\n` : "", "utf8");
+  return true;
+}
+
+function profileFactsFile(): string {
+  const dir = process.env.IRIS_HOME || join(homedir(), ".iris");
+  mkdirSync(dir, { recursive: true });
+  return join(dir, "profile-facts.json");
+}
+
+export function readProfileFacts(): Record<string, string> {
+  const file = profileFactsFile();
+  if (!existsSync(file)) return {};
+  try {
+    const raw = JSON.parse(readFileSync(file, "utf8")) as unknown;
+    return raw && typeof raw === "object" && !Array.isArray(raw)
+      ? (raw as Record<string, string>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+export function setProfileFact(key: string, value: string): Record<string, string> {
+  const cleanKey = key.trim().slice(0, 80);
+  if (!cleanKey) throw new Error("Fact key required.");
+  const facts = readProfileFacts();
+  facts[cleanKey] = value.trim().slice(0, 400);
+  writeFileSync(profileFactsFile(), JSON.stringify(facts, null, 2), "utf8");
+  return facts;
+}
+
+export function deleteProfileFact(key: string): boolean {
+  const facts = readProfileFacts();
+  if (!(key in facts)) return false;
+  delete facts[key];
+  writeFileSync(profileFactsFile(), JSON.stringify(facts, null, 2), "utf8");
+  return true;
+}

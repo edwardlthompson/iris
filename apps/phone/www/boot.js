@@ -21,9 +21,12 @@ import { bindImagesTab } from "./images-tab.js";
 import { glossaryHtml } from "./glossary-sheet.js";
 import { setKeepAwakeEnabled, startKeepAwake } from "./wake-lock.js";
 import { renderActionBar, renderQuestions, renderQueue } from "./bars-ui.js";
+import { botApprovalSheetHtml } from "./bot-approval-sheet.js";
 import { showDiffReviewSheet } from "./diff-sheet.js";
 import { resetKept, showDiffDeck } from "./diff-deck.js";
 import { appendToDraft, createBotsTab } from "./bots-tab.js";
+import { readPhoto } from "./photo-shrink.js";
+import { saveBotDocument } from "./bot-documents.js";
 import { createChatModes } from "./plan-mode.js";
 import { showBudgetSheet } from "./budget-ui.js";
 import { showImportSheet } from "./import-sheet.js";
@@ -165,6 +168,20 @@ const usageBar = document.getElementById("usageBar");
 const promptEl = document.getElementById("text");
 const queueBar = document.getElementById("queueBar");
 const actionBar = document.getElementById("actionBar");
+// A bot's approval sheet answers the host with the request id and the label the owner tapped.
+document.getElementById("sheet")?.addEventListener("click", (ev) => {
+  const tap = ev.target.closest?.("[data-approval]");
+  if (!tap) return;
+  if (!ws || ws.readyState !== WebSocket.OPEN) {
+    setStatusMsg("Not connected to the host. Tap Allow again when Iris reconnects.");
+    return;
+  }
+  ws.send(
+    JSON.stringify({ type: "approval", id: tap.dataset.approval, decision: tap.dataset.decision }),
+  );
+  closeSheet();
+  setStatusMsg(`${tap.dataset.decision} sent`);
+});
 const qnBar = document.getElementById("qnBar");
 let sending = false;
 let holdRun = false;
@@ -264,8 +281,10 @@ const botsTab = createBotsTab(document.getElementById("botsView"), {
   // Picking a bot asks the host for its conversation, so the thread is ready when the bot opens.
   onSelectBot: (id) => ws?.send(JSON.stringify({ type: "bot_thread", id })),
   onClearThread: (id) => ws?.send(JSON.stringify({ type: "bot_thread_clear", id })),
-  onRunBot: (id, text) => {
-    ws?.send(JSON.stringify({ type: "bot_run", id, text }));
+  // A document chip asks the host for the file's bytes; the reply opens the save dialog (see document_data below).
+  onSaveDocument: ({ botId, id }) => ws?.send(JSON.stringify({ type: "document_get", botId, id })),
+  onRunBot: (id, text, images = []) => {
+    ws?.send(JSON.stringify({ type: "bot_run", id, text, images }));
     setStatusMsg("Bot is thinking…");
   },
   onDeleteBot: (id) => ws?.send(JSON.stringify({ type: "bot_delete", id })),
@@ -277,6 +296,13 @@ const botsTab = createBotsTab(document.getElementById("botsView"), {
   },
   onSaveBotWithSchedule: (bundle) =>
     ws?.send(JSON.stringify({ type: "bot_save_bundle", ...bundle })),
+  // Routines: the host runs them on its own. A save, a delete or a run answers with a routines_list.
+  onSaveRoutine: (routine) => ws?.send(JSON.stringify({ type: "routine_save", ...routine })),
+  onDeleteRoutine: (id) => ws?.send(JSON.stringify({ type: "routine_delete", id })),
+  onRunRoutine: (id) => {
+    ws?.send(JSON.stringify({ type: "routine_run_now", id }));
+    setStatusMsg("Running routine…");
+  },
   onNotice: (text, err) => setStatusMsg(text, err),
   // Share to chat: the bot reply goes into the coding chat draft. Dual pane keeps the bot beside the chat;
   // a full-screen Bots tab switches to the chat so the draft can be read and sent.
@@ -362,6 +388,7 @@ function openDiffReview() {
 function refreshBotsTabData() {
   ws?.send(JSON.stringify({ type: "bots_list" }));
   ws?.send(JSON.stringify({ type: "schedules_list" }));
+  ws?.send(JSON.stringify({ type: "routines_list" }));
   ws?.send(JSON.stringify({ type: "bot_ladder" }));
 }
 
@@ -654,31 +681,6 @@ function paintPhotos() {
         `<figure><img src="${p.url}" alt=""><button type="button" data-drop-photo="${i}" aria-label="Remove photo">×</button></figure>`,
     )
     .join("");
-}
-
-function shrinkImage(file) {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    const url = URL.createObjectURL(file);
-    img.onload = () => {
-      const scale = Math.min(1, 1280 / Math.max(img.width, img.height));
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.max(1, Math.round(img.width * scale));
-      canvas.height = Math.max(1, Math.round(img.height * scale));
-      canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
-      URL.revokeObjectURL(url);
-      canvas.toBlob(
-        (blob) => (blob ? resolve(blob) : reject(new Error("encode"))),
-        "image/jpeg",
-        0.82,
-      );
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      reject(new Error("read"));
-    };
-    img.src = url;
-  });
 }
 
 const chatModes = createChatModes({
@@ -1102,12 +1104,31 @@ function bindSocket(socket) {
     } else if (msg.type === "schedules_list") {
       cachedSchedules = Array.isArray(msg.schedules) ? msg.schedules : [];
       botsTab.setSchedules(cachedSchedules);
+    } else if (msg.type === "routines_list") {
+      botsTab.setRoutines(Array.isArray(msg.routines) ? msg.routines : []);
     } else if (msg.type === "bot_ladder") {
       botsTab.setModels(Array.isArray(msg.ladder) ? msg.ladder : []);
     } else if (msg.type === "bot_thread") {
       botsTab.setThread(msg.id, msg.entries, Boolean(msg.speak));
+      // A thread from a request carries the reply still being written. A broadcast without it leaves that reply alone.
+      if ("live" in msg) botsTab.setLive(msg.id, msg.live ?? null);
+    } else if (msg.type === "bot_live") {
+      // A reply being written. It is shown in its thread and never notifies: only a finished turn does.
+      botsTab.setLive(msg.id, msg.live ?? null);
     } else if (msg.type === "bot_busy") {
       botsTab.setBusy(msg.id, Boolean(msg.busy));
+    } else if (msg.type === "document_data") {
+      saveBotDocument(msg)
+        .then((status) =>
+          setStatusMsg(
+            status === "saved"
+              ? `Saved ${msg.filename}.`
+              : status === "downloaded"
+                ? `Downloaded ${msg.filename}.`
+                : "Save cancelled.",
+          ),
+        )
+        .catch((err) => setStatusMsg(`Save failed: ${err?.message || err}`, true));
     } else if (msg.type === "bot_unread") {
       if (!document.body.classList.contains("bots-only")) setBotsUnread(true);
     } else if (msg.type === "budget_summary") {
@@ -1177,6 +1198,10 @@ function bindSocket(socket) {
           `<h3>Morning Digest</h3><div class="setGuide" style="white-space:pre-wrap">${msg.text.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c])}</div><button type="button" class="opt" data-close><span class="lbl">OK</span></button>`,
         );
       }
+    } else if (msg.type === "tool_approval" && msg.bot) {
+      // A bot's step opens as a sheet, because the chat's action bar is out of sight on the Bots tab.
+      openSheet(botApprovalSheetHtml(msg));
+      setStatusMsg(msg.summary || "Approve this step");
     } else if (msg.type === "tool_approval") {
       renderActionBar(actionBar, ["Allow", "Deny"], (label) => {
         ws.send(JSON.stringify({ type: "approval", id: msg.id, decision: label }));
@@ -1973,15 +1998,8 @@ document.getElementById("imgFile")?.addEventListener("change", async (ev) => {
   ev.target.value = "";
   if (!file) return;
   try {
-    const blob = await shrinkImage(file);
-    const dataUrl = await new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result));
-      reader.onerror = () => reject(new Error("read"));
-      reader.readAsDataURL(blob);
-    });
-    const data = dataUrl.slice(dataUrl.indexOf(",") + 1);
-    pendingPhotos.push({ url: dataUrl, data, name: file.name || "photo.jpg", mime: "image/jpeg" });
+    const photo = await readPhoto(file);
+    pendingPhotos.push({ url: photo.url, data: photo.data, name: photo.name, mime: photo.type });
     paintPhotos();
     setStatusMsg("Photo ready. Send when the note is ready.");
   } catch {

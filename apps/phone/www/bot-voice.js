@@ -27,12 +27,42 @@ export function cleanForSpeech(text) {
     .slice(0, 1800);
 }
 
-/** Speak text aloud using the OS/browser TTS engine. */
+let activeAudio = null;
+
+/** Speak text aloud: prefers an optional local neural TTS endpoint (Kokoro/Piper), else OS speechSynthesis. */
 export function speakText(text) {
-  const synth = globalThis.speechSynthesis;
-  if (!synth) return false;
   const clean = cleanForSpeech(text);
   if (!clean) return false;
+  stopSpeaking();
+  const localUrl = (() => {
+    try {
+      return globalThis.localStorage?.getItem("iris.localTtsUrl") || "";
+    } catch {
+      return "";
+    }
+  })();
+  if (localUrl && typeof fetch === "function" && typeof Audio === "function") {
+    void fetch(localUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ input: clean, voice: "af_heart", response_format: "mp3" }),
+    })
+      .then((res) => (res.ok ? res.blob() : Promise.reject(new Error("tts"))))
+      .then((blob) => {
+        const url = URL.createObjectURL(blob);
+        activeAudio = new Audio(url);
+        activeAudio.onended = () => URL.revokeObjectURL(url);
+        return activeAudio.play();
+      })
+      .catch(() => speakBrowser(clean));
+    return true;
+  }
+  return speakBrowser(clean);
+}
+
+function speakBrowser(clean) {
+  const synth = globalThis.speechSynthesis;
+  if (!synth) return false;
   try {
     synth.cancel();
     const utt = new SpeechSynthesisUtterance(clean);
@@ -52,6 +82,10 @@ export function speakText(text) {
 
 export function stopSpeaking() {
   try {
+    if (activeAudio) {
+      activeAudio.pause();
+      activeAudio = null;
+    }
     globalThis.speechSynthesis?.cancel();
   } catch {
     /* ignore */

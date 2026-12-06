@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { requestPhoneApproval, settleApproval } from "./approvals.js";
 import { HostDaemon } from "./daemon.js";
 import { FileKeyStore, MemoryKeyStore } from "./keystore.js";
@@ -48,7 +48,8 @@ describe("@iris/host supervisor", () => {
     const { logger, records } = captureLogger();
     const config = loadConfig({ maxConcurrent: 2, idleTtlMs: 50 });
     const supervisor = new Supervisor(config, logger);
-    supervisor.start();
+    // No timer in this test. The supervisor's own one-second tick can reap the child first on a loaded run, and then
+    // reapIdle() returns 0. The next test covers the timer.
 
     const child = supervisor.spawn(process.execPath, ["-e", "setInterval(()=>{}, 1000)"]);
     expect(supervisor.size).toBe(1);
@@ -66,6 +67,19 @@ describe("@iris/host supervisor", () => {
     expect(child2.proc.killed || child2.proc.exitCode !== null).toBe(true);
     expect(records.some((r) => r.msg === "supervisor shutdown complete")).toBe(true);
   });
+
+  it("the supervisor's own timer reaps an idle child", async () => {
+    const { logger } = captureLogger();
+    const supervisor = new Supervisor(loadConfig({ maxConcurrent: 1, idleTtlMs: 50 }), logger);
+    supervisor.start();
+    try {
+      supervisor.spawn(process.execPath, ["-e", "setInterval(()=>{}, 1000)"]);
+      // The timer ticks once a second, so the child goes within a few seconds even on a loaded run.
+      await vi.waitFor(() => expect(supervisor.size).toBe(0), { timeout: 15_000 });
+    } finally {
+      await supervisor.shutdown("SIGTERM");
+    }
+  }, 60_000); // The supervisor waits up to 15 seconds for its one-second tick on a loaded run.
 
   it("enforces maxConcurrent", async () => {
     const { logger } = captureLogger();

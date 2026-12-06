@@ -11,6 +11,13 @@ import { ladderInventory } from "./model-ladder.js";
 import type { PairingService } from "./pairing.js";
 import { finishSpake2Client, startSpake2Client } from "./spake2-pair.js";
 
+// The control handler starts Claude Code's permission watch and never stops it. The watch writes a heartbeat into
+// IRIS_HOME every half second, which here is the live Iris folder. This stub keeps it off that folder.
+vi.mock("./permission-bridge.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./permission-bridge.js")>()),
+  startPermissionWatch: () => ({ stop: () => {} }),
+}));
+
 /** A socket that keeps every frame it is sent, text or binary, so a test can check the wire. */
 class FakeSocket extends EventEmitter {
   readonly OPEN = 1;

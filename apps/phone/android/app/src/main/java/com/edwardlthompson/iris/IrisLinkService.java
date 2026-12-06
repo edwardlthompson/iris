@@ -717,6 +717,14 @@ public class IrisLinkService extends Service {
     return PendingIntent.getActivity(this, 0, open, flags);
   }
 
+  @Override
+  public void onTrimMemory(int level) {
+    super.onTrimMemory(level);
+    if (level >= TRIM_MEMORY_UI_HIDDEN && client != null) {
+      client.connectionPool().evictAll();
+    }
+  }
+
   private static String legLabel(String id) {
     switch (id) {
       case "cursor": return "Cursor";

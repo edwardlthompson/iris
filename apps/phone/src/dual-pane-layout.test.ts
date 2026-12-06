@@ -31,3 +31,19 @@ describe("dual pane at phone width", () => {
     expect(portraitRows()).toMatch(/calc\(100% - 254px\)/);
   });
 });
+
+// Dual pane forces the chat and the Files pane to display:flex. A Files pane that was not the side view therefore
+// stayed on screen, and going from dual pane to Bots loaded the Bots view in a second row under both panes.
+describe("dual pane shows only the views it is meant to", () => {
+  it("the Files pane is hidden in dual pane whenever it is not the side view", () => {
+    expect(remoteB).toMatch(
+      /body\.tablet-dash\.dual-pane #paneView:not\(\.active\) \{[^}]*display: none !important;/,
+    );
+  });
+
+  it("the shell gives the side view its active class, which is what the rule above reads", () => {
+    const shell = readFileSync(join(www, "shell.js"), "utf8");
+    expect(shell).toMatch(/pane\?\.classList\.toggle\("active", filesOn\)/);
+    expect(shell).toMatch(/bots\?\.classList\.toggle\("active", botsOn\)/);
+  });
+});

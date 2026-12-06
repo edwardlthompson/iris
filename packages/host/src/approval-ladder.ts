@@ -54,6 +54,34 @@ export function needsPhoneApproval(
   return ASKED[level].has(toolKind(rawKind));
 }
 
+/** The kind each bot tool counts as. A command, a network call and an MCP call ask at Auto and Ask, as a command does. Memory notes are the bot's own, so they count as thinking. */
+const BOT_TOOL_KINDS = new Map<string, ToolKind>([
+  ["read_file", "read"],
+  ["list_bots", "read"],
+  ["mcp_list", "read"],
+  ["list_files", "search"],
+  ["grep_search", "search"],
+  ["find_symbol", "search"],
+  ["edit_file", "edit"],
+  ["write_file", "edit"],
+  ["propose_patch", "edit"],
+  ["create_document", "edit"],
+  ["delete_file", "delete"],
+  ["propose_command", "execute"],
+  ["mcp_call", "execute"],
+  ["web_search", "fetch"],
+  ["web_fetch", "fetch"],
+  ["save_memory", "think"],
+  ["update_plan", "think"],
+  ["ask_bot", "other"],
+  ["spawn_subagents", "other"],
+]);
+
+/** The tool kind of one bot tool, by name. A name the map does not know counts as other. */
+export function botToolKind(name: string | undefined | null): ToolKind {
+  return BOT_TOOL_KINDS.get(name ?? "") ?? "other";
+}
+
 export function parseApprovalLevel(value: unknown): ApprovalLevel | null {
   return (APPROVAL_LEVELS as readonly unknown[]).includes(value) ? (value as ApprovalLevel) : null;
 }

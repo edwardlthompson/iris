@@ -278,6 +278,9 @@
     flex: 1; min-height: 0; height: auto;
   }
   body.tablet-dash.dual-pane #paneView { background: var(--bg, #1e1e1e); border-top: 1px solid var(--line, #333); }
+  /* Files is hidden unless it is the side view. The forced display above would otherwise keep it on screen,
+     so Bots would load in a second row under the dual panes. */
+  body.tablet-dash.dual-pane #paneView:not(.active) { display: none !important; }
 
   /* Landscape: Dual pane → chat | drag handle | files; Files tab → full right pane */
   @media (orientation: landscape) {

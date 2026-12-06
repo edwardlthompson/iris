@@ -30,7 +30,8 @@ function git(cwd: string, args: string[]): string | null {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
       windowsHide: true,
-      timeout: 3000,
+      // A local rev-parse can take longer than 3 seconds on a loaded Windows machine, and a timeout reads as "not a repo".
+      timeout: 10_000,
     });
     return out.trim() || null;
   } catch {
@@ -44,7 +45,8 @@ export function setLockedRepo(path: string): RepoLock {
   if (!root || !existsSync(root)) throw new Error("Not a local git repository");
   const saved = file();
   mkdirSync(dirname(saved), { recursive: true });
-  writeFileSync(saved, JSON.stringify({ path: root }, null, 2));
+  // explicit: the owner chose this repo. A lock the host writes from its own folder has no marker, and repo bots refuse it.
+  writeFileSync(saved, JSON.stringify({ path: root, explicit: true }, null, 2));
   rememberRepo(recentFile(), root);
   cached = null;
   return {
@@ -84,6 +86,23 @@ function readLock(): RepoLock {
     /* still return the lock for this process */
   }
   return lock;
+}
+
+/**
+ * The repo the owner chose, or null. A lock the host wrote from its own folder does not count, so a repo bot refuses
+ * to run until the owner picks a repo. Read from the file on each call, so a repo chosen a moment ago counts.
+ */
+export function explicitLockPath(): string | null {
+  const saved = file();
+  if (!existsSync(saved)) return null;
+  try {
+    const row = JSON.parse(readFileSync(saved, "utf8")) as { path?: unknown; explicit?: unknown };
+    if (row.explicit === true && typeof row.path === "string" && existsSync(row.path))
+      return row.path;
+  } catch {
+    /* unreadable: no explicit lock */
+  }
+  return null;
 }
 
 /**

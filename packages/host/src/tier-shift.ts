@@ -4,6 +4,14 @@ import type { RepoSignals } from "@iris/router";
 export type Tier = "savings" | "balanced" | "performance" | "max";
 export const TIERS: readonly Tier[] = ["savings", "balanced", "performance", "max"];
 
+/** The reply tier a bot answers at when none is set. The coding chat's default is the same. */
+export const DEFAULT_REPLY_TIER: Tier = "balanced";
+
+/** A tier name from stored or phone data, or null when it is not one of the four. */
+export function parseTier(value: unknown): Tier | null {
+  return (TIERS as readonly unknown[]).includes(value) ? (value as Tier) : null;
+}
+
 /** The tiers a stored list names, cheapest first. Unknown names drop out, and a list that would switch off every tier is ignored. */
 export function parseDisabledTiers(value: unknown): Tier[] {
   if (!Array.isArray(value)) return [];

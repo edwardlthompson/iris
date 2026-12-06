@@ -159,7 +159,8 @@ describe("Share to chat", () => {
 
   it("puts a Share to chat button on bot replies and wires it to the coding chat", () => {
     const tab = read("bots-tab.js");
-    expect(tab).toMatch(/data-bt="share"/);
+    // The reply buttons are drawn in bots-thread-html.js; bots-tab.js handles the tap.
+    expect(read("bots-thread-html.js")).toMatch(/data-bt="share"/);
     expect(tab).toMatch(/actions\.onShareToChat\?\.\(text\)/);
     const boot = read("boot.js");
     expect(boot).toMatch(/onShareToChat: \(text\) =>/);

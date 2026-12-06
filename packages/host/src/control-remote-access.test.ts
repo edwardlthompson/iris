@@ -10,6 +10,13 @@ import { issueDeviceToken } from "./devices.js";
 import type { PairingService } from "./pairing.js";
 import type { RemoteStatus } from "./remote-access.js";
 
+// The control handler starts Claude Code's permission watch and never stops it. The watch writes a heartbeat into
+// IRIS_HOME every half second, which here is the live Iris folder. This stub keeps it off that folder.
+vi.mock("./permission-bridge.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./permission-bridge.js")>()),
+  startPermissionWatch: () => ({ stop: () => {} }),
+}));
+
 /** A socket that keeps every frame it is sent, so a test can read the replies. */
 class FakeSocket extends EventEmitter {
   readonly OPEN = 1;

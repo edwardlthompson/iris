@@ -468,6 +468,76 @@ public class IrisLinkPlugin extends Plugin {
     }
   }
 
+  private byte[] pendingDocumentBytes;
+
+  /** The file types a bot can make. Anything else is saved as a plain binary file. */
+  private static final java.util.Set<String> DOCUMENT_TYPES = new java.util.HashSet<>(java.util.Arrays.asList(
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      "application/pdf",
+      "text/csv",
+      "text/markdown",
+      "text/plain",
+      "text/html"));
+
+  /** Open Android's file picker (ACTION_CREATE_DOCUMENT) and write a file a bot made: a spreadsheet, Word file, slides, PDF, and so on. */
+  @PluginMethod
+  public void saveDocument(PluginCall call) {
+    String filename = call.getString("filename", "document");
+    String mime = call.getString("mime", "application/octet-stream");
+    if (!DOCUMENT_TYPES.contains(mime)) mime = "application/octet-stream";
+    String base64 = call.getString("base64", "");
+    if (base64 == null || base64.isEmpty()) {
+      call.reject("base64 document data is required");
+      return;
+    }
+    try {
+      pendingDocumentBytes = Base64.decode(base64, Base64.DEFAULT);
+    } catch (IllegalArgumentException e) {
+      call.reject("Invalid base64 document data");
+      return;
+    }
+    Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+    intent.addCategory(Intent.CATEGORY_OPENABLE);
+    intent.setType(mime);
+    intent.putExtra(Intent.EXTRA_TITLE, filename);
+    startActivityForResult(call, intent, "onSaveDocumentResult");
+  }
+
+  @ActivityCallback
+  private void onSaveDocumentResult(PluginCall call, ActivityResult result) {
+    byte[] bytes = pendingDocumentBytes;
+    pendingDocumentBytes = null;
+    if (call == null) return;
+    if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null || result.getData().getData() == null) {
+      JSObject out = new JSObject();
+      out.put("saved", false);
+      out.put("cancelled", true);
+      call.resolve(out);
+      return;
+    }
+    Uri uri = result.getData().getData();
+    if (bytes == null) {
+      call.reject("Document data expired");
+      return;
+    }
+    try (OutputStream os = getContext().getContentResolver().openOutputStream(uri)) {
+      if (os == null) {
+        call.reject("Could not open destination file");
+        return;
+      }
+      os.write(bytes);
+      os.flush();
+      JSObject out = new JSObject();
+      out.put("saved", true);
+      out.put("uri", uri.toString());
+      call.resolve(out);
+    } catch (Exception e) {
+      call.reject("Failed to write document: " + e.getMessage());
+    }
+  }
+
   private boolean batteryUnrestricted() {
     PowerManager pm = (PowerManager) getContext().getSystemService(Context.POWER_SERVICE);
     return pm != null && pm.isIgnoringBatteryOptimizations(getContext().getPackageName());

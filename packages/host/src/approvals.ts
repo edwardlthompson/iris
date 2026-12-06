@@ -5,6 +5,9 @@ type Waiter = (decision: string) => void;
 /** How long a tool waits for the phone before it is denied. */
 export const PHONE_APPROVAL_TIMEOUT_MS = 2 * 60_000;
 
+/** How long a bot's tool waits for the phone. A bot thread can stay open for a while, so this is longer than the coding chat's wait. */
+export const BOT_APPROVAL_TIMEOUT_MS = 30 * 60_000;
+
 const pending = new Map<string, Waiter>();
 
 export function requestPhoneApproval(

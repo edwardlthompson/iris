@@ -1,4 +1,5 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { parseApprovalLevel } from "./approval-ladder.js";
@@ -16,23 +17,52 @@ export type UiPrefs = {
 
 const MODES = new Set(["auto", "manual", "savings", "balanced", "performance", "max"]);
 
-function prefsFile(file = join(homedir(), ".iris", "ui-prefs.json")): string {
-  return file;
+/** The default file is in the Iris home: IRIS_HOME when it is set, else ~/.iris. */
+function prefsFile(file?: string): string {
+  return file ?? join(process.env.IRIS_HOME || join(homedir(), ".iris"), "ui-prefs.json");
 }
 
+/** Reads the saved prefs. A missing or unreadable file reads as none, so a read never fails. Writes use readPrefsStrict. */
 export async function readPrefs(file?: string): Promise<UiPrefs> {
   try {
-    const parsed = JSON.parse(await readFile(file ?? prefsFile(), "utf8")) as UiPrefs;
-    return parsed && typeof parsed === "object" ? parsed : {};
+    return await readPrefsStrict(file);
   } catch {
     return {};
   }
 }
 
-/** Merge a device change into the one host copy every phone reads. */
+/**
+ * Reads the saved prefs. A missing file is none. A file that exists but cannot be read or parsed throws, so the caller
+ * can refuse to overwrite it.
+ */
+export async function readPrefsStrict(file?: string): Promise<UiPrefs> {
+  let text: string;
+  try {
+    text = await readFile(prefsFile(file), "utf8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return {};
+    throw new Error(`ui-prefs.json cannot be read (${(err as Error).message}).`);
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new Error("ui-prefs.json is not valid JSON.");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("ui-prefs.json does not hold a settings object.");
+  }
+  return parsed as UiPrefs;
+}
+
+/**
+ * Merges a device change into the host's saved prefs. The new file is written beside the old one and then renamed over
+ * it, so a crash never leaves a half-written file. An unreadable file is never overwritten: its error goes back to the
+ * caller, and the file is left as it was.
+ */
 export async function savePrefs(patch: UiPrefs, file?: string): Promise<UiPrefs> {
-  const path = file ?? prefsFile();
-  const current = await readPrefs(path);
+  const path = prefsFile(file);
+  const current = await readPrefsStrict(path);
   const next: UiPrefs = { ...current };
   if (patch.preset && MODES.has(patch.preset)) next.preset = patch.preset;
   if (patch.model && typeof patch.model === "string") next.model = patch.model;
@@ -43,6 +73,13 @@ export async function savePrefs(patch: UiPrefs, file?: string): Promise<UiPrefs>
   if (Array.isArray(patch.disabledTiers))
     next.disabledTiers = parseDisabledTiers(patch.disabledTiers);
   await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, JSON.stringify(next), "utf8");
+  const temp = `${path}.${process.pid}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(temp, JSON.stringify(next), "utf8");
+    await rename(temp, path);
+  } catch (err) {
+    await rm(temp, { force: true });
+    throw err;
+  }
   return next;
 }

@@ -19,8 +19,8 @@ const venice: Pool = {
 };
 
 describe("LiteLLM floor and logging", () => {
-  it("pins the LiteLLM floor to 1.111.0", () => {
-    expect(LITELLM_MIN_VERSION).toBe("1.111.0");
+  it("pins the LiteLLM floor to 1.112.2", () => {
+    expect(LITELLM_MIN_VERSION).toBe("1.112.2");
   });
 
   it("turns off prompt and header logging in the generated config", () => {

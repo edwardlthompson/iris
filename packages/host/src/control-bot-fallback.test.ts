@@ -13,6 +13,13 @@ import type { PairingService } from "./pairing.js";
 import { runPoolTurn } from "./pool-runtime.js";
 import { askVeniceDirect } from "./venice-direct.js";
 
+// The control handler starts Claude Code's permission watch and never stops it. The watch writes a heartbeat into
+// IRIS_HOME every half second, and this file removes that folder after each test. This stub keeps the watch from running.
+vi.mock("./permission-bridge.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./permission-bridge.js")>()),
+  startPermissionWatch: () => ({ stop: () => {} }),
+}));
+
 // The pool is out of tokens in these tests, so every pool call is a stub. Venice is a stub too: nothing reaches the network.
 vi.mock("./pool-runtime.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./pool-runtime.js")>()),
@@ -147,6 +154,7 @@ describe("bot_run falls back to Venice when the LiteLLM pool cannot answer", () 
     vi.mocked(runPoolTurn).mockResolvedValue({
       text: "Pool answer",
       model: "pool:venice/openai-gpt-4o-mini-2024-07-18",
+      steps: [],
       usage: { inputTokens: 1, outputTokens: 1, costUsd: 0 },
       stopReason: "stop",
     } as unknown as Awaited<ReturnType<typeof runPoolTurn>>);

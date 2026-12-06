@@ -121,7 +121,13 @@ export function permissionHookOutput(decision: PermissionDecision): string | nul
 function writeAtomic(file: string, body: unknown): void {
   const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
   writeFileSync(tmp, JSON.stringify(body), "utf8");
-  renameSync(tmp, file);
+  try {
+    renameSync(tmp, file);
+  } catch {
+    // Windows refuses to replace a file another process has open. Write it in place instead.
+    rmSync(tmp, { force: true });
+    writeFileSync(file, JSON.stringify(body), "utf8");
+  }
 }
 
 export function writeHostAlive(dir: string, now: number): void {
@@ -224,7 +230,11 @@ export function startPermissionWatch(opts: WatchOptions): { stop: () => void } {
   };
 
   const tick = async (): Promise<void> => {
-    writeHostAlive(dir, now());
+    try {
+      writeHostAlive(dir, now());
+    } catch {
+      // A failed heartbeat must not end the host. The next tick writes it again.
+    }
     if (busy) return;
     let names: string[];
     try {
@@ -248,8 +258,17 @@ export function startPermissionWatch(opts: WatchOptions): { stop: () => void } {
       const req = reqs[0];
       if (req) {
         const decision = await answerOne(req);
-        writeAtomic(join(dir, `${req.id}.decision.json`), { decision });
-        rmSync(join(dir, `${req.id}.request.json`), { force: true });
+        try {
+          writeAtomic(join(dir, `${req.id}.decision.json`), { decision });
+        } catch {
+          // The hook times out and asks again. A failed write must not end the host.
+        }
+        try {
+          // Removed even when the write failed, so the phone is not asked twice.
+          rmSync(join(dir, `${req.id}.request.json`), { force: true });
+        } catch {
+          // Left in place if it cannot be removed. The host keeps running.
+        }
       }
     } finally {
       busy = false;
@@ -261,7 +280,11 @@ export function startPermissionWatch(opts: WatchOptions): { stop: () => void } {
   return {
     stop: () => {
       clearInterval(timer);
-      rmSync(join(dir, "host.alive.json"), { force: true });
+      try {
+        rmSync(join(dir, "host.alive.json"), { force: true });
+      } catch {
+        // A blocked heartbeat path has nothing to clear. Stopping must still succeed.
+      }
     },
   };
 }

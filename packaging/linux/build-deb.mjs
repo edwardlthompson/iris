@@ -11,7 +11,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "../..");
 const outDir = join(root, "dist/packaging-artifacts");
 // Keep in step with LITELLM_MIN_VERSION in packages/pool/src/litellm.ts (checked by verify-artifacts.test.mjs).
-const LITELLM_MIN_VERSION = "1.111.0";
+const LITELLM_MIN_VERSION = "1.112.2";
 const dry = process.argv.includes("--dry-run");
 const withLiteLlm = process.argv.includes("--with-litellm");
 

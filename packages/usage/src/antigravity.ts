@@ -143,22 +143,48 @@ function parseCredits(stdout: string): number | null {
   }
 }
 
+/** The first Antigravity CLI whose print-mode launches stop resuming unrelated interrupted conversations (its 1.5.24 release). */
+export const AGY_MIN_VERSION = "1.5.24";
+
+/**
+ * A warning when the Antigravity CLI is older than AGY_MIN_VERSION, from the output of `agy --version`. Null when the CLI is
+ * new enough, and when the output holds no version, since the caller already reports a CLI that cannot run.
+ */
+export function agyVersionWarning(versionOutput: string): string | null {
+  const found = /(\d+)\.(\d+)\.(\d+)/.exec(versionOutput);
+  if (!found) return null;
+  const have = [Number(found[1]), Number(found[2]), Number(found[3])];
+  const need = AGY_MIN_VERSION.split(".").map(Number);
+  const at = have.findIndex((n, i) => n !== (need[i] ?? 0));
+  const older = at !== -1 && (have[at] ?? 0) < (need[at] ?? 0);
+  if (!older) return null;
+  return `Antigravity CLI ${have.join(".")} is older than ${AGY_MIN_VERSION}. Before ${AGY_MIN_VERSION}, a print-mode launch could resume unrelated interrupted conversations in the background. Update the CLI.`;
+}
+
+/**
+ * Reads the quota from `agy usage --json`, which is not print mode. Print mode (`agy -p /usage`) is only the fallback for a
+ * CLI without that command. Credits still come from `agy -p /credits`, because Antigravity 1.5.25 has no credits command.
+ */
 export async function readAntigravityQuotaCli(
   agyPath = "agy",
   run: RunAgy = defaultRun,
 ): Promise<UsageResult> {
   const now = Date.now();
-  const usage = await run(agyPath, ["-p", "/usage", "--output-format", "json"]);
-  if (usage.code !== 0 && !usage.stdout.trim()) {
-    return {
-      ok: false,
-      product: "antigravity",
-      method: "agy",
-      at: now,
-      reason: "agy /usage could not run (is Antigravity CLI installed and signed in?)",
-    };
+  const primary = await run(agyPath, ["usage", "--json"]);
+  let base: UsageResult | null = primary.stdout.trim() ? parseAgyUsage(primary.stdout, now) : null;
+  if (!base || !base.ok) {
+    const legacy = await run(agyPath, ["-p", "/usage", "--output-format", "json"]);
+    if (legacy.code !== 0 && !legacy.stdout.trim()) {
+      return {
+        ok: false,
+        product: "antigravity",
+        method: "agy",
+        at: now,
+        reason: "agy usage could not run (is Antigravity CLI installed and signed in?)",
+      };
+    }
+    base = parseAgyUsage(legacy.stdout, now);
   }
-  const base = parseAgyUsage(usage.stdout, now);
   if (!base.ok) return base;
   const creditsOut = await run(agyPath, ["-p", "/credits", "--output-format", "json"]);
   return { ...base, credits: parseCredits(creditsOut.stdout) };

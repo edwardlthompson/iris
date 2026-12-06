@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -36,5 +36,39 @@ describe("UI prefs", () => {
       leg: "cursor",
       approval: "ultra",
     });
+  });
+
+  it("refuses to overwrite a file it cannot read, and leaves the file as it was", async () => {
+    writeFileSync(file, "{not json");
+    await expect(savePrefs({ approval: "auto" }, file)).rejects.toThrow(/not valid JSON/);
+    expect(readFileSync(file, "utf8")).toBe("{not json");
+  });
+
+  it("refuses a file that holds a list rather than settings", async () => {
+    writeFileSync(file, "[1,2]");
+    await expect(savePrefs({ approval: "auto" }, file)).rejects.toThrow(/settings object/);
+    expect(readFileSync(file, "utf8")).toBe("[1,2]");
+  });
+
+  it("reads an unreadable file as no prefs, so a read never fails", async () => {
+    writeFileSync(file, "{not json");
+    expect(await readPrefs(file)).toEqual({});
+  });
+
+  it("saves in one step, with no temporary file left beside it", async () => {
+    await savePrefs({ approval: "auto" }, file);
+    expect(readdirSync(dir)).toEqual(["ui-prefs.json"]);
+  });
+
+  it("uses IRIS_HOME for the default file", async () => {
+    const saved = process.env.IRIS_HOME;
+    process.env.IRIS_HOME = dir;
+    try {
+      await savePrefs({ approval: "ultra" });
+      expect(readFileSync(join(dir, "ui-prefs.json"), "utf8")).toContain('"approval":"ultra"');
+    } finally {
+      if (saved === undefined) delete process.env.IRIS_HOME;
+      else process.env.IRIS_HOME = saved;
+    }
   });
 });

@@ -1,8 +1,8 @@
 import type { Pool, PoolPrivacy } from "@iris/protocol";
 import { DEFAULT_OPENROUTER_PRIVACY } from "./privacy.js";
 
-/** Oldest LiteLLM proxy the generated config is written for. Pool mode refuses older builds. */
-export const LITELLM_MIN_VERSION = "1.111.0";
+/** Oldest LiteLLM proxy the packaging and the Windows setup hint name. The 1.108.25 LTS line is accepted too. Nothing checks it at run time. */
+export const LITELLM_MIN_VERSION = "1.112.2";
 
 /** Generate LiteLLM YAML bound to 127.0.0.1 only — keys stay in LiteLLM, not Iris. */
 export function generateLiteLLMConfig(pools: Pool[], listen = "127.0.0.1:4000"): string {

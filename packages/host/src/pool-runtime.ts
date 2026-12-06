@@ -24,9 +24,14 @@ import { webFetchUrl, webSearchDocs } from "./pool-web.js";
 import { withTempWorktree } from "./pool-worktree.js";
 import { callMcpTool, listMcpTools } from "./pool-mcp.js";
 import { recordRoutingSavings } from "./budget-guard.js";
+import { appendBotMemory, botMemoryPrompt } from "./bot-memory.js";
 import { appendRepoMemory } from "./repo-memory.js";
 import { findSymbolInRepo } from "./symbol-index.js";
 import { lockedRepo } from "./workspace-lock.js";
+import { BOT_TOOLS, BOT_TOOL_NOTE } from "./bot-tool-defs.js";
+import { botToolKind, needsPhoneApproval, type ApprovalLevel } from "./approval-ladder.js";
+import { BOT_TOOL_NAMES, runBotToolCall, type BotToolContext } from "./bot-peer-tools.js";
+import { watchTurnLimit, type TurnClock } from "./turn-clock.js";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -118,8 +123,10 @@ function recordSpend(deltaUsd: number): void {
   writeFileSync(join(irisDir(), "pool-spend.json"), JSON.stringify(next, null, 2));
 }
 
-let poolStatusCache: { key: string; at: number; status: PoolStatus } | null = null;
+let poolStatusCache: { key: string; at: number; status: PoolStatus; ttlMs: number } | null = null;
 const POOL_STATUS_TTL_MS = 5 * 60 * 1000;
+/** A failed probe is kept this long, so each turn does not wait again on a proxy that is down. */
+const POOL_FAILED_TTL_MS = 30 * 1000;
 
 export async function probePoolStatus(opts?: { fresh?: boolean }): Promise<PoolStatus> {
   const cfg = readPoolConfig();
@@ -141,10 +148,15 @@ export async function probePoolStatus(opts?: { fresh?: boolean }): Promise<PoolS
     !opts?.fresh &&
     poolStatusCache &&
     poolStatusCache.key === cacheKey &&
-    Date.now() - poolStatusCache.at < POOL_STATUS_TTL_MS
+    Date.now() - poolStatusCache.at < poolStatusCache.ttlMs
   ) {
     return poolStatusCache.status;
   }
+  // A failed probe is kept for a short time, so each turn does not wait again on a proxy that is down.
+  const remember = (status: PoolStatus): PoolStatus => {
+    poolStatusCache = { key: cacheKey, at: Date.now(), status, ttlMs: POOL_FAILED_TTL_MS };
+    return status;
+  };
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 1500);
   try {
@@ -153,7 +165,7 @@ export async function probePoolStatus(opts?: { fresh?: boolean }): Promise<PoolS
       ...(key ? { headers: { authorization: `Bearer ${key}` } } : {}),
     });
     if (!res.ok) {
-      return {
+      return remember({
         configured: true,
         connected: false,
         models: [],
@@ -161,7 +173,7 @@ export async function probePoolStatus(opts?: { fresh?: boolean }): Promise<PoolS
         remainingPct: 0,
         summary: `LiteLLM HTTP ${res.status}`,
         disabledReason: "proxy_error",
-      };
+      });
     }
     const body = (await res.json()) as { data?: Array<{ id?: string }> };
     const models = (body.data ?? []).map((m) => m.id || "").filter(Boolean);
@@ -181,10 +193,10 @@ export async function probePoolStatus(opts?: { fresh?: boolean }): Promise<PoolS
         : `${models.length} models on :4000`,
       disabledReason: rem <= 0 ? "cap_reached" : null,
     };
-    poolStatusCache = { key: cacheKey, at: Date.now(), status: out };
+    poolStatusCache = { key: cacheKey, at: Date.now(), status: out, ttlMs: POOL_STATUS_TTL_MS };
     return out;
   } catch {
-    return {
+    return remember({
       configured: true,
       connected: false,
       models: [],
@@ -192,7 +204,7 @@ export async function probePoolStatus(opts?: { fresh?: boolean }): Promise<PoolS
       remainingPct: 0,
       summary: "LiteLLM proxy offline (:4000)",
       disabledReason: "proxy_offline",
-    };
+    });
   } finally {
     clearTimeout(timer);
   }
@@ -291,11 +303,66 @@ function saveSessionTurn(
   persistPoolSessions(s);
 }
 
+/** One line for the phone, saying what a tool request would do. */
+function describeToolCall(name: string, args: Record<string, string>): string {
+  // A bot's question and a file's title are what the owner needs to see before allowing them.
+  if (name === "ask_bot") {
+    const question = String(args.message ?? "").trim();
+    return `Ask ${args.bot || "a bot"}: ${question.slice(0, 140)}`;
+  }
+  if (name === "create_document") {
+    const title = String(args.title ?? "untitled");
+    const kind = String(args.kind ?? "file");
+    return `Make a file: ${title} (${kind})`.slice(0, 160);
+  }
+  const detail = toolDetail(args);
+  return detail ? `${name}: ${detail.slice(0, 160)}` : name;
+}
+
+/** The whole text of a tool request, for the phone's sheet: the full question, command, path or link. */
+const DETAIL_CHARS = 2000;
+function detailToolCall(name: string, args: Record<string, string>): string {
+  if (name === "ask_bot")
+    return String(args.message ?? "")
+      .trim()
+      .slice(0, DETAIL_CHARS);
+  if (name === "create_document") {
+    return `Title: ${String(args.title ?? "untitled")}\nKind: ${String(args.kind ?? "file")}`;
+  }
+  return toolDetail(args).slice(0, DETAIL_CHARS);
+}
+
+function toolDetail(args: Record<string, string>): string {
+  return String(
+    args.command ||
+      args.path ||
+      args.url ||
+      args.query ||
+      args.bot ||
+      args.server ||
+      args.target ||
+      "",
+  );
+}
+
 export type PoolTurnUsage = {
   inputTokens: number;
   outputTokens: number;
   costUsd: number;
 };
+
+/** The proxy refused a model call with an HTTP error. `detail` is its error text, redacted and cut short. */
+export class PoolHttpError extends Error {
+  readonly name = "PoolHttpError";
+
+  constructor(
+    readonly status: number,
+    message: string,
+    readonly detail: string,
+  ) {
+    super(message);
+  }
+}
 
 export async function runPoolTurn(
   prompt: string,
@@ -305,11 +372,37 @@ export async function runPoolTurn(
     turbo?: boolean | undefined;
     chatOnly?: boolean | undefined;
     chatKey?: string | undefined;
+    /** Set for a chat bot's turn: its save_memory notes go to its own file, and its prompt reads them. Repo bots leave it unset. */
+    botMemoryId?: string | undefined;
     newChat?: boolean | undefined;
     depth?: number | undefined;
     cwd?: string | undefined;
-    onApproval?: ((summary: string) => Promise<boolean>) | undefined;
+    /** Asks the owner about one step. `summary` is one line; `detail` is the step's whole text, for the sheet. */
+    onApproval?: ((summary: string, detail?: string) => Promise<boolean>) | undefined;
     onEvent?: ((event: Record<string, unknown>) => void) | undefined;
+    /** Set for a bot turn: adds list_bots, ask_bot and create_document. */
+    botTools?: BotToolContext | undefined;
+    /** A bot turn's approval level. The tools it asks about wait for onApproval. Turbo asks about none. */
+    approval?: ApprovalLevel | undefined;
+    /** False removes the web tools, web_search and web_fetch, from this turn. Unset counts as on. */
+    webTools?: boolean | undefined;
+    /** A scheduled run has no one to ask: a step that needs approval holds the run there, and nothing after it runs. */
+    holdForApproval?: boolean | undefined;
+    /** Called for each request sent to the proxy, retries included. A bot turn counts its model calls with it. */
+    onModelCall?: (() => void) | undefined;
+    /** Called once, when the first token of this call streams in. */
+    onFirstToken?: (() => void) | undefined;
+    /** A chat bot sends only the most recent this many messages of its thread. Unset sends them all. */
+    historyLimit?: number | undefined;
+    /** The most tool steps this turn may make. Unset keeps the default. */
+    maxToolSteps?: number | undefined;
+    /**
+     * Stops the turn once it has been working for limitMs. Time held for the owner's approval or another bot's answer
+     * does not count. The turn then reports itself as cancelled.
+     */
+    turnLimit?: { clock: TurnClock; limitMs: number } | undefined;
+    /** Abandons a model call that sends no token in this many milliseconds. Set only when another candidate is left. */
+    noTokenMs?: number | undefined;
   },
 ): Promise<{
   text: string;
@@ -317,6 +410,8 @@ export async function runPoolTurn(
   stopReason: string;
   steps: string[];
   usage: PoolTurnUsage;
+  /** Set when the run stopped at a step that needs approval: that step, for the thread. */
+  heldFor?: string;
 }> {
   const cfg = readPoolConfig();
   if (!cfg || cfg.enabled === false) throw new Error("LiteLLM pool is not configured");
@@ -341,18 +436,44 @@ export async function runPoolTurn(
     sessions.delete(opts.chatKey);
     persistPoolSessions(sessions);
   }
-  const prior = opts?.chatKey ? (sessions.get(opts.chatKey) ?? []) : [];
+  const history = opts?.chatKey ? (sessions.get(opts.chatKey) ?? []) : [];
+  const prior = opts?.historyLimit ? history.slice(-opts.historyLimit) : history;
   const depth = opts?.depth ?? 0;
   const workRoot = opts?.cwd ?? lockedRepo().path;
   const isWorktree = Boolean(opts?.cwd);
   const repoCtx = opts?.chatOnly ? "" : await buildRepoContext(workRoot).catch(() => "");
   const baseSystem = opts?.chatOnly
-    ? "You are an Iris assistant bot. Use web_search and web_fetch when live information helps. Do not reference local git files. Be concise, accurate, and helpful."
+    ? opts?.webTools === false
+      ? "You are an Iris assistant bot. Do not reference local git files. Be concise, accurate, and helpful."
+      : "You are an Iris assistant bot. Use web_search and web_fetch when live information helps. Do not reference local git files. Be concise, accurate, and helpful."
     : opts?.turbo
       ? "You are the frontier coding agent Iris selected. Tools: find_symbol, list_files, grep_search, read_file, edit_file, write_file, delete_file, propose_command, spawn_subagents (up to 4 parallel workers; set worktree=true for isolated edits), update_plan (live checklist), save_memory (persist repo rules), web_search, web_fetch, mcp_list, and mcp_call. Prefer find_symbol for definitions, edit_file over propose_patch for targeted changes, and write_file for new files. All edits and commands run immediately in Turbo mode. Keep the final reply concise and factual."
       : "You are the frontier coding agent Iris selected. Tools: find_symbol, list_files, grep_search, read_file, edit_file, write_file, propose_patch, propose_command, update_plan, save_memory, web_search, web_fetch, mcp_list, and mcp_call. Prefer edit_file for targeted edits. propose_command waits for approval. Keep the final reply concise and factual.";
+  const botTools = opts?.botTools;
+  // The owner's answer and another bot's answer are waited for with the turn's limit paused.
+  const holdTurn = <T>(work: () => Promise<T>): Promise<T> =>
+    opts?.turnLimit ? opts.turnLimit.clock.hold(work) : work();
+  const askOwner = opts?.onApproval;
+  const approve = askOwner
+    ? (summary: string, detail?: string) => holdTurn(() => askOwner(summary, detail))
+    : undefined;
+  const extraTools = botTools ? BOT_TOOLS : undefined;
+  const approvalNote =
+    opts?.approval && opts.approval !== "turbo"
+      ? '\n\nSome tools wait for the user\'s answer before they run. A refused tool returns "Denied": do not retry it, and go on without it.'
+      : "";
+  // With web search off, the tool list in the prompt names no web tool, and the request offers none.
+  const webOff = opts?.webTools === false;
+  const omitTools = webOff ? ["web_search", "web_fetch"] : undefined;
+  const toolPrompt = botTools ? `${baseSystem}\n\n${BOT_TOOL_NOTE}` : baseSystem;
+  // A chat bot reads the notes it saved before, so it does not ask the user for them again.
+  const memoryNote = opts?.botMemoryId ? botMemoryPrompt(opts.botMemoryId) : "";
+  const system =
+    (webOff ? toolPrompt.replace("web_search, web_fetch, ", "") : toolPrompt) +
+    approvalNote +
+    memoryNote;
   const messages: ChatMessage[] = [
-    { role: "system", content: repoCtx ? `${baseSystem}\n\n${repoCtx}` : baseSystem },
+    { role: "system", content: repoCtx ? `${system}\n\n${repoCtx}` : system },
     ...prior,
     { role: "user", content: userContent(prompt, opts?.images) },
   ];
@@ -363,17 +484,56 @@ export async function runPoolTurn(
   let imageNote = "";
   let lastModel = model;
   let tools = true;
+  let heldFor: string | undefined;
   const seenReads = new Set<string>();
   let nudged = false;
   let patchRetry = false;
   let consecutiveFailures = 0;
   const triedModels = new Set<string>([model]);
   const usage: PoolTurnUsage = { inputTokens: 0, outputTokens: 0, costUsd: 0 };
-  const maxSteps = depth > 0 ? 12 : opts?.turbo ? 60 : 12;
+  const maxSteps = opts?.maxToolSteps ?? (depth > 0 ? 12 : opts?.turbo ? 60 : 12);
   const controller = new AbortController();
   const runState: PoolRunState = { controller, steerQueue: [], depth };
   activePools.add(runState);
+  // Every request to the proxy goes through callModel, so the calls of a turn are counted, retries included. With
+  // noTokenMs set, a call whose model sends no token in that time is abandoned, so the next candidate can answer.
+  const callModel = async (args: Parameters<typeof postPoolStream>[0]) => {
+    opts?.onModelCall?.();
+    const noTokenMs = opts?.noTokenMs;
+    if (noTokenMs === undefined) return postPoolStream(args);
+    const silent = new AbortController();
+    let heard = false;
+    const timer = setTimeout(() => silent.abort(), noTokenMs);
+    const signal = args.abortSignal
+      ? AbortSignal.any([args.abortSignal, silent.signal])
+      : silent.signal;
+    try {
+      return await postPoolStream({
+        ...args,
+        abortSignal: signal,
+        onDelta: (text, kind) => {
+          heard = true;
+          clearTimeout(timer);
+          args.onDelta?.(text, kind);
+        },
+      });
+    } catch (err) {
+      if (silent.signal.aborted && !heard) {
+        throw new Error(
+          `The model sent no token for ${Math.round(noTokenMs / 1000)} seconds, so Iris moved on.`,
+        );
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  let sawToken = false;
   const onDelta = (text: string, kind: "thought" | "text") => {
+    if (!sawToken) {
+      sawToken = true;
+      opts?.onFirstToken?.();
+    }
     opts?.onEvent?.({ kind: "thought", part: kind === "thought" ? "thinking" : "text", text });
   };
 
@@ -389,6 +549,34 @@ export async function runPoolTurn(
     }
     let result = "";
     let failed = false;
+    // A bot with web search off never reaches the web. This is checked before anything asks the phone.
+    if (opts?.webTools === false && (name === "web_search" || name === "web_fetch")) {
+      steps.push(`${name}: off for this bot`);
+      return {
+        id: call.id,
+        result: "Web search is off for this bot. Answer without it.",
+        failed: false,
+      };
+    }
+    if (opts?.approval !== undefined && needsPhoneApproval(opts.approval, botToolKind(name))) {
+      if (opts.holdForApproval) {
+        // A scheduled run has no one to ask. It stops at this step, and the step does not run.
+        heldFor = describeToolCall(name, args);
+        steps.push(`${name}: held for approval`);
+        return { id: call.id, result: "Held for approval. The run stops here.", failed: false };
+      }
+      const allowed = approve
+        ? await approve(describeToolCall(name, args), detailToolCall(name, args))
+        : false;
+      if (!allowed) {
+        steps.push(`${name}: refused, no approval`);
+        opts.onEvent?.({
+          kind: "note",
+          text: `${name} needs the user's approval, which was not given.`,
+        });
+        return { id: call.id, result: "Denied", failed: false };
+      }
+    }
     if (name === "read_file") {
       opts?.onEvent?.({ kind: "tool", name: "read_file", detail: String(args.path || "") });
       const rkey = `${args.path || ""}|${args.start || ""}`;
@@ -476,9 +664,19 @@ export async function runPoolTurn(
       steps.push(`${name}: ${u.slice(0, 80)}`);
     } else if (name === "save_memory") {
       const note = String(args.note || "");
-      result = appendRepoMemory(note, workRoot);
+      // A chat bot's note is its own. Any other turn writes the repo's shared memory, as before.
+      result = opts?.botMemoryId
+        ? appendBotMemory(opts.botMemoryId, note)
+        : appendRepoMemory(note, workRoot);
       opts?.onEvent?.({ kind: "note", text: result });
       steps.push(`save_memory: ${note.slice(0, 80)}`);
+    } else if (botTools && BOT_TOOL_NAMES.has(name)) {
+      const target = String(args.bot ?? args.kind ?? "");
+      opts?.onEvent?.({ kind: "tool", name, detail: target });
+      result = await holdTurn(() =>
+        runBotToolCall(name, args as unknown as Record<string, unknown>, botTools),
+      );
+      steps.push(`${name}: ${target.slice(0, 80)}`);
     } else if (name === "update_plan") {
       const rawSteps = (args as unknown as { steps?: Array<{ title: string; status: string }> })
         .steps;
@@ -490,11 +688,12 @@ export async function runPoolTurn(
       const cmdStr = String(args.command || "");
       const summary = `Run ${cmdStr}`;
       opts?.onEvent?.({ kind: "tool", name: "propose_command", detail: cmdStr });
-      const allowed = opts?.turbo
-        ? true
-        : opts?.onApproval
-          ? await opts.onApproval(summary)
-          : false;
+      const allowed =
+        opts?.approval !== undefined || opts?.turbo
+          ? true
+          : approve
+            ? await approve(summary, detailToolCall(name, args))
+            : false;
       result = !allowed
         ? "Denied"
         : await runLockedCommand(cmdStr, workRoot, {
@@ -531,8 +730,9 @@ export async function runPoolTurn(
                 runPoolTurn(subPrompt, t.model || model, {
                   turbo: opts?.turbo,
                   depth: depth + 1,
+                  approval: opts?.approval,
                   cwd: subCwd,
-                  onApproval: opts?.onApproval,
+                  onApproval: approve,
                   onEvent: (ev) => {
                     if (ev.kind === "tool" || ev.kind === "edit") {
                       opts?.onEvent?.({ ...ev, detail: `[${role}] ${String(ev.detail || "")}` });
@@ -576,6 +776,10 @@ export async function runPoolTurn(
     return { id: call.id, result, failed };
   };
 
+  // A turn with a limit is stopped by this watch. The run then reports itself as cancelled.
+  const stopCapWatch = opts?.turnLimit
+    ? watchTurnLimit(opts.turnLimit.clock, opts.turnLimit.limitMs, () => controller.abort())
+    : undefined;
   try {
     for (let step = 0; step < maxSteps; step += 1) {
       if (controller.signal.aborted) {
@@ -587,19 +791,21 @@ export async function runPoolTurn(
         messages.push({ role: "user", content: steer });
       }
       pruneMessages(messages);
-      let res = await postPoolStream({
+      let res = await callModel({
         base,
         key,
         model,
         messages,
         tools,
         chatOnly: opts?.chatOnly,
+        extraTools,
+        omitTools,
         abortSignal: controller.signal,
         onDelta,
       });
       if (!res.ok && res.status === 400 && tools) {
         tools = false;
-        res = await postPoolStream({
+        res = await callModel({
           base,
           key,
           model,
@@ -612,22 +818,27 @@ export async function runPoolTurn(
       if (!res.ok && res.status === 400 && opts?.images?.length && step === 0) {
         messages[messages.length - 1] = { role: "user", content: prompt };
         imageNote = "This model does not accept images.";
-        res = await postPoolStream({
+        res = await callModel({
           base,
           key,
           model,
           messages,
           tools: true,
+          chatOnly: opts?.chatOnly,
+          extraTools,
+          omitTools,
           abortSignal: controller.signal,
           onDelta,
         });
       }
       if (!res.ok) {
-        const detail = redact(res.errorText).slice(0, 240);
+        // The body is kept longer than the message shows, so the thread and the log can show what the proxy said.
+        const body = redact(res.errorText).slice(0, 600);
+        const detail = body.slice(0, 240);
         const message = `LiteLLM pool error (${res.status}): ${detail}`;
         const quota = classifyQuotaText(detail, String(res.status));
         if (quota) throw new QuotaLimitError(quota.kind, message, steps.length, quota.retryAt);
-        throw new Error(message);
+        throw new PoolHttpError(res.status, message, body);
       }
       const est = res.costUsd > 0 ? res.costUsd : (res.inputTokens + res.outputTokens) * 0.000002;
       const stepCost = est > 0 ? est : 0.0005;
@@ -697,15 +908,29 @@ export async function runPoolTurn(
         ...(res.content ? { content: res.content } : {}),
         tool_calls: calls,
       });
-      const allReadOnly =
-        calls.length > 1 && calls.every((c) => READ_ONLY_TOOLS.has(c.function?.name || ""));
-      const outcomes = allReadOnly
+      // Read-only calls run together, and so do peer questions. Each question takes its budget step before it waits.
+      const allParallel =
+        calls.length > 1 &&
+        calls.every(
+          (c) => READ_ONLY_TOOLS.has(c.function?.name || "") || c.function?.name === "ask_bot",
+        );
+      const outcomes = allParallel
         ? await Promise.all(calls.map((c) => runOneTool(c)))
         : await (async () => {
             const list: Array<{ id: string; result: string; failed: boolean }> = [];
             for (const c of calls) list.push(await runOneTool(c));
             return list;
           })();
+      if (heldFor) {
+        return {
+          text: `Held for approval: ${heldFor}`,
+          model: lastModel,
+          stopReason: "held",
+          steps,
+          usage,
+          heldFor,
+        };
+      }
       let anyFailed = false;
       for (const o of outcomes) {
         if (o.failed) anyFailed = true;
@@ -755,7 +980,7 @@ export async function runPoolTurn(
     let summaryText = "";
     try {
       pruneMessages(messages);
-      const finalRes = await postPoolStream({
+      const finalRes = await callModel({
         base,
         key,
         model,
@@ -784,6 +1009,7 @@ export async function runPoolTurn(
     }
     throw err;
   } finally {
+    stopCapWatch?.();
     activePools.delete(runState);
   }
 }
