@@ -9,8 +9,12 @@ import type { ClaudeUsageSnapshot } from "./oauth-usage.js";
 
 const execFileAsync = promisify(execFile);
 
-/** One line of the CLI report, e.g. "Current session: 60% used · resets …". */
-const USED_LINE = /Current\s+(session|week(?:\s*\([^)]*\))?)\s*:\s*(\d+(?:\.\d+)?)\s*%\s*used/i;
+/**
+ * One line of the CLI report, e.g. "Current session: 60% used · resets …".
+ * Two flat patterns (no nested optional groups) so CodeQL does not flag ReDoS on crafted input.
+ */
+const SESSION_USED = /Current\s+session\s*:\s*(\d+(?:\.\d+)?)\s*%\s*used/i;
+const WEEK_USED = /Current\s+week([^\n:]{0,80})?\s*:\s*(\d+(?:\.\d+)?)\s*%\s*used/i;
 
 /**
  * Remaining share from a "% used" figure. Null when the line is missing or not a number.
@@ -31,13 +35,16 @@ export function parseClaudeCliUsageText(
   let sessionLeft: number | null = null;
   let weekLeft: number | null = null;
   for (const line of text.split(/\r?\n/)) {
-    const m = USED_LINE.exec(line);
-    if (!m?.[1] || m[2] === undefined) continue;
-    const label = m[1].toLowerCase();
-    const used = Number(m[2]);
-    const left = leftFromUsedPct(used);
-    if (label.startsWith("session")) sessionLeft = left;
-    else if (label.startsWith("week") && !/fable|opus|sonnet/i.test(label)) weekLeft = left;
+    const session = SESSION_USED.exec(line);
+    if (session?.[1] !== undefined) {
+      sessionLeft = leftFromUsedPct(Number(session[1]));
+      continue;
+    }
+    const week = WEEK_USED.exec(line);
+    if (week?.[2] === undefined) continue;
+    const label = (week[1] ?? "").toLowerCase();
+    if (/fable|opus|sonnet/.test(label)) continue;
+    weekLeft = leftFromUsedPct(Number(week[2]));
   }
   if (sessionLeft == null && weekLeft == null) return null;
   return { sessionLeft, weekLeft, reset5h: null, reset7d: null, fetchedAt: now };
