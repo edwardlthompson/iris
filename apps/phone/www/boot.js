@@ -780,6 +780,7 @@ function sendPrompt(text, extra = {}) {
   // Follow the new prompt down the chat, so the run card and the reply are in view.
   const chatList = document.getElementById("list");
   if (chatList) chatList.scrollTop = chatList.scrollHeight;
+  userStopped = false;
   sending = true;
   holdRun = true;
   sawBusy = false;
@@ -1035,25 +1036,31 @@ function bindSocket(socket) {
       setStatusMsg("Stopped");
     } else if (msg.type === "turn_complete") {
       const wasStopped = userStopped || msg.stopReason === "cancelled";
-      userStopped = false;
       holdRun = false;
       sawBusy = false;
       sending = false;
       holdSince = 0;
       idlePollCount = 0;
       paintQueue();
-      flushQueue();
-      if (
-        !wasStopped &&
-        shouldAlertTurnEvent("turn_complete", {
-          quietActive: Boolean(lastBudgetSummary?.config?.quietHours?.enabled),
-        }) &&
-        Date.now() - lastTurnNotifiedAt > 3000
-      ) {
-        lastTurnNotifiedAt = Date.now();
-        const dest = legLabel(msg.leg);
-        // Fires only on the final reply: the host sends turn_complete when a turn settles.
-        notifyShade(`Iris · ${dest}`, turnNoticeBody(msg, dest));
+      // After Stop, keep the latch until a chat poll shows the host idle, so a busy flap cannot
+      // bounce the card or flush the kept queue into the still-draining cancelled turn.
+      if (wasStopped) {
+        userStopped = true;
+        setStatusMsg("Stopped");
+      } else {
+        userStopped = false;
+        flushQueue();
+        if (
+          shouldAlertTurnEvent("turn_complete", {
+            quietActive: Boolean(lastBudgetSummary?.config?.quietHours?.enabled),
+          }) &&
+          Date.now() - lastTurnNotifiedAt > 3000
+        ) {
+          lastTurnNotifiedAt = Date.now();
+          const dest = legLabel(msg.leg);
+          // Fires only on the final reply: the host sends turn_complete when a turn settles.
+          notifyShade(`Iris · ${dest}`, turnNoticeBody(msg, dest));
+        }
       }
     } else if (msg.type === "diff") {
       showDiff(msg);
@@ -1334,7 +1341,7 @@ function bindSocket(socket) {
         runners: msg.runners,
       });
       activeRunners = Array.isArray(msg.runners) ? msg.runners : [];
-      if (msg.runStage) setRunStage(msg.runStage);
+      if (msg.runStage && !userStopped) setRunStage(msg.runStage);
       if (msg.busy && !userStopped) {
         holdRun = true;
         sawBusy = true;

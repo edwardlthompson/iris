@@ -168,8 +168,9 @@ public class IrisLinkService extends Service {
     if (intent != null && ACTION_APPROVAL.equals(intent.getAction())) {
       String id = intent.getStringExtra(EXTRA_APPROVAL_ID);
       String decision = intent.getStringExtra(EXTRA_APPROVAL_DECISION);
-      if (id != null && decision != null) sendApprovalDecision(id, decision);
-      NotificationManagerCompat.from(this).cancel("iris-approval", NOTE_APPROVAL);
+      // Only dismiss the notice when the decision actually left the phone; otherwise the owner can retry.
+      boolean sent = id != null && decision != null && sendApprovalDecision(id, decision);
+      if (sent) NotificationManagerCompat.from(this).cancel("iris-approval", NOTE_APPROVAL);
       // Keep the foreground link service running; do not rebuild the socket from a tap.
       return running ? START_STICKY : START_NOT_STICKY;
     }
@@ -796,20 +797,23 @@ public class IrisLinkService extends Service {
   }
 
   /** Seals an approval decision on the link socket so the host can settle the waiter without opening the app. */
-  private void sendApprovalDecision(String id, String decision) {
+  private boolean sendApprovalDecision(String id, String decision) {
     WebSocket ws = socket;
     byte[] key = sessionKey;
     if (ws == null || key == null || !connected) {
       Log.w(TAG, "approval tap dropped: not connected");
-      return;
+      return false;
     }
     try {
       JSONObject msg = new JSONObject().put("type", "approval").put("id", id).put("decision", decision);
       byte[] sealed = ControlCrypto.seal(key, msg.toString());
-      ws.send(ByteString.of(sealed));
-      Log.i(TAG, "approval " + decision + " sent for " + id);
+      boolean ok = ws.send(ByteString.of(sealed));
+      if (ok) Log.i(TAG, "approval " + decision + " sent for " + id);
+      else Log.w(TAG, "approval send failed for " + id);
+      return ok;
     } catch (Exception e) {
       Log.w(TAG, "could not seal approval decision", e);
+      return false;
     }
   }
 
