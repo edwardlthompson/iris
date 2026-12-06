@@ -13,7 +13,7 @@ import {
   routineInputFromForm,
   routinesPanelHtml,
 } from "./bots-tab-form.js";
-import { liveHtml, liveLabel, messageHtml } from "./bots-thread-html.js";
+import { hydrateRichMedia, liveHtml, liveLabel, messageHtml } from "./bots-thread-html.js";
 import { readPhoto } from "./photo-shrink.js";
 import { createVoiceOverlay } from "./bots-voice-overlay.js";
 import { botsDensitySwitchHtml, densityStorage, readBotsDensity, saveBotsDensity } from "./bots-density.js";
@@ -242,6 +242,7 @@ export function createBotsTab(rootEl, actions) {
       `</aside>`;
     const existingOverlay = rootEl.querySelector(".botsVoiceOverlay");
     rootEl.innerHTML = `${rail}<section class="botsMain">${renderMain()}</section>`;
+    hydrateRichMedia(rootEl);
     if (existingOverlay) rootEl.appendChild(existingOverlay);
     const threadEl = rootEl.querySelector("#botsThreadBody");
     if (threadEl) threadEl.scrollTop = threadEl.scrollHeight;

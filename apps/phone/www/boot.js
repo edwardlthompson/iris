@@ -1118,7 +1118,11 @@ function bindSocket(socket) {
     } else if (msg.type === "bot_busy") {
       botsTab.setBusy(msg.id, Boolean(msg.busy));
     } else if (msg.type === "document_data") {
-      saveBotDocument(msg)
+      saveBotDocument(msg, globalThis, {
+        onHostSave: ({ filename, base64 }) => {
+          ws?.send(JSON.stringify({ type: "document_save_desktop", filename, base64 }));
+        },
+      })
         .then((status) =>
           setStatusMsg(
             status === "saved"
@@ -1129,6 +1133,8 @@ function bindSocket(socket) {
           ),
         )
         .catch((err) => setStatusMsg(`Save failed: ${err?.message || err}`, true));
+    } else if (msg.type === "document_saved_desktop") {
+      setStatusMsg(`Saved ${msg.filename} to Downloads.`);
     } else if (msg.type === "bot_unread") {
       if (!document.body.classList.contains("bots-only")) setBotsUnread(true);
     } else if (msg.type === "budget_summary") {

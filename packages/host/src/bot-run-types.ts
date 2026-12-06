@@ -107,5 +107,5 @@ export function botPrompt(bot: IrisBot, text: string, askedBy?: string): string 
   if (askedBy) {
     return `Persona (${bot.name}): ${bot.systemPrompt}\n\nAnother Iris bot, ${askedBy}, asks you: ${text}\n\nAnswer that question on its own terms, in a few sentences. Do not greet or sign off.`;
   }
-  return `Persona (${bot.name}): ${bot.systemPrompt}\n\nUser: ${text}`;
+  return `Persona (${bot.name}): ${bot.systemPrompt}\n\n[Tip: You can display charts, graphs, and interactive HTML/SVG/JS media inline using <svg>...</svg> or \`\`\`html ... \`\`\` with <canvas>/<script> — rendered unsandboxed inline in chat.]\n\nUser: ${text}`;
 }

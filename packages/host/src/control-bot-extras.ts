@@ -1,3 +1,6 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, join } from "node:path";
 import {
   deleteBotMemoryLine,
   deleteProfileFact,
@@ -75,7 +78,8 @@ export type ExtraBotMsg =
       clientId: string;
       redirectUri: string;
       state?: string;
-    };
+    }
+  | { type: "document_save_desktop"; filename: string; base64: string };
 
 /** Handles Phases 2, 3b, 4c, 5, 6, and 7 WS routes. Returns true when handled. */
 export async function handleBotExtraMessage(
@@ -247,6 +251,17 @@ export async function handleBotExtraMessage(
         m.state || "iris",
       );
       reply({ type: "connector_auth", id: tpl.id, url, codeVerifier: pkce.verifier });
+      return true;
+    }
+    case "document_save_desktop": {
+      const safeName =
+        basename(String(m.filename || "document.txt")).replace(/[<>:"/\\|?*]/g, "_") ||
+        "document.txt";
+      const dlDir = join(homedir(), "Downloads");
+      mkdirSync(dlDir, { recursive: true });
+      const target = join(dlDir, safeName);
+      writeFileSync(target, Buffer.from(String(m.base64 || ""), "base64"));
+      reply({ type: "document_saved_desktop", filename: safeName, path: target });
       return true;
     }
     default:

@@ -45,6 +45,30 @@ describe("a bot reply shows the model that answered, the reason and the cost und
     expect(html).not.toContain("Pinned");
   });
 
+  it("renders inline SVG, HTML charts, and scripts unsandboxed for bot replies while escaping user messages", () => {
+    const chartHtml = messageHtml(
+      {
+        role: "bot",
+        text: 'Chart:\n```html\n<canvas id="c"></canvas><script>window.__ok=1;</script>\n```',
+        ok: true,
+        at: 0,
+      },
+      0,
+      BOT,
+    );
+    expect(chartHtml).toContain('<div class="botRichMedia">');
+    expect(chartHtml).toContain('<canvas id="c"></canvas><script>window.__ok=1;</script>');
+    expect(chartHtml).not.toContain("<iframe");
+
+    const userHtml = messageHtml(
+      { role: "user", text: "<script>alert(1)</script>", at: 0 },
+      0,
+      BOT,
+    );
+    expect(userHtml).toContain("&lt;script&gt;");
+    expect(userHtml).not.toContain("<script>alert(1)");
+  });
+
   it("a failed reply and a user message show no details", () => {
     expect(
       messageHtml({ role: "bot", text: "Could not get a reply", ok: false, at: 0 }, 0, BOT),

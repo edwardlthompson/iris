@@ -59,6 +59,16 @@ describe("documents a bot made", () => {
     expect(clicked).toEqual([{ download: "Sales.xlsx" }]);
   });
 
+  it("uses host Downloads fallback when running inside Tauri Desktop", async () => {
+    const onHostSave = vi.fn();
+    const win = {
+      __TAURI_INTERNALS__: {},
+      atob: (s: string) => globalThis.atob(s),
+    } as unknown as typeof globalThis;
+    expect(await saveBotDocument(DOC, win, { onHostSave })).toBe("saved");
+    expect(onHostSave).toHaveBeenCalledWith(DOC);
+  });
+
   it("gives every save chip a 44px target in the stylesheet", () => {
     expect(read("../www/css/bots-tab.css")).toMatch(/\.botsDocChip \{[^}]*min-height: 44px;/);
   });
