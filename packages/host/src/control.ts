@@ -2515,9 +2515,14 @@ export function createControlHandler(deps: ControlDeps) {
               sent = true;
               break;
             }
-            // A failed run is harder work than the tier it ran on: escalate before the next leg takes it.
+            // A failed run is harder work than the tier it ran on: escalate before the next leg/model takes it.
             await shiftAfter(pick, true);
-            dead.add(leg);
+            if (leg === "pool" && !/ECONNREFUSED|fetch failed|not running/i.test(detail)) {
+              // One Venice/pool model returning 400/500/429 should skip only that model, not kill the whole pool leg.
+              refusedModels.add(pick.id);
+            } else {
+              dead.add(leg);
+            }
             failures.push(`${leg}: ${detail}`);
           }
         }
