@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
@@ -261,6 +262,20 @@ export async function handleBotExtraMessage(
       mkdirSync(dlDir, { recursive: true });
       const target = join(dlDir, safeName);
       writeFileSync(target, Buffer.from(String(m.base64 || ""), "base64"));
+      try {
+        if (process.platform === "win32") {
+          spawn("explorer.exe", ["/select,", target], {
+            detached: true,
+            stdio: "ignore",
+          }).unref();
+        } else if (process.platform === "darwin") {
+          spawn("open", ["-R", target], { detached: true, stdio: "ignore" }).unref();
+        } else {
+          spawn("xdg-open", [dlDir], { detached: true, stdio: "ignore" }).unref();
+        }
+      } catch {
+        /* ignore reveal errors */
+      }
       reply({ type: "document_saved_desktop", filename: safeName, path: target });
       return true;
     }
