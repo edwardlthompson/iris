@@ -15,6 +15,7 @@ export const VENICE_LAST_RESORT = "pool:venice/openai-gpt-4o-mini-2024-07-18";
 /**
  * The models to try, in order: the pick, then the rest of its reply tier, then a last resort.
  * A pinned model is the only candidate. Models with 3+ recent failures for this bot are skipped.
+ * `disabled` mirrors Chat's switched-off routing tiers.
  */
 export function modelCandidates(
   bot: IrisBot,
@@ -22,10 +23,11 @@ export function modelCandidates(
   avail: string[],
   tier: Tier = DEFAULT_REPLY_TIER,
   deep = false,
+  disabled: readonly Tier[] = [],
 ): string[] {
   if (bot.model) return [picked.modelId];
   const band = orderReplyModels(
-    tierCandidates(rankVeniceBotModels(picked.archetype, avail), tier).list,
+    tierCandidates(rankVeniceBotModels(picked.archetype, avail), tier, disabled).list,
     { deep, botId: bot.id },
   ).map((m) => m.modelId);
   const usable = [...new Set([picked.modelId, ...band])].filter(

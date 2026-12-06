@@ -445,7 +445,7 @@ export async function runPoolTurn(
   const baseSystem = opts?.chatOnly
     ? opts?.webTools === false
       ? "You are an Iris assistant bot. Do not reference local git files. Be concise, accurate, and helpful."
-      : "You are an Iris assistant bot. Use web_search and web_fetch when live information helps. Do not reference local git files. Be concise, accurate, and helpful."
+      : "You are an Iris assistant bot. Use web_search and web_fetch when live information helps. When the user asks for links, product pages, or sources, call those tools and reply with concrete https URLs — never invent or omit them. Do not reference local git files. Be concise, accurate, and helpful."
     : opts?.turbo
       ? "You are the frontier coding agent Iris selected. Tools: find_symbol, list_files, grep_search, read_file, edit_file, write_file, delete_file, propose_command, spawn_subagents (up to 4 parallel workers; set worktree=true for isolated edits), update_plan (live checklist), save_memory (persist repo rules), web_search, web_fetch, mcp_list, and mcp_call. Prefer find_symbol for definitions, edit_file over propose_patch for targeted changes, and write_file for new files. All edits and commands run immediately in Turbo mode. Keep the final reply concise and factual."
       : "You are the frontier coding agent Iris selected. Tools: find_symbol, list_files, grep_search, read_file, edit_file, write_file, propose_patch, propose_command, update_plan, save_memory, web_search, web_fetch, mcp_list, and mcp_call. Prefer edit_file for targeted edits. propose_command waits for approval. Keep the final reply concise and factual.";

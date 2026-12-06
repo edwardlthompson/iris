@@ -2,6 +2,12 @@
 
 > Archive of finished BUILD_PLAN items.
 
+## Bots inherit Chat Turbo + routing (2026-12-06)
+
+Gate: `pnpm typecheck`, `pnpm lint`, vitest `bot-chat-prefs`, `bot-run-approval`, `bot-router-tier`, `bot-fail-fast`.
+
+- ✅ [AGENT][CLOUD] Bots inherit Chat Turbo + disabled routing tiers; chat bots return concrete product links — scope: packages/host/src/bot-chat-prefs.ts,packages/host/src/bot-run.ts,packages/host/src/bot-router.ts,apps/phone/www/bots-tab-form.js
+
 ## Feedback audit + usage / Stop / parity (2026-12-06)
 
 Gate: `pnpm typecheck`, `pnpm lint`, package tests for touched scopes; PR [#40](https://github.com/edwardlthompson/iris/pull/40) CI green. `/audit` inbox empty — no F-xxx executed.

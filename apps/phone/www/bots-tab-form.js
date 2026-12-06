@@ -132,8 +132,9 @@ export function renderBotForm(editing, ladderModels) {
     `<label>Persona / Instructions<textarea id="btSys" rows="3" placeholder="How should this bot behave?">${escHtml(b.systemPrompt || "")}</textarea></label>` +
     `<label>Model<select id="btModel">${modelOpts}</select></label>` +
     `<label>Mode<select id="btMode"><option value="chat"${b.mode !== "repo" ? " selected" : ""}>Chat & Web Search (no repo access)</option><option value="repo"${b.mode === "repo" ? " selected" : ""}>Repo Agent (can read/edit/run tools)</option></select></label>` +
-    `<label>Approval<select id="btApproval">${approvalOpts}</select></label>` +
-    `<label>Reply tier<select id="btTier">${tierOpts}</select></label>` +
+    `<label>Approval (Chat tab wins when set)<select id="btApproval">${approvalOpts}</select></label>` +
+    `<p class="botsFormHint">Bots follow Chat Turbo/Ask and the routing tiers you switch off there (for example Max and Performance).</p>` +
+    `<label>Reply tier (fallback if Chat is Auto)<select id="btTier">${tierOpts}</select></label>` +
     `<label>Web search<select id="btWeb"><option value="on"${b.webSearch === false ? "" : " selected"}>On</option><option value="off"${b.webSearch === false ? " selected" : ""}>Off</option></select></label>` +
     `<label>Schedule<select id="btPreset">${presetOpts}</select></label>` +
     `<label id="btCustomWrap" ${currentCron && !isPreset ? "" : "hidden"}>Custom 5-field cron<input id="btCron" value="${escHtml(currentCron)}" placeholder="0 7 * * *"></label>` +

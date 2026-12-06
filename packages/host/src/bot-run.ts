@@ -1,7 +1,7 @@
 import { newTurnClock } from "./turn-clock.js";
 import type { BotAttachment, BotAttempt, BotTiming } from "./bot-threads.js";
 import { createLogger } from "./logger.js";
-import { botApproval, botReplyTier } from "./bots-schedules.js";
+import { resolveBotChatPolicy } from "./bot-chat-prefs.js";
 import {
   asksForDepth,
   noteFirstToken,
@@ -48,12 +48,13 @@ export async function runBotTurn(opts: BotTurnOpts): Promise<BotTurnResult> {
     : async () => false;
   const documents: BotAttachment[] = [];
   const promptText = botPrompt(bot, opts.text, opts.askedBy);
-  const approval = botApproval(bot);
-  const tier = botReplyTier(bot);
+  // Match Chat: ui-prefs approval + disabled tiers win over the bot form when set.
+  const { approval, tier, disabledTiers } = resolveBotChatPolicy(bot);
   const picked = await selectBestBotModel({
     prompt: opts.text,
     pinnedModel: bot.model,
     tier,
+    disabledTiers,
     botId: bot.id,
   });
   const rawAvail = (await probePoolStatus()).models;
@@ -75,7 +76,14 @@ export async function runBotTurn(opts: BotTurnOpts): Promise<BotTurnResult> {
   };
   let out: Awaited<ReturnType<typeof runPoolTurn>> | null = null;
   let lastErr = "";
-  const candidates = modelCandidates(bot, picked, avail, tier, asksForDepth(opts.text));
+  const candidates = modelCandidates(
+    bot,
+    picked,
+    avail,
+    tier,
+    asksForDepth(opts.text),
+    disabledTiers,
+  );
   const capMs = bot.mode === "chat" ? CHAT_TURN_CAP_MS : undefined;
   for (const [index, cand] of candidates.entries()) {
     const capLeft = capMs === undefined ? undefined : capMs - clock.activeMs();

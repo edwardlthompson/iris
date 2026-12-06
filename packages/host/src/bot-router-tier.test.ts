@@ -56,4 +56,16 @@ describe("reply tier", () => {
   it("returns an empty list when nothing ranked", () => {
     expect(tierCandidates([], "balanced")).toEqual({ list: [], band: null, shifted: false });
   });
+
+  it("never lands on a Chat-disabled band, even when shifting up", () => {
+    const onlyHigh = [model("max-a", 90, "max"), model("perf-a", 85, "performance")];
+    const out = tierCandidates(onlyHigh, "balanced", ["max", "performance"]);
+    expect(out).toEqual({ list: [], band: null, shifted: false });
+  });
+
+  it("stays in Balanced when Max and Performance are off", () => {
+    const out = tierCandidates(RANKED, "balanced", ["max", "performance"]);
+    expect(out.band).toBe("balanced");
+    expect(out.list.map((m) => m.modelId)).toEqual(["pool:bal-a", "pool:bal-b"]);
+  });
 });

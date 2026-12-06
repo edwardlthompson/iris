@@ -200,19 +200,25 @@ export function rankVeniceBotModels(
 
 /**
  * The ranked models in the reply tier's band, best first. A band with no model is skipped for the next band down,
- * then the next band up, as snapTier does. A list with no band data at all comes back whole, with band null.
+ * then the next band up, as snapTier does. Bands in `disabled` are never chosen (same as Chat routing).
+ * A list with no band data at all comes back whole, with band null.
  */
 export function tierCandidates(
   ranked: RankedBotModel[],
   tier: Tier,
+  disabled: readonly Tier[] = [],
 ): { list: RankedBotModel[]; band: Tier | null; shifted: boolean } {
-  if (!ranked.some((m) => m.band)) return { list: ranked, band: null, shifted: false };
+  if (!ranked.some((m) => m.band)) {
+    return { list: ranked, band: null, shifted: false };
+  }
+  const off = new Set(disabled);
   const start = TIERS.indexOf(tier);
   const order: number[] = [];
   for (let i = start; i >= 0; i -= 1) order.push(i);
   for (let i = start + 1; i < TIERS.length; i += 1) order.push(i);
   for (const i of order) {
     const band = TIERS[i]!;
+    if (off.has(band)) continue;
     const list = ranked.filter((m) => m.band === band);
     if (list.length) return { list, band, shifted: i !== start };
   }
@@ -318,6 +324,8 @@ export async function selectBestBotModel(opts: {
   availableModels?: string[] | undefined;
   /** The reply tier: the answer comes from that benchmark band. Defaults to Balanced. */
   tier?: Tier | undefined;
+  /** Chat routing tiers the owner switched off — never picked for bots either. */
+  disabledTiers?: readonly Tier[] | undefined;
   /** The bot the pick is for. A model it has failed on three times in the hour is passed over. */
   botId?: string | undefined;
 }): Promise<{ modelId: string; archetype: BotArchetype; reason: string }> {
@@ -333,7 +341,8 @@ export async function selectBestBotModel(opts: {
   const archetype = throttled ? "fast" : (opts.archetype ?? inferBotArchetype(opts.prompt));
   const avail = opts.availableModels ?? (await probePoolStatus()).models;
   const tier = opts.tier ?? DEFAULT_REPLY_TIER;
-  const banded = tierCandidates(rankVeniceBotModels(archetype, avail), tier);
+  const disabled = opts.disabledTiers ?? [];
+  const banded = tierCandidates(rankVeniceBotModels(archetype, avail), tier, disabled);
   const list = orderReplyModels(banded.list, {
     deep: asksForDepth(opts.prompt),
     botId: opts.botId,

@@ -85,6 +85,18 @@ describe("a bot turn passes its approval level and reply tier", () => {
     expect(lastPoolOpts()).toMatchObject({ approval: "turbo", turbo: true });
   });
 
+  it("Chat Turbo in ui-prefs wins over a bot saved as Ask", async () => {
+    writeFileSync(join(root, "ui-prefs.json"), JSON.stringify({ approval: "turbo" }));
+    const bot = saveBot({
+      name: "Coder",
+      systemPrompt: "Fix things.",
+      mode: "repo",
+      approval: "ask",
+    });
+    await runBotTurn(turnOpts(bot));
+    expect(lastPoolOpts()).toMatchObject({ approval: "turbo", turbo: true });
+  });
+
   it("a chat bot set to Turbo stays chat-only and is not in Turbo mode", async () => {
     const bot = saveBot({
       name: "Chatty",
@@ -143,12 +155,27 @@ describe("a bot turn passes its approval level and reply tier", () => {
     const max = saveBot({ name: "Deep", systemPrompt: "Be brief.", replyTier: "max" });
     await runBotTurn(turnOpts(max));
     expect(vi.mocked(selectBestBotModel)).toHaveBeenLastCalledWith(
-      expect.objectContaining({ tier: "max" }),
+      expect.objectContaining({ tier: "max", disabledTiers: [] }),
     );
     const plain = saveBot({ name: "Plain", systemPrompt: "Be brief." });
     await runBotTurn(turnOpts(plain));
     expect(vi.mocked(selectBestBotModel)).toHaveBeenLastCalledWith(
-      expect.objectContaining({ tier: "balanced" }),
+      expect.objectContaining({ tier: "balanced", disabledTiers: [] }),
+    );
+  });
+
+  it("passes Chat disabled tiers so Max and Performance stay off", async () => {
+    writeFileSync(
+      join(root, "ui-prefs.json"),
+      JSON.stringify({ disabledTiers: ["max", "performance"] }),
+    );
+    const bot = saveBot({ name: "Shop", systemPrompt: "Find deals.", replyTier: "max" });
+    await runBotTurn(turnOpts(bot));
+    expect(vi.mocked(selectBestBotModel)).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        tier: "balanced",
+        disabledTiers: ["performance", "max"],
+      }),
     );
   });
 

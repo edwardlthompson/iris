@@ -554,6 +554,13 @@ body.bots-only #paneSplit {
   color: var(--accent, #2ea8ff);
 }
 
+.botsFormHint {
+  margin: 0 0 0.75rem;
+  font-size: 0.85rem;
+  line-height: 1.35;
+  opacity: 0.75;
+}
+
 .botsForm label {
   display: flex;
   flex-direction: column;
