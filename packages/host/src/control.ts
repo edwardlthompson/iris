@@ -412,9 +412,17 @@ function askPhoneApproval(
   timeoutMs = PHONE_APPROVAL_TIMEOUT_MS,
 ): Promise<boolean> {
   const id = randomUUID();
+  const cleanSummary = summary?.trim() || "Approve agent step";
   return requestTimedPhoneApproval(
     id,
-    (labels) => send(ws, { type: "tool_approval", id, summary, labels }),
+    (labels) =>
+      send(ws, {
+        type: "tool_approval",
+        id,
+        summary: cleanSummary,
+        detail: cleanSummary,
+        labels,
+      }),
     timeoutMs,
   ).then((decision) => /allow|accept|yes/i.test(decision));
 }
@@ -562,19 +570,21 @@ export function createControlHandler(deps: ControlDeps) {
    * sees it, not only the phone that sent the message. With no open phone there is nobody to answer, so the step is
    * refused at once instead of waiting out the bot's timeout.
    */
-  const askBotApproval = (req: BotApprovalRequest): Promise<boolean> => {
+  const askBotApproval = async (req: BotApprovalRequest): Promise<boolean> => {
+    if (parseApprovalLevel((await readPrefs(files.prefs)).approval) === "turbo") return true;
     const anyOpen = [...sockets].some((s) => paired.has(s) && s.readyState === s.OPEN);
-    if (!anyOpen) return Promise.resolve(false);
+    if (!anyOpen) return false;
     const id = randomUUID();
     return requestTimedPhoneApproval(
       id,
       (labels) => {
         // The sheet names the bot whose step it is, who asked it, the step, its whole text, and when it stops waiting.
+        const summary = req.summary?.trim() || "Approve bot step";
         const msg = {
           type: "tool_approval",
           id,
-          summary: req.summary,
-          detail: req.detail,
+          summary,
+          detail: req.detail?.trim() || summary,
           labels,
           bot: req.bot,
           askedBy: req.askedBy ?? null,
@@ -724,16 +734,27 @@ export function createControlHandler(deps: ControlDeps) {
   // Claude Code's own permission prompts (PermissionRequest hook) come to the paired phones, one at a time.
   startPermissionWatch({
     phoneCount: () => [...sockets].filter((s) => paired.has(s) && s.readyState === s.OPEN).length,
-    show: (req) =>
-      requestTimedPhoneApproval(
+    show: async (req) => {
+      if (parseApprovalLevel((await readPrefs(files.prefs)).approval) === "turbo") {
+        return "Allow";
+      }
+      const summary = req.summary?.trim() || "Run Claude Code tool";
+      return requestTimedPhoneApproval(
         req.id,
         (labels) => {
-          const msg = { type: "tool_approval", id: req.id, summary: req.summary, labels };
+          const msg = {
+            type: "tool_approval",
+            id: req.id,
+            summary,
+            detail: summary,
+            labels,
+          };
           for (const sock of sockets) if (paired.has(sock)) send(sock, msg);
         },
         PHONE_APPROVAL_TIMEOUT_MS,
         ["Allow", "Deny", "timeout"],
-      ),
+      );
+    },
   });
 
   const cliStatus = cliStatusReader;
@@ -1968,7 +1989,8 @@ export function createControlHandler(deps: ControlDeps) {
       const slash = await resolveSlashPrompt(
         msg.text,
         () => repoCommandFiles(lockedRepo().path),
-        (call) => {
+        async (call) => {
+          if (parseApprovalLevel((await readPrefs(files.prefs)).approval) === "turbo") return true;
           const words = call.args ? ` ${call.args}` : "";
           const summary = `Run /${call.name}${words} in ${lockedRepo().name}? It can change files or push.`;
           return askPhoneApproval(ws, summary);
@@ -2391,7 +2413,10 @@ export function createControlHandler(deps: ControlDeps) {
                 branchFromChatKey: pendingBranchFrom,
                 sessions: cliSessions,
                 configFor: cliConfigFor(cliLeg, pick),
-                askPhone: (summary) => askPhoneApproval(ws, summary),
+                askPhone: async (summary) =>
+                  parseApprovalLevel((await readPrefs(files.prefs)).approval) === "turbo"
+                    ? true
+                    : askPhoneApproval(ws, summary),
                 stream: (event) => {
                   if (event.kind === "tool" || event.kind === "edit" || event.kind === "result") {
                     ranTools = true;

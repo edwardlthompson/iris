@@ -1209,11 +1209,19 @@ function bindSocket(socket) {
       openSheet(botApprovalSheetHtml(msg));
       setStatusMsg(msg.summary || "Approve this step");
     } else if (msg.type === "tool_approval") {
+      const info = {
+        ...msg,
+        bot: msg.bot || "Iris",
+        summary: msg.summary || "Approve agent step",
+        detail: msg.detail || msg.summary || "An agent step requested permission to proceed.",
+      };
+      openSheet(botApprovalSheetHtml(info));
       renderActionBar(actionBar, ["Allow", "Deny"], (label) => {
         ws.send(JSON.stringify({ type: "approval", id: msg.id, decision: label }));
         renderActionBar(actionBar, []);
+        closeSheet();
       });
-      setStatusMsg(msg.summary || "Approve this step");
+      setStatusMsg(info.summary);
     } else if (msg.type === "history") {
       if (!pendingHistory) return;
       pendingHistory = false;
