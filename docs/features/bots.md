@@ -74,7 +74,8 @@ Legend: ✅ built and covered by automated tests. 🔲 open: a device check, a t
 ## Fallback validation
 
 - Why tests are not feasible: N/A. The host and phone logic is tested. Device checks need the owner's test phone, so they are not run here.
-- Command: `pnpm exec vitest run bot` runs every test whose file path contains `bot`. The full gate is `pnpm test`.
+- Command: `python3 scripts/agent-run.py watch-agent-gates --once --autofix --scope auto`
+- Focused run: `pnpm exec vitest run bot` runs every test whose file path contains `bot`. The full gate is `pnpm test`.
 
 ## Definition of Done
 

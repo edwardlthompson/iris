@@ -12,7 +12,7 @@
   "scripts": {
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
-    "test": "vitest run && node --test scripts/refresh-benchmarks.test.mjs packaging/verify-artifacts.test.mjs scripts/measure-thinking.test.mjs scripts/check-command-parity.test.mjs scripts/check-readme.test.mjs scripts/release-assets.test.mjs",
+    "test": "vitest run && node --test scripts/refresh-benchmarks.test.mjs packaging/verify-artifacts.test.mjs packaging/image-size-floor.test.mjs scripts/measure-thinking.test.mjs scripts/check-command-parity.test.mjs scripts/check-readme.test.mjs scripts/release-assets.test.mjs",
     "check:commands": "node scripts/check-command-parity.mjs",
     "test:benchmarks": "node --test scripts/refresh-benchmarks.test.mjs",
     "test:packaging": "node --test packaging/verify-artifacts.test.mjs",
@@ -48,7 +48,8 @@
     "overrides": {
       "esbuild": "^0.28.1",
       "cross-spawn": ">=7.1.1",
-      "tar": ">=8.0.2"
+      "tar": ">=8.0.2",
+      "image-size": "^2.0.3"
     }
   }
 }

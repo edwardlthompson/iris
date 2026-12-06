@@ -17,7 +17,13 @@ The module is built and tested. A page is checked against a domain allowlist, th
 - 🔲 The bot can call the read as a tool. Not wired into the bot's tool list (S86-31)
 - 🔲 A live read through Chrome or Edge. Not run (S86-31)
 
-## Files
+## Smoke scenario
+
+1. _Given_ an allowlist that includes the page's host
+2. _When_ a read is requested
+3. _Then_ a page off the list is refused before a browser opens, and an allowed page returns text capped at 20,000 characters
+
+## Container map
 
 | Layer | Path |
 |-------|------|
@@ -40,12 +46,21 @@ Each read starts a browser and closes it afterwards. Nothing is downloaded at in
 
 ## Tests
 
+- Automated: yes. `packages/host/src/browser/*.test.ts` covers the allowlist, the read gate, and the missing-browser path. The live test stays skipped unless `IRIS_LIVE_BROWSER=1`.
+- Coverage: the acceptance criteria above name the test files. A live browser read stays 🔲.
+
 ```
 pnpm exec vitest run packages/host/src/browser
 IRIS_LIVE_BROWSER=1 pnpm exec vitest run packages/host/src/browser/playwright-live.test.ts
 ```
 
 Expected: the first command runs 3 files and 16 tests, and the live test is skipped. The live test needs Chrome or Edge. It opens `https://example.com/` only, and it downloads nothing.
+
+## Fallback validation
+
+- Why tests are not feasible: N/A (automated tests exist). A live Chrome or Edge check is not run here.
+- Command: `python3 scripts/agent-run.py watch-agent-gates --once --autofix --scope auto`
+- Focused run: `pnpm exec vitest run packages/host/src/browser`
 
 ## Not checked
 

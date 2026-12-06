@@ -22,7 +22,13 @@ The trigger core, the host routes, the 30-second run loop, the cheap-model judge
 - 🔲 Accessibility of the phone editor, with a keyboard and a screen reader. Each field has a label and each button has text, but this is not checked
 - ❌ Webhook triggers: deferred until a stable address exists (spec decision 2)
 
-## Files
+## Smoke scenario
+
+1. _Given_ an enabled routine whose schedule is due and whose rule the judge accepts
+2. _When_ the host's 30-second pass runs
+3. _Then_ the bot turn runs once, a run record is saved, and a second pass inside five minutes does not run it again
+
+## Container map
 
 | Layer | Path |
 |-------|------|
@@ -69,12 +75,21 @@ The hourly windows are in memory, so a restart empties them. The last run time o
 
 ## Tests
 
+- Automated: yes. Co-located tests in `packages/host/src/triggers/` and `apps/phone/src/bots-routines-form.test.ts`.
+- Coverage: the acceptance criteria above name the test files. A live page, a live GitHub poll, and the phone editor on a device stay 🔲.
+
 ```
 pnpm exec vitest run packages/host/src/triggers
 pnpm exec vitest run apps/phone/src/bots-routines-form.test.ts
 ```
 
 Expected: the triggers folder has 7 files and 37 tests, and the phone form test has 11 tests. The fetch path (`fetchPageText`) is tested with a stubbed `fetch`. It is not tested against a live site.
+
+## Fallback validation
+
+- Why tests are not feasible: N/A (automated tests exist). A live watched page, a live judge call, and the phone editor on a device are not run here.
+- Command: `python3 scripts/agent-run.py watch-agent-gates --once --autofix --scope auto`
+- Focused run: `pnpm exec vitest run packages/host/src/triggers apps/phone/src/bots-routines-form.test.ts`
 
 ## Not checked
 
