@@ -24,43 +24,43 @@ The owner. Bots run in the Iris host on the PC. They are used from the Android a
 - No model choice for the user. The platform picks per task from first- and third-party models. Team allowlists do not apply.
 
 ## Iris today (checked against the code, 2026-12-04)
-- Bot record: name, persona (4,000 characters max), optional pinned model, chat or repo mode, and a `webSearch` flag ([bots-schedules.ts](packages/host/src/bots-schedules.ts:6)).
-- One turn runner for user messages and peer questions ([bot-run.ts](packages/host/src/bot-run.ts:105)). Without a pin, the model is picked by archetype (chat, research, reasoning, fast) from benchmark scores ([bot-router.ts](packages/host/src/bot-router.ts:183)). A pinned model is used alone. Otherwise the turn falls back to two ranked backups, then a last-resort model, then Venice direct, which is text only ([bot-run.ts](packages/host/src/bot-run.ts:61)).
-- Approval levels and reply tiers exist only in the coding chat: four approval levels (Turbo, Auto, Ask, Ultra safe; default Ask) in [approval-ladder.ts](packages/host/src/approval-ladder.ts), and reply tiers (Savings, Balanced, Performance, Max) in [tier-shift.ts](packages/host/src/tier-shift.ts). Bots have neither (gap 1).
-- Bot to bot: `list_bots` and `ask_bot`. A chain stops at 3 bots, and a turn asks at most 4 questions. Each answer is saved in the thread of the bot the user is talking to ([bot-peers.ts](packages/host/src/bot-peers.ts:4)).
-- Documents: `create_document` writes xlsx, docx, pptx, pdf, csv, md, txt or html. Charts are bar, line or pie ([bot-tool-defs.ts](packages/host/src/bot-tool-defs.ts:2)).
-- Schedules: 5-field cron, presets and custom. Per bot, notify on always or on error, Run now, and results land in the bot's thread ([schedule-runner.ts](packages/host/src/schedule-runner.ts:17), [bots-tab-form.js](apps/phone/www/bots-tab-form.js:11)).
-- Starter presets: Morning AI Brief (daily 7:00), Daily Repo Patrol (daily 6:00), Quick Chat and Deep Analyst ([bots-tab-form.js](apps/phone/www/bots-tab-form.js:21)).
-- Chat-bot tools: web_search, web_fetch and save_memory. Repo-bot tools: the full coding set, including spawn_subagents (up to 4 workers, optional git worktree) and MCP list and call ([pool-tools.ts](packages/host/src/pool-tools.ts:186), [pool-tools.ts](packages/host/src/pool-tools.ts:442)).
-- Model pool: a LiteLLM proxy on 127.0.0.1:4000 that serves Venice and OpenRouter models, among others. The monthly cap (default $25) stops pool calls. At 80% of the cap, routing switches to cheap picks ([budget-guard.ts](packages/host/src/budget-guard.ts:25)).
-- Quiet hours hold schedule notices for a morning digest. The runs still happen ([control.ts](packages/host/src/control.ts:531)).
-- Voice: browser speech for dictation, read-aloud and a hands-free call overlay ([bot-voice.js](apps/phone/www/bot-voice.js:10)).
+- Bot record: name, persona (4,000 characters max), optional pinned model, chat or repo mode, and a `webSearch` flag ([bots-schedules.ts:6](../../packages/host/src/bots-schedules.ts)).
+- One turn runner for user messages and peer questions ([bot-run.ts:105](../../packages/host/src/bot-run.ts)). Without a pin, the model is picked by archetype (chat, research, reasoning, fast) from benchmark scores ([bot-router.ts:183](../../packages/host/src/bot-router.ts)). A pinned model is used alone. Otherwise the turn falls back to two ranked backups, then a last-resort model, then Venice direct, which is text only ([bot-run.ts:61](../../packages/host/src/bot-run.ts)).
+- Approval levels and reply tiers exist only in the coding chat: four approval levels (Turbo, Auto, Ask, Ultra safe; default Ask) in [approval-ladder.ts](../../packages/host/src/approval-ladder.ts), and reply tiers (Savings, Balanced, Performance, Max) in [tier-shift.ts](../../packages/host/src/tier-shift.ts). Bots have neither (gap 1).
+- Bot to bot: `list_bots` and `ask_bot`. A chain stops at 3 bots, and a turn asks at most 4 questions. Each answer is saved in the thread of the bot the user is talking to ([bot-peers.ts:4](../../packages/host/src/bot-peers.ts)).
+- Documents: `create_document` writes xlsx, docx, pptx, pdf, csv, md, txt or html. Charts are bar, line or pie ([bot-tool-defs.ts:2](../../packages/host/src/bot-tool-defs.ts)).
+- Schedules: 5-field cron, presets and custom. Per bot, notify on always or on error, Run now, and results land in the bot's thread ([schedule-runner.ts:17](../../packages/host/src/schedule-runner.ts), [bots-tab-form.js:11](../../apps/phone/www/bots-tab-form.js)).
+- Starter presets: Morning AI Brief (daily 7:00), Daily Repo Patrol (daily 6:00), Quick Chat and Deep Analyst ([bots-tab-form.js:21](../../apps/phone/www/bots-tab-form.js)).
+- Chat-bot tools: web_search, web_fetch and save_memory. Repo-bot tools: the full coding set, including spawn_subagents (up to 4 workers, optional git worktree) and MCP list and call ([pool-tools.ts:186](../../packages/host/src/pool-tools.ts), [pool-tools.ts:442](../../packages/host/src/pool-tools.ts)).
+- Model pool: a LiteLLM proxy on 127.0.0.1:4000 that serves Venice and OpenRouter models, among others. The monthly cap (default $25) stops pool calls. At 80% of the cap, routing switches to cheap picks ([budget-guard.ts:25](../../packages/host/src/budget-guard.ts)).
+- Quiet hours hold schedule notices for a morning digest. The runs still happen ([control.ts:531](../../packages/host/src/control.ts)).
+- Voice: browser speech for dictation, read-aloud and a hands-free call overlay ([bot-voice.js:10](../../apps/phone/www/bot-voice.js)).
 - Images: a local ComfyUI engine in the Images tab. Bots cannot use it. Bot image generation is out of scope; the images section covers it.
-- MCP: stdio servers from `.cursor/mcp.json` or `~/.iris/mcp.json`. The model reaches them through generic `mcp_list` and `mcp_call`. Each call starts the server process again ([pool-mcp.ts](packages/host/src/pool-mcp.ts:44)).
-- Keep-awake: the host keeps the PC awake only while remote access is on. Enabled schedules do not keep it awake ([remote-access.ts](packages/host/src/remote-access.ts:77)).
-- Benchmark snapshot now on disk: 266 model names across 29 categories ([ladder-snapshot.json](apps/phone/www/ladder-snapshot.json)).
+- MCP: stdio servers from `.cursor/mcp.json` or `~/.iris/mcp.json`. The model reaches them through generic `mcp_list` and `mcp_call`. Each call starts the server process again ([pool-mcp.ts:44](../../packages/host/src/pool-mcp.ts)).
+- Keep-awake: the host keeps the PC awake only while remote access is on. Enabled schedules do not keep it awake ([remote-access.ts:77](../../packages/host/src/remote-access.ts)).
+- Benchmark snapshot now on disk: 266 model names across 29 categories ([ladder-snapshot.json](../../apps/phone/www/ladder-snapshot.json)).
 
 ### Gaps found while mapping (bugs, unsafe defaults, and slow replies)
-1. Repo bots always run in turbo, with no approval step: `turbo: !askedBy && bot.mode === "repo"` ([bot-run.ts](packages/host/src/bot-run.ts:118)). In turbo, `propose_command` sends any shell string to `exec`. The allowlist (git status, git diff, pnpm test, pnpm lint) applies only when turbo is off ([pool-tools.ts](packages/host/src/pool-tools.ts:90)). Edits apply immediately in every mode.
-2. `mcp_call` runs without approval in any mode ([pool-runtime.ts](packages/host/src/pool-runtime.ts:466)).
-3. Repo bots act on the single locked repo. With no saved lock, the lock becomes the git root of the host's working directory ([workspace-lock.ts](packages/host/src/workspace-lock.ts:73)). If the host starts inside the Iris checkout, repo bots edit Iris.
-4. Chat bots' `save_memory` writes to the locked repo's shared memory file ([pool-runtime.ts](packages/host/src/pool-runtime.ts:486)). Chat turns skip repo context ([pool-runtime.ts](packages/host/src/pool-runtime.ts:352)), so chat bots never read it back. Their memory is write-only, while the coding legs do read that file.
+1. Repo bots always run in turbo, with no approval step: `turbo: !askedBy && bot.mode === "repo"` ([bot-run.ts:118](../../packages/host/src/bot-run.ts)). In turbo, `propose_command` sends any shell string to `exec`. The allowlist (git status, git diff, pnpm test, pnpm lint) applies only when turbo is off ([pool-tools.ts:90](../../packages/host/src/pool-tools.ts)). Edits apply immediately in every mode.
+2. `mcp_call` runs without approval in any mode ([pool-runtime.ts:466](../../packages/host/src/pool-runtime.ts)).
+3. Repo bots act on the single locked repo. With no saved lock, the lock becomes the git root of the host's working directory ([workspace-lock.ts:73](../../packages/host/src/workspace-lock.ts)). If the host starts inside the Iris checkout, repo bots edit Iris.
+4. Chat bots' `save_memory` writes to the locked repo's shared memory file ([pool-runtime.ts:486](../../packages/host/src/pool-runtime.ts)). Chat turns skip repo context ([pool-runtime.ts:352](../../packages/host/src/pool-runtime.ts)), so chat bots never read it back. Their memory is write-only, while the coding legs do read that file.
 5. `webSearch` is saved on the bot, but the runner never reads it. I found no phone control for it. The web tools are always offered.
-6. Scheduled runs get no bot tools. `executeSchedule` calls `runPoolTurn` without `botTools` ([schedule-runner.ts](packages/host/src/schedule-runner.ts:32)), so a scheduled brief cannot attach a document or ask a peer.
-7. Bot turns carry text only. `runBotTurn` takes no images ([control.ts](packages/host/src/control.ts:1398)), although the pool path accepts up to four.
-8. Schedules run only while the host process is up and the minute matches. A run missed while the PC slept is not replayed ([schedule-runner.ts](packages/host/src/schedule-runner.ts:58)). Keep-awake covers only remote access.
-9. Automatic routing needs the snapshot file, found by paths relative to the host's working directory ([bot-router.ts](packages/host/src/bot-router.ts:63)). If neither path exists, nothing is ranked, and every automatic pick falls back to one model. Not yet checked on the installed app.
-10. The phone shows each reply's model name, not its reason or cost ([bots-thread-html.js](apps/phone/www/bots-thread-html.js:25)). The cost is stored with each reply.
+6. Scheduled runs get no bot tools. `executeSchedule` calls `runPoolTurn` without `botTools` ([schedule-runner.ts:32](../../packages/host/src/schedule-runner.ts)), so a scheduled brief cannot attach a document or ask a peer.
+7. Bot turns carry text only. `runBotTurn` takes no images ([control.ts:1398](../../packages/host/src/control.ts)), although the pool path accepts up to four.
+8. Schedules run only while the host process is up and the minute matches. A run missed while the PC slept is not replayed ([schedule-runner.ts:58](../../packages/host/src/schedule-runner.ts)). Keep-awake covers only remote access.
+9. Automatic routing needs the snapshot file, found by paths relative to the host's working directory ([bot-router.ts:63](../../packages/host/src/bot-router.ts)). If neither path exists, nothing is ranked, and every automatic pick falls back to one model. Not yet checked on the installed app.
+10. The phone shows each reply's model name, not its reason or cost ([bots-thread-html.js:25](../../apps/phone/www/bots-thread-html.js)). The cost is stored with each reply.
 11. No feature doc covers Iris bots. `docs/features/grok-bots.md` covers this repo's maintenance use of Grok Bot, not Iris bots.
-12. Still open from earlier: `~/.iris/ui-prefs.json` lost its preset, model, leg and approval keys. `readPrefs` returns `{}` on a read error, and `savePrefs` then writes only the patch ([prefs.ts](packages/host/src/prefs.ts)). The cause is not confirmed.
-13. Bot replies arrive only when complete. `runBotTurn` passes no `onEvent`, so streamed text deltas are dropped and the phone shows nothing until the turn ends ([bot-run.ts](packages/host/src/bot-run.ts:105)).
+12. Still open from earlier: `~/.iris/ui-prefs.json` lost its preset, model, leg and approval keys. `readPrefs` returns `{}` on a read error, and `savePrefs` then writes only the patch ([prefs.ts](../../packages/host/src/prefs.ts)). The cause is not confirmed.
+13. Bot replies arrive only when complete. `runBotTurn` passes no `onEvent`, so streamed text deltas are dropped and the phone shows nothing until the turn ends ([bot-run.ts:105](../../packages/host/src/bot-run.ts)).
 14. The top pick fails first. The proxy log has 226 failed `venice/...` model-group calls, 214 of them for Gemini models, each with HTTP 400 and "No fallback was attempted". In the saved bot threads, 8 of the 9 successful replies had a Gemini model picked first, and only 1 was answered by Gemini, so most turns wait for the failure and then a slower backup answers. Reply times: across all 11 saved bot entries, the median is 25.5 s and the 90th percentile 169.7 s. Two of those entries are fast failures (about 1 s, not ok), which pull the median down. Among the 9 successful replies alone, the median is 89.1 s and the slowest is 256.2 s. The cause of the 400 is not yet known; 0.13b logs the upstream body to find it.
-15. A stalled model holds the turn. Each candidate gets one `AbortSignal.timeout(180_000)` ([pool-stream.ts](packages/host/src/pool-stream.ts)) before the next is tried. There is no time-to-first-token deadline.
-16. Routing has no memory of failures and no speed term. `rankVeniceBotModels` ranks by benchmark average with a coverage boost, so a model that keeps failing keeps its place ([bot-router.ts](packages/host/src/bot-router.ts:139)).
-17. Archetype detection reads the whole prompt, persona included. Generic words such as "daily" and "today" can send a casual chat to a research model ([bot-router.ts](packages/host/src/bot-router.ts:118)).
-18. The reason saved with each reply describes the picked model, not the one that answered, so a thread can name a model that did not answer ([bot-run.ts](packages/host/src/bot-run.ts)).
-19. A chat bot keeps and sends its last 20 messages, and peer questions run one after another ([pool-runtime.ts](packages/host/src/pool-runtime.ts)).
-20. Each turn probes the proxy's model list first. The probe takes up to 1.5 s even when the proxy is down, and a failed probe is not cached ([pool-runtime.ts](packages/host/src/pool-runtime.ts)).
+15. A stalled model holds the turn. Each candidate gets one `AbortSignal.timeout(180_000)` ([pool-stream.ts](../../packages/host/src/pool-stream.ts)) before the next is tried. There is no time-to-first-token deadline.
+16. Routing has no memory of failures and no speed term. `rankVeniceBotModels` ranks by benchmark average with a coverage boost, so a model that keeps failing keeps its place ([bot-router.ts:139](../../packages/host/src/bot-router.ts)).
+17. Archetype detection reads the whole prompt, persona included. Generic words such as "daily" and "today" can send a casual chat to a research model ([bot-router.ts:118](../../packages/host/src/bot-router.ts)).
+18. The reason saved with each reply describes the picked model, not the one that answered, so a thread can name a model that did not answer ([bot-run.ts](../../packages/host/src/bot-run.ts)).
+19. A chat bot keeps and sends its last 20 messages, and peer questions run one after another ([pool-runtime.ts](../../packages/host/src/pool-runtime.ts)).
+20. Each turn probes the proxy's model list first. The probe takes up to 1.5 s even when the proxy is down, and a failed probe is not cached ([pool-runtime.ts](../../packages/host/src/pool-runtime.ts)).
 
 ## Comparison: Grok Bot feature to Iris status
 
@@ -113,15 +113,15 @@ Status: **Have** = same in Iris. **Partial** = some of it. **Missing** = not the
 Grok Bot gives the user no model choice. The platform picks per task, team allowlists do not apply, and cloud storage is required.
 
 ### Works now
-1. **Pin a different model per bot and per schedule** ([bots-schedules.ts](packages/host/src/bots-schedules.ts:10)). For example, a cheap model for the morning brief and a strong one for the analyst.
+1. **Pin a different model per bot and per schedule** ([bots-schedules.ts:10](../../packages/host/src/bots-schedules.ts)). For example, a cheap model for the morning brief and a strong one for the analyst.
 2. **Automatic picks by benchmark.** The pick comes from the benchmark snapshot. The reason shown names the picked model, not always the one that answered (gap 18), until 0.13b is in.
-3. **Vendor failover.** Two ranked backups from the same archetype, then a last-resort model, then Venice direct ([bot-run.ts](packages/host/src/bot-run.ts:61)). A failing first pick makes the reply slow until 0.13c is in (gaps 14 to 16).
-4. **Spend control across every model.** Monthly cap, and an automatic switch to cheap picks at 80% ([budget-guard.ts](packages/host/src/budget-guard.ts:25)).
+3. **Vendor failover.** Two ranked backups from the same archetype, then a last-resort model, then Venice direct ([bot-run.ts:61](../../packages/host/src/bot-run.ts)). A failing first pick makes the reply slow until 0.13c is in (gaps 14 to 16).
+4. **Spend control across every model.** Monthly cap, and an automatic switch to cheap picks at 80% ([budget-guard.ts:25](../../packages/host/src/budget-guard.ts)).
 5. **Second opinions across vendors.** A bot pinned to one model family can ask a bot pinned to another with `ask_bot`. Grok Team Bots coordinate only on one vendor's models.
-6. **Data policy per model.** The pool serves OpenRouter models, and the picker shows each one's retention setting ([pool-models.ts](packages/host/src/pool-models.ts:92)).
+6. **Data policy per model.** The pool serves OpenRouter models, and the picker shows each one's retention setting ([pool-models.ts:92](../../packages/host/src/pool-models.ts)).
 
 ### Needs building
-7. **Local models with a "local only" guarantee** (Ollama, LM Studio). A bot marked local makes no cloud call at all. Automatic routing skips models without benchmark rows ([bot-router.ts](packages/host/src/bot-router.ts:150)), so local models need their own tier or must be pinned. Grok Bot needs cloud storage.
+7. **Local models with a "local only" guarantee** (Ollama, LM Studio). A bot marked local makes no cloud call at all. Automatic routing skips models without benchmark rows ([bot-router.ts:150](../../packages/host/src/bot-router.ts)), so local models need their own tier or must be pinned. Grok Bot needs cloud storage.
 8. **Bake-off.** The same question goes to several models, and the answers appear side by side with model, cost and time. A judge model can pick or merge them.
 9. **Cheap screen, strong write.** A cheap model decides whether a routine should run, and the strong model runs only on yes. Grok's judgment check runs on Grok's models.
 10. **Cross-family code review.** A repo bot's diff goes to a reviewer pinned to another family. Peers are chat-only today, so this needs an explicit, approved diff tool.

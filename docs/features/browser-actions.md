@@ -17,7 +17,13 @@ Phase 4b is built and tested in `packages/host/src/browser/`: a page action is c
 - ❌ Sign-in handoff: the run pauses, a visible window opens, and the run resumes on OK. Not built; needs the security review (S86-33)
 - ❌ Per-bot secret store, and `secure_fill`, which types a value and returns no value. Not built; needs the security review (S86-33)
 
-## Files
+## Smoke scenario
+
+1. _Given_ a bot page on the allowlist and approval level Ask
+2. _When_ the bot clicks or types on that page
+3. _Then_ the action waits for the owner, a password field is refused before anything is typed, and `packages/host/src/browser/actions.test.ts` passes
+
+## Container map
 
 | Layer | Path |
 |-------|------|
@@ -26,6 +32,17 @@ Phase 4b is built and tested in `packages/host/src/browser/`: a page action is c
 | Tests: 16 tests, covering the approval matrix at each level, the password refusal, the allowlist check and the text cap | `packages/host/src/browser/actions.test.ts` |
 
 The browser folder passes 32 tests in total, with the live test skipped by default (`IRIS_LIVE_BROWSER=1` runs it).
+
+## Tests
+
+- Automated: yes. `packages/host/src/browser/actions.test.ts` covers the approval matrix, the password refusal, the allowlist check, and the text cap. The live browser test stays skipped unless `IRIS_LIVE_BROWSER=1`.
+- Coverage: the acceptance criteria above name `actions.test.ts`. A click on a real page stays 🔲.
+
+## Fallback validation
+
+- Why tests are not feasible: N/A (automated tests exist). A live Chrome or Edge check is not run here.
+- Command: `python3 scripts/agent-run.py watch-agent-gates --once --autofix --scope auto`
+- Focused run: `pnpm exec vitest run packages/host/src/browser/actions.test.ts`
 
 ## Not checked
 
