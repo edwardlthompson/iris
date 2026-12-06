@@ -88,9 +88,15 @@ export type ImageMessage =
       count?: number;
       /** The checkpoint file to use on an engine that holds several. */
       model?: string;
+      /** generate (default) or upscale from a gallery image. */
+      op?: "generate" | "upscale";
+      /** Gallery id when op is upscale. */
+      inputImageId?: string;
+      scale?: 2 | 4;
     }
   | { type: "image_list"; threadId: string }
   | { type: "image_get"; id: string }
+  | { type: "image_delete"; id: string }
   | { type: "image_rate"; id: string; keep: boolean }
   | { type: "image_measure"; confirm?: boolean; capUsd?: number }
   | { type: "image_stop" }
@@ -372,6 +378,15 @@ export function createImageService(deps: ImageServiceDeps) {
         );
         return;
       }
+      if (msg.type === "image_delete") {
+        const ok = await store.remove(msg.id);
+        send(
+          ok
+            ? { type: "image_deleted", id: msg.id }
+            : { type: "image_error", reason: "That image is no longer on this computer." },
+        );
+        return;
+      }
       if (msg.type === "image_rate") {
         const receipt = await store.receipt(msg.id);
         if (receipt) {
@@ -510,6 +525,9 @@ export function createImageService(deps: ImageServiceDeps) {
           ...(msg.steps ? { steps: msg.steps } : {}),
           ...(msg.count ? { count: msg.count } : {}),
           ...(msg.model ? { model: msg.model } : {}),
+          ...(msg.op === "upscale" ? { op: "upscale" as const } : {}),
+          ...(msg.inputImageId ? { inputImageId: msg.inputImageId } : {}),
+          ...(msg.scale === 2 || msg.scale === 4 ? { scale: msg.scale } : {}),
           fits: (id) => fits.get(id) ?? true,
           signal: running.signal,
           onProgress: (p) => {

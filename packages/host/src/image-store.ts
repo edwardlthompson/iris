@@ -77,6 +77,22 @@ export class ImageStore {
       .sort((a, b) => b.createdAt - a.createdAt);
   }
 
+  /** Deletes one image and its receipt. Returns false when the id is unknown or unsafe. */
+  async remove(id: string): Promise<boolean> {
+    let png: string;
+    let json: string;
+    try {
+      png = this.file(id, "png");
+      json = this.file(id, "json");
+    } catch {
+      return false;
+    }
+    const had = (await this.receipt(id)) !== null;
+    await rm(png, { force: true });
+    await rm(json, { force: true });
+    return had;
+  }
+
   /** Removes images older than the keep window. Returns how many were removed. */
   async prune(now: number, keepDays = IMAGE_KEEP_DAYS): Promise<number> {
     const names = await readdir(this.dir).catch(() => [] as string[]);

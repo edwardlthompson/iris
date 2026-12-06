@@ -146,6 +146,31 @@ describe("runImagePrompt", () => {
     expect(out.ok && out.receipts[0]?.sentPrompt).toBe("a fox, (snowy forest:1.3)");
   });
 
+  it("upscales a stored image and passes its bytes to the engine", async () => {
+    const eng = new FakeImageEngine({ id: "up" });
+    const { base } = await setup([eng]);
+    const first = await runImagePrompt({ ...base });
+    expect(first.ok).toBe(true);
+    if (!first.ok) return;
+    const id = first.receipts[0]!.id;
+    const out = await runImagePrompt({
+      ...base,
+      op: "upscale",
+      inputImageId: id,
+      scale: 2,
+      prompt: "upscale",
+    });
+    expect(out.ok).toBe(true);
+    expect(eng.lastInput?.image).toBeInstanceOf(Uint8Array);
+    expect(eng.runs).toBe(2);
+  });
+
+  it("refuses upscale without a gallery image id", async () => {
+    const { base } = await setup([new FakeImageEngine({ id: "up" })]);
+    const out = await runImagePrompt({ ...base, op: "upscale", prompt: "upscale" });
+    expect(out).toMatchObject({ ok: false, kind: "failed" });
+  });
+
   it("uses the exact notice text 'Image ready' for every mode", () => {
     expect(IMAGE_NOTICE_TEXT).toBe("Image ready");
   });

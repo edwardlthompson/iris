@@ -162,6 +162,38 @@ describe("image service", () => {
     expect(rows.at(-1)).toMatchObject({ quality: 0, category: "photo" });
   });
 
+  it("deletes a gallery image from the host store", async () => {
+    const { svc, sent, send } = await service([new FakeImageEngine({ id: "fake" })]);
+    await svc.handle({ type: "image_generate", threadId: "t", prompt: "a lake" }, send);
+    const done = sent.find((m) => m.type === "image_done") as { receipts: Array<{ id: string }> };
+    const id = done.receipts[0]!.id;
+    await svc.handle({ type: "image_delete", id }, send);
+    expect(sent.at(-1)).toMatchObject({ type: "image_deleted", id });
+    await svc.handle({ type: "image_get", id }, send);
+    expect(sent.at(-1)).toMatchObject({ type: "image_error" });
+  });
+
+  it("upscales from a gallery id", async () => {
+    const eng = new FakeImageEngine({ id: "fake" });
+    const { svc, sent, send } = await service([eng]);
+    await svc.handle({ type: "image_generate", threadId: "t", prompt: "a lake" }, send);
+    const done = sent.find((m) => m.type === "image_done") as { receipts: Array<{ id: string }> };
+    sent.length = 0;
+    await svc.handle(
+      {
+        type: "image_generate",
+        threadId: "t",
+        prompt: "upscale",
+        op: "upscale",
+        inputImageId: done.receipts[0]!.id,
+        scale: 2,
+      },
+      send,
+    );
+    expect(sent.some((m) => m.type === "image_done")).toBe(true);
+    expect(eng.lastInput?.image).toBeInstanceOf(Uint8Array);
+  });
+
   it("refuses a second run while one is going, and Stop ends it", async () => {
     const slow = new FakeImageEngine({ id: "slow", delayMs: 60 });
     const { svc, sent, send } = await service([slow]);

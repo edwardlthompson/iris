@@ -37,6 +37,12 @@ export type ImageRunInput = {
   count?: number;
   /** A checkpoint name for an engine that holds several. Absent means the engine's own default. */
   model?: string;
+  /** generate (default) or upscale from a stored image. */
+  op?: "generate" | "upscale";
+  /** Required when op is upscale: id of an image already on the host. */
+  inputImageId?: string;
+  /** Upscale factor; adapters default to 2. */
+  scale?: 2 | 4;
   signal: AbortSignal;
   onProgress: (p: ImageProgress & { engineId?: string }) => void;
   /** Spend cap and quota check per engine. Defaults to allowed. */
@@ -72,7 +78,15 @@ export async function runImagePrompt(input: ImageRunInput): Promise<ImageRunOutp
     infos.set(e.id, await e.describe());
     health.set(e.id, await e.health());
   }
-  const allowed = gateEngines([...infos.values()], { mode: input.mode, op: "generate" });
+  const op = input.op === "upscale" ? "upscale" : "generate";
+  if (op === "upscale" && !input.inputImageId) {
+    return { ok: false, kind: "failed", reason: "Upscale needs an image from the gallery." };
+  }
+  const allowed = gateEngines([...infos.values()], {
+    mode: input.mode,
+    op,
+    ...(op === "upscale" ? { inputMode: input.mode } : {}),
+  });
   const wanted = input.engine === "auto" ? allowed : allowed.filter((e) => e.id === input.engine);
   if (wanted.length === 0) {
     const named = input.engine === "auto" ? "Any engine" : `Engine ${input.engine}`;
@@ -81,7 +95,7 @@ export async function runImagePrompt(input: ImageRunInput): Promise<ImageRunOutp
       kind: "no-engine",
       reason:
         input.engine !== "auto" && infos.has(input.engine)
-          ? `${named} is not available in ${input.mode} mode.`
+          ? `${named} is not available${op === "upscale" ? " for upscale" : ""} in ${input.mode} mode.`
           : `${named} is not available. Start an image engine on this computer or add a cloud key.`,
     };
   }
@@ -106,6 +120,13 @@ export async function runImagePrompt(input: ImageRunInput): Promise<ImageRunOutp
     return { ok: false, kind: "no-engine", reason: `No engine can run this now: ${why}.` };
   }
 
+  let picture: { image: Uint8Array } | undefined;
+  if (op === "upscale" && input.inputImageId) {
+    const src = await input.store.read(input.inputImageId);
+    if (!src.ok) return { ok: false, kind: "failed", reason: src.reason };
+    picture = { image: src.bytes };
+  }
+
   const notes = new Map<string, string[]>();
   const job: ImageJob = {
     prompt: input.prompt,
@@ -113,8 +134,10 @@ export async function runImagePrompt(input: ImageRunInput): Promise<ImageRunOutp
     ...(input.steps ? { steps: input.steps } : {}),
     ...(input.model ? { model: input.model } : {}),
     count: input.count ?? 1,
-    op: "generate",
+    op,
     contentMode: input.mode,
+    ...(input.inputImageId ? { inputImageId: input.inputImageId } : {}),
+    ...(input.scale ? { scale: input.scale } : {}),
   };
   const jobFor = (id: string, j: ImageJob): ImageJob => {
     const info = infos.get(id)!;
@@ -141,6 +164,7 @@ export async function runImagePrompt(input: ImageRunInput): Promise<ImageRunOutp
       order,
       job,
       jobFor,
+      ...(picture ? { input: picture } : {}),
       signal: input.signal,
       onProgress: (p) => input.onProgress(p),
     });

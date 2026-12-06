@@ -2,6 +2,12 @@
 
 > Archive of finished BUILD_PLAN items.
 
+## Images gallery Save / Delete / Retry / Upscale (2026-12-06)
+
+Gate: `pnpm typecheck`, `pnpm lint`, vitest image-store/runner/service + images-gallery-menu.
+
+- ✅ [AGENT][CLOUD] Images gallery long-press Save/Delete/Retry/Upscale + Android/Desktop folder picker — scope: apps/phone/www/images-tab.js,apps/phone/www/images-save.js,apps/phone/www/images-gallery-menu.js,packages/host/src/image-store.ts,packages/host/src/image-runner.ts,packages/host/src/image-service.ts
+
 ## Bots inherit Chat Turbo + routing (2026-12-06)
 
 Gate: `pnpm typecheck`, `pnpm lint`, vitest `bot-chat-prefs`, `bot-run-approval`, `bot-router-tier`, `bot-fail-fast`.

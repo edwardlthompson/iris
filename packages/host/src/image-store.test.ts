@@ -64,6 +64,15 @@ describe("ImageStore", () => {
     });
   });
 
+  it("removes one image and its receipt", async () => {
+    const s = await store();
+    await s.save(new Uint8Array([1]), receipt({ id: "gone" }));
+    expect(await s.remove("gone")).toBe(true);
+    expect(await s.receipt("gone")).toBeNull();
+    expect(await s.remove("gone")).toBe(false);
+    expect(await s.remove("../x")).toBe(false);
+  });
+
   it("prunes images past the keep window and keeps newer ones", async () => {
     const s = await store();
     const day = 86_400_000;

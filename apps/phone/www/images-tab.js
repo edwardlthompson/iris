@@ -20,6 +20,12 @@ import {
   stepName,
 } from "./images-tab-model.js";
 import { engineStatusText, folderText, modelRowView, TEST_PROMPT } from "./images-models-model.js";
+import {
+  base64FromDataUrl,
+  galleryFileName,
+  galleryMenuHtml,
+} from "./images-gallery-menu.js";
+import { saveGalleryImage } from "./images-save.js";
 import { closeSheet, openSheet } from "./shell.js";
 
 const esc = (s) =>
@@ -50,6 +56,9 @@ export function bindImagesTab({ root, send, threadId }) {
   // The Models sheet's last host reply, and a note about the last install or folder change.
   let models = null;
   let modelNote = "";
+  /** When Save needs bytes that are not loaded yet, finish after the next image_data for this id. */
+  let pendingSaveId = null;
+  let menuOpened = false;
 
   root.innerHTML = `
     <div class="imgWrap">
@@ -161,7 +170,125 @@ export function bindImagesTab({ root, send, threadId }) {
     });
     document.getElementById("imgModels")?.addEventListener("click", () => openModels());
   });
+  /** Long-press / right-click menu: Save, Retry, Upscale, Delete. */
+  function openGalleryMenu(r) {
+    openSheet(galleryMenuHtml(r, esc));
+    document.querySelectorAll("#sheet [data-gallery-action]").forEach((b) =>
+      b.addEventListener("click", async () => {
+        const action = b.dataset.galleryAction;
+        closeSheet();
+        if (action === "save") {
+          const finishSave = async (src) => {
+            const base64 = base64FromDataUrl(src);
+            if (!base64) {
+              error = "Could not read that image to save.";
+              return paint();
+            }
+            const result = await saveGalleryImage({
+              filename: galleryFileName(r),
+              base64,
+            });
+            note =
+              result === "saved" || result === "downloaded"
+                ? `Saved ${galleryFileName(r)}.`
+                : "Save cancelled.";
+            paint();
+          };
+          const src = pictures.get(r.id);
+          if (!src) {
+            pendingSaveId = r.id;
+            note = "Loading image to save…";
+            paint();
+            send({ type: "image_get", id: r.id });
+            return;
+          }
+          return finishSave(src);
+        }
+        if (action === "delete") {
+          send({ type: "image_delete", id: r.id });
+          return;
+        }
+        if (action === "retry") {
+          busy = true;
+          progress = null;
+          error = "";
+          note = "Retrying…";
+          send({
+            type: "image_generate",
+            threadId,
+            prompt: r.prompt,
+            engine: r.engineId || "auto",
+            width: r.width,
+            height: r.height,
+            ...(r.steps ? { steps: r.steps } : {}),
+            ...(r.model ? { model: r.model } : {}),
+          });
+          return paint();
+        }
+        if (action === "upscale") {
+          busy = true;
+          progress = null;
+          error = "";
+          note = "Upscaling…";
+          send({
+            type: "image_generate",
+            threadId,
+            prompt: r.prompt || "upscale",
+            engine: "auto",
+            op: "upscale",
+            inputImageId: r.id,
+            scale: 2,
+            width: Math.min(8192, (r.width || 1024) * 2),
+            height: Math.min(8192, (r.height || 1024) * 2),
+          });
+          return paint();
+        }
+      }),
+    );
+  }
+
+  let pressTimer = 0;
+  let pressMoved = false;
+  $("imgGallery").addEventListener("pointerdown", (ev) => {
+    const btn = ev.target.closest("[data-id]");
+    if (!btn || btn.dataset.load) return;
+    pressMoved = false;
+    clearTimeout(pressTimer);
+    pressTimer = setTimeout(() => {
+      pressTimer = 0;
+      const r = receipts.find((x) => x.id === btn.dataset.id);
+      if (!r || isBlurred(r, revealed)) return;
+      menuOpened = true;
+      openGalleryMenu(r);
+    }, 480);
+  });
+  $("imgGallery").addEventListener("pointermove", () => {
+    pressMoved = true;
+    clearTimeout(pressTimer);
+    pressTimer = 0;
+  });
+  $("imgGallery").addEventListener("pointerup", () => {
+    clearTimeout(pressTimer);
+    pressTimer = 0;
+  });
+  $("imgGallery").addEventListener("pointercancel", () => {
+    clearTimeout(pressTimer);
+    pressTimer = 0;
+  });
+  $("imgGallery").addEventListener("contextmenu", (ev) => {
+    const btn = ev.target.closest("[data-id]");
+    if (!btn || btn.dataset.load) return;
+    ev.preventDefault();
+    const r = receipts.find((x) => x.id === btn.dataset.id);
+    if (!r || isBlurred(r, revealed)) return;
+    menuOpened = true;
+    openGalleryMenu(r);
+  });
   $("imgGallery").addEventListener("click", (ev) => {
+    if (pressMoved || menuOpened) {
+      menuOpened = false;
+      return;
+    }
     const btn = ev.target.closest("[data-id]");
     if (!btn) return;
     const r = receipts.find((x) => x.id === btn.dataset.id);
@@ -174,9 +301,14 @@ export function bindImagesTab({ root, send, threadId }) {
     openSheet(`<h3>Receipt</h3>${receiptLines(r)
       .map((l) => `<p>${esc(l)}</p>`)
       .join("")}
+      <button type="button" class="imgBtn imgPrimary" data-gallery-open="1">Actions…</button>
       <button type="button" class="imgBtn" data-keep="1">Keep</button>
       <button type="button" class="imgBtn" data-keep="0">Discard</button>
       <button type="button" class="imgBtn" data-close>Close</button>`);
+    document.querySelector("[data-gallery-open]")?.addEventListener("click", () => {
+      closeSheet();
+      openGalleryMenu(r);
+    });
     document.querySelectorAll("[data-keep]").forEach((b) =>
       b.addEventListener("click", () => {
         send({ type: "image_rate", id: r.id, keep: b.dataset.keep === "1" });
@@ -369,9 +501,31 @@ export function bindImagesTab({ root, send, threadId }) {
       else if (msg.type === "image_list") {
         receipts = msg.receipts;
         for (const r of receipts) if (!pictures.has(r.id)) send({ type: "image_get", id: r.id });
-      } else if (msg.type === "image_data")
+      }       else if (msg.type === "image_data") {
         pictures.set(msg.id, `data:image/png;base64,${msg.base64}`);
-      else if (msg.type === "image_done") {
+        if (pendingSaveId === msg.id) {
+          const id = pendingSaveId;
+          pendingSaveId = null;
+          const r = receipts.find((x) => x.id === id);
+          if (r) {
+            void saveGalleryImage({
+              filename: galleryFileName(r),
+              base64: msg.base64,
+            }).then((result) => {
+              note =
+                result === "saved" || result === "downloaded"
+                  ? `Saved ${galleryFileName(r)}.`
+                  : "Save cancelled.";
+              paint();
+            });
+          }
+        }
+      } else if (msg.type === "image_deleted") {
+        pictures.delete(msg.id);
+        revealed.delete(msg.id);
+        receipts = receipts.filter((r) => r.id !== msg.id);
+        note = "Image deleted.";
+      } else if (msg.type === "image_done") {
         busy = false;
         note = `${msg.why}${msg.notes?.length ? ` ${msg.notes.join(" ")}` : ""}`;
         receipts = [...msg.receipts, ...receipts];
