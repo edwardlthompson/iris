@@ -40,7 +40,7 @@ Stop, usage meters, Turbo prefs, and Android approval notices for the coding pat
 ## Fallback validation
 
 - Why tests are not feasible: N/A (automated tests exist)
-- Command: `pnpm exec vitest run packages/adapter-claude/src/cli-usage.test.ts packages/host/src/venice-meter.test.ts packages/host/src/approvals.test.ts apps/phone/src/run-card.test.ts`
+- Command: `python3 scripts/agent-run.py watch-agent-gates --once --autofix --scope auto`
 
 ## Why the last prompt felt fragile
 
