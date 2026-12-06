@@ -1,9 +1,16 @@
 import { EventEmitter } from "node:events";
 import { randomBytes } from "node:crypto";
 import type { WebSocket } from "ws";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { openText } from "@iris/relay-core";
 import { sendJson, sessionKeyOf, setSessionKey } from "./control-channel.js";
+
+// The control handler starts Claude Code's permission watch and never stops it. The watch writes a heartbeat into
+// IRIS_HOME every half second, which here is the live Iris folder. This stub keeps it off that folder.
+vi.mock("./permission-bridge.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./permission-bridge.js")>()),
+  startPermissionWatch: () => ({ stop: () => {} }),
+}));
 
 class FakeSocket extends EventEmitter {
   readonly OPEN = 1;
