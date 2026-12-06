@@ -22,7 +22,12 @@ export async function saveBotDocument(
     const res = await nativeSave({ filename, mime, base64 });
     return res?.saved ? "saved" : "cancelled";
   }
-  const isTauri = Boolean(win.__TAURI__ || win.__TAURI_INTERNALS__);
+  const isTauri = Boolean(
+    win.__TAURI__ ||
+      win.__TAURI_INTERNALS__ ||
+      win.location?.hostname === "tauri.localhost" ||
+      win.location?.protocol === "tauri:",
+  );
   if (isTauri && typeof opts.onHostSave === "function") {
     opts.onHostSave({ filename, mime, base64 });
     return "saved";
