@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.1](https://github.com/edwardlthompson/iris/compare/v0.7.0...v0.7.1) (2026-12-06)
+
+
+### Fixed
+
+* **ci:** regenerate pnpm-lock.yaml with pinned pnpm 12.25.1 ([#37](https://github.com/edwardlthompson/iris/issues/37)) ([de9a1e2](https://github.com/edwardlthompson/iris/commit/de9a1e2e4dbd574ff033f76fee7b6e7c09759f47))
+
 ## [0.7.0](https://github.com/edwardlthompson/iris/compare/v0.6.0...v0.7.0) (2026-12-05)
 
 
