@@ -48,6 +48,7 @@ export function createChatModes({
   let savedNote = "";
   let reviewSummary = "";
   let sandboxPatch = null; // { id, files, diff }
+  let bannerDismissed = localStorage.getItem("iris.planBannerDismissed") === "1";
 
   const meta = () => CHAT_MODES.find((m) => m.id === mode) || CHAT_MODES[0];
 
@@ -127,13 +128,15 @@ export function createChatModes({
         `</div></div>`
       );
     }
-    if (mode !== "agent") {
+    if (mode !== "agent" && !bannerDismissed) {
       const m = meta();
       return (
         `<div class="planBanner">` +
         `<span>${m.icon} <b>${m.label} Mode</b> — ${esc(m.desc)}</span>` +
+        `<div style="display:flex;gap:6px">` +
         `<button type="button" class="planChipBtn" data-pm="agent">⚡ Back to Agent</button>` +
-        `</div>`
+        `<button type="button" class="planChipBtn" data-pm="dismissBanner" aria-label="Dismiss">✕</button>` +
+        `</div></div>`
       );
     }
     return "";
@@ -151,6 +154,8 @@ export function createChatModes({
     if (!CHAT_MODES.some((m) => m.id === next)) return;
     mode = next;
     menuOpen = false;
+    bannerDismissed = false;
+    localStorage.removeItem("iris.planBannerDismissed");
     localStorage.setItem("iris.chatMode", mode);
     localStorage.setItem("iris.planMode", mode === "plan" ? "1" : "0");
     render();
@@ -175,7 +180,11 @@ export function createChatModes({
     const act = btn.dataset.pm;
     if (act === "pick") setMode(btn.dataset.mode);
     else if (act === "agent") setMode("agent");
-    else if (act === "clear") {
+    else if (act === "dismissBanner") {
+      bannerDismissed = true;
+      localStorage.setItem("iris.planBannerDismissed", "1");
+      render();
+    } else if (act === "clear") {
       draftSteps = [];
       draftTitle = "";
       nextIndex = 0;

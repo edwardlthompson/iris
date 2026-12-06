@@ -94,7 +94,7 @@ export function renderQueue(
         return `<div class="planRow">${icon} ${esc(s.title)}</div>`;
       })
       .join("");
-    html += `<details class="planPill"${planMenuOpen ? " open" : ""}><summary><span>Plan ${done}/${planSteps.length}${cur ? ` · ${esc(cur.title)}` : ""}</span></summary><div class="planList">${detail}</div></details>`;
+    html += `<details class="planPill"${planMenuOpen ? " open" : ""}><summary><span>Plan ${done}/${planSteps.length}${cur ? ` · ${esc(cur.title)}` : ""}</span><button type="button" data-plan-dismiss aria-label="Dismiss plan" style="margin-left:auto">✕</button></summary><div class="planList">${detail}</div></details>`;
   }
   // The running bubble above the composer: a pulsing dot, which agent is working, and a Stop button.
   if (busy) {
@@ -119,6 +119,11 @@ export function renderQueue(
   bar.onclick = (ev) => {
     const btn = ev.target.closest("button");
     if (!btn) return;
+    if ("planDismiss" in btn.dataset) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      return onAction?.({ action: "dismissPlan" });
+    }
     if ("stop" in btn.dataset) return onAction?.({ action: "stop" });
     if ("diff" in btn.dataset) return onAction?.({ action: "diff" });
     if ("rewind" in btn.dataset) return onAction?.({ action: "rewind", id: btn.dataset.rewind });

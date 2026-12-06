@@ -272,6 +272,7 @@ function refreshRunPin() {
 }
 
 let planSteps = [];
+let planDismissedSig = localStorage.getItem("iris.planDismissedSig") || "";
 let lastCheckpoint = null;
 let cachedBots = [];
 let cachedSchedules = [];
@@ -399,6 +400,13 @@ function paintQueue() {
     queueBar,
     { queued, busy: false, runners: activeRunners, planSteps, lastCheckpoint },
     (act) => {
+      if (act.action === "dismissPlan") {
+        planDismissedSig = JSON.stringify(planSteps);
+        localStorage.setItem("iris.planDismissedSig", planDismissedSig);
+        planSteps = [];
+        paintQueue();
+        return;
+      }
       if (act.action === "stop") {
         sending = false;
         holdRun = false;
@@ -1068,7 +1076,9 @@ function bindSocket(socket) {
         )
         .join(" ");
     } else if (msg.type === "plan_update") {
-      planSteps = Array.isArray(msg.steps) ? msg.steps : [];
+      const incoming = Array.isArray(msg.steps) ? msg.steps : [];
+      const sig = JSON.stringify(incoming);
+      planSteps = incoming.length && sig === planDismissedSig ? [] : incoming;
       paintQueue();
     } else if (msg.type === "checkpoint_ready") {
       lastCheckpoint = msg.checkpoint || null;
