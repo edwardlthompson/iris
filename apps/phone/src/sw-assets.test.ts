@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { UI_VERSION } from "../www/app-version.js";
 
 const www = join(dirname(fileURLToPath(import.meta.url)), "..", "www");
 const sw = readFileSync(join(www, "sw.js"), "utf8");
@@ -87,7 +88,8 @@ describe("the service worker caches what the page loads", () => {
     }
   });
 
-  it("bumps the shell cache name past v100 when the list changes", () => {
-    expect(sw).toMatch(/const CACHE = "iris-shell-v161";/);
+  it("keeps the shell cache name in lockstep with UI_VERSION", () => {
+    expect(UI_VERSION).toBeGreaterThanOrEqual(100);
+    expect(sw).toContain(`const CACHE = "iris-shell-v${UI_VERSION}";`);
   });
 });
