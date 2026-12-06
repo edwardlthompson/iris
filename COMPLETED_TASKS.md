@@ -20,6 +20,8 @@ Gate for this group: `pnpm typecheck`, `pnpm lint`, `vitest run` (`32/32` across
 - ✅ [HUMAN] Commit/hold decision resolved: workspace committed on `release-prep` (2026-12-06).
 - ✅ [UX-002] Add a density control to the bot page (Compact default + Comfortable switch, shipped 2026-12-05).
 - ✅ [AUTO] Merge Dependabot [#36](https://github.com/edwardlthompson/iris/pull/36) (`chore(deps): bump minimatch from 11.0.9 to 11.0.10 in /examples/web`, squash-merged at `797bfe9`).
+- ✅ [ADB] P2 Run a live bot exchange on phone `8bf09993`: `ADB Asker` → Allow tap → `ADB Peer` answered `19 times 4 equals 76.` in thread (verified via screenshot & host).
+- ✅ [ADB] P2 Save a bot document (`math.txt`, 47 B) through Android system file picker (`com.android.documentsui`) on `8bf09993`, verified `/sdcard/math.txt` contents, and opened via `ACTION_VIEW`.
 
 ## Local agent lane (2026-12-05)
 

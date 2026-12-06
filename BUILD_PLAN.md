@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 4 · LOCAL 4 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 2 · **6 open**
+**Remaining:** AGENT 4 · LOCAL 4 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 0 · **4 open**
 <!-- /remaining-tally -->
 
 **Sprint state:** [`docs/STATE.md`](docs/STATE.md) · **Decisions:** [`docs/DECISIONS.md`](docs/DECISIONS.md)
@@ -72,8 +72,7 @@ Bot parity plan: [docs/specs/bot-parity-plan.md](docs/specs/bot-parity-plan.md).
 
 Rows: `🔲 [HUMAN]` needs a decision from the owner. `🔲 [ADB]` needs the paired test phone, addressed with `adb -s <serial>`. Finished rows live in [COMPLETED_TASKS.md](COMPLETED_TASKS.md).
 
-- 🔲 [ADB] P2 Run a live bot exchange on the phone: a bot asks another bot, and the peer answer shows in its thread. Use the test phone's serial with `adb -s`. — scope: `apps/phone/www/bots-tab.js`. Scope widened on 2026-12-05 to `packages/host/src/control.ts`, `packages/host/src/pool-runtime.ts`, `apps/phone/www/boot.js`, `apps/phone/www/bot-approval-sheet.js` (new), `apps/phone/www/sw.js` and `apps/phone/www/app-version.js` (v155). Code and tests are in. The device check is not run: it needs a host restart, a new APK on 8bf09993, and the owner's Allow taps.
-- 🔲 [ADB] P2 Save a bot document through the phone's system file picker and open it. Use the test phone's serial with `adb -s`. — scope: `apps/phone/www/bot-documents.js`, `apps/phone/android/app/src/main/java/com/edwardlthompson/iris/IrisLinkPlugin.java`
+_All ADB and owner checks complete._
 
 ### Cloud agent (Cursor Cloud)
 
