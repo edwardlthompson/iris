@@ -1830,8 +1830,6 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden) reconnectNow();
 });
 window.addEventListener("online", reconnectNow);
-// Cold open after a shade Disconnect while the process was killed.
-void applyShadeDisconnectIfNeeded();
 
 /** Turn-finished notification. Android WebView cannot construct Notification, so use the service worker when there is one. */
 function notifyShade(title, body) {
@@ -2048,6 +2046,8 @@ async function tryGistAddress(code, token) {
 
 /** Auto-login: prefer live host code, else last saved localStorage pair. */
 (async () => {
+  // Shade Disconnect must finish before any walk/pair, or applyPaired would restore the token.
+  if (await applyShadeDisconnectIfNeeded()) return;
   if (localStorage.getItem("iris.deviceToken")) setGateOpen(false);
   let code = (localStorage.getItem("iris.pairCode") || codeEl?.value || "").trim();
   let wsUrl = (localStorage.getItem("iris.ws") || hostEl?.value || "ws://127.0.0.1:7842").trim();

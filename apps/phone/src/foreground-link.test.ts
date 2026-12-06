@@ -66,9 +66,9 @@ describe("the link service says why it stops, and starts from the last good rung
   });
 
   it("exposes Disconnect on the ongoing link notification", () => {
-    expect(methodBody(service, "private NotificationCompat\\.Builder linkBuilder\\(String text\\)")).toMatch(
-      /addAction\(0, "Disconnect"/,
-    );
+    expect(
+      methodBody(service, "private NotificationCompat\\.Builder linkBuilder\\(String text\\)"),
+    ).toMatch(/addAction\(0, "Disconnect"/);
     expect(service).toMatch(/ACTION_DISCONNECT/);
   });
 

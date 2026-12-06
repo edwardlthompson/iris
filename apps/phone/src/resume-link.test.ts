@@ -115,6 +115,13 @@ describe("the page checks the native link when the app comes back", () => {
     );
   });
 
+  it("awaits shade Disconnect before auto-login so a walk cannot restore the token", () => {
+    expect(boot).toMatch(
+      /Auto-login:[\s\S]*?if \(await applyShadeDisconnectIfNeeded\(\)\) return;/,
+    );
+    expect(boot).not.toMatch(/void applyShadeDisconnectIfNeeded\(\);/);
+  });
+
   it("keeps the pair path free of awaits", () => {
     expect(functionBody(boot, "applyPaired")).not.toMatch(/\bawait\b/);
   });
