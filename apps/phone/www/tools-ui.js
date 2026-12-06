@@ -680,7 +680,7 @@ export function renderUsageBar(el, usage, { onOpen } = {}) {
           ? `<span class="uSep">—</span><span class="uSep">/</span><span class="${c7.cls}">${n7}</span>`
           : `<span class="${c5.cls}">${n5}</span><span class="uSep">/</span><span class="${c7.cls}">${n7}</span>`
         : `<span class="${c7.cls}">${n7}%</span>`;
-      return `<button type="button" class="uChip${p.stale ? " uStale" : ""}" data-usage-chip="${esc(g.key)}" title="${esc(title)}" aria-label="${esc(title)}">${appMark(g.mark)}${quotaRingSvg(n5, n7, h5Dis)}<span class="uMeta"><span class="uName">${esc(g.label)}</span><span class="uNums">${nums}</span></span></button>`;
+      return `<button type="button" class="uChip${p.stale ? " uStale ringStale" : ""}" data-usage-chip="${esc(g.key)}" title="${esc(title)}" aria-label="${esc(title)}">${appMark(g.mark)}${quotaRingSvg(n5, n7, h5Dis)}<span class="uMeta"><span class="uName">${esc(g.label)}</span><span class="uNums">${nums}</span></span></button>`;
     })
     .join("");
   el.onclick = (ev) => {

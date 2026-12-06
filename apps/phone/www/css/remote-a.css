@@ -295,4 +295,5 @@
   }
   /* A meter showing an old reading from a closed app is dimmed, so no one reads it as live. */
   .uChip.uStale { opacity: 0.62; }
+  .uChip.ringStale svg circle { stroke-dasharray: 4 3; }
   .escalateBtn { margin-top: 6px; padding: 6px 12px; min-height: 44px; border-radius: 999px; border: 1px solid #3a3f49; background: transparent; color: #aab0bb; font-size: 12px; }

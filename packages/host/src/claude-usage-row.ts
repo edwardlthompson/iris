@@ -38,8 +38,9 @@ export function claudeUsageRow({
   now,
 }: ClaudeUsageRowInput): ClaudeUsageRow | null {
   if (!reading && !claudeAuthed) return null;
+  const pct = (v: number | null): string => (v == null ? "?" : `${v}%`);
   const readingText = reading
-    ? `Session ${reading.sessionLeft}% left · week ${reading.weekLeft}% left${reading.stale ? " (last reading)" : ""}`
+    ? `Session ${pct(reading.sessionLeft)} left · week ${pct(reading.weekLeft)} left${reading.stale ? " (last reading)" : ""}`
     : "Pro · sign in with the Claude Code CLI to load remaining tokens";
   return {
     id: "claude",

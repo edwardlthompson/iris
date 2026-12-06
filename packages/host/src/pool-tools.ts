@@ -1,10 +1,29 @@
-import { exec, execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { promisify } from "node:util";
 import { lockedRepo } from "./workspace-lock.js";
 import { readDiff, readNamedFile } from "./workspace-file.js";
+
+function killPidTree(pid: number): void {
+  if (process.platform === "win32") {
+    try {
+      spawn("taskkill", ["/PID", String(pid), "/T", "/F"], {
+        windowsHide: true,
+        stdio: "ignore",
+      }).unref();
+    } catch {
+      /* ignore */
+    }
+  } else {
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch {
+      /* ignore */
+    }
+  }
+}
 export {
   deleteLockedFile,
   editLockedFile,
@@ -13,8 +32,64 @@ export {
   resolveLockedPath,
 } from "./pool-agent-tools.js";
 
-const execAsync = promisify(exec);
 const execFileAsync = promisify(execFile);
+
+function runChildWithAbort(
+  command: string,
+  args: string[],
+  opts: { cwd: string; shell: boolean; signal?: AbortSignal | undefined; timeoutMs?: number },
+): Promise<string> {
+  return new Promise((resolvePromise) => {
+    if (opts.signal?.aborted) {
+      resolvePromise("Command failed: Stopped by user.");
+      return;
+    }
+    const child = spawn(command, args, {
+      cwd: opts.cwd,
+      shell: opts.shell,
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let out = "";
+    let settled = false;
+    const finish = (text: string) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      opts.signal?.removeEventListener("abort", onAbort);
+      resolvePromise(text);
+    };
+    const killNow = () => {
+      if (child.pid) killPidTree(child.pid);
+      try {
+        child.kill("SIGKILL");
+      } catch {
+        /* ignore */
+      }
+    };
+    const onAbort = () => {
+      killNow();
+      finish("Command failed: Stopped by user.");
+    };
+    opts.signal?.addEventListener("abort", onAbort, { once: true });
+    const timer = setTimeout(() => {
+      killNow();
+      finish(`Command failed: Timed out after ${Math.round((opts.timeoutMs ?? 120_000) / 1000)}s.`);
+    }, opts.timeoutMs ?? 120_000);
+
+    const append = (chunk: Buffer) => {
+      if (out.length < 16_000) out += chunk.toString("utf8");
+    };
+    child.stdout?.on("data", append);
+    child.stderr?.on("data", append);
+    child.on("error", (err) => finish(`Command failed: ${err.message}`.slice(0, 4000)));
+    child.on("close", (code) => {
+      const clean = out.trim();
+      if (code === 0) finish(clean.slice(0, 8000) || "(no output)");
+      else finish(`Command failed: ${clean || `exit ${code ?? "null"}`}`.slice(0, 4000));
+    });
+  });
+}
 
 const ALLOW = [
   ["git", "status"],
@@ -83,41 +158,26 @@ export async function applyLockedDiff(diff: string, root = lockedRepo().path): P
 export async function runLockedCommand(
   cmd: string,
   root = lockedRepo().path,
-  opts?: { turbo?: boolean | undefined; allowWorktree?: boolean | undefined },
+  opts?: {
+    turbo?: boolean | undefined;
+    allowWorktree?: boolean | undefined;
+    signal?: AbortSignal | undefined;
+  },
 ): Promise<string> {
   if (!opts?.allowWorktree && resolve(root) !== resolve(lockedRepo().path))
     return "Rejected: command root is not the lock.";
   if (opts?.turbo) {
     const trimmed = cmd.trim();
     if (!trimmed) return "Rejected: empty command.";
-    try {
-      const { stdout, stderr } = await execAsync(trimmed, {
-        cwd: root,
-        windowsHide: true,
-        timeout: 120_000,
-        maxBuffer: 2_000_000,
-      });
-      return `${stdout}${stderr}`.trim().slice(0, 8000) || "(no output)";
-    } catch (err) {
-      const e = err as { stdout?: string; stderr?: string; message?: string };
-      const out = `${e.stdout || ""}${e.stderr || ""}`.trim();
-      return `Command failed: ${out || e.message || String(err)}`.slice(0, 4000);
-    }
+    return runChildWithAbort(trimmed, [], { cwd: root, shell: true, signal: opts.signal });
   }
   const argv = matchCommand(cmd);
   if (!argv) return "Rejected: command is not allowlisted.";
-  try {
-    const { stdout, stderr } = await execFileAsync(argv[0]!, argv.slice(1), {
-      cwd: root,
-      windowsHide: true,
-      shell: process.platform === "win32",
-      timeout: 120_000,
-      maxBuffer: 2_000_000,
-    });
-    return `${stdout}${stderr}`.trim().slice(0, 8000) || "(no output)";
-  } catch (err) {
-    return `Command failed: ${err instanceof Error ? err.message : String(err)}`.slice(0, 500);
-  }
+  return runChildWithAbort(argv[0]!, argv.slice(1), {
+    cwd: root,
+    shell: process.platform === "win32",
+    signal: opts?.signal,
+  });
 }
 
 export async function writeLockedFile(

@@ -83,4 +83,15 @@ describe("pool tools", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it("kills a running child command immediately when AbortSignal fires", async () => {
+    const ctl = new AbortController();
+    setTimeout(() => ctl.abort(), 120);
+    const out = await runLockedCommand('node -e "setTimeout(() => {}, 15000)"', process.cwd(), {
+      turbo: true,
+      allowWorktree: true,
+      signal: ctl.signal,
+    });
+    expect(out).toContain("Stopped by user");
+  });
 });

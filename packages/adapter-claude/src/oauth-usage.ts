@@ -8,8 +8,10 @@ import { claudeCliVersion } from "./cli-runtime.js";
  * from the stored time each time it is shown, and never stored as text.
  */
 export interface ClaudeUsageSnapshot {
-  sessionLeft: number;
-  weekLeft: number;
+  /** Null when the body had no 5-hour window; the dial shows unknown rather than a borrowed figure. */
+  sessionLeft: number | null;
+  /** Null when the body had no weekly window. */
+  weekLeft: number | null;
   reset5h: string | null;
   reset7d: string | null;
   /** When the reading was taken, in epoch milliseconds. */
@@ -53,13 +55,16 @@ function snapshotFrom(raw: unknown): ClaudeUsageSnapshot | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
   const { sessionLeft, weekLeft } = r;
-  if (typeof sessionLeft !== "number" || typeof weekLeft !== "number") return null;
-  if (!Number.isFinite(sessionLeft) || !Number.isFinite(weekLeft)) return null;
+  if (sessionLeft !== null && typeof sessionLeft !== "number") return null;
+  if (weekLeft !== null && typeof weekLeft !== "number") return null;
+  if (typeof sessionLeft === "number" && !Number.isFinite(sessionLeft)) return null;
+  if (typeof weekLeft === "number" && !Number.isFinite(weekLeft)) return null;
+  if (sessionLeft === null && weekLeft === null) return null;
   const at = typeof r.fetchedAt === "number" ? r.fetchedAt : typeof r.at === "number" ? r.at : NaN;
   if (!Number.isFinite(at)) return null;
   return {
-    sessionLeft: clampPct(sessionLeft),
-    weekLeft: clampPct(weekLeft),
+    sessionLeft: typeof sessionLeft === "number" ? clampPct(sessionLeft) : null,
+    weekLeft: typeof weekLeft === "number" ? clampPct(weekLeft) : null,
     reset5h: absoluteTime(r.reset5h),
     reset7d: absoluteTime(r.reset7d),
     fetchedAt: at,
@@ -145,8 +150,8 @@ export function parseClaudeUsageBody(body: unknown, now = Date.now()): ClaudeUsa
   const weekLeft = leftPct(rec.seven_day, limWeekly?.percent);
   if (sessionLeft == null && weekLeft == null) return null;
   return {
-    sessionLeft: sessionLeft ?? weekLeft ?? 0,
-    weekLeft: weekLeft ?? sessionLeft ?? 0,
+    sessionLeft,
+    weekLeft,
     reset5h: absoluteTime(rec.five_hour?.resets_at ?? limSession?.resets_at),
     reset7d: absoluteTime(rec.seven_day?.resets_at ?? limWeekly?.resets_at),
     fetchedAt: now,
@@ -200,10 +205,15 @@ export function usageUserAgent(): Promise<string> {
  * When the live request fails, the last reading (kept in memory, or on disk across a restart) is returned
  * marked stale, with its time, so the meter shows its age rather than a number that looks current.
  * The login is never refreshed here, and the credentials file is never written.
+ * `force` skips the minute throttle so a manual refresh always hits the live endpoint.
  */
-export async function claudeOauthUsage(): Promise<ClaudeUsageReading | null> {
+export async function claudeOauthUsage(opts?: {
+  force?: boolean;
+}): Promise<ClaudeUsageReading | null> {
   const now = Date.now();
-  if (memCache && now - memCache.fetchedAt < USAGE_TTL_MS) return { ...memCache, stale: false };
+  if (!opts?.force && memCache && now - memCache.fetchedAt < USAGE_TTL_MS)
+    return { ...memCache, stale: false };
+  if (opts?.force && inflight) await inflight.catch(() => null);
   if (!inflight) {
     inflight = fetchLiveClaudeUsage(now)
       .then((fresh): ClaudeUsageReading | null => {

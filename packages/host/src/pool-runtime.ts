@@ -699,6 +699,7 @@ export async function runPoolTurn(
         : await runLockedCommand(cmdStr, workRoot, {
             turbo: opts?.turbo,
             allowWorktree: isWorktree,
+            signal: controller.signal,
           });
       failed = result.startsWith("Command failed:");
       if (!failed && /typecheck|test|lint|verify|check/i.test(cmdStr)) ranVerifyCmd = true;

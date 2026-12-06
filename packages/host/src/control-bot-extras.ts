@@ -267,12 +267,14 @@ export async function handleBotExtraMessage(
       if (process.platform === "win32") {
         const ps = [
           "Add-Type -AssemblyName System.Windows.Forms;",
+          "$f = New-Object System.Windows.Forms.Form; $f.TopMost = $true; $f.StartPosition = 'Manual'; $f.Location = New-Object System.Drawing.Point(-32000,-32000); $f.ShowInTaskbar = $false;",
           "$d = New-Object System.Windows.Forms.SaveFileDialog;",
           `$d.InitialDirectory = '${dlDir.replace(/'/g, "''")}';`,
           `$d.FileName = '${safeName.replace(/'/g, "''")}';`,
           "$d.Filter = 'All files (*.*)|*.*';",
           "$d.Title = 'Save Iris Document';",
-          "if ($d.ShowDialog() -eq 'OK') { Write-Output $d.FileName } else { Write-Output '__CANCEL__' }",
+          "if ($d.ShowDialog($f) -eq 'OK') { Write-Output $d.FileName } else { Write-Output '__CANCEL__' }",
+          "$f.Dispose();",
         ].join(" ");
         try {
           const { stdout } = await execFileAsync(

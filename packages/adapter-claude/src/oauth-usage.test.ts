@@ -117,6 +117,66 @@ describe("Claude usage: stored times, not stored text", () => {
     expect(fetchFn).toHaveBeenCalledTimes(1);
     expect(again).toMatchObject({ stale: false, fetchedAt: NOW });
   });
+
+  it("force bypasses the minute throttle and hits the live endpoint again", async () => {
+    const fetchFn = stubFetch(async () => okResponse(LIVE_BODY));
+    const { claudeOauthUsage } = await usageModule();
+    await claudeOauthUsage();
+    vi.setSystemTime(NOW + 10_000);
+    const forced = await claudeOauthUsage({ force: true });
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+    expect(forced).toMatchObject({ stale: false, fetchedAt: NOW + 10_000 });
+  });
+});
+
+describe("Claude usage: a window the body does not report stays unknown", () => {
+  it("keeps a missing weekly window as null instead of borrowing the session figure", async () => {
+    const { parseClaudeUsageBody } = await usageModule();
+    const snap = parseClaudeUsageBody({ five_hour: { utilization: 4, resets_at: FIVE_H } }, NOW);
+    expect(snap).toEqual({
+      sessionLeft: 96,
+      weekLeft: null,
+      reset5h: FIVE_H,
+      reset7d: null,
+      fetchedAt: NOW,
+    });
+  });
+
+  it("keeps a missing session window as null instead of borrowing the weekly figure", async () => {
+    const { parseClaudeUsageBody } = await usageModule();
+    const snap = parseClaudeUsageBody({ seven_day: { utilization: 60, resets_at: SEVEN_D } }, NOW);
+    expect(snap).toEqual({
+      sessionLeft: null,
+      weekLeft: 40,
+      reset5h: null,
+      reset7d: SEVEN_D,
+      fetchedAt: NOW,
+    });
+  });
+
+  it("round-trips a null window through the disk cache", async () => {
+    writeCache({
+      sessionLeft: 96,
+      weekLeft: null,
+      reset5h: FIVE_H,
+      reset7d: null,
+      fetchedAt: NOW - 60_000,
+    });
+    stubFetch(async () => new Response("down", { status: 503 }));
+    const { claudeOauthUsage } = await usageModule();
+    expect(await claudeOauthUsage()).toMatchObject({
+      stale: true,
+      sessionLeft: 96,
+      weekLeft: null,
+    });
+  });
+
+  it("drops a cache file with neither window", async () => {
+    writeCache({ sessionLeft: null, weekLeft: null, fetchedAt: NOW - 60_000 });
+    stubFetch(async () => new Response("down", { status: 503 }));
+    const { claudeOauthUsage } = await usageModule();
+    expect(await claudeOauthUsage()).toBeNull();
+  });
 });
 
 describe("Claude usage: a failed request keeps the last reading, marked stale", () => {
