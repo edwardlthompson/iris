@@ -36,6 +36,7 @@ import { renderBriefingCard, shouldAlertTurnEvent } from "./briefing-card.js";
 import { renderPreviewPane } from "./preview-ui.js";
 import { loadRepoPreset, saveRepoPreset } from "./repo-switcher.js";
 import {
+  consumePendingUnpair,
   ensureNativeLink,
   isNativeApp,
   isNativeLinkRunning,
@@ -1475,6 +1476,7 @@ function bindSocket(socket) {
       paintQueue();
       if (msg.reason === "fingerprint_mismatch") {
         localStorage.removeItem("iris.deviceToken");
+        void stopNativeLink();
         queued = [];
         queueRestorePending = false;
         paintQueue();
@@ -1805,18 +1807,31 @@ const resumeWalk = singleFlight((token) => {
     quietResume = false;
   });
 });
+async function applyShadeDisconnectIfNeeded() {
+  if (!(await consumePendingUnpair())) return false;
+  unpair();
+  setStatusMsg("Disconnected");
+  return true;
+}
+
 function reconnectNow() {
-  const token = localStorage.getItem("iris.deviceToken") || "";
-  if (!token) return;
-  // Android: the native service can end while the app is away, so check it on return. Not awaited: the walk does not wait for it.
-  void ensureNativeLink(savedRungs(), token, savedGist());
-  if (ws) return;
-  void resumeWalk(token);
+  void (async () => {
+    // Shade Disconnect may have cleared the native prefs while the WebView was paused.
+    if (await applyShadeDisconnectIfNeeded()) return;
+    const token = localStorage.getItem("iris.deviceToken") || "";
+    if (!token) return;
+    // Android: the native service can end while the app is away, so check it on return. Not awaited: the walk does not wait for it.
+    void ensureNativeLink(savedRungs(), token, savedGist());
+    if (ws) return;
+    void resumeWalk(token);
+  })();
 }
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) reconnectNow();
 });
 window.addEventListener("online", reconnectNow);
+// Cold open after a shade Disconnect while the process was killed.
+void applyShadeDisconnectIfNeeded();
 
 /** Turn-finished notification. Android WebView cannot construct Notification, so use the service worker when there is one. */
 function notifyShade(title, body) {

@@ -46,6 +46,19 @@ export function notificationHint(perms, { tried = false } = {}) {
   return "Shows a message when a reply is ready or the agent needs you.";
 }
 
+/**
+ * Hint under Stay connected (battery Unrestricted). Without it, OEM killers can drop the host link overnight.
+ */
+export function unrestrictedHint(perms, { tried = false } = {}) {
+  if (perms?.unrestricted) {
+    return "Android keeps Iris connected in the background until you Disconnect.";
+  }
+  if (tried) {
+    return "Still restricted. Set Iris to Unrestricted in app settings, or the link may die overnight.";
+  }
+  return "Required for a reliable background link. Without it, Android may kill Iris while you are away.";
+}
+
 /** The text for each state the host reports for remote access (RemoteStatus.state). */
 const REMOTE_TEXT = {
   off: "Off. Iris reaches your computer only on the home network.",

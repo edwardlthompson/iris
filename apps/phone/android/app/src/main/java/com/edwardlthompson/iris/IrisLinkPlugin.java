@@ -86,6 +86,17 @@ public class IrisLinkPlugin extends Plugin {
     call.resolve();
   }
 
+  /**
+   * True once after a shade Disconnect so the WebView can clear {@code iris.deviceToken}.
+   * Consuming clears the flag.
+   */
+  @PluginMethod
+  public void consumePendingUnpair(PluginCall call) {
+    JSObject out = new JSObject();
+    out.put("pending", IrisLinkService.consumePendingUnpair(getContext()));
+    call.resolve(out);
+  }
+
   @PluginMethod
   public void status(PluginCall call) {
     JSObject out = new JSObject();

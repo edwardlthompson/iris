@@ -11,7 +11,12 @@ import {
   requestNativeNotifications,
   requestNativeUnrestricted,
 } from "./native-link.js";
-import { notificationHint, onboardingState, remoteAccess } from "./onboarding-state.js";
+import {
+  notificationHint,
+  onboardingState,
+  remoteAccess,
+  unrestrictedHint,
+} from "./onboarding-state.js";
 import { cliBlockHtml, escapeHtml, summaryText } from "./cli-setup-model.js";
 import { confirmLines, missingTools, progressLabel, resultSummary } from "./cli-install-model.js";
 
@@ -22,6 +27,9 @@ const SIGNED_KEY = "iris.cliSignedIn";
 let cliSend = null;
 let cliLatest = null;
 let cliAskedAt = 0;
+/** Stay connected / Unrestricted was tapped at least once, so a refusal can point to settings. */
+let unrestrictedTried = false;
+
 /** The notifications Allow was tapped at least once in this sheet, so a refusal can say where to fix it. */
 let notifyTried = false;
 
@@ -132,7 +140,7 @@ function paint(perms, url = "") {
       ) +
       row(
         "Stay connected",
-        "Lets Android keep Iris connected in the background (battery optimization off).",
+        unrestrictedHint(perms, { tried: unrestrictedTried }),
         perms.unrestricted,
         "unrestricted",
       ) +
@@ -168,8 +176,10 @@ async function onOnboardingClick(ev) {
     await requestNativeNotifications();
     await refresh();
   } else if (action === "unrestricted") {
+    unrestrictedTried = true;
     await requestNativeUnrestricted();
-    // Android shows its own dialog; the sheet refreshes when the app is back in view.
+    await refresh();
+    // Android may also show its own dialog; the sheet refreshes again when the app is back in view.
   } else if (action === "settings") {
     await openNativeSettings();
   } else if (action === "cliRecheck") {

@@ -2,6 +2,10 @@
 
 > Archive of finished BUILD_PLAN items.
 
+## Stay connected until Disconnect (2026-12-06)
+
+- ✅ [AGENT][CLOUD] Shade Disconnect on link notification; `LinkBootReceiver` after boot/update; dataSync `onTimeout` rearm; Unrestricted copy; no OkHttp evict while connected; fingerprint_mismatch stops native link — scope: `apps/phone/android`, `apps/phone/www`, `docs/features/android-background-link.md`
+
 ## Images gallery Save / Delete / Retry / Upscale (2026-12-06)
 
 Gate: `pnpm typecheck`, `pnpm lint`, vitest image-store/runner/service + images-gallery-menu.

@@ -8,6 +8,10 @@
 4. Returning from the background keeps the screen and the composer draft, and does not reopen onboarding.
 5. The native service runs as a `remoteMessaging` foreground service on Android 15 and later, which the six-hour `dataSync` limit does not apply to, and as `dataSync` below that (Sprint 24, row 12).
 6. A cold open reconnects to the rung that paired last, not the top of the remote order, and a return checks the native service without restarting a live one (Sprint 24, row 12).
+7. The ongoing link notification offers **Disconnect**; tapping it stops the native socket and clears pairing on next open (same end state as ⋯ → Disconnect).
+8. After reboot or APK update, `LinkBootReceiver` restarts the link when pairing prefs are still saved; Disconnect clears those prefs so boot stays quiet.
+9. On API 29–34, a `dataSync` six-hour `onTimeout` schedules a one-minute rearm from saved prefs instead of staying down until the next manual open.
+10. Onboarding **Stay connected** copy treats battery Unrestricted as required for overnight reliability.
 
 ## Smoke scenario
 
@@ -33,6 +37,7 @@
 
 - `IrisLinkService` (Android foreground service) holds its own socket to the host while the app is in the background, so turn-finished notifications still arrive.
 - It tries the host rungs in order (tunnel, LAN, adb loopback), rotates on failure, backs off after a full cycle, reconnects on network change, and sends a ping every 20 s.
+- The ongoing “Host connection” notice includes a **Disconnect** action; `LinkBootReceiver` restarts from saved prefs after `BOOT_COMPLETED` / `MY_PACKAGE_REPLACED`.
 - It reconnects only when its configuration changes; a start with the same configuration leaves a live socket alone.
 - The host sends its current rungs with `paired`. The phone and the service save them, so a changed tunnel URL (a quick tunnel changes on every cloudflared restart) reaches the phone the next time it connects on any rung.
 - The Android bundle's `pair-code.json` is never read as live: it is a build-time snapshot and can hold a dead tunnel URL.
@@ -45,6 +50,7 @@ Automated: yes (run from the repo root):
 
 ```powershell
 pnpm --filter ./apps/phone exec vitest run
+
 ```
 
 Covers `onboarding-state.js` (permission rules, Settings override, refusal hint), `single-flight.js` (one reconnect walk at a time), `list-sort.js`, and `native-link.js` (paired rung list, rung order).
@@ -78,7 +84,6 @@ Measured on 30 Nov 2026, on an Android 17 (SDK 37) phone running the build from 
 |---|---|
 | Warm return: 10 minutes in the background with the screen on, then reopened | The same service instance throughout (`lastStartId=1` in all three dumps, with the same createTime). No `IrisLink` line in the 11 minutes the log covers. No page socket created or closed. The page sent and received nothing for 544 seconds, from about 21:57 to 22:06, and resumed on return. That fits a paused WebView, but the watcher reads the socket, not the renderer, so the freeze itself is not measured. |
 | Cold page open with a live service: the activity finished with Back, then the app reopened (the service keeps the process alive) | The page's socket went from a Tailscale rung, to the tunnel, to the LAN in about 12 seconds (below). The native service did not restart: its instance was the same, and its `lastStartId` went from 1 to 2 on the page's `start` call. It logged no link change. |
-
 Cold open, in order, counted from the reopen:
 
 1. Tailscale rung (the first rung of the remote order): closed after the 8-second connect timeout. Its creation came before the watcher attached, so this step is inferred from the timing.
@@ -103,7 +108,6 @@ Measured on 30 Nov 2026 on the Android 17 (SDK 37) phone, with the Sprint 24 bui
 | Cold open at 22:16 (the app started at 22:16:48.834) | The page's first socket was the LAN rung, created 57 ms after the watcher attached. The watcher saw no other page socket in its run. The service's `start` call came at 22:16:48.962, with the same URLs and token. The log shows no link line from 22:16:43 to 22:17:36, so the live socket was not dropped or paired again. |
 | Return after the 10-minute background run | One `IrisLink.status` call at 22:28:10, and no `start` call. The service's createTime and `lastStartId=3` match the before, background and after dumps, so it is the same instance. |
 | The rung each side is on | At the reopen the service's status reported the tunnel rung, connected. The page was on the LAN rung. Each side keeps its own last good rung (the service in its preferences, the page in its saved `iris.ws`), so they can differ. Both stayed connected. |
-
 The service was created at about 22:14:07, when the Sprint 24 build first ran. It had no saved rung, so it began at the top of its list, as designed. Its pairing log falls before the capture started, so the logs do not show the rung it paired on first. `lastStartId=3` counts its starts: the first at creation, then 22:15:06 and 22:16:48. Those two later starts left the live socket alone.
 
 Not run: a six-hour wait, so the six-hour limit is not measured here. The type change rests on the platform rule for `dataSync` and on the reported type. Also not run: a cold start after the process was killed.
@@ -118,7 +122,6 @@ The 10-minute background run on the Sprint 24 build: the screen on, the app left
 | Native link | No `IrisLink` line in the window: no `link down`, no `paired on`, no restart. The service instance was the same throughout. The status at the reopen reported connected. |
 | Page socket | No socket was created or closed. The page's traffic stopped at 22:19:04, about a minute after Home (84 sent and 85 received from 22:18:08 on). Nothing was sent or received for 9 minutes 7 seconds, until the reopen. The page then sent three frames within a millisecond. The watcher reads the socket, not the renderer: the silence and the burst at resume fit a paused WebView, but the freeze itself is not measured. |
 | Screen | `mHoldScreenWindow` names the Iris window in front, is `null` after Home, and names the Iris window again after the reopen. |
-
 Not run: the 30-second timeout test (see `keep-awake.md`), which needs the owner's OK to change the screen timeout and the stay-on setting. Not run: the sleep check after the app is left, and the screen-off case, since the phone has a PIN and only its owner can unlock it.
 
 Repeat: steps 3 and 4 of "Device validation (manual)", then leave the app in the background for 10 minutes. Compare `adb -s <serial> shell dumpsys activity services com.edwardlthompson.iris` before and after, and check `adb -s <serial> logcat -d -v time` for `IrisLink` lines.

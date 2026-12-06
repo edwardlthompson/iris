@@ -80,6 +80,21 @@ export async function stopNativeLink() {
   }
 }
 
+/**
+ * Shade Disconnect sets a native flag. Consume it once so the WebView can clear the device token
+ * and show the pair gate — same end state as ⋯ → Disconnect.
+ */
+export async function consumePendingUnpair() {
+  const p = plugin();
+  if (!p?.consumePendingUnpair) return false;
+  try {
+    const out = await p.consumePendingUnpair();
+    return out?.pending === true;
+  } catch {
+    return false;
+  }
+}
+
 /** True while the native service holds the host socket (Android app only). */
 export function isNativeLinkRunning() {
   return running && plugin() !== null;

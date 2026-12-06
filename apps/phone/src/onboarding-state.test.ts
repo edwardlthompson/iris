@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { notificationHint, onboardingState, permissionsComplete } from "../www/onboarding-state.js";
+import {
+  notificationHint,
+  onboardingState,
+  permissionsComplete,
+  unrestrictedHint,
+} from "../www/onboarding-state.js";
 import { singleFlight } from "../www/single-flight.js";
 
 const none = { notifications: false, unrestricted: false };
@@ -46,6 +51,21 @@ describe("notificationHint", () => {
 
   it("drops the warning once notifications are allowed", () => {
     expect(notificationHint({ notifications: true }, { tried: true })).not.toMatch(/app settings/);
+  });
+});
+
+describe("unrestrictedHint", () => {
+  it("warns that the overnight link may die when still restricted after a try", () => {
+    expect(unrestrictedHint(notifyOnly, { tried: true })).toMatch(/Unrestricted/);
+    expect(unrestrictedHint(notifyOnly, { tried: true })).toMatch(/overnight/);
+  });
+
+  it("says the background link needs Unrestricted before the first try", () => {
+    expect(unrestrictedHint(none, { tried: false })).toMatch(/Required/);
+  });
+
+  it("confirms Disconnect is the stop when Unrestricted is on", () => {
+    expect(unrestrictedHint(all, { tried: true })).toMatch(/until you Disconnect/);
   });
 });
 

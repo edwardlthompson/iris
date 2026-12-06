@@ -42,6 +42,15 @@ public class IrisLinkServiceTest {
   }
 
   @Test
+  public void treatsSavedUrlsAndTokenAsStillPaired() {
+    org.junit.Assert.assertTrue(
+        IrisLinkService.savedConfigLooksPaired("tok", "[\"ws://10.0.0.7:7842\"]"));
+    org.junit.Assert.assertFalse(IrisLinkService.savedConfigLooksPaired("", "[\"ws://x\"]"));
+    org.junit.Assert.assertFalse(IrisLinkService.savedConfigLooksPaired("tok", "[]"));
+    org.junit.Assert.assertFalse(IrisLinkService.savedConfigLooksPaired(null, null));
+  }
+
+  @Test
   public void ordersLanFirstThenTheTunnelsThenLoopback() {
     List<String[]> rungs = new ArrayList<>();
     rungs.add(new String[] {"loopback", "ws://127.0.0.1:7842"});

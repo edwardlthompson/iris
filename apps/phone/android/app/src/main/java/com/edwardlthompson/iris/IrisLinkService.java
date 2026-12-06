@@ -1,5 +1,6 @@
 package com.edwardlthompson.iris;
 
+import android.app.AlarmManager;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
@@ -47,6 +48,8 @@ public class IrisLinkService extends Service {
   static final String TAG = "IrisLink";
   static final String ACTION_START = "com.edwardlthompson.iris.link.START";
   static final String ACTION_STOP = "com.edwardlthompson.iris.link.STOP";
+  /** Shade action: same as Disconnect in the app — stop the link and clear pairing on next open. */
+  static final String ACTION_DISCONNECT = "com.edwardlthompson.iris.link.DISCONNECT";
   /** Notification quick action: Allow or Deny a pending tool approval. */
   static final String ACTION_APPROVAL = "com.edwardlthompson.iris.link.APPROVAL";
   static final String EXTRA_URLS = "urls";
@@ -55,14 +58,19 @@ public class IrisLinkService extends Service {
   static final String EXTRA_APPROVAL_ID = "approvalId";
   static final String EXTRA_APPROVAL_DECISION = "approvalDecision";
   static final String PREFS = "iris_link";
+  /** Set when Disconnect comes from the shade so the WebView can clear iris.deviceToken. */
+  static final String KEY_PENDING_UNPAIR = "pending_unpair";
   static final String CH_LINK = "iris-link";
   static final String CH_TURNS = "iris-turns";
   static final String CH_APPROVALS = "iris-approvals";
   static final int NOTE_LINK = 7001;
   static final int NOTE_TURN = 7002;
   static final int NOTE_APPROVAL = 7003;
+  static final int REQ_REARM = 7101;
   static final long PAIR_TIMEOUT_MS = 10_000L;
   static final long WATCHDOG_MS = 30_000L;
+  /** After a dataSync six-hour timeout, try again shortly so the link is not dead until the next open. */
+  static final long REARM_AFTER_TIMEOUT_MS = 60_000L;
 
   private static volatile boolean appForeground = false;
   private static volatile IrisLinkService instance;
@@ -142,6 +150,39 @@ public class IrisLinkService extends Service {
     context.startService(intent);
   }
 
+  /** True when urls + token look like a live pairing (not Disconnect'ed). */
+  static boolean savedConfigLooksPaired(String token, String urlsJson) {
+    return token != null && !token.isEmpty() && urlsJson != null && urlsJson.length() > 2;
+  }
+
+  /** True when a paired config is still saved (user has not Disconnect'ed). */
+  static boolean hasSavedConfig(Context context) {
+    SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    return savedConfigLooksPaired(p.getString("token", ""), p.getString("urls", "[]"));
+  }
+
+  /**
+   * Restarts the link from saved prefs after boot, an update, or a system timeout.
+   * No-op when the user already Disconnect'ed (prefs cleared).
+   */
+  static void restartFromSavedConfig(Context context) {
+    if (!hasSavedConfig(context)) return;
+    Intent intent = new Intent(context, IrisLinkService.class).setAction(ACTION_START);
+    if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent);
+    else context.startService(intent);
+  }
+
+  /**
+   * Consumes a shade-Disconnect flag so the WebView can clear {@code iris.deviceToken}.
+   * Returns true once, then clears the flag.
+   */
+  static boolean consumePendingUnpair(Context context) {
+    SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    if (!p.getBoolean(KEY_PENDING_UNPAIR, false)) return false;
+    p.edit().remove(KEY_PENDING_UNPAIR).apply();
+    return true;
+  }
+
   // ---- lifecycle -----------------------------------------------------------------------
 
   @Override
@@ -158,10 +199,24 @@ public class IrisLinkService extends Service {
 
   @Override
   public int onStartCommand(Intent intent, int flags, int startId) {
-    if (intent != null && ACTION_STOP.equals(intent.getAction())) {
-      prefs().edit().clear().apply();
+    if (intent != null
+        && (ACTION_STOP.equals(intent.getAction()) || ACTION_DISCONNECT.equals(intent.getAction()))) {
+      boolean fromShade = ACTION_DISCONNECT.equals(intent.getAction());
+      SharedPreferences.Editor ed = prefs().edit().clear();
+      if (fromShade) ed.putBoolean(KEY_PENDING_UNPAIR, true);
+      ed.apply();
+      cancelRearm();
       shutdown();
       stopForeground(true);
+      if (fromShade) {
+        Intent open = new Intent(this, MainActivity.class);
+        open.setFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK
+                | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        open.putExtra("iris_unpair", true);
+        startActivity(open);
+      }
       stopSelf();
       return START_NOT_STICKY;
     }
@@ -197,6 +252,7 @@ public class IrisLinkService extends Service {
       return START_NOT_STICKY;
     }
     startAsForeground();
+    cancelRearm();
     registerNetworkCallback();
     handler.removeCallbacks(watchdog);
     handler.postDelayed(watchdog, WATCHDOG_MS);
@@ -306,15 +362,45 @@ public class IrisLinkService extends Service {
   }
 
   /**
-   * Android 15+ ends a dataSync or mediaProcessing service after six hours in a day. The link stays down until the app
-   * opens again, and the page starts it from the foreground. Logged, so the stop shows in logcat.
+   * Android 14 and below end a dataSync service after six hours in a day. Prefs stay so we can rearm;
+   * Android 15+ uses remoteMessaging and should not hit this path.
    */
   @Override
   public void onTimeout(int startId, int fgsType) {
-    Log.w(TAG, "foreground-service time limit reached (type " + fgsType + "); the link stops until the app opens");
+    Log.w(
+        TAG,
+        "foreground-service time limit reached (type "
+            + fgsType
+            + "); scheduling rearm while pairing is still saved");
     shutdown();
     stopForeground(true);
+    scheduleRearm();
     stopSelf(startId);
+  }
+
+  private void scheduleRearm() {
+    if (!hasSavedConfig(this)) return;
+    AlarmManager am = (AlarmManager) getSystemService(ALARM_SERVICE);
+    if (am == null) return;
+    Intent intent = new Intent(this, IrisLinkService.class).setAction(ACTION_START);
+    int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+    PendingIntent pi = PendingIntent.getService(this, REQ_REARM, intent, flags);
+    long at = SystemClock.elapsedRealtime() + REARM_AFTER_TIMEOUT_MS;
+    try {
+      am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pi);
+      Log.i(TAG, "rearm scheduled in " + (REARM_AFTER_TIMEOUT_MS / 1000) + "s");
+    } catch (RuntimeException e) {
+      Log.w(TAG, "could not schedule rearm", e);
+    }
+  }
+
+  private void cancelRearm() {
+    AlarmManager am = (AlarmManager) getSystemService(ALARM_SERVICE);
+    if (am == null) return;
+    Intent intent = new Intent(this, IrisLinkService.class).setAction(ACTION_START);
+    int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+    PendingIntent pi = PendingIntent.getService(this, REQ_REARM, intent, flags);
+    am.cancel(pi);
   }
 
   /**
@@ -703,7 +789,14 @@ public class IrisLinkService extends Service {
         .setOngoing(true)
         .setOnlyAlertOnce(true)
         .setPriority(NotificationCompat.PRIORITY_LOW)
-        .setVisibility(NotificationCompat.VISIBILITY_PRIVATE);
+        .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+        .addAction(0, "Disconnect", disconnectActionIntent());
+  }
+
+  private PendingIntent disconnectActionIntent() {
+    Intent intent = new Intent(this, IrisLinkService.class).setAction(ACTION_DISCONNECT);
+    int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+    return PendingIntent.getService(this, 13, intent, flags);
   }
 
   private void updateLinkNote(String text) {
@@ -827,7 +920,8 @@ public class IrisLinkService extends Service {
   @Override
   public void onTrimMemory(int level) {
     super.onTrimMemory(level);
-    if (level >= TRIM_MEMORY_UI_HIDDEN && client != null) {
+    // Evicting the pool while paired flaps the host socket. Only clear idle connections when disconnected.
+    if (level >= TRIM_MEMORY_UI_HIDDEN && client != null && !connected) {
       client.connectionPool().evictAll();
     }
   }

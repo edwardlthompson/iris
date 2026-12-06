@@ -101,7 +101,7 @@ describe("boot.js queue persistence", () => {
 
   it("drops the saved queue when the host fingerprint no longer matches", () => {
     expect(boot).toMatch(
-      /reason === "fingerprint_mismatch"\) \{[^}]*?queued = \[\];[^}]*?paintQueue\(\);/,
+      /reason === "fingerprint_mismatch"\) \{[\s\S]*?stopNativeLink\(\);[\s\S]*?queued = \[\];/,
     );
   });
 
