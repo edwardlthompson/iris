@@ -14,7 +14,8 @@ New-Item -ItemType Directory -Force -Path $tempDir, $OutDir | Out-Null
 $env:TEMP = $tempDir
 $env:TMP = $tempDir
 
-$py = Join-Path $ComfyDir "venv\Scripts\python.exe"
+$py = Join-Path $ComfyDir ".venv\Scripts\python.exe"
+if (-not (Test-Path $py)) { $py = Join-Path $ComfyDir "venv\Scripts\python.exe" }
 if (-not (Test-Path $py)) { $py = "python" }
 $mainPy = Join-Path $ComfyDir "main.py"
 if (-not (Test-Path $mainPy)) {
