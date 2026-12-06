@@ -1,17 +1,20 @@
 import type { Capabilities } from "@iris/protocol";
 
-/** Antigravity needs the desktop IDE running (B6 / Sprint 14). */
+/**
+ * Live Antigravity path is `agy acp` (headless CLI). The IDE CDP adapter remains for optional window busy / fallback.
+ * thought_level maps to effortSelect; `agy usage --json` covers quotaReporting.
+ */
 export const ANTIGRAVITY_CAPABILITIES: Capabilities = {
-  headless: false,
+  headless: true,
   streaming: true,
   toolApproval: true,
   imageInput: false,
   planMode: true,
   modelSelect: true,
-  effortSelect: false,
+  effortSelect: true,
   resume: true,
   costReporting: false,
-  quotaReporting: false,
+  quotaReporting: true,
   worktree: false,
   baseUrlOverride: false,
 };

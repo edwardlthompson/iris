@@ -18,6 +18,8 @@ export type UsageProduct = {
   asOf?: number | null | undefined;
   /** Kept in the list for routing, but not shown on the phone. */
   hidden?: boolean | undefined;
+  /** Prepaid dollar balance left (Venice). Chip shows dollars instead of a plan %. */
+  remainingUsd?: number | null | undefined;
 };
 
 export type UsageSnapshot = {

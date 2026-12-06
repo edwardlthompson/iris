@@ -40,6 +40,37 @@ export type VeniceLiveInventory = {
   nextEpochBegins: string | null;
 };
 
+/** Venice has no weekly/hourly window — only a prepaid balance. Warn / top up around this floor. */
+export const VENICE_RECHARGE_AT_USD = 10;
+
+/**
+ * Soft ring fill for Venice: full when the balance covers a typical top-up ($25), empty at $0.
+ * The chip shows the dollar amount; this only colours the ring.
+ */
+export const VENICE_RING_FULL_USD = 25;
+
+/** Remaining-dollar display and a soft ring %, plus a low-balance note when under the recharge floor. */
+export function veniceMeterFromBalance(usd: number | null): {
+  remainingUsd: number | null;
+  d7Left: number | null;
+  models: string;
+  low: boolean;
+} {
+  if (usd == null || !Number.isFinite(usd)) {
+    return { remainingUsd: null, d7Left: null, models: "Connected", low: false };
+  }
+  const remainingUsd = Math.max(0, usd);
+  const d7Left = Math.max(
+    0,
+    Math.min(100, Math.round((remainingUsd / VENICE_RING_FULL_USD) * 100)),
+  );
+  const low = remainingUsd < VENICE_RECHARGE_AT_USD;
+  const models = low
+    ? `$${remainingUsd.toFixed(2)} left · recharge at $${VENICE_RECHARGE_AT_USD}`
+    : `$${remainingUsd.toFixed(2)} USD remaining`;
+  return { remainingUsd, d7Left, models, low };
+}
+
 let veniceCache: { at: number; data: VeniceLiveInventory } | null = null;
 
 /** Fetch live Venice models + balance/epoch from Venice API (60s TTL cache). */

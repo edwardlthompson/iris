@@ -81,6 +81,14 @@ public class ControlCryptoTest {
     ControlCrypto.sessionKey("0123456789abcdef", "not-a-nonce");
   }
 
+  @Test
+  public void sealsAndOpensAControlMessage() throws Exception {
+    Map<String, String> c = loadCases(VECTORS).get(0);
+    byte[] key = ControlCrypto.sessionKey(c.get("token"), c.get("nonceHex"));
+    byte[] sealed = ControlCrypto.seal(key, "{\"type\":\"approval\",\"decision\":\"Allow\"}");
+    assertEquals("{\"type\":\"approval\",\"decision\":\"Allow\"}", ControlCrypto.open(key, sealed));
+  }
+
   private static void assertRefused(byte[] key, byte[] sealed) {
     try {
       ControlCrypto.open(key, sealed);

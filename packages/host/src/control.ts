@@ -88,6 +88,7 @@ import {
   requestPhoneApproval,
   requestTimedPhoneApproval,
   settleApproval,
+  denyAllPending,
   BOT_APPROVAL_TIMEOUT_MS,
 } from "./approvals.js";
 import { deviceTokenOk, issueDeviceToken, matchDeviceProof } from "./devices.js";
@@ -1386,10 +1387,14 @@ export function createControlHandler(deps: ControlDeps) {
 
     if (msg.type === "stop") {
       // The phone's Stop ends the command-line run, Claude run, and Venice pool run in progress.
+      denyAllPending("Deny");
       stopCliRuns();
       interruptActiveClaude();
       interruptActivePool();
+      setPromptStage(null);
       broadcast({ type: "plan_update", steps: [] });
+      // Tell the phone the card can drop now; turnsInFlight still drains in the prompt finally block.
+      broadcast({ type: "run_stopped" });
       return;
     }
 
@@ -2406,6 +2411,9 @@ export function createControlHandler(deps: ControlDeps) {
               const out = await runCliPrompt({
                 spec,
                 level: approval,
+                levelNow: async () =>
+                  parseApprovalLevel((await readPrefs(files.prefs)).approval) ??
+                  DEFAULT_APPROVAL_LEVEL,
                 text: withReplyStyle(prompt),
                 cwd: lock.path,
                 chatKey: activeChat.get(ws) ?? "unified",
@@ -2482,15 +2490,22 @@ export function createControlHandler(deps: ControlDeps) {
                 detail: out.text.slice(0, 4000) || `Stopped: ${out.stopReason}`,
               });
               finishLegStream(streamId, out.text, out.stopReason, turnUsage ?? undefined);
-              publishTurnNotice(
-                `Iris · ${CLI_LEG_LABELS[cliLeg]}`,
-                out.text.slice(0, 180) || "Reply ready",
-              );
+              // Cancelled by Stop: do not toast "Reply ready" or look like a finished answer.
+              if (out.stopReason !== "cancelled") {
+                publishTurnNotice(
+                  `Iris · ${CLI_LEG_LABELS[cliLeg]}`,
+                  out.text.slice(0, 180) || "Reply ready",
+                );
+              }
               broadcast({
                 type: "turn_complete",
                 leg: cliLeg,
                 model: pick.label,
-                text: (out.text || "Reply ready").slice(0, 180),
+                stopReason: out.stopReason,
+                text:
+                  out.stopReason === "cancelled"
+                    ? "Stopped"
+                    : (out.text || "Reply ready").slice(0, 180),
               });
               pushFilesRefresh();
               void pushChat(ws, activeChat.get(ws));

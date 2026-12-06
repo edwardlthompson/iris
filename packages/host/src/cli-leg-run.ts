@@ -17,6 +17,8 @@ export type CliConfigFor = NonNullable<AcpTurnOptions["configFor"]>;
 export type CliLegRunInput = {
   spec: CliLegSpec;
   level: ApprovalLevel;
+  /** Re-reads the ladder each permission so a Turbo switch mid-turn (or prefs sync) takes effect. */
+  levelNow?: () => ApprovalLevel | Promise<ApprovalLevel>;
   prompt: string;
   cwd: string;
   resumeSessionId?: string | null;
@@ -53,7 +55,8 @@ export function runCliLegTurn(input: CliLegRunInput): AcpTurnHandle {
     authMethodId: spec.authMethodId,
     idleTimeoutMs: input.idleTimeoutMs ?? CLI_IDLE_TIMEOUT_MS,
     decide: async (request: PermissionRequest) => {
-      if (!needsPhoneApproval(level, request.toolCall.kind)) return "allow";
+      const current = input.levelNow ? await input.levelNow() : level;
+      if (!needsPhoneApproval(current, request.toolCall.kind)) return "allow";
       return (await input.askPhone(summarizeRequest(request), request)) ? "allow" : "reject";
     },
     ...(input.onUpdate ? { onUpdate: input.onUpdate } : {}),

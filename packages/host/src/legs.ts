@@ -23,7 +23,7 @@ import { creditHolds } from "./credit-memory.js";
 import { applyUsageHolds, familyOf } from "./quota-holds.js";
 import { readActionsMinutes } from "./actions-minutes.js";
 import { claudeUsageRow } from "./claude-usage-row.js";
-import { fetchVeniceLiveInventory } from "./venice-featured.js";
+import { fetchVeniceLiveInventory, veniceMeterFromBalance } from "./venice-featured.js";
 import { readVeniceKey } from "./venice-key.js";
 import {
   chooseVeniceModels,
@@ -368,23 +368,23 @@ export async function snapshotLegs() {
     veniceKey ? recallVeniceModels(veniceHome()) : [],
   );
   if (veniceKey) {
-    const usd =
-      veniceLive?.usdBalance != null ? `$${veniceLive.usdBalance.toFixed(2)} USD` : "Connected";
+    const meter = veniceMeterFromBalance(veniceLive?.usdBalance ?? null);
+    const diem =
+      veniceLive?.diemBalance != null && Number.isFinite(veniceLive.diemBalance)
+        ? ` · ${veniceLive.diemBalance.toFixed(2)} DIEM`
+        : "";
     const cnt = veniceLive?.models?.length ? ` · ${veniceLive.models.length} models` : "";
-    const reset = veniceLive?.nextEpochBegins ? veniceLive.nextEpochBegins.slice(0, 10) : "credits";
     usage.products.push({
       id: "venice",
       program: "venice",
       label: "Venice",
       name: "Venice",
-      models: `${usd}${cnt}`,
+      models: `${meter.models}${diem}${cnt}`,
       h5Left: null,
-      d7Left:
-        veniceLive?.usdBalance != null
-          ? Math.min(100, Math.round(veniceLive.usdBalance * 10))
-          : 100,
-      reset7d: reset,
+      d7Left: meter.d7Left,
+      reset7d: meter.low ? `recharge @ $10` : "prepaid",
       h5Disabled: true,
+      remainingUsd: meter.remainingUsd,
     });
   }
   applyCliMeters({

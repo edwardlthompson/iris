@@ -28,8 +28,10 @@ function fixedProbe(running: boolean): IdeProbe {
 }
 
 describe("@iris/adapter-antigravity capabilities", () => {
-  it("advertises headless:false (IDE required)", () => {
-    expect(ANTIGRAVITY_CAPABILITIES.headless).toBe(false);
+  it("advertises the headless CLI path Iris uses for prompts", () => {
+    expect(ANTIGRAVITY_CAPABILITIES.headless).toBe(true);
+    expect(ANTIGRAVITY_CAPABILITIES.quotaReporting).toBe(true);
+    expect(ANTIGRAVITY_CAPABILITIES.effortSelect).toBe(true);
     expect(ANTIGRAVITY_CAPABILITIES.toolApproval).toBe(true);
   });
 });

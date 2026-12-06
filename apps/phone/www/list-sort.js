@@ -21,8 +21,11 @@ export function normalizeProgramSort(value) {
   return PROGRAM_SORTS.includes(value) ? value : DEFAULT_PROGRAM_SORT;
 }
 
-/** Remaining share of a program's meter, 0–100, or null when it has no meter. Weekly first, then 5-hour. */
+/** Remaining share of a program's meter, 0–100, or null when it has no meter. Weekly first, then 5-hour. Prepaid dollars sort by remainingUsd when present. */
 export function remainingPct(item) {
+  if (item?.remainingUsd != null && Number.isFinite(Number(item.remainingUsd))) {
+    return Number(item.remainingUsd);
+  }
   const raw = item?.d7Left ?? item?.h5Left;
   if (raw == null || !Number.isFinite(Number(raw))) return null;
   return Number(raw);

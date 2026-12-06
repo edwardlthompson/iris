@@ -658,12 +658,18 @@ export function renderUsageBar(el, usage, { onOpen } = {}) {
       const h5Dis = Boolean(p.h5Disabled);
       const n5 = has5 ? Math.max(0, Math.min(100, Math.round(p.h5Left))) : null;
       const n7 = p.d7Left == null ? null : Math.max(0, Math.min(100, Math.round(p.d7Left)));
+      const usd =
+        p.remainingUsd != null && Number.isFinite(Number(p.remainingUsd))
+          ? Number(p.remainingUsd)
+          : null;
       const c5 = has5 && !h5Dis ? leftColor(n5) : null;
       const c7 = leftColor(n7 ?? 0);
       // A kept reading shows its age instead of the numbers. The ring still shows the last values.
       const kept = Boolean(p.stale && p.asOf != null);
       const title = kept
         ? staleTooltip(p)
+        : usd != null
+          ? `${p.name || p.label}: $${usd.toFixed(2)} remaining`
         : has5
         ? h5Dis
           ? `${p.name || p.label}: 5h paused, period ${n7}% left`
@@ -673,6 +679,8 @@ export function renderUsageBar(el, usage, { onOpen } = {}) {
           : `${p.name || p.label}: ${n7}% left`;
       const nums = kept
         ? esc(staleLabel(p.asOf, Date.now()))
+        : usd != null
+          ? `<span class="${c7.cls}">$${usd.toFixed(2)}</span>`
         : n7 == null
         ? `<span class="uSep">—</span>`
         : has5
@@ -724,9 +732,16 @@ export function showUsageSheet(usage) {
       const h5Dis = Boolean(p.h5Disabled);
       const n5 = has5 ? Math.max(0, Math.min(100, Math.round(p.h5Left))) : null;
       const n7 = p.d7Left == null ? null : Math.max(0, Math.min(100, Math.round(p.d7Left)));
+      const usd =
+        p.remainingUsd != null && Number.isFinite(Number(p.remainingUsd))
+          ? Number(p.remainingUsd)
+          : null;
       const c5 = has5 && !h5Dis ? leftColor(n5) : null;
       const c7 = leftColor(n7 ?? 0);
-      const row7 = n7 == null
+      const row7 =
+        usd != null
+          ? `<div class="uBarRow"><span class="uBarWin">$</span><div class="uBarTrack"><div class="uBarFill" style="width:${n7 ?? 0}%;background:${c7.stroke}"></div></div><span class="uBarPct ${c7.cls}">$${usd.toFixed(2)} left</span><span class="uBarRst">↻ ${esc(p.reset7d || "prepaid")}</span></div>`
+        : n7 == null
         ? `<div class="uBarRow"><span class="uBarWin">plan</span><div class="uBarTrack"></div><span class="uBarPct">No meter</span></div>`
         : `<div class="uBarRow"><span class="uBarWin">${p.id === "actions" ? "min" : "7d"}</span><div class="uBarTrack"><div class="uBarFill" style="width:${n7}%;background:${c7.stroke}"></div></div><span class="uBarPct ${c7.cls}">${n7}% left</span><span class="uBarRst">↻ ${esc(p.reset7d || "period")}</span></div>`;
       const row5 = has5

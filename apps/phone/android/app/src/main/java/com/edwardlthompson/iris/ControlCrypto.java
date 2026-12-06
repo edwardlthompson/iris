@@ -2,6 +2,7 @@ package com.edwardlthompson.iris;
 
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
+import java.security.SecureRandom;
 import java.util.Arrays;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -41,6 +42,17 @@ final class ControlCrypto {
     byte[] tag = Arrays.copyOfRange(sealed, NONCE_LEN, NONCE_LEN + TAG_LEN);
     byte[] ciphertext = Arrays.copyOfRange(sealed, NONCE_LEN + TAG_LEN, sealed.length);
     return new String(XSalsa20Poly1305.open(key, nonce, tag, ciphertext), StandardCharsets.UTF_8);
+  }
+
+  /** Seals plaintext as nonce(24) || tag(16) || ciphertext under the session key. */
+  static byte[] seal(byte[] key, String plaintext) throws GeneralSecurityException {
+    byte[] nonce = new byte[NONCE_LEN];
+    new SecureRandom().nextBytes(nonce);
+    byte[] body = XSalsa20Poly1305.seal(key, nonce, plaintext.getBytes(StandardCharsets.UTF_8));
+    byte[] out = new byte[NONCE_LEN + body.length];
+    System.arraycopy(nonce, 0, out, 0, NONCE_LEN);
+    System.arraycopy(body, 0, out, NONCE_LEN, body.length);
+    return out;
   }
 
   static byte[] unhex(String hex) {

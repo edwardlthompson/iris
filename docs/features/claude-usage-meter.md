@@ -29,7 +29,6 @@ Sprint 27, row 30. The Claude Code chip shows the plan's remaining session and w
 | Age, chip label and tooltip for a kept reading (pure) | `apps/phone/www/usage-stale.js` |
 | The chip | `apps/phone/www/tools-ui.js` (`renderUsageBar`) |
 | Tests | the files above, plus `packages/adapter-claude/src/adapter.test.ts` |
-
 ## Tests
 
 - Automated: yes. `pnpm exec vitest run packages/adapter-claude packages/host/src/claude-usage-row.test.ts` and `pnpm --filter ./apps/phone exec vitest run src/usage-stale.test.ts src/sw-assets.test.ts`
@@ -50,5 +49,8 @@ Sprint 27, row 30. The Claude Code chip shows the plan's remaining session and w
 
 ## Open items
 
-- The usage request still sends `User-Agent: claude-code/2.1.0`. The installed CLI is 2.1.331. Confirm that the endpoint accepts this value before relying on it.
 - The age text updates when the host sends usage again, not on a timer. The chip does not tick between refreshes.
+
+## CLI poll (2026-12-06)
+
+Live readings prefer `claude -p "/usage" --output-format json` (same bars as the terminal; zero tokens). Absolute reset times still come from `GET /api/oauth/usage` when available. Parser: `packages/adapter-claude/src/cli-usage.ts`.

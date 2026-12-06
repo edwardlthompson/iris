@@ -15,6 +15,9 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.os.VibratorManager;
 import android.util.Log;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
@@ -44,14 +47,20 @@ public class IrisLinkService extends Service {
   static final String TAG = "IrisLink";
   static final String ACTION_START = "com.edwardlthompson.iris.link.START";
   static final String ACTION_STOP = "com.edwardlthompson.iris.link.STOP";
+  /** Notification quick action: Allow or Deny a pending tool approval. */
+  static final String ACTION_APPROVAL = "com.edwardlthompson.iris.link.APPROVAL";
   static final String EXTRA_URLS = "urls";
   static final String EXTRA_TOKEN = "token";
   static final String EXTRA_GIST = "gist";
+  static final String EXTRA_APPROVAL_ID = "approvalId";
+  static final String EXTRA_APPROVAL_DECISION = "approvalDecision";
   static final String PREFS = "iris_link";
   static final String CH_LINK = "iris-link";
   static final String CH_TURNS = "iris-turns";
+  static final String CH_APPROVALS = "iris-approvals";
   static final int NOTE_LINK = 7001;
   static final int NOTE_TURN = 7002;
+  static final int NOTE_APPROVAL = 7003;
   static final long PAIR_TIMEOUT_MS = 10_000L;
   static final long WATCHDOG_MS = 30_000L;
 
@@ -155,6 +164,14 @@ public class IrisLinkService extends Service {
       stopForeground(true);
       stopSelf();
       return START_NOT_STICKY;
+    }
+    if (intent != null && ACTION_APPROVAL.equals(intent.getAction())) {
+      String id = intent.getStringExtra(EXTRA_APPROVAL_ID);
+      String decision = intent.getStringExtra(EXTRA_APPROVAL_DECISION);
+      if (id != null && decision != null) sendApprovalDecision(id, decision);
+      NotificationManagerCompat.from(this).cancel("iris-approval", NOTE_APPROVAL);
+      // Keep the foreground link service running; do not rebuild the socket from a tap.
+      return running ? START_STICKY : START_NOT_STICKY;
     }
     // Remember the running configuration: a start with the same config must not drop a live socket.
     List<String> previousUrls = new ArrayList<>(urls);
@@ -493,11 +510,15 @@ public class IrisLinkService extends Service {
       case "needs_you": {
         // The agent is waiting for an answer from the user.
         String waitText = msg.optString("summary", msg.optString("text", ""));
-        notifyTurn("Iris · needs you", waitText.isEmpty() ? "The agent is waiting for you." : waitText);
+        String id = msg.optString("id", "");
+        notifyApproval(
+            "Iris · needs you",
+            waitText.isEmpty() ? "The agent is waiting for you." : waitText,
+            id);
         break;
       }
       case "approval": {
-        notifyTurn("Iris · approval needed", "The agent is waiting for you.");
+        notifyApproval("Iris · approval needed", "The agent is waiting for you.", msg.optString("id", ""));
         break;
       }
       default:
@@ -658,6 +679,11 @@ public class IrisLinkService extends Service {
         new NotificationChannel(CH_LINK, "Host connection", NotificationManager.IMPORTANCE_LOW));
     nm.createNotificationChannel(
         new NotificationChannel(CH_TURNS, "Turn finished", NotificationManager.IMPORTANCE_HIGH));
+    NotificationChannel approvals =
+        new NotificationChannel(CH_APPROVALS, "Approvals", NotificationManager.IMPORTANCE_HIGH);
+    approvals.enableVibration(true);
+    approvals.setVibrationPattern(new long[] {0, 120, 80, 120});
+    nm.createNotificationChannel(approvals);
   }
 
   private void startAsForeground() {
@@ -707,6 +733,83 @@ public class IrisLinkService extends Service {
       nm.notify("iris-turn", NOTE_TURN, b.build());
     } catch (SecurityException ignored) {
       /* notification permission was revoked */
+    }
+  }
+
+  /**
+   * Allow/Deny prompt: always vibrate, and post a high-priority notice with quick actions. The shade actions work
+   * even when the WebView is paused, because this service holds the sealed socket.
+   */
+  private void notifyApproval(String title, String body, String approvalId) {
+    vibrateAttention();
+    NotificationManagerCompat nm = NotificationManagerCompat.from(this);
+    Log.i(TAG, "notify approval " + title + " enabled=" + nm.areNotificationsEnabled());
+    if (!nm.areNotificationsEnabled()) return;
+    NotificationCompat.Builder b = new NotificationCompat.Builder(this, CH_APPROVALS)
+        .setSmallIcon(R.mipmap.ic_launcher)
+        .setContentTitle(title)
+        .setContentText(body)
+        .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
+        .setContentIntent(openAppIntent())
+        .setAutoCancel(true)
+        .setPriority(NotificationCompat.PRIORITY_HIGH)
+        .setCategory(NotificationCompat.CATEGORY_ALARM)
+        .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+        .setVibrate(new long[] {0, 120, 80, 120});
+    if (approvalId != null && !approvalId.isEmpty()) {
+      b.addAction(0, "Allow", approvalActionIntent(approvalId, "Allow", 11));
+      b.addAction(0, "Deny", approvalActionIntent(approvalId, "Deny", 12));
+    }
+    try {
+      nm.notify("iris-approval", NOTE_APPROVAL, b.build());
+    } catch (SecurityException ignored) {
+      /* notification permission was revoked */
+    }
+  }
+
+  private PendingIntent approvalActionIntent(String id, String decision, int requestCode) {
+    Intent intent = new Intent(this, IrisLinkService.class).setAction(ACTION_APPROVAL);
+    intent.putExtra(EXTRA_APPROVAL_ID, id);
+    intent.putExtra(EXTRA_APPROVAL_DECISION, decision);
+    int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+    return PendingIntent.getService(this, requestCode, intent, flags);
+  }
+
+  private void vibrateAttention() {
+    try {
+      Vibrator vibrator;
+      if (Build.VERSION.SDK_INT >= 31) {
+        VibratorManager vm = (VibratorManager) getSystemService(VIBRATOR_MANAGER_SERVICE);
+        vibrator = vm == null ? null : vm.getDefaultVibrator();
+      } else {
+        vibrator = (Vibrator) getSystemService(VIBRATOR_SERVICE);
+      }
+      if (vibrator == null || !vibrator.hasVibrator()) return;
+      if (Build.VERSION.SDK_INT >= 26) {
+        vibrator.vibrate(VibrationEffect.createWaveform(new long[] {0, 120, 80, 120}, -1));
+      } else {
+        vibrator.vibrate(new long[] {0, 120, 80, 120}, -1);
+      }
+    } catch (RuntimeException ignored) {
+      /* no vibrator permission or device */
+    }
+  }
+
+  /** Seals an approval decision on the link socket so the host can settle the waiter without opening the app. */
+  private void sendApprovalDecision(String id, String decision) {
+    WebSocket ws = socket;
+    byte[] key = sessionKey;
+    if (ws == null || key == null || !connected) {
+      Log.w(TAG, "approval tap dropped: not connected");
+      return;
+    }
+    try {
+      JSONObject msg = new JSONObject().put("type", "approval").put("id", id).put("decision", decision);
+      byte[] sealed = ControlCrypto.seal(key, msg.toString());
+      ws.send(ByteString.of(sealed));
+      Log.i(TAG, "approval " + decision + " sent for " + id);
+    } catch (Exception e) {
+      Log.w(TAG, "could not seal approval decision", e);
     }
   }
 

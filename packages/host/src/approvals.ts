@@ -55,3 +55,10 @@ export function settleApproval(id: string, decision: string): boolean {
 export function approvalPending(id: string): boolean {
   return pending.has(id);
 }
+
+/** Ends every open approval as Deny (or the given label). Used when the owner hits Stop. */
+export function denyAllPending(decision = "Deny"): number {
+  const ids = [...pending.keys()];
+  for (const id of ids) settleApproval(id, decision);
+  return ids.length;
+}

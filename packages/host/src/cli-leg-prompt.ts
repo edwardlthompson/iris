@@ -11,6 +11,8 @@ export type CliStreamEvent = { kind: string; at: number; [key: string]: unknown 
 export type CliPromptInput = {
   spec: CliLegSpec;
   level: ApprovalLevel;
+  /** Re-reads the ladder each permission so Turbo takes effect without restarting the turn. */
+  levelNow?: () => ApprovalLevel | Promise<ApprovalLevel>;
   text: string;
   cwd: string;
   /** The chat this prompt belongs to. Each chat resumes its own ACP session. */
@@ -46,6 +48,7 @@ export async function runCliPrompt(input: CliPromptInput): Promise<AcpTurnResult
   const handle = runCliLegTurn({
     spec: input.spec,
     level: input.level,
+    ...(input.levelNow ? { levelNow: input.levelNow } : {}),
     prompt: input.text,
     cwd: input.cwd,
     resumeSessionId: resume,

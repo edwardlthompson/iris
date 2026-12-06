@@ -187,6 +187,8 @@ let sending = false;
 let holdRun = false;
 let sawBusy = false;
 let holdSince = 0;
+/** True after the owner hits Stop until the host confirms the run ended. Ignores busy rebound. */
+let userStopped = false;
 let queued = [];
 let qSeq = 0;
 // A queue saved before a drop or restart waits for the host to report idle, then sends on its own.
@@ -411,7 +413,8 @@ function paintQueue() {
         sending = false;
         holdRun = false;
         sawBusy = false;
-        queued = [];
+        userStopped = true;
+        // Keep the queued prompts: Stop cancels the active run only.
         planSteps = [];
         ws?.send(JSON.stringify({ type: "stop" }));
         void playHaptic("stop");
@@ -598,7 +601,16 @@ function applyShared(prefs) {
 }
 
 function pushPrefs() {
-  ws?.send(JSON.stringify({ type: "prefs", preset, model: pickedModel, leg: activeLeg }));
+  // Approval must travel with the other prefs: otherwise the phone can show Turbo while the host still asks.
+  ws?.send(
+    JSON.stringify({
+      type: "prefs",
+      preset,
+      model: pickedModel,
+      leg: activeLeg,
+      approval,
+    }),
+  );
 }
 
 function pushTiers() {
@@ -1011,7 +1023,19 @@ function bindSocket(socket) {
           ws?.send(JSON.stringify({ type: "file", name }));
         },
       });
+    } else if (msg.type === "run_stopped") {
+      userStopped = true;
+      holdRun = false;
+      sawBusy = false;
+      sending = false;
+      holdSince = 0;
+      idlePollCount = 0;
+      setRunStage("");
+      paintQueue();
+      setStatusMsg("Stopped");
     } else if (msg.type === "turn_complete") {
+      const wasStopped = userStopped || msg.stopReason === "cancelled";
+      userStopped = false;
       holdRun = false;
       sawBusy = false;
       sending = false;
@@ -1020,6 +1044,7 @@ function bindSocket(socket) {
       paintQueue();
       flushQueue();
       if (
+        !wasStopped &&
         shouldAlertTurnEvent("turn_complete", {
           quietActive: Boolean(lastBudgetSummary?.config?.quietHours?.enabled),
         }) &&
@@ -1248,7 +1273,8 @@ function bindSocket(socket) {
       });
     } else if (msg.type === "run_stage") {
       // Live stage from the host (Sending, Routing, Starting, working). Each one keeps the card up until turn_complete.
-      if (msg.stage) {
+      // After Stop, ignore stage flaps so the card does not bounce back while cancel drains.
+      if (msg.stage && !userStopped) {
         setRunStage(msg.stage);
         holdRun = true;
         if (!holdSince) holdSince = Date.now();
@@ -1265,7 +1291,7 @@ function bindSocket(socket) {
       }
       renderChat(msg.items || [], itemsEl, emptyEl, {
         // Up from the moment the prompt is sent until the final reply (turn_complete clears holdRun).
-        busy: Boolean(msg.busy) || holdRun,
+        busy: userStopped ? false : Boolean(msg.busy) || holdRun,
         busySince: msg.busySince || null,
         activity: msg.activity || "",
         activeLabel,
@@ -1298,7 +1324,8 @@ function bindSocket(socket) {
           sending = false;
           holdRun = false;
           sawBusy = false;
-          queued = [];
+          userStopped = true;
+          // Keep the queued prompts: Stop cancels the active run only.
           ws?.send(JSON.stringify({ type: "stop" }));
           void playHaptic("stop");
           paintQueue();
@@ -1308,11 +1335,18 @@ function bindSocket(socket) {
       });
       activeRunners = Array.isArray(msg.runners) ? msg.runners : [];
       if (msg.runStage) setRunStage(msg.runStage);
-      if (msg.busy) {
+      if (msg.busy && !userStopped) {
         holdRun = true;
         sawBusy = true;
         idlePollCount = 0;
         paintQueue();
+      } else if (!msg.busy && userStopped) {
+        userStopped = false;
+        holdRun = false;
+        sawBusy = false;
+        sending = false;
+        paintQueue();
+        flushQueue();
       } else if (holdRun && sawBusy) {
         idlePollCount += 1;
         // Only a long quiet stretch clears the run here (about two minutes of idle polls). The host's turn_complete ends it normally.

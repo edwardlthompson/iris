@@ -25,6 +25,12 @@ export {
   type ClaudeUsageSnapshot,
 } from "./oauth-usage.js";
 export {
+  claudeCliUsage,
+  parseClaudeCliUsageText,
+  usageTextFromCliOutput,
+  leftFromUsedPct,
+} from "./cli-usage.js";
+export {
   ClaudeSession,
   type ApprovalChannel,
   type SessionResult,

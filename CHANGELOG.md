@@ -8,8 +8,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.7.0](https://github.com/edwardlthompson/iris/compare/v0.6.0...v0.7.0) (2026-12-05)
+### Fixed
 
+* **usage:** Claude meters prefer `claude -p /usage`; Venice chip shows remaining USD (recharge @ $10)
+* **stop:** Keep queued prompts, kill ACP trees immediately, deny pending approvals, no false "Reply ready"
+* **approvals:** Push Turbo prefs to host; Android vibrates and offers Allow/Deny notification actions
+
+### Changed
+
+* **antigravity:** Capability table matches headless CLI + quota; gap list in `docs/specs/antigravity-parity-gaps.md`
+
+## [0.7.0](https://github.com/edwardlthompson/iris/compare/v0.6.0...v0.7.0) (2026-12-05)
 
 ### Added
 
@@ -73,7 +82,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * **ux:** add budget guardrails, savings tracker, quiet hours digest, Why pills, and bot pack export/import ([39faeae](https://github.com/edwardlthompson/iris/commit/39faeae65a980f6445a87647cbc5c70a56af1ada))
 * **ux:** add budget guardrails, savings tracker, quiet hours digest, Why pills, and bot pack export/import ([f2cdc1e](https://github.com/edwardlthompson/iris/commit/f2cdc1e2571b7e19772e4d281ef0652eb60954be))
 
-
 ### Fixed
 
 * **android:** pin the Compose BOM back to 2026.09.00 ([b242d8a](https://github.com/edwardlthompson/iris/commit/b242d8a02a214eea2c44626208d1d178d7090738))
@@ -105,7 +113,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * **update:** show up-to-date dialog and suppress donate note during install ([5c3492b](https://github.com/edwardlthompson/iris/commit/5c3492b50ff4a6f4718c1d42993215ecc053514f))
 
 ## [0.5.0](https://github.com/edwardlthompson/iris/compare/v0.4.0...v0.5.0) (2026-12-02)
-
 
 ### Added
 
@@ -189,13 +196,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.13.2](https://github.com/edwardlthompson/agent-project-bootstrap/compare/v1.13.1...v1.13.2) (2026-11-22)
 
-
 ### Fixed
 
 * **docs:** blank lines around PARALLEL_AGENT_SCOPES tables (MD058) ([cfa3748](https://github.com/edwardlthompson/agent-project-bootstrap/commit/cfa3748523e4370c34ee32a24197269edfae2af9))
 
 ## [1.13.1](https://github.com/edwardlthompson/agent-project-bootstrap/compare/v1.13.0...v1.13.1) (2026-11-19)
-
 
 ### Fixed
 
@@ -206,11 +211,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.13.0](https://github.com/edwardlthompson/agent-project-bootstrap/compare/v1.12.1...v1.13.0) (2026-11-09)
 
-
 ### Added
 
 * **argus:** foundation, rules, fleet, YOLO, and remote console ([291815f](https://github.com/edwardlthompson/agent-project-bootstrap/commit/291815f76fc517917f16a939f52864907caf7653))
-
 
 ### Fixed
 
@@ -219,7 +222,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * **deps:** clear web npm audit findings for glob/minimatch ([84bc7b4](https://github.com/edwardlthompson/agent-project-bootstrap/commit/84bc7b43fc52193838a8ea5c234706111a956a6f))
 
 ## [1.12.1](https://github.com/edwardlthompson/agent-project-bootstrap/compare/v1.12.0...v1.12.1) (2026-11-06)
-
 
 ### Fixed
 
@@ -252,12 +254,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.10.0](https://github.com/edwardlthompson/agent-project-bootstrap/compare/v1.9.0...v1.10.0) (2026-10-16)
 
-
 ### Added
 
 * **agents:** shape workflow, preferences, and commercial golden path ([146878a](https://github.com/edwardlthompson/agent-project-bootstrap/commit/146878a2ed79c50df77811f89a43064badec9ede))
 * **branding:** ship parent handshake logo and child /brand playbook ([08ac840](https://github.com/edwardlthompson/agent-project-bootstrap/commit/08ac84007be8069376cc29b6f211ea8c369e54cb))
-
 
 ### Fixed
 

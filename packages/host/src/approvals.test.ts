@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   approvalPending,
+  denyAllPending,
   requestPhoneApproval,
   requestTimedPhoneApproval,
   settleApproval,
@@ -28,5 +29,14 @@ describe("phone approvals", () => {
     const answer = requestTimedPhoneApproval("a3", () => {}, 50);
     settleApproval("a3", "Allow");
     await expect(answer).resolves.toBe("Allow");
+  });
+
+  it("denies every open approval when Stop clears the board", async () => {
+    const a = requestPhoneApproval("stop-a", () => {});
+    const b = requestPhoneApproval("stop-b", () => {});
+    expect(denyAllPending("Deny")).toBe(2);
+    await expect(a).resolves.toBe("Deny");
+    await expect(b).resolves.toBe("Deny");
+    expect(approvalPending("stop-a")).toBe(false);
   });
 });

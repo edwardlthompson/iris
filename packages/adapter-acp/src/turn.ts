@@ -83,10 +83,15 @@ export function startAcpTurn(opts: AcpTurnOptions): AcpTurnHandle {
     stopWith = resolve;
   });
   const failure = new Promise<never>((_, reject) => {
-    child.on("error", reject);
-    child.on("exit", (code, signal) =>
-      reject(new Error(`agent exited (${code ?? signal ?? "unknown"})`)),
-    );
+    child.on("error", (err) => {
+      if (stopOverride) return;
+      reject(err);
+    });
+    child.on("exit", (code, signal) => {
+      // A Stop kill must not become error:stdio closed — stopOverride already names the reason.
+      if (stopOverride) return;
+      reject(new Error(`agent exited (${code ?? signal ?? "unknown"})`));
+    });
   });
   failure.catch(() => {});
 
@@ -104,6 +109,16 @@ export function startAcpTurn(opts: AcpTurnOptions): AcpTurnHandle {
       client.cancel();
     } catch {
       /* the session has not started yet */
+    }
+    // Owner Stop: resolve cancelled first, then kill. Killing first races the exit handler into an error.
+    if (reason === "cancelled") {
+      stopWith(reason);
+      try {
+        killTree(child.pid);
+      } catch {
+        /* already gone */
+      }
+      return;
     }
     grace = setTimeout(() => stopWith(reason), opts.cancelGraceMs ?? 5_000);
   };
@@ -212,7 +227,8 @@ export function startAcpTurn(opts: AcpTurnOptions): AcpTurnHandle {
     try {
       return await Promise.race([run(), failure]);
     } catch (err) {
-      return result(`error:${errorText(err)}`);
+      // Stop during initialize/load rejects pending RPC as "stdio closed"; keep the owner's reason.
+      return result(stopOverride ?? `error:${errorText(err)}`);
     } finally {
       finished = true;
       clearTimeout(idle);

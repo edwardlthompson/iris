@@ -158,7 +158,25 @@ export function parseClaudeUsageBody(body: unknown, now = Date.now()): ClaudeUsa
   };
 }
 
-async function fetchLiveClaudeUsage(now: number): Promise<ClaudeUsageSnapshot | null> {
+/** Prefer the CLI bars (what Claude Code shows). Fill absolute resets from the OAuth endpoint when present. */
+function mergeCliAndOauth(
+  cli: ClaudeUsageSnapshot | null,
+  oauth: ClaudeUsageSnapshot | null,
+  now: number,
+): ClaudeUsageSnapshot | null {
+  if (!cli && !oauth) return null;
+  if (cli && !oauth) return cli;
+  if (!cli && oauth) return oauth;
+  return {
+    sessionLeft: cli!.sessionLeft ?? oauth!.sessionLeft,
+    weekLeft: cli!.weekLeft ?? oauth!.weekLeft,
+    reset5h: oauth!.reset5h ?? cli!.reset5h,
+    reset7d: oauth!.reset7d ?? cli!.reset7d,
+    fetchedAt: now,
+  };
+}
+
+async function fetchOauthClaudeUsage(now: number): Promise<ClaudeUsageSnapshot | null> {
   const file = credsPath();
   if (!existsSync(file)) return null;
   let token = "";
@@ -183,6 +201,17 @@ async function fetchLiveClaudeUsage(now: number): Promise<ClaudeUsageSnapshot | 
   if (!res?.ok) return null;
   const body = await res.json().catch(() => null);
   return parseClaudeUsageBody(body, now);
+}
+
+async function fetchLiveClaudeUsage(now: number): Promise<ClaudeUsageSnapshot | null> {
+  // CLI first: same numbers as `/usage` in the terminal. OAuth supplies absolute reset times.
+  // Dynamic import avoids a cycle with cli-runtime ↔ oauth-usage.
+  const { claudeCliUsage } = await import("./cli-usage.js");
+  const [cli, oauth] = await Promise.all([
+    claudeCliUsage({ now }).catch(() => null),
+    fetchOauthClaudeUsage(now).catch(() => null),
+  ]);
+  return mergeCliAndOauth(cli, oauth, now);
 }
 
 /** The version in a `claude --version` line ("2.1.331 (Claude Code)"), or null when there is none. */

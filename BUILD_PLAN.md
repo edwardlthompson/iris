@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 0 · LOCAL 0 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 0 · **0 open**
+**Remaining:** AGENT 1 · LOCAL 1 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 0 · **1 open**
 <!-- /remaining-tally -->
 
 **Sprint state:** [`docs/STATE.md`](docs/STATE.md) · **Decisions:** [`docs/DECISIONS.md`](docs/DECISIONS.md)
@@ -38,7 +38,7 @@ Keywords: iris, remote, pwa, routing, acp, e2ee, litellm, pool, proteus, chrysao
 > Auto-managed. Do not hand-edit rows inside the markers.
 
 <!-- open-prs-sync:begin -->
-_No open PRs._
+- 🔲 [AGENT][LOCAL] Merge release [#38](https://github.com/edwardlthompson/iris/pull/38) (chore(main): release 0.8.1) — scope: .
 <!-- open-prs-sync:end -->
 
 ### Template gaps (synced)
@@ -62,7 +62,7 @@ Standing queue for This Computer. Rows: `🔲 [AGENT][LOCAL] … — scope: path
 Bot parity plan: [docs/specs/bot-parity-plan.md](docs/specs/bot-parity-plan.md). Its Phase 0 rows come first, in order, then the later phases in the spec's sequencing.
 
 <!-- local-agent-lane:begin -->
-_No local agent items._
+- ✅ [AGENT][CLOUD] Claude CLI usage + Venice $ remaining + Stop/queue + Android approval notify + AGY parity — scope: packages/adapter-claude,packages/host,packages/adapter-acp,packages/adapter-antigravity,apps/phone
 <!-- local-agent-lane:end -->
 
 ### Owner decisions and device checks
