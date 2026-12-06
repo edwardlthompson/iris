@@ -38,7 +38,7 @@ Keywords: iris, remote, pwa, routing, acp, e2ee, litellm, pool, proteus, chrysao
 > Auto-managed. Do not hand-edit rows inside the markers.
 
 <!-- open-prs-sync:begin -->
-- ✅ [AUTO] Merge Dependabot [#36](https://github.com/edwardlthompson/iris/pull/36) (chore(deps): bump minimatch from 11.0.9 to 11.0.10 in /examples/web). Done 2026-12-06 01:25 UTC (S86-41): squash-merged at 797bfe9 after the owner approved merging with CI red. The same jobs failed on main's latest CI run (5110096), so they are not new to this PR; the Dependabot auto-merge check failed on the PR only, so the merge was manual. Pushing to main started CI, CodeQL, Security Scan and Release Please runs at 797bfe9; their results are not checked here.
+_No open PRs._
 <!-- open-prs-sync:end -->
 
 ### Template gaps (synced)
@@ -52,18 +52,7 @@ _No template gaps; .template-version matches upstream (or template maintainer N/
 ### UX & UI inventory
 
 <!-- ux-inventory:begin -->
-### UX-002 — Add a density control to the bot page
-- **Status:** done 2026-12-05. The Compact default and the Comfortable / Compact switch shipped. Not checked on a device.
-- **Source:** Earlier session's check of the bot page against docs/ux-ui-guidelines.md
-- **Severity:** Medium
-- **Effort:** S
-- **Impact:** 5
-- **Where:** `apps/phone/www/css/bots-tab.css`, `apps/phone/www/bots-tab.js`
-- **What's wrong:** The bot page is compact by default, and there is no control to change its density.
-- **Why:** `docs/ux-ui-guidelines.md` says comfortable is the default and compact needs an explicit density control. The owner asked for the compact layout, so the control must start on Compact.
-- **Fix:** Add a Comfortable / Compact switch to the bot page, defaulting to Compact.
-- **Pattern:** `docs/ux-ui-guidelines.md`, Density
-- **Success:** The bot page shows a Comfortable / Compact switch that starts on Compact, and both states render.
+_No UX inventory items._
 <!-- ux-inventory:end -->
 
 ### Local agent (This Computer)

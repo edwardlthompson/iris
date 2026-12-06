@@ -19,6 +19,7 @@ Gate for this group: `pnpm typecheck`, `pnpm lint`, `vitest run` (`32/32` across
 - ✅ [HUMAN] Confirm the ComfyUI models folder (`D:/ComfyUI/models/checkpoints`).
 - ✅ [HUMAN] Commit/hold decision resolved: workspace committed on `release-prep` (2026-12-06).
 - ✅ [UX-002] Add a density control to the bot page (Compact default + Comfortable switch, shipped 2026-12-05).
+- ✅ [AUTO] Merge Dependabot [#36](https://github.com/edwardlthompson/iris/pull/36) (`chore(deps): bump minimatch from 11.0.9 to 11.0.10 in /examples/web`, squash-merged at `797bfe9`).
 
 ## Local agent lane (2026-12-05)
 
