@@ -1,7 +1,10 @@
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
+import { promisify } from "node:util";
+
+const execFileAsync = promisify(execFile);
 import {
   deleteBotMemoryLine,
   deleteProfileFact,
@@ -260,7 +263,33 @@ export async function handleBotExtraMessage(
         "document.txt";
       const dlDir = join(homedir(), "Downloads");
       mkdirSync(dlDir, { recursive: true });
-      const target = join(dlDir, safeName);
+      let target: string | null = join(dlDir, safeName);
+      if (process.platform === "win32") {
+        const ps = [
+          "Add-Type -AssemblyName System.Windows.Forms;",
+          "$d = New-Object System.Windows.Forms.SaveFileDialog;",
+          `$d.InitialDirectory = '${dlDir.replace(/'/g, "''")}';`,
+          `$d.FileName = '${safeName.replace(/'/g, "''")}';`,
+          "$d.Filter = 'All files (*.*)|*.*';",
+          "$d.Title = 'Save Iris Document';",
+          "if ($d.ShowDialog() -eq 'OK') { Write-Output $d.FileName } else { Write-Output '__CANCEL__' }",
+        ].join(" ");
+        try {
+          const { stdout } = await execFileAsync(
+            "powershell.exe",
+            ["-NoProfile", "-STA", "-Command", ps],
+            { windowsHide: false, timeout: 120_000 },
+          );
+          const picked = stdout.trim();
+          if (picked === "__CANCEL__" || !picked) {
+            reply({ type: "document_save_cancelled", filename: safeName });
+            return true;
+          }
+          target = picked;
+        } catch {
+          /* fallback to Downloads if dialog fails */
+        }
+      }
       writeFileSync(target, Buffer.from(String(m.base64 || ""), "base64"));
       try {
         if (process.platform === "win32") {
@@ -276,7 +305,7 @@ export async function handleBotExtraMessage(
       } catch {
         /* ignore reveal errors */
       }
-      reply({ type: "document_saved_desktop", filename: safeName, path: target });
+      reply({ type: "document_saved_desktop", filename: basename(target), path: target });
       return true;
     }
     default:

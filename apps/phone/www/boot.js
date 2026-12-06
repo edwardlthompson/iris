@@ -1144,7 +1144,9 @@ function bindSocket(socket) {
         )
         .catch((err) => setStatusMsg(`Save failed: ${err?.message || err}`, true));
     } else if (msg.type === "document_saved_desktop") {
-      setStatusMsg(`Saved ${msg.filename} to Downloads.`);
+      setStatusMsg(`Saved ${msg.filename} to ${msg.path || "Downloads"}.`);
+    } else if (msg.type === "document_save_cancelled") {
+      setStatusMsg("Save cancelled.");
     } else if (msg.type === "bot_unread") {
       if (!document.body.classList.contains("bots-only")) setBotsUnread(true);
     } else if (msg.type === "budget_summary") {
