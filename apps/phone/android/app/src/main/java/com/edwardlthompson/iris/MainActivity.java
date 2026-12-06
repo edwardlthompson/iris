@@ -75,4 +75,15 @@ public class MainActivity extends BridgeActivity {
     getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     super.onPause();
   }
+
+  @Override
+  public void onTrimMemory(int level) {
+    super.onTrimMemory(level);
+    if (level >= TRIM_MEMORY_UI_HIDDEN) {
+      WebView webView = getBridge() == null ? null : getBridge().getWebView();
+      if (webView != null) {
+        webView.clearCache(false);
+      }
+    }
+  }
 }

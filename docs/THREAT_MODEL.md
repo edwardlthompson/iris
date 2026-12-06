@@ -96,3 +96,10 @@ Rotate compromised adb keys by removing `~/.android/adbkey*` and re-authorizing 
 - **Prompt and header logging:** the generated config sets `turn_off_message_logging: true` and `store_prompts_in_spend_logs: false`, so the local proxy keeps no prompt bodies in its logs or spend rows.
 - **OpenRouter retention:** the default sends `data_collection: deny` and `zdr: true` through `extra_body.provider`, so providers may not retain prompts and only zero-retention endpoints serve. Setup writes the same setting to `~/.iris/pool.json` under `privacy.openrouter` and keeps an opt-out there across re-runs. The picker reads that value: "ZDR · providers may not retain", or "May retain prompts (ZDR off)" after an opt-out (`privacy.openrouter = { dataCollection: "allow", zdr: false }`). An opt-out reaches LiteLLM only when setup runs again, so until then the picker can say "May retain" while the proxy still sends `deny`. A hand edit to the LiteLLM config that pool.json does not mirror would make the picker understate retention.
 - **Not verified here:** the LiteLLM pass-through of `extra_body` to OpenRouter, and the exact advisory behind the 1.112.2 floor, need a live check against a real proxy before release.
+
+## Cryptographic Primitives & Curve Inventory
+
+- **SPAKE2+ (Edwards25519 / Ed25519 suite):** 6-digit pairing key agreement (`packages/host/src/spake2-pair.ts`).
+- **Host Identity Keypair (Curve25519 / X25519):** Long-term host identity & key exchange (`packages/host/src/host-keys.ts`).
+- **Sealed Control Channel (XSalsa20-Poly1305):** Authenticated encryption for all post-pair WebSocket frames (`packages/host/src/crypto.ts`).
+- **Post-Quantum Hybrid Mixing (ML-KEM-768, FIPS 203 + HKDF-SHA256):** Native Node `ml-kem-768` key encapsulation & hybrid session-key mixing (`packages/host/src/pq-hybrid.ts`).

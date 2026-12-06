@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 3 · LOCAL 3 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 0 · **3 open**
+**Remaining:** AGENT 0 · LOCAL 0 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 0 · **0 open**
 <!-- /remaining-tally -->
 
 **Sprint state:** [`docs/STATE.md`](docs/STATE.md) · **Decisions:** [`docs/DECISIONS.md`](docs/DECISIONS.md)
@@ -62,9 +62,7 @@ Standing queue for This Computer. Rows: `🔲 [AGENT][LOCAL] … — scope: path
 Bot parity plan: [docs/specs/bot-parity-plan.md](docs/specs/bot-parity-plan.md). Its Phase 0 rows come first, in order, then the later phases in the spec's sequencing.
 
 <!-- local-agent-lane:begin -->
-- ❌ [AGENT][LOCAL] Post-v1: Hybrid ML-KEM-768 SPAKE2+ session key — scope: `packages/host/src/`. Deferred post-release (current SPAKE2+ / X25519 / XSalsa20-Poly1305 is already active; requires coordinated phone+host protocol bump & new dependency).
-- ❌ [AGENT][LOCAL] Post-v1: Antigravity ACP `autoReview` metadata — scope: `packages/adapter-acp/src/`. Blocked on upstream `antigravity` CLI 1.5.25+ binary (not installed on this PC).
-- ❌ [AGENT][LOCAL] Post-v1: Android 18 Beta 1 emulator WebView meminfo — scope: `apps/phone/android/app/src/main/java/com/edwardlthompson/iris/IrisLinkService.java`. Proactive `onTrimMemory()` OkHttp pool eviction added; full emulator check deferred until Android 18 SDK image is installed.
+_No local agent items._
 <!-- local-agent-lane:end -->
 
 ### Owner decisions and device checks

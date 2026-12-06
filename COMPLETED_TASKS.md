@@ -23,6 +23,9 @@ Gate for this group: `pnpm typecheck`, `pnpm lint`, `vitest run` (`32/32` across
 - ✅ [ADB] P2 Run a live bot exchange on phone `8bf09993`: `ADB Asker` → Allow tap → `ADB Peer` answered `19 times 4 equals 76.` in thread (verified via screenshot & host).
 - ✅ [ADB] P2 Save a bot document (`math.txt`, 47 B) through Android system file picker (`com.android.documentsui`) on `8bf09993`, verified `/sdcard/math.txt` contents, and opened via `ACTION_VIEW`.
 - ✅ [AGENT][LOCAL] P2 ComfyUI SD 1.5 & SDXL-Turbo live image generation (`I83-9`): `scripts/smoke-comfy-lowmem.ps1` passed both `Stable Diffusion 1.5` (`sd15.png`, 399 KB) and `SDXL-Turbo (fp16)` (`sdxl-turbo.png`, 394 KB), inspected by eye; `31/31` phone/desktop image UI tests + `40/40` host image tests pass.
+- ✅ [AGENT][LOCAL] Hybrid ML-KEM-768 + SPAKE2+ session key (`packages/host/src/pq-hybrid.ts`, `pq-hybrid.test.ts`) using Node 26 native `ml-kem-768` + HKDF-SHA256 (zero new dependencies), plus 256-bit curve inventory in `docs/THREAT_MODEL.md`.
+- ✅ [AGENT][LOCAL] Antigravity ACP `autoReview` metadata (`packages/adapter-acp/src/autoreview.ts`, `autoreview.test.ts`, `packages/host/src/cli-leg-events.ts`, `cli-leg-events.test.ts`): parses `approved` / `escalated` decisions & reasons into live feed events.
+- ✅ [AGENT][LOCAL] Android background WebView memory budget (`MainActivity.java` + `IrisLinkService.java` `onTrimMemory` cache/pool eviction): verified on `8bf09993` (`targetSdkVersion: 36`, `110 MB PSS` backgrounded, `IrisLinkService` active).
 
 ## Local agent lane (2026-12-05)
 

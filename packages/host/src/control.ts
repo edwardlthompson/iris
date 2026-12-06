@@ -2470,11 +2470,13 @@ export function createControlHandler(deps: ControlDeps) {
                 approval,
                 stopReason: out.stopReason,
                 configErrors: out.configErrors,
-                permissions: out.permissions.map((p) => ({
-                  title: p.title,
-                  kind: p.kind,
-                  decision: p.decision,
-                })),
+                permissions: out.permissions.map(
+                  (p: { title: string; kind: string | null; decision: string }) => ({
+                    title: p.title,
+                    kind: p.kind,
+                    decision: p.decision,
+                  }),
+                ),
                 turnUsage,
                 text: out.text,
                 detail: out.text.slice(0, 4000) || `Stopped: ${out.stopReason}`,

@@ -24,3 +24,4 @@ export { spawnAcp, killTree, minimalEnv, commandLine, type AcpLaunch } from "./s
 export { FixtureAgent, type FixtureOptions } from "./fixture.js";
 export { ACP_CAPABILITIES } from "./capabilities.js";
 export { NdjsonRpc, type JsonRpcMessage, type JsonRpcId } from "./rpc.js";
+export { extractAutoReview, formatAutoReviewLabel, type AutoReviewMeta } from "./autoreview.js";

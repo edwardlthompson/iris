@@ -70,6 +70,23 @@ describe("eventsFromUpdate", () => {
     expect(ev).toMatchObject({ kind: "tool", target: title });
   });
 
+  it("surfaces Antigravity autoReview approval and escalation reasons", () => {
+    const [ev] = eventsFromUpdate(
+      {
+        sessionUpdate: "tool_call",
+        toolCallId: "t5",
+        title: "edit_file",
+        kind: "edit",
+        autoReview: { decision: "escalated", reason: "Touches auth config" },
+      },
+      12,
+    );
+    expect(ev).toMatchObject({
+      kind: "tool",
+      target: "edit_file · Escalated: Touches auth config",
+    });
+  });
+
   it("ignores updates it does not show", () => {
     expect(eventsFromUpdate({ sessionUpdate: "usage_update", used: 1, size: 2 }, 1)).toEqual([]);
   });

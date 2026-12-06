@@ -52,7 +52,7 @@ export function runCliLegTurn(input: CliLegRunInput): AcpTurnHandle {
     ...(input.configFor ? { configFor: input.configFor } : {}),
     authMethodId: spec.authMethodId,
     idleTimeoutMs: input.idleTimeoutMs ?? CLI_IDLE_TIMEOUT_MS,
-    decide: async (request) => {
+    decide: async (request: PermissionRequest) => {
       if (!needsPhoneApproval(level, request.toolCall.kind)) return "allow";
       return (await input.askPhone(summarizeRequest(request), request)) ? "allow" : "reject";
     },

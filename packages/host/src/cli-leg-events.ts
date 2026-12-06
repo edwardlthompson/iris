@@ -1,5 +1,5 @@
 import type { AgentEvent } from "@iris/adapter-claude";
-import type { SessionUpdate } from "@iris/adapter-acp";
+import { extractAutoReview, formatAutoReviewLabel, type SessionUpdate } from "@iris/adapter-acp";
 
 /**
  * Turns one ACP session update into the live-feed events the phone already shows for Claude Code.
@@ -29,13 +29,15 @@ export function eventsFromUpdate(update: SessionUpdate["update"], at: number): A
     const id = str(update.toolCallId);
     const title = str(update.title) || "tool";
     const toolKind = str(update.kind);
+    const ar = extractAutoReview(update);
+    const target = ar ? `${title} · ${formatAutoReviewLabel(ar)}` : title;
     return [
       {
         kind: "tool",
         id,
         name: title,
         verb: VERBS[toolKind] ?? "using",
-        target: title,
+        target,
         at,
       },
     ];
@@ -44,12 +46,13 @@ export function eventsFromUpdate(update: SessionUpdate["update"], at: number): A
     kind === "tool_call_update" &&
     (update.status === "completed" || update.status === "failed")
   ) {
+    const ar = extractAutoReview(update);
     return [
       {
         kind: "result",
         id: str(update.toolCallId),
         ok: update.status === "completed",
-        text: "",
+        text: ar ? formatAutoReviewLabel(ar) : "",
         at,
       },
     ];
