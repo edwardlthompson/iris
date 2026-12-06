@@ -1366,7 +1366,8 @@ function bindSocket(socket) {
           paintQueue();
           flushQueue();
         }
-      } else if (holdRun && holdSince && Date.now() - holdSince > 25000) {
+      } else if (holdRun && !userStopped && holdSince && Date.now() - holdSince > 25000) {
+        // Never flush the kept queue on the 25s watchdog after Stop.
         holdRun = false;
         sending = false;
         holdSince = 0;
@@ -1416,6 +1417,21 @@ function bindSocket(socket) {
         idlePollCount = 0;
         if (!holdSince) holdSince = Date.now();
         paintQueue();
+      } else if (
+        userStopped ||
+        msg.stopReason === "cancelled" ||
+        msg.stopReason === "interrupted"
+      ) {
+        // Stop / cancel: keep the latch and the queue. turn_complete / idle chat clears them.
+        // Flushing here would send the next prompt into a still-draining cancelled turn.
+        holdRun = false;
+        sawBusy = false;
+        holdSince = 0;
+        idlePollCount = 0;
+        sending = false;
+        userStopped = true;
+        paintQueue();
+        setStatusMsg("Stopped");
       } else {
         holdRun = false;
         sawBusy = false;
@@ -1453,6 +1469,9 @@ function bindSocket(socket) {
     } else if (msg.type === "error") {
       sending = false;
       holdRun = false;
+      sawBusy = false;
+      holdSince = 0;
+      idlePollCount = 0;
       paintQueue();
       if (msg.reason === "fingerprint_mismatch") {
         localStorage.removeItem("iris.deviceToken");
@@ -1462,6 +1481,8 @@ function bindSocket(socket) {
         setGateOpen(true);
       }
       setStatusMsg(msg.detail || msg.reason || "error", true);
+      // Host failures used to leave the queue stuck with no turn_complete. Flush unless Stop is holding it.
+      if (!userStopped) flushQueue();
     }
   });
   socket.addEventListener("close", () => {

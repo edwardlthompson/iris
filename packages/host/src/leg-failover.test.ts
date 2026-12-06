@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { ClaudeRunError } from "./claude-failure.js";
-import { AmbiguousSubmitError, mayFailOver, refusedBeforeRun } from "./leg-failover.js";
+import {
+  actionForCliTimeout,
+  AmbiguousSubmitError,
+  mayFailOver,
+  refusedBeforeRun,
+} from "./leg-failover.js";
 
 const FABLE_NEEDS_CREDITS =
   "Fable 5.2 requires usage credits. Switch to another model, or manage usage credits at https://claude.ai/settings/usage?from=cc_cli_limit_message, to continue.";
@@ -21,6 +26,16 @@ describe("leg failover", () => {
 
   it("still lets another leg take a prompt when the leg never started it", () => {
     expect(mayFailOver(new Error("agent is not installed"), false)).toBe(true);
+  });
+});
+
+describe("CLI idle timeout", () => {
+  it("failovers when the agent stalled before any tool ran", () => {
+    expect(actionForCliTimeout(false)).toBe("failover");
+  });
+
+  it("surfaces an error when tools already ran (never toast as ready)", () => {
+    expect(actionForCliTimeout(true)).toBe("error");
   });
 });
 

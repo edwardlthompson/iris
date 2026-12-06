@@ -68,6 +68,16 @@ describe("shiftTier (mid-run escalation and de-escalation)", () => {
     expect(s).toMatchObject({ tier: "balanced", move: "hold" });
   });
 
+  it("keeps a Max/Performance floor (never hardcodes savings)", () => {
+    const s = shiftTier({
+      floor: "performance",
+      current: "performance",
+      failuresOnTier: 0,
+      repo: calm,
+    });
+    expect(s).toMatchObject({ tier: "performance", move: "hold" });
+  });
+
   it("holds when the change is mid-sized and nothing failed", () => {
     const s = shiftTier({
       floor: "savings",

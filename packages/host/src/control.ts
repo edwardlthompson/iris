@@ -26,7 +26,7 @@ import {
 import { runClaudeTurn, steerClaudeTurn } from "./claude-turn.js";
 import { splitTurns } from "./chat-turns.js";
 import { editorFocusReply } from "./editor-focus.js";
-import { mayFailOver, refusedBeforeRun } from "./leg-failover.js";
+import { actionForCliTimeout, mayFailOver, refusedBeforeRun } from "./leg-failover.js";
 import { creditHoldNotes, creditHolds, holdForCredits, holdUntil } from "./credit-memory.js";
 import { holdNote } from "./quota-holds.js";
 import { cardBusy } from "./busy-state.js";
@@ -1982,6 +1982,16 @@ export function createControlHandler(deps: ControlDeps) {
         });
         return;
       }
+      // One coding turn at a time. Steer above may interrupt; a fresh prompt must wait or Stop.
+      // Do not broadcast turn_complete here — that would clear the in-flight client's run card.
+      if (turnsInFlight > 0 || hasActiveCliRun()) {
+        send(ws, {
+          type: "error",
+          reason: "prompt_busy",
+          detail: "A coding turn is already running. Wait for it to finish, or press Stop.",
+        });
+        return;
+      }
       // A prompt that names one of the repo's commands runs that command's text. A command that writes files or
       // pushes waits for the phone's Allow first. No answer, or a Deny, declines it.
       // Normalize cross-tool slash habits (/compact -> /save-state, /review -> review mode) before expanding repo commands.
@@ -2050,6 +2060,12 @@ export function createControlHandler(deps: ControlDeps) {
           detail: noLegDetail(snap.legs, pinnedLeg(msg.preset, msg.leg)),
           legs: snap.legs,
         });
+        broadcast({
+          type: "turn_complete",
+          stopReason: "error",
+          text: "No available leg",
+        });
+        pushFilesRefresh();
         return;
       }
 
@@ -2137,7 +2153,8 @@ export function createControlHandler(deps: ControlDeps) {
         if (routed.mode === "manual") return;
         const changes = await changesFor(lockedRepo().path).catch(() => []);
         const shift = shiftTier({
-          floor: "savings",
+          // Never de-escalate below the tier this route started on (Auto/preset floor).
+          floor: startTier,
           current: tier,
           failuresOnTier: failedOnTier ? 1 : 0,
           repo: repoSignalsFrom(changes),
@@ -2185,6 +2202,29 @@ export function createControlHandler(deps: ControlDeps) {
       const lock = lockedRepo();
       // The command-line legs run in this repo. Open window titles no longer matter, so none are compared.
       send(ws, { type: "repo_alert", repo: lock.name, mismatches: [] });
+      if (routed.nothingFunded || order.length === 0) {
+        const detail = [
+          routed.nothingFunded ? "No funded model is available for this route." : "",
+          noLegDetail(snap.legs, pinnedLeg(routed.mode, routed.pick.leg)),
+        ]
+          .filter(Boolean)
+          .join("\n\n");
+        send(ws, {
+          type: "error",
+          reason: "no_available_leg",
+          detail,
+          legs: snap.legs,
+        });
+        broadcast({
+          type: "turn_complete",
+          stopReason: "error",
+          text: "No available leg",
+        });
+        pushFilesRefresh();
+        setPromptStage(null);
+        endStreamTurn();
+        return;
+      }
       turnsInFlight += 1;
       repoTurnStarted(lock.path);
       let sent = false;
@@ -2258,7 +2298,9 @@ export function createControlHandler(deps: ControlDeps) {
                 out = await runClaudeIn(lock.path);
               }
               const finalText = out.texts[out.texts.length - 1] || out.texts[0] || "";
-              if (replyHitTokenLimit(finalText, out.stopReason)) {
+              const claudeStopped =
+                out.stopReason === "interrupted" || out.stopReason === "cancelled";
+              if (!claudeStopped && replyHitTokenLimit(finalText, out.stopReason)) {
                 throw new Error(finalText || `Model hit ${out.stopReason}`);
               }
               rememberTurn("claude", msg.text, finalText || out.stopReason, {
@@ -2278,13 +2320,16 @@ export function createControlHandler(deps: ControlDeps) {
                 // Separate messages are separate paragraphs; a single newline would run them together.
                 detail: out.texts.join("\n\n").slice(0, 4000) || "Submitted to Claude Code (cloud)",
               });
-              // The final reply is the notification moment: tray balloon here, phone and desktop via turn_complete.
-              publishTurnNotice("Iris · Claude Code", finalText.slice(0, 180) || "Reply ready");
+              // Stop / interrupt: do not toast "Reply ready".
+              if (!claudeStopped) {
+                publishTurnNotice("Iris · Claude Code", finalText.slice(0, 180) || "Reply ready");
+              }
               broadcast({
                 type: "turn_complete",
                 leg: "claude",
                 model: pick.label,
-                text: (finalText || "Reply ready").slice(0, 180),
+                stopReason: out.stopReason,
+                text: claudeStopped ? "Stopped" : (finalText || "Reply ready").slice(0, 180),
               });
               pushFilesRefresh();
               void pushChat(ws, activeChat.get(ws));
@@ -2312,6 +2357,8 @@ export function createControlHandler(deps: ControlDeps) {
                   chatKey: activeChat.get(ws) ?? "unified",
                   newChat: poolNewChat,
                   onEvent: (event) => {
+                    // First pool event means the prompt is live — do not failover after this.
+                    runStarted = true;
                     if (event.kind === "plan" && Array.isArray(event.steps)) {
                       broadcast({ type: "plan_update", steps: event.steps });
                       return;
@@ -2382,12 +2429,17 @@ export function createControlHandler(deps: ControlDeps) {
                 detail: out.text.slice(0, 4000),
               });
               finishLegStream(streamId, out.text, out.stopReason || "submitted", out.usage);
-              publishTurnNotice("Iris · Pool", out.text.slice(0, 180) || "Reply ready");
+              const poolStopped =
+                out.stopReason === "cancelled" || out.stopReason === "interrupted";
+              if (!poolStopped) {
+                publishTurnNotice("Iris · Pool", out.text.slice(0, 180) || "Reply ready");
+              }
               broadcast({
                 type: "turn_complete",
                 leg: "pool",
                 model: out.model,
-                text: (out.text || "Reply ready").slice(0, 180),
+                stopReason: out.stopReason,
+                text: poolStopped ? "Stopped" : (out.text || "Reply ready").slice(0, 180),
               });
               pushFilesRefresh();
               void pushChat(ws, activeChat.get(ws));
@@ -2404,7 +2456,6 @@ export function createControlHandler(deps: ControlDeps) {
               const approval =
                 parseApprovalLevel((await readPrefs(files.prefs)).approval) ??
                 DEFAULT_APPROVAL_LEVEL;
-              runStarted = true;
               setPromptStage(`${pick.label} is working…`);
               // Set once a tool runs. A quota notice after that is reported, not run again elsewhere.
               let ranTools = false;
@@ -2426,6 +2477,8 @@ export function createControlHandler(deps: ControlDeps) {
                     ? true
                     : askPhoneApproval(ws, summary),
                 stream: (event) => {
+                  // First ACP event means the agent has the prompt — do not failover after this.
+                  runStarted = true;
                   if (event.kind === "tool" || event.kind === "edit" || event.kind === "result") {
                     ranTools = true;
                   }
@@ -2443,6 +2496,31 @@ export function createControlHandler(deps: ControlDeps) {
               if (turnLimit) cliUsage.limit(cliLeg, turnLimit);
               else if (!out.stopReason.startsWith("error") && out.stopReason !== "cancelled") {
                 cliUsage.clearLimit(cliLeg);
+              }
+              // Idle timeout with no tools: try the next model. With tools, surface an error — not "Reply ready".
+              if (out.stopReason === "timeout") {
+                failures.push(`${leg}: timed out waiting for a reply`);
+                if (actionForCliTimeout(ranTools) === "failover") {
+                  await shiftAfter(pick, true);
+                  dead.add(leg);
+                  continue;
+                }
+                send(ws, {
+                  type: "error",
+                  reason: "leg_timeout",
+                  detail: out.text || `${pick.label} stalled with no further output.`,
+                  legs: snap.legs,
+                });
+                broadcast({
+                  type: "turn_complete",
+                  leg: cliLeg,
+                  model: pick.label,
+                  stopReason: "timeout",
+                  text: "Timed out",
+                });
+                pushFilesRefresh();
+                sent = true;
+                break;
               }
               // A quota or token limit is not an answer. The next model takes the prompt, and finishes it
               // when this one already started the work.
@@ -2530,6 +2608,14 @@ export function createControlHandler(deps: ControlDeps) {
             if (!mayFailOver(err, runStarted)) {
               // The prompt may already be running on this leg. Another leg would run it a second time.
               send(ws, { type: "error", reason: "leg_unconfirmed", detail, legs: snap.legs });
+              broadcast({
+                type: "turn_complete",
+                leg,
+                model: pick.label,
+                stopReason: "error",
+                text: "Leg failed",
+              });
+              pushFilesRefresh();
               sent = true;
               break;
             }
@@ -2554,6 +2640,14 @@ export function createControlHandler(deps: ControlDeps) {
                 detail: claudeFailureText(detail),
                 legs: snap.legs,
               });
+              broadcast({
+                type: "turn_complete",
+                leg: "claude",
+                model: pick.label,
+                stopReason: "error",
+                text: "Claude failed",
+              });
+              pushFilesRefresh();
               sent = true;
               break;
             }
@@ -2582,6 +2676,12 @@ export function createControlHandler(deps: ControlDeps) {
               .join("\n\n"),
             legs: snap.legs,
           });
+          broadcast({
+            type: "turn_complete",
+            stopReason: "error",
+            text: "No available leg",
+          });
+          pushFilesRefresh();
         }
       } finally {
         turnsInFlight = Math.max(0, turnsInFlight - 1);

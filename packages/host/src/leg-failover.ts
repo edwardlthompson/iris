@@ -19,6 +19,14 @@ export function mayFailOver(err: unknown, runStarted = false): boolean {
   return !runStarted && !(err instanceof AmbiguousSubmitError);
 }
 
+/**
+ * Idle ACP timeout (`stopReason === "timeout"`).
+ * No tools → another model may take the prompt. Tools already ran → hard error (never toast as ready).
+ */
+export function actionForCliTimeout(ranTools: boolean): "failover" | "error" {
+  return ranTools ? "error" : "failover";
+}
+
 const CREDITS_REFUSAL = /requires usage credits/i;
 
 /**

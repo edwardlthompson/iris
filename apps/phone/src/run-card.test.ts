@@ -70,6 +70,16 @@ describe("run card model", () => {
     expect(boot).toMatch(/if \(msg\.runStage && !userStopped\) setRunStage\(msg\.runStage\)/);
   });
 
+  it("Stop / cancel keeps the queue: prompt_result cancelled and the 25s watchdog never flush after Stop", () => {
+    const boot = readFileSync(join(www, "boot.js"), "utf8");
+    expect(boot).toMatch(/msg\.stopReason === "cancelled"/);
+    expect(boot).toMatch(/msg\.stopReason === "interrupted"/);
+    expect(boot).toMatch(/userStopped = true/);
+    expect(boot).toMatch(/Never flush the kept queue on the 25s watchdog after Stop/);
+    expect(boot).toMatch(/holdRun && !userStopped && holdSince/);
+    expect(boot).toMatch(/if \(!userStopped\) flushQueue\(\)/);
+  });
+
   it("the host pushes every stage change live, and the phone keeps the card up on each one", () => {
     const host = readFileSync(
       join(www, "..", "..", "..", "packages", "host", "src", "control.ts"),
