@@ -67,7 +67,7 @@ describe("run card model", () => {
     const boot = readFileSync(join(www, "boot.js"), "utf8");
     expect(boot).toMatch(/setRunStage\("Sending your prompt…"\)/);
     expect(boot).toMatch(/if \(!holdRun\) setRunStage\(""\)/);
-    expect(boot).toMatch(/if \(msg\.runStage\) setRunStage\(msg\.runStage\)/);
+    expect(boot).toMatch(/if \(msg\.runStage && !userStopped\) setRunStage\(msg\.runStage\)/);
   });
 
   it("the host pushes every stage change live, and the phone keeps the card up on each one", () => {
