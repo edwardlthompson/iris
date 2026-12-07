@@ -4,7 +4,11 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { ImageBenchLog } from "@iris/ledger";
 import { FakeImageEngine, type FetchLike } from "@iris/pool";
-import { createImageService, discoverLocalEngines } from "./image-service.js";
+import {
+  createImageService,
+  defaultCloudImageEngines,
+  discoverLocalEngines,
+} from "./image-service.js";
 
 async function service(engines: FakeImageEngine[]) {
   const dir = await mkdtemp(path.join(tmpdir(), "iris-svc-"));
@@ -405,5 +409,23 @@ describe("image service: memory of the card", () => {
     const sent: Array<Record<string, unknown>> = [];
     await svc.handle({ type: "image_state" }, (r) => void sent.push(r));
     expect(sent[0]?.hardware).toBe("5 GB video memory (under-6) · 3 GB used by other programs");
+  });
+
+  it("discovers Venice and OpenAI cloud image engines when API keys are set", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "iris-cloud-"));
+    const prevVenice = process.env.VENICE_API_KEY;
+    const prevOpenAi = process.env.OPENAI_API_KEY;
+    process.env.VENICE_API_KEY = "test-venice-key";
+    process.env.OPENAI_API_KEY = "test-openai-key";
+    try {
+      const engines = defaultCloudImageEngines(dir);
+      expect(engines.map((e) => e.id)).toEqual(["venice", "openai"]);
+      expect(engines.every((e) => e.kind === "cloud")).toBe(true);
+    } finally {
+      if (prevVenice === undefined) delete process.env.VENICE_API_KEY;
+      else process.env.VENICE_API_KEY = prevVenice;
+      if (prevOpenAi === undefined) delete process.env.OPENAI_API_KEY;
+      else process.env.OPENAI_API_KEY = prevOpenAi;
+    }
   });
 });

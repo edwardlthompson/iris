@@ -5,9 +5,11 @@ import {
   createA1111Engine,
   createComfyEngine,
   createImageRegistry,
+  createOpenAiImagesEngine,
   type FetchLike,
   type ImageRegistry,
 } from "@iris/pool";
+import { readVeniceKey } from "./venice-key.js";
 import type { ImageEngine, PresetId } from "@iris/protocol";
 import { classifyImagePrompt } from "@iris/router";
 import {
@@ -57,6 +59,35 @@ export async function discoverLocalEngines(f: FetchLike = fetch): Promise<ImageE
     if ((await engine.health()) !== "down") found.push(engine);
   }
   return found;
+}
+
+/** Cloud image engines backed by configured API keys (Venice, OpenAI). */
+export function defaultCloudImageEngines(stateDir?: string): ImageEngine[] {
+  const engines: ImageEngine[] = [];
+  if (readVeniceKey(stateDir)) {
+    engines.push(
+      createOpenAiImagesEngine({
+        id: "venice",
+        baseUrl: "https://api.venice.ai/api/v1",
+        model: "venice-sd35",
+        pricePerImageUsd: 0.01,
+        resolveKey: async () => readVeniceKey(stateDir) || null,
+        userMarkedUnrestricted: true,
+      }),
+    );
+  }
+  if (process.env.OPENAI_API_KEY?.trim()) {
+    engines.push(
+      createOpenAiImagesEngine({
+        id: "openai",
+        baseUrl: "https://api.openai.com/v1",
+        model: "gpt-image-1",
+        pricePerImageUsd: 0.04,
+        resolveKey: async () => process.env.OPENAI_API_KEY?.trim() || null,
+      }),
+    );
+  }
+  return engines;
 }
 
 export type ImageServiceDeps = {

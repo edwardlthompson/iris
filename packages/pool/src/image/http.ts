@@ -29,9 +29,16 @@ export function pngSize(bytes: Uint8Array): { width: number; height: number } | 
 }
 
 /** Health from a cheap GET: 2xx is healthy, anything else (or no answer) is down. */
-export async function pingHealth(f: FetchLike, url: string): Promise<"healthy" | "down"> {
+export async function pingHealth(
+  f: FetchLike,
+  url: string,
+  headers?: Record<string, string>,
+): Promise<"healthy" | "down"> {
   try {
-    const res = await f(url, { signal: AbortSignal.timeout(2_000) });
+    const res = await f(url, {
+      ...(headers ? { headers } : {}),
+      signal: AbortSignal.timeout(5_000),
+    });
     return res.ok ? "healthy" : "down";
   } catch {
     return "down";

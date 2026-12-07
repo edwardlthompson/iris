@@ -36,7 +36,11 @@ export function createOpenAiImagesEngine(opts: OpenAiImagesOptions): ImageEngine
         userMarkedUnrestricted: opts.userMarkedUnrestricted ?? false,
       };
     },
-    health: () => pingHealth(f, `${base}/models`),
+    async health() {
+      const key = await opts.resolveKey();
+      if (!key) return "down";
+      return pingHealth(f, `${base}/models`, { authorization: `Bearer ${key}` });
+    },
     async run(
       job: ImageJob,
       onProgress: (p: ImageProgress) => void,

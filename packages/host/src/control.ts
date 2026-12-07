@@ -36,7 +36,11 @@ import { runCliPrompt } from "./cli-leg-prompt.js";
 import { withReplyStyle } from "./reply-style.js";
 import { createCliSessionStore } from "./cli-sessions.js";
 import { branchCaps, planBranch } from "./branch-chat.js";
-import { createImageService, type ImageMessage } from "./image-service.js";
+import {
+  createImageService,
+  defaultCloudImageEngines,
+  type ImageMessage,
+} from "./image-service.js";
 import { CLI_LEG_LABELS, resolveCliSpec } from "./cli-leg-registry.js";
 import {
   cliLegReadiness,
@@ -1220,6 +1224,7 @@ export function createControlHandler(deps: ControlDeps) {
       // Built on first use, so pairing and start-up never wait on image engines.
       imageService ??= createImageService({
         dir: imageHostDir(deps.stateDir),
+        cloudEngines: () => defaultCloudImageEngines(deps.stateDir),
         preset: async () => imagePreset((await readPrefs(files.prefs)).preset),
       });
       try {

@@ -28,6 +28,14 @@ import {
 import { saveGalleryImage } from "./images-save.js";
 import { closeSheet, openSheet } from "./shell.js";
 
+function imageMime(b64) {
+  if (typeof b64 === "string") {
+    if (b64.startsWith("UklGR")) return { mime: "image/webp", ext: "webp" };
+    if (b64.startsWith("/9j/")) return { mime: "image/jpeg", ext: "jpg" };
+  }
+  return { mime: "image/png", ext: "png" };
+}
+
 const esc = (s) =>
   String(s ?? "").replace(
     /[&<>"']/g,
@@ -501,8 +509,9 @@ export function bindImagesTab({ root, send, threadId }) {
       else if (msg.type === "image_list") {
         receipts = msg.receipts;
         for (const r of receipts) if (!pictures.has(r.id)) send({ type: "image_get", id: r.id });
-      }       else if (msg.type === "image_data") {
-        pictures.set(msg.id, `data:image/png;base64,${msg.base64}`);
+      } else if (msg.type === "image_data") {
+        const meta = imageMime(msg.base64);
+        pictures.set(msg.id, `data:${meta.mime};base64,${msg.base64}`);
         if (pendingSaveId === msg.id) {
           const id = pendingSaveId;
           pendingSaveId = null;
