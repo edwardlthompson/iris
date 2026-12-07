@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   defaultNewBotBundle,
@@ -5,6 +8,8 @@ import {
   isHighBotUsage,
   summarizeBotThreadUsage,
 } from "../www/bots-usage.js";
+
+const wwwDir = join(dirname(fileURLToPath(import.meta.url)), "..", "www");
 
 describe("bots-usage", () => {
   it("builds zero-setup auto-routed bundles for chatbots and scheduled bots", () => {
@@ -37,5 +42,11 @@ describe("bots-usage", () => {
     expect(u.costUsd).toBeCloseTo(0.55);
     expect(isHighBotUsage(u)).toBe(true);
     expect(formatBotUsage(u)).toBe("2 runs · $0.55");
+  });
+
+  it("bots-tab imports and uses matching usage helper names", () => {
+    const src = readFileSync(join(wwwDir, "bots-tab.js"), "utf8");
+    expect(src).toContain("isHighBotUsage");
+    expect(src).not.toContain("isBotHighUsage");
   });
 });

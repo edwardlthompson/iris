@@ -131,7 +131,7 @@ export function createBotsTab(rootEl, actions) {
     const sched = schedFor(bot.id);
     const entries = threads.get(bot.id) || [];
     const botUsage = summarizeBotThreadUsage(entries, bot.usage);
-    const highUsage = isBotHighUsage(botUsage);
+    const highUsage = isHighBotUsage(botUsage);
     const modelInfo = ladderModels.find((m) => m.modelId === bot.model);
     const modelLabel = modelInfo ? `${modelInfo.name} (${modelInfo.score})` : bot.model || "Auto (best benchmark)";
     const msgs = entries.length
@@ -256,7 +256,7 @@ export function createBotsTab(rootEl, actions) {
   function renderCard(b) {
     const s = schedFor(b.id);
     const u = summarizeBotThreadUsage(threads.get(b.id), b.usage);
-    const high = isBotHighUsage(u);
+    const high = isHighBotUsage(u);
     return (
       `<div class="botCard${b.id === selectedId && !editing && !routinesOpen ? " on" : ""}${high ? " highUsage" : ""}" data-bt="pick" data-id="${esc(b.id)}">` +
       `<div class="botCardTop">` +
