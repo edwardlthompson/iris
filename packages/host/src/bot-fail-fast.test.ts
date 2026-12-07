@@ -15,7 +15,7 @@ vi.mock("./bot-router.js", async (importOriginal) => ({
 }));
 
 /** The model the pool falls back to last. The proxy sees it without the pool prefix. */
-const LAST_RESORT = "venice/openai-gpt-4o-mini-2024-07-18";
+const LAST_RESORT = "venice/openai-gpt-54-mini";
 
 /** One model call the pool sent to the stub proxy. */
 type Call = {
@@ -216,18 +216,18 @@ describe("a model that sends no token does not hold a reply", () => {
     expect(res.reply.timing.answered).toBe(LAST_RESORT);
   });
 
-  it("a chat turn that runs past 90 seconds is stopped, and no fallback runs after it", async () => {
+  it("a chat turn that runs past 240 seconds is stopped, and no fallback runs after it", async () => {
     answerFor = (call) => silent(call.signal);
     vi.useFakeTimers();
     const pending = turnFor(chatBot("Eye", "venice/silent"));
     await settle();
     expect(calls).toHaveLength(1);
-    await vi.advanceTimersByTimeAsync(89_999);
+    await vi.advanceTimersByTimeAsync(239_999);
     expect(calls).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(1);
     const res = await pending;
     if (res.ok) throw new Error("expected the turn to be stopped");
-    expect(res.error).toContain("longer than 90 seconds");
+    expect(res.error).toContain("longer than 240 seconds");
     expect(calls).toHaveLength(1);
   });
 });
@@ -250,18 +250,18 @@ describe("a failed model-list probe is not repeated for 30 seconds", () => {
   });
 });
 
-describe("a chat bot's turn is kept short", () => {
-  it("a chat bot sends the most recent six messages of its thread, not the whole of it", async () => {
+describe("a chat bot's turn keeps full memory and bounded tool steps", () => {
+  it("a chat bot keeps its full thread history up to the 500-message cap", async () => {
     const eye = chatBot("Eye", "venice/good");
     for (let i = 0; i < 6; i += 1) {
       const res = await turnFor(eye, `Question ${i}`);
       if (!res.ok) throw new Error(res.error);
     }
-    // The system message, six earlier messages, and this question.
-    expect(calls.at(-1)?.messages).toHaveLength(8);
+    // The system message, ten earlier messages (5 turns), and this question.
+    expect(calls.at(-1)?.messages).toHaveLength(12);
   });
 
-  it("a chat bot makes at most three tool steps, then answers", async () => {
+  it("a chat bot makes at most eight tool steps, then answers", async () => {
     answerFor = (call) =>
       call.tools
         ? askTools(call.model, [{ name: "list_bots", args: {} }])
@@ -269,9 +269,9 @@ describe("a chat bot's turn is kept short", () => {
     const res = await turnFor(chatBot("Eye", "venice/good", "turbo"));
     if (!res.ok) throw new Error(res.error);
     expect(res.reply.text).toBe("Summary.");
-    // Three requests that ask for a tool, then the request for the summary.
-    expect(calls.filter((c) => c.tools)).toHaveLength(3);
-    expect(calls).toHaveLength(4);
+    // Eight requests that ask for a tool, then the request for the summary.
+    expect(calls.filter((c) => c.tools)).toHaveLength(8);
+    expect(calls).toHaveLength(9);
   });
 });
 

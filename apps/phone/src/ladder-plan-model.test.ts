@@ -64,8 +64,18 @@ describe("ladderPlanView", () => {
     expect(view.aaAvailable).toBe(true);
   });
 
-  it("returns empty sections for a missing plan", () => {
-    expect(ladderPlanView(null)).toEqual({ aaAvailable: false, tiers: [], complications: [] });
+  it("returns empty tiers/complications and populated image ladders for a missing plan", () => {
+    const view = ladderPlanView(null);
+    expect(view.aaAvailable).toBe(false);
+    expect(view.tiers).toEqual([]);
+    expect(view.complications).toEqual([]);
+    expect(view.imageLadders.map((l) => l.key)).toEqual([
+      "image_local",
+      "image_unrestricted",
+      "image_restricted",
+    ]);
+    expect(view.imageLadders[0]!.rows[0]!.label).toContain("FLUX.2-dev");
+    expect(view.imageLadders[1]!.rows[0]!.label).toContain("Lustify v8");
   });
 });
 

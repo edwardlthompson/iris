@@ -1,4 +1,5 @@
-import { mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { chmod, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { ImageContentMode } from "@iris/protocol";
 
@@ -24,17 +25,82 @@ export type ImageReceipt = {
 };
 
 const SAFE_ID = /^[A-Za-z0-9._-]+$/;
+const ENC_MAGIC = Buffer.from("IRISE1"); // 6 bytes + 12-byte IV + 16-byte tag + ciphertext
 
-/** Full images stay on the host. The phone gets metadata first and one image at a time on request. */
+function sealBytes(key: Buffer, plain: Uint8Array): Buffer {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", key, iv);
+  const enc = Buffer.concat([cipher.update(plain), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return Buffer.concat([ENC_MAGIC, iv, tag, enc]);
+}
+
+function openBytes(key: Buffer, blob: Buffer): Uint8Array {
+  if (blob.length < 34 || !blob.subarray(0, 6).equals(ENC_MAGIC)) {
+    throw new Error("corrupt encrypted image");
+  }
+  const iv = blob.subarray(6, 18);
+  const tag = blob.subarray(18, 34);
+  const enc = blob.subarray(34);
+  const decipher = createDecipheriv("aes-256-gcm", key, iv);
+  decipher.setAuthTag(tag);
+  return new Uint8Array(Buffer.concat([decipher.update(enc), decipher.final()]));
+}
+
+/**
+ * Full images stay on the host. Unrestricted images and their metadata are AES-256-GCM encrypted in an
+ * isolated `unrestricted/` subfolder so no plaintext unrestricted image or prompt sits on disk.
+ */
 export class ImageStore {
-  constructor(private readonly dir: string) {}
+  private readonly unrestrictedDir: string;
+  private readonly keyPath: string;
+  private cachedKey: Buffer | null = null;
+
+  constructor(private readonly dir: string) {
+    this.unrestrictedDir = path.join(dir, "unrestricted");
+    this.keyPath = path.join(path.dirname(dir), "unrestricted.key");
+  }
+
+  private async key(): Promise<Buffer> {
+    if (this.cachedKey) return this.cachedKey;
+    try {
+      const raw = await readFile(this.keyPath);
+      if (raw.length === 32) {
+        this.cachedKey = raw;
+        return raw;
+      }
+    } catch {
+      // Create a fresh 256-bit host key below.
+    }
+    const generated = randomBytes(32);
+    await mkdir(path.dirname(this.keyPath), { recursive: true });
+    await writeFile(this.keyPath, generated, { mode: 0o600 });
+    await chmod(this.keyPath, 0o600).catch(() => undefined);
+    this.cachedKey = generated;
+    return generated;
+  }
 
   private file(id: string, ext: string): string {
     if (!SAFE_ID.test(id)) throw new Error("bad image id");
     return path.join(this.dir, `${id}.${ext}`);
   }
 
+  private encFile(id: string, ext: string): string {
+    if (!SAFE_ID.test(id)) throw new Error("bad image id");
+    return path.join(this.unrestrictedDir, `${id}.${ext}`);
+  }
+
   async save(bytes: Uint8Array, receipt: ImageReceipt): Promise<void> {
+    if (receipt.contentMode === "unrestricted") {
+      await mkdir(this.unrestrictedDir, { recursive: true });
+      const k = await this.key();
+      await writeFile(this.encFile(receipt.id, "enc"), sealBytes(k, bytes));
+      await writeFile(
+        this.encFile(receipt.id, "meta.enc"),
+        sealBytes(k, Buffer.from(JSON.stringify(receipt), "utf8")),
+      );
+      return;
+    }
     await mkdir(this.dir, { recursive: true });
     await writeFile(this.file(receipt.id, "png"), bytes);
     await writeFile(this.file(receipt.id, "json"), JSON.stringify(receipt), "utf8");
@@ -42,19 +108,39 @@ export class ImageStore {
 
   async receipt(id: string): Promise<ImageReceipt | null> {
     try {
+      const encMeta = await readFile(this.encFile(id, "meta.enc"));
+      const plain = openBytes(await this.key(), encMeta);
+      return JSON.parse(Buffer.from(plain).toString("utf8")) as ImageReceipt;
+    } catch {
+      // Fall back to safe/legacy plaintext receipt.
+    }
+    try {
       return JSON.parse(await readFile(this.file(id, "json"), "utf8")) as ImageReceipt;
     } catch {
       return null;
     }
   }
 
-  /** The image bytes, or a reason it cannot be sent. */
+  /** The image bytes (decrypted when unrestricted), or a reason it cannot be sent. */
   async read(id: string): Promise<{ ok: true; bytes: Uint8Array } | { ok: false; reason: string }> {
+    let encPath: string;
     let file: string;
     try {
+      encPath = this.encFile(id, "enc");
       file = this.file(id, "png");
     } catch {
       return { ok: false, reason: "Unknown image." };
+    }
+    const encInfo = await stat(encPath).catch(() => null);
+    if (encInfo) {
+      if (encInfo.size > MAX_IMAGE_BYTES + 64) {
+        return { ok: false, reason: "That image is too large to send to the phone." };
+      }
+      try {
+        return { ok: true, bytes: openBytes(await this.key(), await readFile(encPath)) };
+      } catch {
+        return { ok: false, reason: "Could not decrypt that private image." };
+      }
     }
     const info = await stat(file).catch(() => null);
     if (!info) return { ok: false, reason: "That image is no longer on this computer." };
@@ -66,44 +152,57 @@ export class ImageStore {
 
   /** Receipts for one thread, newest first. */
   async list(threadId: string): Promise<ImageReceipt[]> {
-    const names = await readdir(this.dir).catch(() => [] as string[]);
-    const all = await Promise.all(
-      names
-        .filter((n) => n.endsWith(".json"))
-        .map((n) => this.receipt(n.slice(0, -".json".length))),
-    );
+    const safeNames = await readdir(this.dir).catch(() => [] as string[]);
+    const encNames = await readdir(this.unrestrictedDir).catch(() => [] as string[]);
+    const ids = new Set<string>([
+      ...safeNames.filter((n) => n.endsWith(".json")).map((n) => n.slice(0, -".json".length)),
+      ...encNames
+        .filter((n) => n.endsWith(".meta.enc"))
+        .map((n) => n.slice(0, -".meta.enc".length)),
+    ]);
+    const all = await Promise.all([...ids].map((id) => this.receipt(id)));
     return all
       .flatMap((r) => (r && r.threadId === threadId ? [r] : []))
       .sort((a, b) => b.createdAt - a.createdAt);
   }
 
-  /** Deletes one image and its receipt. Returns false when the id is unknown or unsafe. */
+  /** Deletes one image and its receipt (plain or encrypted). Returns false when the id is unknown or unsafe. */
   async remove(id: string): Promise<boolean> {
     let png: string;
     let json: string;
+    let enc: string;
+    let metaEnc: string;
     try {
       png = this.file(id, "png");
       json = this.file(id, "json");
+      enc = this.encFile(id, "enc");
+      metaEnc = this.encFile(id, "meta.enc");
     } catch {
       return false;
     }
     const had = (await this.receipt(id)) !== null;
     await rm(png, { force: true });
     await rm(json, { force: true });
+    await rm(enc, { force: true });
+    await rm(metaEnc, { force: true });
     return had;
   }
 
   /** Removes images older than the keep window. Returns how many were removed. */
   async prune(now: number, keepDays = IMAGE_KEEP_DAYS): Promise<number> {
-    const names = await readdir(this.dir).catch(() => [] as string[]);
+    const safeNames = await readdir(this.dir).catch(() => [] as string[]);
+    const encNames = await readdir(this.unrestrictedDir).catch(() => [] as string[]);
+    const ids = new Set<string>([
+      ...safeNames.filter((n) => n.endsWith(".json")).map((n) => n.slice(0, -".json".length)),
+      ...encNames
+        .filter((n) => n.endsWith(".meta.enc"))
+        .map((n) => n.slice(0, -".meta.enc".length)),
+    ]);
     let removed = 0;
-    for (const n of names.filter((x) => x.endsWith(".json"))) {
-      const id = n.slice(0, -".json".length);
+    for (const id of ids) {
       const r = await this.receipt(id);
       if (r && now - r.createdAt > keepDays * 86_400_000) {
-        await rm(this.file(id, "png"), { force: true });
-        await rm(this.file(id, "json"), { force: true });
-        removed += 1;
+        if (await this.remove(r.id)) removed += 1;
       }
     }
     return removed;

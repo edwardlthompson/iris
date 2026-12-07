@@ -110,6 +110,71 @@ fn open_external(url: String) -> Result<(), String> {
     cmd.spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
+/// Opens any safe http(s) URL clicked in a chat bot reply in the default system browser.
+#[tauri::command]
+fn open_chat_url(url: String) -> Result<(), String> {
+    let ok = (url.starts_with("https://") || url.starts_with("http://"))
+        && url.len() <= 2048
+        && url
+            .chars()
+            .all(|c| c.is_ascii_graphic() && !"\"'`<>|^\\".contains(c));
+    if !ok {
+        return Err("invalid url".into());
+    }
+    #[cfg(windows)]
+    let mut cmd = Command::new("rundll32");
+    #[cfg(windows)]
+    cmd.args(["url.dll,FileProtocolHandler", &url]);
+    #[cfg(target_os = "macos")]
+    let mut cmd = {
+        let mut c = Command::new("open");
+        c.arg(&url);
+        c
+    };
+    #[cfg(all(not(windows), not(target_os = "macos")))]
+    let mut cmd = {
+        let mut c = Command::new("xdg-open");
+        c.arg(&url);
+        c
+    };
+    cmd.spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// Opens a local Iris bot workspace file or generated document in the OS default application.
+#[tauri::command]
+fn open_local_file(path: String) -> Result<(), String> {
+    let p = std::path::PathBuf::from(&path);
+    if !p.is_file() {
+        return Err("file not found".into());
+    }
+    let norm = path.replace('\\', "/").to_lowercase();
+    if !norm.contains("/.iris/bot-files/") && !norm.contains("/.iris/documents/") {
+        return Err("path outside Iris bot folders".into());
+    }
+    #[cfg(windows)]
+    {
+        let mut cmd = Command::new("rundll32");
+        cmd.args(["url.dll,FileProtocolHandler", &path]);
+        cmd.spawn().map(|_| ()).map_err(|e| e.to_string())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        Command::new("open")
+            .arg(&path)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(all(not(windows), not(target_os = "macos")))]
+    {
+        Command::new("xdg-open")
+            .arg(&path)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+}
+
 /// Downloads the installer from the release, runs it as an in-place update (passive, relaunches Iris), and exits
 /// so its files can be replaced. The update keeps the app's settings, pairing and chats (the webview data folder).
 #[tauri::command]
@@ -251,6 +316,87 @@ fn dictate_push(state: tauri::State<'_, Dictation>, data: Vec<u8>) -> Result<(),
     tx.send(data).map_err(|_| "the recognizer stopped".to_string())
 }
 
+fn decode_base64(input: &str) -> Result<Vec<u8>, String> {
+    let mut out = Vec::with_capacity(input.len() * 3 / 4);
+    let mut buf: u32 = 0;
+    let mut bits: u32 = 0;
+    for b in input.bytes() {
+        if b.is_ascii_whitespace() || b == b'=' {
+            continue;
+        }
+        let val = match b {
+            b'A'..=b'Z' => b - b'A',
+            b'a'..=b'z' => b - b'a' + 26,
+            b'0'..=b'9' => b - b'0' + 52,
+            b'+' | b'-' => 62,
+            b'/' | b'_' => 63,
+            _ => return Err("invalid base64 data".into()),
+        };
+        buf = (buf << 6) | u32::from(val);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((buf >> bits) & 0xff) as u8);
+        }
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+async fn save_file_dialog(filename: String, base64: String) -> Result<String, String> {
+    let bytes = decode_base64(&base64)?;
+    let safe_name: String = std::path::Path::new(&filename)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("document.bin")
+        .chars()
+        .map(|c| if "<>:\"/\\|?*".contains(c) { '_' } else { c })
+        .collect();
+    let safe_name = if safe_name.is_empty() { "document.bin".into() } else { safe_name };
+    tauri::async_runtime::spawn_blocking(move || -> Result<String, String> {
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            let dl_dir = std::env::var_os("USERPROFILE")
+                .map(|h| std::path::PathBuf::from(h).join("Downloads"))
+                .unwrap_or_else(std::env::temp_dir);
+            let _ = std::fs::create_dir_all(&dl_dir);
+            let dl_esc = dl_dir.display().to_string().replace('\'', "''");
+            let fn_esc = safe_name.replace('\'', "''");
+            let ps = format!(
+                "Add-Type -AssemblyName System.Windows.Forms; \
+                 $f = New-Object System.Windows.Forms.Form; $f.TopMost = $true; $f.StartPosition = 'Manual'; $f.Location = New-Object System.Drawing.Point(-32000,-32000); $f.ShowInTaskbar = $false; \
+                 $d = New-Object System.Windows.Forms.SaveFileDialog; \
+                 $d.InitialDirectory = '{dl_esc}'; \
+                 $d.FileName = '{fn_esc}'; \
+                 $d.Filter = 'All files (*.*)|*.*'; \
+                 $d.Title = 'Save Iris File'; \
+                 if ($d.ShowDialog($f) -eq 'OK') {{ Write-Output $d.FileName }} else {{ Write-Output '__CANCEL__' }}; \
+                 $f.Dispose();"
+            );
+            let out = Command::new("powershell.exe")
+                .args(["-NoProfile", "-STA", "-Command", &ps])
+                .creation_flags(0x0800_0000)
+                .output()
+                .map_err(|e| e.to_string())?;
+            let picked = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            if picked == "__CANCEL__" || picked.is_empty() {
+                return Ok("cancelled".into());
+            }
+            std::fs::write(&picked, &bytes).map_err(|e| e.to_string())?;
+            let _ = Command::new("explorer.exe").args(["/select,", &picked]).spawn();
+            return Ok("saved".into());
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (bytes, safe_name);
+            Err("save_file_dialog is only implemented on Windows".into())
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Ends the audio, waits for the recognizer, and returns the words it heard.
 #[tauri::command]
 async fn dictate_stop(state: tauri::State<'_, Dictation>) -> Result<String, String> {
@@ -380,7 +526,10 @@ fn main() {
             dictate_push,
             dictate_stop,
             open_external,
-            install_update
+            open_chat_url,
+            open_local_file,
+            install_update,
+            save_file_dialog
         ])
         .run(tauri::generate_context!())
         .expect("iris desktop");
@@ -388,7 +537,14 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{trusted_link, trusted_update};
+    use super::{decode_base64, trusted_link, trusted_update};
+
+    #[test]
+    fn decodes_base64_payloads() {
+        assert_eq!(decode_base64("SGVsbG8=").unwrap(), b"Hello");
+        assert_eq!(decode_base64("QUJD").unwrap(), b"ABC");
+        assert!(decode_base64("not!valid").is_err());
+    }
 
     const BASE: &str = "https://github.com/edwardlthompson/iris/releases/download/v0.6.0/";
 

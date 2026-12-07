@@ -116,6 +116,7 @@ import { aboutLabel, showAboutSheet, startUpdates } from "./update-ui.js";
 import { APP_VERSION } from "./app-version.js";
 import { installErrorCapture, pendingBannerEntry } from "./error-report.js";
 import { bindErrorBanner, openErrorReportSheet } from "./error-report-ui.js";
+import { formatChatUsage, getChatUsage, isHighChatUsage, recordChatTurn } from "./chat-usage.js";
 
 // Errors are caught, saved on the phone, shown in a banner, and sent to the host when a paired phone is connected.
 // Installed early, so an error during start-up is kept too.
@@ -158,6 +159,7 @@ const ladder = createLadder({
     if (veniceDial && Number(veniceDial.d7Left) <= 0) return [];
     return poolModels;
   },
+  onSaveFile: (doc) => ws?.send(JSON.stringify({ type: "document_save_desktop", ...doc })),
 });
 
 const form = document.getElementById("pair-form");
@@ -287,6 +289,30 @@ const botsTab = createBotsTab(document.getElementById("botsView"), {
   onClearThread: (id) => ws?.send(JSON.stringify({ type: "bot_thread_clear", id })),
   // A document chip asks the host for the file's bytes; the reply opens the save dialog (see document_data below).
   onSaveDocument: ({ botId, id }) => ws?.send(JSON.stringify({ type: "document_get", botId, id })),
+  onSaveLocalDocument: (doc) => ws?.send(JSON.stringify({ type: "document_save_desktop", ...doc })),
+  onPreviewDocument: ({ botId, id }) => ws?.send(JSON.stringify({ type: "document_get", botId, id, inline: true })),
+  onListBotFiles: (id) => ws?.send(JSON.stringify({ type: "bot_files_list", id })),
+  onOpenBotFile: (id, file) => {
+    const hasTauri = typeof window.__TAURI_INTERNALS__?.invoke === "function";
+    const isLocalDesktop = Boolean(
+      hasTauri ||
+        window.__TAURI_INTERNALS__ ||
+        window.__TAURI__ ||
+        window.location?.hostname === "tauri.localhost" ||
+        window.location?.hostname === "127.0.0.1" ||
+        window.location?.hostname === "localhost",
+    );
+    ws?.send(
+      JSON.stringify({
+        type: isLocalDesktop ? "bot_file_open" : "bot_file_get",
+        id,
+        kind: file.kind,
+        ...(hasTauri ? { resolveOnly: true } : {}),
+        ...(file.relPath ? { path: file.relPath } : {}),
+        ...(file.docId ? { docId: file.docId } : {}),
+      }),
+    );
+  },
   onRunBot: (id, text, images = []) => {
     ws?.send(JSON.stringify({ type: "bot_run", id, text, images }));
     setStatusMsg("Bot is thinking…");
@@ -323,7 +349,7 @@ let budgetSheetOpen = false;
 let lastBudgetSummary = null;
 let lastCostReplay = null;
 let lastWorkspaceScan = null;
-let briefingDismissed = false;
+let briefingDismissed = true;
 
 function hostOpen() {
   return !!ws && ws.readyState === WebSocket.OPEN;
@@ -481,6 +507,15 @@ let disabledTiers = (() => {
 })();
 let lastAutoModel = null;
 let activeChatId = null;
+
+function refreshChatUsagePill() {
+  const pill = document.getElementById("chatUsagePill");
+  if (!pill) return;
+  const u = getChatUsage(activeChatId);
+  const high = isHighChatUsage(u);
+  pill.textContent = high ? `⚠ ${formatChatUsage(u)}` : formatChatUsage(u);
+  pill.classList.toggle("high", high);
+}
 let editorTabs = [];
 /** The file a live refresh is reloading. Its reply repaints quietly, and only if that file is still open. */
 let refreshingFile = null;
@@ -918,7 +953,6 @@ function applyPaired(msg) {
   ws?.send(JSON.stringify({ type: "chat" }));
   ws?.send(JSON.stringify({ type: "repos" }));
   ws?.send(JSON.stringify({ type: "file_index" }));
-  if (!briefingDismissed) ws?.send(JSON.stringify({ type: "morning_briefing" }));
   quickChipsCtl.refresh();
   refreshBotsTabData();
   applySnap(msg);
@@ -1143,7 +1177,7 @@ function bindSocket(socket) {
       setStatusMsg(msg.message || (msg.ok ? "Done" : "Failed"), !msg.ok);
     } else if (msg.type === "bots_list") {
       cachedBots = Array.isArray(msg.bots) ? msg.bots : [];
-      botsTab.setBots(cachedBots);
+      botsTab.setBots(cachedBots, msg.saved || null);
     } else if (msg.type === "schedules_list") {
       cachedSchedules = Array.isArray(msg.schedules) ? msg.schedules : [];
       botsTab.setSchedules(cachedSchedules);
@@ -1161,6 +1195,10 @@ function bindSocket(socket) {
     } else if (msg.type === "bot_busy") {
       botsTab.setBusy(msg.id, Boolean(msg.busy));
     } else if (msg.type === "document_data") {
+      if (msg.inline) {
+        botsTab.setDocumentPreview(msg.id, `data:${msg.mime || "image/png"};base64,${msg.base64}`);
+        return;
+      }
       saveBotDocument(msg, globalThis, {
         onHostSave: ({ filename, base64 }) => {
           ws?.send(JSON.stringify({ type: "document_save_desktop", filename, base64 }));
@@ -1180,6 +1218,28 @@ function bindSocket(socket) {
       setStatusMsg(`Saved ${msg.filename} to ${msg.path || "Downloads"}.`);
     } else if (msg.type === "document_save_cancelled") {
       setStatusMsg("Save cancelled.");
+    } else if (msg.type === "bot_files") {
+      botsTab.setBotFiles(msg.id, msg.files);
+    } else if (msg.type === "bot_file_data") {
+      saveBotDocument(msg, globalThis, {
+        onHostSave: ({ filename, base64 }) =>
+          ws?.send(JSON.stringify({ type: "document_save_desktop", filename, base64 })),
+      })
+        .then((status) =>
+          setStatusMsg(status === "saved" || status === "downloaded" ? `Opened ${msg.filename}.` : "Cancelled."),
+        )
+        .catch((err) => setStatusMsg(`Open failed: ${err?.message || err}`, true));
+    } else if (msg.type === "bot_file_opened") {
+      if (msg.path && typeof window.__TAURI_INTERNALS__?.invoke === "function") {
+        window.__TAURI_INTERNALS__
+          .invoke("open_local_file", { path: msg.path })
+          .then(() => setStatusMsg(`Opened ${msg.filename}.`))
+          .catch((err) => setStatusMsg(`Open failed: ${err}`, true));
+      } else {
+        setStatusMsg(`Opened ${msg.filename}.`);
+      }
+    } else if (msg.type === "bot_file_error") {
+      setStatusMsg(msg.error || "Could not open file.", true);
     } else if (msg.type === "bot_unread") {
       if (!document.body.classList.contains("bots-only")) setBotsUnread(true);
     } else if (msg.type === "budget_summary") {
@@ -1275,6 +1335,7 @@ function bindSocket(socket) {
         repo: lockedRepo?.name || "",
         onPick: (id) => {
           activeChatId = id === "unified" ? null : id;
+          refreshChatUsagePill();
           ws.send(JSON.stringify({ type: "chat", id }));
           setStatusMsg("Loading chat…");
         },
@@ -1290,6 +1351,7 @@ function bindSocket(socket) {
       }
     } else if (msg.type === "chat") {
       if (msg.id) activeChatId = msg.id;
+      refreshChatUsagePill();
       const activeLabel =
         msg.activeLabel || modelShortLabel(lastAutoModel || pickedModel || "Agent");
       // After a reconnect, send the restored queue once the host is idle. turn_complete flushes the rest.
@@ -1399,6 +1461,10 @@ function bindSocket(socket) {
       if (msg.usage) {
         usage = msg.usage;
         refreshUsage();
+      }
+      if (msg.stopReason !== "submitted" && (msg.turnUsage || msg.text || msg.detail)) {
+        recordChatTurn(activeChatId, msg.turnUsage);
+        refreshChatUsagePill();
       }
       const dest =
         msg.leg === "antigravity"
@@ -1677,6 +1743,11 @@ async function openSettings() {
     budgetValue: budgetRowValue(lastBudgetSummary),
     onImport: openImportSheet,
     importValue: importRowValue(lastWorkspaceScan),
+    onBriefing: () => {
+      briefingDismissed = false;
+      closeSheet();
+      ws?.send(JSON.stringify({ type: "morning_briefing" }));
+    },
     onGlossary: () => openGlossary(),
     remote: remoteAccessRow(remoteStatus),
     releaseWatch: releaseWatchStatus,
@@ -2141,6 +2212,7 @@ document.getElementById("send")?.addEventListener("click", () => {
 
 function startNewChat() {
   activeChatId = null;
+  refreshChatUsagePill();
   renderChat([], itemsEl, emptyEl);
   sending = false;
   holdRun = false;

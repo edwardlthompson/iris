@@ -48,6 +48,10 @@ export function legendFor(cards, mode) {
 
 /** Whether a card's company is served by a connected leg, and the program that leg runs (null when none is set up). */
 export function accessOf(card, legs, poolModels = []) {
+  if (card?.tier === "local") return { served: true, program: "ComfyUI" };
+  if ((card?.tier === "unrestricted" || card?.tier === "restricted") && poolModels.length > 0) {
+    return { served: true, program: "Venice" };
+  }
   const served = servedVendors(legs, poolModels).includes(card.vendor);
   return served ? { served: true, program: PROGRAM_BY_VENDOR[card.vendor] ?? null } : { served: false, program: null };
 }

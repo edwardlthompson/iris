@@ -1,7 +1,9 @@
 import { newTurnClock } from "./turn-clock.js";
 import type { BotAttachment, BotAttempt, BotTiming } from "./bot-threads.js";
+import { botFilesDir } from "./bot-memory.js";
 import { createLogger } from "./logger.js";
 import { resolveBotChatPolicy } from "./bot-chat-prefs.js";
+import { smartTriagePrompt } from "./smart-triage.js";
 import {
   asksForDepth,
   noteFirstToken,
@@ -24,11 +26,11 @@ export * from "./bot-run-types.js";
 export { modelCandidates } from "./bot-run-candidates.js";
 
 const botLog = createLogger();
-const CHAT_TURN_CAP_MS = 90_000;
+const CHAT_TURN_CAP_MS = 240_000;
 const CHAT_CAP_REASON = `The reply took longer than ${CHAT_TURN_CAP_MS / 1000} seconds, so Iris stopped it.`;
 const NO_TOKEN_MS = 20_000;
-const CHAT_HISTORY_MESSAGES = 6;
-const CHAT_TOOL_STEPS = 3;
+const CHAT_HISTORY_MESSAGES = 500;
+const CHAT_TOOL_STEPS = 8;
 
 export const NO_REPO_REASON =
   "This repo bot has no repo yet. Choose its repo in Iris first. Iris does not pick one from the host's folder.";
@@ -48,8 +50,11 @@ export async function runBotTurn(opts: BotTurnOpts): Promise<BotTurnResult> {
     : async () => false;
   const documents: BotAttachment[] = [];
   const promptText = botPrompt(bot, opts.text, opts.askedBy);
-  // Match Chat: ui-prefs approval + disabled tiers win over the bot form when set.
-  const { approval, tier, disabledTiers } = resolveBotChatPolicy(bot);
+  // Match Chat: ui-prefs approval + disabled tiers + small-model smart triage win when auto-routed.
+  const { approval, tier: baseTier, disabledTiers } = resolveBotChatPolicy(bot);
+  const triage = !bot.model ? await smartTriagePrompt({ text: opts.text }).catch(() => null) : null;
+  const tier =
+    triage?.usedLlm && triage.tier && !disabledTiers.includes(triage.tier) ? triage.tier : baseTier;
   const picked = await selectBestBotModel({
     prompt: opts.text,
     pinnedModel: bot.model,
@@ -81,7 +86,7 @@ export async function runBotTurn(opts: BotTurnOpts): Promise<BotTurnResult> {
     picked,
     avail,
     tier,
-    asksForDepth(opts.text),
+    asksForDepth(opts.text) || tier === "max" || tier === "performance",
     disabledTiers,
   );
   const capMs = bot.mode === "chat" ? CHAT_TURN_CAP_MS : undefined;
@@ -97,6 +102,7 @@ export async function runBotTurn(opts: BotTurnOpts): Promise<BotTurnResult> {
         approval,
         onApproval: askPhone,
         chatOnly: Boolean(opts.askedBy) || bot.mode === "chat",
+        cwd: bot.mode === "chat" ? botFilesDir(bot.id) : undefined,
         webTools: bot.webSearch !== false,
         chatKey: opts.askedBy ? undefined : `bot:${bot.id}`,
         botMemoryId: bot.mode === "chat" ? bot.id : undefined,

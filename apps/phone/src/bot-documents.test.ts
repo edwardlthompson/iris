@@ -118,4 +118,23 @@ describe("thread messages from the host", () => {
     expect(html).toContain('class="botMsg user"');
     expect(html).not.toContain("botsSpeakMsg");
   });
+
+  it("renders inline image previews for image attachments and markdown images in bot replies", () => {
+    const cache = new Map([["img1", "data:image/png;base64,QUJD"]]);
+    const html = messageHtml(
+      {
+        role: "bot",
+        text: "Here is your logo:\n![Iris](https://example.com/iris.png)",
+        attachments: [{ id: "img1", filename: "iris.png", mime: "image/png", bytes: 2048 }],
+        at: 0,
+      },
+      0,
+      BOT,
+      cache,
+    );
+    expect(html).toContain('class="botsInlineImg"');
+    expect(html).toContain('src="https://example.com/iris.png"');
+    expect(html).toContain('src="data:image/png;base64,QUJD"');
+    expect(html).toContain("iris.png");
+  });
 });

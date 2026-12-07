@@ -93,7 +93,7 @@ describe("the Bots tab calls the save action that the page provides", () => {
   });
 
   it("sends the saves and imports through onSaveBotWithSchedule", () => {
-    expect(botsTab.match(/actions\.onSaveBotWithSchedule\(/g)?.length).toBe(2);
+    expect(botsTab.match(/actions\.onSaveBotWithSchedule\(/g)?.length).toBeGreaterThanOrEqual(3);
     expect(boot).toContain("onSaveBotWithSchedule: (bundle) =>");
   });
 

@@ -17,5 +17,6 @@ export {
 export { FakeImageEngine, type FakeImageEngineOptions } from "./image/fake-engine.js";
 export { createA1111Engine, type A1111Options } from "./image/a1111.js";
 export { createOpenAiImagesEngine, type OpenAiImagesOptions } from "./image/openai-images.js";
+export { createVeniceImagesEngine, type VeniceImagesOptions } from "./image/venice-images.js";
 export type { FetchLike } from "./image/http.js";
 export { createComfyEngine, txt2imgGraph, type ComfyOptions } from "./image/comfyui.js";

@@ -60,6 +60,9 @@ export async function buildRepoContext(root = lockedRepo().path): Promise<string
   return parts.join("\n\n");
 }
 
+const MAX_SESSION_CHATS = 40;
+const MAX_SESSION_MESSAGES = 500;
+
 /** Load persisted multi-turn Venice pool sessions from ~/.iris/pool-sessions.json. */
 export function loadPoolSessions(): Map<string, SavedPoolMessage[]> {
   const out = new Map<string, SavedPoolMessage[]>();
@@ -68,7 +71,7 @@ export function loadPoolSessions(): Map<string, SavedPoolMessage[]> {
   try {
     const raw = JSON.parse(readFileSync(file, "utf8")) as Record<string, SavedPoolMessage[]>;
     for (const [k, v] of Object.entries(raw || {})) {
-      if (Array.isArray(v)) out.set(k, v.slice(-20));
+      if (Array.isArray(v)) out.set(k, v.slice(-MAX_SESSION_MESSAGES));
     }
   } catch {
     /* ignore corrupt file */
@@ -76,14 +79,14 @@ export function loadPoolSessions(): Map<string, SavedPoolMessage[]> {
   return out;
 }
 
-/** Persist Venice pool sessions to ~/.iris/pool-sessions.json (bounded to 12 chats). */
+/** Persist Venice pool sessions to ~/.iris/pool-sessions.json. */
 export function persistPoolSessions(sessions: Map<string, SavedPoolMessage[]>): void {
   try {
     const dir = irisDir();
     mkdirSync(dir, { recursive: true });
-    const entries = [...sessions.entries()].slice(-12);
+    const entries = [...sessions.entries()].slice(-MAX_SESSION_CHATS);
     const obj: Record<string, SavedPoolMessage[]> = {};
-    for (const [k, v] of entries) obj[k] = v.slice(-20);
+    for (const [k, v] of entries) obj[k] = v.slice(-MAX_SESSION_MESSAGES);
     writeFileSync(join(dir, "pool-sessions.json"), JSON.stringify(obj, null, 2), "utf8");
   } catch {
     /* ignore */

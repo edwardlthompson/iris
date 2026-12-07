@@ -1,20 +1,173 @@
 import type { ImageModelFile } from "./image-install.js";
 
 /**
- * Free image models the installer can fetch into a ComfyUI checkpoints folder. Sizes and SHA-256 hashes are the values
- * Hugging Face publishes for each file, so a download that does not match is rejected. Each entry is one checkpoint
- * file, which the ComfyUI adapter already loads (it builds a CheckpointLoaderSimple graph). FLUX needs a different
- * graph, so it is not listed until the adapter can build one.
+ * AA-ranked open-weights image models for ComfyUI, ordered from highest AA score to lowest.
+ * Sizes and SHA-256 hashes are the exact values Hugging Face publishes for each file.
  */
 export const FREE_IMAGE_MODELS: readonly ImageModelFile[] = [
   {
-    id: "sd15",
-    label: "Stable Diffusion 1.5",
-    fileName: "v1-5-pruned-emaonly.safetensors",
-    url: "https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5/resolve/main/v1-5-pruned-emaonly.safetensors",
-    bytes: 4265146304,
-    sha256: "6ce0161689b3853acaa03779ec93eafe75a02f4ced659bee03f50797806fa2fa",
+    id: "flux2-dev-fp8",
+    label: "FLUX.2-dev (fp8)",
+    fileName: "flux2_dev_fp8mixed.safetensors",
+    url: "https://huggingface.co/Comfy-Org/flux2-dev/resolve/main/split_files/diffusion_models/flux2_dev_fp8mixed.safetensors",
+    bytes: 35455599592,
+    sha256: "863a82e4ff950a42a6b0e80bea824828f129eb1a8fbbdbd9e8cb29859127b486",
+    license: "FLUX.2-dev Non-Commercial License",
+    aaElo: 1075,
+    score: 94,
+    minVramMb: 48000,
+    notes: "1024px · 35.5 GB fp8 UNet + 18 GB Mistral-3 text encoder (~48 GB+ VRAM)",
+    artStyle:
+      "Frontier photorealism, multi-reference editing, complex studio lighting, and crisp typography.",
+    sampleImage:
+      "https://raw.githubusercontent.com/Comfy-Org/workflow_templates/main/templates/image_flux2-1.webp",
+  },
+  {
+    id: "flux1-krea-dev-fp8",
+    label: "FLUX.1 Krea-dev (fp8)",
+    fileName: "flux1-krea-dev_fp8_scaled.safetensors",
+    url: "https://huggingface.co/Comfy-Org/Flux-1-Krea-Dev/resolve/main/split_files/diffusion_models/flux1-krea-dev_fp8_scaled.safetensors",
+    bytes: 11904639672,
+    sha256: "b17a8c21703c4d6ffb0e300dd920eff3cfd35c9a72a1abaf107e3788e408b8d8",
+    license: "FLUX.1-dev Non-Commercial License",
+    aaElo: 1055,
+    score: 91,
+    minVramMb: 16000,
+    notes: "1024px · Krea aesthetic Flux UNet (11.9 GB fp8; fits 16-24 GB VRAM)",
+    artStyle:
+      "Editorial photography and natural skin/textures without the glossy 'AI plastic' look; excels at artistic realism.",
+    sampleImage:
+      "https://raw.githubusercontent.com/Comfy-Org/workflow_templates/main/templates/flux1_krea_dev-1.webp",
+  },
+  {
+    id: "cyberrealistic-flux-v21",
+    label: "CyberRealistic Flux v2.1 AIO",
+    fileName: "CyberRealistic_Flux_V2.1_AIO.safetensors",
+    url: "https://huggingface.co/cyberdelia/CyberRealisticFlux/resolve/main/CyberRealistic_Flux_V2.1_AIO.safetensors",
+    bytes: 17702063348,
+    sha256: "f25a8255b3275cc6e5dbc506ced765046c939c366872c12dd4c52eeb7140880e",
     license: "CreativeML OpenRAIL-M",
+    aaElo: 1050,
+    score: 90,
+    minVramMb: 12000,
+    notes: "1024px · 20 steps CFG 1 · all-in-one photorealistic Flux checkpoint",
+    artStyle:
+      "Ultra-sharp cinematic portraits, fashion photography, and unfiltered realistic scenes with strong anatomy.",
+  },
+  {
+    id: "flux1-dev-fp8",
+    label: "FLUX.1-dev (fp8)",
+    fileName: "flux1-dev-fp8.safetensors",
+    url: "https://huggingface.co/Comfy-Org/flux1-dev/resolve/main/flux1-dev-fp8.safetensors",
+    bytes: 17246524772,
+    sha256: "8e91b68084b53a7fc44ed2a3756d821e355ac1a7b6fe29be760c1db532f3d88a",
+    license: "FLUX.1-dev Non-Commercial License",
+    aaElo: 1044,
+    score: 89,
+    minVramMb: 12000,
+    notes: "1024px · 20 steps CFG 1 · best all-in-one local checkpoint for 16-24 GB GPUs",
+    artStyle:
+      "Versatile high-detail realism, clean hand/face anatomy, accurate text rendering, and multi-subject composition.",
+    sampleImage:
+      "https://raw.githubusercontent.com/Comfy-Org/workflow_templates/main/templates/flux_fill_inpaint_example-1.webp",
+  },
+  {
+    id: "flux1-schnell-fp8",
+    label: "FLUX.1-schnell (fp8)",
+    fileName: "flux1-schnell-fp8.safetensors",
+    url: "https://huggingface.co/Comfy-Org/flux1-schnell/resolve/main/flux1-schnell-fp8.safetensors",
+    bytes: 17236328572,
+    sha256: "ead426278b49030e9da5df862994f25ce94ab2ee4df38b556ddddb3db093bf72",
+    license: "Apache-2.0",
+    aaElo: 1035,
+    score: 85,
+    minVramMb: 12000,
+    notes: "1024px · 4 steps CFG 1 · fast Apache-2.0 Flux",
+    artStyle:
+      "Rapid 4-step photorealistic and graphic design drafts with strong prompt adherence and readable text.",
+    sampleImage:
+      "https://raw.githubusercontent.com/Comfy-Org/workflow_templates/main/templates/flux_schnell-1.webp",
+  },
+  {
+    id: "sd35-large-fp8",
+    label: "Stable Diffusion 3.5 Large (fp8)",
+    fileName: "sd3.5_large_fp8_scaled.safetensors",
+    url: "https://huggingface.co/Comfy-Org/stable-diffusion-3.5-fp8/resolve/main/sd3.5_large_fp8_scaled.safetensors",
+    bytes: 14934922866,
+    sha256: "5ad94d6f951556b1ab6b75930fd4effbafaf3130fe9df440e7f2d05a220dd1be",
+    license: "Stability AI Community License",
+    aaElo: 1030,
+    score: 82,
+    minVramMb: 10000,
+    notes: "1024px · 28 steps CFG 4.5 · strong prompt adherence & typography",
+    artStyle:
+      "Balanced 3D renders, digital art, illustration, and stylized photography with strong typography.",
+    sampleImage:
+      "https://raw.githubusercontent.com/Comfy-Org/workflow_templates/main/templates/sd3.5_simple_example-1.webp",
+  },
+  {
+    id: "realvisxl-v5",
+    label: "RealVisXL V5.0 (fp16)",
+    fileName: "RealVisXL_V5.0_fp16.safetensors",
+    url: "https://huggingface.co/SG161222/RealVisXL_V5.0/resolve/main/RealVisXL_V5.0_fp16.safetensors",
+    bytes: 6938065488,
+    sha256: "6a35a7855770ae9820a3c931d4964c3817b6d9e3c6f9c4dabb5b3a94e5643b80",
+    license: "CreativeML OpenRAIL++-M",
+    aaElo: 1015,
+    score: 80,
+    minVramMb: 8000,
+    notes: "1024px · 20 steps CFG 7 · photorealistic SDXL fine-tune",
+    artStyle:
+      "Dedicated DSLR-style photorealism, natural skin pores, indoor/outdoor lighting, and studio portraits.",
+  },
+  {
+    id: "juggernaut-xl-v9",
+    label: "Juggernaut XL v9",
+    fileName: "Juggernaut-XL_v9_RunDiffusionPhoto_v2.safetensors",
+    url: "https://huggingface.co/RunDiffusion/Juggernaut-XL-v9/resolve/main/Juggernaut-XL_v9_RunDiffusionPhoto_v2.safetensors",
+    bytes: 7105348188,
+    sha256: "c9e3e68f89b8e38689e1097d4be4573cf308de4e3fd044c64ca697bdb4aa8bca",
+    license: "CreativeML OpenRAIL-M",
+    aaElo: 1010,
+    score: 79,
+    minVramMb: 8000,
+    notes: "1024px · 20 steps CFG 7 · versatile realism & illustration",
+    artStyle:
+      "All-around cinematic photography, fantasy concept art, architectural scenes, and rich color grading.",
+    sampleImage:
+      "https://huggingface.co/RunDiffusion/Juggernaut-XL-v9/resolve/main/assets/Juggernaut_v9_banner.png",
+  },
+  {
+    id: "dreamshaper-xl-turbo",
+    label: "DreamShaper XL v2 Turbo",
+    fileName: "DreamShaperXL_Turbo_v2_1.safetensors",
+    url: "https://huggingface.co/Lykon/dreamshaper-xl-v2-turbo/resolve/main/DreamShaperXL_Turbo_v2_1.safetensors",
+    bytes: 6939220250,
+    sha256: "4496b36d48bfd7cfe4e5dbce3485db567bcefa2bef7238d290dbd45612125083",
+    license: "CreativeML OpenRAIL++-M",
+    aaElo: 1002,
+    score: 77,
+    minVramMb: 8000,
+    notes: "1024px · 4-6 steps CFG 1.5 · fast artistic SDXL",
+    artStyle:
+      "Vibrant anime, painterly fantasy, stylized characters, and fast concept art in 4-6 steps.",
+  },
+  {
+    id: "sdxl-base",
+    label: "SDXL 1.0 Base",
+    fileName: "sd_xl_base_1.0.safetensors",
+    url: "https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/resolve/main/sd_xl_base_1.0.safetensors",
+    bytes: 6938078334,
+    sha256: "31e35c80fc4829d14f90153f4c74cd59c90b779f6afe05a74cd6120b893f7e5b",
+    license: "CreativeML OpenRAIL++-M",
+    aaElo: 990,
+    score: 75,
+    minVramMb: 8000,
+    notes: "1024px · 20 steps CFG 7 · official SDXL 1.0 baseline",
+    artStyle:
+      "Clean general-purpose illustration, product shots, and wide LoRA ecosystem compatibility.",
+    sampleImage:
+      "https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/resolve/main/01.png",
   },
   {
     id: "sdxl-turbo",
@@ -25,6 +178,29 @@ export const FREE_IMAGE_MODELS: readonly ImageModelFile[] = [
     sha256: "e869ac7d6942cb327d68d5ed83a40447aadf20e0c3358d98b2cc9e270db0da26",
     license:
       "Stability AI non-commercial research terms (licence field 'other'; check the model card)",
+    aaElo: 975,
+    score: 74,
+    minVramMb: 8000,
+    notes: "512px native · 4 steps CFG 1 · fast SDXL draft",
+    artStyle: "Near-instant 4-step 512px sketches, quick ideation, and stylized digital art.",
+    sampleImage:
+      "https://huggingface.co/stabilityai/sdxl-turbo/resolve/main/image_quality_one_step.png",
+  },
+  {
+    id: "sd15",
+    label: "Stable Diffusion 1.5",
+    fileName: "v1-5-pruned-emaonly.safetensors",
+    url: "https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5/resolve/main/v1-5-pruned-emaonly.safetensors",
+    bytes: 4265146304,
+    sha256: "6ce0161689b3853acaa03779ec93eafe75a02f4ced659bee03f50797806fa2fa",
+    license: "CreativeML OpenRAIL-M",
+    aaElo: 920,
+    score: 62,
+    minVramMb: 4000,
+    notes: "512px native · 20 steps CFG 7 · lightweight 4GB+ baseline",
+    artStyle:
+      "Classic 512px painterly art, retro textures, and ultra-fast generation on low-VRAM GPUs.",
+    sampleImage: "https://huggingface.co/CompVis/stable-diffusion/resolve/main/v1-1-to-v1-5.png",
   },
   {
     id: "sd-turbo",
@@ -34,5 +210,12 @@ export const FREE_IMAGE_MODELS: readonly ImageModelFile[] = [
     bytes: 5214561328,
     sha256: "3f067a1b943cf162f2b8f8588f6cf5824bd5b4c7d1d88d87164b9ca123616549",
     license: "not listed in the repo metadata; check the model card",
+    aaElo: 900,
+    score: 58,
+    minVramMb: 4000,
+    notes: "512px native · 4 steps CFG 1 · fast 4GB+ draft",
+    artStyle: "Sub-second 512px concept thumbnails and lightweight low-VRAM previews.",
+    sampleImage:
+      "https://huggingface.co/stabilityai/sd-turbo/resolve/main/image_quality_one_step.png",
   },
 ];

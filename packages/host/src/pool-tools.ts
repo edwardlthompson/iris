@@ -498,7 +498,17 @@ export const POOL_TOOLS = [
   },
 ];
 
-/** Safe tool subset for non-repo Chat / Grok bots (web lookup + memory only, never touches git/files). */
+/** Safe tool subset for Chat / Grok bots (web lookup, memory, and sandboxed per-bot PC workspace + commands). */
 export const CHAT_ONLY_TOOLS = POOL_TOOLS.filter((t) =>
-  ["web_search", "web_fetch", "save_memory"].includes(t.function.name),
+  [
+    "web_search",
+    "web_fetch",
+    "save_memory",
+    "list_files",
+    "read_file",
+    "write_file",
+    "edit_file",
+    "delete_file",
+    "propose_command",
+  ].includes(t.function.name),
 );

@@ -13,7 +13,12 @@ import {
   setProfileFact,
   updateBotMemoryLine,
 } from "./bot-memory.js";
-import { deleteBotSkill, listBotSkills, readBotSkill, saveBotSkill } from "./bot-skills.js";
+import {
+  listBotWorkspaceAndDocs,
+  openBotFileInDefaultApp,
+  readBotFileForViewer,
+} from "./bot-files.js";
+import { listBotSkills, readBotSkill, saveBotSkill, deleteBotSkill } from "./bot-skills.js";
 import {
   appendGroupMessage,
   listBotGroups,
@@ -83,7 +88,17 @@ export type ExtraBotMsg =
       redirectUri: string;
       state?: string;
     }
-  | { type: "document_save_desktop"; filename: string; base64: string };
+  | { type: "document_save_desktop"; filename: string; base64: string }
+  | { type: "bot_files_list"; id: string }
+  | { type: "bot_file_get"; id: string; kind?: string; path?: string; docId?: string }
+  | {
+      type: "bot_file_open";
+      id: string;
+      kind?: string;
+      path?: string;
+      docId?: string;
+      resolveOnly?: boolean;
+    };
 
 /** Handles Phases 2, 3b, 4c, 5, 6, and 7 WS routes. Returns true when handled. */
 export async function handleBotExtraMessage(
@@ -308,6 +323,42 @@ export async function handleBotExtraMessage(
         /* ignore reveal errors */
       }
       reply({ type: "document_saved_desktop", filename: basename(target), path: target });
+      return true;
+    }
+    case "bot_files_list": {
+      const id = String(m.id || "");
+      reply({ type: "bot_files", id, files: listBotWorkspaceAndDocs(id) });
+      return true;
+    }
+    case "bot_file_get": {
+      const id = String(m.id || "");
+      const kind = m.kind === "document" ? "document" : "workspace";
+      const view = await readBotFileForViewer(id, {
+        kind,
+        ...(typeof m.path === "string" ? { path: m.path } : {}),
+        ...(typeof m.docId === "string" ? { docId: m.docId } : {}),
+      });
+      if (!view.ok) {
+        reply({ type: "bot_file_error", id, error: view.error });
+        return true;
+      }
+      reply({ type: "bot_file_data", id, ...view });
+      return true;
+    }
+    case "bot_file_open": {
+      const id = String(m.id || "");
+      const kind = m.kind === "document" ? "document" : "workspace";
+      const out = openBotFileInDefaultApp(id, {
+        kind,
+        ...(typeof m.path === "string" ? { path: m.path } : {}),
+        ...(typeof m.docId === "string" ? { docId: m.docId } : {}),
+        ...(m.resolveOnly === true ? { resolveOnly: true } : {}),
+      });
+      if (!out.ok) {
+        reply({ type: "bot_file_error", id, error: out.error });
+        return true;
+      }
+      reply({ type: "bot_file_opened", id, filename: out.filename, path: out.fullPath });
       return true;
     }
     default:

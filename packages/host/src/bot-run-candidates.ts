@@ -10,7 +10,7 @@ import {
 import { DEFAULT_REPLY_TIER, type Tier } from "./tier-shift.js";
 import type { BotTurnOpts, BotTurnResult } from "./bot-run-types.js";
 
-export const VENICE_LAST_RESORT = "pool:venice/openai-gpt-4o-mini-2024-07-18";
+export const VENICE_LAST_RESORT = "pool:venice/openai-gpt-54-mini";
 
 /**
  * The models to try, in order: the pick, then the rest of its reply tier, then a last resort.

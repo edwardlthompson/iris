@@ -3,7 +3,59 @@ import { formatBytes } from "./bot-documents.js";
 
 const FENCE_HTML_RE = /```(?:html|htm|svg)\s*\r?\n([\s\S]*?)```/gi;
 const RAW_MEDIA_RE =
-  /(<(?:svg|div|canvas|table|section|article|details|figure|style|script)\b[\s\S]*<\/(?:svg|div|canvas|table|section|article|details|figure|style|script)>)/i;
+  /(<(?:svg|div|canvas|table|section|article|details|figure|style|script)\b[\s\S]*<\/(?:svg|div|canvas|table|section|article|details|figure|style|script)>|<img\b[^>]*>)/i;
+const MD_IMG_RE = /!\[([^\]]*)\]\((https?:\/\/[^\s)]+|data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]+)\)/gi;
+
+function safeImageUrl(url) {
+  const s = String(url ?? "").trim();
+  if (/^(https?:\/\/|data:image\/)/i.test(s)) return s;
+  return "";
+}
+
+const LINK_RE = /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>()]+)/gi;
+
+function linkifyEscaped(text) {
+  let out = "";
+  let last = 0;
+  for (const m of String(text ?? "").matchAll(LINK_RE)) {
+    const idx = m.index ?? 0;
+    if (idx > last) out += esc(text.slice(last, idx));
+    if (m[1] && m[2]) {
+      const href = esc(m[2]);
+      out += `<a class="botLink" href="${href}" target="_blank" rel="noopener noreferrer">${esc(m[1])}</a>`;
+    } else if (m[3]) {
+      let raw = m[3];
+      let trail = "";
+      while (/[.,;:!?]$/.test(raw)) {
+        trail = raw.slice(-1) + trail;
+        raw = raw.slice(0, -1);
+      }
+      const href = esc(raw);
+      out += `<a class="botLink" href="${href}" target="_blank" rel="noopener noreferrer">${href}</a>${esc(trail)}`;
+    }
+    last = idx + m[0].length;
+  }
+  if (last < text.length) out += esc(text.slice(last));
+  return out;
+}
+
+function renderTextWithImages(text) {
+  const out = [];
+  let last = 0;
+  for (const m of text.matchAll(MD_IMG_RE)) {
+    const idx = m.index ?? 0;
+    if (idx > last) out.push(`<div>${linkifyEscaped(text.slice(last, idx))}</div>`);
+    const url = safeImageUrl(m[2]);
+    if (url) {
+      out.push(
+        `<div class="botsImgCard"><img class="botsInlineImg" data-bt="img" src="${esc(url)}" alt="${esc(m[1] || "image")}" /></div>`,
+      );
+    }
+    last = idx + m[0].length;
+  }
+  if (last < text.length) out.push(`<div>${linkifyEscaped(text.slice(last))}</div>`);
+  return out.join("");
+}
 
 /**
  * Renders bot prose plus unsandboxed inline HTML, SVG charts, Canvas graphs, and interactive media.
@@ -32,11 +84,11 @@ export function renderRichBody(text, isUser = false) {
     if (rawMatch && rawMatch.index !== undefined) {
       const before = p.val.slice(0, rawMatch.index);
       const after = p.val.slice(rawMatch.index + rawMatch[0].length);
-      if (before.trim()) out.push(`<div>${esc(before)}</div>`);
+      if (before.trim()) out.push(renderTextWithImages(before));
       out.push(`<div class="botRichMedia">${rawMatch[1]}</div>`);
-      if (after.trim()) out.push(`<div>${esc(after)}</div>`);
+      if (after.trim()) out.push(renderTextWithImages(after));
     } else if (p.val) {
-      out.push(`<div>${esc(p.val)}</div>`);
+      out.push(renderTextWithImages(p.val));
     }
   }
   return out.join("") || `<div></div>`;
@@ -58,21 +110,30 @@ export function hydrateRichMedia(rootEl) {
   }
 }
 
-/** The save chips for the documents a bot made in a reply. */
-export function docsHtml(attachments, botId) {
+/** The save chips (and inline previews for images) a bot made in a reply. */
+export function docsHtml(attachments, botId, imageCache = null) {
   if (!Array.isArray(attachments) || attachments.length === 0) return "";
   const chips = attachments
-    .map(
-      (a) =>
+    .map((a) => {
+      const isImg = typeof a?.mime === "string" && a.mime.startsWith("image/");
+      const chip =
         `<button type="button" class="botsDocChip" data-bt="doc" data-bot="${esc(botId)}" data-doc="${esc(a.id)}" ` +
-        `aria-label="Save ${esc(a.filename)}">📄 ${esc(a.filename)} · ${esc(formatBytes(a.bytes))} · Save</button>`,
-    )
+        `aria-label="Save ${esc(a.filename)}">${isImg ? "🖼️" : "📄"} ${esc(a.filename)} · ${esc(formatBytes(a.bytes))} · Save</button>`;
+      if (!isImg) return chip;
+      const src = imageCache?.get(a.id);
+      return (
+        `<div class="botsImgCard">` +
+        `<img class="botsInlineImg" data-bt="img" data-bot="${esc(botId)}" data-doc="${esc(a.id)}" alt="${esc(a.filename)}"${src ? ` src="${src}"` : ""} />` +
+        chip +
+        `</div>`
+      );
+    })
     .join("");
   return `<div class="botsDocs">${chips}</div>`;
 }
 
 /** One thread entry: user message, bot reply (with inline rich media), peer answer, or scheduled briefing. */
-export function messageHtml(e, idx, bot) {
+export function messageHtml(e, idx, bot, imageCache = null) {
   const isUser = e.role === "user";
   const isPeer = e.role === "peer";
   const who = isUser ? "You" : isPeer ? `From ${esc(e.from || "another bot")}` : esc(bot.name);
@@ -93,7 +154,7 @@ export function messageHtml(e, idx, bot) {
     asked +
     renderRichBody(e.text, isUser) +
     details +
-    docsHtml(e.attachments, bot.id) +
+    docsHtml(e.attachments, bot.id, imageCache) +
     `</div>`
   );
 }

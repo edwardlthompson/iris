@@ -1,6 +1,7 @@
-/** Quick actions on a long-pressed gallery image. */
+/** Quick actions on a right-clicked or long-pressed gallery image. */
 export const GALLERY_MENU_ACTIONS = [
   { id: "save", label: "Save…" },
+  { id: "prompt", label: "Edit prompt" },
   { id: "retry", label: "Retry" },
   { id: "upscale", label: "Upscale ×2" },
   { id: "delete", label: "Delete" },
@@ -17,13 +18,13 @@ export function galleryFileName(receipt) {
   return `${stem || "iris-image"}-${id}.png`;
 }
 
-/** Sheet markup for the long-press menu. */
+/** Sheet markup for the right-click / long-press menu. */
 export function galleryMenuHtml(receipt, esc) {
   const buttons = GALLERY_MENU_ACTIONS.map(
     (a) =>
       `<button type="button" class="imgBtn${a.id === "delete" ? "" : a.id === "save" ? " imgPrimary" : ""}" data-gallery-action="${a.id}">${esc(a.label)}</button>`,
   ).join("");
-  return `<h3>Image</h3><p class="imgNote">${esc((receipt?.prompt || "").slice(0, 120))}</p>${buttons}<button type="button" class="imgBtn" data-close>Cancel</button>`;
+  return `<h3>Image</h3><p class="imgNote" style="user-select:text">${esc(receipt?.prompt || "")}</p>${buttons}<button type="button" class="imgBtn" data-close>Cancel</button>`;
 }
 
 /** Base64 payload from a data:image URL already held in the gallery map. */

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { renderRichBody } from "../www/bots-thread-html.js";
 
 const www = join(dirname(fileURLToPath(import.meta.url)), "..", "www");
 const read = (file: string) => readFileSync(join(www, file), "utf8");
@@ -28,6 +29,16 @@ describe("the bot composer takes pictures and sends them with the message", () =
 
   it("hides the strip when it is empty", () => {
     expect(read("css/bots-tab.css")).toMatch(/\.botsPhotoStrip:empty \{[^}]*display:\s*none/);
+  });
+
+  it("renders markdown links and bare URLs as clickable botLink anchors", () => {
+    const html = renderRichBody(
+      "See [Census](https://census.gov/pr) and https://example.com/data.",
+    );
+    expect(html).toContain('<a class="botLink" href="https://census.gov/pr"');
+    expect(html).toContain(">Census</a>");
+    expect(html).toContain('<a class="botLink" href="https://example.com/data"');
+    expect(html).toContain(">https://example.com/data</a>.");
   });
 });
 

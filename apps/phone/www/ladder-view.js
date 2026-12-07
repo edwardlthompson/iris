@@ -14,6 +14,7 @@ import {
 } from "./ladder-model.js";
 import { BAND_COLOR, accessOf, cardColour, frontierPath, legendFor, vendorColour } from "./ladder-access.js";
 import { closeButtonHtml } from "./close-button.js";
+import { imageLadderCards } from "./image-ladder-data.js";
 
 const STYLE = `
 .ladder{position:fixed;inset:0;z-index:9000;display:flex;flex-direction:column;box-sizing:border-box;
@@ -78,7 +79,7 @@ const esc = (s) =>
 /**
  * The overlay. `getLegs` is read at each open, so the route states are current. `doc` and `win` default to the page.
  */
-export function createLadder({ getLegs = () => [], getPoolModels = () => [], doc = document, win = window } = {}) {
+export function createLadder({ getLegs = () => [], getPoolModels = () => [], onSaveFile = null, doc = document, win = window } = {}) {
   // The CursorBench rows are a labelled reference only. The chart starts empty and fills from the AA ladder.
   const baseCards = byScore(ladderCards());
   let cards = [];
@@ -138,16 +139,25 @@ export function createLadder({ getLegs = () => [], getPoolModels = () => [], doc
     doc.head.appendChild(style);
   }
 
-  const BAND_DEFS = [
+  const LLM_BAND_DEFS = [
     { name: "Max", range: "$5.00+", min: 5, max: Infinity },
     { name: "Performance", range: "$3.50–$5.00", min: 3.5, max: 5 },
     { name: "Balanced", range: "$1.50–$3.50", min: 1.5, max: 3.5 },
     { name: "Savings", range: "<$1.50", min: 0, max: 1.5 },
   ];
-  const bandForCost = (cost) =>
-    cost >= 5 ? "Max" : cost >= 3.5 ? "Performance" : cost >= 1.5 ? "Balanced" : "Savings";
+  const IMAGE_BAND_DEFS = [
+    { name: "Max", range: "$0.15+", min: 0.15, max: Infinity },
+    { name: "Performance", range: "$0.06–$0.15", min: 0.06, max: 0.15 },
+    { name: "Balanced", range: "$0.02–$0.06", min: 0.02, max: 0.06 },
+    { name: "Savings", range: "<$0.02", min: 0, max: 0.02 },
+  ];
+  const activeBands = () => {
+    const cat = readJson(PREFS_KEY)?.category ?? "coding";
+    return String(cat).startsWith("image_") ? IMAGE_BAND_DEFS : LLM_BAND_DEFS;
+  };
 
   function computeScales(list) {
+    const isImage = String(readJson(PREFS_KEY)?.category ?? "").startsWith("image_");
     const rawMaxScore = Math.max(100, ...list.map((c) => Number(c.score) || 0));
     const scoreCeil = Math.max(100, Math.ceil(rawMaxScore / 25) * 25);
     const yMax = scoreCeil;
@@ -162,23 +172,25 @@ export function createLadder({ getLegs = () => [], getPoolModels = () => [], doc
       if (s % 25 !== 0) minorScores.push(s);
     }
 
-    const rawMaxCost = Math.max(100, ...list.map((c) => Number(c.cost) || 0.01));
-    const maxExp = Math.max(2, Math.ceil(Math.log10(rawMaxCost)));
-    const minExp = -2;
+    const topCost = Math.max(isImage ? 0.05 : 1, ...list.map((c) => Number(c.cost) || 0));
+    const minVal = isImage ? 0.005 : 0.01;
+    const minExp = Math.log10(minVal);
+    const maxExp = Math.log10(topCost * 1.08);
     const costTicks = [];
     const minorCosts = [];
-    for (let e = minExp; e <= maxExp; e++) {
+    for (let e = Math.floor(minExp); e <= Math.ceil(maxExp); e++) {
       const base = Math.pow(10, e);
-      costTicks.push(base);
-      if (e < maxExp) {
-        for (let m = 2; m <= 9; m++) minorCosts.push(Number((base * m).toPrecision(2)));
+      if (base >= minVal && base <= topCost * 1.08) costTicks.push(base);
+      for (let m = 2; m <= 9; m++) {
+        const v = Number((base * m).toPrecision(2));
+        if (v > minVal && v <= topCost * 1.08) minorCosts.push(v);
       }
     }
     const xAt = (cost) => {
-      const v = Math.max(Math.pow(10, minExp), Math.min(Math.pow(10, maxExp), Number(cost) || 0.01));
+      const v = Math.max(minVal, Math.min(topCost * 1.08, Number(cost) || minVal));
       return Math.max(0, Math.min(100, ((Math.log10(v) - minExp) / (maxExp - minExp)) * 100));
     };
-    return { yAt, xAt, scoreTicks, minorScores, costTicks, minorCosts, scoreCeil };
+    return { yAt, xAt, scoreTicks, minorScores, costTicks, minorCosts, scoreCeil, topCost };
   }
 
   function modelCurves(plotted) {
@@ -208,7 +220,7 @@ export function createLadder({ getLegs = () => [], getPoolModels = () => [], doc
 
   function frontierByBand(plotted) {
     // Only bands that actually contain frontier models: if the frontier maxes out in Balanced, Performance & Max are omitted.
-    return BAND_DEFS.map((b) => ({
+    return activeBands().map((b) => ({
       band: b,
       picks: plotted
         .map((c, idx) => ({ c, idx }))
@@ -218,10 +230,11 @@ export function createLadder({ getLegs = () => [], getPoolModels = () => [], doc
   }
 
   function markup(mode = "company") {
-    const { yAt, xAt, scoreTicks, minorScores, costTicks, minorCosts } = computeScales(cards);
+    const { yAt, xAt, scoreTicks, minorScores, costTicks, minorCosts, topCost } = computeScales(cards);
+    const bands = activeBands();
 
     // Performance band legend ordered left-to-right: Savings -> Balanced -> Performance -> Max.
-    const bandLegend = [...BAND_DEFS]
+    const bandLegend = [...bands]
       .reverse()
       .map(
         (b) => `<span class="lkey"><i style="background:${BAND_COLOR[b.name]}"></i>${b.name} (${b.range})</span>`,
@@ -235,8 +248,8 @@ export function createLadder({ getLegs = () => [], getPoolModels = () => [], doc
     const labeledModels = new Set();
     const dots = plotted
       .map((c, i) => {
-        const state = routeState(c, served);
         const access = accessOf(c, getLegs(), getPoolModels());
+        const state = access.served ? "routed" : routeState(c, served);
         const baseName = String(c.name || "").split(" · ")[0].trim();
         const showLabel = !labeledModels.has(baseName);
         if (showLabel) labeledModels.add(baseName);
@@ -249,16 +262,22 @@ export function createLadder({ getLegs = () => [], getPoolModels = () => [], doc
         );
       })
       .join("");
+    const [bMax, bPerf, bBal, bSav] = bands;
+    const cuts = [bBal.min, bPerf.min, bMax.min];
     const bandRegions = [
-      { name: "Savings", l: 0, r: xAt(1.5) },
-      { name: "Balanced", l: xAt(1.5), r: xAt(3.5) },
-      { name: "Performance", l: xAt(3.5), r: xAt(5) },
-      { name: "Max", l: xAt(5), r: 100 },
-    ].map(
-      (b) =>
-        `<span class="lband-bg" style="left:${b.l}%;width:${Math.max(0, b.r - b.l)}%;background:${BAND_COLOR[b.name]}"></span>`,
-    );
-    const bandDividers = [1.5, 3.5, 5].map((c) => `<span class="lband-div" style="left:${xAt(c)}%"></span>`);
+      { name: bSav.name, l: 0, r: xAt(bSav.max) },
+      { name: bBal.name, l: xAt(bBal.min), r: xAt(bBal.max) },
+      { name: bPerf.name, l: xAt(bPerf.min), r: xAt(bPerf.max) },
+      { name: bMax.name, l: xAt(bMax.min), r: 100 },
+    ]
+      .filter((b) => b.r > b.l)
+      .map(
+        (b) =>
+          `<span class="lband-bg" style="left:${b.l}%;width:${Math.max(0, b.r - b.l)}%;background:${BAND_COLOR[b.name]}"></span>`,
+      );
+    const bandDividers = cuts
+      .filter((c) => c < topCost)
+      .map((c) => `<span class="lband-div" style="left:${xAt(c)}%"></span>`);
     const grid = [
       ...bandRegions,
       ...minorScores.map((s) => `<span class="lgrid-y minor" style="top:${yAt(s)}%;opacity:0.35"></span>`),
@@ -280,7 +299,7 @@ export function createLadder({ getLegs = () => [], getPoolModels = () => [], doc
       .map(({ band: b, picks }) => {
         const rows = picks
           .map(({ c, idx }, r) => {
-            const state = routeState(c, served);
+            const state = accessOf(c, getLegs(), getPoolModels()).served ? "routed" : routeState(c, served);
             return (
               `<button type="button" class="lrow ${state}" data-i="${idx}" style="--band:${BAND_COLOR[b.name]}">` +
               `<span class="lrk">${r + 1}.</span>` +
@@ -341,6 +360,15 @@ export function createLadder({ getLegs = () => [], getPoolModels = () => [], doc
             ["math", "Math"],
             ["knowledge", "Knowledge"],
             ["design", "Design"],
+          ],
+        ],
+        [
+          "Image Generators",
+          [
+            ["image_unrestricted", "Image Generator (Unrestricted)"],
+            ["image_restricted", "Image Generator (Restricted / Safe)"],
+            ["image_local", "Image Generator (Local / ComfyUI)"],
+            ["image_all", "Image Generator (All Models)"],
           ],
         ],
       ]
@@ -647,7 +675,36 @@ export function createLadder({ getLegs = () => [], getPoolModels = () => [], doc
         }
       }
 
-      // 2. Desktop / Chromium native Save As folder picker (showSaveFilePicker)
+      // 2. Tauri Desktop native Save As picker via host
+      const isTauri = Boolean(
+        win.__TAURI__ ||
+          win.__TAURI_INTERNALS__ ||
+          win.location?.hostname === "tauri.localhost" ||
+          win.location?.protocol === "tauri:",
+      );
+      if (isTauri && typeof win.__TAURI_INTERNALS__?.invoke === "function") {
+        const buf = await blob.arrayBuffer();
+        let bin = "";
+        const bytes = new Uint8Array(buf);
+        for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
+        const status = await win.__TAURI_INTERNALS__.invoke("save_file_dialog", {
+          filename: fileName,
+          base64: btoa(bin),
+        });
+        if (detail) detail.textContent = status === "cancelled" ? "Save cancelled." : `Saved 4K PNG (${fileName}).`;
+        return;
+      }
+      if (isTauri && typeof onSaveFile === "function") {
+        const buf = await blob.arrayBuffer();
+        let bin = "";
+        const bytes = new Uint8Array(buf);
+        for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
+        onSaveFile({ filename: fileName, mime: "image/png", base64: btoa(bin) });
+        if (detail) detail.textContent = `Opening Save As for ${fileName}…`;
+        return;
+      }
+
+      // 3. Desktop / Chromium native Save As folder picker (showSaveFilePicker)
       if (typeof win.showSaveFilePicker === "function") {
         try {
           const handle = await win.showSaveFilePicker({
@@ -894,6 +951,12 @@ export function createLadder({ getLegs = () => [], getPoolModels = () => [], doc
     async function loadCategory(cat) {
       category = cat;
       savePrefs();
+      if (String(cat).startsWith("image_")) {
+        cards = imageLadderCards(cat);
+        dataDate = "2026-12-06";
+        repaint();
+        return;
+      }
       const hit = applyCachedCategory(cat);
       if (hit) {
         repaint();

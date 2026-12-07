@@ -26,6 +26,7 @@ import {
   galleryMenuHtml,
 } from "./images-gallery-menu.js";
 import { saveGalleryImage } from "./images-save.js";
+import { openImagePreview } from "./image-preview.js";
 import { closeSheet, openSheet } from "./shell.js";
 
 function imageMime(b64) {
@@ -71,6 +72,7 @@ export function bindImagesTab({ root, send, threadId }) {
   root.innerHTML = `
     <div class="imgWrap">
       <div class="imgTop"><b>Images</b><span id="imgBadge" class="imgBadge" hidden></span>
+        <button type="button" id="imgSetupLocal" class="imgBtn">Setup Local</button>
         <button type="button" id="imgSettings" class="imgBtn">Settings</button></div>
       <p id="imgEmpty" class="imgEmpty"></p>
       <textarea id="imgPrompt" rows="3" placeholder="Describe the image"></textarea>
@@ -126,6 +128,53 @@ export function bindImagesTab({ root, send, threadId }) {
       .join("");
   }
 
+  let setupModal = null;
+  function openProgressDialog(title, initialStep, stopType = null) {
+    document.getElementById("irisSetupModal")?.remove();
+    const wrap = document.createElement("div");
+    wrap.id = "irisSetupModal";
+    wrap.setAttribute("role", "dialog");
+    wrap.setAttribute("aria-modal", "true");
+    wrap.style.cssText =
+      "position:fixed;inset:0;z-index:9600;background:rgba(6,9,15,0.85);display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;";
+    wrap.innerHTML = `<div style="width:min(480px,100%);background:var(--panel,#161b26);color:var(--text,#e6edf3);border:1px solid var(--border,rgba(255,255,255,0.16));border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:10px;box-shadow:0 16px 48px rgba(0,0,0,0.6);">
+      <h3 style="margin:0;font-size:16px;">${esc(title)}</h3>
+      <div id="setupStep" style="font-size:13px;opacity:0.9;">${esc(initialStep)}</div>
+      <div class="imgBar" style="height:10px;"><i id="setupFill" style="width:6%;transition:width .25s ease;"></i></div>
+      <pre id="setupLog" style="margin:0;max-height:160px;overflow-y:auto;font-size:11px;line-height:1.4;background:rgba(0,0,0,0.3);padding:8px;border-radius:8px;white-space:pre-wrap;word-break:break-word;">${esc(initialStep)}</pre>
+      <div style="display:flex;gap:8px;justify-content:flex-end;">
+        ${stopType ? `<button type="button" class="imgBtn" id="setupStop">Stop</button>` : ""}
+        <button type="button" class="imgBtn imgPrimary" id="setupDone">Close</button>
+      </div>
+    </div>`;
+    document.body.appendChild(wrap);
+    const stepEl = wrap.querySelector("#setupStep");
+    const fillEl = wrap.querySelector("#setupFill");
+    const logEl = wrap.querySelector("#setupLog");
+    wrap.querySelector("#setupDone")?.addEventListener("click", () => {
+      wrap.remove();
+      setupModal = null;
+    });
+    wrap.querySelector("#setupStop")?.addEventListener("click", () => {
+      if (stopType) send({ type: stopType });
+    });
+    setupModal = {
+      update(step, pct, logLine) {
+        if (stepEl) stepEl.textContent = step;
+        if (fillEl) fillEl.style.width = `${Math.max(0, Math.min(100, pct))}%`;
+        if (logEl && logLine) {
+          logEl.textContent += `\n${logLine}`;
+          logEl.scrollTop = logEl.scrollHeight;
+        }
+      },
+    };
+  }
+
+  $("imgSetupLocal")?.addEventListener("click", () => {
+    openProgressDialog("Local Image Engine Setup", "Starting automated ComfyUI setup…");
+    send({ type: "image_setup_local" });
+  });
+
   $("imgPrompt").addEventListener("input", paint);
   $("imgGo").addEventListener("click", () => {
     const [width, height] = $("imgSize").value.split("x").map(Number);
@@ -178,40 +227,84 @@ export function bindImagesTab({ root, send, threadId }) {
     });
     document.getElementById("imgModels")?.addEventListener("click", () => openModels());
   });
-  /** Long-press / right-click menu: Save, Retry, Upscale, Delete. */
+  function saveReceiptImage(r) {
+    if (r.contentMode === "unrestricted") {
+      note = "Unrestricted images stay encrypted inside Iris and cannot be exported to your photo gallery.";
+      return paint();
+    }
+    const finishSave = async (src) => {
+      const base64 = base64FromDataUrl(src);
+      if (!base64) {
+        error = "Could not read that image to save.";
+        return paint();
+      }
+      const result = await saveGalleryImage(
+        { filename: galleryFileName(r), base64 },
+        window,
+        { onHostSave: (doc) => send({ type: "document_save_desktop", ...doc }) },
+      );
+      note =
+        result === "saved" || result === "downloaded"
+          ? `Saved ${galleryFileName(r)}.`
+          : "Save cancelled.";
+      paint();
+    };
+    const src = pictures.get(r.id);
+    if (!src) {
+      pendingSaveId = r.id;
+      note = "Loading image to save…";
+      paint();
+      send({ type: "image_get", id: r.id });
+      return;
+    }
+    return finishSave(src);
+  }
+
+  function loadPromptFromReceipt(r) {
+    const promptEl = $("imgPrompt");
+    if (promptEl) {
+      promptEl.value = r.prompt || "";
+      if (r.width && r.height) {
+        const sizeVal = `${r.width}x${r.height}`;
+        if ([...$("imgSize").options].some((o) => o.value === sizeVal)) $("imgSize").value = sizeVal;
+      }
+      if (r.steps) $("imgSteps").value = String(r.steps);
+      promptEl.focus();
+      promptEl.scrollIntoView?.({ block: "nearest" });
+    }
+    note = "Original prompt loaded — edit and click Generate.";
+    return paint();
+  }
+
+  function openReceiptSheet(r) {
+    openSheet(`<h3>Receipt</h3>${receiptLines(r)
+      .map((l) => `<p>${esc(l)}</p>`)
+      .join("")}
+      <button type="button" class="imgBtn imgPrimary" data-gallery-open="1">Actions…</button>
+      <button type="button" class="imgBtn" data-keep="1">Keep</button>
+      <button type="button" class="imgBtn" data-keep="0">Discard</button>
+      <button type="button" class="imgBtn" data-close>Close</button>`);
+    document.querySelector("[data-gallery-open]")?.addEventListener("click", () => {
+      closeSheet();
+      openGalleryMenu(r);
+    });
+    document.querySelectorAll("[data-keep]").forEach((b) =>
+      b.addEventListener("click", () => {
+        send({ type: "image_rate", id: r.id, keep: b.dataset.keep === "1" });
+        closeSheet();
+      }),
+    );
+  }
+
+  /** Long-press / right-click menu: Save, Edit prompt, Retry, Upscale, Delete. */
   function openGalleryMenu(r) {
     openSheet(galleryMenuHtml(r, esc));
     document.querySelectorAll("#sheet [data-gallery-action]").forEach((b) =>
       b.addEventListener("click", async () => {
         const action = b.dataset.galleryAction;
         closeSheet();
-        if (action === "save") {
-          const finishSave = async (src) => {
-            const base64 = base64FromDataUrl(src);
-            if (!base64) {
-              error = "Could not read that image to save.";
-              return paint();
-            }
-            const result = await saveGalleryImage({
-              filename: galleryFileName(r),
-              base64,
-            });
-            note =
-              result === "saved" || result === "downloaded"
-                ? `Saved ${galleryFileName(r)}.`
-                : "Save cancelled.";
-            paint();
-          };
-          const src = pictures.get(r.id);
-          if (!src) {
-            pendingSaveId = r.id;
-            note = "Loading image to save…";
-            paint();
-            send({ type: "image_get", id: r.id });
-            return;
-          }
-          return finishSave(src);
-        }
+        if (action === "save") return saveReceiptImage(r);
+        if (action === "prompt") return loadPromptFromReceipt(r);
         if (action === "delete") {
           send({ type: "image_delete", id: r.id });
           return;
@@ -289,7 +382,6 @@ export function bindImagesTab({ root, send, threadId }) {
     ev.preventDefault();
     const r = receipts.find((x) => x.id === btn.dataset.id);
     if (!r || isBlurred(r, revealed)) return;
-    menuOpened = true;
     openGalleryMenu(r);
   });
   $("imgGallery").addEventListener("click", (ev) => {
@@ -306,23 +398,16 @@ export function bindImagesTab({ root, send, threadId }) {
       revealed.add(r.id);
       return paint();
     }
-    openSheet(`<h3>Receipt</h3>${receiptLines(r)
-      .map((l) => `<p>${esc(l)}</p>`)
-      .join("")}
-      <button type="button" class="imgBtn imgPrimary" data-gallery-open="1">Actions…</button>
-      <button type="button" class="imgBtn" data-keep="1">Keep</button>
-      <button type="button" class="imgBtn" data-keep="0">Discard</button>
-      <button type="button" class="imgBtn" data-close>Close</button>`);
-    document.querySelector("[data-gallery-open]")?.addEventListener("click", () => {
-      closeSheet();
-      openGalleryMenu(r);
+    const src = pictures.get(r.id);
+    if (!src) return openReceiptSheet(r);
+    openImagePreview({
+      src,
+      alt: r.prompt,
+      caption: r.contentMode === "unrestricted" ? `${r.prompt} (Encrypted · Private)` : r.prompt,
+      onSave: r.contentMode === "unrestricted" ? null : () => saveReceiptImage(r),
+      onEditPrompt: () => loadPromptFromReceipt(r),
+      onReceipt: () => openReceiptSheet(r),
     });
-    document.querySelectorAll("[data-keep]").forEach((b) =>
-      b.addEventListener("click", () => {
-        send({ type: "image_rate", id: r.id, keep: b.dataset.keep === "1" });
-        closeSheet();
-      }),
-    );
   });
 
   /** The Models sheet: the folder, the local engines, and each catalogue model with the one button it offers. */
@@ -330,8 +415,11 @@ export function bindImagesTab({ root, send, threadId }) {
     openSheet(`<h3>Image models</h3>
       <p class="imgNote" id="mdlFolderText"></p>
       <div class="imgRow"><input id="mdlFolder" aria-label="ComfyUI models folder" placeholder="D:\\ComfyUI\\models\\checkpoints" />
-        <button type="button" class="imgBtn" id="mdlSave">Save folder</button></div>
+        <button type="button" class="imgBtn" id="mdlSave">Save folder</button>
+        <button type="button" class="imgBtn imgPrimary" id="mdlSetupLocal">Auto-setup &amp; connect</button></div>
       <p class="imgNote" id="mdlEngine"></p>
+      <div class="imgRow"><button type="button" class="imgBtn" id="mdlCompatToggle">Compatible only: On</button></div>
+      <p class="imgNote" id="mdlHwNote"></p>
       <div id="mdlRows" class="mdlRows"></div>
       <p class="imgNote" id="mdlNote" role="status"></p>
       <button type="button" class="imgBtn" id="mdlStop" hidden>Stop download</button>
@@ -341,6 +429,14 @@ export function bindImagesTab({ root, send, threadId }) {
     document.getElementById("mdlSave")?.addEventListener("click", () => {
       send({ type: "image_models_folder", folder: folderInput.value.trim() });
     });
+    document.getElementById("mdlSetupLocal")?.addEventListener("click", () => {
+      openProgressDialog("Local Image Engine Setup", "Detecting ComfyUI and connecting…");
+      send({ type: "image_setup_local" });
+    });
+    document.getElementById("mdlCompatToggle")?.addEventListener("click", () => {
+      const next = !(models?.compatibleOnly !== false);
+      send({ type: "image_models", compatibleOnly: next });
+    });
     document.getElementById("mdlStop")?.addEventListener("click", () => send({ type: "image_install_stop" }));
     document.getElementById("mdlRows")?.addEventListener("click", (ev) => {
       const btn = ev.target.closest("[data-model-action]");
@@ -349,7 +445,16 @@ export function bindImagesTab({ root, send, threadId }) {
       if (!row) return;
       if (btn.dataset.modelAction === "install") {
         modelNote = "";
+        openProgressDialog(`Installing ${row.label}`, "Connecting to Hugging Face download…", "image_install_stop");
         send({ type: "image_install", id: row.id });
+        return;
+      }
+      if (btn.dataset.modelAction === "toggle") {
+        send({ type: "image_model_toggle", id: row.id, active: btn.dataset.modelActive === "1" });
+        return;
+      }
+      if (btn.dataset.modelAction === "delete") {
+        send({ type: "image_model_delete", id: row.id });
         return;
       }
       // A test runs as an ordinary image: the composer shows its progress and the gallery gets the picture.
@@ -375,20 +480,42 @@ export function bindImagesTab({ root, send, threadId }) {
   function paintModels() {
     const rows = document.getElementById("mdlRows");
     if (!rows || !models) return;
+    const folderInput = document.getElementById("mdlFolder");
+    if (folderInput && !folderInput.value && models.folder) folderInput.value = models.folder;
     document.getElementById("mdlFolderText").textContent = folderText(models.folder);
     document.getElementById("mdlEngine").textContent = engineStatusText(models.engines);
+    const hwEl = document.getElementById("mdlHwNote");
+    if (hwEl) hwEl.textContent = models.hardwareNote || "";
+    const compatBtn = document.getElementById("mdlCompatToggle");
+    if (compatBtn) {
+      const only = models.compatibleOnly !== false;
+      compatBtn.textContent = only ? "Filter: Compatible with my hardware (Show all)" : "Showing all models (Filter to my hardware)";
+    }
     document.getElementById("mdlNote").textContent = modelNote;
     document.getElementById("mdlStop").hidden = !models.active;
     rows.innerHTML = models.models
       .map((row) => {
         const v = modelRowView(row, models.active, models.engines);
         const bar = v.progress === null ? "" : `<div class="imgBar"><i style="width:${v.progress}%"></i></div>`;
-        const reason = v.reason ? `<p class="imgErr">${esc(v.reason)}</p>` : "";
+        const reasonText = [v.compatReason, v.reason].filter(Boolean).join(" · ");
+        const reason = reasonText ? `<p class="imgErr">${esc(reasonText)}</p>` : "";
         const button =
           v.action === "install" || v.action === "test"
             ? `<button type="button" class="imgBtn${v.action === "install" ? " imgPrimary" : ""}" data-model-action="${v.action}" data-model-id="${esc(row.id)}" data-engine="${esc(v.engineId || "")}"${v.enabled ? "" : " disabled"}>${esc(v.actionLabel)}</button>`
             : "";
-        return `<div class="mdlRow"><b>${esc(row.label)}</b><span class="imgNote">${esc(v.detail)}</span>${bar}${reason}${button}</div>`;
+        const toggleBtn = v.canToggle
+          ? `<button type="button" class="imgBtn" data-model-action="toggle" data-model-id="${esc(row.id)}" data-model-active="${v.disabled ? "1" : "0"}">${v.disabled ? "Activate" : "Deactivate"}</button>`
+          : "";
+        const deleteBtn = v.canDelete
+          ? `<button type="button" class="imgBtn" data-model-action="delete" data-model-id="${esc(row.id)}">Delete</button>`
+          : "";
+        const rank = v.rankBadge ? ` <span class="imgNote">(${esc(v.rankBadge)})</span>` : "";
+        const styleNote = v.artStyle ? `<span class="imgNote">${esc(v.artStyle)}</span>` : "";
+        const notes = v.notes ? `<span class="imgNote">${esc(v.notes)}</span>` : "";
+        const sample = v.sampleImage
+          ? `<img src="${esc(v.sampleImage)}" alt="${esc(row.label)} sample" loading="lazy" style="width:128px;height:84px;object-fit:cover;border-radius:8px;margin:4px 0;border:1px solid var(--line,#333);" onerror="this.style.display='none'" />`
+          : "";
+        return `<div class="mdlRow"><b>${esc(row.label)}</b>${rank}${sample}<span class="imgNote">${esc(v.detail)}</span>${styleNote}${notes}${bar}${reason}<div class="imgRow">${button}${toggleBtn}${deleteBtn}</div></div>`;
       })
       .join("");
   }
@@ -517,10 +644,14 @@ export function bindImagesTab({ root, send, threadId }) {
           pendingSaveId = null;
           const r = receipts.find((x) => x.id === id);
           if (r) {
-            void saveGalleryImage({
-              filename: galleryFileName(r),
-              base64: msg.base64,
-            }).then((result) => {
+            void saveGalleryImage(
+              {
+                filename: galleryFileName(r),
+                base64: msg.base64,
+              },
+              window,
+              { onHostSave: (doc) => send({ type: "document_save_desktop", ...doc }) },
+            ).then((result) => {
               note =
                 result === "saved" || result === "downloaded"
                   ? `Saved ${galleryFileName(r)}.`
@@ -577,14 +708,23 @@ export function bindImagesTab({ root, send, threadId }) {
         error = errorLine(msg);
       } else if (msg.type === "image_models") {
         models = msg;
+      } else if (msg.type === "image_setup_progress") {
+        setupModal?.update(msg.step, msg.pct ?? 50, msg.log || msg.step);
+        if (msg.done && msg.ok) note = "Local ComfyUI engine connected and ready.";
       } else if (msg.type === "image_install_progress") {
         if (models) models.active = { id: msg.id, done: msg.done, total: msg.total };
+        const pct = msg.total > 0 ? Math.round((msg.done / msg.total) * 100) : 0;
+        const mb = (msg.done / (1024 * 1024)).toFixed(1);
+        const totMb = msg.total > 0 ? (msg.total / (1024 * 1024)).toFixed(1) : "?";
+        setupModal?.update(`Downloading ${msg.id}… ${pct}% (${mb} / ${totMb} MB)`, pct);
       } else if (msg.type === "image_install_done") {
         const label = models?.models.find((m) => m.id === msg.id)?.label ?? msg.id;
         modelNote = `${label} is installed.`;
+        setupModal?.update(`${label} installed!`, 100, `${label} installed.`);
         send({ type: "image_models" });
       } else if (msg.type === "image_install_error") {
         modelNote = msg.reason;
+        setupModal?.update(`Install failed: ${msg.reason}`, 100, msg.reason);
         send({ type: "image_models" });
       } else return false;
       paint();

@@ -146,5 +146,12 @@ describe("pool-runtime", () => {
       new Set(["venice/claude-sonnet-5-5"]),
     );
     expect(next).toBe("venice/claude-fable-5-2");
+
+    const longMsgs = Array.from({ length: 50 }, (_, i) => ({
+      role: i % 2 === 0 ? "user" : "assistant",
+      content: `Turn ${i}: Puerto Rico population statistic ${3200000 - i * 1000}`,
+    }));
+    persistPoolSessions(new Map([["bot:pr", longMsgs]]));
+    expect(loadPoolSessions().get("bot:pr")).toHaveLength(50);
   });
 });

@@ -97,6 +97,40 @@ export function readBotThread(botId: string, limit = 60): BotThreadEntry[] {
   }
 }
 
+/** Aggregated run and spend counts for one bot. */
+export type BotUsageSummary = {
+  runs: number;
+  runs24h: number;
+  costUsd: number;
+  cost24hUsd: number;
+  lastAt: number | null;
+};
+
+/** Summarize total and 24-hour runs and spend from a bot's persistent thread. */
+export function summarizeBotUsage(botId: string, nowMs = Date.now()): BotUsageSummary {
+  const entries = readBotThread(botId, 500);
+  const cutoff = nowMs - 86_400_000;
+  let runs = 0;
+  let runs24h = 0;
+  let costUsd = 0;
+  let cost24hUsd = 0;
+  let lastAt: number | null = null;
+  for (const e of entries) {
+    if (e.role !== "bot" && e.role !== "schedule") continue;
+    runs += 1;
+    const c = typeof e.costUsd === "number" && Number.isFinite(e.costUsd) ? e.costUsd : 0;
+    costUsd += c;
+    if (typeof e.at === "number" && Number.isFinite(e.at)) {
+      if (lastAt === null || e.at > lastAt) lastAt = e.at;
+      if (e.at >= cutoff) {
+        runs24h += 1;
+        cost24hUsd += c;
+      }
+    }
+  }
+  return { runs, runs24h, costUsd, cost24hUsd, lastAt };
+}
+
 /** Clear a bot's persistent thread. */
 export function clearBotThread(botId: string): void {
   try {

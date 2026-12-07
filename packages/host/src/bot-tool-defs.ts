@@ -47,8 +47,29 @@ export const BOT_TOOLS = [
       },
     },
   },
+  {
+    type: "function",
+    function: {
+      name: "generate_image",
+      description:
+        "Generate an image from a text prompt and attach it so it displays inline in your reply. Use this whenever the user asks for an image, logo, artwork, or visual.",
+      parameters: {
+        type: "object",
+        properties: {
+          prompt: {
+            type: "string",
+            description: "Detailed visual description of the image to generate",
+          },
+          width: { type: "number", description: "Width in pixels (default 1024)" },
+          height: { type: "number", description: "Height in pixels (default 1024)" },
+          filename: { type: "string", description: "Optional base filename" },
+        },
+        required: ["prompt"],
+      },
+    },
+  },
 ];
 
 /** One line added to a bot's system prompt, so it knows the tools exist. */
 export const BOT_TOOL_NOTE =
-  "You can ask other Iris bots with ask_bot (list_bots shows who is there) and make files for the user with create_document.";
+  "You can ask other Iris bots with ask_bot (list_bots shows who is there), make files with create_document, and generate/display images with generate_image.";

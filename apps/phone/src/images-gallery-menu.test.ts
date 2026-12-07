@@ -10,19 +10,27 @@ import { saveGalleryImage } from "../www/images-save.js";
 const esc = (s: string) => s;
 
 describe("gallery menu", () => {
-  it("offers Save, Retry, Upscale and Delete", () => {
-    expect(GALLERY_MENU_ACTIONS.map((a) => a.id)).toEqual(["save", "retry", "upscale", "delete"]);
+  it("offers Save, Edit prompt, Retry, Upscale and Delete", () => {
+    expect(GALLERY_MENU_ACTIONS.map((a) => a.id)).toEqual([
+      "save",
+      "prompt",
+      "retry",
+      "upscale",
+      "delete",
+    ]);
   });
 
   it("builds a safe PNG file name from the prompt and id", () => {
     expect(galleryFileName({ id: "img-abc", prompt: "A Red Fox!!" })).toBe("a-red-fox-img-abc.png");
   });
 
-  it("renders action buttons in the sheet", () => {
-    const html = galleryMenuHtml({ id: "x", prompt: "cat" }, esc);
+  it("renders action buttons and the full prompt in the sheet", () => {
+    const longPrompt = "A".repeat(150);
+    const html = galleryMenuHtml({ id: "x", prompt: longPrompt }, esc);
     expect(html).toContain('data-gallery-action="save"');
+    expect(html).toContain('data-gallery-action="prompt"');
     expect(html).toContain('data-gallery-action="upscale"');
-    expect(html).toContain("cat");
+    expect(html).toContain(longPrompt);
   });
 
   it("pulls base64 from a data URL", () => {
@@ -40,6 +48,23 @@ describe("saveGalleryImage", () => {
       atob: (s: string) => s,
     };
     expect(await saveGalleryImage(DOC, win)).toBe("saved");
+  });
+
+  it("uses onHostSave on Tauri Desktop before falling back to <a download>", async () => {
+    const hostSaves: unknown[] = [];
+    const win = {
+      __TAURI_INTERNALS__: {},
+      atob: () => "ABC",
+      URL: { createObjectURL: () => "blob:1", revokeObjectURL: () => {} },
+      document: {
+        createElement: () => ({ click: () => {}, remove: () => {} }),
+        body: { appendChild: () => {} },
+      },
+    };
+    expect(
+      await saveGalleryImage(DOC, win, { onHostSave: (doc: unknown) => hostSaves.push(doc) }),
+    ).toBe("saved");
+    expect(hostSaves).toEqual([{ filename: "fox.png", mime: "image/png", base64: "QUJD" }]);
   });
 
   it("uses showSaveFilePicker on Desktop when available", async () => {

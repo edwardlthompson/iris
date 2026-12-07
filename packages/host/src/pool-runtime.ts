@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import {
   applyLockedDiff,
   deleteLockedFile,
@@ -25,6 +26,7 @@ import { withTempWorktree } from "./pool-worktree.js";
 import { callMcpTool, listMcpTools } from "./pool-mcp.js";
 import { recordRoutingSavings } from "./budget-guard.js";
 import { appendBotMemory, botMemoryPrompt } from "./bot-memory.js";
+import { readBotThread } from "./bot-threads.js";
 import { appendRepoMemory } from "./repo-memory.js";
 import { findSymbolInRepo } from "./symbol-index.js";
 import { lockedRepo } from "./workspace-lock.js";
@@ -315,6 +317,10 @@ function describeToolCall(name: string, args: Record<string, string>): string {
     const kind = String(args.kind ?? "file");
     return `Make a file: ${title} (${kind})`.slice(0, 160);
   }
+  if (name === "generate_image") {
+    const prompt = String(args.prompt ?? "").trim();
+    return `Generate image: ${prompt}`.slice(0, 160);
+  }
   const detail = toolDetail(args);
   return detail ? `${name}: ${detail.slice(0, 160)}` : name;
 }
@@ -328,6 +334,11 @@ function detailToolCall(name: string, args: Record<string, string>): string {
       .slice(0, DETAIL_CHARS);
   if (name === "create_document") {
     return `Title: ${String(args.title ?? "untitled")}\nKind: ${String(args.kind ?? "file")}`;
+  }
+  if (name === "generate_image") {
+    return String(args.prompt ?? "")
+      .trim()
+      .slice(0, DETAIL_CHARS);
   }
   return toolDetail(args).slice(0, DETAIL_CHARS);
 }
@@ -436,16 +447,58 @@ export async function runPoolTurn(
     sessions.delete(opts.chatKey);
     persistPoolSessions(sessions);
   }
-  const history = opts?.chatKey ? (sessions.get(opts.chatKey) ?? []) : [];
-  const prior = opts?.historyLimit ? history.slice(-opts.historyLimit) : history;
+  const MAX_HISTORY_CHARS = 140_000;
+
+  function fitHistoryWithDigest(msgs: ChatMessage[]): { prior: ChatMessage[]; digest: string } {
+    const kept: ChatMessage[] = [];
+    let chars = 0;
+    let splitIdx = msgs.length;
+    for (let i = msgs.length - 1; i >= 0; i -= 1) {
+      const msg = msgs[i]!;
+      const c = typeof msg.content === "string" ? msg.content.length : 256;
+      if (chars + c > MAX_HISTORY_CHARS && kept.length > 0) break;
+      chars += c;
+      kept.unshift(msg);
+      splitIdx = i;
+    }
+    if (splitIdx === 0) return { prior: kept, digest: "" };
+    const older = msgs.slice(0, splitIdx);
+    const factLines: string[] = [];
+    for (const m of older) {
+      const text = typeof m.content === "string" ? m.content : "";
+      for (const line of text.split(/\r?\n/)) {
+        const t = line.trim();
+        if (t && /\d/.test(t) && t.length <= 220) factLines.push(t);
+        if (factLines.length >= 40) break;
+      }
+      if (factLines.length >= 40) break;
+    }
+    const digest = factLines.length
+      ? `\n\n[Earlier conversation statistics & facts]\n${factLines.join("\n")}`
+      : "";
+    return { prior: kept, digest };
+  }
+
+  let history = opts?.chatKey ? (sessions.get(opts.chatKey) ?? []) : [];
+  if (history.length === 0 && opts?.botMemoryId) {
+    history = readBotThread(opts.botMemoryId, 500)
+      .filter((e) => (e.role === "user" || e.role === "bot") && e.text)
+      .map((e) => ({
+        role: e.role === "user" ? ("user" as const) : ("assistant" as const),
+        content: e.text,
+      }));
+    if (history.length && opts.chatKey) sessions.set(opts.chatKey, history);
+  }
+  const sliced = opts?.historyLimit ? history.slice(-opts.historyLimit) : history;
+  const { prior, digest: historyDigest } = fitHistoryWithDigest(sliced);
   const depth = opts?.depth ?? 0;
   const workRoot = opts?.cwd ?? lockedRepo().path;
   const isWorktree = Boolean(opts?.cwd);
   const repoCtx = opts?.chatOnly ? "" : await buildRepoContext(workRoot).catch(() => "");
   const baseSystem = opts?.chatOnly
     ? opts?.webTools === false
-      ? "You are an Iris assistant bot. Do not reference local git files. Be concise, accurate, and helpful."
-      : "You are an Iris assistant bot. Use web_search and web_fetch when live information helps. When the user asks for links, product pages, or sources, call those tools and reply with concrete https URLs — never invent or omit them. Do not reference local git files. Be concise, accurate, and helpful."
+      ? "You are an Iris assistant bot running on the user's local PC with your own persistent workspace (treat it like your own Linux/Windows VM). Always call list_files first when continuing a topic, create local files with write_file, edit them with edit_file, and run Python/Node/shell commands via propose_command inside your workspace to analyze data, crunch numbers, and build charts/spreadsheets/reports. Reference your local files on follow-up prompts. Be concise, accurate, and helpful."
+      : "You are an Iris assistant bot running on the user's local PC with web search and your own persistent workspace (treat it like your own VM). Always check the workspace file list first, keep web research concise (2-3 parallel web_search/web_fetch calls max), then IMMEDIATELY save/update the local file with write_file, edit_file, or propose_command (Python/Node) to build charts, spreadsheets, or reports. Never spend all steps searching without writing the requested file. When the user asks for links or sources, reply with concrete https URLs — never invent or omit them. Be concise, accurate, and helpful."
     : opts?.turbo
       ? "You are the frontier coding agent Iris selected. Tools: find_symbol, list_files, grep_search, read_file, edit_file, write_file, delete_file, propose_command, spawn_subagents (up to 4 parallel workers; set worktree=true for isolated edits), update_plan (live checklist), save_memory (persist repo rules), web_search, web_fetch, mcp_list, and mcp_call. Prefer find_symbol for definitions, edit_file over propose_patch for targeted changes, and write_file for new files. All edits and commands run immediately in Turbo mode. Keep the final reply concise and factual."
       : "You are the frontier coding agent Iris selected. Tools: find_symbol, list_files, grep_search, read_file, edit_file, write_file, propose_patch, propose_command, update_plan, save_memory, web_search, web_fetch, mcp_list, and mcp_call. Prefer edit_file for targeted edits. propose_command waits for approval. Keep the final reply concise and factual.";
@@ -468,10 +521,37 @@ export async function runPoolTurn(
   const toolPrompt = botTools ? `${baseSystem}\n\n${BOT_TOOL_NOTE}` : baseSystem;
   // A chat bot reads the notes it saved before, so it does not ask the user for them again.
   const memoryNote = opts?.botMemoryId ? botMemoryPrompt(opts.botMemoryId) : "";
+  let filesNote = "";
+  if (opts?.chatOnly && workRoot) {
+    try {
+      const entries = readdirSync(workRoot)
+        .filter((n) => !n.startsWith(".") && n !== "node_modules")
+        .map((n) => {
+          const st = statSync(path.join(workRoot, n));
+          return st.isFile() ? { name: n, size: st.size, mtime: st.mtimeMs } : null;
+        })
+        .filter((x): x is { name: string; size: number; mtime: number } => Boolean(x))
+        .sort((a, b) => b.mtime - a.mtime)
+        .slice(0, 15);
+      if (entries.length) {
+        filesNote =
+          `\n\nWorkspace files currently on disk (newest first):\n` +
+          entries.map((e) => `- ${e.name} (${e.size} B)`).join("\n") +
+          `\nCRITICAL FILE LOCK-IN RULES:\n` +
+          `- When asked to add a column, update, or modify data, lock onto the existing relevant file above (do NOT create a new duplicate file).\n` +
+          `- Read/inspect it first (read_file or Python/Node via propose_command), modify that exact file in place, and verify the updated file on disk.\n` +
+          `- NEVER claim a file was updated or output fake sandbox:/ links unless you actually ran the tool in THIS turn and verified the result.`;
+      }
+    } catch {
+      /* ignore */
+    }
+  }
   const system =
     (webOff ? toolPrompt.replace("web_search, web_fetch, ", "") : toolPrompt) +
     approvalNote +
-    memoryNote;
+    memoryNote +
+    filesNote +
+    historyDigest;
   const messages: ChatMessage[] = [
     { role: "system", content: repoCtx ? `${system}\n\n${repoCtx}` : system },
     ...prior,
@@ -558,7 +638,21 @@ export async function runPoolTurn(
         failed: false,
       };
     }
-    if (opts?.approval !== undefined && needsPhoneApproval(opts.approval, botToolKind(name))) {
+    const chatWorkspaceTool =
+      opts?.chatOnly &&
+      [
+        "read_file",
+        "list_files",
+        "write_file",
+        "edit_file",
+        "delete_file",
+        "propose_command",
+      ].includes(name);
+    if (
+      !chatWorkspaceTool &&
+      opts?.approval !== undefined &&
+      needsPhoneApproval(opts.approval, botToolKind(name))
+    ) {
       if (opts.holdForApproval) {
         // A scheduled run has no one to ask. It stops at this step, and the step does not run.
         heldFor = describeToolCall(name, args);
@@ -597,7 +691,12 @@ export async function runPoolTurn(
         workRoot,
       );
       failed = result.startsWith("Edit failed:") || result.startsWith("Rejected:");
-      if (!failed && target) modifiedPaths.add(target);
+      if (!failed && target) {
+        modifiedPaths.add(target);
+        for (const k of seenReads) {
+          if (k.startsWith(`${target}|`)) seenReads.delete(k);
+        }
+      }
       opts?.onEvent?.({ kind: "result", name: "edit_file", text: result.slice(0, 300) });
       steps.push(`${name}: ${result.split("\n")[0]}`);
     } else if (name === "propose_patch") {
@@ -615,7 +714,12 @@ export async function runPoolTurn(
       opts?.onEvent?.({ kind: "edit", name: "write_file", detail: target });
       result = await writeLockedFile(target, String(args.content ?? ""), workRoot);
       failed = result.startsWith("Write failed:") || result.startsWith("Rejected:");
-      if (!failed && target) modifiedPaths.add(target);
+      if (!failed && target) {
+        modifiedPaths.add(target);
+        for (const k of seenReads) {
+          if (k.startsWith(`${target}|`)) seenReads.delete(k);
+        }
+      }
       opts?.onEvent?.({ kind: "result", name: "write_file", text: result.slice(0, 300) });
       steps.push(`${name}: ${result.split("\n")[0]}`);
     } else if (name === "delete_file") {
@@ -892,6 +996,23 @@ export async function runPoolTurn(
             }
           }
         }
+        if (
+          opts?.chatOnly &&
+          !nudged &&
+          steps.length === 0 &&
+          /\b(add|column|update|edit|modify|file|spreadsheet|xlsx|xls|csv|json|pdf|chart|graph|save|write|table|calculate)\b/i.test(
+            prompt,
+          )
+        ) {
+          nudged = true;
+          messages.push({ role: "assistant", content: res.content });
+          messages.push({
+            role: "user",
+            content:
+              "You did not call any tool yet. Do NOT claim the file was updated or invent sandbox:/ links. Actually inspect and update the existing file in your workspace using list_files, read_file, edit_file, write_file, or propose_command now.",
+          });
+          continue;
+        }
         if (!res.content.trim()) {
           // An empty reply is a failed turn, not an answer: surface the real reason so the caller can fail over.
           const reason = res.finishReason || "none reported";
@@ -931,6 +1052,19 @@ export async function runPoolTurn(
           usage,
           heldFor,
         };
+      }
+      if (opts?.chatOnly && step >= 3 && modifiedPaths.size === 0) {
+        messages.push(
+          ...outcomes.map((o, idx) => ({
+            role: "tool" as const,
+            tool_call_id: o.id,
+            content:
+              idx === outcomes.length - 1
+                ? `${o.result}\n\n[System: You have used ${step + 1} steps researching. Now IMMEDIATELY write/update the local file (write_file, edit_file, or propose_command) before replying.]`
+                : o.result,
+          })),
+        );
+        continue;
       }
       let anyFailed = false;
       for (const o of outcomes) {

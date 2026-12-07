@@ -1,4 +1,5 @@
 import type { WebSocket } from "ws";
+import { listBotWorkspaceAndDocs } from "./bot-files.js";
 import { respondSpake2Server, verifySpake2Client, type Spake2ServerState } from "./spake2-pair.js";
 import { createLogger } from "./logger.js";
 import { killTree } from "@iris/adapter-acp";
@@ -163,7 +164,14 @@ import {
 } from "./triggers/routines.js";
 import { routineRunner, startRoutineLoop } from "./triggers/production.js";
 import { rankVeniceBotModels } from "./bot-router.js";
-import { appendBotThread, clearBotThread, readBotThread } from "./bot-threads.js";
+import {
+  appendBotThread,
+  clearBotThread,
+  readBotThread,
+  summarizeBotUsage,
+} from "./bot-threads.js";
+
+const botsWithUsage = () => listBots().map((b) => ({ ...b, usage: summarizeBotUsage(b.id) }));
 import {
   liveReplySender,
   recordPeerAnswer,
@@ -286,7 +294,7 @@ type InMsg =
     }
   | { type: "bot_thread"; id: string }
   | { type: "bot_thread_clear"; id: string }
-  | { type: "document_get"; botId: string; id: string }
+  | { type: "document_get"; botId: string; id: string; inline?: boolean }
   | { type: "bot_ladder" }
   | ExtraBotMsg
   | {
@@ -1508,19 +1516,19 @@ export function createControlHandler(deps: ControlDeps) {
     }
 
     if (msg.type === "bots_list") {
-      send(ws, { type: "bots_list", bots: listBots() });
+      send(ws, { type: "bots_list", bots: botsWithUsage() });
       return;
     }
 
     if (msg.type === "bot_save") {
       const bot = saveBot(msg);
-      broadcast({ type: "bots_list", bots: listBots(), saved: bot });
+      broadcast({ type: "bots_list", bots: botsWithUsage(), saved: bot });
       return;
     }
 
     if (msg.type === "bot_delete") {
       deleteBot(msg.id);
-      broadcast({ type: "bots_list", bots: listBots() });
+      broadcast({ type: "bots_list", bots: botsWithUsage() });
       return;
     }
 
@@ -1536,7 +1544,7 @@ export function createControlHandler(deps: ControlDeps) {
         ? `${msg.text}\n[${pictures.length} image${pictures.length === 1 ? "" : "s"} attached]`
         : msg.text;
       appendBotThread(bot.id, { role: "user", text: shown });
-      broadcast({ type: "bot_thread", id: bot.id, entries: readBotThread(bot.id) });
+      broadcast({ type: "bot_thread", id: bot.id, entries: readBotThread(bot.id, 1000) });
       broadcast({ type: "bot_busy", id: bot.id, busy: true });
       // The reply is shown as it is written. The phones get it at most every 250 milliseconds, and the end of the turn at once.
       const live = liveReplySender((state) => {
@@ -1563,7 +1571,7 @@ export function createControlHandler(deps: ControlDeps) {
           ok: false,
           timing: result.timing,
         });
-        broadcast({ type: "bot_thread", id: bot.id, entries: readBotThread(bot.id) });
+        broadcast({ type: "bot_thread", id: bot.id, entries: readBotThread(bot.id, 1000) });
         return;
       }
       const reply = result.reply;
@@ -1577,7 +1585,14 @@ export function createControlHandler(deps: ControlDeps) {
         attachments: reply.documents.length ? reply.documents : undefined,
         timing: reply.timing,
       });
-      broadcast({ type: "bot_thread", id: bot.id, entries: readBotThread(bot.id), speak: true });
+      broadcast({
+        type: "bot_thread",
+        id: bot.id,
+        entries: readBotThread(bot.id, 1000),
+        speak: true,
+      });
+      broadcast({ type: "bot_files", id: bot.id, files: listBotWorkspaceAndDocs(bot.id) });
+      broadcast({ type: "bots_list", bots: botsWithUsage() });
       send(ws, {
         type: "prompt_result",
         leg: "pool",
@@ -1594,9 +1609,10 @@ export function createControlHandler(deps: ControlDeps) {
       send(ws, {
         type: "bot_thread",
         id: msg.id,
-        entries: readBotThread(msg.id),
+        entries: readBotThread(msg.id, 1000),
         live: liveBotReplies.get(msg.id) ?? null,
       });
+      send(ws, { type: "bot_files", id: msg.id, files: listBotWorkspaceAndDocs(msg.id) });
       return;
     }
 
@@ -1618,6 +1634,7 @@ export function createControlHandler(deps: ControlDeps) {
         filename: doc.filename,
         mime: doc.mime,
         base64: doc.bytes.toString("base64"),
+        ...(msg.inline ? { inline: true } : {}),
       });
       return;
     }
@@ -1654,7 +1671,7 @@ export function createControlHandler(deps: ControlDeps) {
       if (msg.schedule) {
         saveSchedule({ ...msg.schedule, botId: savedBot.id, model: savedBot.model });
       }
-      broadcast({ type: "bots_list", bots: listBots(), saved: savedBot });
+      broadcast({ type: "bots_list", bots: botsWithUsage(), saved: savedBot });
       broadcast({ type: "schedules_list", schedules: listSchedules() });
       return;
     }
@@ -1820,12 +1837,12 @@ export function createControlHandler(deps: ControlDeps) {
               mode: "chat",
             });
             reply = `Saved bot **${b.name}** (\`${b.id}\`, chat-only). Run with \`/bot run ${b.name} | <message>\`.`;
-            broadcast({ type: "bots_list", bots: listBots() });
+            broadcast({ type: "bots_list", bots: botsWithUsage() });
           }
         } else if (/^del\s+/i.test(arg)) {
           const id = arg.replace(/^del\s+/i, "").trim();
           reply = deleteBot(id) ? `Deleted bot \`${id}\`.` : `Bot \`${id}\` not found.`;
-          broadcast({ type: "bots_list", bots: listBots() });
+          broadcast({ type: "bots_list", bots: botsWithUsage() });
         } else if (/^models\b/i.test(arg)) {
           const avail = (await probePoolStatus()).models;
           const lines = (["chat", "research", "reasoning", "fast"] as const).map((arch) => {

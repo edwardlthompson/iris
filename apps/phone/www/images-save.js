@@ -8,6 +8,20 @@ export async function saveGalleryImage({ filename, base64 }, win = globalThis, o
     const res = await nativeSave({ filename, base64 });
     return res?.saved ? "saved" : "cancelled";
   }
+  const isTauri = Boolean(
+    win.__TAURI__ ||
+      win.__TAURI_INTERNALS__ ||
+      win.location?.hostname === "tauri.localhost" ||
+      win.location?.protocol === "tauri:",
+  );
+  if (isTauri && typeof win.__TAURI_INTERNALS__?.invoke === "function") {
+    const status = await win.__TAURI_INTERNALS__.invoke("save_file_dialog", { filename, base64 });
+    return status === "cancelled" ? "cancelled" : "saved";
+  }
+  if (isTauri && typeof opts.onHostSave === "function") {
+    opts.onHostSave({ filename, mime: "image/png", base64 });
+    return "saved";
+  }
   const bytes = Uint8Array.from(win.atob(base64), (c) => c.charCodeAt(0));
   if (typeof win.showSaveFilePicker === "function") {
     try {

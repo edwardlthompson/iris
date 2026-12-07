@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
-import { rename, rm, stat, statfs } from "node:fs/promises";
+import { open, rename, rm, stat, statfs } from "node:fs/promises";
 import { join } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -15,6 +15,18 @@ export type ImageModelFile = {
   bytes: number;
   sha256: string;
   license: string;
+  /** Artificial Analysis Arena Elo / score metadata for display. */
+  aaElo?: number;
+  /** Benchmark quality score (0-100) for sorting best-to-worst. */
+  score?: number;
+  /** Minimum GPU VRAM in MB recommended to run comfortably. */
+  minVramMb?: number;
+  /** Short hardware/recipe note shown in the catalogue. */
+  notes?: string;
+  /** Description of the art style it generates and what it specializes at. */
+  artStyle?: string;
+  /** Verified sample image URL illustrating the model's output. */
+  sampleImage?: string;
 };
 
 export type InstallProgress = { done: number; total: number };
@@ -171,6 +183,92 @@ export async function planModelInstall(
  * Downloads one model file into `modelsDir`, resuming a partial download, checking the size and SHA-256, and only then
  * moving it to its final name. A download that fails its check is removed; one that stops early is kept for resuming.
  */
+const PARALLEL_CONCURRENCY = 16;
+const PARALLEL_CHUNK_BYTES = 16 * 1024 * 1024;
+const PARALLEL_MIN_BYTES = 16 * 1024 * 1024;
+
+/** Downloads large files over 16 parallel HTTP Range connections directly to the resolved CDN URL. */
+async function tryParallelDownload(
+  fetchFn: typeof fetch,
+  url: string,
+  part: string,
+  total: number,
+  opts: InstallOptions,
+): Promise<boolean> {
+  if (total < PARALLEL_MIN_BYTES) return false;
+  let supportsRange = false;
+  let directUrl = url;
+  try {
+    const head = await fetchFn(url, {
+      method: "HEAD",
+      redirect: "follow",
+      ...(opts.signal ? { signal: opts.signal } : {}),
+    });
+    const ranges = head.headers.get("accept-ranges") || "";
+    const len = Number(head.headers.get("content-length") || 0);
+    supportsRange = head.ok && /bytes/i.test(ranges) && len === total;
+    if (head.url) directUrl = head.url;
+  } catch {
+    return false;
+  }
+  if (!supportsRange) return false;
+
+  const chunks: Array<{ start: number; end: number }> = [];
+  for (let start = 0; start < total; start += PARALLEL_CHUNK_BYTES) {
+    chunks.push({ start, end: Math.min(total - 1, start + PARALLEL_CHUNK_BYTES - 1) });
+  }
+  const fh = await open(part, "w+");
+  let done = 0;
+  let nextIdx = 0;
+  try {
+    await fh.truncate(total);
+    const worker = async (): Promise<void> => {
+      while (nextIdx < chunks.length) {
+        if (opts.signal?.aborted) throw new Error("aborted");
+        const chunk = chunks[nextIdx++]!;
+        let res = await fetchFn(directUrl, {
+          headers: { range: `bytes=${chunk.start}-${chunk.end}` },
+          redirect: "follow",
+          ...(opts.signal ? { signal: opts.signal } : {}),
+        });
+        if ((res.status === 403 || res.status === 404) && directUrl !== url) {
+          directUrl = url;
+          res = await fetchFn(url, {
+            headers: { range: `bytes=${chunk.start}-${chunk.end}` },
+            redirect: "follow",
+            ...(opts.signal ? { signal: opts.signal } : {}),
+          });
+        }
+        if (res.status !== 206 || !res.body) {
+          throw new Error(`Range request returned ${res.status}`);
+        }
+        let offset = chunk.start;
+        const reader = (res.body as unknown as ReadableStream<Uint8Array>).getReader();
+        while (true) {
+          const { value, done: eof } = await reader.read();
+          if (eof) break;
+          if (value?.length) {
+            await fh.write(value, 0, value.length, offset);
+            offset += value.length;
+            done += value.length;
+            opts.onProgress?.({ done, total });
+          }
+        }
+      }
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(PARALLEL_CONCURRENCY, chunks.length) }, () => worker()),
+    );
+    return true;
+  } catch {
+    if (opts.signal?.aborted) throw new Error("aborted");
+    await rm(part, { force: true }).catch(() => {});
+    return false;
+  } finally {
+    await fh.close().catch(() => {});
+  }
+}
+
 export async function installImageModel(
   model: ImageModelFile,
   modelsDir: string,
@@ -193,31 +291,37 @@ export async function installImageModel(
 
   if (have < model.bytes) {
     const fetchFn = opts.fetch ?? fetch;
-    const headers: Record<string, string> = have > 0 ? { range: `bytes=${have}-` } : {};
-    const res = await fetchFn(model.url, {
-      headers,
-      redirect: "follow",
-      ...(opts.signal ? { signal: opts.signal } : {}),
-    });
-    if (!res.ok)
-      throw new Error(`Download failed: the server answered ${res.status} for ${model.fileName}.`);
-    if (res.status === 200 && have > 0) have = 0; // the server ignored the range, so start over
-    if (!res.body)
-      throw new Error(`Download failed: the server sent no data for ${model.fileName}.`);
+    const usedParallel =
+      have === 0 ? await tryParallelDownload(fetchFn, model.url, part, model.bytes, opts) : false;
+    if (!usedParallel) {
+      const headers: Record<string, string> = have > 0 ? { range: `bytes=${have}-` } : {};
+      const res = await fetchFn(model.url, {
+        headers,
+        redirect: "follow",
+        ...(opts.signal ? { signal: opts.signal } : {}),
+      });
+      if (!res.ok)
+        throw new Error(
+          `Download failed: the server answered ${res.status} for ${model.fileName}.`,
+        );
+      if (res.status === 200 && have > 0) have = 0; // the server ignored the range, so start over
+      if (!res.body)
+        throw new Error(`Download failed: the server sent no data for ${model.fileName}.`);
 
-    let done = have;
-    const meter = new Transform({
-      transform(chunk: Buffer, _encoding, callback) {
-        done += chunk.length;
-        opts.onProgress?.({ done, total: model.bytes });
-        callback(null, chunk);
-      },
-    });
-    await pipeline(
-      Readable.fromWeb(res.body as unknown as NodeWebReadableStream),
-      meter,
-      createWriteStream(part, { flags: have > 0 ? "a" : "w" }),
-    );
+      let done = have;
+      const meter = new Transform({
+        transform(chunk: Buffer, _encoding, callback) {
+          done += chunk.length;
+          opts.onProgress?.({ done, total: model.bytes });
+          callback(null, chunk);
+        },
+      });
+      await pipeline(
+        Readable.fromWeb(res.body as unknown as NodeWebReadableStream),
+        meter,
+        createWriteStream(part, { flags: have > 0 ? "a" : "w" }),
+      );
+    }
   }
 
   const size = (await sizeOf(part)) ?? 0;

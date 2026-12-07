@@ -34,6 +34,7 @@ export function showSettingsSheet(opts) {
     budgetValue = "",
     onImport,
     importValue = "",
+    onBriefing,
     onGlossary,
     aboutValue = "",
     onAbout,
@@ -48,6 +49,7 @@ export function showSettingsSheet(opts) {
     ["Routing ladder", "models by tier and task", Boolean(onRoutingLadder)],
     ["Budget", "monthly cap, savings, quiet hours", Boolean(onBudget)],
     ["Import", "pull CLIs, rules, MCP into Iris", Boolean(onImport)],
+    ["Briefing", "workspace summary, diffs and checks", Boolean(onBriefing)],
     ["Glossary", "what each slash command does", Boolean(onGlossary)],
     ["Remote access", "reach this PC off the Wi-Fi", Boolean(onRemoteAccess)],
     ["Release watch", "a GitHub release, celebrated once", Boolean(onReleaseWatch)],
@@ -69,6 +71,7 @@ export function showSettingsSheet(opts) {
       (onRoutingLadder ? row("routing-ladder", "Routing ladder") : "") +
       (onBudget ? row("budget", "Budget", budgetValue || "Set a cap") : "") +
       (onImport ? row("import", "Import", importValue || "Scan this PC") : "") +
+      (onBriefing ? row("briefing", "Workspace briefing") : "") +
       (onGlossary ? row("glossary", "Glossary") : "") +
       (onRemoteAccess ? row("remote", "Remote access", remote?.hint || "Checking…") : "") +
       (onReleaseWatch ? row("release", "Release watch", releaseWatch?.on ? "On · tap to turn off" : "Off · tap to turn on") : "") +
@@ -91,6 +94,7 @@ export function showSettingsSheet(opts) {
       "routing-ladder": onRoutingLadder,
       budget: onBudget,
       import: onImport,
+      briefing: onBriefing,
       glossary: () => onGlossary?.(),
       perms: onPermissions,
       // The row turns remote access on when it is off, and off when it is on.

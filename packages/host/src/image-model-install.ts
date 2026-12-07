@@ -15,6 +15,12 @@ export type ModelRow = {
   fileName: string;
   bytes: number;
   license: string;
+  aaElo?: number;
+  score?: number;
+  minVramMb?: number;
+  notes?: string;
+  artStyle?: string;
+  sampleImage?: string;
   state: InstallPlan["state"];
   haveBytes: number;
   needBytes: number;
@@ -112,6 +118,12 @@ export function createModelInstaller(deps: ModelInstallDeps = {}) {
           fileName: m.fileName,
           bytes: m.bytes,
           license: m.license,
+          ...(m.aaElo !== undefined ? { aaElo: m.aaElo } : {}),
+          ...(m.score !== undefined ? { score: m.score } : {}),
+          ...(m.minVramMb !== undefined ? { minVramMb: m.minVramMb } : {}),
+          ...(m.notes ? { notes: m.notes } : {}),
+          ...(m.artStyle ? { artStyle: m.artStyle } : {}),
+          ...(m.sampleImage ? { sampleImage: m.sampleImage } : {}),
         };
         if (!folder) {
           rows.push({

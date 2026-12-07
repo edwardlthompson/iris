@@ -174,4 +174,85 @@ describe("runImagePrompt", () => {
   it("uses the exact notice text 'Image ready' for every mode", () => {
     expect(IMAGE_NOTICE_TEXT).toBe("Image ready");
   });
+
+  it("prefers local engines first in unrestricted mode and falls back down the unrestricted cloud ladder", async () => {
+    const cloudTop = new FakeImageEngine({
+      id: "venice-lustify-v8",
+      kind: "cloud",
+      info: {
+        contentModes: ["safe", "unrestricted"],
+        pricePerImageUsd: 0.01,
+        userMarkedUnrestricted: true,
+      },
+      failWith: "censored",
+    });
+    const cloudNext = new FakeImageEngine({
+      id: "venice-chroma",
+      kind: "cloud",
+      info: {
+        contentModes: ["safe", "unrestricted"],
+        pricePerImageUsd: 0.01,
+        userMarkedUnrestricted: true,
+      },
+    });
+    const local = new FakeImageEngine({
+      id: "comfyui",
+      kind: "local",
+      info: { contentModes: ["safe", "unrestricted"], pricePerImageUsd: 0 },
+    });
+    const { base } = await setup([cloudTop, cloudNext, local]);
+    const out1 = await runImagePrompt({ ...base, mode: "unrestricted" });
+    expect(out1.ok && out1.receipts[0]?.engineId).toBe("comfyui");
+
+    // When local fails, fails over to venice-lustify-v8 -> venice-chroma
+    const localDown = new FakeImageEngine({
+      id: "comfyui",
+      kind: "local",
+      info: { contentModes: ["safe", "unrestricted"], pricePerImageUsd: 0 },
+      failWith: "out of memory",
+    });
+    const { base: base2 } = await setup([cloudTop, cloudNext, localDown]);
+    const out2 = await runImagePrompt({ ...base2, mode: "unrestricted" });
+    expect(out2.ok && out2.receipts[0]?.engineId).toBe("venice-chroma");
+    expect(out2.ok && out2.skipped.map((s) => s.id)).toEqual(["comfyui", "venice-lustify-v8"]);
+  });
+
+  it("picks the highest-ranked active local checkpoint and skips disabled ones", async () => {
+    const local = new FakeImageEngine({
+      id: "comfyui",
+      kind: "local",
+      info: {
+        contentModes: ["safe", "unrestricted"],
+        pricePerImageUsd: 0,
+        models: [
+          "sd_turbo.safetensors",
+          "sd_xl_turbo_1.0_fp16.safetensors",
+          "v1-5-pruned-emaonly.safetensors",
+        ],
+      },
+    });
+    const seen: Array<string | undefined> = [];
+    const origRun = local.run.bind(local);
+    local.run = (job, onProgress, signal) => {
+      seen.push(job.model);
+      return origRun(job, onProgress, signal);
+    };
+    const { base } = await setup([local]);
+    const out1 = await runImagePrompt({
+      ...base,
+      disabledLocalModels: ["sd_xl_turbo_1.0_fp16.safetensors"],
+    });
+    expect(out1.ok).toBe(true);
+    expect(seen).toEqual(["v1-5-pruned-emaonly.safetensors"]);
+
+    const outAllOff = await runImagePrompt({
+      ...base,
+      disabledLocalModels: [
+        "sd_turbo.safetensors",
+        "sd_xl_turbo_1.0_fp16.safetensors",
+        "v1-5-pruned-emaonly.safetensors",
+      ],
+    });
+    expect(outAllOff.ok).toBe(false);
+  });
 });

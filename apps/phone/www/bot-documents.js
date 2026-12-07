@@ -28,6 +28,10 @@ export async function saveBotDocument(
       win.location?.hostname === "tauri.localhost" ||
       win.location?.protocol === "tauri:",
   );
+  if (isTauri && typeof win.__TAURI_INTERNALS__?.invoke === "function") {
+    const status = await win.__TAURI_INTERNALS__.invoke("save_file_dialog", { filename, base64 });
+    return status === "cancelled" ? "cancelled" : "saved";
+  }
   if (isTauri && typeof opts.onHostSave === "function") {
     opts.onHostSave({ filename, mime, base64 });
     return "saved";

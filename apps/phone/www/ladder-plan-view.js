@@ -43,10 +43,14 @@ export function ladderPlanHtml(plan) {
         `<details class="lpComp"><summary>${esc(c.title)} (${c.rows.length})</summary>${listHtml(c.rows)}</details>`,
     )
     .join("");
+  const images = (view.imageLadders || [])
+    .map((t) => `<section class="lpTier"><h4>${esc(t.title)}</h4>${listHtml(t.rows)}</section>`)
+    .join("");
   return (
     `<h3>Routing ladder</h3>` +
     `<p class="hint">${esc(note)}</p>` +
     `<h4>By performance tier</h4>${tiers}` +
+    `<h4>Image generator ladders</h4>${images}` +
     `<h4>By complication type</h4>${complications}` +
     `${closeButtonHtml()}`
   );

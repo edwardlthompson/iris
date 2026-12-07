@@ -14,9 +14,16 @@ import {
   routinesPanelHtml,
 } from "./bots-tab-form.js";
 import { hydrateRichMedia, liveHtml, liveLabel, messageHtml } from "./bots-thread-html.js";
+import { openImagePreview } from "./image-preview.js";
 import { readPhoto } from "./photo-shrink.js";
 import { createVoiceOverlay } from "./bots-voice-overlay.js";
 import { botsDensitySwitchHtml, densityStorage, readBotsDensity, saveBotsDensity } from "./bots-density.js";
+import {
+  defaultNewBotBundle,
+  formatBotUsage,
+  isHighBotUsage,
+  summarizeBotThreadUsage,
+} from "./bots-usage.js";
 
 export { BOT_TEMPLATES, SCHEDULE_PRESETS } from "./bots-tab-form.js";
 
@@ -58,16 +65,21 @@ export function createBotsTab(rootEl, actions) {
   let editing = null;
   let voiceMode = false;
   let micListening = false;
+  const docImageUrls = new Map();
+  const docImagePending = new Set();
   let mobileView = "list"; // "list" | "detail"
   let moreOpen = false;
   /** Comfortable or Compact, as saved on this device. Compact is the default. */
   let density = readBotsDensity(densityStorage());
   const busyBots = new Set();
   const threads = new Map();
+  const filesByBot = new Map();
+  let filesDrawerOpen = false;
   /** The reply each bot is writing now, shown in its thread until it is saved. */
   const liveByBot = new Map();
   /** Pictures picked for the next message to this bot. They go with the next send, and are then cleared. */
   let pendingPictures = [];
+  let pendingSelectNew = false;
   let touchStartX = 0;
   let touchStartY = 0;
 
@@ -113,16 +125,18 @@ export function createBotsTab(rootEl, actions) {
     if (routinesOpen) return routinesPanelHtml({ routines, bots, editing: routineEditing, loading: !routinesLoaded });
     const bot = bots.find((b) => b.id === selectedId) || bots[0] || null;
     if (!bot) {
-      return `<div class="botsThread"><p class="hint">Pick a starter template or tap <b>+ New</b> to create your first multi-model AI assistant or scheduled task.</p></div>`;
+      return `<div class="botsThread"><p class="hint">Tap <b>+</b> next to <b>Chatbots</b> or <b>Scheduled Bots</b> to start immediately with auto-routing.</p></div>`;
     }
     selectedId = bot.id;
     const sched = schedFor(bot.id);
     const entries = threads.get(bot.id) || [];
+    const botUsage = summarizeBotThreadUsage(entries, bot.usage);
+    const highUsage = isBotHighUsage(botUsage);
     const modelInfo = ladderModels.find((m) => m.modelId === bot.model);
     const modelLabel = modelInfo ? `${modelInfo.name} (${modelInfo.score})` : bot.model || "Auto (best benchmark)";
     const msgs = entries.length
       ? entries
-          .map((e, idx) => messageHtml(e, idx, bot))
+          .map((e, idx) => messageHtml(e, idx, bot, docImageUrls))
           .join("")
       : `<p class="hint">Send a message below or tap <b>🎙 Call</b> for hands-free voice chat with <b>${esc(bot.name)}</b>.</p>`;
     // The reply being written takes the place of the "is thinking" line.
@@ -133,13 +147,14 @@ export function createBotsTab(rootEl, actions) {
     return (
       `<div class="botsHead">` +
       `<button type="button" class="botsBtn botsBackBtn" data-bt="back" aria-label="Back to bots">←</button>` +
-      `<div class="botsHeadMeta"><h3>${esc(bot.name)}</h3><div class="botsSub">${esc(modelLabel)}${sched ? ` · ⏰ ${esc(cronLabel(sched.cron))}` : ""}</div></div>` +
+      `<div class="botsHeadMeta"><h3>${esc(bot.name)}</h3><div class="botsSub">${esc(modelLabel)}${sched ? ` · ⏰ ${esc(cronLabel(sched.cron))}` : ""} · <span class="botUsageTag${highUsage ? " high" : ""}">${highUsage ? "⚠ " : ""}${esc(formatBotUsage(botUsage))}</span></div></div>` +
       `<div class="botsHeadAct">` +
+      `<button type="button" class="botsBtn botsFilesToggleBtn" data-bt="toggleFiles" title="Local files">📁 Files (${(filesByBot.get(bot.id) || []).length})</button>` +
       `<button type="button" class="botsBtn${voiceMode ? " on" : ""}" data-bt="voice" title="Auto-read replies">${voiceMode ? "🔊 On" : "🔊"}</button>` +
       `<button type="button" class="botsBtn" data-bt="call" title="Hands-free voice mode">🎙 Call</button>` +
       `<span class="botsDesktopAct">` +
       (sched ? `<button type="button" class="botsBtn" data-bt="runNow">▶ Run</button>` : "") +
-      `<button type="button" class="botsBtn" data-bt="edit">Edit</button>` +
+      `<button type="button" class="botsBtn" data-bt="edit" title="Bot settings" aria-label="Bot settings">⚙</button>` +
       `<button type="button" class="botsBtn" data-bt="export">Export</button>` +
       `<button type="button" class="botsBtn danger" data-bt="del">Delete</button>` +
       `</span>` +
@@ -209,39 +224,75 @@ export function createBotsTab(rootEl, actions) {
     if (live && status) status.textContent = liveLabel(live, Date.now());
   }, 1000);
 
+  function renderFilesCol() {
+    if (editing || routinesOpen || !selectedId) return "";
+    const files = filesByBot.get(selectedId) || [];
+    const rows = files.length
+      ? files
+          .map((f, idx) => {
+            const kb = f.bytes < 1024 ? `${f.bytes} B` : f.bytes < 1048576 ? `${(f.bytes / 1024).toFixed(1)} KB` : `${(f.bytes / 1048576).toFixed(1)} MB`;
+            const badge = String(f.ext || "file").toUpperCase();
+            const tag = f.kind === "document" ? "Doc" : "File";
+            return (
+              `<button type="button" class="botFileRow" data-bt="openFile" data-idx="${idx}">` +
+              `<span class="botFileExt">${esc(badge)}</span>` +
+              `<span class="botFileMeta"><span class="botFileName">${esc(f.name)}</span>` +
+              `<span class="botFileSub">${esc(tag)} · ${esc(kb)}</span></span>` +
+              `</button>`
+            );
+          })
+          .join("")
+      : `<p class="hint" style="margin:6px 0">No local files yet. Ask the bot to save data or create a document.</p>`;
+    return (
+      `<aside class="botsFilesCol${filesDrawerOpen ? " open" : ""}" aria-label="Bot local files">` +
+      `<div class="botsFilesHead"><h4>Local Files (${files.length})</h4>` +
+      `<div style="display:flex;gap:4px"><button type="button" class="botsBtn" data-bt="refreshFiles" title="Refresh">↻</button>` +
+      `<button type="button" class="botsBtn botsFilesCloseBtn" data-bt="toggleFiles" aria-label="Close files">✕</button></div></div>` +
+      `<div class="botsFilesList">${rows}</div>` +
+      `</aside>`
+    );
+  }
+
+  function renderCard(b) {
+    const s = schedFor(b.id);
+    const u = summarizeBotThreadUsage(threads.get(b.id), b.usage);
+    const high = isBotHighUsage(u);
+    return (
+      `<div class="botCard${b.id === selectedId && !editing && !routinesOpen ? " on" : ""}${high ? " highUsage" : ""}" data-bt="pick" data-id="${esc(b.id)}">` +
+      `<div class="botCardTop">` +
+      `<div class="bcName">${esc(b.name)}</div>` +
+      `<button type="button" class="botGearBtn" data-bt="editId" data-id="${esc(b.id)}" title="Bot settings" aria-label="Settings for ${esc(b.name)}">⚙</button>` +
+      `</div>` +
+      `<div class="bcMeta">` +
+      `<span>${s ? `⏰ ${esc(cronLabel(s.cron))}` : "Auto-route"}</span>` +
+      `<span class="botUsageTag${high ? " high" : ""}">${high ? "⚠ " : ""}${esc(formatBotUsage(u))}</span>` +
+      `</div></div>`
+    );
+  }
+
   function render() {
     rootEl.classList.toggle("mobile-detail", mobileView === "detail");
     rootEl.classList.toggle("mobile-list", mobileView !== "detail");
     rootEl.dataset.density = density;
-    const cards = bots.length
-      ? bots
-          .map((b) => {
-            const s = schedFor(b.id);
-            return (
-              `<div class="botCard${b.id === selectedId && !editing && !routinesOpen ? " on" : ""}" data-bt="pick" data-id="${esc(b.id)}">` +
-              `<div class="bcName">${esc(b.name)}</div>` +
-              `<div class="bcMeta">` +
-              `<span>${b.mode === "repo" ? "🛠 Repo" : "💬 Chat"}</span>` +
-              `<span>${esc(s ? `⏰ ${cronLabel(s.cron)}` : "Manual")}</span>` +
-              `</div></div>`
-            );
-          })
-          .join("")
-      : `<p class="hint" style="margin:4px 0 6px">No saved bots yet — pick a template below or tap <b>+ New</b>.</p>`;
-    const tpls = BOT_TEMPLATES.map(
-      (t, i) => `<button type="button" class="botsTplChip" data-bt="tpl" data-i="${i}">+ ${esc(t.name)}</button>`,
-    ).join("");
+    const chatbots = bots.filter((b) => !schedFor(b.id));
+    const schedBots = bots.filter((b) => Boolean(schedFor(b.id)));
+    const chatCards = chatbots.length
+      ? chatbots.map(renderCard).join("")
+      : `<p class="hint" style="margin:4px 0 6px">No chatbots yet — tap <b>+</b> to start one.</p>`;
+    const schedCards = schedBots.length
+      ? schedBots.map(renderCard).join("")
+      : `<p class="hint" style="margin:4px 0 6px">No scheduled bots yet — tap <b>+</b> to create one.</p>`;
     const rail =
       `<aside class="botsRail">` +
-      `<div class="botsRailHead"><h3>Bots & Tasks</h3><div style="display:flex;gap:6px"><button type="button" class="botsBtn" data-bt="routines">Routines</button><button type="button" class="botsBtn" data-bt="import">Import</button><button type="button" class="botsPrimaryBtn" data-bt="new">+ New</button></div></div>` +
+      `<div class="botsRailHead"><h3>Bots</h3><div style="display:flex;gap:6px"><button type="button" class="botsBtn" data-bt="routines">Routines</button><button type="button" class="botsBtn" data-bt="import">Import</button></div></div>` +
       `${botsDensitySwitchHtml(density)}` +
-      `<div class="botsSecTitle">Your Bots</div>` +
-      `<div class="botsList">${cards}</div>` +
-      `<div class="botsSecTitle">Starter Templates</div>` +
-      `<div class="botsTemplates">${tpls}</div>` +
+      `<div class="botsSecHead"><span>Chatbots</span><button type="button" class="botsPlusBtn" data-bt="newChat" title="New chatbot (auto-routing)" aria-label="New chatbot">+</button></div>` +
+      `<div class="botsList">${chatCards}</div>` +
+      `<div class="botsSecHead"><span>Scheduled Bots</span><button type="button" class="botsPlusBtn" data-bt="newSched" title="New scheduled bot (auto-routing)" aria-label="New scheduled bot">+</button></div>` +
+      `<div class="botsList">${schedCards}</div>` +
       `</aside>`;
     const existingOverlay = rootEl.querySelector(".botsVoiceOverlay");
-    rootEl.innerHTML = `${rail}<section class="botsMain">${renderMain()}</section>`;
+    rootEl.innerHTML = `${rail}<section class="botsMain">${renderMain()}</section>${renderFilesCol()}`;
     hydrateRichMedia(rootEl);
     if (existingOverlay) rootEl.appendChild(existingOverlay);
     const threadEl = rootEl.querySelector("#botsThreadBody");
@@ -312,11 +363,19 @@ export function createBotsTab(rootEl, actions) {
   });
 
   rootEl.addEventListener("click", (ev) => {
+    const link = ev.target.closest("a.botLink");
+    if (link && link.href && typeof window.__TAURI_INTERNALS__?.invoke === "function") {
+      ev.preventDefault();
+      window.__TAURI_INTERNALS__
+        .invoke("open_chat_url", { url: link.href })
+        .catch(() => actions.onNotice?.("Could not open link.", true));
+      return;
+    }
     const el = ev.target.closest("[data-bt]");
     if (!el) return;
     const act = el.dataset.bt;
     // Opening a bot, a template or the bot form leaves the Routines panel.
-    if (["pick", "new", "tpl", "edit"].includes(act)) routinesOpen = false;
+    if (["pick", "new", "newChat", "newSched", "tpl", "edit", "editId"].includes(act)) routinesOpen = false;
     if (act === "back") {
       moreOpen = false;
       mobileView = "list";
@@ -336,9 +395,24 @@ export function createBotsTab(rootEl, actions) {
       mobileView = "detail";
       actions.onSelectBot(selectedId);
       render();
+    } else if (act === "newChat" || act === "newSched") {
+      moreOpen = false;
+      editing = null;
+      pendingSelectNew = true;
+      mobileView = "detail";
+      actions.onSaveBotWithSchedule(defaultNewBotBundle(act === "newSched" ? "schedule" : "chat", bots));
+      render();
     } else if (act === "new") {
       moreOpen = false;
       editing = { isNew: true, bot: { name: "", systemPrompt: "", mode: "chat", model: "" }, sched: null };
+      mobileView = "detail";
+      render();
+    } else if (act === "editId") {
+      const bot = bots.find((b) => b.id === el.dataset.id);
+      if (!bot) return;
+      selectedId = bot.id;
+      moreOpen = false;
+      editing = { isNew: false, bot: { ...bot }, sched: schedFor(bot.id) ? { ...schedFor(bot.id) } : null };
       mobileView = "detail";
       render();
     } else if (act === "tpl") {
@@ -431,11 +505,30 @@ export function createBotsTab(rootEl, actions) {
       const bot = bots.find((b) => b.id === selectedId);
       if (!bot) return;
       const payload = JSON.stringify({ bot, schedule: schedFor(bot.id) }, null, 2);
-      const blob = new Blob([payload], { type: "application/json" });
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = `${bot.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.iris-bot.json`;
-      a.click();
+      const filename = `${bot.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.iris-bot.json`;
+      const isTauri = Boolean(
+        window.__TAURI__ ||
+          window.__TAURI_INTERNALS__ ||
+          window.location?.hostname === "tauri.localhost" ||
+          window.location?.protocol === "tauri:",
+      );
+      if (isTauri && typeof window.__TAURI_INTERNALS__?.invoke === "function") {
+        const bytes = new TextEncoder().encode(payload);
+        let bin = "";
+        for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
+        void window.__TAURI_INTERNALS__.invoke("save_file_dialog", { filename, base64: btoa(bin) });
+      } else if (isTauri && typeof actions.onSaveLocalDocument === "function") {
+        const bytes = new TextEncoder().encode(payload);
+        let bin = "";
+        for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
+        actions.onSaveLocalDocument({ filename, mime: "application/json", base64: btoa(bin) });
+      } else {
+        const blob = new Blob([payload], { type: "application/json" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = filename;
+        a.click();
+      }
       render();
     } else if (act === "import") {
       const inp = document.createElement("input");
@@ -480,6 +573,16 @@ export function createBotsTab(rootEl, actions) {
       if (text) actions.onShareToChat?.(text);
     } else if (act === "doc") {
       actions.onSaveDocument?.({ botId: el.dataset.bot, id: el.dataset.doc });
+    } else if (act === "img") {
+      if (!el.src) return;
+      openImagePreview({
+        src: el.src,
+        alt: el.alt || "",
+        caption: el.alt || "",
+        onSave: el.dataset.doc
+          ? () => actions.onSaveDocument?.({ botId: el.dataset.bot, id: el.dataset.doc })
+          : null,
+      });
     } else if (act === "speak") {
       const entry = (threads.get(selectedId) || [])[Number(el.dataset.idx)];
       if (entry?.text) speakText(entry.text);
@@ -507,19 +610,33 @@ export function createBotsTab(rootEl, actions) {
     } else if (act === "dropPhoto") {
       pendingPictures.splice(Number(el.dataset.idx), 1);
       paintPictures();
+    } else if (act === "toggleFiles") {
+      filesDrawerOpen = !filesDrawerOpen;
+      render();
+    } else if (act === "refreshFiles") {
+      if (selectedId) actions.onListBotFiles?.(selectedId);
+    } else if (act === "openFile") {
+      const f = (filesByBot.get(selectedId) || [])[Number(el.dataset.idx)];
+      if (f && selectedId) actions.onOpenBotFile?.(selectedId, f);
     }
   });
 
   render();
   return {
-    setBots(list) {
+    setBots(list, saved = null) {
       bots = Array.isArray(list) ? list : [];
       try {
         localStorage.setItem("iris.botsCache", JSON.stringify(bots));
       } catch {
         /* ignore quota */
       }
-      if (!selectedId && bots[0]) {
+      if (pendingSelectNew && saved?.id) {
+        pendingSelectNew = false;
+        selectedId = saved.id;
+        editing = null;
+        mobileView = "detail";
+        actions.onSelectBot(selectedId);
+      } else if (!selectedId && bots[0]) {
         selectedId = bots[0].id;
         actions.onSelectBot(selectedId);
       }
@@ -555,6 +672,14 @@ export function createBotsTab(rootEl, actions) {
       // The host stamps each entry with `at`; the view reads `ts`. A bot's reply has role "bot".
       const list = (Array.isArray(entries) ? entries : []).map((e) => ({ ...e, ts: e.ts ?? e.at }));
       threads.set(botId, list);
+      for (const e of list) {
+        for (const a of e.attachments || []) {
+          if (typeof a?.mime === "string" && a.mime.startsWith("image/") && !docImageUrls.has(a.id) && !docImagePending.has(a.id)) {
+            docImagePending.add(a.id);
+            actions.onPreviewDocument?.({ botId, id: a.id });
+          }
+        }
+      }
       if (speak && botId === selectedId) {
         const last = list[list.length - 1];
         if (last?.role === "bot" && last.text) {
@@ -562,6 +687,18 @@ export function createBotsTab(rootEl, actions) {
           else if (voiceMode) speakText(last.text);
         }
       }
+      if (botId === selectedId) render();
+    },
+    setDocumentPreview(id, url) {
+      docImagePending.delete(id);
+      if (!url) return;
+      docImageUrls.set(id, url);
+      for (const img of rootEl.querySelectorAll("img.botsInlineImg[data-doc]")) {
+        if (img.dataset.doc === id) img.src = url;
+      }
+    },
+    setBotFiles(botId, files) {
+      filesByBot.set(botId, Array.isArray(files) ? files : []);
       if (botId === selectedId) render();
     },
     selectBot(botId) {

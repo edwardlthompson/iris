@@ -40,7 +40,29 @@ export function engineStatusText(engines) {
  * the download running now (or null), and `engines` is the local engines the host reported.
  */
 export function modelRowView(row, active, engines) {
-  const base = { id: row.id, label: row.label, progress: null, engineId: null, reason: null };
+  const elo = row.aaElo ? ` · AA Elo ${row.aaElo}` : "";
+  const rankBadge =
+    row.rank && row.score
+      ? `#${row.rank}${elo} · Score ${row.score}`
+      : row.score
+        ? `Score ${row.score}${elo}`
+        : "";
+  const disabled = row.disabled === true;
+  const base = {
+    id: row.id,
+    label: row.label,
+    rankBadge,
+    notes: row.notes || "",
+    artStyle: row.artStyle || "",
+    sampleImage: row.sampleImage || "",
+    compatReason: row.compatReason || "",
+    disabled,
+    canToggle: row.state === "installed",
+    canDelete: row.state === "installed" || row.state === "partial" || row.state === "conflict",
+    progress: null,
+    engineId: null,
+    reason: null,
+  };
   if (active && active.id === row.id) {
     const progress = downloadPercent(active);
     return {
@@ -60,7 +82,9 @@ export function modelRowView(row, active, engines) {
       return {
         ...base,
         engineId: engine.id,
-        detail: `Installed · ${gigabytesText(row.bytes)} · ready in ${engine.id}`,
+        detail: disabled
+          ? `Deactivated · ${gigabytesText(row.bytes)} · skipped by auto-routing`
+          : `Installed · ${gigabytesText(row.bytes)} · ready in ${engine.id}`,
         action: "test",
         actionLabel: "Test image",
         enabled: true,

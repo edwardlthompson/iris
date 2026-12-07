@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { runPoolTurn } from "./pool-runtime.js";
+import { webSearchDocs } from "./pool-web.js";
 
 /**
  * A stub LiteLLM proxy on a local port. Each completion records the tool names the request offered. The first one
@@ -145,5 +146,33 @@ describe("a bot's web search switch", () => {
       webTools: true,
     });
     expect(requestTools[0]).toEqual(expect.arrayContaining(WEB_TOOLS));
+  });
+
+  it("falls back to Wikipedia when DuckDuckGo returns HTTP 202 bot challenge", async () => {
+    const fakeFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.includes("duckduckgo.com")) {
+        return new Response("challenge", { status: 202 });
+      }
+      if (url.includes("en.wikipedia.org/w/api.php")) {
+        return new Response(
+          JSON.stringify({
+            query: {
+              search: [
+                {
+                  title: "Demographics of Puerto Rico",
+                  snippet: "Puerto Rico population 1900 to 2025",
+                },
+              ],
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response("", { status: 404 });
+    };
+    const out = await webSearchDocs("Puerto Rico population", fakeFetch);
+    expect(out).toContain("Demographics of Puerto Rico (Wikipedia)");
+    expect(out).toContain("https://en.wikipedia.org/wiki/Demographics_of_Puerto_Rico");
   });
 });

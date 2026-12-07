@@ -2,6 +2,7 @@ import type { IrisBot } from "./bots-schedules.js";
 import { botPeers, lookupPeer, type BotCallBudget } from "./bot-peers.js";
 import type { BotAttachment } from "./bot-threads.js";
 import { runCreateDocument } from "./documents/create-tool.js";
+import { runGenerateImageTool } from "./documents/generate-image-tool.js";
 
 /** One bot's answer to another bot's question, with the documents it made. */
 export type PeerAnswer = { text: string; ok: boolean; attachments: BotAttachment[] };
@@ -20,7 +21,12 @@ export type BotToolContext = {
   documents: BotAttachment[];
 };
 
-export const BOT_TOOL_NAMES = new Set(["list_bots", "ask_bot", "create_document"]);
+export const BOT_TOOL_NAMES = new Set([
+  "list_bots",
+  "ask_bot",
+  "create_document",
+  "generate_image",
+]);
 
 const MAX_QUESTION_CHARS = 2000;
 const MAX_ANSWER_CHARS = 4000;
@@ -33,6 +39,9 @@ export async function runBotToolCall(
 ): Promise<string> {
   if (name === "create_document") {
     return runCreateDocument(args, { ownerId: ctx.ownerId, documents: ctx.documents });
+  }
+  if (name === "generate_image") {
+    return runGenerateImageTool(args, { ownerId: ctx.ownerId, documents: ctx.documents });
   }
   if (name === "list_bots") {
     const roster = botPeers(ctx.listBots(), ctx.chain);

@@ -1,4 +1,7 @@
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdir, readFile, stat, unlink, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import path from "node:path";
 import { ImageBenchLog } from "@iris/ledger";
 import {
@@ -6,9 +9,12 @@ import {
   createComfyEngine,
   createImageRegistry,
   createOpenAiImagesEngine,
+  createVeniceImagesEngine,
   type FetchLike,
   type ImageRegistry,
 } from "@iris/pool";
+import { IMAGE_LADDER_MODELS, localCheckpointScore } from "./image-ladder.js";
+import { FREE_IMAGE_MODELS } from "./image-models.js";
 import { readVeniceKey } from "./venice-key.js";
 import type { ImageEngine, PresetId } from "@iris/protocol";
 import { classifyImagePrompt } from "@iris/router";
@@ -36,7 +42,13 @@ async function isFolder(p: string): Promise<boolean> {
 }
 
 /** `comfyModels` is the folder ComfyUI reads its checkpoints from, which the Models sheet installs into. */
-export type ImageSettings = { unrestricted: boolean; markedCloud: string[]; comfyModels?: string };
+export type ImageSettings = {
+  unrestricted: boolean;
+  markedCloud: string[];
+  comfyModels?: string;
+  /** Local checkpoint filenames deactivated by the user so auto-routing skips them. */
+  disabledModels?: string[];
+};
 const DEFAULT_SETTINGS: ImageSettings = { unrestricted: false, markedCloud: [] };
 /** A card with less than this in use before a run is nearly idle, so the memory it reaches is mostly the run's own. */
 const IDLE_CARD_MB = 2048;
@@ -61,20 +73,22 @@ export async function discoverLocalEngines(f: FetchLike = fetch): Promise<ImageE
   return found;
 }
 
-/** Cloud image engines backed by configured API keys (Venice, OpenAI). */
+/** Cloud image engines backed by configured API keys (Venice restricted/unrestricted ladder, OpenAI). */
 export function defaultCloudImageEngines(stateDir?: string): ImageEngine[] {
   const engines: ImageEngine[] = [];
   if (readVeniceKey(stateDir)) {
-    engines.push(
-      createOpenAiImagesEngine({
-        id: "venice",
-        baseUrl: "https://api.venice.ai/api/v1",
-        model: "venice-sd35",
-        pricePerImageUsd: 0.01,
-        resolveKey: async () => readVeniceKey(stateDir) || null,
-        userMarkedUnrestricted: true,
-      }),
-    );
+    const resolveKey = async () => readVeniceKey(stateDir) || null;
+    for (const entry of IMAGE_LADDER_MODELS) {
+      engines.push(
+        createVeniceImagesEngine({
+          id: entry.id,
+          model: entry.model,
+          pricePerImageUsd: entry.priceUsd,
+          resolveKey,
+          unrestricted: entry.tier === "unrestricted",
+        }),
+      );
+    }
   }
   if (process.env.OPENAI_API_KEY?.trim()) {
     engines.push(
@@ -135,12 +149,113 @@ export type ImageMessage =
   | { type: "image_recipe_save"; name: string; steps: unknown }
   | { type: "image_recipe_remove"; id: string }
   | { type: "image_recipe_run"; recipeId: string; threadId: string; prompt: string }
-  | { type: "image_models" }
+  | { type: "image_models"; compatibleOnly?: boolean }
   | { type: "image_models_folder"; folder: string }
   | { type: "image_install"; id: string }
-  | { type: "image_install_stop" };
+  | { type: "image_install_stop" }
+  | { type: "image_model_toggle"; id: string; active: boolean }
+  | { type: "image_model_delete"; id: string }
+  | { type: "image_setup_local" };
 
 type Send = (reply: Record<string, unknown>) => void;
+
+function detectComfyRoot(comfyModels?: string): string | null {
+  const candidates = [
+    comfyModels ? path.resolve(comfyModels, "..", "..") : "",
+    "D:\\ComfyUI",
+    "C:\\ComfyUI",
+    path.join(homedir(), "ComfyUI"),
+  ].filter(Boolean);
+  return candidates.find((d) => existsSync(path.join(d, "main.py"))) ?? null;
+}
+
+function detectComfyModelsFolder(): string | null {
+  const candidates = [
+    "D:\\ComfyUI\\models\\checkpoints",
+    "C:\\ComfyUI\\models\\checkpoints",
+    path.join(homedir(), "ComfyUI", "models", "checkpoints"),
+  ];
+  return candidates.find((d) => existsSync(d)) ?? null;
+}
+
+function runStreamed(
+  cmd: string,
+  args: string[],
+  cwd: string,
+  onLine: (line: string) => void,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(cmd, args, { cwd, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+    const push = (chunk: Buffer) => {
+      for (const l of chunk.toString("utf8").split(/\r?\n/)) {
+        const t = l.trim();
+        if (t) onLine(t.slice(0, 140));
+      }
+    };
+    child.stdout?.on("data", push);
+    child.stderr?.on("data", push);
+    child.on("error", reject);
+    child.on("close", (code) =>
+      code === 0 ? resolve() : reject(new Error(`${cmd} exited with code ${code}`)),
+    );
+  });
+}
+
+let comfyBooting: Promise<boolean> | null = null;
+
+/** Starts local ComfyUI in low-VRAM mode if installed and not yet listening on :8188. */
+async function ensureLocalComfyRunning(
+  comfyModels?: string,
+  onProgress?: (msg: string) => void,
+): Promise<boolean> {
+  const probe = async () => {
+    try {
+      const r = await fetch("http://127.0.0.1:8188/system_stats", {
+        signal: AbortSignal.timeout(1500),
+      });
+      return r.ok;
+    } catch {
+      return false;
+    }
+  };
+  if (await probe()) return true;
+  if (comfyBooting) return comfyBooting;
+  comfyBooting = (async () => {
+    const root = detectComfyRoot(comfyModels);
+    if (!root) return false;
+    onProgress?.(`Starting ComfyUI in ${root}…`);
+    const py =
+      [
+        path.join(root, ".venv", "Scripts", "python.exe"),
+        path.join(root, "venv", "Scripts", "python.exe"),
+      ].find((p) => existsSync(p)) || "python";
+    const child = spawn(
+      py,
+      [
+        path.join(root, "main.py"),
+        "--listen",
+        "127.0.0.1",
+        "--port",
+        "8188",
+        "--disable-auto-launch",
+        "--disable-pinned-memory",
+        "--lowvram",
+        "--cpu-vae",
+      ],
+      { cwd: root, detached: true, windowsHide: true, stdio: "ignore" },
+    );
+    child.unref();
+    for (let i = 0; i < 24; i += 1) {
+      await new Promise((r) => setTimeout(r, 1500));
+      if (await probe()) return true;
+      onProgress?.(`Waiting for ComfyUI on :8188… (${Math.round((i + 1) * 1.5)}s)`);
+    }
+    return false;
+  })().finally(() => {
+    comfyBooting = null;
+  });
+  return comfyBooting;
+}
 
 /** Everything the phone's Images tab asks of the host. control.ts only forwards messages here. */
 export function createImageService(deps: ImageServiceDeps) {
@@ -197,6 +312,9 @@ export function createImageService(deps: ImageServiceDeps) {
         markedCloud: Array.isArray(raw.markedCloud) ? raw.markedCloud.map(String) : [],
         ...(typeof raw.comfyModels === "string" && raw.comfyModels
           ? { comfyModels: raw.comfyModels }
+          : {}),
+        ...(Array.isArray(raw.disabledModels)
+          ? { disabledModels: raw.disabledModels.map(String) }
           : {}),
       };
     } catch {
@@ -290,21 +408,56 @@ export function createImageService(deps: ImageServiceDeps) {
     send({ type: "image_recipe_done", receipts, notice: IMAGE_NOTICE_TEXT });
   };
 
-  /** The Models sheet: the catalogue with each file's state, the folder, and the local engines that answer. */
-  const modelsView = async (folder: string | null): Promise<Record<string, unknown>> => {
+  let compatibleOnly = true;
+
+  /** The Models sheet: the catalogue optionally filtered to the user's GPU VRAM, sorted best-to-worst by benchmark score. */
+  const modelsView = async (
+    folder: string | null,
+    settings?: ImageSettings,
+  ): Promise<Record<string, unknown>> => {
+    const activeSettings = settings ?? (await readSettings());
+    const disabled = new Set(activeSettings.disabledModels ?? []);
     const engines: Array<{ id: string; health: string; models: string[] }> = [];
     for (const e of registry.all()) {
       if (e.kind !== "local") continue;
       engines.push({ id: e.id, health: await e.health(), models: (await e.describe()).models });
     }
+    const report = await hw();
+    const budget = vramBudgetMb(report);
+    const totalVram = report.gpu?.vramTotalMb ?? null;
+    const hwCapMb =
+      totalVram !== null && budget !== null ? Math.max(totalVram, budget) : (totalVram ?? budget);
     const rows = await installer.states(folder);
+    const ranked = rows
+      .map((row) => {
+        const score = row.score ?? localCheckpointScore(row.fileName);
+        const compatible = hwCapMb === null || !row.minVramMb ? true : row.minVramMb <= hwCapMb;
+        const compatReason = compatible
+          ? null
+          : `Needs ~${Math.round((row.minVramMb ?? 0) / 1024)} GB VRAM (your GPU: ${Math.round((hwCapMb ?? 0) / 1024)} GB)`;
+        return {
+          ...row,
+          score,
+          compatible,
+          compatReason,
+          disabled: disabled.has(row.fileName),
+          seenByEngine: engines.some((e) => e.health !== "down" && e.models.includes(row.fileName)),
+        };
+      })
+      .filter((row) => !compatibleOnly || row.compatible || row.state === "installed")
+      .sort((a, b) => b.score - a.score)
+      .map((row, idx) => ({ ...row, rank: idx + 1 }));
+    const gpuName = report.gpu?.name || "Detected GPU";
+    const hardwareNote =
+      hwCapMb !== null
+        ? `${gpuName} (${Math.round(hwCapMb / 1024)} GB VRAM) · ${compatibleOnly ? "showing compatible models" : "showing all models"} sorted best to worst.`
+        : "Sorted best to worst by benchmark score.";
     return {
       type: "image_models",
       folder,
-      models: rows.map((row) => ({
-        ...row,
-        seenByEngine: engines.some((e) => e.health !== "down" && e.models.includes(row.fileName)),
-      })),
+      compatibleOnly,
+      hardwareNote,
+      models: ranked,
       engines,
       active: installer.active(),
     };
@@ -360,8 +513,129 @@ export function createImageService(deps: ImageServiceDeps) {
         return;
       }
       if (msg.type === "image_models") {
+        if (typeof msg.compatibleOnly === "boolean") compatibleOnly = msg.compatibleOnly;
         await refresh();
-        send(await modelsView((await readSettings()).comfyModels ?? null));
+        const current = await readSettings();
+        if (!deps.discover && !current.comfyModels) {
+          const detected = detectComfyModelsFolder();
+          if (detected) {
+            current.comfyModels = detected;
+            await mkdir(deps.dir, { recursive: true });
+            await writeFile(settingsFile, JSON.stringify(current), "utf8");
+          }
+        }
+        send(await modelsView(current.comfyModels ?? null, current));
+        return;
+      }
+      if (msg.type === "image_model_toggle") {
+        const entry = FREE_IMAGE_MODELS.find((m) => m.id === msg.id);
+        if (!entry) {
+          send({ type: "image_error", kind: "install", reason: `Unknown model ${msg.id}.` });
+          return;
+        }
+        const current = await readSettings();
+        const set = new Set(current.disabledModels ?? []);
+        if (msg.active) set.delete(entry.fileName);
+        else set.add(entry.fileName);
+        const next: ImageSettings = { ...current, disabledModels: [...set] };
+        await mkdir(deps.dir, { recursive: true });
+        await writeFile(settingsFile, JSON.stringify(next), "utf8");
+        send(await modelsView(next.comfyModels ?? null, next));
+        return;
+      }
+      if (msg.type === "image_model_delete") {
+        const entry = FREE_IMAGE_MODELS.find((m) => m.id === msg.id);
+        if (!entry) {
+          send({ type: "image_error", kind: "install", reason: `Unknown model ${msg.id}.` });
+          return;
+        }
+        const current = await readSettings();
+        const folder = current.comfyModels ?? detectComfyModelsFolder();
+        if (!folder) {
+          send({
+            type: "image_error",
+            kind: "install",
+            reason: "Set the ComfyUI models folder before deleting a checkpoint.",
+          });
+          return;
+        }
+        const target = path.join(folder, entry.fileName);
+        for (const p of [target, `${target}.part`]) {
+          await unlink(p).catch((err: NodeJS.ErrnoException) => {
+            if (err.code !== "ENOENT") throw err;
+          });
+        }
+        const disabledModels = (current.disabledModels ?? []).filter((f) => f !== entry.fileName);
+        const next: ImageSettings = { ...current, disabledModels };
+        await mkdir(deps.dir, { recursive: true });
+        await writeFile(settingsFile, JSON.stringify(next), "utf8");
+        await refresh();
+        send(await modelsView(next.comfyModels ?? folder, next));
+        return;
+      }
+      if (msg.type === "image_setup_local") {
+        const emit = (step: string, pct: number, extra: Record<string, unknown> = {}) =>
+          send({ type: "image_setup_progress", step, pct, ...extra });
+        try {
+          emit("Checking local ComfyUI installation…", 10);
+          const current = await readSettings();
+          let root = detectComfyRoot(current.comfyModels);
+          if (!root) {
+            const targetRoot = existsSync("D:\\") ? "D:\\ComfyUI" : path.join(homedir(), "ComfyUI");
+            emit(`Installing ComfyUI into ${targetRoot}…`, 20);
+            await runStreamed(
+              "git",
+              [
+                "clone",
+                "--depth",
+                "1",
+                "https://github.com/comfyanonymous/ComfyUI.git",
+                targetRoot,
+              ],
+              path.dirname(targetRoot),
+              (line) => emit(`git: ${line}`, 30, { log: line }),
+            );
+            emit("Creating Python virtual environment…", 45);
+            await runStreamed("python", ["-m", "venv", ".venv"], targetRoot, (line) =>
+              emit(line, 50, { log: line }),
+            );
+            const pyExe = path.join(targetRoot, ".venv", "Scripts", "python.exe");
+            emit("Installing ComfyUI Python packages (this may take a few minutes)…", 60);
+            await runStreamed(
+              pyExe,
+              ["-m", "pip", "install", "-r", "requirements.txt"],
+              targetRoot,
+              (line) => emit(`pip: ${line}`, 65, { log: line }),
+            );
+            root = targetRoot;
+          } else {
+            emit(`Found ComfyUI at ${root}`, 40, { log: `Found ${root}` });
+          }
+          const modelsDir = path.join(root, "models", "checkpoints");
+          await mkdir(modelsDir, { recursive: true });
+          current.comfyModels = modelsDir;
+          await mkdir(deps.dir, { recursive: true });
+          await writeFile(settingsFile, JSON.stringify(current), "utf8");
+          emit(`Models folder ready: ${modelsDir}`, 55, { log: `Models folder: ${modelsDir}` });
+
+          const up = await ensureLocalComfyRunning(modelsDir, (line) =>
+            emit(line, 75, { log: line }),
+          );
+          if (!up) {
+            emit("ComfyUI did not respond on 127.0.0.1:8188 in time.", 100, {
+              done: true,
+              ok: false,
+            });
+            return;
+          }
+          emit("Refreshing engines & checkpoints…", 95);
+          await refresh();
+          send(await state());
+          send(await modelsView(modelsDir));
+          emit("Local ComfyUI engine connected and ready!", 100, { done: true, ok: true });
+        } catch (err) {
+          emit(err instanceof Error ? err.message : String(err), 100, { done: true, ok: false });
+        }
         return;
       }
       if (msg.type === "image_models_folder") {
@@ -515,6 +789,13 @@ export function createImageService(deps: ImageServiceDeps) {
         return;
       }
       const settings = await readSettings();
+      if (
+        !deps.discover &&
+        settings.unrestricted &&
+        (msg.engine === "auto" || !msg.engine || msg.engine === "comfyui")
+      ) {
+        await ensureLocalComfyRunning(settings.comfyModels);
+      }
       await refresh();
       running = new AbortController();
       try {
@@ -560,6 +841,7 @@ export function createImageService(deps: ImageServiceDeps) {
           ...(msg.inputImageId ? { inputImageId: msg.inputImageId } : {}),
           ...(msg.scale === 2 || msg.scale === 4 ? { scale: msg.scale } : {}),
           fits: (id) => fits.get(id) ?? true,
+          disabledLocalModels: settings.disabledModels ?? [],
           signal: running.signal,
           onProgress: (p) => {
             send({ type: "image_progress", step: p.step, of: p.of });

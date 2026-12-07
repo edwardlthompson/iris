@@ -12,7 +12,7 @@ function read(name: string): string {
 describe("@iris/phone shell chrome (remote absorb)", () => {
   it("ships Chat / Dual pane / Files and forbids Screen", () => {
     const html = read("index.html");
-    expect(html).toMatch(/id="tabChat"/);
+    expect(html).toMatch(/id="tabChat"[^>]*>Code</);
     expect(html).toMatch(/id="tabPane"/);
     expect(html).toMatch(/id="tabFiles"/);
     expect(html).not.toMatch(/tabScreen|screenView|id="liveBanner"/);

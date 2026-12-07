@@ -39,7 +39,7 @@
       </button>
       <span id="titleText" hidden>Connecting…</span>
       <div class="seg" role="tablist" aria-label="Workspace views">
-        <button type="button" id="tabChat" class="on" role="tab" aria-selected="true">Chat</button>
+        <button type="button" id="tabChat" class="on" role="tab" aria-selected="true">Code</button>
         <button type="button" id="tabFiles" role="tab" aria-selected="false">Files</button>
         <button type="button" id="tabBots" role="tab" aria-selected="false">Bots<span id="botsBadge" class="botsBadge" hidden></span></button>
         <button type="button" id="tabImages" role="tab" aria-selected="false">Images</button>
@@ -53,7 +53,7 @@
     </header>
 
     <main>
-      <section id="chatView" class="view active" aria-label="Chat">
+      <section id="chatView" class="view active" aria-label="Code">
         <div id="chatTop" class="chatTop">
         <div id="chatTabStrip" role="toolbar" aria-label="Chat shortcuts">
           <button type="button" id="chatRepoBtn" class="iconTitleBtn" aria-label="Repo" title="Pick the repo Iris is locked to">
@@ -75,6 +75,7 @@
             <svg class="ptSingle" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /></svg>
             <svg class="ptDual" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M12 4v16" /></svg><span class="itLabel">Dual pane</span>
           </button>
+          <span id="chatUsagePill" class="chatUsagePill" title="Usage for this chat (turns &amp; spend)">0 turns</span>
         </div>
         <div id="quickMenu" class="quickMenu" role="dialog" aria-label="Pinned quick actions" hidden>
           <div class="qmHead">Pinned quick actions</div>

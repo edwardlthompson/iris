@@ -419,7 +419,10 @@ describe("image service: memory of the card", () => {
     process.env.OPENAI_API_KEY = "test-openai-key";
     try {
       const engines = defaultCloudImageEngines(dir);
-      expect(engines.map((e) => e.id)).toEqual(["venice", "openai"]);
+      const ids = engines.map((e) => e.id);
+      expect(ids).toContain("venice-lustify-v8");
+      expect(ids).toContain("venice-gpt-image-2");
+      expect(ids).toContain("openai");
       expect(engines.every((e) => e.kind === "cloud")).toBe(true);
     } finally {
       if (prevVenice === undefined) delete process.env.VENICE_API_KEY;

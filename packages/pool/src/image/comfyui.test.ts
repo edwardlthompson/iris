@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ImageJob } from "@iris/protocol";
-import { createComfyEngine, samplerPresetFor, txt2imgGraph } from "./comfyui.js";
+import { clampJobSize, createComfyEngine, samplerPresetFor, txt2imgGraph } from "./comfyui.js";
 import type { FetchLike } from "./http.js";
 
 const job: ImageJob = {
@@ -202,5 +202,136 @@ describe("ComfyUI adapter", () => {
     await expect(engine.run(job, () => undefined, new AbortController().signal)).rejects.toThrow(
       /^comfy returned no image$/,
     );
+  });
+
+  it("clamps 512px-trained checkpoints down from 1024x1024 to prevent cursed artifacts", () => {
+    expect(clampJobSize(1024, 1024, "sd_xl_turbo_1.0_fp16.safetensors")).toEqual({
+      width: 512,
+      height: 512,
+    });
+    expect(clampJobSize(1024, 1024, "v1-5-pruned-emaonly.safetensors")).toEqual({
+      width: 512,
+      height: 512,
+    });
+    expect(clampJobSize(1024, 1024, "flux-dev.safetensors")).toEqual({
+      width: 1024,
+      height: 1024,
+    });
+  });
+
+  it("defaults to the highest-ranked local checkpoint instead of alphabetical order", async () => {
+    const posted: Array<Record<string, { inputs: Record<string, unknown> }>> = [];
+    const f: FetchLike = async (url, init) => {
+      if (url.includes("/object_info/")) {
+        return json({
+          CheckpointLoaderSimple: {
+            input: {
+              required: {
+                ckpt_name: [
+                  [
+                    "sd_turbo.safetensors",
+                    "sd_xl_turbo_1.0_fp16.safetensors",
+                    "v1-5-pruned-emaonly.safetensors",
+                  ],
+                ],
+              },
+            },
+          },
+        });
+      }
+      if (url.endsWith("/prompt")) {
+        posted.push(JSON.parse(String(init?.body)).prompt);
+        return json({ prompt_id: "p1" });
+      }
+      if (url.includes("/history/p1")) {
+        return json({
+          p1: {
+            outputs: { "7": { images: [{ filename: "a.png", subfolder: "", type: "output" }] } },
+          },
+        });
+      }
+      if (url.includes("/view?")) return new Response(new Uint8Array([1, 2]));
+      return json({}, 404);
+    };
+    const engine = createComfyEngine({ id: "comfy", baseUrl: "http://x", pollMs: 1, fetch: f });
+    const res = await engine.run(
+      { ...job, width: 1024, height: 1024 },
+      () => undefined,
+      new AbortController().signal,
+    );
+    expect(res.model).toBe("sd_xl_turbo_1.0_fp16.safetensors");
+    expect(res.width).toBe(512);
+    expect(res.height).toBe(512);
+    expect(posted[0]?.["1"]?.inputs.ckpt_name).toBe("sd_xl_turbo_1.0_fp16.safetensors");
+  });
+
+  it("uses DualCLIPLoader + VAELoader for split Flux Krea checkpoints", async () => {
+    const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const posted: Array<Record<string, { class_type: string; inputs: Record<string, unknown> }>> =
+      [];
+    const f: FetchLike = async (url, init) => {
+      if (url.endsWith("/object_info/CheckpointLoaderSimple")) {
+        return json({
+          CheckpointLoaderSimple: {
+            input: { required: { ckpt_name: [["flux1-krea-dev_fp8_scaled.safetensors"]] } },
+          },
+        });
+      }
+      if (url.endsWith("/prompt")) {
+        const body = JSON.parse(String(init?.body ?? "{}")) as {
+          prompt: Record<string, { class_type: string; inputs: Record<string, unknown> }>;
+        };
+        posted.push(body.prompt);
+        return json({ prompt_id: "p-krea" });
+      }
+      if (url.endsWith("/history/p-krea")) {
+        return json({
+          "p-krea": {
+            outputs: {
+              "7": {
+                images: [{ filename: "iris_00001_.png", subfolder: "", type: "output" }],
+              },
+            },
+          },
+        });
+      }
+      if (url.includes("/view?")) {
+        return new Response(pngBytes, { status: 200 });
+      }
+      return json({}, 404);
+    };
+
+    const engine = createComfyEngine({
+      id: "comfyui",
+      baseUrl: "http://127.0.0.1:8188",
+      fetch: f,
+      pollMs: 1,
+    });
+    const res = await engine.run(
+      {
+        ...job,
+        prompt: "cinematic lighthouse",
+        model: "flux1-krea-dev_fp8_scaled.safetensors",
+      },
+      () => undefined,
+      new AbortController().signal,
+    );
+
+    expect(res.images).toHaveLength(1);
+    expect(posted[0]?.["1"]?.inputs.ckpt_name).toBe("flux1-krea-dev_fp8_scaled.safetensors");
+    expect(posted[0]?.["8"]).toEqual({
+      class_type: "DualCLIPLoader",
+      inputs: {
+        clip_name1: "clip_l.safetensors",
+        clip_name2: "t5xxl_fp8_e4m3fn.safetensors",
+        type: "flux",
+      },
+    });
+    expect(posted[0]?.["9"]).toEqual({
+      class_type: "VAELoader",
+      inputs: { vae_name: "ae.safetensors" },
+    });
+    expect(posted[0]?.["3"]?.inputs.clip).toEqual(["8", 0]);
+    expect(posted[0]?.["6"]?.inputs.vae).toEqual(["9", 0]);
   });
 });

@@ -1,5 +1,6 @@
 /** "Continue here" Session Handoff (P3): source detection, filter pills, and handoff rows for History. */
 import { closeButtonHtml } from "./close-button.js";
+import { formatChatUsage, getChatUsage, isHighChatUsage } from "./chat-usage.js";
 
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -53,10 +54,12 @@ export function historySheetHtml(
     .map((c) => {
       const cur = c.id === activeId || (!activeId && c.id === "unified") ? " cur" : "";
       const src = threadSource(c);
+      const u = getChatUsage(c.id);
+      const usageTxt = u.turns ? ` · ${formatChatUsage(u)}${isHighChatUsage(u) ? " ⚠ High" : ""}` : "";
       const handoff = src !== "iris" ? `<span class="tag uxContinueTag">Continue →</span>` : "";
       return (
         `<button type="button" class="opt${cur}" data-id="${esc(c.id)}">` +
-        `<span class="lbl">${esc(c.title || c.id)}<span class="sub">${esc(sourceLabel(src))}${c.project ? ` · ${esc(c.project)}` : ""}</span></span>` +
+        `<span class="lbl">${esc(c.title || c.id)}<span class="sub">${esc(sourceLabel(src))}${c.project ? ` · ${esc(c.project)}` : ""}${esc(usageTxt)}</span></span>` +
         handoff +
         `</button>`
       );

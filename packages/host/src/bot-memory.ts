@@ -19,6 +19,17 @@ export function botMemoryPath(botId: string): string {
   return join(botMemoryDir(), `${botId.replace(/[^A-Za-z0-9_-]/g, "_")}.md`);
 }
 
+/** Persistent per-bot local files workspace (`IRIS_HOME/bot-files/<botId>`) for saving/editing reference files. */
+export function botFilesDir(botId: string): string {
+  const dir = join(
+    process.env.IRIS_HOME || join(homedir(), ".iris"),
+    "bot-files",
+    botId.replace(/[^A-Za-z0-9_-]/g, "_"),
+  );
+  mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
 /** The newest `max` characters of the text, cut at a line break so no note is cut in half. */
 function newestLines(text: string, max: number): string {
   if (text.length <= max) return text;

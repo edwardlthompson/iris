@@ -66,6 +66,7 @@ const BOT_TOOL_KINDS = new Map<string, ToolKind>([
   ["write_file", "edit"],
   ["propose_patch", "edit"],
   ["create_document", "edit"],
+  ["generate_image", "edit"],
   ["delete_file", "delete"],
   ["propose_command", "execute"],
   ["mcp_call", "execute"],

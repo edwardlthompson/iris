@@ -17,6 +17,7 @@ import {
   rankImageEngines,
   translatePrompt,
 } from "@iris/router";
+import { imageLadderScore, pickBestLocalCheckpoint } from "./image-ladder.js";
 import type { ImageReceipt, ImageStore } from "./image-store.js";
 
 /** The only text a notification or the lock screen may show for an image, in every mode. */
@@ -49,6 +50,8 @@ export type ImageRunInput = {
   quotaOk?: (engineId: string, info: EngineInfo) => boolean;
   /** Hardware fit for a local engine. Defaults to fits. */
   fits?: (engineId: string) => boolean;
+  /** Local checkpoint filenames disabled by the user in Image models. */
+  disabledLocalModels?: string[];
   now?: () => number;
 };
 
@@ -100,6 +103,12 @@ export async function runImagePrompt(input: ImageRunInput): Promise<ImageRunOutp
     };
   }
 
+  const disabledLocal = input.disabledLocalModels ?? [];
+  const allLocalDisabled = (info: EngineInfo): boolean =>
+    info.kind === "local" &&
+    !input.model &&
+    info.models.length > 0 &&
+    !pickBestLocalCheckpoint(info.models, disabledLocal);
   const category = classifyImagePrompt(input.prompt);
   const rows = summarizeImageBench(await input.bench.read());
   const ranked = rankImageEngines({
@@ -110,11 +119,21 @@ export async function runImagePrompt(input: ImageRunInput): Promise<ImageRunOutp
       id: e.id,
       health: health.get(e.id) ?? "down",
       quotaOk: input.quotaOk?.(e.id, e) ?? true,
-      fitsHardware: e.kind === "cloud" || (input.fits?.(e.id) ?? true),
+      fitsHardware: e.kind === "cloud" || ((input.fits?.(e.id) ?? true) && !allLocalDisabled(e)),
       priceUsd: e.pricePerImageUsd,
     })),
   });
   const order = ranked.order.map((o) => o.id);
+  if (input.engine === "auto" && order.length > 1) {
+    order.sort((a, b) => {
+      if (input.mode === "unrestricted") {
+        const aLocal = infos.get(a)?.kind === "local" ? 1 : 0;
+        const bLocal = infos.get(b)?.kind === "local" ? 1 : 0;
+        if (aLocal !== bLocal) return bLocal - aLocal;
+      }
+      return imageLadderScore(b) - imageLadderScore(a);
+    });
+  }
   if (order.length === 0) {
     const why = ranked.skipped.map((s) => `${s.id} ${s.reason}`).join("; ");
     return { ok: false, kind: "no-engine", reason: `No engine can run this now: ${why}.` };
@@ -148,8 +167,13 @@ export async function runImagePrompt(input: ImageRunInput): Promise<ImageRunOutp
       requested: { width: j.width, height: j.height },
     });
     notes.set(id, t.notes);
+    const chosenModel =
+      !j.model && info.kind === "local" && info.models.length > 0
+        ? pickBestLocalCheckpoint(info.models, disabledLocal)
+        : j.model;
     return {
       ...j,
+      ...(chosenModel ? { model: chosenModel } : {}),
       prompt: t.prompt,
       ...(t.negativePrompt ? { negativePrompt: t.negativePrompt } : {}),
       ...t.size,
