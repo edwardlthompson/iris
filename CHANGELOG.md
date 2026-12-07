@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+* **usage:** Claude meters prefer `claude -p /usage`; Venice chip shows remaining USD (recharge @ $10)
+* **stop:** Keep queued prompts, kill ACP trees immediately, deny pending approvals, no false "Reply ready"
+* **approvals:** Push Turbo prefs to host; Android vibrates and offers Allow/Deny notification actions
+
+### Changed
+
+* **antigravity:** Capability table matches headless CLI + quota; gap list in `docs/specs/antigravity-parity-gaps.md`
+
 ## [0.9.0](https://github.com/edwardlthompson/iris/compare/v0.8.3...v0.9.0) (2026-12-07)
 
 
@@ -127,18 +139,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * **ui:** remove Grok branding from Bots tab and strengthen sidebar divider ([f69c59b](https://github.com/edwardlthompson/iris/commit/f69c59b1766ce46761be73928637994cb34f367a))
 * **update:** show up-to-date dialog and suppress donate note during install ([9089993](https://github.com/edwardlthompson/iris/commit/9089993c95ac44c3d436d04ac5dd313ef0957eb7))
 * **update:** show up-to-date dialog and suppress donate note during install ([5c3492b](https://github.com/edwardlthompson/iris/commit/5c3492b50ff4a6f4718c1d42993215ecc053514f))
-
-## [Unreleased]
-
-### Fixed
-
-* **usage:** Claude meters prefer `claude -p /usage`; Venice chip shows remaining USD (recharge @ $10)
-* **stop:** Keep queued prompts, kill ACP trees immediately, deny pending approvals, no false "Reply ready"
-* **approvals:** Push Turbo prefs to host; Android vibrates and offers Allow/Deny notification actions
-
-### Changed
-
-* **antigravity:** Capability table matches headless CLI + quota; gap list in `docs/specs/antigravity-parity-gaps.md`
 
 ## [0.7.0](https://github.com/edwardlthompson/iris/compare/v0.6.0...v0.7.0) (2026-12-05)
 
