@@ -1,1 +1,1 @@
-{"main":{"identifier":"main","description":"","local":true,"windows":["main"],"permissions":["core:default"]}}
+{"main":{"identifier":"main","description":"","remote":{"urls":["http://127.0.0.1:8787/*","http://localhost:8787/*","https://cdn.jsdelivr.net/gh/edwardlthompson/iris/*"]},"local":true,"windows":["main"],"permissions":["core:default"]}}
