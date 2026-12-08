@@ -10,6 +10,7 @@ import {
   noteModelFailure,
   selectBestBotModel,
 } from "./bot-router.js";
+import type { BotToolContext } from "./bot-peer-tools.js";
 import { PoolHttpError, probePoolStatus, runPoolTurn } from "./pool-runtime.js";
 import { askVeniceDirect } from "./venice-direct.js";
 import { explicitLockPath } from "./workspace-lock.js";
@@ -91,6 +92,28 @@ export async function runBotTurn(opts: BotTurnOpts): Promise<BotTurnResult> {
     asksForDepth(opts.text) || tier === "max" || tier === "performance",
     disabledTiers,
   );
+  const askPeer: BotToolContext["ask"] = async (target, message, chain) => {
+    const result = await runBotTurn({
+      ...opts,
+      bot: target,
+      text: message,
+      askedBy: bot.name,
+      chain,
+    });
+    const answer = result.ok
+      ? { text: result.reply.text, ok: true, attachments: result.reply.documents }
+      : { text: result.error, ok: false, attachments: [] };
+    opts.onPeer({ ...answer, from: target.name, question: message });
+    return answer;
+  };
+  const botTools: BotToolContext = {
+    ownerId: bot.id,
+    listBots: opts.listBots,
+    chain: opts.chain,
+    budget: opts.budget,
+    documents,
+    ask: askPeer,
+  };
   const capMs = bot.mode === "chat" ? CHAT_TURN_CAP_MS : undefined;
   for (const [index, cand] of candidates.entries()) {
     const capLeft = capMs === undefined ? undefined : capMs - clock.activeMs();
@@ -110,6 +133,7 @@ export async function runBotTurn(opts: BotTurnOpts): Promise<BotTurnResult> {
         chatKey: opts.askedBy ? undefined : `bot:${bot.id}`,
         botMemoryId: bot.mode === "chat" ? bot.id : undefined,
         holdForApproval: opts.holdForApproval,
+        botTools,
         images: opts.images,
         onModelCall: () => {
           modelCalls += 1;

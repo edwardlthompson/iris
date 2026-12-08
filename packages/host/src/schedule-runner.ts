@@ -3,7 +3,12 @@ import { NO_REPO_REASON, recordPeerAnswer, runBotTurn } from "./bot-run.js";
 import { buildDeltaPrompt, shouldNotifySchedule } from "./bot-delta.js";
 import { runScheduledRepoWorktree } from "./bot-worktree.js";
 import { selectBestBotModel } from "./bot-router.js";
-import { appendBotThread, type BotAttachment, type BotTiming } from "./bot-threads.js";
+import {
+  appendBotThread,
+  readBotThread,
+  type BotAttachment,
+  type BotTiming,
+} from "./bot-threads.js";
 import {
   botApproval,
   botReplyTier,

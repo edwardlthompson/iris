@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 0 · LOCAL 0 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 0 · **0 open**
+**Remaining:** AGENT 2 · LOCAL 2 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 0 · **2 open**
 <!-- /remaining-tally -->
 
 **Sprint state:** [`docs/STATE.md`](docs/STATE.md) · **Decisions:** [`docs/DECISIONS.md`](docs/DECISIONS.md)
@@ -68,7 +68,8 @@ Standing queue for This Computer. Rows: `🔲 [AGENT][LOCAL] … — scope: path
 Bot parity plan: [docs/specs/bot-parity-plan.md](docs/specs/bot-parity-plan.md). Feature gaps: [GAP_LIST.md](GAP_LIST.md) — **when any `[P0]`–`[P3]` row below is marked ✅ done, also mark the matching item ✅ in `GAP_LIST.md`.**
 
 <!-- local-agent-lane:begin -->
-_No local agent items._
+- 🔲 [AGENT][LOCAL] [P3] Bump `packageManager` to `pnpm@12.28.0` (or later 12.x) and the `pnpm/action-setup` `version: 12.25.1` pin in .github/workflows/ci.yml ([source](https://github.com/pnpm/pnpm/releases/tag/v12.28.0)) — scope: docs/NEWS_INBOX.md
+- 🔲 [AGENT][LOCAL] [P3] Teach the ACP adapter to read the unstable `quota/status` method and `quota/status_update` notification when an agent's `initialize` reply advertises `quota`, map its pools/meters into the router's quota view, and treat error `-32003` as quota exceeded ([source](https://github.com/agentclientprotocol/agent-client-protocol/pull/3069)) — scope: docs/NEWS_INBOX.md
 <!-- local-agent-lane:end -->
 
 ### Owner decisions and device checks

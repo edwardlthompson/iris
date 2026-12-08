@@ -31,6 +31,8 @@ import { showScheduleBuilderSheet, showScheduleHistorySheet } from "./schedule-n
 import { showArenaSheet, showWorkflowCanvasSheet } from "./arena-ui.js";
 import { resetKept, showDiffDeck } from "./diff-deck.js";
 import { appendToDraft, createBotsTab } from "./bots-tab.js";
+import { EXIT_ARM_MS, nextExitArm } from "./back-nav.js";
+import { fetchUiText, newerLiveOrigin, uiPage } from "./live-ui.js";
 import { readPhoto } from "./photo-shrink.js";
 import { saveBotDocument } from "./bot-documents.js";
 import { createChatModes } from "./plan-mode.js";
@@ -121,7 +123,7 @@ import { createCelebrator } from "./celebrate.js";
 import { createLadder } from "./ladder-view.js";
 import { openLadderPlanSheet, repaintLadderPlanSheet } from "./ladder-plan-view.js";
 import { aboutLabel, showAboutSheet, startUpdates } from "./update-ui.js";
-import { APP_VERSION } from "./app-version.js";
+import { APP_VERSION, UI_VERSION } from "./app-version.js";
 import { installErrorCapture, pendingBannerEntry } from "./error-report.js";
 import { bindErrorBanner, openErrorReportSheet } from "./error-report-ui.js";
 import {
@@ -1007,6 +1009,7 @@ function openModelSheet() {
   showModelSheet(models, activeModelId(), {
     locked,
     activeLeg,
+    disabledTiers,
     onPick: (id) => {
       if (locked) return;
       pickedModel = id;
@@ -1803,6 +1806,24 @@ function paintLegs() {
   });
 }
 
+/** Leave the baked-in UI when the computer is serving one, or a published copy is newer. */
+async function openNewerUi() {
+  if (location.port === "8787") return false;
+  const shell =
+    isNativeApp() ||
+    Boolean(window.__TAURI_INTERNALS__ || window.__TAURI__) ||
+    location.hostname === "tauri.localhost";
+  if (!shell) return false;
+  const origin = await newerLiveOrigin(
+    UI_VERSION,
+    localStorage.getItem("iris.ws") || "",
+    fetchUiText,
+  );
+  if (!origin) return false;
+  location.replace(`${uiPage(origin)}?_r=${Date.now()}`);
+  return true;
+}
+
 const desktopApp = Boolean(window.__TAURI_INTERNALS__ || window.__TAURI__);
 if (desktopApp && "serviceWorker" in navigator) {
   navigator.serviceWorker.getRegistrations().then((regs) => {
@@ -1810,6 +1831,11 @@ if (desktopApp && "serviceWorker" in navigator) {
   });
 } else if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("./sw.js").catch(() => {});
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (sessionStorage.getItem("iris.swReload")) return;
+    sessionStorage.setItem("iris.swReload", "1");
+    location.reload();
+  });
   navigator.serviceWorker.addEventListener("message", (ev) => {
     if (ev.data?.type === "approval") openApproval();
   });
@@ -1862,6 +1888,7 @@ function openPresetPicker() {
       pushPrefs();
       if (!isManual(id)) lastAutoModel = null;
       syncChips();
+      if (isManual(id)) openModelSheet();
     },
   });
 }
@@ -2374,6 +2401,7 @@ async function tryGistAddress(code, token) {
 (async () => {
   // Shade Disconnect must finish before any walk/pair, or applyPaired would restore the token.
   if (await applyShadeDisconnectIfNeeded()) return;
+  if (await openNewerUi()) return;
   if (localStorage.getItem("iris.deviceToken")) setGateOpen(false);
   let code = (localStorage.getItem("iris.pairCode") || codeEl?.value || "").trim();
   let wsUrl = (localStorage.getItem("iris.ws") || hostEl?.value || "ws://127.0.0.1:7842").trim();
@@ -2795,13 +2823,59 @@ function openGlossary() {
   openSheet(glossaryHtml(slashCommands || []));
 }
 
-// Back button (Android/browser popstate & Mouse Back button 3) closes overlays/ladder or returns to main menu.
+// Back button (Android/browser popstate & Mouse Back button 3).
+// A chatbot returns to the bot list. At the root, the first press asks for a second press before the app leaves.
+let exitArmedAt = null;
+let exitHintTimer = 0;
+let lastBackAt = 0;
+function clearExitArm() {
+  exitArmedAt = null;
+  window.clearTimeout(exitHintTimer);
+  const hint = document.getElementById("exitHint");
+  if (hint) hint.hidden = true;
+}
+function showExitHint() {
+  const hint = document.getElementById("exitHint");
+  if (hint) hint.hidden = false;
+  window.clearTimeout(exitHintTimer);
+  exitHintTimer = window.setTimeout(clearExitArm, EXIT_ARM_MS);
+}
+const innerBack = window.irisBack;
+window.irisBack = () => {
+  // Android can deliver the same press twice (the page and the activity). Count it once.
+  const now = Date.now();
+  if (now - lastBackAt < 50) return true;
+  lastBackAt = now;
+  const preview = document.getElementById("irisImgPreview");
+  if (preview) {
+    preview.remove();
+    clearExitArm();
+    return true;
+  }
+  if (botsTab.consumeBack()) {
+    clearExitArm();
+    return true;
+  }
+  if (typeof innerBack === "function" && innerBack()) {
+    clearExitArm();
+    return true;
+  }
+  const next = nextExitArm(exitArmedAt, Date.now());
+  exitArmedAt = next.armedAt;
+  if (next.leave) {
+    clearExitArm();
+    return false;
+  }
+  showExitHint();
+  return true;
+};
+
 function handleIrisBackNavigation() {
-  if (typeof window.irisBack === "function" && window.irisBack()) return;
+  if (window.irisBack()) return;
   if (document.querySelector("#sheet.open")) {
     closeSheet();
-  } else if (getMode && getMode() !== "main") {
-    setMode("main");
+  } else if (getMode && getMode().mode && getMode().mode !== "chat") {
+    setMode("chat");
   }
 }
 

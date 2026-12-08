@@ -1,6 +1,7 @@
 /** Composer tool sheets: Legs, History, Preset, Model, Usage. */
 import { agDialLabel } from "./ag-dial.js";
 import { closeButtonHtml } from "./close-button.js";
+import { manualModels } from "./model-picker.js";
 import { cleanDisabledTiers, tierChecklist, toggleTier } from "./routing-tiers-model.js";
 import { closeSheet, openSheet } from "./shell.js";
 import { staleLabel, staleTooltip } from "./usage-stale.js";
@@ -544,9 +545,15 @@ export function showPresetSheet(current, { onPick, disabledTiers = [], onTiers }
  * @param picked highlighted id
  * @param {{ locked: boolean, onPick, onUnlockManual? }} opts
  */
-export function showModelSheet(models, picked, { locked = false, activeLeg = "", onPick, onUnlockManual } = {}) {
+export function showModelSheet(
+  models,
+  picked,
+  { locked = false, activeLeg = "", disabledTiers = [], onPick, onUnlockManual } = {},
+) {
   const list = (models || []).length ? models : GROK_MODELS;
-  const ranked = sortAlpha(list, (m) => m.label || modelShortLabel(m.id || m));
+  const ranked = locked
+    ? sortAlpha(list, (m) => m.label || modelShortLabel(m.id || m))
+    : manualModels(list, disabledTiers);
   const rowHtml = (m) => {
     const id = m.id || m;
     const label = m.label || modelShortLabel(id);
@@ -580,7 +587,7 @@ export function showModelSheet(models, picked, { locked = false, activeLeg = "",
   }).join("");
   const hint = locked
     ? `<p class="hint">Performance manages the model. Switch to Manual to unlock every option.</p><button type="button" class="opt primary" data-act="manual"><span class="lbl">Switch to Manual</span></button>`
-    : "";
+    : `<p class="hint">Models with tokens left, best benchmark first. Tiers you switched off stay hidden.</p>`;
   const controls = `<div style="margin:6px 0">${legTabs}</div><input id="modelSearchInput" type="search" placeholder="Search Claude, GPT-6.2, DeepSeek, Qwen, Gemini…" style="width:100%;margin:4px 0 8px;padding:7px 10px;border-radius:8px;border:1px solid #3c3c3c;background:#1e1e1e;color:#e5e5e5" />`;
   openSheet(`<h3>Model${locked ? " · Auto" : ""}</h3>${hint}${controls}<div id="modelRowsWrap">${ranked.map(rowHtml).join("")}</div>${closeButtonHtml()}`);
   const sheet = document.getElementById("sheet");
@@ -595,7 +602,9 @@ export function showModelSheet(models, picked, { locked = false, activeLeg = "",
       if (!q) return true;
       return `${m.id} ${m.label || ""} ${m.leg || ""}`.toLowerCase().includes(q);
     });
-    wrap.innerHTML = filtered.map(rowHtml).join("") || "<p class='hint'>No matching models</p>";
+    wrap.innerHTML =
+      filtered.map(rowHtml).join("") ||
+      "<p class='hint'>No models with tokens in the tiers you left on.</p>";
   };
   applyFilter();
   document.getElementById("modelSearchInput")?.addEventListener("input", applyFilter);

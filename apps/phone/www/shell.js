@@ -1,4 +1,5 @@
 import { UI_VERSION } from "./app-version.js";
+import { fetchUiText, newerLiveOrigin, uiPage } from "./live-ui.js";
 import { closeButtonHtml } from "./close-button.js";
 /** Shell chrome: mode tabs, sheets, composer (no Screen). UI matches cursor-remote-lite. */
 /** The UI build shown in the chrome. Always app-version.js's UI_VERSION, so it can't fall behind. */
@@ -407,24 +408,12 @@ function showMainMenu(onUnpair, info) {
             await Promise.all(regs.map((r) => r.update().catch(() => {})));
           }
         } catch {}
-        // On Desktop (Tauri) only, pull the live PC UI on :8787 if reachable. (Android Capacitor stays in-app.)
-        const isDesktopTauri =
-          Boolean(window.__TAURI_INTERNALS__ || window.__TAURI__) &&
-          location.hostname === "tauri.localhost";
-        if (isDesktopTauri) {
-          try {
-            const ctrl = new AbortController();
-            const timer = setTimeout(() => ctrl.abort(), 1500);
-            const r = await fetch(`http://127.0.0.1:8787/shell.js?_r=${Date.now()}`, {
-              signal: ctrl.signal,
-              mode: "no-cors",
-            });
-            clearTimeout(timer);
-            if (r) {
-              location.href = `http://127.0.0.1:8787/?_r=${Date.now()}`;
-              return;
-            }
-          } catch {}
+        if (location.port !== "8787") {
+          const origin = await newerLiveOrigin(UI_VERSION, store.get("ws") || "", fetchUiText);
+          if (origin) {
+            location.replace(`${uiPage(origin)}?_r=${Date.now()}`);
+            return;
+          }
         }
         const u = new URL(location.href);
         u.searchParams.set("_r", String(Date.now()));

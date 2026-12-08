@@ -18,6 +18,7 @@ import { openImagePreview } from "./image-preview.js";
 import { readPhoto } from "./photo-shrink.js";
 import { createVoiceOverlay } from "./bots-voice-overlay.js";
 import { botsDensitySwitchHtml, densityStorage, readBotsDensity, saveBotsDensity } from "./bots-density.js";
+import { botsBackStep } from "./back-nav.js";
 import {
   BOT_SORT_OPTIONS,
   defaultNewBotBundle,
@@ -732,6 +733,37 @@ export function createBotsTab(rootEl, actions) {
     }
   });
 
+  /** System Back inside Bots. True when this press stayed in the app. */
+  function consumeBack() {
+    if (!rootEl.classList.contains("active")) return false;
+    const step = botsBackStep({
+      voiceOpen: voiceOverlay.isOpen(),
+      moreOpen,
+      filesOpen: filesDrawerOpen,
+      routineEditing: Boolean(routineEditing),
+      routinesOpen,
+      editing: Boolean(editing),
+      mobileView,
+    });
+    if (step === "none") return false;
+    if (step === "close-voice") voiceOverlay.close();
+    else if (step === "close-more") moreOpen = false;
+    else if (step === "close-files") filesDrawerOpen = false;
+    else if (step === "close-routine-edit") routineEditing = null;
+    else if (step === "close-routines") {
+      routinesOpen = false;
+      routineEditing = null;
+      mobileView = "list";
+    } else if (step === "cancel-edit") {
+      editing = null;
+    } else if (step === "show-list") {
+      moreOpen = false;
+      mobileView = "list";
+    }
+    render();
+    return true;
+  }
+
   render();
   return {
     setBots(list, saved = null) {
@@ -835,5 +867,6 @@ export function createBotsTab(rootEl, actions) {
       actions.onSelectBot(botId);
       render();
     },
+    consumeBack,
   };
 }

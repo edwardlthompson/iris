@@ -8,6 +8,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.2](https://github.com/edwardlthompson/iris/compare/v0.9.1...v0.9.2) (2026-12-08)
+
+### Added
+
+* Phone and desktop apps open a newer UI from the computer, or from the published copy, without a new installer
+
+### Fixed
+
+* Scheduled bots save the reply they wrote instead of ending on a missing thread read
+
+## [0.9.1](https://github.com/edwardlthompson/iris/compare/v0.9.0...v0.9.1) (2026-12-08)
+
 ### Fixed
 
 * **usage:** Claude meters prefer `claude -p /usage`; Venice chip shows remaining USD (recharge @ $10)

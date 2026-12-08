@@ -3,7 +3,8 @@
   "appName": "Iris",
   "webDir": "www",
   "server": {
-    "androidScheme": "http"
+    "androidScheme": "http",
+    "allowNavigation": ["127.0.0.1", "localhost", "10.*.*.*", "192.168.*.*", "172.*.*.*"]
   },
   "android": {
     "allowMixedContent": true

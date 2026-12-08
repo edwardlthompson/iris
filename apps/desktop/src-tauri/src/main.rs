@@ -505,6 +505,31 @@ fn finish_dictation(mut session: DictationSession) -> Result<String, String> {
     Err("the recognizer returned nothing".into())
 }
 
+/// The baked desktop page should open the computer's UI when that server answers.
+fn should_open_live_ui(page_url: &str, live: bool) -> bool {
+    live && page_url.contains("tauri.localhost")
+}
+
+/// True when this computer is serving the phone UI on port 8787.
+fn live_ui_reachable() -> bool {
+    use std::net::{SocketAddr, TcpStream};
+    let addr = SocketAddr::from(([127, 0, 0, 1], 8787));
+    let mut stream = match TcpStream::connect_timeout(&addr, Duration::from_millis(400)) {
+        Ok(stream) => stream,
+        Err(_) => return false,
+    };
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(400)));
+    if stream
+        .write_all(b"GET /app-version.js HTTP/1.0\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+        .is_err()
+    {
+        return false;
+    }
+    let mut buf = [0u8; 512];
+    let n = stream.read(&mut buf).unwrap_or(0);
+    String::from_utf8_lossy(&buf[..n]).contains("UI_VERSION")
+}
+
 fn main() {
     tauri::Builder::default()
         // One desktop app at a time: a second launch focuses the window that is already open and exits.
@@ -518,6 +543,13 @@ fn main() {
         .on_page_load(|webview, payload| {
             if payload.event() != PageLoadEvent::Finished {
                 return;
+            }
+            let page = payload.url().to_string();
+            if should_open_live_ui(&page, live_ui_reachable()) {
+                if let Ok(url) = "http://127.0.0.1:8787/".parse() {
+                    let _ = webview.navigate(url);
+                    return;
+                }
             }
             let _ = webview.eval(pair_boot_js());
         })
@@ -593,7 +625,14 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{decode_base64, trusted_link, trusted_update};
+    use super::{decode_base64, should_open_live_ui, trusted_link, trusted_update};
+
+    #[test]
+    fn opens_the_live_ui_only_from_the_baked_page() {
+        assert!(should_open_live_ui("http://tauri.localhost/", true));
+        assert!(!should_open_live_ui("http://tauri.localhost/", false));
+        assert!(!should_open_live_ui("http://127.0.0.1:8787/", true));
+    }
 
     #[test]
     fn decodes_base64_payloads() {

@@ -153,6 +153,11 @@ describe("a scheduled run holds at a step that needs approval", () => {
     const res = await executeSchedule(sched);
     expect(res).toEqual({ ok: true, text: "done" });
     expect(completions).toBe(2);
+    expect(readBotThread(bot.id).at(-1)).toMatchObject({
+      role: "schedule",
+      text: "done",
+      ok: true,
+    });
   });
 
   it("a scheduled run that makes a document keeps the document in its thread", async () => {

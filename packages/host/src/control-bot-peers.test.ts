@@ -208,7 +208,7 @@ describe("bots asking each other and making documents", { timeout: 30_000 }, () 
       ws as unknown as WebSocket,
       sealText(key, JSON.stringify({ type: "document_get", botId: writer.id, id: attachment?.id })),
     );
-    const data = sealedFrames(ws, key).find((f) => f.type === "document_data");
+    const data = await frameOf(ws, key, "document_data");
     expect(data).toMatchObject({ filename: "Sales.xlsx" });
     const zip = await JSZip.loadAsync(Buffer.from(String(data?.base64), "base64"));
     expect(await zip.file("xl/workbook.xml")?.async("string")).toContain('name="Q1"');
