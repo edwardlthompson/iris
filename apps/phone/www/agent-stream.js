@@ -123,16 +123,26 @@ export function applyAgentEvents(events) {
       case "tool":
         push({ kind: "tool", verb: String(ev.verb || "using"), target: String(ev.target || ""), name: String(ev.name || ""), at });
         break;
-      case "edit":
+      case "edit": {
+        const file = editFilePath(ev);
+        const diffLines = Array.isArray(ev.lines) ? ev.lines : [];
+        const removed = Array.isArray(ev.removed)
+          ? ev.removed
+          : diffLines.filter((l) => l?.k === "-");
+        const added = Array.isArray(ev.added)
+          ? ev.added
+          : diffLines.filter((l) => l?.k !== "-");
         push({
           kind: "edit",
-          file: String(ev.file || ev.detail || ev.target || ""),
+          file,
           mode: String(ev.mode || "rewrite"),
-          removed: Array.isArray(ev.removed) ? ev.removed.map(String) : [],
-          added: Array.isArray(ev.added) ? ev.added.map(String) : [],
+          removed: removed.map(editLineText),
+          added: added.map(editLineText),
+          summary: String(ev.summary || ev.text || ""),
           at,
         });
         break;
+      }
       case "result":
         push({ kind: "result", ok: ev.ok !== false, text: String(ev.text || ""), at });
         break;
@@ -276,6 +286,31 @@ export function tokensPart(usage) {
 const MODE_LABEL = { create: "CREATE", rewrite: "REWRITE", append: "APPEND", purge: "PURGE" };
 const TONE = { removing: "remove", moving: "move", planning: "plan" };
 
+/** Host edit events name the file in different fields; a block must never be anonymous. */
+export function editFilePath(ev) {
+  for (const v of [ev?.file, ev?.path, ev?.fileName, ev?.target, ev?.detail]) {
+    if (typeof v === "string" && v.trim()) return v.trim();
+  }
+  return "unknown file";
+}
+
+/** A changed line can arrive as text or as a { k, n, s } diff line. */
+function editLineText(l) {
+  if (l == null) return "";
+  if (typeof l === "object") return String(l.s ?? l.text ?? l.line ?? l.content ?? "");
+  return String(l);
+}
+
+function editLineRows(lines, kind) {
+  const sign = kind === "del" ? "−" : "+";
+  return (Array.isArray(lines) ? lines : [])
+    .map(
+      (l) =>
+        `<div class="ln ${kind}"><b>${sign}</b><span>${esc(editLineText(l)) || "&nbsp;"}</span></div>`,
+    )
+    .join("");
+}
+
 /** The part of a thought on screen so far, with its caret while the turn runs and the thought is open or typing. */
 function thoughtBody(it) {
   const total = String(it.text ?? "").length;
@@ -306,17 +341,19 @@ export function renderStreamItem(it) {
       return `<div class="as as-tool${tone}" data-id="${it.id}">${ts}<span class="as-verb">${esc(it.verb.toUpperCase())}</span><span class="as-target">${esc(it.target)}</span></div>`;
     }
     case "edit": {
-      const removed = it.removed.map((l) => `<div class="ln del"><b>−</b><span>${esc(l) || "&nbsp;"}</span></div>`).join("");
-      const added = it.added.map((l) => `<div class="ln add"><b>+</b><span>${esc(l) || "&nbsp;"}</span></div>`).join("");
+      const file = editFilePath(it);
+      const removed = it.removed || [];
+      const added = it.added || [];
+      const changes = editLineRows(removed, "del") + editLineRows(added, "add");
+      // With no diff lines the block still says which file changed and what the edit was.
       const body =
-        removed || added
-          ? `${removed}${added}`
-          : `<div class="ln add"><span>modified ${esc(it.file || "file")}</span></div>`;
+        changes ||
+        `<div class="ln add"><b>+</b><span>${esc(it.summary || `modified ${file}`)}</span></div>`;
       return (
-        `<section class="as as-edit mode-${esc(it.mode)}" data-id="${it.id}">` +
+        `<section class="as as-edit mode-${esc(it.mode)}" data-id="${it.id}" data-file="${esc(file)}">` +
         `<header>${ts}<span class="as-verb">${MODE_LABEL[it.mode] || "EDIT"}</span>` +
-        `<span class="as-file">▸ ${esc(it.file || "file")}</span>` +
-        `<span class="as-stat"><em class="add">+${it.added.length}</em> <em class="del">−${it.removed.length}</em></span></header>` +
+        `<span class="as-file" title="${esc(file)}">▸ ${esc(file)}</span>` +
+        `<span class="as-stat"><em class="add">+${added.length}</em> <em class="del">−${removed.length}</em></span></header>` +
         `<div class="as-body">${body}</div></section>`
       );
     }

@@ -68,6 +68,7 @@ export function budgetSectionHtml(summary = {}, replay = null) {
     : "";
 
   return (
+    `<p class="hint">Budget keeps paid model spend in check: caps, savings, quiet hours and transcript replay in one place.</p>` +
     `<div class="uxSectionHead">This month</div>` +
     `<div class="setGuide">` +
     `<div class="uxSplitRow"><span><b>Spent</b> $${spent} of ${esc(cap)} (${pctUsed}%)</span>` +

@@ -89,44 +89,43 @@ describe("dual pane icon", () => {
     expect(els.tabPane.attrs["aria-pressed"]).toBe("false");
   });
 
-  it("puts Bots beside the chat when toggled from the Bots tab, so a side chat runs while the agent codes", () => {
+  it("puts Files beside the chat when toggled from the Bots tab, never Bots or Images", () => {
     shell.setMode("bots");
     shell.toggleDual();
-    expect(shell.getMode()).toEqual({ mode: "pane", side: "bots", dual: true });
-    expect(body.classes.has("dual-bots")).toBe(true);
-    // The coding chat and its composer stay: bots-only would hide the composer.
+    expect(shell.getMode()).toEqual({ mode: "pane", side: "files", dual: true });
+    expect(body.classes.has("dual-bots")).toBe(false);
     expect(body.classes.has("bots-only")).toBe(false);
     expect(els.chatView.classes.has("active")).toBe(true);
-    expect(els.botsView.classes.has("active")).toBe(true);
-    expect(els.paneView.classes.has("active")).toBe(false);
+    expect(els.paneView.classes.has("active")).toBe(true);
+    expect(els.botsView.classes.has("active")).toBe(false);
     expect(els.tabChat.classes.has("on")).toBe(true);
-    expect(els.tabBots.classes.has("on")).toBe(true);
+    expect(els.tabFiles.classes.has("on")).toBe(true);
+    expect(els.tabBots.classes.has("on")).toBe(false);
     shell.toggleDual();
     expect(shell.getMode().mode).toBe("bots");
   });
 
-  it("opening a file from a Bots side chat moves the side pane to Files", () => {
+  it("never lets setMode('pane', { side: 'bots' }) put Bots in the second column", () => {
     shell.setMode("pane", { side: "bots" });
-    shell.showFiles();
     expect(shell.getMode()).toEqual({ mode: "pane", side: "files", dual: true });
     expect(els.paneView.classes.has("active")).toBe(true);
     expect(els.botsView.classes.has("active")).toBe(false);
   });
 
-  it("sits last in the chat shortcut strip with an icon and a landscape title, not in the header", () => {
+  it("sits in the chat top bar with an icon and a landscape title, not in the header", () => {
     const html = read("index.html");
     const header = html.slice(html.indexOf("<header>"), html.indexOf("</header>"));
     expect(header).not.toContain('id="tabPane"');
-    const strip = html.slice(html.indexOf('id="chatTabStrip"'), html.indexOf('id="quickMenu"'));
-    expect(strip.indexOf('id="tabPane"')).toBeGreaterThan(strip.indexOf('id="quickActionsBtn"'));
-    expect(strip.lastIndexOf("<button")).toBe(strip.indexOf('<button type="button" id="tabPane"'));
+    const chatTop = html.slice(html.indexOf('id="chatTop"'), html.indexOf('id="quickMenu"'));
+    expect(chatTop).toContain('id="tabPane"');
+    expect(chatTop).toContain('id="chatTopSetupBtn"');
+    expect(chatTop).not.toContain("onclick=");
     const btn = html.slice(
       html.indexOf('id="tabPane"') - 40,
       html.indexOf("</button>", html.indexOf('id="tabPane"')),
     );
     expect(btn).toMatch(/class="iconTitleBtn paneToggle"/);
     expect(btn).toMatch(/class="itLabel">Dual pane</);
-    expect(read("css/remote-b.css")).toMatch(/#chatTabStrip #tabPane \{ margin-left: auto; \}/);
     expect(btn).toMatch(/aria-pressed="false"/);
     expect(btn).toMatch(/class="ptSingle"/);
     expect(btn).toMatch(/class="ptDual"/);

@@ -27,7 +27,7 @@ describe("Settings no longer carries what has a home elsewhere", () => {
   });
 
   it("keeps Costs and Import, each with a plain guide line and a current value", () => {
-    expect(settings).toContain('["Costs", "spend leaderboard, monthly cap, savings, quiet hours"');
+    expect(settings).toContain('["Costs", "leaderboard, cap, savings"');
     expect(settings).toContain('["Import", "pull CLIs, rules, MCP into Iris"');
     expect(settings).toMatch(/row\("costs", "Costs", costsValue/);
     expect(settings).toMatch(/row\("import", "Import", importValue/);
@@ -67,14 +67,14 @@ describe("Diff review sits on the Files tab", () => {
 });
 
 describe("Chat tab shortcut strip", () => {
-  const chat = html.slice(html.indexOf('id="chatView"'), html.indexOf('id="list"'));
+  const menu = html.slice(html.indexOf('id="chatSettingsMenu"'), html.indexOf('id="msg"'));
 
-  it("puts Repo, History, Routing and Approvals at the top of the Chat tab", () => {
+  it("puts Repo, History, Routing and Approvals in the Coding Setup menu", () => {
     const ids = ["chatRepoBtn", "chatHistoryBtn", "chatRoutingBtn", "chatApprovalsBtn"];
-    const at = ids.map((id) => chat.indexOf(`id="${id}"`));
+    const at = ids.map((id) => menu.indexOf(`id="${id}"`));
     for (const n of at) expect(n).toBeGreaterThan(-1);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
-    expect(chat.indexOf('id="chatTabStrip"')).toBeLessThan(chat.indexOf('id="repoAlert"'));
+    expect(menu.indexOf('id="chatTabStrip"')).toBeGreaterThan(-1);
   });
 
   it("wires each button to the sheet it names", () => {

@@ -101,7 +101,7 @@ export function autoModelForPreset(preset, lastAuto, _activeLeg, models) {
   return PRESET_MODEL[preset] || PRESET_MODEL.balanced;
 }
 
-export function showLegsSheet(legs, { activeLeg, onAdd }) {
+export function showLegsSheet(legs, { activeLeg, localModels = [], onAdd, onInstallLocal } = {}) {
   const rows = sortAlpha(legs || [], (l) => l.label || l.id)
     .map((l) => {
       const on = l.connected || l.enabled;
@@ -114,8 +114,58 @@ export function showLegsSheet(legs, { activeLeg, onAdd }) {
       return `<button type="button" class="opt${isCur ? " cur" : ""}" data-leg="${esc(l.id)}"><span class="dot${on ? " ok" : ""}"></span><span class="lbl">${esc(l.label || l.id)}<span class="sub">${esc(sub)}</span></span>${on ? (isCur ? '<span class="tag">Active</span>' : "") : '<span class="tag">Add</span>'}</button>`;
     })
     .join("");
-  openSheet(`<h3>Legs</h3>${rows || "<p class='hint'>No legs</p>"}${closeButtonHtml()}`);
+  const localHtml = localModels.length
+    ? `<div class="uxSectionHead">Local LLMs (Backrest Ranked)</div>` +
+      `<div id="localModelProg" class="hint" hidden></div>` +
+      localModels
+        .map(
+          (m) =>
+            `<div class="uxSplitRow">` +
+            `<span class="uxTrunc"><b>${esc(m.label)}</b> <small>Score ${esc(m.backrestScore)} · ${esc(m.vramGb)}GB VRAM${m.isBestFallback ? " · Best Fallback" : ""}</small></span>` +
+            `<button type="button" class="opt uxInlineBtn" data-install-local="${esc(m.id)}">Install</button>` +
+            `</div>`,
+        )
+        .join("")
+    : "";
+  openSheet(`<h3>Legs</h3>${rows || "<p class='hint'>No legs</p>"}${localHtml}${closeButtonHtml()}`);
   bindSheet("data-leg", onAdd);
+  document.getElementById("sheet")?.querySelectorAll("[data-install-local]").forEach((b) =>
+    b.addEventListener("click", () => onInstallLocal?.(b.getAttribute("data-install-local"))),
+  );
+}
+
+/** Dedicated centered modal pop-up with visible progress bars, elapsed timer, and verbose live log. */
+export function showLocalInstallModal(modelId) {
+  openSheet(
+    `<div style="max-width:540px;margin:24px auto;padding:20px;border-radius:14px;background:var(--panel,#0f172a);border:1px solid rgba(56,189,248,.4);box-shadow:0 20px 50px rgba(0,0,0,.6)">` +
+      `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px">` +
+      `<h3 style="margin:0;display:flex;align-items:center;gap:8px"><span class="runDot"></span>Installing ${esc(modelId)}</h3>` +
+      `<span id="installElapsed" style="font-size:12px;opacity:.75;font-variant-numeric:tabular-nums">0s</span>` +
+      `</div>` +
+      `<div style="margin-bottom:14px">` +
+      `<div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:5px"><b>1. Ollama Manager</b><span id="mgrPct">0%</span></div>` +
+      `<div style="height:12px;border-radius:999px;background:rgba(255,255,255,.12);overflow:hidden"><div id="mgrFill" style="height:100%;width:4%;background:linear-gradient(90deg,#38bdf8,#818cf8);transition:width .25s ease"></div></div>` +
+      `<div id="mgrStatus" style="font-size:12px;opacity:.85;margin-top:4px">Checking Ollama runtime…</div>` +
+      `</div>` +
+      `<div style="margin-bottom:14px">` +
+      `<div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:5px"><b>2. Model (${esc(modelId)})</b><span id="mdlPct">0%</span></div>` +
+      `<div style="height:12px;border-radius:999px;background:rgba(255,255,255,.12);overflow:hidden"><div id="mdlFill" style="height:100%;width:0%;background:linear-gradient(90deg,#34d399,#2ea8ff);transition:width .25s ease"></div></div>` +
+      `<div id="mdlStatus" style="font-size:12px;opacity:.85;margin-top:4px">Queued until Ollama is ready…</div>` +
+      `</div>` +
+      `<div style="font-size:11px;text-transform:uppercase;letter-spacing:.05em;opacity:.7;margin-bottom:4px">Live Install Log</div>` +
+      `<pre id="installLog" style="height:170px;overflow-y:auto;background:rgba(2,6,23,.9);border:1px solid rgba(148,163,184,.28);border-radius:8px;padding:10px;font-size:11px;line-height:1.45;color:#cbd5e1;margin:0 0 12px;white-space:pre-wrap">[start] Preparing local install for ${esc(modelId)}…</pre>` +
+      `${closeButtonHtml()}` +
+      `</div>`,
+  );
+  const startedAt = Date.now();
+  const timer = setInterval(() => {
+    const el = document.getElementById("installElapsed");
+    if (!el || !document.getElementById("installLog")) {
+      clearInterval(timer);
+      return;
+    }
+    el.textContent = `${Math.floor((Date.now() - startedAt) / 1000)}s`;
+  }, 1000);
 }
 
 const LEG_WIZARDS = {
@@ -709,7 +759,7 @@ function onProgramSortClick(ev) {
   if (lastUsageForSort) showUsageSheet(lastUsageForSort);
 }
 
-export function showUsageSheet(usage) {
+export function showUsageSheet(usage, opts = {}) {
   const products = usage?.products || [];
   // The usage sheet fills the window on every screen, like every other popup.
   lastUsageForSort = usage;
@@ -722,7 +772,7 @@ export function showUsageSheet(usage) {
   const sortRow = `<div class="sortRow" role="group" aria-label="Sort programs">${PROGRAM_SORT_OPTIONS.map(
     ([id, label]) =>
       `<button type="button" class="sortBtn${id === mode ? " on" : ""}" data-program-sort="${id}" aria-pressed="${id === mode}">${label}</button>`,
-  ).join("")}</div>`;
+  ).join("")}<button type="button" class="sortBtn" data-usage-leaderboard>Leaderboard</button></div>`;
   const cards = sortPrograms(
     products.filter((p) => !p.hidden),
     mode,
@@ -756,5 +806,6 @@ export function showUsageSheet(usage) {
   const sheet = document.getElementById("sheet");
   sheet?.removeEventListener("click", onProgramSortClick);
   sheet?.addEventListener("click", onProgramSortClick);
+  sheet?.querySelector("[data-usage-leaderboard]")?.addEventListener("click", () => opts.onLeaderboard?.());
   sheet?.classList.add("full");
 }

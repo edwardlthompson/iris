@@ -28,8 +28,8 @@ const STYLE = `
 .lkey{display:inline-flex;align-items:center;gap:4px}
 .lkey i{width:10px;height:10px;border-radius:50%;display:inline-block}
 .lbody{display:flex;gap:12px;flex:1 1 auto;min-height:42vh;min-width:0}
-.lchart{position:relative;flex:1 1 65%;min-height:42vh;border:1px solid rgba(128,128,128,.35);border-radius:12px;overflow:hidden}
-.llist{flex:0 0 270px;max-width:38%;overflow-y:auto;border:1px solid rgba(128,128,128,.35);border-radius:12px;padding:8px 10px;background:rgba(255,255,255,.03);font-size:12px}
+.lchart{position:relative;flex:1 1 54%;min-height:42vh;border:1px solid rgba(128,128,128,.35);border-radius:12px;overflow:hidden}
+.llist{flex:0 0 min(420px,44%);max-width:46%;overflow-y:auto;border:1px solid rgba(128,128,128,.35);border-radius:12px;padding:8px 12px;background:rgba(255,255,255,.03);font-size:12px}
 .llist h4{margin:8px 0 4px;font-size:11px;text-transform:uppercase;letter-spacing:.04em;display:flex;align-items:center;gap:6px}
 .llist h4:first-child{margin-top:0}
 .llist h4 i{width:8px;height:8px;border-radius:50%;display:inline-block}
@@ -1016,9 +1016,15 @@ export function createLadder({ getLegs = () => [], getPoolModels = () => [], onS
     root = null;
   }
 
-  // Escape closes the overlay on the desktop app.
+  // Escape and Mouse Back button (button 3) close the overlay on the desktop app.
   doc.addEventListener("keydown", (ev) => {
     if (ev.key === "Escape" && root) close();
+  });
+  win.addEventListener("mouseup", (ev) => {
+    if (ev.button === 3 && root) {
+      ev.preventDefault();
+      close();
+    }
   });
 
   // Android Back closes the overlay first. With it closed, the previous handler answers as before.

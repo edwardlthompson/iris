@@ -59,6 +59,37 @@ describe("live feed blocks", () => {
     expect(html).toContain("5 more changed lines");
   });
 
+  it("always names the edited file, even when the host omits it", () => {
+    const html = buildEventBlock({
+      id: 4,
+      at: 0,
+      add: 1,
+      del: 1,
+      lines: [
+        { k: "-", n: 2, s: "old" },
+        { k: "+", n: 2, s: "new" },
+      ],
+    });
+    expect(html).toContain('data-file="unknown file"');
+    expect(html).toContain("unknown file");
+    expect(html).toContain("old");
+    expect(html).toContain("new");
+  });
+
+  it("reads changed lines from host diff objects and falls back to plain text", () => {
+    const html = buildEventBlock({
+      id: 5,
+      at: 0,
+      file: "src/b.ts",
+      add: 1,
+      del: 0,
+      lines: [{ k: "+", n: 7, text: "const b = 2" }, "plain line"],
+    });
+    expect(html).toContain("const b = 2");
+    expect(html).toContain("plain line");
+    expect(html).toContain("src/b.ts");
+  });
+
   it("picks a verb from what the edit did", () => {
     expect(editVerb(3, 0)).toBe("APPEND");
     expect(editVerb(0, 2)).toBe("PURGE");

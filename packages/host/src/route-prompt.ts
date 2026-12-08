@@ -179,14 +179,29 @@ export function routePrompt(opts: {
   const aaScores = aaScoresFor(aaClass.category, opts.aaLadders);
   let pick = pickDownLadder(preset, quota, tierOn, aaScores);
   const TIER_ORDER = ["savings", "balanced", "performance", "max"];
-  // Strictly enforce the chosen preset tier (e.g. Balanced never jumps up to Max/Fable).
+  // Strictly enforce the chosen preset tier and Pareto-dominance: never pick a higher-band model with a lower AA score than a lower band.
   const maxTierIdx = TIER_ORDER.indexOf(preset);
-  const eligible = ladderInventory(quota).filter(
+  const fundedOn = ladderInventory(quota).filter(
     (m) =>
       m.remainingPct > 0 &&
       tierOn(m) &&
       (maxTierIdx < 0 || TIER_ORDER.indexOf(m.level) <= maxTierIdx),
   );
+  const bestScoreByTier = new Map<string, number>();
+  for (const m of fundedOn) {
+    const s = aaScoreOf(m, aaScores);
+    if (s !== null && s > (bestScoreByTier.get(m.level) ?? -1)) bestScoreByTier.set(m.level, s);
+  }
+  const eligible = fundedOn.filter((m) => {
+    const s = aaScoreOf(m, aaScores);
+    if (s === null) return true;
+    const mIdx = TIER_ORDER.indexOf(m.level);
+    for (let j = 0; j < mIdx; j++) {
+      const lowerBest = bestScoreByTier.get(TIER_ORDER[j]!);
+      if (lowerBest !== undefined && s < lowerBest) return false;
+    }
+    return true;
+  });
 
   let aaBestScore: number | null = null;
   if (aaScores) {

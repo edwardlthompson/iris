@@ -18,6 +18,13 @@ export function isFollowing(feed, slack = FOLLOW_SLACK_PX) {
 export function paintKeepingPlace(feed, paint) {
   const following = isFollowing(feed);
   paint();
-  if (following) feed.scrollTop = feed.scrollHeight;
+  if (following) {
+    feed.scrollTop = feed.scrollHeight;
+    if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(() => {
+        feed.scrollTop = feed.scrollHeight;
+      });
+    }
+  }
   return following;
 }

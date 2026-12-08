@@ -13,12 +13,16 @@ describe("the Close button", () => {
     );
   });
 
-  it("is absent in the Android app", () => {
-    expect(closeButtonHtml({ native: true, desktop: false })).toBe("");
+  it("is present in the Android app", () => {
+    expect(closeButtonHtml({ native: true, desktop: false })).toBe(
+      '<button type="button" class="opt" data-close>Close</button>',
+    );
   });
 
-  it("is absent in the desktop shell", () => {
-    expect(closeButtonHtml({ native: false, desktop: true })).toBe("");
+  it("is present in the desktop shell", () => {
+    expect(closeButtonHtml({ native: false, desktop: true })).toBe(
+      '<button type="button" class="opt" data-close>Close</button>',
+    );
   });
 
   it("keeps the ladder's own class when it asks for one", () => {

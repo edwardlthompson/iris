@@ -219,7 +219,17 @@ export function tierCandidates(
   for (const i of order) {
     const band = TIERS[i]!;
     if (off.has(band)) continue;
-    const list = ranked.filter((m) => m.band === band);
+    let bestLowerScore = -1;
+    for (let j = 0; j < i; j++) {
+      const lowerBand = TIERS[j]!;
+      if (off.has(lowerBand)) continue;
+      for (const m of ranked) {
+        if (m.band === lowerBand && m.score > bestLowerScore) bestLowerScore = m.score;
+      }
+    }
+    const list = ranked.filter(
+      (m) => m.band === band && (bestLowerScore < 0 || m.score >= bestLowerScore),
+    );
     if (list.length) return { list, band, shifted: i !== start };
   }
   return { list: [], band: null, shifted: false };

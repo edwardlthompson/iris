@@ -95,6 +95,41 @@ describe("agent stream", () => {
     expect(html).toContain("let a = 1");
   });
 
+  it("names the edited file and describes the change even with no diff lines", () => {
+    applyAgentEvents([
+      { kind: "edit", path: "src/b.ts", mode: "rewrite", summary: "Rewired the handler", at },
+      { kind: "edit", mode: "append", at },
+    ]);
+    const [withPath, anonymous] = agentStreamItems();
+    const pathHtml = renderStreamItem(withPath!);
+    expect(pathHtml).toContain('data-file="src/b.ts"');
+    expect(pathHtml).toContain("src/b.ts");
+    expect(pathHtml).toContain("Rewired the handler");
+    expect(renderStreamItem(anonymous!)).toContain('data-file="unknown file"');
+    expect(renderStreamItem(anonymous!)).toContain("modified unknown file");
+  });
+
+  it("shows host diff lines with their signs when removed/added arrays are absent", () => {
+    applyAgentEvents([
+      {
+        kind: "edit",
+        file: "src/c.ts",
+        mode: "rewrite",
+        lines: [
+          { k: "-", n: 3, s: "const a = 1" },
+          { k: "+", n: 3, s: "let a = 2" },
+        ],
+        at,
+      },
+    ]);
+    const html = renderStreamItem(agentStreamItems()[0]!);
+    expect(html).toContain("const a = 1");
+    expect(html).toContain("let a = 2");
+    expect(html).toContain("src/c.ts");
+    expect(html).toContain("+1");
+    expect(html).toContain("−1");
+  });
+
   it("marks failed results and shows every line of them, none held back", () => {
     const text = Array.from({ length: 10 }, (_, i) => `line${i + 1}`).join("\n");
     applyAgentEvents([{ kind: "result", ok: false, text, at }]);

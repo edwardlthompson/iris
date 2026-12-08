@@ -844,20 +844,9 @@ body.dual-pane .paneToggle { color: var(--link, #9cc8ff); background: var(--ctl,
   .paneToggle .ptDual { transform: rotate(90deg); }
 }
 
-/* Dual pane with Bots: a side chat with a bot beside the coding chat. The bot pane uses the one-column layout. */
-body.tablet-dash.dual-pane #botsView.active {
-  position: relative; inset: auto; display: flex !important;
-  flex-direction: column; flex: 1; min-width: 0; min-height: 0; height: auto;
-  border-top: 1px solid var(--line, #333);
+/* Dual pane is strictly Coding Chat + Files: Bots and Images never occupy the second column. */
+body.tablet-dash.dual-pane #botsView,
+body.tablet-dash.dual-pane #imagesView {
+  display: none !important;
 }
-@media (orientation: landscape) {
-  body.tablet-dash.dual-pane #botsView.active { height: 100%; border-top: 0; }
-}
-body.dual-pane #botsView.mobile-list .botsRail { width: 100%; max-width: 100%; flex: 1; border-right: 0; box-shadow: none; }
-body.dual-pane #botsView.mobile-list .botsMain { display: none; }
-body.dual-pane #botsView.mobile-detail .botsRail { display: none; }
-body.dual-pane #botsView.mobile-detail .botsMain { display: flex; width: 100%; flex: 1; }
-body.dual-pane #botsView .botsBackBtn,
-body.dual-pane #botsView .botsMoreBtn { display: inline-flex; }
-body.dual-pane #botsView .botsDesktopAct { display: none; }
 

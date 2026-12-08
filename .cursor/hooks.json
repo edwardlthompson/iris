@@ -14,6 +14,12 @@
     "afterFileEdit": [
       {
         "command": "python3 .cursor/hooks/after_edit_encoding.py"
+      },
+      {
+        "command": "python3 .cursor/hooks/sync_feature_local_llms_hook.py"
+      },
+      {
+        "command": "python3 .cursor/hooks/sync_news_inbox_hook.py"
       }
     ],
     "subagentStart": [

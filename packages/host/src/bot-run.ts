@@ -13,7 +13,7 @@ import {
 import { PoolHttpError, probePoolStatus, runPoolTurn } from "./pool-runtime.js";
 import { askVeniceDirect } from "./venice-direct.js";
 import { explicitLockPath } from "./workspace-lock.js";
-import { buildBotToolContext, modelCandidates } from "./bot-run-candidates.js";
+import { modelCandidates } from "./bot-run-candidates.js";
 import { filterLocalModels, isBotOverCap, recordBotSpend } from "./bot-multimodel.js";
 import { recordCostEntry } from "./cost-ledger.js";
 import { appendVerifiedCitations } from "./bot-citations.js";
@@ -73,7 +73,6 @@ export async function runBotTurn(opts: BotTurnOpts): Promise<BotTurnResult> {
       error: `${bot.name} is set to local-only, but no Ollama/LM Studio models are active.`,
     };
   }
-  const botTools = buildBotToolContext(opts, documents, runBotTurn);
   let modelCalls = 0;
   let firstTokenMs: number | undefined;
   const attempts: BotAttempt[] = [];
@@ -106,12 +105,10 @@ export async function runBotTurn(opts: BotTurnOpts): Promise<BotTurnResult> {
         approval,
         onApproval: askPhone,
         chatOnly: Boolean(opts.askedBy) || (bot.mode === "chat" && prof.chatOnly),
-        omitTools: prof.omitTools,
         cwd: bot.mode === "chat" ? botFilesDir(bot.id) : undefined,
         webTools: bot.webSearch !== false,
         chatKey: opts.askedBy ? undefined : `bot:${bot.id}`,
         botMemoryId: bot.mode === "chat" ? bot.id : undefined,
-        botTools,
         holdForApproval: opts.holdForApproval,
         images: opts.images,
         onModelCall: () => {

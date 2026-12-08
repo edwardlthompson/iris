@@ -46,9 +46,8 @@ export function recordArenaVote(opts: {
   loserModel: string;
   taskType?: string;
 }): { ok: boolean; winnerModel: string; loserModel: string } {
-  const task = opts.taskType || "arena";
-  recordHarnessScore({ model: opts.winnerModel, task, passed: true, durationMs: 1000 });
-  recordHarnessScore({ model: opts.loserModel, task, passed: false, durationMs: 1000 });
+  recordHarnessScore(opts.winnerModel, true, 1, 0);
+  recordHarnessScore(opts.loserModel, false, 1, 0);
   return { ok: true, winnerModel: opts.winnerModel, loserModel: opts.loserModel };
 }
 

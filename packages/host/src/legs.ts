@@ -84,7 +84,26 @@ export const LEG_CATALOG = [
     label: "Cline CLI (DeepSeek)",
     setup: "npm i -g cline && set DEEPSEEK_API_KEY. Runs headless via CLI.",
   },
+  {
+    id: "ollama",
+    label: "Ollama (Local)",
+    setup: "Install Ollama and pull a local model below, or start `ollama serve` on :11434.",
+  },
 ] as { id: string; label: string; setup: string }[];
+
+/** Probes local Ollama daemon for installed models without throwing if offline. */
+export async function probeOllamaModels(fetchImpl: typeof fetch = fetch): Promise<string[]> {
+  try {
+    const res = await fetchImpl("http://127.0.0.1:11434/api/tags", {
+      signal: AbortSignal.timeout(1200),
+    });
+    if (!res.ok) return [];
+    const data = (await res.json()) as { models?: Array<{ name?: string; model?: string }> };
+    return (data.models ?? []).map((m) => (m.name || m.model || "").trim()).filter(Boolean);
+  } catch {
+    return [];
+  }
+}
 
 export async function listProcessNames(): Promise<string[]> {
   try {
@@ -157,9 +176,12 @@ export async function snapshotLegs() {
   const flags = candidacyFlags(cursor);
   const credits = await cursorCredits().snapshot();
   // Cursor and Antigravity answer through their command-line tools now. An open window is not needed.
-  const cursorCli = await cliLegReadiness("cursor");
-  const antigravityCli = await cliLegReadiness("antigravity");
-  const grokCli = await cliLegReadiness("grok");
+  const [cursorCli, antigravityCli, grokCli, ollamaModels] = await Promise.all([
+    cliLegReadiness("cursor"),
+    cliLegReadiness("antigravity"),
+    cliLegReadiness("grok"),
+    probeOllamaModels(),
+  ]);
   const legs = LEG_CATALOG.map((meta) => {
     if (meta.id === "cursor") {
       return {
@@ -270,6 +292,26 @@ export async function snapshotLegs() {
         rank: grokCli.ready ? 35 : 0,
         enabled: grokCli.ready,
         connected: grokCli.ready,
+      };
+    }
+    if (meta.id === "ollama") {
+      const on = ollamaModels.length > 0;
+      const preview =
+        ollamaModels.length > 2
+          ? `${ollamaModels.slice(0, 2).join(", ")} (+${ollamaModels.length - 2})`
+          : ollamaModels.join(", ");
+      return {
+        id: meta.id,
+        label: meta.label,
+        setup: meta.setup,
+        hasCredentials: on,
+        quotaOk: on,
+        available: on,
+        disabledReason: on ? undefined : "not_configured",
+        model: on ? preview : null,
+        rank: on ? 15 : 0,
+        enabled: on,
+        connected: on,
       };
     }
     return {

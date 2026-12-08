@@ -65,10 +65,21 @@ export function buildLadderPlan(
   ladders: Partial<AaCategoryLadders> | undefined,
 ): LadderPlan {
   const funded = models.filter((m) => m.remainingPct > 0);
+  const codingAa = aaScoresFor("aa_coding_agent", ladders);
+  let bestLowerScore = -1;
   const tiers = TIERS.map((tier) => {
-    const aa = aaScoresFor("aa_coding_agent", ladders);
-    const band = funded.filter((m) => m.level === tier).sort(byPlan(aa));
-    return { tier, models: band.map((m) => toPlanModel(m, aa)) };
+    const band = funded
+      .filter((m) => {
+        if (m.level !== tier) return false;
+        const s = aaScoreOf(m, codingAa);
+        return s === null || bestLowerScore < 0 || s >= bestLowerScore;
+      })
+      .sort(byPlan(codingAa));
+    for (const m of band) {
+      const s = aaScoreOf(m, codingAa);
+      if (s !== null && s > bestLowerScore) bestLowerScore = s;
+    }
+    return { tier, models: band.map((m) => toPlanModel(m, codingAa)) };
   });
   const complications = COMPLICATION_TITLES.map(([category, title]) => {
     const aa = aaScoresFor(category, ladders);

@@ -59,11 +59,11 @@ export function applyViews() {
   const bots = $("botsView");
   const images = $("imagesView");
   const dual = mode === "pane";
-  const filesOn = mode === "files" || (dual && side === "files");
-  const botsOn = mode === "bots" || (dual && side === "bots");
+  const filesOn = mode === "files" || dual;
+  const botsOn = mode === "bots";
   document.body.classList.toggle("tablet-dash", true);
   document.body.classList.toggle("dual-pane", dual);
-  document.body.classList.toggle("dual-bots", dual && side === "bots");
+  document.body.classList.toggle("dual-bots", false);
   document.body.classList.toggle("files-only", mode === "files");
   document.body.classList.toggle("bots-only", mode === "bots");
   document.body.classList.toggle("images-only", mode === "images");
@@ -214,13 +214,12 @@ function bindComposerGrow() {
 }
 
 /**
- * Switch the workspace view. "pane" is dual pane: the chat beside the side view (Files by default, or Bots).
- * Pass `{ side }` to choose which view sits beside the chat.
+ * Switch the workspace view. "pane" is dual pane: Coding Chat beside Files only.
  */
-export function setMode(next, opts = {}) {
+export function setMode(next, _opts = {}) {
   mode =
     next === "pane" || next === "files" || next === "bots" || next === "images" ? next : "chat";
-  if (mode === "pane") side = opts.side === "bots" ? "bots" : "files";
+  if (mode === "pane") side = "files";
   else single = mode;
   store.set("mode", mode);
   store.set("side", side);
@@ -233,24 +232,24 @@ export function getMode() {
   return { mode, side, dual: mode === "pane" };
 }
 
-/** The dual pane icon: split the chat with the current side view, or go back to the single view. */
+/** The dual pane icon: split the chat with Files, or go back to the single view. */
 export function toggleDual() {
   if (mode === "pane") {
     setMode(single);
     return;
   }
-  setMode("pane", { side: mode === "bots" || mode === "files" ? mode : side });
-}
-
-/** Make sure the Files view is on screen: keeps dual pane (moving it to Files) or opens it. */
-export function showFiles() {
-  if (mode === "files" || (mode === "pane" && side === "files")) return;
   setMode("pane", { side: "files" });
 }
 
-/** A side tab (Files or Bots): in dual pane it swaps what sits beside the chat; otherwise it opens full screen. */
+/** Make sure the Files view is on screen: keeps dual pane or opens it. */
+export function showFiles() {
+  if (mode === "files" || mode === "pane") return;
+  setMode("pane", { side: "files" });
+}
+
+/** A side tab (Files or Bots): dual pane is strictly Coding Chat + Files, so Bots always opens full screen. */
 function pickSide(next) {
-  if (mode === "pane") setMode("pane", { side: next });
+  if (mode === "pane" && next === "files") setMode("pane", { side: "files" });
   else setMode(next);
 }
 

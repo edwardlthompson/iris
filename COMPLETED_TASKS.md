@@ -2,6 +2,17 @@
 
 > Archive of finished BUILD_PLAN items.
 
+## Local LLMs, Chat UX, Usage, Image-in-Chat & Widget (2026-12-08)
+
+- ✅ [AGENT][LOCAL] Local LLM hardware probe (`check-local-compute`), model recommendation (`recommend-model`), Ollama Modelfiles (`templates/ollama/`), `setup-local` script, tuning/IDE docs (`docs/LOCAL_MODELS.md`, `docs/help/LOCAL_AGENT.md`), adjustable turn cap, popup settings menu, and per-turn budget guardrails (`costs-sheet.js`).
+- ✅ [AGENT][LOCAL] Local LLM catalog in Legs UI (`local-llm-catalog.ts`, `tools-ui.js`, `boot.js`) sorted by Backrest results, filtered by hardware feasibility, marked `Best Fallback`, 1-click automated install + progress bar, and token-exhaustion fallback.
+- ✅ [AGENT][LOCAL] Usage Leaderboard link (`tools-ui.js`), raised default turn cap to `$5.00` (`pool-runtime.ts`), Android/PWA back-button navigation (`popstate`), prompt preservation, and auto-follow live view scroll (`follow-scroll.js`).
+- ✅ [AGENT][LOCAL] Coding/chat bot image generation pipeline (`generate_image` tool + `chat_generate_images` WS route, 3 options, logo/app-design presets, model disclosure) + Android home-screen widget (`IrisWidgetProvider.java`).
+
+## Local Models & Coding Chat Settings (2026-12-08)
+
+- ✅ [AGENT][LOCAL] Local models infrastructure (13 items): hardware probe script (`check-local-compute`), model recommendation logic (`recommend-model`), Ollama Modelfile templates (7b/14b/30b/32b), setup script with dry-run/apply modes, server tuning docs (FLASH_ATTENTION, KV_CACHE_TYPE, CONTEXT_LENGTH), Cursor Settings GUI steps, Cline provider configuration, LM Studio optional path, verification steps (ollama ps, model load test), no-secrets guarantee, adjustable turn cap control, popup menu for Coding Chat settings, per-turn budget guardrails UI.
+
 ## Gap List Build & Release Wrap-Up (2026-12-08)
 
 - ✅ [AGENT][LOCAL] All 22 remaining `[P1]`–`[P3]` Gap List items (`pool-tools.ts` live command chunks, `plan-mode.js` approval gate, `turn-snapshot.ts` per-step checkpoints, `pool-atomic.ts` auto-commit + `/undo`, `ide-flow.ts` IDE awareness, `attachment-parser.ts` file analysis, `p2-schedule-ops.ts` retry/quiet/multi-repo/focus-search/connection-doctor, `p2-session-modes.ts` shared session sync & custom modes, `mobile-shell.js` SSH/shell tab, `image-studio-pro.ts` & `image-studio-canvas.js` prompt enhancer, typography route, live sketch/layer canvas, creative upscaler, Civitai browser, audio/voice clone, video motion/lip-sync).

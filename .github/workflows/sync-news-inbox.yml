@@ -1,0 +1,30 @@
+name: Sync NEWS_INBOX and BUILD_PLAN
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - BUILD_PLAN.md
+      - docs/NEWS_INBOX.md
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python scripts/lib/sync_news_inbox.py .
+      - run: |
+          if [ -n "$(git status --porcelain BUILD_PLAN.md docs/NEWS_INBOX.md)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add BUILD_PLAN.md docs/NEWS_INBOX.md
+            git commit -m "chore: sync BUILD_PLAN.md and docs/NEWS_INBOX.md [skip ci]"
+            git push
+          fi

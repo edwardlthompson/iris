@@ -51,7 +51,7 @@ export function showSettingsSheet(opts) {
     ["Theme", "the colours of the app", true],
     ["Model ladder", "75 models by score and cost", Boolean(onLadder)],
     ["Routing ladder", "models by tier and task", Boolean(onRoutingLadder)],
-    ["Costs", "leaderboard, monthly cap, savings", Boolean(onCosts)],
+    ["Costs", "leaderboard, cap, savings", Boolean(onCosts)],
     ["Autonomy", "heartbeat, channels, SOUL, skills", Boolean(onAutonomy)],
     ["Tasks", "background shells and workers", Boolean(onTasks)],
     ["Search", "search all code and bot threads", Boolean(onSearch)],

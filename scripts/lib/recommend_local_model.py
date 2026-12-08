@@ -1,6 +1,10 @@
+#!/usr/bin/env python3
 """Hardware-aware local model recommendations. Never requires Ollama/GPU."""
 from __future__ import annotations
 
+import argparse
+import json
+import sys
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
@@ -59,34 +63,10 @@ def recommend(
         ram_gb = ram_total_gb() or ram_gb_or_none()
     tier = pick_tier(vram_mib)
     catalog = {
-        "entry": (
-            "qwen2.5-coder:7b",
-            ["qwen2.5-coder:3b"],
-            "templates/ollama/Modelfile.qwen2.5-coder-7b-16k",
-            "qwen2.5-coder-agent-16k",
-            16384,
-        ),
-        "budget": (
-            "qwen2.5-coder:14b",
-            ["qwen2.5-coder:7b"],
-            "templates/ollama/Modelfile.qwen2.5-coder-14b-32k",
-            "qwen2.5-coder-14b-agent-32k",
-            32768,
-        ),
-        "sweet_spot": (
-            "qwen3-coder:30b",
-            ["qwen3.6:27b", "qwen2.5-coder:32b"],
-            "templates/ollama/Modelfile.qwen3-coder-30b-64k",
-            "qwen3-coder-agent-64k",
-            65536,
-        ),
-        "high": (
-            "qwen3-coder:30b",
-            ["qwen3.6:27b", "qwen2.5-coder:32b"],
-            "templates/ollama/Modelfile.qwen3-coder-30b-64k",
-            "qwen3-coder-agent-64k",
-            65536,
-        ),
+        "entry": ("qwen2.5-coder:7b", ["qwen2.5-coder:3b"], "templates/ollama/Modelfile.qwen2.5-coder-7b-16k", "qwen2.5-coder-agent-16k", 16384),
+        "budget": ("qwen2.5-coder:14b", ["qwen2.5-coder:7b"], "templates/ollama/Modelfile.qwen2.5-coder-14b-32k", "qwen2.5-coder-14b-agent-32k", 32768),
+        "sweet_spot": ("qwen3-coder:30b", ["qwen3.6:27b", "qwen2.5-coder:32b"], "templates/ollama/Modelfile.qwen3-coder-30b-64k", "qwen3-coder-agent-64k", 65536),
+        "high": ("qwen3-coder:30b", ["qwen3.6:27b", "qwen2.5-coder:32b"], "templates/ollama/Modelfile.qwen3-coder-30b-64k", "qwen3-coder-agent-64k", 65536),
     }
     primary, alts, modelfile, custom, ctx = catalog[tier]
     if tier == "entry":
@@ -133,3 +113,28 @@ def format_text(rec: Recommendation) -> str:
     ]
     lines.extend(f"WARN: {w}" for w in rec.warnings)
     return "\n".join(lines) + "\n"
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Recommend local model based on hardware")
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Output as JSON",
+    )
+    args = parser.parse_args()
+
+    vram_mib, gpu_name, _ = probe_gpu()
+    ram_gb = ram_total_gb() or ram_gb_or_none()
+    rec = recommend(vram_mib=vram_mib, gpu_name=gpu_name, ram_gb=ram_gb)
+
+    if args.json:
+        print(json.dumps(rec.to_dict(), indent=2))
+    else:
+        print(format_text(rec), end="")
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -2,6 +2,7 @@
 """INFO probe for local CPU/RAM/Ollama/emulator. Exit 0 unless misconfig."""
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import shutil
@@ -141,5 +142,113 @@ def main() -> int:
     return 0
 
 
+def main_cli() -> int:
+    parser = argparse.ArgumentParser(description="Local compute probe")
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Output as JSON",
+    )
+    args = parser.parse_args()
+
+    bad = _jobs_misconfig()
+    if bad:
+        if args.json:
+            print(json.dumps({"error": bad}))
+        else:
+            print(f"FAIL: {bad}", file=sys.stderr)
+        return 2
+    sel = ROOT / ".cursor" / "stack-selection.json"
+    if sel.is_file():
+        try:
+            json.loads(sel.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            if args.json:
+                print(json.dumps({"error": f"corrupt stack-selection.json: {exc}"}))
+            else:
+                print(f"FAIL: corrupt stack-selection.json: {exc}", file=sys.stderr)
+            return 2
+
+    cpu = cpu_count()
+    ram = ram_gb_or_none()
+    try:
+        jobs = recommended_check_jobs()
+        slots = recommended_stack_slots()
+    except InvalidJobs as exc:
+        if args.json:
+            print(json.dumps({"error": str(exc)}))
+        else:
+            print(f"FAIL: {exc}", file=sys.stderr)
+        return 2
+
+    ollama = "up" if ollama_up() else "down"
+    sdk = _sdk() or "none"
+    adb = "yes" if _adb() else "no"
+    kvm = _kvm()
+
+    if args.json:
+        result: dict = {
+            "cpus": cpu,
+            "ram_gb": ram,
+            "jobs": jobs,
+            "slots": slots,
+            "ollama": ollama,
+            "sdk": sdk if sdk != "none" else None,
+            "adb": adb == "yes",
+            "kvm": kvm,
+        }
+        if kvm == "no" and _avd_present(None if sdk == "none" else sdk):
+            result["warn_kvm"] = "AVD present but /dev/kvm missing"
+        watches = _inotify_watches()
+        if watches is not None:
+            result["inotify_max_user_watches"] = watches
+            if watches < 100_000:
+                result["warn_inotify"] = "low inotify watches"
+        mcp = ROOT / ".cursor" / "mcp.json"
+        result["mcp"] = mcp.is_file()
+        if ram is not None and ram < 16 and ollama == "up":
+            result["warn_ram"] = "RAM < 16G with Ollama up"
+        try:
+            rec = recommend()
+            result["recommendation"] = rec.to_dict()
+        except (OSError, ValueError, UnicodeError) as exc:
+            result["recommendation"] = {"error": str(exc)}
+        print(json.dumps(result, indent=2))
+    else:
+        print(f"cpus={cpu} ram_gb={ram if ram is not None else 'unknown'} jobs={jobs} slots={slots}")
+        print(f"ollama={ollama} emulator_gpu=unknown sdk={sdk} adb={adb} kvm={kvm}")
+        if kvm == "no" and _avd_present(None if sdk == "none" else sdk):
+            print(
+                "WARN: AVD present but /dev/kvm missing — /emulator will skip; use a USB device "
+                "(docs/LINUX_DEV.md)",
+                file=sys.stderr,
+            )
+        watches = _inotify_watches()
+        if watches is not None:
+            print(f"inotify_max_user_watches={watches}")
+            if watches < 100_000:
+                print(
+                    "HINT: low inotify watches; see docs/LINUX_DEV.md "
+                    "(sudo sysctl -w fs.inotify.max_user_watches=524288)",
+                    file=sys.stderr,
+                )
+        elif sys.platform.startswith("linux"):
+            print("HINT: Linux host — see docs/LINUX_DEV.md for SSD/caches/direnv/inotify", file=sys.stderr)
+        print(f"mcp.json={'yes' if mcp.is_file() else 'no (copy mcp.foss.example optional)'}")
+        if ram is not None and ram < 16 and ollama == "up":
+            print("WARN: RAM < 16G with Ollama up; skip /emulator or FEATURE_GATE_JOBS=1", file=sys.stderr)
+        print("GPU: no CUDA in template; Ollama/emulator use host GPU when present")
+        try:
+            rec = recommend()
+            print(
+                f"recommend: tier={rec.tier} primary={rec.primary} "
+                f"custom={rec.custom_name} ctx={rec.num_ctx}"
+            )
+        except (OSError, ValueError, UnicodeError) as exc:
+            print(f"recommend: unavailable ({exc})")
+
+    return 0
+
+
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main_cli())

@@ -20,25 +20,44 @@ export function editVerb(add, del) {
   return "TOUCH";
 }
 
+/** Host edit events name the file in different fields; never leave a block anonymous. */
+export function eventFilePath(ev) {
+  for (const v of [ev?.file, ev?.path, ev?.fileName, ev?.name, ev?.target, ev?.detail]) {
+    if (typeof v === "string" && v.trim()) return v.trim();
+  }
+  return "unknown file";
+}
+
+/** A changed line may arrive as a string or as a { k, n, s } diff line. */
+export function eventLineText(l) {
+  if (l == null) return "";
+  if (typeof l === "object") return String(l.s ?? l.text ?? l.line ?? l.content ?? "");
+  return String(l);
+}
+
 /** One edit block: header with file and +/- counts, then each changed line in order. */
 export function buildEventBlock(ev) {
+  const file = eventFilePath(ev);
   const add = Number(ev.add) || 0;
   const del = Number(ev.del) || 0;
-  const lines = (ev.lines || [])
+  const body = (ev.lines || [])
     .map((l) => {
-      const kind = l.k === "-" ? "del" : "add";
-      const sign = l.k === "-" ? "−" : "+";
-      const num = l.n == null ? "" : l.n;
-      return `<div class="fx-ln ${kind}"><i>${esc(num)}</i><b>${sign}</b><span>${esc(l.s) || "&nbsp;"}</span></div>`;
+      const kind = l?.k === "-" ? "del" : "add";
+      const sign = kind === "del" ? "−" : "+";
+      const num = l?.n == null ? "" : l.n;
+      return `<div class="fx-ln ${kind}"><i>${esc(num)}</i><b>${sign}</b><span>${esc(eventLineText(l)) || "&nbsp;"}</span></div>`;
     })
     .join("");
+  const lines =
+    body ||
+    `<div class="fx-ln add"><i></i><b>+</b><span>${esc(ev.summary || `${add} added / ${del} removed in ${file}`)}</span></div>`;
   const more = Number(ev.more) || 0;
   const tail = more > 0 ? `<div class="fx-more">… ${more} more changed line${more === 1 ? "" : "s"} held in the buffer</div>` : "";
   return (
-    `<section class="fx-block" data-id="${esc(ev.id)}">` +
+    `<section class="fx-block" data-id="${esc(ev.id)}" data-file="${esc(file)}">` +
     `<header class="fx-head"><span class="fx-ts">[ ${esc(clock(ev.at))} ]</span>` +
     `<span class="fx-verb">${editVerb(add, del)}</span>` +
-    `<span class="fx-file">▸ ${esc(ev.file)}</span>` +
+    `<span class="fx-file" title="${esc(file)}">▸ ${esc(file)}</span>` +
     `<span class="fx-stat"><em class="add">+${add}</em> <em class="del">−${del}</em></span></header>` +
     `<div class="fx-body">${lines}</div>${tail}</section>`
   );

@@ -110,6 +110,7 @@ import {
   showAddWizard,
   showHistorySheet,
   showLegsSheet,
+  showLocalInstallModal,
   updateWizardStatus,
   showModelSheet,
   showPresetSheet,
@@ -711,14 +712,14 @@ function refreshUsage() {
   renderUsageBar(usageBar, usage, {
     onOpen: (data, chipId) => {
       usageSheetOpen = true;
-      showUsageSheet(data, chipId);
+      showUsageSheet(data, { onLeaderboard: () => openCostsSheet("leaderboard") });
       ws?.send(JSON.stringify({ type: "status" }));
     },
   });
   // Auto-repaint the usage sheet when fresh status arrives and it is still open
   if (usageSheetOpen) {
     if (document.querySelector("#sheet.open .uSheetCard")) {
-      showUsageSheet(usage);
+      showUsageSheet(usage, { onLeaderboard: () => openCostsSheet("leaderboard") });
     } else {
       usageSheetOpen = false;
     }
@@ -801,7 +802,78 @@ function paintPhotos() {
 }
 
 // Condensed chat view: show only first prompt and final response
-let chatCondensed = localStorage.getItem("iris.chatCondensed") === "1";
+let chatCondensed = false;
+try {
+  chatCondensed = localStorage.getItem("iris.chatCondensed") === "1";
+} catch {
+  /* localStorage may be unavailable on restricted origins */
+}
+
+/** Build the full renderChat option set once so every re-render uses the same handlers. */
+function chatRenderOptions(msg) {
+  const activeLabel =
+    msg.activeLabel || modelShortLabel(lastAutoModel || pickedModel || "Agent");
+  return {
+    // Up from the moment the prompt is sent until the final reply (turn_complete clears holdRun).
+    busy: userStopped ? false : Boolean(msg.busy) || holdRun,
+    busySince: msg.busySince || null,
+    activity: msg.activity || "",
+    activeLabel,
+    condensed: chatCondensed,
+    onToggleCondensed: toggleChatCondensed,
+    onOpenFile: (name) => {
+      if (!name) return;
+      showFiles();
+      pinnedLiveFile = name;
+      setLiveMode(true);
+    },
+    onFixFailure: (trace) => {
+      if (!trace || ws?.readyState !== 1) return;
+      chatModes.setMode("debug");
+      sendPrompt(`Diagnose and fix this failing check:\n\n\`\`\`\n${trace}\n\`\`\``, {
+        mode: "debug",
+      });
+    },
+    onEscalate: () => {
+      if (ws?.readyState !== 1) return;
+      sending = true;
+      holdRun = true;
+      sawBusy = false;
+      holdSince = Date.now();
+      setRunStage("Running again on a stronger model…");
+      paintQueue();
+      ws.send(JSON.stringify(escalatePayload(preset, activeLeg)));
+      void playHaptic("send");
+      setStatusMsg("Sending · stronger model…");
+    },
+    onStop: () => {
+      sending = false;
+      holdRun = false;
+      sawBusy = false;
+      userStopped = true;
+      // Keep the queued prompts: Stop cancels the active run only.
+      ws?.send(JSON.stringify({ type: "stop" }));
+      void playHaptic("stop");
+      paintQueue();
+      setStatusMsg("Stop requested");
+    },
+    runners: msg.runners,
+  };
+}
+
+function toggleChatCondensed() {
+  chatCondensed = !chatCondensed;
+  try {
+    localStorage.setItem("iris.chatCondensed", chatCondensed ? "1" : "0");
+  } catch {
+    /* localStorage may be unavailable on restricted origins */
+  }
+  const condensedBtn = document.getElementById("chatCondensedBtn");
+  if (condensedBtn) condensedBtn.textContent = `Condensed: ${chatCondensed ? "On" : "Off"}`;
+  if (lastChatMsg) {
+    renderChat(lastChatMsg.items || [], itemsEl, emptyEl, chatRenderOptions(lastChatMsg));
+  }
+}
 
 const chatModes = createChatModes({
   btnEl: document.getElementById("planModeBtn"),
@@ -1341,6 +1413,36 @@ function bindSocket(socket) {
     } else if (msg.type === "cost_leaderboard") {
       lastCostLeaderboard = msg;
       if (costsSheetVisible() && activeCostsTab === "leaderboard") renderCostsSheet();
+    } else if (msg.type === "local_models_result") {
+      lastLocalModels = msg.models || [];
+      if (document.querySelector("#sheet.open [data-leg]")) paintLegs();
+    } else if (msg.type === "local_model_progress") {
+      const pct = Math.max(0, Math.min(100, Number(msg.pct) || 0));
+      const detail = msg.detail || msg.phase || "working…";
+      if (msg.stage === "manager") {
+        const fill = document.getElementById("mgrFill");
+        const pctEl = document.getElementById("mgrPct");
+        const st = document.getElementById("mgrStatus");
+        if (fill) fill.style.width = `${pct}%`;
+        if (pctEl) pctEl.textContent = `${pct}%`;
+        if (st) st.textContent = detail;
+      } else {
+        const fill = document.getElementById("mdlFill");
+        const pctEl = document.getElementById("mdlPct");
+        const st = document.getElementById("mdlStatus");
+        if (fill) fill.style.width = `${pct}%`;
+        if (pctEl) pctEl.textContent = `${pct}%`;
+        if (st) st.textContent = detail;
+      }
+      const logEl = document.getElementById("installLog");
+      if (logEl) {
+        const ts = new Date().toLocaleTimeString([], { hour12: false });
+        logEl.textContent += `\n[${ts}] [${msg.stage || "model"} ${pct}%] ${detail}`;
+        logEl.scrollTop = logEl.scrollHeight;
+      }
+      setStatusMsg(`${msg.modelId}: ${detail}`);
+    } else if (msg.type === "chat_images_result") {
+      setStatusMsg(`Generated ${msg.count || 3} option(s) via ${msg.model || "auto"}`);
     } else if (msg.type === "autonomy_state") {
       showAutonomySheet(msg, {
         onSaveFile: (file, content) => ws?.send(JSON.stringify({ type: "autonomy_save_file", file, content })),
@@ -1460,69 +1562,7 @@ function bindSocket(socket) {
         flushQueue();
       }
       lastChatMsg = { ...msg, activeLabel };
-      renderChat(msg.items || [], itemsEl, emptyEl, {
-        // Up from the moment the prompt is sent until the final reply (turn_complete clears holdRun).
-        busy: userStopped ? false : Boolean(msg.busy) || holdRun,
-        busySince: msg.busySince || null,
-        activity: msg.activity || "",
-        activeLabel,
-        condensed: chatCondensed,
-        onToggleCondensed: () => {
-          chatCondensed = !chatCondensed;
-          localStorage.setItem("iris.chatCondensed", chatCondensed ? "1" : "0");
-          const condensedBtn = document.getElementById("chatCondensedBtn");
-          if (condensedBtn) condensedBtn.textContent = `Condensed: ${chatCondensed ? "On" : "Off"}`;
-          renderChat(msg.items || [], itemsEl, emptyEl, {
-            busy: userStopped ? false : Boolean(msg.busy) || holdRun,
-            busySince: msg.busySince || null,
-            activity: msg.activity || "",
-            activeLabel,
-            condensed: chatCondensed,
-            onOpenFile,
-            onFixFailure,
-            onEscalate,
-            onStop,
-            runners: msg.runners,
-          });
-        },
-        onOpenFile: (name) => {
-          if (!name) return;
-          showFiles();
-          pinnedLiveFile = name;
-          setLiveMode(true);
-        },
-        onFixFailure: (trace) => {
-          if (!trace || ws?.readyState !== 1) return;
-          chatModes.setMode("debug");
-          sendPrompt(`Diagnose and fix this failing check:\n\n\`\`\`\n${trace}\n\`\`\``, {
-            mode: "debug",
-          });
-        },
-        onEscalate: () => {
-          if (ws?.readyState !== 1) return;
-          sending = true;
-          holdRun = true;
-          sawBusy = false;
-          holdSince = Date.now();
-          setRunStage("Running again on a stronger model…");
-          paintQueue();
-          ws.send(JSON.stringify(escalatePayload(preset, activeLeg)));
-          void playHaptic("send");
-          setStatusMsg("Sending · stronger model…");
-        },
-        onStop: () => {
-          sending = false;
-          holdRun = false;
-          sawBusy = false;
-          userStopped = true;
-          // Keep the queued prompts: Stop cancels the active run only.
-          ws?.send(JSON.stringify({ type: "stop" }));
-          void playHaptic("stop");
-          paintQueue();
-          setStatusMsg("Stop requested");
-        },
-        runners: msg.runners,
-      });
+      renderChat(msg.items || [], itemsEl, emptyEl, chatRenderOptions(lastChatMsg));
       activeRunners = Array.isArray(msg.runners) ? msg.runners : [];
       if (msg.runStage && !userStopped) setRunStage(msg.runStage);
       if (msg.busy && !userStopped) {
@@ -1725,15 +1765,23 @@ function bindSocket(socket) {
   });
 }
 
+let lastLocalModels = [];
 /** Legs sheet. Painted again when a fresh status arrives, so it never stays on an empty first paint. */
 function openLegs() {
   ws?.send(JSON.stringify({ type: "status" }));
+  ws?.send(JSON.stringify({ type: "local_models_list" }));
   paintLegs();
 }
 
 function paintLegs() {
   showLegsSheet(legs, {
     activeLeg,
+    localModels: lastLocalModels,
+    onInstallLocal: (modelId) => {
+      showLocalInstallModal(modelId);
+      ws?.send(JSON.stringify({ type: "local_model_install", modelId }));
+      setStatusMsg(`Installing ${modelId}…`);
+    },
     onAdd: (id) => {
       activeLeg = id || "cursor";
       localStorage.setItem("iris.leg", activeLeg);
@@ -2478,28 +2526,7 @@ document.getElementById("chatApprovalsBtn")?.addEventListener("click", openAppro
 const chatCondensedBtn = document.getElementById("chatCondensedBtn");
 if (chatCondensedBtn) {
   chatCondensedBtn.textContent = `Condensed: ${chatCondensed ? "On" : "Off"}`;
-  chatCondensedBtn.addEventListener("click", () => {
-    chatCondensed = !chatCondensed;
-    localStorage.setItem("iris.chatCondensed", chatCondensed ? "1" : "0");
-    chatCondensedBtn.textContent = `Condensed: ${chatCondensed ? "On" : "Off"}`;
-    // Re-render current chat with new mode
-    if (lastChatMsg) {
-      const itemsEl = document.getElementById("chatItems");
-      const emptyEl = document.getElementById("chatEmpty");
-      renderChat(lastChatMsg.items || [], itemsEl, emptyEl, {
-        busy: userStopped ? false : Boolean(lastChatMsg.busy) || holdRun,
-        busySince: lastChatMsg.busySince || null,
-        activity: lastChatMsg.activity || "",
-        activeLabel: lastChatMsg.activeLabel || modelShortLabel(lastAutoModel || pickedModel || "Agent"),
-        condensed: chatCondensed,
-        onOpenFile,
-        onFixFailure,
-        onEscalate,
-        onStop,
-        runners: lastChatMsg.runners,
-      });
-    }
-  });
+  chatCondensedBtn.addEventListener("click", toggleChatCondensed);
 }
 
 promptEl?.addEventListener("keydown", (ev) => {
@@ -2558,6 +2585,74 @@ document.getElementById("tabPane")?.addEventListener("click", () => {
 
 // The coding chat's usage pill still opens Costs, now on the Leaderboard tab.
 document.getElementById("chatUsagePill")?.addEventListener("click", () => openCostsSheet("leaderboard"));
+
+// Chat settings popup menu
+const chatSettingsBtn = document.getElementById("chatSettingsBtn");
+const chatTopSetupBtn = document.getElementById("chatTopSetupBtn");
+const chatSettingsMenu = document.getElementById("chatSettingsMenu");
+const turnCapSlider = document.getElementById("turnCapSlider");
+const turnCapValue = document.getElementById("turnCapValue");
+const perTurnBudgetSelect = document.getElementById("perTurnBudgetSelect");
+const csmClose = document.getElementById("csmClose");
+
+// Load saved settings
+const savedTurnCap = localStorage.getItem("iris.chatTurnCap");
+const savedPerTurnBudget = localStorage.getItem("iris.perTurnBudget");
+if (savedTurnCap) {
+  turnCapSlider.value = savedTurnCap;
+  turnCapValue.textContent = `${savedTurnCap} turns`;
+}
+if (savedPerTurnBudget) {
+  perTurnBudgetSelect.value = savedPerTurnBudget;
+}
+
+function toggleChatSettingsMenu(ev) {
+  ev?.stopPropagation();
+  const isHidden = chatSettingsMenu?.hasAttribute("hidden");
+  if (isHidden) {
+    chatSettingsMenu?.removeAttribute("hidden");
+    chatSettingsBtn?.setAttribute("aria-expanded", "true");
+    chatTopSetupBtn?.setAttribute("aria-expanded", "true");
+  } else {
+    chatSettingsMenu?.setAttribute("hidden", "");
+    chatSettingsBtn?.setAttribute("aria-expanded", "false");
+    chatTopSetupBtn?.setAttribute("aria-expanded", "false");
+  }
+}
+
+chatSettingsBtn?.addEventListener("click", toggleChatSettingsMenu);
+chatTopSetupBtn?.addEventListener("click", toggleChatSettingsMenu);
+
+turnCapSlider?.addEventListener("input", () => {
+  const val = turnCapSlider.value;
+  turnCapValue.textContent = `${val} turns`;
+  localStorage.setItem("iris.chatTurnCap", val);
+});
+
+perTurnBudgetSelect?.addEventListener("change", () => {
+  localStorage.setItem("iris.perTurnBudget", perTurnBudgetSelect.value);
+});
+
+csmClose?.addEventListener("click", () => {
+  chatSettingsMenu?.setAttribute("hidden", "");
+  chatSettingsBtn?.setAttribute("aria-expanded", "false");
+  chatTopSetupBtn?.setAttribute("aria-expanded", "false");
+});
+
+// Close menu when clicking outside
+document.addEventListener("click", (ev) => {
+  if (chatSettingsMenu && !chatSettingsMenu.hasAttribute("hidden")) {
+    const isInside =
+      chatSettingsMenu.contains(ev.target) ||
+      chatSettingsBtn?.contains(ev.target) ||
+      chatTopSetupBtn?.contains(ev.target);
+    if (!isInside) {
+      chatSettingsMenu.setAttribute("hidden", "");
+      chatSettingsBtn?.setAttribute("aria-expanded", "false");
+      chatTopSetupBtn?.setAttribute("aria-expanded", "false");
+    }
+  }
+});
 document.getElementById("revertTurnBtn")?.addEventListener("click", () => {
   if (!lastSnapshotId || ws?.readyState !== WebSocket.OPEN) return;
   ws.send(JSON.stringify({ type: "revert_turn", id: lastSnapshotId }));
@@ -2698,4 +2793,34 @@ function openGlossary() {
   }
   glossaryWaiting = !slashCommands;
   openSheet(glossaryHtml(slashCommands || []));
+}
+
+// Back button (Android/browser popstate & Mouse Back button 3) closes overlays/ladder or returns to main menu.
+function handleIrisBackNavigation() {
+  if (typeof window.irisBack === "function" && window.irisBack()) return;
+  if (document.querySelector("#sheet.open")) {
+    closeSheet();
+  } else if (getMode && getMode() !== "main") {
+    setMode("main");
+  }
+}
+
+window.addEventListener("popstate", () => {
+  handleIrisBackNavigation();
+  try {
+    history.pushState({ irisNav: true }, "");
+  } catch {
+    /* ignore */
+  }
+});
+window.addEventListener("mouseup", (ev) => {
+  if (ev.button === 3) {
+    ev.preventDefault();
+    handleIrisBackNavigation();
+  }
+});
+try {
+  history.pushState({ irisNav: true }, "");
+} catch {
+  /* ignore */
 }

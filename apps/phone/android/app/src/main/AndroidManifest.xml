@@ -42,6 +42,17 @@
             android:exported="false"
             android:foregroundServiceType="dataSync|remoteMessaging" />
 
+        <receiver
+            android:name=".IrisWidgetProvider"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/iris_widget_info" />
+        </receiver>
+
         <!-- After reboot or APK update, restart the link when pairing is still saved. -->
         <receiver
             android:name=".LinkBootReceiver"

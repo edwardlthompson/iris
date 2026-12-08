@@ -497,6 +497,23 @@ export const POOL_TOOLS = [
   {
     type: "function",
     function: {
+      name: "generate_image",
+      description:
+        "Generate images (logos, app mockups, illustrations) via Iris's local/cloud image pipeline, returning options and model info.",
+      parameters: {
+        type: "object",
+        properties: {
+          prompt: { type: "string" },
+          useCase: { type: "string", enum: ["general", "logo", "app-design"] },
+          count: { type: "number" },
+        },
+        required: ["prompt"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "notebook_edit",
       description:
         "Read, edit, add, or delete cells in a `.ipynb` Jupyter Notebook inside the locked repo.",

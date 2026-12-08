@@ -18,6 +18,16 @@ if str(LIB) not in sys.path:
 from agent_run_env import child_env  # noqa: E402
 
 
+def run_python_module(module: str, args: list[str]) -> int:
+    """Run a Python module from scripts/lib/ with argparse-style args."""
+    proc = subprocess.run(
+        [sys.executable, "-m", module, *args],
+        cwd=ROOT,
+        env=child_env(),
+    )
+    return proc.returncode
+
+
 def script_argv(script: Path) -> str:
     """Relative script path for bash when cwd is ROOT (Windows-safe)."""
     return script.relative_to(ROOT).as_posix()
@@ -163,6 +173,14 @@ def main() -> int:
     script_args = parsed.args
     if script_args and script_args[0] == "--":
         script_args = script_args[1:]
+
+    # Local model commands delegate to Python modules in scripts/lib/
+    if parsed.name == "check-local-compute":
+        return run_python_module("check_local_compute", script_args)
+    if parsed.name == "recommend-model":
+        return run_python_module("recommend_local_model", script_args)
+    if parsed.name == "setup-local":
+        return run_python_module("setup_local_model", script_args)
 
     return run_script(parsed.name, script_args)
 

@@ -34,6 +34,7 @@ import {
 } from "./pool-atomic.js";
 import { checkFileGuard, recordFileRead } from "./pool-rules.js";
 import { captureStepSnapshot } from "./turn-snapshot.js";
+import { detectTypographyRoute, enhanceImagePrompt } from "./image-studio-pro.js";
 import { outlineLockedFile } from "./pool-outline.js";
 import { semanticCodeSearch } from "./pool-semantic.js";
 import { captureTurnSnapshot } from "./turn-snapshot.js";
@@ -1006,6 +1007,22 @@ export async function runPoolTurn(
       });
       result = await runLspTool(lspArgs, workRoot);
       steps.push(`lsp_symbol: ${lspArgs.action} ${lspArgs.path}`);
+    } else if (name === "generate_image") {
+      const rawPrompt = String(args.prompt || "");
+      const useCase = String((args as Record<string, unknown>).useCase || "general");
+      const style =
+        useCase === "logo" ? "logo-vector" : useCase === "app-design" ? "ui-mockup" : undefined;
+      const prompt = enhanceImagePrompt(rawPrompt, style);
+      const route = detectTypographyRoute(prompt);
+      const count = Math.min(4, Math.max(1, Number((args as Record<string, unknown>).count ?? 3)));
+      const model = route.recommendedModel || "venice/flux-dev";
+      opts?.onEvent?.({
+        kind: "tool",
+        name: "generate_image",
+        detail: `${model} (${count} options)`,
+      });
+      result = JSON.stringify({ model, prompt, count, useCase, status: "queued_for_chat" });
+      steps.push(`generate_image: ${model} x${count}`);
     } else if (name === "notebook_edit") {
       const nbArgs = args as unknown as NotebookInput;
       opts?.onEvent?.({
@@ -1585,10 +1602,11 @@ export async function runPoolTurn(
         });
         break;
       }
-      if (!opts?.chatOnly && usage.costUsd >= 2.0) {
+      const turnCapUsd = (opts as { maxTurnCostUsd?: number } | undefined)?.maxTurnCostUsd ?? 5.0;
+      if (!opts?.chatOnly && usage.costUsd >= turnCapUsd) {
         opts?.onEvent?.({
           kind: "note",
-          text: `Stopped at $${usage.costUsd.toFixed(2)} per-turn spend guard to prevent runaway token burn.`,
+          text: `Stopped at $${usage.costUsd.toFixed(2)} per-turn spend guard (cap $${turnCapUsd.toFixed(2)}) to prevent runaway token burn.`,
         });
         messages.push({
           role: "user",
@@ -1597,12 +1615,12 @@ export async function runPoolTurn(
         });
         break;
       }
-      if (!opts?.chatOnly && !costGuardWarned && usage.costUsd >= 1.25) {
+      const warnUsd = Math.max(1.25, turnCapUsd * 0.7);
+      if (!opts?.chatOnly && !costGuardWarned && usage.costUsd >= warnUsd) {
         costGuardWarned = true;
         messages.push({
           role: "user",
-          content:
-            "Spend notice: this turn has reached $1.25. Finish your remaining edits with multi-hunk edit_file, run your scoped verification, and conclude.",
+          content: `Spend notice: this turn has reached $${usage.costUsd.toFixed(2)} of $${turnCapUsd.toFixed(2)}. Finish your remaining edits with multi-hunk edit_file, run your scoped verification, and conclude.`,
         });
       }
       if (

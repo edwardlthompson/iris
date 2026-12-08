@@ -234,16 +234,24 @@ export function renderChat(items, itemsEl, emptyEl, opts = {}) {
   });
   const sig =
     (items || []).map((it) => `${it.k}\u0001${it.t}`).join("\u0002") +
-    `\u0003${busy ? 1 : 0}\u0003${activity}\u0003${activeHint}\u0003${runners.map((r) => r.label).join("|")}\u0003${runStageText}`;
-  if (itemsEl.dataset.sig === sig) return;
+    `\u0003${busy ? 1 : 0}\u0003${activity}\u0003${activeHint}\u0003${runners.map((r) => r.label).join("|")}\u0003${runStageText}\u0003${opts.condensed ? 1 : 0}`;
+  // Toggling condensed changes which rows are shown even when the item list is unchanged.
+  const condensedChanged = itemsEl.dataset.condensed !== (opts.condensed ? "1" : "0");
+  if (!condensedChanged && itemsEl.dataset.sig === sig) return;
   itemsEl.dataset.sig = sig;
+  itemsEl.dataset.condensed = opts.condensed ? "1" : "0";
   const list = itemsEl.closest("#list");
   const nearBottom = !list || list.scrollHeight - list.scrollTop - list.clientHeight < 90;
   const keep = list ? list.scrollTop : 0;
 
   // Flicker-free streaming Markdown: if only the last assistant item grew, patch it in-place.
   const lastIdx = (items?.length || 0) - 1;
-  if (lastIdx >= 0 && itemsEl.children.length === items.length && items[lastIdx]?.k === "assistant") {
+  if (
+    !condensedChanged &&
+    lastIdx >= 0 &&
+    itemsEl.children.length === items.length &&
+    items[lastIdx]?.k === "assistant"
+  ) {
     const lastRow = itemsEl.children[lastIdx];
     const bodyEl = lastRow?.querySelector?.(".assistantBody");
     if (bodyEl) {
@@ -267,13 +275,13 @@ export function renderChat(items, itemsEl, emptyEl, opts = {}) {
   }
   emptyEl?.setAttribute("hidden", "");
 
-  // Condensed view: show only first human prompt and last assistant response
+  // Condensed view: show only the first human prompt and the final assistant response.
   let renderItems = items || [];
   if (opts.condensed && !busy) {
     const firstHuman = renderItems.findIndex((it) => it.k === "human");
     const lastAssistant = renderItems.findLastIndex((it) => it.k === "assistant" && !it.tool);
     if (firstHuman >= 0 && lastAssistant > firstHuman) {
-      renderItems = [renderItems[firstHuman], ...renderItems.slice(firstHuman + 1, lastAssistant + 1)];
+      renderItems = [renderItems[firstHuman], renderItems[lastAssistant]];
     }
   }
 

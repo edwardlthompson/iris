@@ -11,11 +11,6 @@ import { applySelfBenchToLadders } from "./self-bench.js";
 import { summarizeBotHealth } from "./bot-health.js";
 import { getTurnSnapshot, listTurnSnapshots, revertTurnSnapshot } from "./turn-snapshot.js";
 import { startHeartbeatLoop } from "./heartbeat.js";
-import {
-  readChannelConfig,
-  saveChannelConfig,
-  type ChannelBridgeConfig,
-} from "./channel-bridge.js";
 import { setNodeActionBroadcaster, settleNodeAction } from "./node-actions.js";
 import {
   cdpAgentBusy,
@@ -195,6 +190,8 @@ import {
   enhanceImagePrompt,
   searchCivitaiModels,
 } from "./image-studio-pro.js";
+import { installLocalModel, listFeasibleLocalModels } from "./local-llm-catalog.js";
+import { defaultRunner, probeHardware } from "./image-hardware.js";
 import {
   flushMorningDigest,
   isQuietHours,
@@ -383,6 +380,14 @@ type InMsg =
       model?: string;
       mode?: "chat" | "repo";
       webSearch?: boolean;
+    }
+  | { type: "local_models_list" }
+  | { type: "local_model_install"; modelId: string }
+  | {
+      type: "chat_generate_images";
+      prompt: string;
+      useCase?: "general" | "logo" | "app-design";
+      count?: number;
     }
   | { type: "bot_delete"; id: string }
   | {
@@ -1802,6 +1807,46 @@ export function createControlHandler(deps: ControlDeps) {
       const snap = createSharedSession(msg.chatId, msg.title, msg.items || []);
       broadcast({ type: "session_sync", chatId: msg.chatId, token: snap.token });
       send(ws, { type: "session_share_result", ...snap });
+      return;
+    }
+
+    if (msg.type === "local_models_list") {
+      const hw = await probeHardware({ run: defaultRunner }).catch(() => ({
+        gpu: null,
+        ramMb: 16384,
+        cpuCores: 8,
+        arch: process.arch,
+        unifiedMemory: false,
+        freeDiskMb: null,
+        probedAt: Date.now(),
+      }));
+      send(ws, { type: "local_models_result", models: listFeasibleLocalModels(hw) });
+      return;
+    }
+
+    if (msg.type === "local_model_install") {
+      const res = await installLocalModel(String(msg.modelId || ""), (ev) => {
+        send(ws, { type: "local_model_progress", ...ev });
+      });
+      send(ws, { type: "local_model_install_done", modelId: msg.modelId, ...res });
+      return;
+    }
+
+    if (msg.type === "chat_generate_images") {
+      const style =
+        msg.useCase === "logo"
+          ? "logo-vector"
+          : msg.useCase === "app-design"
+            ? "ui-mockup"
+            : undefined;
+      const enhanced = enhanceImagePrompt(msg.prompt || "", style);
+      const route = detectTypographyRoute(enhanced);
+      const count = Math.min(4, Math.max(1, msg.count ?? 3));
+      const model = route.recommendedModel || "venice/flux-dev";
+      const out = await images
+        .generate({ prompt: enhanced, model, count, width: 1024, height: 1024 })
+        .catch((err: unknown) => ({ error: err instanceof Error ? err.message : String(err) }));
+      send(ws, { type: "chat_images_result", prompt: enhanced, model, count, result: out });
       return;
     }
 
