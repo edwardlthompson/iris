@@ -1,5 +1,5 @@
 /** The app's version, shown in Settings → About and compared with the latest GitHub release. */
-export const APP_VERSION = "0.9.3"; // x-release-please-version
+export const APP_VERSION = "0.9.4"; // x-release-please-version
 
 /** The UI build: the number in the shell cache name in sw.js. Bump both together. */
 export const UI_VERSION = 188;

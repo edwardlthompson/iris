@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.4](https://github.com/edwardlthompson/iris/compare/v0.9.3...v0.9.4) (2026-12-08)
+
+
+### Fixed
+
+* **desktop:** auto-start Iris host silently with CREATE_NO_WINDOW ([b7732fe](https://github.com/edwardlthompson/iris/commit/b7732fe195831dbc8ba0f14b092667ef6a8916c9))
+
 ## [Unreleased]
 
 ### Changed
