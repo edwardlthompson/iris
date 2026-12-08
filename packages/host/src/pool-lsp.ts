@@ -1,8 +1,11 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, relative, resolve } from "node:path";
-import ts from "typescript";
+import type tsType from "typescript";
 import { resolveLockedPath } from "./pool-agent-tools.js";
 import { lockedRepo } from "./workspace-lock.js";
+
+const ts = createRequire(import.meta.url)("typescript") as typeof tsType;
 
 export type LspAction = "hover" | "go_to_definition" | "rename_symbol";
 

@@ -1,8 +1,11 @@
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, extname, join, resolve } from "node:path";
 import { promisify } from "node:util";
-import ts from "typescript";
+import type tsType from "typescript";
+
+const ts = createRequire(import.meta.url)("typescript") as typeof tsType;
 
 const execFileAsync = promisify(execFile);
 const CODE_EXTS = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".py"]);
