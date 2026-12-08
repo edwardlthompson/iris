@@ -69,3 +69,65 @@ export async function findSymbolInRepo(query: string, root = lockedRepo().path):
     .map((h) => `${h.file}:${h.line}  ${h.text}`)
     .join("\n");
 }
+
+const STOPWORDS = new Set([
+  "this",
+  "that",
+  "with",
+  "from",
+  "into",
+  "when",
+  "where",
+  "what",
+  "which",
+  "have",
+  "been",
+  "they",
+  "them",
+  "their",
+  "there",
+  "these",
+  "those",
+  "just",
+  "only",
+  "make",
+  "sure",
+  "please",
+  "could",
+  "would",
+  "should",
+  "about",
+  "after",
+  "before",
+  "instead",
+  "because",
+  "running",
+]);
+
+/** Pre-fetch matching repo symbols/files for a prompt so Step 1 starts with concrete pointers. */
+export async function prefetchRelevantContext(
+  prompt: string,
+  root = lockedRepo().path,
+): Promise<string> {
+  const tokens = Array.from(
+    new Set(
+      (prompt.match(/[A-Za-z0-9_.-]{4,}/g) ?? [])
+        .map((t) => t.toLowerCase())
+        .filter((t) => !STOPWORDS.has(t)),
+    ),
+  ).slice(0, 6);
+  if (!tokens.length) return "";
+  const all = await buildSymbolIndex(root);
+  if (!all.length) return "";
+  const scored: Array<{ hit: SymbolHit; score: number }> = [];
+  for (const hit of all) {
+    const hay = `${hit.file} ${hit.text}`.toLowerCase();
+    let score = 0;
+    for (const tok of tokens) if (hay.includes(tok)) score += 1;
+    if (score > 0) scored.push({ hit, score });
+  }
+  if (!scored.length) return "";
+  scored.sort((a, b) => b.score - a.score);
+  const top = scored.slice(0, 15).map((s) => `${s.hit.file}:${s.hit.line}  ${s.hit.text}`);
+  return `Prefetched repo pointers:\n${top.join("\n")}`;
+}

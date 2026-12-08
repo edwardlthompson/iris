@@ -52,6 +52,8 @@ export function modelRowView(row, active, engines) {
     id: row.id,
     label: row.label,
     rankBadge,
+    censored: row.censored === true,
+    censorLabel: row.censored === true ? "Censored" : "Uncensored",
     notes: row.notes || "",
     artStyle: row.artStyle || "",
     sampleImage: row.sampleImage || "",

@@ -11,7 +11,7 @@ import {
   removeRepoChip,
   saveRepoChip,
 } from "../www/quick-chips.js";
-import { budgetSheetHtml } from "../www/budget-ui.js";
+import { budgetSheetHtml } from "../www/costs-sheet.js";
 import { briefingCardHtml, shouldAlertTurnEvent } from "../www/briefing-card.js";
 import { previewToolbarHtml } from "../www/preview-ui.js";
 import {

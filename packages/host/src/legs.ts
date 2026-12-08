@@ -10,7 +10,7 @@ import {
   stubUsage,
   type CreditProbe,
 } from "@iris/adapter-cursor";
-import { claudeCliStatus, claudeOauthUsage, hasClaudeCredentials } from "@iris/adapter-claude";
+import { claudeCliStatus, hasClaudeCredentials, pingClaudeUsage } from "@iris/adapter-claude";
 import { claudeHasRoom } from "./leg-room.js";
 import { readAntigravityActiveModel, scrapeAntigravityUsage } from "@iris/adapter-antigravity";
 import { readCursorQuota, readGrokQuota, type UsageResult } from "@iris/usage";
@@ -149,7 +149,9 @@ export async function snapshotLegs() {
     installed: hasClaudeCredentials(),
     loggedIn: hasClaudeCredentials(),
   }));
-  const claudeUse = await claudeOauthUsage().catch(() => null);
+  // Usage ping: re-read the installed Claude Code version (so an updated CLI is used) and force
+  // one live usage request, rather than a stale reading from the last host start.
+  const claudeUse = await pingClaudeUsage().catch(() => null);
   const claudeAuthed = claude.loggedIn || hasClaudeCredentials() || Boolean(claudeUse);
   const cursor = await probeCursorLeg(ide, cursorCredits());
   const flags = candidacyFlags(cursor);

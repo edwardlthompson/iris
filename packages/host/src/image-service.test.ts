@@ -431,4 +431,38 @@ describe("image service: memory of the card", () => {
       else process.env.OPENAI_API_KEY = prevOpenAi;
     }
   });
+
+  it("judges ComfyUI fit by total GPU VRAM even when cached weights lower free VRAM", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "iris-fit-"));
+    const comfy = new FakeImageEngine({
+      id: "comfyui",
+      info: { models: ["flux1-krea-dev_fp8_scaled.safetensors"] },
+    });
+    const svc = createImageService({
+      dir,
+      discover: async () => [comfy],
+      probe: async () => ({
+        gpu: {
+          vendor: "nvidia",
+          name: "NVIDIA GeForce RTX 4090",
+          vramTotalMb: 24564,
+          vramFreeMb: 2006,
+          heldByOthersMb: null,
+        },
+        ramMb: 65476,
+        cpuCores: 32,
+        arch: "x64",
+        unifiedMemory: false,
+        freeDiskMb: null,
+        probedAt: Date.now(),
+      }),
+    });
+    const sent: Array<Record<string, unknown>> = [];
+    await svc.handle(
+      { type: "image_generate", prompt: "a red fox", threadId: "t1", engine: "comfyui" },
+      (msg) => sent.push(msg as Record<string, unknown>),
+    );
+    expect(sent.some((m) => m.type === "image_error")).toBe(false);
+    expect(sent.some((m) => m.type === "image_done")).toBe(true);
+  });
 });

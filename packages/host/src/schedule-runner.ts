@@ -1,5 +1,7 @@
 import { newBotCallBudget } from "./bot-peers.js";
 import { NO_REPO_REASON, recordPeerAnswer, runBotTurn } from "./bot-run.js";
+import { buildDeltaPrompt, shouldNotifySchedule } from "./bot-delta.js";
+import { runScheduledRepoWorktree } from "./bot-worktree.js";
 import { selectBestBotModel } from "./bot-router.js";
 import { appendBotThread, type BotAttachment, type BotTiming } from "./bot-threads.js";
 import {
@@ -77,9 +79,14 @@ function recordOutcome(
       attachments: out.documents?.length ? out.documents : undefined,
       timing: out.timing,
     });
-    if (sched.notifyOn === "always") callbacks?.onResult?.(sched, text, true);
+    if (shouldNotifySchedule(undefined, text, true, sched.notifyOn)) {
+      callbacks?.onResult?.(sched, text, true);
+    }
     return { ok: true, text };
   }
+  const prevBot = [...readBotThread(threadId, 20)]
+    .reverse()
+    .find((e) => e.role === "schedule" || e.role === "bot")?.text;
   recordScheduleRun(sched.id, "ok", out.text);
   appendBotThread(threadId, {
     role: "schedule",
@@ -91,7 +98,9 @@ function recordOutcome(
     attachments: out.documents?.length ? out.documents : undefined,
     timing: out.timing,
   });
-  if (sched.notifyOn === "always") callbacks?.onResult?.(sched, out.text, true);
+  if (shouldNotifySchedule(prevBot, out.text, true, sched.notifyOn)) {
+    callbacks?.onResult?.(sched, out.text, true);
+  }
   return { ok: true, text: out.text };
 }
 
@@ -109,11 +118,12 @@ export async function executeSchedule(
   const bot = sched.botId ? listBots().find((b) => b.id === sched.botId) : undefined;
   const threadId = sched.botId || `sched_${sched.id}`;
   let failedTiming: BotTiming | undefined;
+  const deltaPrompt = buildDeltaPrompt(threadId, sched.prompt);
   try {
     if (bot) {
       const result = await runBotTurn({
         bot: { ...bot, model: sched.model || bot.model },
-        text: sched.prompt,
+        text: deltaPrompt,
         chain: [bot.id],
         budget: newBotCallBudget(),
         listBots,
@@ -140,14 +150,35 @@ export async function executeSchedule(
       );
     }
     // A schedule with no bot is a plain prompt. A repo one still needs the owner's chosen repo.
-    if (sched.mode === "repo" && !explicitLockPath()) throw new Error(NO_REPO_REASON);
+    const repoPath = explicitLockPath();
+    if (sched.mode === "repo" && !repoPath) throw new Error(NO_REPO_REASON);
     const approval = botApproval(undefined);
     const picked = await selectBestBotModel({
-      prompt: sched.prompt,
+      prompt: deltaPrompt,
       pinnedModel: sched.model,
       tier: botReplyTier(undefined),
     });
-    const out = await runPoolTurn(sched.prompt, picked.modelId, {
+    if (sched.mode === "repo" && repoPath) {
+      const wt = await runScheduledRepoWorktree({
+        prompt: deltaPrompt,
+        modelId: picked.modelId,
+        repoPath,
+        approval,
+        chatKey: `sched:${sched.id}`,
+      });
+      return recordOutcome(
+        sched,
+        threadId,
+        {
+          text: wt.text,
+          model: wt.model,
+          why: catchUpNote(caughtUpFrom, picked.reason),
+          costUsd: wt.costUsd,
+        },
+        callbacks,
+      );
+    }
+    const out = await runPoolTurn(deltaPrompt, picked.modelId, {
       turbo: approval === "turbo" && sched.mode === "repo",
       approval,
       onApproval: async () => false,

@@ -103,7 +103,7 @@ export function createLadder({ getLegs = () => [], getPoolModels = () => [], onS
   }
   const savedPrefs = readJson(PREFS_KEY) || {};
   /** Dots are always coloured by company; vertical chart regions are shaded by performance band. */
-  const colourMode = "company";
+  let colourMode = "company";
   // The chart opens on the Artificial Analysis coding ladder. A saved CursorBench choice does not bring it back as the
   // default, since CursorBench is a reference only.
   let category =

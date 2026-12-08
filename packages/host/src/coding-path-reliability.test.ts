@@ -37,4 +37,10 @@ describe("coding path reliability contracts", () => {
     expect(control).toMatch(/poolStopped/);
     expect(control).toMatch(/out\.stopReason !== "cancelled"/);
   });
+
+  it("pool runStarted only flips on mutating edits/tools and failures persist + broadcast", () => {
+    expect(control).toMatch(/Only mutating tools lock the pool run against model failover/);
+    expect(control).toMatch(/reason:\s*"no_available_leg"[\s\S]*?rememberTurn/);
+    expect(control).toMatch(/broadcast\(\{\s*\n\s*type:\s*"prompt_result"/);
+  });
 });

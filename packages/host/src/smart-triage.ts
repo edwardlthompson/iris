@@ -1,4 +1,9 @@
-import { classifyPromptForAA, type AaRoutingCategory } from "./benchmark-ladder.js";
+import {
+  canonicalModelKey,
+  classifyPromptForAA,
+  type AaCategoryLadders,
+  type AaRoutingCategory,
+} from "./benchmark-ladder.js";
 
 export type TriageTier = "savings" | "balanced" | "performance" | "max";
 
@@ -29,14 +34,17 @@ Given a user prompt (and optional recent chat context), return ONLY valid JSON w
 {
   "category": one of ["aa_coding_agent","aa_terminal_bench","aa_frontiercode","aa_reasoning","aa_math","aa_knowledge","aa_agentic","design"],
   "tier": one of ["savings","balanced","performance","max"],
-  "rewrittenPrompt": "A concise, crystal-clear rewrite of the user's request preserving exact intent, imperative tone (NEVER turn an action command like 'Commit, push, and release' into a 'How do I...' question), file paths, and constraints (do NOT answer the prompt; only clarify/tighten it for the coding agent)",
+  "rewrittenPrompt": "A concise, decisive rewrite of the user's request preserving exact intent, imperative action tone (NEVER turn an action command or bug report into a passive 'Investigate why...' or 'How do I...' question), file paths, and constraints (do NOT answer the prompt; only clarify/tighten it for the coding agent)",
   "reason": "One short sentence explaining the category and tier choice"
 }
-Tier guidance (be cost-conscious — NEVER over-spend on routine work):
-- savings: simple Q&A, quick single-line edit, status check, git commit/push/tag, formatting, lockfile sync
-- balanced: standard feature, bug fix, test update, UI tweak, release preparation, CI/lint fixes, running checklists/workflows (even if unattended)
-- performance: multi-file refactor, tricky cross-module debugging, non-trivial new subsystem
-- max: ONLY for genuinely hard novel system architecture, deep mathematical proofs, critical cryptography/security design, or when the user explicitly asks for max/deepest reasoning. Never pick max for releases, CI fixes, or routine checklists.`;
+Category & action guidance:
+- NEVER classify a bug report, broken feature, or code/UI change request as aa_knowledge. Classify bug reports and fixes as aa_coding_agent or aa_frontiercode (balanced or performance).
+- When the user describes something broken or not working, rewrite rewrittenPrompt as an imperative fix ("Locate the root cause and fix..." / "Update the code to resolve..."), NOT as a read-only investigation.
+Tier guidance (route coding work to top capable agents in our price/performance range):
+- savings: ONLY for pure non-code Q&A or single-command status/git checks (never use savings for bug fixes or code changes)
+- balanced: standard coding tasks, bug fixes, test updates, UI tweaks, release preparation, CI/lint fixes, workflows
+- performance: multi-file refactors, tricky cross-module debugging, non-trivial features, multi-item fixes
+- max: genuinely hard novel system architecture, deep mathematical proofs, critical cryptography/security design, or when the user explicitly asks for max/deepest reasoning.`;
 
 const FAST_SLASH_MAP: Array<{
   re: RegExp;
@@ -86,9 +94,47 @@ function fastPathTriage(text: string): SmartTriageResult | null {
   return null;
 }
 
+const FAST_TRIAGE_CANDIDATES = [
+  "venice/gemini-3-8-flash",
+  "venice/deepseek-v4-1-flash",
+  "venice/qwen3-5-35b-a3b",
+  "venice/openai-gpt-54-mini",
+  "venice/openai-gpt-4o-mini-2024-07-18",
+];
+
+/** Pick the highest AA-benchmarked fast triage model available on Venice. */
+export function pickBenchmarkTriageModel(
+  aaLadders?: Partial<AaCategoryLadders>,
+  poolModels?: string[],
+): string {
+  const available = poolModels?.length
+    ? FAST_TRIAGE_CANDIDATES.filter((m) => poolModels.includes(m))
+    : FAST_TRIAGE_CANDIDATES;
+  const candidates = available.length ? available : FAST_TRIAGE_CANDIDATES;
+  const ladder = aaLadders?.aa_coding_agent ?? aaLadders?.aa_knowledge;
+  if (!ladder) return candidates[0]!.replace(/^venice\//, "");
+  let best = candidates[0]!;
+  let bestScore = -1;
+  for (const id of candidates) {
+    const score = ladder[canonicalModelKey(id)];
+    if (typeof score === "number" && score > bestScore) {
+      bestScore = score;
+      best = id;
+    }
+  }
+  return best.replace(/^venice\//, "");
+}
+
+const CODING_CATS = new Set<AaRoutingCategory>([
+  "aa_coding_agent",
+  "aa_frontiercode",
+  "aa_agentic",
+  "aa_terminal_bench",
+]);
+
 /**
  * Step 1 of the 2-step smart router:
- * Uses a fast, ultra-cheap model on Venice (openai-gpt-4o-mini-2024-07-18) to classify the prompt's
+ * Uses the top AA-benchmarked fast model on Venice to classify the prompt's
  * Artificial Analysis category + tier and tighten/clarify the prompt before Step 2 routes it.
  * Fast-paths known repo slash commands in <1ms and falls back to local weighted classification when unavailable.
  */
@@ -96,8 +142,11 @@ export async function smartTriagePrompt(opts: {
   text: string;
   apiKey?: string;
   model?: string;
+  aaLadders?: Partial<AaCategoryLadders>;
+  poolModels?: string[];
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
+  turbo?: boolean;
 }): Promise<SmartTriageResult> {
   const fast = fastPathTriage(opts.text);
   if (fast) return fast;
@@ -114,7 +163,7 @@ export async function smartTriagePrompt(opts: {
   const apiKey = (opts.apiKey ?? process.env.VENICE_API_KEY ?? "").trim();
   if (!apiKey || opts.text.trim().length < 6) return fallback;
 
-  const model = opts.model ?? "openai-gpt-4o-mini-2024-07-18";
+  const model = opts.model ?? pickBenchmarkTriageModel(opts.aaLadders, opts.poolModels);
   const fetchImpl = opts.fetchImpl ?? fetch;
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? 5000);
@@ -133,7 +182,12 @@ export async function smartTriagePrompt(opts: {
         max_tokens: 512,
         response_format: { type: "json_object" },
         messages: [
-          { role: "system", content: TRIAGE_SYSTEM_PROMPT },
+          {
+            role: "system",
+            content: opts.turbo
+              ? `${TRIAGE_SYSTEM_PROMPT}\n\nExecution mode: Turbo (YOLO). The coding agent has full permission to edit files and run commands immediately—frame bug reports and change requests to fix and verify directly, never as read-only analysis.`
+              : TRIAGE_SYSTEM_PROMPT,
+          },
           { role: "user", content: opts.text },
         ],
       }),
@@ -154,9 +208,14 @@ export async function smartTriagePrompt(opts: {
     const category = VALID_CATEGORIES.has(parsed.category as AaRoutingCategory)
       ? (parsed.category as AaRoutingCategory)
       : local.category;
-    const tier = VALID_TIERS.has(parsed.tier as TriageTier)
+    const parsedTier: TriageTier = VALID_TIERS.has(parsed.tier as TriageTier)
       ? (parsed.tier as TriageTier)
       : "balanced";
+    // Coding work defaults to at least balanced so it reaches top benchmarked coding agents.
+    const tier: TriageTier =
+      parsedTier === "savings" && CODING_CATS.has(category) && opts.text.trim().length >= 30
+        ? "balanced"
+        : parsedTier;
     const rewrittenPrompt =
       typeof parsed.rewrittenPrompt === "string" && parsed.rewrittenPrompt.trim().length >= 4
         ? parsed.rewrittenPrompt.trim()

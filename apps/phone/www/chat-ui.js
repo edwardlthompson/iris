@@ -3,6 +3,8 @@ import { escalateButtonHtml, escalateTargetIndex } from "./escalate-ui.js";
 import { formatElapsed, normalizeRunners, runCountLabel, runTitle } from "./run-card-model.js";
 import { extractFailureSummary, failureCardHtml } from "./quick-chips.js";
 import { bindLongPressCopy } from "./message-copy.js";
+import { renderRichMarkdown } from "./rich-markdown.js";
+import { followUpChipsHtml } from "./chat-ux.js";
 
 const esc = (s) =>
   String(s ?? "").replace(
@@ -29,6 +31,7 @@ function itemMeta(it) {
       model: it.model || "",
       effort: it.effort || "",
       time: it.time || "",
+      snapshotId: it.snapshotId || "",
       body: it.body !== undefined ? it.body : it.t || "",
     };
   }
@@ -41,7 +44,7 @@ function itemMeta(it) {
     effort = parts.pop();
   }
   const model = parts.join(" · ");
-  return { program, model, effort, time, body };
+  return { program, model, effort, time, snapshotId: it.snapshotId || "", body };
 }
 
 function progClass(program) {
@@ -52,92 +55,58 @@ function progClass(program) {
   return "p-cursor";
 }
 
-function renderMetaBar({ program, model, effort, time }) {
-  if (!program && !model && !time) return "";
+function renderMetaBar({ program, model, effort, time, snapshotId, onToggleCondensed, condensed }) {
+  if (!program && !model && !time && !snapshotId) return "";
   const prog = program
     ? `<span class="mProg ${progClass(program)}"><i></i>${esc(program)}</span>`
     : "";
   const mod = model ? `<span class="mModel">${esc(model)}</span>` : "";
   const eff = effort ? `<span class="mEffort">${esc(effort)}</span>` : "";
   const tm = time ? `<span class="mTime">${esc(time)}</span>` : "";
-  return `<div class="msgMeta">${prog}${mod}${eff}${tm}</div>`;
+  const rewindBtn = snapshotId
+    ? `<button type="button" class="rewindTurnBtn" data-rewind-turn="${esc(snapshotId)}" title="Rewind files to before this turn">↺ Rewind</button>`
+    : "";
+  const condensedBtn = onToggleCondensed
+    ? `<button type="button" class="condensedToggle" data-condensed-toggle title="Toggle condensed view">${condensed ? "Full" : "Condensed"}</button>`
+    : "";
+  return `<div class="msgMeta">${prog}${mod}${eff}${tm}${rewindBtn}${condensedBtn}</div>`;
 }
 
-function inlineMd(src) {
+/** Only allow links that cannot execute script: http(s), mailto, and relative paths. */
+function safeMdHref(raw) {
+  const s = String(raw ?? "").trim();
+  if (/^(https?:\/\/|mailto:|\/|#|\.\/|\.\.\/)/i.test(s) && !/[\s"'<>]/.test(s)) return s;
+  return "";
+}
+
+export function inlineMd(src) {
   const codes = [];
+  const links = [];
   let s = esc(src).replace(/`([^`\n]+)`/g, (_, c) => {
     const idx = codes.push(`<code>${c}</code>`) - 1;
     return `\u0000C${idx}\u0000`;
   });
+  // Markdown links [label](url): keep the label, drop the raw bracket/url clutter.
+  // Invalid/unsafe URLs render as plain label text rather than a broken anchor.
+  s = s.replace(/\[([^\]\n]+)\]\(([^)\n]+)\)/g, (whole, label, href) => {
+    const safe = safeMdHref(href);
+    if (!safe) return label;
+    const idx =
+      links.push(
+        `<a class="chatLink" href="${esc(safe)}" target="_blank" rel="noopener noreferrer">${label}</a>`,
+      ) - 1;
+    return `\u0000L${idx}\u0000`;
+  });
   s = s
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
     .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, "$1<em>$2</em>");
-  return s.replace(/\u0000C(\d+)\u0000/g, (_, i) => codes[Number(i)] || "");
+  return s
+    .replace(/\u0000L(\d+)\u0000/g, (_, i) => links[Number(i)] || "")
+    .replace(/\u0000C(\d+)\u0000/g, (_, i) => codes[Number(i)] || "");
 }
 
 function renderAgentMarkdown(raw) {
-  const text = String(raw || "").replace(/\r\n/g, "\n");
-  const blocks = [];
-  const segmented = text.replace(/```([\w-]*)\n?([\s\S]*?)```/g, (_, lang, code) => {
-    const idx =
-      blocks.push(
-        `<pre class="agPre">${lang ? `<span class="agLang">${esc(lang)}</span>` : ""}<code>${esc(code.replace(/\n$/, ""))}</code></pre>`,
-      ) - 1;
-    return `\n\u0000B${idx}\u0000\n`;
-  });
-  const out = [];
-  let list = null;
-  const flushList = () => {
-    if (!list) return;
-    out.push(`<${list.tag}>${list.items.join("")}</${list.tag}>`);
-    list = null;
-  };
-  for (const line of segmented.split("\n")) {
-    const slot = /^\u0000B(\d+)\u0000$/.exec(line.trim());
-    if (slot) {
-      flushList();
-      out.push(blocks[Number(slot[1])] || "");
-      continue;
-    }
-    if (!line.trim()) {
-      flushList();
-      continue;
-    }
-    const h = /^(#{1,4})\s+(.*)$/.exec(line);
-    if (h) {
-      flushList();
-      const lv = h[1].length;
-      out.push(`<h${lv}>${inlineMd(h[2])}</h${lv}>`);
-      continue;
-    }
-    const ul = /^\s*[-*]\s+(.*)$/.exec(line);
-    if (ul) {
-      if (!list || list.tag !== "ul") {
-        flushList();
-        list = { tag: "ul", items: [] };
-      }
-      list.items.push(`<li>${inlineMd(ul[1])}</li>`);
-      continue;
-    }
-    const ol = /^\s*\d+\.\s+(.*)$/.exec(line);
-    if (ol) {
-      if (!list || list.tag !== "ol") {
-        flushList();
-        list = { tag: "ol", items: [] };
-      }
-      list.items.push(`<li>${inlineMd(ol[1])}</li>`);
-      continue;
-    }
-    if (line.startsWith(">")) {
-      flushList();
-      out.push(`<blockquote>${inlineMd(line.replace(/^>\s?/, ""))}</blockquote>`);
-      continue;
-    }
-    flushList();
-    out.push(`<p>${inlineMd(line)}</p>`);
-  }
-  flushList();
-  return out.join("");
+  return renderRichMarkdown(raw);
 }
 
 function renderToolCard(meta) {
@@ -145,15 +114,24 @@ function renderToolCard(meta) {
   const head = lines[0] || "tool";
   const rest = lines.slice(1).join("\n").replace(/^→\s*/, "").trim();
   const isCmd = head.startsWith("$");
-  const editMatch = /^(?:edit_file|write_file|Edit|Write|StrReplace)\s+(.+)$/i.exec(head);
+  const editMatch = /^(?:edit_file|write_file|read_file|Edit|Write|Read|StrReplace)\s+(.+)$/i.exec(head);
   const exitMatch = /exit(?:ed with code)?\s+(-?\d+)/i.exec(rest);
   const exitBadge = exitMatch
     ? `<span class="tBadge ${exitMatch[1] === "0" ? "ok" : "err"}">${exitMatch[1] === "0" ? "✓ 0" : `✕ ${exitMatch[1]}`}</span>`
     : "";
   const icon = isCmd ? "$" : editMatch ? "✎" : "⚙";
-  const fileAttr = editMatch ? ` data-open-file="${esc(editMatch[1].trim())}"` : "";
+  const editPath = editMatch ? editMatch[1].trim() : "";
+  const isWriteEdit = editMatch && /^(?:edit_file|write_file|Edit|Write|StrReplace)\s+/i.test(head);
+  const hunkBar = isWriteEdit
+    ? `<span class="hunkActions"><button type="button" class="hunkBtn ok" data-hunk-accept="${esc(editPath)}">✓ Accept</button><button type="button" class="hunkBtn err" data-hunk-revert="${esc(editPath)}">↺ Revert</button></span>`
+    : "";
+  const fileAttr = editMatch ? ` data-open-file="${esc(editPath)}"` : "";
   const failCard = failureCardHtml(extractFailureSummary(rest));
-  return `${renderMetaBar(meta)}<div class="toolCard${editMatch ? " is-edit" : ""}"${fileAttr}><div class="toolHead"><span class="tIcon">${icon}</span><span class="tCmd">${esc(head)}</span>${exitBadge}</div>${rest ? `<div class="toolOut">${esc(rest)}</div>` : ""}</div>${failCard}`;
+  const isSubagent = /^(?:spawn_subagent|parallel_agents|subagent)\b/i.test(head);
+  if (isSubagent) {
+    return `${renderMetaBar(meta)}<details class="workerCard toolCard"${fileAttr}><summary class="toolHead"><span class="tIcon">🤖</span><span class="tCmd">${esc(head)}</span>${exitBadge}</summary>${rest ? `<div class="toolOut">${esc(rest)}</div>` : ""}</details>${failCard}`;
+  }
+  return `${renderMetaBar(meta)}<div class="toolCard${editMatch ? " is-edit" : ""}"${fileAttr}><div class="toolHead"><span class="tIcon">${icon}</span><span class="tCmd">${esc(head)}</span>${exitBadge}${hunkBar}</div>${rest ? `<div class="toolOut">${esc(rest)}</div>` : ""}</div>${failCard}`;
 }
 
 let liveTickTimer = 0;
@@ -262,6 +240,19 @@ export function renderChat(items, itemsEl, emptyEl, opts = {}) {
   const list = itemsEl.closest("#list");
   const nearBottom = !list || list.scrollHeight - list.scrollTop - list.clientHeight < 90;
   const keep = list ? list.scrollTop : 0;
+
+  // Flicker-free streaming Markdown: if only the last assistant item grew, patch it in-place.
+  const lastIdx = (items?.length || 0) - 1;
+  if (lastIdx >= 0 && itemsEl.children.length === items.length && items[lastIdx]?.k === "assistant") {
+    const lastRow = itemsEl.children[lastIdx];
+    const bodyEl = lastRow?.querySelector?.(".assistantBody");
+    if (bodyEl) {
+      const meta = itemMeta(items[lastIdx]);
+      bodyEl.innerHTML = renderAgentMarkdown(meta.body);
+      if (list) list.scrollTop = nearBottom ? list.scrollHeight : keep;
+      return;
+    }
+  }
   itemsEl.replaceChildren();
 
   if (!items?.length && !busy) {
@@ -276,17 +267,35 @@ export function renderChat(items, itemsEl, emptyEl, opts = {}) {
   }
   emptyEl?.setAttribute("hidden", "");
 
-  const escalateAt = opts.onEscalate ? escalateTargetIndex(items, busy) : -1;
-  for (const [at, it] of (items || []).entries()) {
+  // Condensed view: show only first human prompt and last assistant response
+  let renderItems = items || [];
+  if (opts.condensed && !busy) {
+    const firstHuman = renderItems.findIndex((it) => it.k === "human");
+    const lastAssistant = renderItems.findLastIndex((it) => it.k === "assistant" && !it.tool);
+    if (firstHuman >= 0 && lastAssistant > firstHuman) {
+      renderItems = [renderItems[firstHuman], ...renderItems.slice(firstHuman + 1, lastAssistant + 1)];
+    }
+  }
+
+  const escalateAt = opts.onEscalate ? escalateTargetIndex(renderItems, busy) : -1;
+  for (const [at, it] of renderItems.entries()) {
     const meta = itemMeta(it);
     const row = document.createElement("div");
     row.className = `msg ${it.k === "human" ? "human" : it.k === "tool" ? "tool-row" : "assistant-row"}`;
     if (it.k === "human") {
-      row.innerHTML = `${renderMetaBar(meta)}<div class="bubble">${esc(meta.body)}</div>`;
+      row.innerHTML = `${renderMetaBar({ ...meta, onToggleCondensed: opts.onToggleCondensed, condensed: opts.condensed })}<div class="bubble">${esc(meta.body)}</div><div class="msgActions"><button type="button" class="rewindTurnBtn" data-edit-fork title="Edit & fork from here">✎ Edit</button></div>`;
+      row.dataset.rawBody = meta.body || "";
     } else if (it.k === "tool") {
       row.innerHTML = renderToolCard(meta);
     } else {
-      row.innerHTML = `${renderMetaBar(meta)}<div class="assistant assistantBody">${renderAgentMarkdown(meta.body)}</div>${at === escalateAt ? escalateButtonHtml() : ""}`;
+      const hasPreview = /```(?:html|svg|mermaid)\r?\n/i.test(meta.body || "") || /\|[^\n]+\|\r?\n\|[\s:-]+\|/.test(meta.body || "");
+      const artBtn = hasPreview
+        ? `<button type="button" class="rewindTurnBtn" data-open-artifact title="Open artifact preview & export">◫ Preview / Export</button>`
+        : "";
+      const regenBtn = `<button type="button" class="rewindTurnBtn" data-regen-msg title="Regenerate response">↻ Regen</button>`;
+      const chips = !busy && at === renderItems.length - 1 ? followUpChipsHtml() : "";
+      row.innerHTML = `${renderMetaBar({ ...meta, onToggleCondensed: opts.onToggleCondensed, condensed: opts.condensed })}<div class="assistant assistantBody">${renderAgentMarkdown(meta.body)}</div><div class="msgActions">${regenBtn}${artBtn}</div>${chips}${at === escalateAt ? escalateButtonHtml() : ""}`;
+      row.dataset.rawBody = meta.body || "";
     }
     if (it.k !== "tool") bindMessageCopy(row, meta.body);
     itemsEl.appendChild(row);
@@ -329,6 +338,11 @@ export function renderChat(items, itemsEl, emptyEl, opts = {}) {
     }
     const file = ev.target.closest("[data-open-file]");
     if (file) opts.onOpenFile?.(file.getAttribute("data-open-file"));
+    const condensedToggle = ev.target.closest("[data-condensed-toggle]");
+    if (condensedToggle) {
+      opts.onToggleCondensed?.();
+      return;
+    }
   };
   itemsEl.onclick = onRunClick;
   if (pin) pin.onclick = onRunClick;

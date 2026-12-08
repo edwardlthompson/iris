@@ -2,6 +2,15 @@
 
 > Archive of finished BUILD_PLAN items.
 
+## Gap List Build & Release Wrap-Up (2026-12-08)
+
+- ✅ [AGENT][LOCAL] All 22 remaining `[P1]`–`[P3]` Gap List items (`pool-tools.ts` live command chunks, `plan-mode.js` approval gate, `turn-snapshot.ts` per-step checkpoints, `pool-atomic.ts` auto-commit + `/undo`, `ide-flow.ts` IDE awareness, `attachment-parser.ts` file analysis, `p2-schedule-ops.ts` retry/quiet/multi-repo/focus-search/connection-doctor, `p2-session-modes.ts` shared session sync & custom modes, `mobile-shell.js` SSH/shell tab, `image-studio-pro.ts` & `image-studio-canvas.js` prompt enhancer, typography route, live sketch/layer canvas, creative upscaler, Civitai browser, audio/voice clone, video motion/lip-sync).
+- ✅ [AGENT][LOCAL] Merge release [#38](https://github.com/edwardlthompson/iris/pull/38) (`chore(main): release 0.9.0`) — scope: `.`
+- ✅ [AGENT][LOCAL] Add Chrome ML-KEM TLS ClientHello split-packet troubleshooting note (`docs/TROUBLESHOOTING.md`, `apps/phone/www/onboarding-state.js`)
+- ✅ [AGENT][LOCAL] Review Freehand design (`packages/host/src/freehand-route.ts`, `apps/phone/www/boot.js`)
+- ✅ [AGENT][LOCAL] `[P0]`–`[P3]` Gap List implementation batch: bot health pills & `profile`/`notifyOn`, Autonomy Settings & Self-Bench Leaderboard, Mermaid + KaTeX Markdown, persistent PTY shell sessions, risk classifier + `.iris/permissions.json` + hooks, `/rewind` checkpoints + diff hunk Accept/Revert, LSP (`hover`/`go_to_definition`/`rename_symbol`) + PageRank repo map + `.ipynb`, `.iris/rules/*.mdc` + stale-mtime guard, PDF/DOCX/XLSX/image-diff + line-range + atomic edits + git helpers, cross-model adversarial review + Best-of-N worktree race, `verify_ui` console/network + Human Takeover, sandboxed Artifact side-pane + `PDF/DOCX/XLSX/PPTX/CSV` export, collapsible subagent cards + Background Tasks + flicker-free streaming + Regen/Edit/Follow-up/Search/Duplex Voice, local RAG + Audio Overview, `Alt+Space` global hotkey + Tailscale + Wake-on-LAN, NL schedule builder + history/diff + Arena + Workflow canvas + `Ctrl+K` palette + `.iris-plugin` + audit export, and Image Studio Composer/Mask/Split-Compare/PNG-meta/Comfy-JSON/SVG export.
+- ✅ [AGENT][LOCAL] Earlier backlog fixes: encrypted gallery image loading, unrestricted model filtering, Venice attribution, coding chat formatting & condensed view, Claude Code usage ping, stale test fixes, usage dial auto-poll, UI version bumps `167→179`.
+
 ## Stay connected until Disconnect (2026-12-06)
 
 - ✅ [AGENT][CLOUD] Shade Disconnect on link notification; `LinkBootReceiver` after boot/update; dataSync `onTimeout` rearm; Unrestricted copy; no OkHttp evict while connected; fingerprint_mismatch stops native link — scope: `apps/phone/android`, `apps/phone/www`, `docs/features/android-background-link.md`

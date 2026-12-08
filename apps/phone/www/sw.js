@@ -1,5 +1,5 @@
 /** Shell cache plus notification taps that open the approval sheet. */
-const CACHE = "iris-shell-v166";
+const CACHE = "iris-shell-v180";
 const ASSETS = [
   "./",
   "./index.html",
@@ -13,6 +13,16 @@ const ASSETS = [
   "./live-filter.js",
   "./follow-scroll.js",
   "./settings-sheet.js",
+  "./autonomy-sheet.js",
+  "./artifact-pane.js",
+  "./tasks-sheet.js",
+  "./chat-ux.js",
+  "./schedule-nl-ui.js",
+  "./arena-ui.js",
+  "./command-palette.js",
+  "./image-studio-ui.js",
+  "./mobile-shell.js",
+  "./image-studio-canvas.js",
   "./app-version.js",
   "./update-model.js",
   "./update-check.js",
@@ -38,6 +48,7 @@ const ASSETS = [
   "./bot-voice.js",
   "./plan-mode.js",
   "./budget-ui.js",
+  "./costs-sheet.js",
   "./import-sheet.js",
   "./history-handoff.js",
   "./quick-chips.js",
@@ -47,8 +58,10 @@ const ASSETS = [
   "./css/bots-tab.css",
   "./css/images-tab.css",
   "./css/ux-elements.css",
+  "./rich-markdown.js",
   "./chat-ui.js",
   "./chat-usage.js",
+  "./cost-leaderboard.js",
   "./message-copy.js",
   "./escalate-ui.js",
   "./run-card-model.js",

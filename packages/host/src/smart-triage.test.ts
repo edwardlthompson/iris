@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { smartTriagePrompt } from "./smart-triage.js";
+import { canonicalModelKey } from "./benchmark-ladder.js";
+import { pickBenchmarkTriageModel, smartTriagePrompt } from "./smart-triage.js";
 import { routePrompt } from "./route-prompt.js";
 import { buildAaCategoryLadders } from "./benchmark-ladder.js";
 
@@ -75,5 +76,83 @@ describe("smart-triage (2-step routing)", () => {
     expect(triage.usedLlm).toBe(false);
     expect(triage.category).toBe("aa_math");
     expect(triage.rewrittenPrompt).toBe("Prove this calculus integral");
+  });
+
+  it("includes Turbo YOLO execution framing when turbo is true", async () => {
+    let seenSystem = "";
+    const mockFetch = async (_url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body || "{}")) as {
+        messages?: Array<{ content?: string }>;
+      };
+      seenSystem = body.messages?.[0]?.content || "";
+      return new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  category: "aa_coding_agent",
+                  tier: "balanced",
+                  rewrittenPrompt: "Locate and fix the gallery image loader bug and run checks.",
+                  reason: "Bug fix in coding agent.",
+                }),
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    };
+    const triage = await smartTriagePrompt({
+      text: "Images in the gallery are not loading when clicked.",
+      apiKey: "vn_test",
+      turbo: true,
+      fetchImpl: mockFetch as unknown as typeof fetch,
+    });
+    expect(triage.usedLlm).toBe(true);
+    expect(seenSystem).toContain("Turbo (YOLO)");
+  });
+
+  it("picks the highest AA-benchmarked triage model and floors coding tasks to balanced", async () => {
+    const model = pickBenchmarkTriageModel(
+      {
+        aa_coding_agent: {
+          [canonicalModelKey("venice/gemini-3-8-flash")]: 42,
+          [canonicalModelKey("venice/deepseek-v4-1-flash")]: 58,
+          [canonicalModelKey("venice/openai-gpt-4o-mini-2024-07-18")]: 25,
+        },
+      },
+      [
+        "venice/gemini-3-8-flash",
+        "venice/deepseek-v4-1-flash",
+        "venice/openai-gpt-4o-mini-2024-07-18",
+      ],
+    );
+    expect(model).toBe("deepseek-v4-1-flash");
+
+    const mockFetch = async () =>
+      new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  category: "aa_coding_agent",
+                  tier: "savings",
+                  rewrittenPrompt: "Fix the gallery image loader bug across phone and host.",
+                  reason: "Bug fix.",
+                }),
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    const triage = await smartTriagePrompt({
+      text: "Fix the gallery image loader bug across phone and host.",
+      apiKey: "vn_test",
+      fetchImpl: mockFetch as unknown as typeof fetch,
+    });
+    expect(triage.tier).toBe("balanced");
   });
 });

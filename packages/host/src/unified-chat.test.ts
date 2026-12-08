@@ -81,6 +81,24 @@ describe("unified multi-source chat compilation", () => {
           message: { role: "user", content: "Check Claude session" },
         }),
         JSON.stringify({
+          type: "user",
+          timestamp: "2026-11-26T22:40:01Z",
+          message: {
+            role: "user",
+            content:
+              "<local-command-caveat>The command below was run directly in Claude Code...</local-command-caveat>",
+          },
+        }),
+        JSON.stringify({
+          type: "user",
+          timestamp: "2026-11-26T22:40:01Z",
+          message: {
+            role: "user",
+            content:
+              "<command-name>/usage</command-name>\n<command-message>usage</command-message>",
+          },
+        }),
+        JSON.stringify({
           type: "assistant",
           timestamp: "2026-11-26T22:40:02Z",
           message: { role: "assistant", content: [{ type: "text", text: "Claude reply." }] },
@@ -147,6 +165,8 @@ describe("unified multi-source chat compilation", () => {
     expect(joined).toContain("Cursor smoke OK.");
     expect(joined).toContain("Check Claude session");
     expect(joined).toContain("Claude reply.");
+    expect(joined).not.toContain("<local-command-caveat>");
+    expect(joined).not.toContain("<command-name>/usage</command-name>");
     expect(joined).toContain("Commit, push, and release.");
     expect(joined).toContain("$ git status");
     expect(joined).toContain("Released v1.20.0.");

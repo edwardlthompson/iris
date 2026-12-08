@@ -162,8 +162,9 @@ describe("the chat handler passes the chat id everywhere a turn is recorded or h
   const control = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "control.ts"), "utf8");
 
   it("records the active chat on each prompt and reply", () => {
-    // One user prompt, and one reply for each of the claude, pool and CLI-leg paths.
-    expect(control.match(/chatId: activeChat\.get\(ws\)/g)?.length).toBe(4);
+    // One user prompt, and one reply for each of the claude, pool and CLI-leg paths, plus error paths.
+    const matches = control.match(/chatId: (?:activeChat\.get\(ws\)|turnChatId)/g)?.length ?? 0;
+    expect(matches).toBeGreaterThanOrEqual(8);
   });
 
   it("hands the active chat's id to both handoff builders", () => {

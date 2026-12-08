@@ -5,8 +5,12 @@ import { describe, expect, it } from "vitest";
 import {
   defaultNewBotBundle,
   formatBotUsage,
+  hasBotUnread,
+  isDefaultBotName,
   isHighBotUsage,
+  sortBotsList,
   summarizeBotThreadUsage,
+  topicNameFromPrompt,
 } from "../www/bots-usage.js";
 
 const wwwDir = join(dirname(fileURLToPath(import.meta.url)), "..", "www");
@@ -48,5 +52,38 @@ describe("bots-usage", () => {
     const src = readFileSync(join(wwwDir, "bots-tab.js"), "utf8");
     expect(src).toContain("isHighBotUsage");
     expect(src).not.toContain("isBotHighUsage");
+    expect(src).not.toContain("Auto-route");
+  });
+
+  it("auto-names default bots from conversation topic and avoids collisions", () => {
+    expect(isDefaultBotName("Chatbot 1")).toBe(true);
+    expect(isDefaultBotName("Scheduled Bot 2")).toBe(true);
+    expect(isDefaultBotName("Puerto Rico Economy")).toBe(false);
+
+    expect(
+      topicNameFromPrompt("Can you research Puerto Rico population trends from 1900 to 2025?", []),
+    ).toBe("Research Puerto Rico population");
+
+    expect(
+      topicNameFromPrompt("Please research Puerto Rico population", [
+        { id: "b1", name: "Research Puerto Rico population" },
+      ]),
+    ).toBe("Research Puerto Rico population 2");
+  });
+
+  it("sorts bots by last-used first by default and detects unread replies", () => {
+    const bots = [
+      { id: "a", name: "Alpha", usage: { runs: 2, costUsd: 0.5, lastAt: 100 } },
+      { id: "b", name: "Beta", usage: { runs: 5, costUsd: 0.1, lastAt: 300 } },
+      { id: "c", name: "Gamma", usage: { runs: 1, costUsd: 0.9, lastAt: 200 } },
+    ];
+    expect(sortBotsList(bots, { sortBy: "recent" }).map((b) => b.id)).toEqual(["b", "c", "a"]);
+    expect(sortBotsList(bots, { sortBy: "cost" }).map((b) => b.id)).toEqual(["c", "a", "b"]);
+    expect(sortBotsList(bots, { sortBy: "name" }).map((b) => b.id)).toEqual(["a", "b", "c"]);
+
+    const seen = { a: 150, b: 250, c: 200 };
+    expect(hasBotUnread(bots[0], bots[0].usage, seen, "c")).toBe(false);
+    expect(hasBotUnread(bots[1], bots[1].usage, seen, "c")).toBe(true);
+    expect(hasBotUnread(bots[1], bots[1].usage, seen, "b")).toBe(false);
   });
 });

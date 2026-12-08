@@ -105,7 +105,9 @@ function listClaudeFiles(): { id: string; proj: string; file: string; mtimeMs: n
 }
 
 function noise(text: string): boolean {
-  return /no stdin data received|not logged in/i.test(text);
+  return /no stdin data received|not logged in|<local-command-caveat>|<local-command-stdout>|<command-name>\/(?:usage|cost|status|login|logout|clear|compact|help)<\/command-name>/i.test(
+    text,
+  );
 }
 
 function parseClaudeFile(file: string, seqBase: number): UnifiedEvent[] {

@@ -19,10 +19,15 @@ import { readPhoto } from "./photo-shrink.js";
 import { createVoiceOverlay } from "./bots-voice-overlay.js";
 import { botsDensitySwitchHtml, densityStorage, readBotsDensity, saveBotsDensity } from "./bots-density.js";
 import {
+  BOT_SORT_OPTIONS,
   defaultNewBotBundle,
   formatBotUsage,
+  hasBotUnread,
+  isDefaultBotName,
   isHighBotUsage,
+  sortBotsList,
   summarizeBotThreadUsage,
+  topicNameFromPrompt,
 } from "./bots-usage.js";
 
 export { BOT_TEMPLATES, SCHEDULE_PRESETS } from "./bots-tab-form.js";
@@ -80,12 +85,73 @@ export function createBotsTab(rootEl, actions) {
   /** Pictures picked for the next message to this bot. They go with the next send, and are then cleared. */
   let pendingPictures = [];
   let pendingSelectNew = false;
+  let sortBy = (() => {
+    try {
+      return localStorage.getItem("iris.botsSort") || "recent";
+    } catch {
+      return "recent";
+    }
+  })();
+  let unreadOnly = false;
+  let lastSeenMap = (() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem("iris.botsLastSeen") || "{}");
+      return raw && typeof raw === "object" ? raw : {};
+    } catch {
+      return {};
+    }
+  })();
   let touchStartX = 0;
   let touchStartY = 0;
+
+  const persistSeen = () => {
+    try {
+      localStorage.setItem("iris.botsLastSeen", JSON.stringify(lastSeenMap));
+    } catch {
+      /* ignore */
+    }
+  };
+  const markSeen = (botId, ts = Date.now()) => {
+    if (!botId) return;
+    const prev = Number(lastSeenMap[botId] || 0);
+    const next = Math.max(prev, Number(ts) || Date.now());
+    if (next !== prev) {
+      lastSeenMap[botId] = next;
+      persistSeen();
+    }
+  };
+  const usageFor = (b) => summarizeBotThreadUsage(threads.get(b.id), b.usage);
+  const maybeAutoNameBot = (botId, promptText) => {
+    const bot = bots.find((b) => b.id === botId);
+    if (!bot || !isDefaultBotName(bot.name)) return;
+    const title = topicNameFromPrompt(promptText, bots, bot.id);
+    if (!title) return;
+    bot.name = title;
+    const s = schedFor(bot.id);
+    actions.onSaveBotWithSchedule(
+      botSaveBundle({
+        id: bot.id,
+        form: {
+          name: title,
+          systemPrompt: bot.systemPrompt,
+          mode: bot.mode === "repo" ? "repo" : "chat",
+          model: bot.model,
+          approval: bot.approval || "ask",
+          replyTier: bot.replyTier || "balanced",
+          webSearch: bot.webSearch !== false,
+        },
+        sched: s,
+        cron: s?.cron || "",
+        taskPrompt: s?.prompt || title,
+        notifyOn: s?.notifyOn || "always",
+      }),
+    );
+  };
 
   const schedFor = (botId) => schedules.find((s) => s.botId === botId) || null;
   const sendCurrentBotPrompt = (text) => {
     if (!text || !selectedId) return;
+    maybeAutoNameBot(selectedId, text);
     actions.onRunBot(selectedId, text);
   };
   const voiceOverlay = createVoiceOverlay(rootEl, { onSend: sendCurrentBotPrompt });
@@ -255,17 +321,25 @@ export function createBotsTab(rootEl, actions) {
 
   function renderCard(b) {
     const s = schedFor(b.id);
-    const u = summarizeBotThreadUsage(threads.get(b.id), b.usage);
+    const u = usageFor(b);
     const high = isHighBotUsage(u);
+    const unread = hasBotUnread(b, u, lastSeenMap, selectedId);
+    const h = b.health;
+    const pct = h && h.runs > 0 ? Math.round((h.successRate ?? 1) * 100) : null;
+    const healthTag =
+      pct !== null
+        ? `<span class="botHealthTag${pct < 80 ? " warn" : ""}" title="${h.runs} runs · ${h.streak || 0} streak · $${(h.avgCostUsd || 0).toFixed(3)}/run">${pct}% ok</span>`
+        : "";
     return (
-      `<div class="botCard${b.id === selectedId && !editing && !routinesOpen ? " on" : ""}${high ? " highUsage" : ""}" data-bt="pick" data-id="${esc(b.id)}">` +
+      `<div class="botCard${b.id === selectedId && !editing && !routinesOpen ? " on" : ""}${high ? " highUsage" : ""}${unread ? " unread" : ""}" data-bt="pick" data-id="${esc(b.id)}">` +
       `<div class="botCardTop">` +
-      `<div class="bcName">${esc(b.name)}</div>` +
+      `<div class="bcName">${unread ? `<span class="botUnreadDot" title="Unread messages"></span>` : ""}${esc(b.name)}</div>` +
       `<button type="button" class="botGearBtn" data-bt="editId" data-id="${esc(b.id)}" title="Bot settings" aria-label="Settings for ${esc(b.name)}">⚙</button>` +
       `</div>` +
       `<div class="bcMeta">` +
-      `<span>${s ? `⏰ ${esc(cronLabel(s.cron))}` : "Auto-route"}</span>` +
+      (s ? `<span>⏰ ${esc(cronLabel(s.cron))}</span>` : "") +
       `<span class="botUsageTag${high ? " high" : ""}">${high ? "⚠ " : ""}${esc(formatBotUsage(u))}</span>` +
+      healthTag +
       `</div></div>`
     );
   }
@@ -274,18 +348,35 @@ export function createBotsTab(rootEl, actions) {
     rootEl.classList.toggle("mobile-detail", mobileView === "detail");
     rootEl.classList.toggle("mobile-list", mobileView !== "detail");
     rootEl.dataset.density = density;
-    const chatbots = bots.filter((b) => !schedFor(b.id));
-    const schedBots = bots.filter((b) => Boolean(schedFor(b.id)));
+    const unreadCount = bots.filter((b) => hasBotUnread(b, usageFor(b), lastSeenMap, selectedId)).length;
+    const sortOpts = BOT_SORT_OPTIONS.map(
+      (o) => `<option value="${o.value}"${sortBy === o.value ? " selected" : ""}>${esc(o.label)}</option>`,
+    ).join("");
+    const visible = unreadOnly
+      ? bots.filter((b) => hasBotUnread(b, usageFor(b), lastSeenMap, selectedId))
+      : bots;
+    const chatbots = sortBotsList(
+      visible.filter((b) => !schedFor(b.id)),
+      { sortBy, getUsage: usageFor },
+    );
+    const schedBots = sortBotsList(
+      visible.filter((b) => Boolean(schedFor(b.id))),
+      { sortBy, getUsage: usageFor },
+    );
     const chatCards = chatbots.length
       ? chatbots.map(renderCard).join("")
-      : `<p class="hint" style="margin:4px 0 6px">No chatbots yet — tap <b>+</b> to start one.</p>`;
+      : `<p class="hint" style="margin:4px 0 6px">${unreadOnly ? "No unread chatbots." : "No chatbots yet — tap <b>+</b> to start one."}</p>`;
     const schedCards = schedBots.length
       ? schedBots.map(renderCard).join("")
-      : `<p class="hint" style="margin:4px 0 6px">No scheduled bots yet — tap <b>+</b> to create one.</p>`;
+      : `<p class="hint" style="margin:4px 0 6px">${unreadOnly ? "No unread scheduled bots." : "No scheduled bots yet — tap <b>+</b> to create one."}</p>`;
     const rail =
       `<aside class="botsRail">` +
       `<div class="botsRailHead"><h3>Bots</h3><div style="display:flex;gap:6px"><button type="button" class="botsBtn" data-bt="routines">Routines</button><button type="button" class="botsBtn" data-bt="import">Import</button></div></div>` +
       `${botsDensitySwitchHtml(density)}` +
+      `<div class="botsControls">` +
+      `<select id="botsSortSel" class="botsSortSel" aria-label="Sort bots">${sortOpts}</select>` +
+      `<button type="button" class="botsUnreadBtn${unreadOnly ? " on" : ""}" data-bt="toggleUnread" title="Filter by unread messages">Unread${unreadCount ? ` (${unreadCount})` : ""}</button>` +
+      `</div>` +
       `<div class="botsSecHead"><span>Chatbots</span><button type="button" class="botsPlusBtn" data-bt="newChat" title="New chatbot (auto-routing)" aria-label="New chatbot">+</button></div>` +
       `<div class="botsList">${chatCards}</div>` +
       `<div class="botsSecHead"><span>Scheduled Bots</span><button type="button" class="botsPlusBtn" data-bt="newSched" title="New scheduled bot (auto-routing)" aria-label="New scheduled bot">+</button></div>` +
@@ -321,6 +412,16 @@ export function createBotsTab(rootEl, actions) {
   }, { passive: true });
 
   rootEl.addEventListener("change", (ev) => {
+    if (ev.target.id === "botsSortSel") {
+      sortBy = ev.target.value || "recent";
+      try {
+        localStorage.setItem("iris.botsSort", sortBy);
+      } catch {
+        /* ignore */
+      }
+      render();
+      return;
+    }
     if (ev.target.id === "btPreset") {
       const wrap = rootEl.querySelector("#btCustomWrap");
       if (wrap) wrap.hidden = ev.target.value !== "__custom__";
@@ -359,6 +460,8 @@ export function createBotsTab(rootEl, actions) {
     const images = pendingPictures.map(({ data, name, type }) => ({ data, name, type }));
     pendingPictures = [];
     paintPictures();
+    if (text) maybeAutoNameBot(selectedId, text);
+    markSeen(selectedId, Date.now());
     actions.onRunBot(selectedId, text, images);
   });
 
@@ -388,10 +491,14 @@ export function createBotsTab(rootEl, actions) {
         moreOpen = false;
         render();
       }
+    } else if (act === "toggleUnread") {
+      unreadOnly = !unreadOnly;
+      render();
     } else if (act === "pick") {
       editing = null;
       moreOpen = false;
       selectedId = el.dataset.id;
+      markSeen(selectedId, Date.now());
       mobileView = "detail";
       actions.onSelectBot(selectedId);
       render();
@@ -472,13 +579,15 @@ export function createBotsTab(rootEl, actions) {
       const preset = rootEl.querySelector("#btPreset")?.value || "";
       const cron = preset === "__custom__" ? rootEl.querySelector("#btCron")?.value.trim() : preset;
       const taskPrompt = rootEl.querySelector("#btTask")?.value.trim() || `Run ${name}`;
-      const notifyOn = rootEl.querySelector("#btNotify")?.value === "error" ? "error" : "always";
+      const rawNotify = rootEl.querySelector("#btNotify")?.value;
+      const notifyOn = rawNotify === "error" || rawNotify === "change" ? rawNotify : "always";
       const approval = rootEl.querySelector("#btApproval")?.value || "ask";
       const replyTier = rootEl.querySelector("#btTier")?.value || "balanced";
       const webSearch = rootEl.querySelector("#btWeb")?.value !== "off";
+      const profile = rootEl.querySelector("#btProfile")?.value || "research";
       const bundle = botSaveBundle({
         id: editing.isNew ? undefined : editing.bot.id,
-        form: { name, systemPrompt, mode, model, approval, replyTier, webSearch },
+        form: { name, systemPrompt, mode, model, approval, replyTier, webSearch, profile },
         sched: editing.sched,
         cron,
         taskPrompt,
@@ -597,6 +706,8 @@ export function createBotsTab(rootEl, actions) {
           if (inp) inp.value = text;
           if (isFinal && text.trim() && selectedId) {
             if (inp) inp.value = "";
+            maybeAutoNameBot(selectedId, text.trim());
+            markSeen(selectedId, Date.now());
             actions.onRunBot(selectedId, text.trim());
           }
         },
@@ -625,6 +736,14 @@ export function createBotsTab(rootEl, actions) {
   return {
     setBots(list, saved = null) {
       bots = Array.isArray(list) ? list : [];
+      let seenDirty = false;
+      for (const b of bots) {
+        if (!(b.id in lastSeenMap)) {
+          lastSeenMap[b.id] = Number(b?.usage?.lastAt || Date.now());
+          seenDirty = true;
+        }
+      }
+      if (seenDirty) persistSeen();
       try {
         localStorage.setItem("iris.botsCache", JSON.stringify(bots));
       } catch {
@@ -633,11 +752,14 @@ export function createBotsTab(rootEl, actions) {
       if (pendingSelectNew && saved?.id) {
         pendingSelectNew = false;
         selectedId = saved.id;
+        markSeen(selectedId, Date.now());
         editing = null;
         mobileView = "detail";
         actions.onSelectBot(selectedId);
       } else if (!selectedId && bots[0]) {
-        selectedId = bots[0].id;
+        const sorted = sortBotsList(bots, { sortBy, getUsage: usageFor });
+        selectedId = (sorted[0] || bots[0]).id;
+        markSeen(selectedId, Date.now());
         actions.onSelectBot(selectedId);
       }
       render();
@@ -681,6 +803,7 @@ export function createBotsTab(rootEl, actions) {
         }
       }
       if (speak && botId === selectedId) {
+        markSeen(botId, Date.now());
         const last = list[list.length - 1];
         if (last?.role === "bot" && last.text) {
           if (voiceOverlay.isOpen()) voiceOverlay.onReply(last.text);
@@ -688,6 +811,7 @@ export function createBotsTab(rootEl, actions) {
         }
       }
       if (botId === selectedId) render();
+      else render();
     },
     setDocumentPreview(id, url) {
       docImagePending.delete(id);
@@ -703,6 +827,7 @@ export function createBotsTab(rootEl, actions) {
     },
     selectBot(botId) {
       selectedId = botId;
+      markSeen(botId, Date.now());
       editing = null;
       routinesOpen = false;
       moreOpen = false;

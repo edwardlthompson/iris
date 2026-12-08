@@ -1,5 +1,6 @@
 import { escHtml as esc, fmtTime } from "./bots-tab-form.js";
 import { formatBytes } from "./bot-documents.js";
+import { renderRichMarkdown } from "./rich-markdown.js";
 
 const FENCE_HTML_RE = /```(?:html|htm|svg)\s*\r?\n([\s\S]*?)```/gi;
 const RAW_MEDIA_RE =
@@ -58,40 +59,13 @@ function renderTextWithImages(text) {
 }
 
 /**
- * Renders bot prose plus unsandboxed inline HTML, SVG charts, Canvas graphs, and interactive media.
+ * Renders bot prose as rich Markdown + unsandboxed inline HTML, SVG charts, Canvas graphs, and interactive media.
  * User messages stay strictly escaped.
  */
 export function renderRichBody(text, isUser = false) {
   const src = String(text ?? "");
   if (isUser) return `<div>${esc(src)}</div>`;
-  const parts = [];
-  let last = 0;
-  for (const m of src.matchAll(FENCE_HTML_RE)) {
-    const idx = m.index ?? 0;
-    if (idx > last) parts.push({ kind: "text", val: src.slice(last, idx) });
-    parts.push({ kind: "html", val: m[1] || "" });
-    last = idx + m[0].length;
-  }
-  if (last < src.length) parts.push({ kind: "text", val: src.slice(last) });
-
-  const out = [];
-  for (const p of parts) {
-    if (p.kind === "html") {
-      out.push(`<div class="botRichMedia">${p.val}</div>`);
-      continue;
-    }
-    const rawMatch = RAW_MEDIA_RE.exec(p.val);
-    if (rawMatch && rawMatch.index !== undefined) {
-      const before = p.val.slice(0, rawMatch.index);
-      const after = p.val.slice(rawMatch.index + rawMatch[0].length);
-      if (before.trim()) out.push(renderTextWithImages(before));
-      out.push(`<div class="botRichMedia">${rawMatch[1]}</div>`);
-      if (after.trim()) out.push(renderTextWithImages(after));
-    } else if (p.val) {
-      out.push(renderTextWithImages(p.val));
-    }
-  }
-  return out.join("") || `<div></div>`;
+  return renderRichMarkdown(src, { allowExoticHtml: true }) || `<div></div>`;
 }
 
 /** Executes inline <script> tags inside unsandboxed .botRichMedia blocks after DOM mount. */

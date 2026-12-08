@@ -13,7 +13,7 @@ const ASKS_THE_USER = /\b(ask|confirm|check with)\b/i;
  */
 export function gptRules(ctx: RuleContext): FamilyRules {
   const constraints = [
-    "Do not add features or refactors the task does not ask for.",
+    "Complete all parts of the task and fix related issues uncovered in the touched files.",
     NO_DEPENDENCIES_LINE,
   ];
   if (!ASKS_THE_USER.test(ctx.text)) constraints.unshift(KEEP_GOING);
@@ -23,7 +23,7 @@ export function gptRules(ctx: RuleContext): FamilyRules {
       done: [DONE_LINE],
       checks: [checksLine(ctx.verifyCommands), "Test your change before you finish."],
       evidence: [
-        "Before you finish, review your own diff. End with a short bulleted summary: the files you changed and the result of each check.",
+        "End with a short bulleted summary of the files you changed and the check results.",
       ],
       constraints,
     },

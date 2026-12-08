@@ -10,17 +10,42 @@ const money = (usd) =>
 /** Auto first, then engines on this computer, then cloud. Each line says what is known about it. */
 export function engineChoices(state) {
   const engines = state?.engines || [];
+  const models = state?.models || [];
+  const unrestricted = state?.unrestricted === true;
   const usable = engines.filter((e) => e.health !== "down");
+  
+  // In unrestricted mode, hide censored-only engines
+  const filtered = unrestricted
+    ? usable.filter((e) => !(e.censored === true && e.uncensored !== true))
+    : usable;
+  
   const rank = (e) => (e.kind === "local" ? 0 : 1);
-  const rows = [...usable].sort((a, b) => rank(a) - rank(b) || a.id.localeCompare(b.id));
-  return [
+  const rows = [...filtered].sort((a, b) => rank(a) - rank(b) || a.id.localeCompare(b.id));
+  
+  const result = [
     { id: "auto", label: "Auto", detail: "Picks the engine for each prompt" },
-    ...rows.map((e) => ({
-      id: e.id,
-      label: e.id,
-      detail: `${e.kind === "local" ? "This computer" : "Cloud"} · ${money(e.priceUsd)}`,
-    })),
+    ...rows.map((e) => {
+      const censorTag =
+        e.censored === true ? "Censored · " : e.censored === false ? "Uncensored · " : "";
+      return {
+        id: e.id,
+        label: e.id,
+        detail: `${censorTag}${e.kind === "local" ? "This computer" : "Cloud"} · ${money(e.priceUsd)}`,
+      };
+    }),
   ];
+  
+  // Add models, filtering censored ones in unrestricted mode
+  for (const m of models || []) {
+    if (unrestricted && m.censored) continue;
+    result.push({
+      id: m.id,
+      label: m.label || m.id,
+      detail: m.detail || "",
+    });
+  }
+  
+  return result;
 }
 
 /** Shown when no engine answers. Says why and what to do next. */

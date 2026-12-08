@@ -23,12 +23,19 @@ import { setKeepAwakeEnabled, startKeepAwake } from "./wake-lock.js";
 import { renderActionBar, renderQuestions, renderQueue } from "./bars-ui.js";
 import { botApprovalSheetHtml } from "./bot-approval-sheet.js";
 import { showDiffReviewSheet } from "./diff-sheet.js";
+import { extractRenderableArtifact, openArtifactPane, triggerBase64Download } from "./artifact-pane.js";
+import { showTasksSheet } from "./tasks-sheet.js";
+import { showGlobalSearchSheet, startDuplexVoice } from "./chat-ux.js";
+import { openCommandPalette } from "./command-palette.js";
+import { showScheduleBuilderSheet, showScheduleHistorySheet } from "./schedule-nl-ui.js";
+import { showArenaSheet, showWorkflowCanvasSheet } from "./arena-ui.js";
 import { resetKept, showDiffDeck } from "./diff-deck.js";
 import { appendToDraft, createBotsTab } from "./bots-tab.js";
 import { readPhoto } from "./photo-shrink.js";
 import { saveBotDocument } from "./bot-documents.js";
 import { createChatModes } from "./plan-mode.js";
-import { showBudgetSheet } from "./budget-ui.js";
+import { showCostsSheet, costsSheetShown } from "./costs-sheet.js";
+import { showAutonomySheet } from "./autonomy-sheet.js";
 import { showImportSheet } from "./import-sheet.js";
 import { bindQuickChips } from "./quick-chips.js";
 import { bindQuickMenu, placeQuickChips } from "./quick-menu.js";
@@ -116,7 +123,13 @@ import { aboutLabel, showAboutSheet, startUpdates } from "./update-ui.js";
 import { APP_VERSION } from "./app-version.js";
 import { installErrorCapture, pendingBannerEntry } from "./error-report.js";
 import { bindErrorBanner, openErrorReportSheet } from "./error-report-ui.js";
-import { formatChatUsage, getChatUsage, isHighChatUsage, recordChatTurn } from "./chat-usage.js";
+import {
+  formatChatUsage,
+  getChatUsage,
+  hydrateChatUsage,
+  isHighChatUsage,
+  recordChatTurn,
+} from "./chat-usage.js";
 
 // Errors are caught, saved on the phone, shown in a banner, and sent to the host when a paired phone is connected.
 // Installed early, so an error during start-up is kept too.
@@ -345,45 +358,70 @@ const botsTab = createBotsTab(document.getElementById("botsView"), {
   },
 });
 
-let budgetSheetOpen = false;
+let costsSheetOpen = false;
+let usageSheetOpen = false;
 let lastBudgetSummary = null;
+let lastCostLeaderboard = null;
 let lastCostReplay = null;
 let lastWorkspaceScan = null;
+let activeCostsTab = "budget";
+let activeCostsWin = "weekly";
+let activeCostsCat = "models";
 let briefingDismissed = true;
 
 function hostOpen() {
   return !!ws && ws.readyState === WebSocket.OPEN;
 }
 
-function budgetActions() {
+function costsActions() {
   return {
     onSave: (patch) => ws?.send(JSON.stringify({ type: "budget_save", ...patch })),
     onFlushDigest: () => ws?.send(JSON.stringify({ type: "digest_flush" })),
     onCostReplay: () => ws?.send(JSON.stringify({ type: "cost_replay" })),
     onImport: () => {
-      budgetSheetOpen = false;
+      costsSheetOpen = false;
       openImportSheet();
     },
     onQuickStart: () => {
-      budgetSheetOpen = false;
+      costsSheetOpen = false;
       openOnboarding?.();
     },
+    replay: lastCostReplay,
   };
 }
 
-/** The Budget sheet is on screen (its Quiet Hours switch is only drawn there). */
-const budgetSheetShown = () =>
-  budgetSheetOpen && !!document.querySelector("#sheet.open [data-qh-toggle]");
+/** The unified Costs sheet (Budget + Leaderboard) is on screen. */
+const costsSheetVisible = () => costsSheetOpen && costsSheetShown();
 
-function openBudgetSheet() {
+function renderCostsSheet() {
+  showCostsSheet(lastBudgetSummary || {}, lastCostLeaderboard, {
+    activeTab: activeCostsTab,
+    win: activeCostsWin,
+    cat: activeCostsCat,
+    actions: costsActions(),
+    onRefresh: () => {
+      ws?.send(JSON.stringify({ type: "budget_get" }));
+      ws?.send(JSON.stringify({ type: "cost_leaderboard" }));
+    },
+    onStateChange: ({ activeTab, win, cat }) => {
+      activeCostsTab = activeTab;
+      activeCostsWin = win;
+      activeCostsCat = cat;
+    },
+  });
+}
+
+/** Settings → Costs: show cached numbers immediately, then ask the host for fresh ones. */
+function openCostsSheet(tab = "budget") {
   if (!hostOpen()) {
-    setStatusMsg("Not connected to the computer yet. Pair, then open Budget again.", true);
+    setStatusMsg("Not connected to the computer yet. Pair, then open Costs again.", true);
     return;
   }
-  budgetSheetOpen = true;
-  // Show the last numbers at once; the fresh summary repaints the sheet when it arrives.
-  if (lastBudgetSummary) showBudgetSheet(lastBudgetSummary, budgetActions(), lastCostReplay);
+  activeCostsTab = tab;
+  costsSheetOpen = true;
+  renderCostsSheet();
   ws.send(JSON.stringify({ type: "budget_get" }));
+  ws.send(JSON.stringify({ type: "cost_leaderboard" }));
 }
 
 /** The Import sheet is on screen (its Sync button is only drawn there). */
@@ -467,7 +505,7 @@ function paintQueue() {
 }
 
 function flushQueue() {
-  if (sending || !queued.length || !ws) return;
+  if (sending || holdRun || !queued.length || !ws || ws.readyState !== WebSocket.OPEN) return;
   const next = queued.shift();
   paintQueue();
   sendPrompt(next.t);
@@ -487,6 +525,7 @@ let glossaryWaiting = false;
 /** The host's release watch switch: { on }. Off until the owner turns it on. */
 let releaseWatchStatus = null;
 let chatPoll = null;
+let usagePoll = null;
 let legs = [];
 let models = [];
 let usage = null;
@@ -507,6 +546,13 @@ let disabledTiers = (() => {
 })();
 let lastAutoModel = null;
 let activeChatId = null;
+let lastChatMsg = null;
+let lastSnapshotId = null;
+
+function refreshRevertTurnBtn() {
+  const btn = document.getElementById("revertTurnBtn");
+  if (btn) btn.hidden = !lastSnapshotId;
+}
 
 function refreshChatUsagePill() {
   const pill = document.getElementById("chatUsagePill");
@@ -664,15 +710,26 @@ function syncChips() {}
 function refreshUsage() {
   renderUsageBar(usageBar, usage, {
     onOpen: (data, chipId) => {
+      usageSheetOpen = true;
       showUsageSheet(data, chipId);
       ws?.send(JSON.stringify({ type: "status" }));
     },
   });
+  // Auto-repaint the usage sheet when fresh status arrives and it is still open
+  if (usageSheetOpen) {
+    if (document.querySelector("#sheet.open .uSheetCard")) {
+      showUsageSheet(usage);
+    } else {
+      usageSheetOpen = false;
+    }
+  }
 }
 
 function stopChatPoll() {
   if (chatPoll) clearInterval(chatPoll);
   chatPoll = null;
+  if (usagePoll) clearInterval(usagePoll);
+  usagePoll = null;
 }
 
 function startChatPoll() {
@@ -684,6 +741,10 @@ function startChatPoll() {
       if (liveEditOn) ws.send(liveRequest());
     }
   }, 2000);
+  usagePoll = setInterval(() => {
+    if (ws?.readyState === WebSocket.OPEN)
+      ws.send(JSON.stringify({ type: "status" }));
+  }, 30_000);
 }
 
 function focusEditor(name) {
@@ -738,6 +799,9 @@ function paintPhotos() {
     )
     .join("");
 }
+
+// Condensed chat view: show only first prompt and final response
+let chatCondensed = localStorage.getItem("iris.chatCondensed") === "1";
 
 const chatModes = createChatModes({
   btnEl: document.getElementById("planModeBtn"),
@@ -950,7 +1014,8 @@ function applyPaired(msg) {
   // A quiet resume keeps the screen, the draft and the chosen repo/leg/model exactly as they were.
   setStatusMsg(`Paired · ${activeRung}`);
   startChatPoll();
-  ws?.send(JSON.stringify({ type: "chat" }));
+  ws?.send(JSON.stringify({ type: "status" }));
+  ws?.send(JSON.stringify({ type: "chat", id: activeChatId || undefined }));
   ws?.send(JSON.stringify({ type: "repos" }));
   ws?.send(JSON.stringify({ type: "file_index" }));
   quickChipsCtl.refresh();
@@ -977,6 +1042,8 @@ function bindSocket(socket) {
     if (msg.type === "release_watch") releaseWatchStatus = msg;
     if (msg.type === "release") celebrator.onRelease(msg);
     if (msg.type === "paired") {
+      if (msg.chatUsage) hydrateChatUsage(msg.chatUsage);
+      refreshChatUsagePill();
       applyPaired(msg);
       refreshBotsTabData();
     } else if (msg.type === "setup_result") {
@@ -996,6 +1063,7 @@ function bindSocket(socket) {
       applyShared(msg);
     } else if (msg.type === "status") {
       applySnap(msg);
+      refreshUsage();
     } else if (msg.type === "file") {
       if (refreshingFile && msg.name === refreshingFile) {
         // A live reload: repaint in place, quietly, and only if the reader still has that file open.
@@ -1242,17 +1310,49 @@ function bindSocket(socket) {
       setStatusMsg(msg.error || "Could not open file.", true);
     } else if (msg.type === "bot_unread") {
       if (!document.body.classList.contains("bots-only")) setBotsUnread(true);
+      notifyShade(msg.title || `Iris · ${msg.name || "Bot"}`, msg.body || "Reply ready");
+    } else if (msg.type === "node_action") {
+      void (async () => {
+        try {
+          if (msg.action === "clipboard_read") {
+            const clip = await navigator.clipboard.readText();
+            ws.send(JSON.stringify({ type: "node_action_result", id: msg.id, ok: true, data: clip }));
+          } else if (msg.action === "open_url" && msg.url) {
+            window.open(msg.url, "_blank", "noopener");
+            ws.send(JSON.stringify({ type: "node_action_result", id: msg.id, ok: true, data: `Opened ${msg.url}` }));
+          } else if (msg.action === "notify") {
+            notifyShade("Iris · Agent", String(msg.text || "Notification"));
+            ws.send(JSON.stringify({ type: "node_action_result", id: msg.id, ok: true, data: "Notified" }));
+          } else {
+            ws.send(JSON.stringify({ type: "node_action_result", id: msg.id, ok: false, error: "Unsupported action" }));
+          }
+        } catch (err) {
+          ws.send(JSON.stringify({ type: "node_action_result", id: msg.id, ok: false, error: String(err) }));
+        }
+      })();
     } else if (msg.type === "budget_summary") {
       lastBudgetSummary = msg;
-      // First answer after opening (nothing else on screen) or a refresh of the Budget sheet itself.
-      const sheetEl = document.getElementById("sheet");
-      if (budgetSheetOpen && (budgetSheetShown() || !sheetEl?.classList.contains("open"))) {
-        showBudgetSheet(msg, budgetActions(), lastCostReplay);
-      } else budgetSheetOpen = budgetSheetShown();
+      // Repaint the unified Costs sheet only when it is on screen; never hijack another sheet.
+      if (costsSheetVisible()) renderCostsSheet();
+      else costsSheetOpen = costsSheetShown();
     } else if (msg.type === "cost_replay") {
       lastCostReplay = msg;
-      if (budgetSheetShown() && lastBudgetSummary)
-        showBudgetSheet(lastBudgetSummary, budgetActions(), lastCostReplay);
+      if (costsSheetVisible()) renderCostsSheet();
+    } else if (msg.type === "cost_leaderboard") {
+      lastCostLeaderboard = msg;
+      if (costsSheetVisible() && activeCostsTab === "leaderboard") renderCostsSheet();
+    } else if (msg.type === "autonomy_state") {
+      showAutonomySheet(msg, {
+        onSaveFile: (file, content) => ws?.send(JSON.stringify({ type: "autonomy_save_file", file, content })),
+        onSaveChannels: (config) => ws?.send(JSON.stringify({ type: "channels_save", config })),
+        onTestChannels: () => ws?.send(JSON.stringify({ type: "channels_test" })),
+      });
+    } else if (msg.type === "autonomy_saved") {
+      setStatusMsg(msg.ok ? `Saved ${msg.file}.` : msg.error || "Save failed.", !msg.ok);
+    } else if (msg.type === "channels_config") {
+      if (msg.saved) setStatusMsg("Saved channel webhooks.");
+    } else if (msg.type === "channels_test_result") {
+      setStatusMsg(msg.sent > 0 ? `Test ping sent to ${msg.sent} channel(s).` : "No channels configured.", msg.sent === 0);
     } else if (msg.type === "workspace_scan") {
       lastWorkspaceScan = msg;
       // Repaint only the Import sheet; a scan answer must not replace another sheet the person opened.
@@ -1359,12 +1459,32 @@ function bindSocket(socket) {
         queueRestorePending = false;
         flushQueue();
       }
+      lastChatMsg = { ...msg, activeLabel };
       renderChat(msg.items || [], itemsEl, emptyEl, {
         // Up from the moment the prompt is sent until the final reply (turn_complete clears holdRun).
         busy: userStopped ? false : Boolean(msg.busy) || holdRun,
         busySince: msg.busySince || null,
         activity: msg.activity || "",
         activeLabel,
+        condensed: chatCondensed,
+        onToggleCondensed: () => {
+          chatCondensed = !chatCondensed;
+          localStorage.setItem("iris.chatCondensed", chatCondensed ? "1" : "0");
+          const condensedBtn = document.getElementById("chatCondensedBtn");
+          if (condensedBtn) condensedBtn.textContent = `Condensed: ${chatCondensed ? "On" : "Off"}`;
+          renderChat(msg.items || [], itemsEl, emptyEl, {
+            busy: userStopped ? false : Boolean(msg.busy) || holdRun,
+            busySince: msg.busySince || null,
+            activity: msg.activity || "",
+            activeLabel,
+            condensed: chatCondensed,
+            onOpenFile,
+            onFixFailure,
+            onEscalate,
+            onStop,
+            runners: msg.runners,
+          });
+        },
         onOpenFile: (name) => {
           if (!name) return;
           showFiles();
@@ -1465,6 +1585,10 @@ function bindSocket(socket) {
       if (msg.stopReason !== "submitted" && (msg.turnUsage || msg.text || msg.detail)) {
         recordChatTurn(activeChatId, msg.turnUsage);
         refreshChatUsagePill();
+        if (msg.snapshotId) {
+          lastSnapshotId = msg.snapshotId;
+          refreshRevertTurnBtn();
+        }
       }
       const dest =
         msg.leg === "antigravity"
@@ -1477,7 +1601,8 @@ function bindSocket(socket) {
                 ? "Grok Build"
                 : "Cursor";
       const effort = msg.effort ? ` · ${msg.effort}` : "";
-      const doneText = `${modelShortLabel(msg.pickedModel || msg.model || "Auto")}${effort} · ${dest}${msg.turnUsage?.totalTokens ? ` · ${msg.turnUsage.totalTokens.toLocaleString()} tokens incl. cache` : ""}${msg.turnUsage?.costUsd ? ` · $${msg.turnUsage.costUsd.toFixed(3)}` : ""}`;
+      const elapsedSec = msg.elapsedMs ? ` · ${(msg.elapsedMs / 1000).toFixed(1)}s` : "";
+      const doneText = `${modelShortLabel(msg.pickedModel || msg.model || "Auto")}${effort} · ${dest}${elapsedSec}${msg.turnUsage?.totalTokens ? ` · ${msg.turnUsage.totalTokens.toLocaleString()} tokens incl. cache` : ""}${msg.turnUsage?.costUsd ? ` · $${msg.turnUsage.costUsd.toFixed(3)}` : ""}`;
       setStatusMsg(doneText);
       if (msg.stopReason === "submitted") {
         holdRun = true;
@@ -1523,6 +1648,25 @@ function bindSocket(socket) {
       ws.send(JSON.stringify({ type: "changes" }));
     } else if (msg.type === "sandbox_discarded") {
       setStatusMsg("Discarded sandbox diff.");
+    } else if (msg.type === "revert_turn_result") {
+      setStatusMsg(msg.message || (msg.ok ? "Reverted last turn." : "Revert failed."), !msg.ok);
+      if (msg.ok) {
+        lastSnapshotId = null;
+        refreshRevertTurnBtn();
+        ws.send(JSON.stringify({ type: "changes" }));
+      }
+    } else if (msg.type === "tasks_list_result") {
+      showTasksSheet(msg.tasks || [], {
+        onKill: (id) => ws.send(JSON.stringify({ type: "task_kill", id })),
+        onRefresh: () => ws.send(JSON.stringify({ type: "tasks_list" })),
+      });
+    } else if (msg.type === "export_reply_result") {
+      if (msg.ok && msg.dataBase64) {
+        triggerBase64Download(msg.fileName || "iris-export", msg.mime, msg.dataBase64);
+        setStatusMsg(`Exported ${msg.fileName}`);
+      } else {
+        setStatusMsg(msg.error || "Export failed", true);
+      }
     } else if (msg.type === "approval") {
       renderActionBar(actionBar, msg.labels || ["Allow", "Deny"], (label) => {
         ws.send(JSON.stringify({ type: "approval", id: msg.id, decision: label }));
@@ -1739,8 +1883,40 @@ async function openSettings() {
       openLadderPlanSheet(ladderPlan);
       ws?.send(JSON.stringify({ type: "status" }));
     },
-    onBudget: openBudgetSheet,
-    budgetValue: budgetRowValue(lastBudgetSummary),
+    onCosts: openCostsSheet,
+    costsValue: budgetRowValue(lastBudgetSummary),
+    onAutonomy: () => {
+      if (ws?.readyState !== WebSocket.OPEN) {
+        setStatusMsg("Connect to host first.", true);
+        return;
+      }
+      ws.send(JSON.stringify({ type: "autonomy_get" }));
+    },
+    onTasks: () => {
+      if (ws?.readyState !== WebSocket.OPEN) {
+        setStatusMsg("Connect to host first.", true);
+        return;
+      }
+      ws.send(JSON.stringify({ type: "tasks_list" }));
+    },
+    onSearch: () => {
+      showGlobalSearchSheet(knownChats || [], (id) => {
+        activeChatId = id;
+        ws?.send(JSON.stringify({ type: "chat", id }));
+      });
+    },
+    onVoice: () => {
+      closeSheet();
+      startDuplexVoice({
+        onStatus: (s) => setStatusMsg(s),
+        onTranscript: (txt) => {
+          if (promptBox) {
+            promptBox.value = txt;
+            promptBox.dispatchEvent(new Event("input"));
+          }
+        },
+      });
+    },
     onImport: openImportSheet,
     importValue: importRowValue(lastWorkspaceScan),
     onBriefing: () => {
@@ -1942,8 +2118,8 @@ function notifyShade(title, body) {
   else if (Notification.permission !== "denied") Notification.requestPermission().then(fire);
 }
 
-async function tryPair(code, wsUrl, { silent = false, token = "" } = {}) {
-  const savedToken = token || localStorage.getItem("iris.deviceToken") || "";
+async function tryPair(code, wsUrl, { silent = false, token = "", forceCode = false } = {}) {
+  const savedToken = forceCode ? "" : token || localStorage.getItem("iris.deviceToken") || "";
   if (!savedToken && !/^\d{6}$/.test(code)) {
     if (!silent) setStatusMsg("Enter the 6-digit code from the host.", true);
     return false;
@@ -1955,9 +2131,15 @@ async function tryPair(code, wsUrl, { silent = false, token = "" } = {}) {
   if (code) localStorage.setItem("iris.pairCode", code);
   if (!silent) setStatusMsg("Connecting…");
   try {
-    const opened = await openPaired(wsUrl, code, savedToken, 8000);
+    let opened = await openPaired(wsUrl, code, savedToken, 8000);
+    // If a stale deviceToken was rejected and we have a 6-digit code, clear the stale token and pair by code.
+    if (!opened && savedToken && /^\d{6}$/.test(code)) {
+      localStorage.removeItem("iris.deviceToken");
+      opened = await openPaired(wsUrl, code, "", 8000);
+    }
     if (!opened) {
       if (!ws || ws.readyState !== WebSocket.OPEN) setConnOk(false);
+      if (!silent) setStatusMsg("Pairing rejected by host. Check the 6-digit code and host URL.", true);
       return false;
     }
     const old = ws;
@@ -1980,7 +2162,9 @@ async function tryPair(code, wsUrl, { silent = false, token = "" } = {}) {
 
 form?.addEventListener("submit", async (ev) => {
   ev.preventDefault();
-  await tryPair((codeEl?.value || "").trim(), (hostEl?.value || "").trim());
+  const rawCode = (codeEl?.value || "").replace(/\D/g, "").slice(0, 6);
+  const rawHost = (hostEl?.value || localStorage.getItem("iris.ws") || "ws://127.0.0.1:7842").trim();
+  await tryPair(rawCode, rawHost, { forceCode: true });
 });
 
 function savedRungs() {
@@ -2018,9 +2202,32 @@ function isDesktop() {
 
 /** Connects, then runs the pairing handshake: a proof when there is a token, else the six-digit code. */
 function openPaired(wsUrl, code, token, timeoutMs) {
-  return connect(wsUrl, timeoutMs).then((socket) =>
-    pairOver(socket, token ? { token } : { code }, timeoutMs),
-  );
+  const socket = new WebSocket(wsUrl);
+  socket.binaryType = "arraybuffer";
+  // Attach pairOver synchronously before "open" so an immediate host challenge frame can never be missed.
+  const pairing = pairOver(socket, token ? { token } : { code }, timeoutMs);
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => {
+      socket.close();
+      reject(new Error("timeout"));
+    }, timeoutMs);
+    socket.addEventListener(
+      "open",
+      () => {
+        clearTimeout(t);
+        resolve(pairing);
+      },
+      { once: true },
+    );
+    socket.addEventListener(
+      "error",
+      () => {
+        clearTimeout(t);
+        reject(new Error("socket error"));
+      },
+      { once: true },
+    );
+  });
 }
 
 /** Move off the tunnel only onto a real LAN address. Never onto 127.0.0.1, and never onto another tunnel. */
@@ -2139,7 +2346,7 @@ async function tryGistAddress(code, token) {
   } catch {
     /* bundled apps have no pair-code.json */
   }
-  if (!/^\d{6}$/.test(code)) {
+  if (isDesktop() || !/^\d{6}$/.test(code)) {
     try {
       const res = await fetch(`http://127.0.0.1:8787/pair-code.json?t=${Date.now()}`, {
         cache: "no-store",
@@ -2189,7 +2396,21 @@ document.getElementById("photoStrip")?.addEventListener("click", (ev) => {
 
 document.getElementById("send")?.addEventListener("click", () => {
   const text = (promptEl?.value || "").trim();
-  if (!ws || (!text && !pendingPhotos.length)) return;
+  if (!text && !pendingPhotos.length) return;
+  if (!ws || ws.readyState !== WebSocket.OPEN) {
+    if (pendingPhotos.length) {
+      setStatusMsg("Reconnecting… try sending photo in a moment.", true);
+      return;
+    }
+    promptEl.value = "";
+    promptEl.dispatchEvent(new Event("input"));
+    closeSheet();
+    queued.push({ id: `q${++qSeq}`, t: text });
+    queueRestorePending = true;
+    paintQueue();
+    setStatusMsg("Queued · waiting for connection…");
+    return;
+  }
   promptEl.value = "";
   promptEl.dispatchEvent(new Event("input"));
   closeSheet();
@@ -2212,6 +2433,8 @@ document.getElementById("send")?.addEventListener("click", () => {
 
 function startNewChat() {
   activeChatId = null;
+  lastSnapshotId = null;
+  refreshRevertTurnBtn();
   refreshChatUsagePill();
   renderChat([], itemsEl, emptyEl);
   sending = false;
@@ -2250,6 +2473,34 @@ document.getElementById("chatRepoBtn")?.addEventListener("click", openRepoPicker
 document.getElementById("chatHistoryBtn")?.addEventListener("click", openHistory);
 document.getElementById("chatRoutingBtn")?.addEventListener("click", openPresetPicker);
 document.getElementById("chatApprovalsBtn")?.addEventListener("click", openApprovalSheet);
+
+// Condensed chat view toggle
+const chatCondensedBtn = document.getElementById("chatCondensedBtn");
+if (chatCondensedBtn) {
+  chatCondensedBtn.textContent = `Condensed: ${chatCondensed ? "On" : "Off"}`;
+  chatCondensedBtn.addEventListener("click", () => {
+    chatCondensed = !chatCondensed;
+    localStorage.setItem("iris.chatCondensed", chatCondensed ? "1" : "0");
+    chatCondensedBtn.textContent = `Condensed: ${chatCondensed ? "On" : "Off"}`;
+    // Re-render current chat with new mode
+    if (lastChatMsg) {
+      const itemsEl = document.getElementById("chatItems");
+      const emptyEl = document.getElementById("chatEmpty");
+      renderChat(lastChatMsg.items || [], itemsEl, emptyEl, {
+        busy: userStopped ? false : Boolean(lastChatMsg.busy) || holdRun,
+        busySince: lastChatMsg.busySince || null,
+        activity: lastChatMsg.activity || "",
+        activeLabel: lastChatMsg.activeLabel || modelShortLabel(lastAutoModel || pickedModel || "Agent"),
+        condensed: chatCondensed,
+        onOpenFile,
+        onFixFailure,
+        onEscalate,
+        onStop,
+        runners: lastChatMsg.runners,
+      });
+    }
+  });
+}
 
 promptEl?.addEventListener("keydown", (ev) => {
   if (ev.key === "Enter" && !ev.shiftKey) {
@@ -2303,6 +2554,123 @@ document.getElementById("tabPane")?.addEventListener("click", () => {
   syncLiveModeUi();
   ws?.send(JSON.stringify({ type: "file_index" }));
   ws?.send(JSON.stringify({ type: "changes" }));
+});
+
+// The coding chat's usage pill still opens Costs, now on the Leaderboard tab.
+document.getElementById("chatUsagePill")?.addEventListener("click", () => openCostsSheet("leaderboard"));
+document.getElementById("revertTurnBtn")?.addEventListener("click", () => {
+  if (!lastSnapshotId || ws?.readyState !== WebSocket.OPEN) return;
+  ws.send(JSON.stringify({ type: "revert_turn", id: lastSnapshotId }));
+  setStatusMsg("Reverting last turn…");
+});
+document.addEventListener("click", (ev) => {
+  const btn = ev.target?.closest?.("[data-copy-code]");
+  if (!btn) return;
+  const codeEl = btn.closest("pre, .mdMermaidWrap")?.querySelector("code");
+  const text = codeEl?.textContent || "";
+  if (!text) return;
+  void navigator.clipboard?.writeText(text).then(() => {
+    const prev = btn.textContent;
+    btn.textContent = "Copied";
+    setTimeout(() => {
+      btn.textContent = prev;
+    }, 1200);
+  });
+});
+document.addEventListener("keydown", (ev) => {
+  if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "k") {
+    ev.preventDefault();
+    openCommandPalette([
+      { label: "Settings", run: openSettings },
+      { label: "Costs & Leaderboard", run: () => openCostsSheet("leaderboard") },
+      { label: "Background Tasks", run: () => ws?.send(JSON.stringify({ type: "tasks_list" })) },
+      { label: "Search All Threads", run: () => showGlobalSearchSheet(knownChats || [], (id) => { activeChatId = id; ws?.send(JSON.stringify({ type: "chat", id })); }) },
+      { label: "Natural Schedule Builder", run: () => showScheduleBuilderSheet({ onParse: (phrase) => { ws?.send(JSON.stringify({ type: "schedule_parse", phrase })); return null; } }) },
+      { label: "Export Audit Log (CSV)", run: () => ws?.send(JSON.stringify({ type: "audit_export", format: "csv" })) },
+      { label: "Workflow Canvas", run: () => showWorkflowCanvasSheet([], { onSave: (graph) => ws?.send(JSON.stringify({ type: "workflow_save", graph })) }) },
+      { label: "Multi-Model Arena", run: () => showArenaSheet({ onVote: (winnerModel, loserModel) => ws?.send(JSON.stringify({ type: "arena_vote", winnerModel, loserModel })) }) },
+    ]);
+  }
+});
+document.addEventListener("click", (ev) => {
+  const rewindBtn = ev.target?.closest?.("[data-rewind-turn]");
+  if (rewindBtn) {
+    ev.stopPropagation();
+    const id = rewindBtn.getAttribute("data-rewind-turn");
+    if (id && ws?.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: "revert_turn", id }));
+      setStatusMsg(`Rewinding to pre-turn snapshot ${id}…`);
+    }
+    return;
+  }
+  const acceptBtn = ev.target?.closest?.("[data-hunk-accept]");
+  if (acceptBtn) {
+    ev.stopPropagation();
+    const card = acceptBtn.closest(".toolCard");
+    if (card) card.classList.add("is-accepted");
+    acceptBtn.textContent = "✓ Accepted";
+    return;
+  }
+  const followBtn = ev.target?.closest?.("[data-followup]");
+  if (followBtn) {
+    ev.stopPropagation();
+    const text = followBtn.getAttribute("data-followup");
+    if (text && promptBox) {
+      promptBox.value = text;
+      document.getElementById("send")?.click();
+    }
+    return;
+  }
+  const editForkBtn = ev.target?.closest?.("[data-edit-fork]");
+  if (editForkBtn) {
+    ev.stopPropagation();
+    const raw = editForkBtn.closest(".msg")?.dataset?.rawBody || "";
+    if (promptBox) {
+      promptBox.value = raw;
+      promptBox.focus();
+      setStatusMsg("Loaded prompt for edit/fork.");
+    }
+    return;
+  }
+  const regenBtn = ev.target?.closest?.("[data-regen-msg]");
+  if (regenBtn) {
+    ev.stopPropagation();
+    const msgs = [...document.querySelectorAll("#items .msg.human")];
+    const lastPrompt = msgs[msgs.length - 1]?.dataset?.rawBody || "";
+    if (lastPrompt && promptBox) {
+      promptBox.value = lastPrompt;
+      document.getElementById("send")?.click();
+    }
+    return;
+  }
+  const artBtn = ev.target?.closest?.("[data-open-artifact]");
+  if (artBtn) {
+    ev.stopPropagation();
+    const rawText = artBtn.closest(".msg")?.dataset?.rawBody || "";
+    const art = extractRenderableArtifact(rawText) || { lang: "markdown", code: rawText };
+    openArtifactPane({
+      key: activeChatId || "default",
+      title: "Artifact & Export",
+      lang: art.lang,
+      code: art.code,
+      rawText,
+      onExport: (format, title, content) => {
+        ws?.send(JSON.stringify({ type: "export_reply", format, title, content }));
+        setStatusMsg(`Exporting ${format.toUpperCase()}…`);
+      },
+    });
+    return;
+  }
+  const revertBtn = ev.target?.closest?.("[data-hunk-revert]");
+  if (revertBtn) {
+    ev.stopPropagation();
+    const path = revertBtn.getAttribute("data-hunk-revert");
+    if (path && ws?.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: "diff_revert_file", path }));
+      revertBtn.textContent = "Reverted";
+      setStatusMsg(`Reverting ${path}…`);
+    }
+  }
 });
 
 syncLiveModeUi();

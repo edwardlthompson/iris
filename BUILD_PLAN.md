@@ -44,7 +44,7 @@ Inbox empty (`feedback-inbox`: no `fixes` / `features` / `blocked` / `security_s
 > Auto-managed. Do not hand-edit rows inside the markers.
 
 <!-- open-prs-sync:begin -->
-_No open Dependabot or Release Please PRs._
+_No open PRs._
 <!-- open-prs-sync:end -->
 
 ### Template gaps (synced)
@@ -65,7 +65,7 @@ _No UX inventory items._
 
 Standing queue for This Computer. Rows: `🔲 [AGENT][LOCAL] … — scope: path`. Finished rows move to [COMPLETED_TASKS.md](COMPLETED_TASKS.md) (2026-12-04 cleanup).
 
-Bot parity plan: [docs/specs/bot-parity-plan.md](docs/specs/bot-parity-plan.md). Its Phase 0 rows come first, in order, then the later phases in the spec's sequencing.
+Bot parity plan: [docs/specs/bot-parity-plan.md](docs/specs/bot-parity-plan.md). Feature gaps: [GAP_LIST.md](GAP_LIST.md) — **when any `[P0]`–`[P3]` row below is marked ✅ done, also mark the matching item ✅ in `GAP_LIST.md`.**
 
 <!-- local-agent-lane:begin -->
 _No local agent items._

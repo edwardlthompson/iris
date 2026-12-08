@@ -3,18 +3,29 @@ import { join, resolve } from "node:path";
 import { runLockedCommand } from "./pool-tools.js";
 import { lockedRepo } from "./workspace-lock.js";
 
-/** Pick a fast verification command matching the modified files, or null if only docs/text changed. */
+/** Pick a fast scoped verification command matching the modified files, or null if only docs/text changed. */
 export function detectFastVerifyCommand(
   changedPaths: string[],
   root = lockedRepo().path,
 ): string | null {
   const absRoot = resolve(root);
-  const hasTs = changedPaths.some((p) => /\.(ts|tsx|mts|cts)$/i.test(p));
-  const hasJs = changedPaths.some((p) => /\.(js|mjs|cjs)$/i.test(p));
+  const codeFiles = changedPaths.filter((p) => /\.(ts|tsx|mts|cts|js|mjs|cjs)$/i.test(p));
+  const hasTs = codeFiles.some((p) => /\.(ts|tsx|mts|cts)$/i.test(p));
   const hasPy = changedPaths.some((p) => /\.py$/i.test(p));
   const hasRs = changedPaths.some((p) => /\.rs$/i.test(p));
-  if (hasTs && existsSync(join(absRoot, "package.json"))) return "pnpm typecheck";
-  if (hasJs && existsSync(join(absRoot, "package.json"))) return "pnpm lint";
+  if (codeFiles.length && existsSync(join(absRoot, "package.json"))) {
+    const safeFiles = codeFiles
+      .slice(0, 8)
+      .map((f) => `"${f.replace(/"/g, "")}"`)
+      .join(" ");
+    const eslint =
+      existsSync(join(absRoot, "node_modules/.bin/eslint")) ||
+      existsSync(join(absRoot, "node_modules/.bin/eslint.cmd"));
+    if (eslint) {
+      return hasTs ? `npx eslint ${safeFiles} && pnpm typecheck` : `npx eslint ${safeFiles}`;
+    }
+    return hasTs ? "pnpm typecheck" : "pnpm lint";
+  }
   if (hasPy) return "ruff check .";
   if (hasRs && existsSync(join(absRoot, "Cargo.toml"))) return "cargo check";
   return null;

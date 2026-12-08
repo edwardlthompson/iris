@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { promisify } from "node:util";
+import { runPostEditDiagnostics } from "./pool-diagnostics.js";
 import { lockedRepo } from "./workspace-lock.js";
 import { readDiff, readNamedFile } from "./workspace-file.js";
 
@@ -27,9 +28,11 @@ function killPidTree(pid: number): void {
 export {
   deleteLockedFile,
   editLockedFile,
+  editLockedFileEdits,
   grepLockedFiles,
   listLockedFiles,
   resolveLockedPath,
+  type EditPair,
 } from "./pool-agent-tools.js";
 
 const execFileAsync = promisify(execFile);
@@ -37,7 +40,13 @@ const execFileAsync = promisify(execFile);
 function runChildWithAbort(
   command: string,
   args: string[],
-  opts: { cwd: string; shell: boolean; signal?: AbortSignal | undefined; timeoutMs?: number },
+  opts: {
+    cwd: string;
+    shell: boolean;
+    signal?: AbortSignal | undefined;
+    timeoutMs?: number;
+    onOutputChunk?: ((chunk: string) => void) | undefined;
+  },
 ): Promise<string> {
   return new Promise((resolvePromise) => {
     if (opts.signal?.aborted) {
@@ -78,7 +87,9 @@ function runChildWithAbort(
     }, opts.timeoutMs ?? 120_000);
 
     const append = (chunk: Buffer) => {
-      if (out.length < 16_000) out += chunk.toString("utf8");
+      const s = chunk.toString("utf8");
+      if (out.length < 16_000) out += s;
+      opts.onOutputChunk?.(s);
     };
     child.stdout?.on("data", append);
     child.stderr?.on("data", append);
@@ -162,6 +173,7 @@ export async function runLockedCommand(
     turbo?: boolean | undefined;
     allowWorktree?: boolean | undefined;
     signal?: AbortSignal | undefined;
+    onOutputChunk?: ((chunk: string) => void) | undefined;
   },
 ): Promise<string> {
   if (!opts?.allowWorktree && resolve(root) !== resolve(lockedRepo().path))
@@ -169,7 +181,12 @@ export async function runLockedCommand(
   if (opts?.turbo) {
     const trimmed = cmd.trim();
     if (!trimmed) return "Rejected: empty command.";
-    return runChildWithAbort(trimmed, [], { cwd: root, shell: true, signal: opts.signal });
+    return runChildWithAbort(trimmed, [], {
+      cwd: root,
+      shell: true,
+      signal: opts.signal,
+      onOutputChunk: opts.onOutputChunk,
+    });
   }
   const argv = matchCommand(cmd);
   if (!argv) return "Rejected: command is not allowlisted.";
@@ -177,6 +194,7 @@ export async function runLockedCommand(
     cwd: root,
     shell: process.platform === "win32",
     signal: opts?.signal,
+    onOutputChunk: opts?.onOutputChunk,
   });
 }
 
@@ -208,7 +226,8 @@ export async function writeLockedFile(
     await mkdir(dirname(absTarget), { recursive: true });
     await writeFile(absTarget, content, "utf8");
     const lines = content.split(/\r?\n/).length;
-    return `Wrote ${clean} (${lines} lines)`;
+    const diag = await runPostEditDiagnostics(clean, absTarget, root);
+    return `Wrote ${clean} (${lines} lines)${diag}`;
   } catch (err) {
     return `Write failed: ${err instanceof Error ? err.message : String(err)}`.slice(0, 500);
   }
@@ -217,7 +236,7 @@ export async function writeLockedFile(
 export function fileWindow(text: string, startArg?: string, countArg?: string): string {
   const lines = text.split(/\r?\n/);
   const start = Math.min(lines.length, Math.max(1, Number(startArg) || 1));
-  const count = Math.min(400, Math.max(1, Number(countArg) || 200));
+  const count = Math.min(800, Math.max(1, Number(countArg) || 250));
   const slice = lines.slice(start - 1, start - 1 + count);
   const end = start + slice.length - 1;
   const body = slice.map((line, i) => `${start + i}|${line}`).join("\n");
@@ -264,6 +283,19 @@ export const POOL_TOOLS = [
   {
     type: "function",
     function: {
+      name: "get_outline",
+      description:
+        "List top-level functions, classes, exports, and line numbers of a file in the locked repo before reading specific line windows.",
+      parameters: {
+        type: "object",
+        properties: { path: { type: "string" } },
+        required: ["path"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "git_diff",
       description: "Show the git diff in the locked repo",
       parameters: { type: "object", properties: { path: { type: "string" } } },
@@ -282,15 +314,26 @@ export const POOL_TOOLS = [
     function: {
       name: "edit_file",
       description:
-        "Replace an exact target snippet in an existing file inside the locked repo with replacement text. Prefer this over propose_patch for targeted edits.",
+        "Replace exact target snippet(s) in an existing file inside the locked repo. Pass target + replacement for one edit, or edits: [{ target, replacement }, ...] to apply multiple edits in a single atomic call.",
       parameters: {
         type: "object",
         properties: {
           path: { type: "string" },
           target: { type: "string" },
           replacement: { type: "string" },
+          edits: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                target: { type: "string" },
+                replacement: { type: "string" },
+              },
+              required: ["target", "replacement"],
+            },
+          },
         },
-        required: ["path", "target", "replacement"],
+        required: ["path"],
       },
     },
   },
@@ -342,12 +385,144 @@ export const POOL_TOOLS = [
     function: {
       name: "grep_search",
       description:
-        "Search for an exact text/symbol string across the locked repo using git grep. Returns matching file:line:text lines.",
+        "Search across the locked repo using extended regex (e.g. 'foo|bar') or plain text via git grep. Returns matching file:line:text lines.",
       parameters: {
         type: "object",
         properties: {
           query: { type: "string" },
           path: { type: "string" },
+        },
+        required: ["query"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "find_references",
+      description:
+        "Find definitions and call-site references for a symbol name across the locked repo (filtering out comment lines).",
+      parameters: {
+        type: "object",
+        properties: {
+          symbol: { type: "string" },
+          path: { type: "string" },
+        },
+        required: ["symbol"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "lsp_symbol",
+      description:
+        "TypeScript/JS Language Server queries: hover type/signature, go_to_definition, or rename_symbol across the locked repo.",
+      parameters: {
+        type: "object",
+        properties: {
+          action: { type: "string", enum: ["hover", "go_to_definition", "rename_symbol"] },
+          path: { type: "string" },
+          line: { type: "number" },
+          column: { type: "number" },
+          newName: { type: "string" },
+        },
+        required: ["action", "path", "line", "column"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "inspect_document",
+      description:
+        "Inspect PDF, DOCX, XLSX text/tables, or compare two images (`comparePath`) inside the locked repo.",
+      parameters: {
+        type: "object",
+        properties: {
+          path: { type: "string" },
+          comparePath: { type: "string" },
+        },
+        required: ["path"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "atomic_edit",
+      description:
+        "Apply cross-file edits atomically: if any file fails to match, all modified files roll back.",
+      parameters: {
+        type: "object",
+        properties: {
+          edits: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                path: { type: "string" },
+                target: { type: "string" },
+                replacement: { type: "string" },
+                startLine: { type: "number" },
+                endLine: { type: "number" },
+              },
+              required: ["path", "replacement"],
+            },
+          },
+        },
+        required: ["edits"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "git_helper",
+      description:
+        "Git commit, create GitHub PR (`create_pr`), or list merge conflicts (`conflicts`).",
+      parameters: {
+        type: "object",
+        properties: {
+          action: { type: "string", enum: ["commit", "create_pr", "conflicts"] },
+          message: { type: "string" },
+          title: { type: "string" },
+          body: { type: "string" },
+          files: { type: "array", items: { type: "string" } },
+        },
+        required: ["action"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "notebook_edit",
+      description:
+        "Read, edit, add, or delete cells in a `.ipynb` Jupyter Notebook inside the locked repo.",
+      parameters: {
+        type: "object",
+        properties: {
+          action: { type: "string", enum: ["read", "edit_cell", "add_cell", "delete_cell"] },
+          path: { type: "string" },
+          cellIndex: { type: "number" },
+          cellType: { type: "string", enum: ["code", "markdown"] },
+          source: { type: "string" },
+        },
+        required: ["action", "path"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "semantic_search",
+      description:
+        "Natural-language code search over tracked files in the locked repo when you don't know the exact symbol name.",
+      parameters: {
+        type: "object",
+        properties: {
+          query: { type: "string" },
         },
         required: ["query"],
       },
@@ -496,13 +671,86 @@ export const POOL_TOOLS = [
       },
     },
   },
+  {
+    type: "function",
+    function: {
+      name: "browser_action",
+      description:
+        "Control a headless browser (navigate, extract text, click, fill, screenshot) for JS-rendered pages or local web previews.",
+      parameters: {
+        type: "object",
+        properties: {
+          action: {
+            type: "string",
+            enum: ["navigate", "extract", "click", "fill", "screenshot", "verify_ui", "takeover"],
+          },
+          url: { type: "string" },
+          selector: { type: "string" },
+          text: { type: "string" },
+          waitMs: { type: "number" },
+        },
+        required: ["action"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "load_skill",
+      description:
+        "Load the full SKILL.md instructions for a discovered local or workspace skill by name.",
+      parameters: {
+        type: "object",
+        properties: { name: { type: "string" } },
+        required: ["name"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "device_action",
+      description:
+        "Invoke an action on the user's connected Desktop/Android device (clipboard_read, open_url, notify).",
+      parameters: {
+        type: "object",
+        properties: {
+          action: { type: "string", enum: ["clipboard_read", "open_url", "notify"] },
+          url: { type: "string" },
+          text: { type: "string" },
+        },
+        required: ["action"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "shell_session",
+      description:
+        "Manage persistent background shell sessions (start, read, send_input, kill, list) for dev servers, watchers, or interactive commands.",
+      parameters: {
+        type: "object",
+        properties: {
+          action: { type: "string", enum: ["start", "read", "send_input", "kill", "list"] },
+          command: { type: "string" },
+          sessionId: { type: "string" },
+          input: { type: "string" },
+        },
+        required: ["action"],
+      },
+    },
+  },
 ];
 
-/** Safe tool subset for Chat / Grok bots (web lookup, memory, and sandboxed per-bot PC workspace + commands). */
+/** Safe tool subset for Chat / Grok bots (web lookup, browser, skills, memory, and sandboxed per-bot PC workspace + commands). */
 export const CHAT_ONLY_TOOLS = POOL_TOOLS.filter((t) =>
   [
     "web_search",
     "web_fetch",
+    "browser_action",
+    "load_skill",
+    "device_action",
     "save_memory",
     "list_files",
     "read_file",

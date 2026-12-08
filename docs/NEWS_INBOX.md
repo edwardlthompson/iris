@@ -292,8 +292,8 @@ Catch-up for Nov 17–18 (the daily brief did not run those mornings).
 
 **Tasks for the planning agent**
 
-- [ ] Add a short troubleshooting note (docs and the PWA's connection-failed help) that Chrome's ML-KEM key share splits the TLS ClientHello across two packets and some older firewalls/DPI boxes reset those connections; the workaround is another browser, a different network, or a Cloudflare/Tailscale path. Label: `[AGENT][LOCAL]` · Priority: P3 · https://blog.google/chromium/advancing-our-amazing-bet-on-asymmetric/
-- [ ] Review Freehand's design (one bash tool, editable memory file, per-turn cost/time meter) and decide whether Iris's cost chip should show per-turn cost and time for each leg, and whether a thin-harness frontier-model route belongs in the cost-aware routing presets. Label: `[AGENT][LOCAL]` · Priority: P3 · https://arxiv.org/abs/2612.02442
+- [x] Add a short troubleshooting note (docs and the PWA's connection-failed help) that Chrome's ML-KEM key share splits the TLS ClientHello across two packets and some older firewalls/DPI boxes reset those connections; the workaround is another browser, a different network, or a Cloudflare/Tailscale path. Label: `[AGENT][LOCAL]` · Priority: P3 · https://blog.google/chromium/advancing-our-amazing-bet-on-asymmetric/ (synced to BUILD_PLAN)
+- [x] Review Freehand's design (one bash tool, editable memory file, per-turn cost/time meter) and decide whether Iris's cost chip should show per-turn cost and time for each leg, and whether a thin-harness frontier-model route belongs in the cost-aware routing presets. Label: `[AGENT][LOCAL]` · Priority: P3 · https://arxiv.org/abs/2612.02442 (synced to BUILD_PLAN)
 
 ## 2026-12-07
 

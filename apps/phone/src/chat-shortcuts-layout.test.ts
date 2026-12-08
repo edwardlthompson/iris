@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { IMPORT_INTRO, importSheetHtml } from "../www/import-sheet.js";
-import { budgetSheetHtml } from "../www/budget-ui.js";
+import { budgetSectionHtml } from "../www/costs-sheet.js";
 
 const www = join(dirname(fileURLToPath(import.meta.url)), "..", "www");
 const html = readFileSync(join(www, "index.html"), "utf8");
@@ -26,10 +26,10 @@ describe("Settings no longer carries what has a home elsewhere", () => {
     expect(settings).not.toMatch(/onBots|onDiff|onNew/);
   });
 
-  it("keeps Budget and Import, each with a plain guide line and a current value", () => {
-    expect(settings).toContain('["Budget", "monthly cap, savings, quiet hours"');
+  it("keeps Costs and Import, each with a plain guide line and a current value", () => {
+    expect(settings).toContain('["Costs", "spend leaderboard, monthly cap, savings, quiet hours"');
     expect(settings).toContain('["Import", "pull CLIs, rules, MCP into Iris"');
-    expect(settings).toMatch(/row\("budget", "Budget", budgetValue/);
+    expect(settings).toMatch(/row\("costs", "Costs", costsValue/);
     expect(settings).toMatch(/row\("import", "Import", importValue/);
   });
 });
@@ -126,8 +126,8 @@ describe("Import sheet explains itself and always has working buttons", () => {
   });
 });
 
-describe("Budget sheet is split into labelled sections", () => {
-  const out = budgetSheetHtml({ spentUsd: 5, pctUsed: 20, savedUsd30d: 14.5, turns30d: 18 });
+describe("Costs sheet's Budget section is split into labelled sections", () => {
+  const out = budgetSectionHtml({ spentUsd: 5, pctUsed: 20, savedUsd30d: 14.5, turns30d: 18 });
 
   it("names each section and says what Budget does", () => {
     for (const head of ["This month", "Monthly spend cap", "Savings", "Quiet hours", "Setup"]) {

@@ -34,6 +34,21 @@ describe("images tab model", () => {
     expect(choices.map((c) => c.id)).toEqual(["auto", "comfyui", "cloud-x"]);
     expect(choices[1]?.detail).toBe("This computer · free");
     expect(choices[2]?.detail).toBe("Cloud · $0.04 an image");
+
+    const labeled = engineChoices({
+      engines: [
+        { id: "comfyui", kind: "local", health: "healthy", priceUsd: 0, censored: true },
+        {
+          id: "venice-lustify-v8",
+          kind: "cloud",
+          health: "healthy",
+          priceUsd: 0.01,
+          censored: false,
+        },
+      ],
+    });
+    expect(labeled[1]?.detail).toBe("Censored · This computer · free");
+    expect(labeled[2]?.detail).toBe("Uncensored · Cloud · $0.01 an image");
   });
 
   it("shows the empty state and blocks Generate when no engine answers", () => {

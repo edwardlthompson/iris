@@ -4,6 +4,11 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { readRepoMemory } from "./repo-memory.js";
+import { readAgentProfiles } from "./agent-profile.js";
+import { discoverSkills } from "./skill-loader.js";
+import { buildRepoMap } from "./pool-repomap.js";
+import { loadScopedRules } from "./pool-rules.js";
+import { readIdeFlowContext } from "./ide-flow.js";
 import { lockedRepo } from "./workspace-lock.js";
 
 const execFileAsync = promisify(execFile);
@@ -27,13 +32,18 @@ function irisDir(): string {
 export async function buildRepoContext(root = lockedRepo().path): Promise<string> {
   const absRoot = resolve(root);
   const parts: string[] = [`Locked repo: ${absRoot}`];
-  const [branchRes, statusRes] = await Promise.all([
+  const [branchRes, statusRes, filesRes] = await Promise.all([
     execFileAsync("git", ["rev-parse", "--abbrev-ref", "HEAD"], {
       cwd: absRoot,
       windowsHide: true,
       timeout: 5_000,
     }).catch(() => null),
     execFileAsync("git", ["status", "--short"], {
+      cwd: absRoot,
+      windowsHide: true,
+      timeout: 5_000,
+    }).catch(() => null),
+    execFileAsync("git", ["ls-files"], {
       cwd: absRoot,
       windowsHide: true,
       timeout: 5_000,
@@ -46,6 +56,12 @@ export async function buildRepoContext(root = lockedRepo().path): Promise<string
     const more = lines.length > 20 ? `\n…(+${lines.length - 20} more)` : "";
     parts.push(`Modified files:\n${shown}${more}`);
   }
+  const tracked = filesRes?.stdout.trim().split(/\r?\n/).filter(Boolean) ?? [];
+  if (tracked.length) {
+    const sample = tracked.slice(0, 60).join(", ");
+    const more = tracked.length > 60 ? ` …(+${tracked.length - 60} more)` : "";
+    parts.push(`Repo files (${tracked.length}): ${sample}${more}`);
+  }
   const agentsPath = join(absRoot, "AGENTS.md");
   if (existsSync(agentsPath)) {
     try {
@@ -57,6 +73,23 @@ export async function buildRepoContext(root = lockedRepo().path): Promise<string
   }
   const mem = readRepoMemory(absRoot);
   if (mem) parts.push(`Saved project memory:\n${mem}`);
+  const profiles = readAgentProfiles({ repoRoot: absRoot });
+  if (profiles) parts.push(profiles);
+  const skills = discoverSkills(absRoot);
+  if (skills.length) {
+    parts.push(
+      `Available SKILL.md packages (use load_skill to read):\n${skills
+        .slice(0, 20)
+        .map((s) => `- ${s.name}: ${s.description}`)
+        .join("\n")}`,
+    );
+  }
+  const map = await buildRepoMap(absRoot).catch(() => "");
+  if (map) parts.push(`PageRank repo map (key files & exported symbols):\n${map}`);
+  const scopedRules = loadScopedRules(absRoot, tracked.slice(0, 120));
+  if (scopedRules) parts.push(`Scoped workspace rules (.iris/rules/*.mdc):\n${scopedRules}`);
+  const ideFlow = await readIdeFlowContext().catch(() => "");
+  if (ideFlow) parts.push(`Active IDE flow:\n${ideFlow}`);
   return parts.join("\n\n");
 }
 

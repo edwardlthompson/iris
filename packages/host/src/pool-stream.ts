@@ -1,6 +1,10 @@
 import { CHAT_ONLY_TOOLS, POOL_TOOLS } from "./pool-tools.js";
 
-export type StreamToolCall = { id: string; function: { name: string; arguments: string } };
+export type StreamToolCall = {
+  id: string;
+  type?: "function";
+  function: { name: string; arguments: string };
+};
 
 export type PoolStepResult = {
   ok: boolean;
@@ -23,6 +27,28 @@ const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
 
 function toolName(tool: unknown): string {
   return (tool as { function?: { name?: string } }).function?.name ?? "";
+}
+
+function withPrefixCache(
+  messages: unknown[],
+  tools: unknown[],
+): { messages: unknown[]; tools: unknown[] } {
+  const cachedMessages = messages.map((m, idx) => {
+    const msg = m as { role?: string; content?: unknown };
+    if (idx === 0 && msg.role === "system" && typeof msg.content === "string") {
+      return {
+        ...msg,
+        content: [{ type: "text", text: msg.content, cache_control: { type: "ephemeral" } }],
+      };
+    }
+    return m;
+  });
+  const cachedTools = tools.map((t, idx) =>
+    idx === tools.length - 1
+      ? { ...(t as Record<string, unknown>), cache_control: { type: "ephemeral" } }
+      : t,
+  );
+  return { messages: cachedMessages, tools: cachedTools };
 }
 const RETRY_DELAYS_MS = [1500, 4000];
 
@@ -56,6 +82,7 @@ export async function postPoolStream(opts: {
   extraTools?: readonly unknown[] | undefined;
   /** Tool names left out of this call, such as the web tools when a bot's web search is off. */
   omitTools?: readonly string[] | undefined;
+  reasoningEffort?: "low" | "medium" | "high" | undefined;
   abortSignal?: AbortSignal | undefined;
   onDelta?: ((text: string, kind: "thought" | "text") => void) | undefined;
 }): Promise<PoolStepResult> {
@@ -65,9 +92,14 @@ export async function postPoolStream(opts: {
     ...(opts.extraTools ?? []),
   ].filter((tool) => !omit.has(toolName(tool)));
   let res!: Response;
+  let useReasoning = Boolean(opts.reasoningEffort);
+  let useCacheControl = true;
   for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt += 1) {
     const timeout = AbortSignal.timeout(180_000);
     const signal = opts.abortSignal ? AbortSignal.any([opts.abortSignal, timeout]) : timeout;
+    const payload = useCacheControl
+      ? withPrefixCache(opts.messages, activeTools)
+      : { messages: opts.messages, tools: activeTools };
     res = await fetch(`${opts.base}/v1/chat/completions`, {
       method: "POST",
       signal,
@@ -77,12 +109,21 @@ export async function postPoolStream(opts: {
       },
       body: JSON.stringify({
         model: opts.model,
-        messages: opts.messages,
+        messages: payload.messages,
         stream: true,
         stream_options: { include_usage: true },
-        ...(opts.tools ? { tools: activeTools } : {}),
+        ...(useReasoning && opts.reasoningEffort ? { reasoning_effort: opts.reasoningEffort } : {}),
+        ...(opts.tools ? { tools: payload.tools } : {}),
       }),
     });
+    if (res.status === 400 && useCacheControl) {
+      useCacheControl = false;
+      continue;
+    }
+    if (res.status === 400 && useReasoning) {
+      useReasoning = false;
+      continue;
+    }
     if (!RETRYABLE_STATUS.has(res.status) || attempt === RETRY_DELAYS_MS.length) break;
     await sleepAbortable(RETRY_DELAYS_MS[attempt]!, opts.abortSignal);
   }
@@ -122,6 +163,7 @@ export async function postPoolStream(opts: {
       content: typeof msg?.content === "string" ? msg.content : "",
       toolCalls: (msg?.tool_calls || []).map((c, idx) => ({
         id: c.id || `call_${idx}`,
+        type: "function",
         function: { name: c.function?.name || "", arguments: c.function?.arguments || "" },
       })),
       inputTokens: json.usage?.prompt_tokens ?? 0,
@@ -155,6 +197,87 @@ export async function postPoolStream(opts: {
     lastEmit = now;
   };
 
+  const processLine = (line: string): PoolStepResult | null => {
+    if (!line.startsWith("data:")) return null;
+    const payload = line.slice(5).trim();
+    if (!payload || payload === "[DONE]") return null;
+    let chunk: {
+      model?: string;
+      error?: { message?: string; code?: number; type?: string };
+      usage?: { prompt_tokens?: number; completion_tokens?: number };
+      choices?: Array<{
+        finish_reason?: string | null;
+        delta?: {
+          content?: string;
+          reasoning_content?: string;
+          tool_calls?: Array<{
+            index?: number;
+            id?: string;
+            function?: { name?: string; arguments?: string };
+          }>;
+        };
+      }>;
+    };
+    try {
+      chunk = JSON.parse(payload);
+    } catch {
+      return null;
+    }
+    if (chunk.error) {
+      const status = typeof chunk.error.code === "number" ? chunk.error.code : 502;
+      return {
+        ok: false,
+        status,
+        errorText: chunk.error.message || JSON.stringify(chunk.error),
+        model: resolvedModel,
+        content,
+        toolCalls: [],
+        inputTokens,
+        outputTokens,
+        costUsd: costHdr,
+        finishReason: finishReason || "error",
+        usageMissing: !sawUsage,
+      };
+    }
+    if (chunk.model) resolvedModel = chunk.model;
+    if (chunk.usage) {
+      sawUsage = true;
+      inputTokens = chunk.usage.prompt_tokens ?? inputTokens;
+      outputTokens = chunk.usage.completion_tokens ?? outputTokens;
+    }
+    if (chunk.choices?.[0]?.finish_reason) finishReason = chunk.choices[0].finish_reason;
+    const delta = chunk.choices?.[0]?.delta;
+    if (!delta) return null;
+    if (delta.reasoning_content) {
+      if (pendingKind !== "thought") flushDelta(true);
+      pendingKind = "thought";
+      pendingText += delta.reasoning_content;
+      flushDelta();
+    }
+    if (delta.content) {
+      if (pendingKind !== "text") flushDelta(true);
+      pendingKind = "text";
+      content += delta.content;
+      pendingText += delta.content;
+      flushDelta();
+    }
+    if (delta.tool_calls) {
+      for (const tc of delta.tool_calls) {
+        const idx = tc.index ?? 0;
+        const cur = callMap.get(idx) ?? {
+          id: tc.id || `call_${idx}`,
+          type: "function" as const,
+          function: { name: "", arguments: "" },
+        };
+        if (tc.id) cur.id = tc.id;
+        if (tc.function?.name) cur.function.name += tc.function.name;
+        if (tc.function?.arguments) cur.function.arguments += tc.function.arguments;
+        callMap.set(idx, cur);
+      }
+    }
+    return null;
+  };
+
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
@@ -164,66 +287,13 @@ export async function postPoolStream(opts: {
       const line = buf.slice(0, nl).trim();
       buf = buf.slice(nl + 1);
       nl = buf.indexOf("\n");
-      if (!line.startsWith("data:")) continue;
-      const payload = line.slice(5).trim();
-      if (!payload || payload === "[DONE]") continue;
-      let chunk: {
-        model?: string;
-        usage?: { prompt_tokens?: number; completion_tokens?: number };
-        choices?: Array<{
-          finish_reason?: string | null;
-          delta?: {
-            content?: string;
-            reasoning_content?: string;
-            tool_calls?: Array<{
-              index?: number;
-              id?: string;
-              function?: { name?: string; arguments?: string };
-            }>;
-          };
-        }>;
-      };
-      try {
-        chunk = JSON.parse(payload);
-      } catch {
-        continue;
-      }
-      if (chunk.model) resolvedModel = chunk.model;
-      if (chunk.usage) {
-        sawUsage = true;
-        inputTokens = chunk.usage.prompt_tokens ?? inputTokens;
-        outputTokens = chunk.usage.completion_tokens ?? outputTokens;
-      }
-      if (chunk.choices?.[0]?.finish_reason) finishReason = chunk.choices[0].finish_reason;
-      const delta = chunk.choices?.[0]?.delta;
-      if (!delta) continue;
-      if (delta.reasoning_content) {
-        if (pendingKind !== "thought") flushDelta(true);
-        pendingKind = "thought";
-        pendingText += delta.reasoning_content;
-        flushDelta();
-      }
-      if (delta.content) {
-        if (pendingKind !== "text") flushDelta(true);
-        pendingKind = "text";
-        content += delta.content;
-        pendingText += delta.content;
-        flushDelta();
-      }
-      if (delta.tool_calls) {
-        for (const tc of delta.tool_calls) {
-          const idx = tc.index ?? 0;
-          const cur = callMap.get(idx) ?? {
-            id: tc.id || `call_${idx}`,
-            function: { name: "", arguments: "" },
-          };
-          if (tc.id) cur.id = tc.id;
-          if (tc.function?.name) cur.function.name += tc.function.name;
-          if (tc.function?.arguments) cur.function.arguments += tc.function.arguments;
-          callMap.set(idx, cur);
-        }
-      }
+      const errRes = processLine(line);
+      if (errRes) return errRes;
     }
+  }
+  if (buf.trim()) {
+    const errRes = processLine(buf.trim());
+    if (errRes) return errRes;
   }
   flushDelta(true);
   const toolCalls = [...callMap.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v);

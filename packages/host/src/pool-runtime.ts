@@ -1,9 +1,10 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import path from "node:path";
+import path, { resolve } from "node:path";
 import {
   applyLockedDiff,
   deleteLockedFile,
   editLockedFile,
+  editLockedFileEdits,
   execPoolTool,
   grepLockedFiles,
   listLockedFiles,
@@ -19,6 +20,39 @@ import {
   pickEscalationModel,
 } from "./pool-context.js";
 import { postPoolStream } from "./pool-stream.js";
+import { compactMessages } from "./pool-compact.js";
+import { compressToolOutput } from "./pool-output.js";
+import { findReferencesInRepo } from "./pool-symbols.js";
+import { runLspTool, type LspInput } from "./pool-lsp.js";
+import { runNotebookTool, type NotebookInput } from "./pool-notebook.js";
+import { inspectDocumentTool } from "./pool-doc-inspect.js";
+import {
+  atomicCrossFileEdit,
+  editFileLineRange,
+  runGitHelper,
+  type AtomicFileOp,
+} from "./pool-atomic.js";
+import { checkFileGuard, recordFileRead } from "./pool-rules.js";
+import { captureStepSnapshot } from "./turn-snapshot.js";
+import { outlineLockedFile } from "./pool-outline.js";
+import { semanticCodeSearch } from "./pool-semantic.js";
+import { captureTurnSnapshot } from "./turn-snapshot.js";
+import { summarizeWithSidecar } from "./pool-sidecar.js";
+import { inspectEndOfTurnDiff } from "./pool-sanity.js";
+import { distillPlaybookLesson } from "./pool-playbook.js";
+import { compactBotHistory } from "./bot-compact.js";
+import { recordHarnessScore } from "./self-bench.js";
+import { runBrowserAction, type BrowserActionInput } from "./pool-browser.js";
+import { loadSkillContent } from "./skill-loader.js";
+import { requestNodeAction, type NodeActionKind } from "./node-actions.js";
+import {
+  killShellSession,
+  listShellSessions,
+  readShellSession,
+  sendShellInput,
+  startShellSession,
+} from "./pool-shells.js";
+import { evaluateCommandPolicy, runLifecycleHook } from "./pool-policy.js";
 import { classifyQuotaText, QuotaLimitError } from "./quota-failure.js";
 import { runAutoVerify } from "./pool-verify.js";
 import { webFetchUrl, webSearchDocs } from "./pool-web.js";
@@ -28,12 +62,14 @@ import { recordRoutingSavings } from "./budget-guard.js";
 import { appendBotMemory, botMemoryPrompt } from "./bot-memory.js";
 import { readBotThread } from "./bot-threads.js";
 import { appendRepoMemory } from "./repo-memory.js";
-import { findSymbolInRepo } from "./symbol-index.js";
+import { findSymbolInRepo, prefetchRelevantContext } from "./symbol-index.js";
 import { lockedRepo } from "./workspace-lock.js";
 import { BOT_TOOLS, BOT_TOOL_NOTE } from "./bot-tool-defs.js";
 import { botToolKind, needsPhoneApproval, type ApprovalLevel } from "./approval-ladder.js";
 import { BOT_TOOL_NAMES, runBotToolCall, type BotToolContext } from "./bot-peer-tools.js";
 import { watchTurnLimit, type TurnClock } from "./turn-clock.js";
+import { fetchVeniceLiveInventory, veniceMeterFromBalance } from "./venice-featured.js";
+import { readVeniceKey } from "./venice-key.js";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -179,11 +215,47 @@ export async function probePoolStatus(opts?: { fresh?: boolean }): Promise<PoolS
     }
     const body = (await res.json()) as { data?: Array<{ id?: string }> };
     const models = (body.data ?? []).map((m) => m.id || "").filter(Boolean);
+    const veniceKey = !cfg.pools || cfg.pools.includes("venice") ? readVeniceKey(irisDir()) : "";
+    const veniceLive = veniceKey
+      ? await fetchVeniceLiveInventory(veniceKey).catch(() => null)
+      : null;
+    const def = cfg.defaultModel || models[0] || null;
+    if (veniceKey) {
+      const usd = veniceLive?.usdBalance ?? null;
+      const diem = veniceLive?.diemBalance ?? null;
+      const bundled = veniceLive?.bundledCredits ?? null;
+      const hasKnownBalance = usd != null || diem != null || bundled != null;
+      const hasCredit = !hasKnownBalance || (usd ?? 0) > 0 || (diem ?? 0) > 0 || (bundled ?? 0) > 0;
+      const permitted = veniceLive?.accessPermitted !== false;
+      const meter = veniceMeterFromBalance(usd);
+      const rem =
+        !permitted || !hasCredit
+          ? 0
+          : (diem ?? 0) > 0 || (bundled ?? 0) > 0
+            ? Math.max(meter.d7Left ?? 100, 100)
+            : (meter.d7Left ?? 100);
+      const balLabel =
+        usd != null
+          ? `$${usd.toFixed(2)} USD${(diem ?? 0) > 0 ? ` · ${diem!.toFixed(2)} DIEM` : ""}`
+          : (diem ?? 0) > 0
+            ? `${diem!.toFixed(2)} DIEM`
+            : "Venice live";
+      const out: PoolStatus = {
+        configured: true,
+        connected: true,
+        models,
+        defaultModel: def,
+        remainingPct: rem,
+        summary: `${balLabel} · ${models.length} models`,
+        disabledReason: permitted && hasCredit ? null : "insufficient_balance",
+      };
+      poolStatusCache = { key: cacheKey, at: Date.now(), status: out, ttlMs: POOL_STATUS_TTL_MS };
+      return out;
+    }
     const spend = readSpend();
     const cap =
       typeof cfg.monthlyCapUsd === "number" && cfg.monthlyCapUsd > 0 ? cfg.monthlyCapUsd : null;
     const rem = cap ? Math.max(0, Math.round(((cap - spend.spentUsd) / cap) * 100)) : 100;
-    const def = cfg.defaultModel || models[0] || null;
     const out: PoolStatus = {
       configured: true,
       connected: true,
@@ -226,8 +298,12 @@ type ChatMessage = {
 
 const READ_ONLY_TOOLS = new Set([
   "read_file",
+  "get_outline",
+  "load_skill",
   "grep_search",
   "find_symbol",
+  "find_references",
+  "semantic_search",
   "list_files",
   "git_diff",
   "web_search",
@@ -268,26 +344,6 @@ export function clearPoolSession(chatKey?: string): void {
   if (chatKey) s.delete(chatKey);
   else s.clear();
   persistPoolSessions(s);
-}
-
-/** Keep total context well under model limits by trimming older tool outputs while keeping recent steps intact. */
-function pruneMessages(messages: ChatMessage[], maxChars = 90_000): void {
-  const size = () =>
-    messages.reduce(
-      (sum, m) =>
-        sum +
-        (typeof m.content === "string" ? m.content.length : JSON.stringify(m.content || "").length),
-      0,
-    );
-  if (size() <= maxChars) return;
-  const keepTail = 8;
-  for (let i = 1; i < Math.max(1, messages.length - keepTail); i += 1) {
-    const m = messages[i];
-    if (m?.role === "tool" && typeof m.content === "string" && m.content.length > 500) {
-      m.content = `${m.content.slice(0, 400)}\n…[trimmed older tool output]`;
-      if (size() <= maxChars) break;
-    }
-  }
 }
 
 function saveSessionTurn(
@@ -423,25 +479,42 @@ export async function runPoolTurn(
   usage: PoolTurnUsage;
   /** Set when the run stopped at a step that needs approval: that step, for the thread. */
   heldFor?: string;
+  /** Pre-turn git tree snapshot id when files were modified, enabling 1-tap revert. */
+  snapshotId?: string;
 }> {
   const cfg = readPoolConfig();
   if (!cfg || cfg.enabled === false) throw new Error("LiteLLM pool is not configured");
-  const spend = readSpend();
-  if (
-    typeof cfg.monthlyCapUsd === "number" &&
-    cfg.monthlyCapUsd > 0 &&
-    spend.spentUsd >= cfg.monthlyCapUsd
-  ) {
-    throw new Error(`Monthly pool cap ($${cfg.monthlyCapUsd}) reached`);
-  }
   const base = (cfg.proxyUrl || "http://127.0.0.1:4000").replace(/\/$/, "");
   const key = readPoolMasterKey();
   const status = await probePoolStatus();
   const rawModel = (modelId || "").replace(/^pool:/, "").trim();
-  let model =
-    rawModel && rawModel !== "default"
-      ? rawModel
-      : status.defaultModel || status.models[0] || "venice/default";
+  const validModelId = rawModel && rawModel !== "default" && !/\s/.test(rawModel);
+  let model = validModelId ? rawModel : status.defaultModel || status.models[0] || "venice/default";
+  const veniceKey = readVeniceKey(irisDir());
+  const useLiveVenice = Boolean(veniceKey) && !model.startsWith("openrouter/");
+  if (useLiveVenice) {
+    const live = await fetchVeniceLiveInventory(veniceKey).catch(() => null);
+    if (live) {
+      const hasBal =
+        (live.usdBalance ?? 0) > 0 || (live.diemBalance ?? 0) > 0 || (live.bundledCredits ?? 0) > 0;
+      const hasKnown =
+        live.usdBalance != null || live.diemBalance != null || live.bundledCredits != null;
+      if (live.accessPermitted === false || (hasKnown && !hasBal)) {
+        throw new Error(
+          `Venice balance is exhausted ($${(live.usdBalance ?? 0).toFixed(2)} USD / ${(live.diemBalance ?? 0).toFixed(2)} DIEM). Top up at venice.ai/settings/api.`,
+        );
+      }
+    }
+  } else {
+    const spend = readSpend();
+    if (
+      typeof cfg.monthlyCapUsd === "number" &&
+      cfg.monthlyCapUsd > 0 &&
+      spend.spentUsd >= cfg.monthlyCapUsd
+    ) {
+      throw new Error(`Monthly pool cap ($${cfg.monthlyCapUsd}) reached`);
+    }
+  }
   const sessions = getSessions();
   if (opts?.newChat && opts.chatKey) {
     sessions.delete(opts.chatKey);
@@ -481,27 +554,40 @@ export async function runPoolTurn(
 
   let history = opts?.chatKey ? (sessions.get(opts.chatKey) ?? []) : [];
   if (history.length === 0 && opts?.botMemoryId) {
-    history = readBotThread(opts.botMemoryId, 500)
-      .filter((e) => (e.role === "user" || e.role === "bot") && e.text)
-      .map((e) => ({
+    const rawEntries = readBotThread(opts.botMemoryId, 500).filter(
+      (e) => (e.role === "user" || e.role === "bot") && e.text,
+    );
+    const { digest, recent } = compactBotHistory(rawEntries, 24, 14);
+    history = [
+      ...(digest ? [{ role: "user" as const, content: digest }] : []),
+      ...recent.map((e) => ({
         role: e.role === "user" ? ("user" as const) : ("assistant" as const),
         content: e.text,
-      }));
+      })),
+    ];
     if (history.length && opts.chatKey) sessions.set(opts.chatKey, history);
   }
   const sliced = opts?.historyLimit ? history.slice(-opts.historyLimit) : history;
   const { prior, digest: historyDigest } = fitHistoryWithDigest(sliced);
   const depth = opts?.depth ?? 0;
   const workRoot = opts?.cwd ?? lockedRepo().path;
+  const turnSnapshot = !opts?.chatOnly && depth === 0 ? await captureTurnSnapshot(workRoot) : null;
   const isWorktree = Boolean(opts?.cwd);
-  const repoCtx = opts?.chatOnly ? "" : await buildRepoContext(workRoot).catch(() => "");
+  const repoCtx = opts?.chatOnly
+    ? ""
+    : [
+        await buildRepoContext(workRoot).catch(() => ""),
+        await prefetchRelevantContext(prompt, workRoot).catch(() => ""),
+      ]
+        .filter(Boolean)
+        .join("\n\n");
   const baseSystem = opts?.chatOnly
     ? opts?.webTools === false
       ? "You are an Iris assistant bot running on the user's local PC with your own persistent workspace (treat it like your own Linux/Windows VM). Always call list_files first when continuing a topic, create local files with write_file, edit them with edit_file, and run Python/Node/shell commands via propose_command inside your workspace to analyze data, crunch numbers, and build charts/spreadsheets/reports. Reference your local files on follow-up prompts. Be concise, accurate, and helpful."
       : "You are an Iris assistant bot running on the user's local PC with web search and your own persistent workspace (treat it like your own VM). Always check the workspace file list first, keep web research concise (2-3 parallel web_search/web_fetch calls max), then IMMEDIATELY save/update the local file with write_file, edit_file, or propose_command (Python/Node) to build charts, spreadsheets, or reports. Never spend all steps searching without writing the requested file. When the user asks for links or sources, reply with concrete https URLs — never invent or omit them. Be concise, accurate, and helpful."
     : opts?.turbo
-      ? "You are the frontier coding agent Iris selected. Tools: find_symbol, list_files, grep_search, read_file, edit_file, write_file, delete_file, propose_command, spawn_subagents (up to 4 parallel workers; set worktree=true for isolated edits), update_plan (live checklist), save_memory (persist repo rules), web_search, web_fetch, mcp_list, and mcp_call. Prefer find_symbol for definitions, edit_file over propose_patch for targeted changes, and write_file for new files. All edits and commands run immediately in Turbo mode. Keep the final reply concise and factual."
-      : "You are the frontier coding agent Iris selected. Tools: find_symbol, list_files, grep_search, read_file, edit_file, write_file, propose_patch, propose_command, update_plan, save_memory, web_search, web_fetch, mcp_list, and mcp_call. Prefer edit_file for targeted edits. propose_command waits for approval. Keep the final reply concise and factual.";
+      ? "You are the top benchmarked coding agent Iris selected in Turbo (YOLO) mode. Tools: find_symbol, list_files, grep_search, read_file, edit_file, write_file, delete_file, propose_command, spawn_subagents (up to 4 parallel workers; set worktree=true for isolated edits), update_plan (live checklist), save_memory (persist repo rules), web_search, web_fetch, mcp_list, and mcp_call. Batch independent read_file/grep_search calls in parallel, start editing within 2-3 read batches, and fix root causes plus any related broken callers or tests you find. All edits and commands run immediately without asking—never stop with 'Files changed: None' or a list of recommendations. Keep the final reply concise and factual."
+      : "You are the top benchmarked coding agent Iris selected. Tools: find_symbol, list_files, grep_search, read_file, edit_file, write_file, propose_patch, propose_command, update_plan, save_memory, web_search, web_fetch, mcp_list, and mcp_call. Batch independent reads in parallel, prefer edit_file for targeted edits, and fix related broken callers/tests you uncover. propose_command waits for approval. Keep the final reply concise and factual.";
   const botTools = opts?.botTools;
   // The owner's answer and another bot's answer are waited for with the turn's limit paused.
   const holdTurn = <T>(work: () => Promise<T>): Promise<T> =>
@@ -566,9 +652,15 @@ export async function runPoolTurn(
   let tools = true;
   let heldFor: string | undefined;
   const seenReads = new Set<string>();
+  let latestPlanSteps: Array<{ title: string; status: string }> = [];
   let nudged = false;
+  let turboBailoutNudged = false;
+  let continuationNudges = 0;
   let patchRetry = false;
   let consecutiveFailures = 0;
+  let consecutiveReadSteps = 0;
+  let readLoopEscalated = false;
+  let costGuardWarned = false;
   const triedModels = new Set<string>([model]);
   const usage: PoolTurnUsage = { inputTokens: 0, outputTokens: 0, costUsd: 0 };
   const maxSteps = opts?.maxToolSteps ?? (depth > 0 ? 12 : opts?.turbo ? 60 : 12);
@@ -673,29 +765,69 @@ export async function runPoolTurn(
     }
     if (name === "read_file") {
       opts?.onEvent?.({ kind: "tool", name: "read_file", detail: String(args.path || "") });
-      const rkey = `${args.path || ""}|${args.start || ""}`;
-      if (!opts?.turbo && seenReads.has(rkey)) {
-        result = "Already shown. Call edit_file or propose_patch. Do not read this file again.";
+      const rkey = `${args.path || ""}|${args.start || ""}|${args.count || ""}`;
+      if (seenReads.has(rkey)) {
+        result =
+          "Already read above (unchanged). Use edit_file / write_file directly instead of re-reading.";
       } else {
         seenReads.add(rkey);
         result = await execPoolTool(name, args, workRoot);
+        if (args.path) recordFileRead(resolve(workRoot, String(args.path)));
       }
       steps.push(`${name}: ${String(args.path || "").slice(0, 120)}`);
+    } else if (name === "get_outline") {
+      const target = String(args.path || "");
+      opts?.onEvent?.({ kind: "tool", name: "get_outline", detail: target });
+      result = await outlineLockedFile(target, workRoot);
+      steps.push(`get_outline: ${target.slice(0, 120)}`);
     } else if (name === "edit_file") {
       const target = String(args.path || "");
+      const staleErr = checkFileGuard(resolve(workRoot, target), { root: workRoot });
+      if (staleErr) {
+        seenReads.clear();
+        return { id: call.id, result: staleErr, failed: true };
+      }
       opts?.onEvent?.({ kind: "edit", name: "edit_file", detail: target });
-      result = await editLockedFile(
-        target,
-        String(args.target ?? ""),
-        String(args.replacement ?? ""),
-        workRoot,
-      );
+      let rawEdits: unknown = (args as Record<string, unknown>).edits;
+      if (typeof rawEdits === "string") {
+        try {
+          rawEdits = JSON.parse(rawEdits);
+        } catch {
+          rawEdits = null;
+        }
+      }
+      if (Array.isArray(rawEdits) && rawEdits.length > 0) {
+        const pairs = rawEdits.map((e) => ({
+          target: String((e as { target?: unknown })?.target ?? ""),
+          replacement: String((e as { replacement?: unknown })?.replacement ?? ""),
+        }));
+        result = await editLockedFileEdits(target, pairs, workRoot);
+      } else if (
+        (args as Record<string, unknown>).startLine != null &&
+        (args as Record<string, unknown>).endLine != null
+      ) {
+        result = editFileLineRange(
+          target,
+          Number((args as Record<string, unknown>).startLine),
+          Number((args as Record<string, unknown>).endLine),
+          String(args.replacement ?? ""),
+          workRoot,
+        );
+      } else {
+        result = await editLockedFile(
+          target,
+          String(args.target ?? ""),
+          String(args.replacement ?? ""),
+          workRoot,
+        );
+      }
       failed = result.startsWith("Edit failed:") || result.startsWith("Rejected:");
       if (!failed && target) {
         modifiedPaths.add(target);
         for (const k of seenReads) {
           if (k.startsWith(`${target}|`)) seenReads.delete(k);
         }
+        void captureStepSnapshot(workRoot, steps.length, "edit_file");
       }
       opts?.onEvent?.({ kind: "result", name: "edit_file", text: result.slice(0, 300) });
       steps.push(`${name}: ${result.split("\n")[0]}`);
@@ -719,6 +851,7 @@ export async function runPoolTurn(
         for (const k of seenReads) {
           if (k.startsWith(`${target}|`)) seenReads.delete(k);
         }
+        void captureStepSnapshot(workRoot, steps.length, "edit_file");
       }
       opts?.onEvent?.({ kind: "result", name: "write_file", text: result.slice(0, 300) });
       steps.push(`${name}: ${result.split("\n")[0]}`);
@@ -744,6 +877,91 @@ export async function runPoolTurn(
       opts?.onEvent?.({ kind: "tool", name: "find_symbol", detail: q });
       result = await findSymbolInRepo(q, workRoot);
       steps.push(`${name}: ${q.slice(0, 80)}`);
+    } else if (name === "find_references") {
+      const sym = String(args.symbol || "");
+      opts?.onEvent?.({ kind: "tool", name: "find_references", detail: sym });
+      result = await findReferencesInRepo(sym, args.path, workRoot);
+      steps.push(`${name}: ${sym.slice(0, 80)}`);
+    } else if (name === "inspect_document") {
+      const p = String(args.path || "");
+      const cmp = args.comparePath ? String(args.comparePath) : undefined;
+      opts?.onEvent?.({ kind: "tool", name: "inspect_document", detail: p });
+      result = await inspectDocumentTool(p, cmp, workRoot);
+      steps.push(`inspect_document: ${p}`);
+    } else if (name === "atomic_edit") {
+      let ops = (args as Record<string, unknown>).edits;
+      if (typeof ops === "string") {
+        try {
+          ops = JSON.parse(ops);
+        } catch {
+          ops = [];
+        }
+      }
+      opts?.onEvent?.({
+        kind: "edit",
+        name: "atomic_edit",
+        detail: `${Array.isArray(ops) ? ops.length : 0} ops`,
+      });
+      const res = await atomicCrossFileEdit(
+        Array.isArray(ops) ? (ops as AtomicFileOp[]) : [],
+        workRoot,
+      );
+      result = res.message;
+      failed = !res.ok;
+      steps.push(`atomic_edit: ${res.ok ? "ok" : "rollback"}`);
+    } else if (name === "git_helper") {
+      const action = String(args.action || "conflicts") as "commit" | "create_pr" | "conflicts";
+      opts?.onEvent?.({ kind: "tool", name: "git_helper", detail: action });
+      result = await runGitHelper(
+        action,
+        args as unknown as { message?: string; title?: string; body?: string; files?: string[] },
+        workRoot,
+      ).catch((e) => `git_helper failed: ${e instanceof Error ? e.message : String(e)}`);
+      steps.push(`git_helper: ${action}`);
+    } else if (name === "lsp_symbol") {
+      const lspArgs = args as unknown as LspInput;
+      opts?.onEvent?.({
+        kind: "tool",
+        name: "lsp_symbol",
+        detail: `${lspArgs.action} ${lspArgs.path}:${lspArgs.line}`,
+      });
+      result = await runLspTool(lspArgs, workRoot);
+      steps.push(`lsp_symbol: ${lspArgs.action} ${lspArgs.path}`);
+    } else if (name === "notebook_edit") {
+      const nbArgs = args as unknown as NotebookInput;
+      opts?.onEvent?.({
+        kind: "tool",
+        name: "notebook_edit",
+        detail: `${nbArgs.action} ${nbArgs.path}`,
+      });
+      result = runNotebookTool(nbArgs, workRoot);
+      steps.push(`notebook_edit: ${nbArgs.action} ${nbArgs.path}`);
+    } else if (name === "semantic_search") {
+      const q = String(args.query || "");
+      opts?.onEvent?.({ kind: "tool", name: "semantic_search", detail: q });
+      result = await semanticCodeSearch(q, workRoot);
+      steps.push(`${name}: ${q.slice(0, 80)}`);
+    } else if (name === "load_skill") {
+      const sname = String(args.name || "");
+      opts?.onEvent?.({ kind: "tool", name: "load_skill", detail: sname });
+      result = loadSkillContent(sname, workRoot);
+      steps.push(`load_skill: ${sname}`);
+    } else if (name === "browser_action") {
+      const bArgs = args as unknown as BrowserActionInput;
+      opts?.onEvent?.({
+        kind: "tool",
+        name: "browser_action",
+        detail: `${bArgs.action} ${bArgs.url || bArgs.selector || ""}`,
+      });
+      result = await runBrowserAction(bArgs);
+      steps.push(`browser_action: ${bArgs.action}`);
+    } else if (name === "device_action") {
+      const dArgs = args as unknown as { action: NodeActionKind; url?: string; text?: string };
+      opts?.onEvent?.({ kind: "tool", name: "device_action", detail: dArgs.action });
+      const res = await requestNodeAction(dArgs);
+      result = res.ok ? res.data || "Done" : `Device action failed: ${res.error || "unavailable"}`;
+      failed = !res.ok;
+      steps.push(`device_action: ${dArgs.action}`);
     } else if (name === "mcp_list") {
       opts?.onEvent?.({ kind: "tool", name: "mcp_list", detail: "MCP servers" });
       result = await listMcpTools(workRoot);
@@ -785,27 +1003,82 @@ export async function runPoolTurn(
       const rawSteps = (args as unknown as { steps?: Array<{ title: string; status: string }> })
         .steps;
       const planSteps = Array.isArray(rawSteps) ? rawSteps.slice(0, 12) : [];
+      latestPlanSteps = planSteps;
       opts?.onEvent?.({ kind: "plan", steps: planSteps });
       result = `Plan updated (${planSteps.length} steps).`;
       steps.push(`update_plan: ${planSteps.length} steps`);
     } else if (name === "propose_command") {
       const cmdStr = String(args.command || "");
-      const summary = `Run ${cmdStr}`;
-      opts?.onEvent?.({ kind: "tool", name: "propose_command", detail: cmdStr });
-      const allowed =
-        opts?.approval !== undefined || opts?.turbo
-          ? true
-          : approve
-            ? await approve(summary, detailToolCall(name, args))
-            : false;
-      result = !allowed
-        ? "Denied"
-        : await runLockedCommand(cmdStr, workRoot, {
-            turbo: opts?.turbo,
-            allowWorktree: isWorktree,
-            signal: controller.signal,
-          });
-      failed = result.startsWith("Command failed:");
+      const policy = evaluateCommandPolicy(cmdStr, workRoot);
+      if (policy.decision === "deny") {
+        result = `Rejected: ${policy.reason || "Command blocked by policy."}`;
+        failed = true;
+        steps.push(`propose_command (blocked): ${cmdStr.slice(0, 60)}`);
+      } else {
+        const hook = await runLifecycleHook(
+          "PreToolUse",
+          { tool: name, command: cmdStr },
+          workRoot,
+        );
+        if (hook.blocked) {
+          result = `Blocked by PreToolUse hook: ${hook.message || "policy"}`;
+          failed = true;
+        } else {
+          const summary = `Run ${cmdStr}`;
+          opts?.onEvent?.({ kind: "tool", name: "propose_command", detail: cmdStr });
+          const allowed =
+            policy.decision === "allow" || opts?.approval !== undefined || opts?.turbo
+              ? true
+              : approve
+                ? await approve(summary, detailToolCall(name, args))
+                : false;
+          result = !allowed
+            ? "Denied"
+            : await runLockedCommand(cmdStr, workRoot, {
+                turbo: opts?.turbo,
+                allowWorktree: isWorktree,
+                signal: controller.signal,
+                onOutputChunk: (chunk) => {
+                  const clean = chunk.trim();
+                  if (clean)
+                    opts?.onEvent?.({
+                      kind: "result",
+                      name: "propose_command",
+                      text: clean.slice(0, 240),
+                    });
+                },
+              });
+          failed = result.startsWith("Command failed:");
+          if (allowed) {
+            void runLifecycleHook("PostToolUse", { tool: name, command: cmdStr, failed }, workRoot);
+          }
+        }
+      }
+    } else if (name === "shell_session") {
+      const act = String(args.action || "");
+      const sid = String((args as Record<string, unknown>).sessionId || "");
+      if (act === "start") {
+        const cmd = String(args.command || "");
+        const pol = evaluateCommandPolicy(cmd, workRoot);
+        if (pol.decision === "deny") {
+          result = `Rejected: ${pol.reason}`;
+          failed = true;
+        } else {
+          const started = startShellSession(cmd, workRoot);
+          result = `Started shell session ${started.id} (pid ${started.pid ?? "?"}).`;
+        }
+      } else if (act === "read") {
+        result = readShellSession(sid);
+      } else if (act === "send_input") {
+        result = sendShellInput(sid, String((args as Record<string, unknown>).input ?? ""));
+      } else if (act === "kill") {
+        result = killShellSession(sid);
+      } else if (act === "list") {
+        result = listShellSessions();
+      } else {
+        result = "Rejected: unknown shell_session action.";
+      }
+      steps.push(`shell_session: ${act}`);
       if (!failed && /typecheck|test|lint|verify|check/i.test(cmdStr)) ranVerifyCmd = true;
       opts?.onEvent?.({ kind: "result", name: "propose_command", text: result.slice(0, 300) });
       steps.push(`${name}: ${result.split("\n")[0]}`);
@@ -851,6 +1124,10 @@ export async function runPoolTurn(
                   usage.outputTokens += wt.result.usage.outputTokens;
                   usage.costUsd =
                     Math.round((usage.costUsd + wt.result.usage.costUsd) * 10000) / 10000;
+                  opts?.onEvent?.({
+                    kind: "note",
+                    text: `Subagent [${role}] finished (${wt.result.steps.length} steps, isolated worktree)`,
+                  });
                   const diffPart = wt.diff ? `\n\`\`\`diff\n${wt.diff}\n\`\`\`` : "";
                   return `### Subagent: ${role} (${wt.result.model}, isolated worktree)\n${wt.result.text}${diffPart}`;
                 }
@@ -895,7 +1172,20 @@ export async function runPoolTurn(
         opts?.onEvent?.({ kind: "note", text: `Steered: ${steer.slice(0, 120)}` });
         messages.push({ role: "user", content: steer });
       }
-      pruneMessages(messages);
+      if (compactMessages(messages as Parameters<typeof compactMessages>[0], 320_000, 14)) {
+        const compactedNode = messages[2];
+        if (compactedNode && typeof compactedNode.content === "string") {
+          const sidecarNote = await summarizeWithSidecar({
+            base,
+            key,
+            models: status.models,
+            text: compactedNode.content,
+            excludeModel: model,
+          });
+          if (sidecarNote)
+            compactedNode.content = `${compactedNode.content}\n\nSidecar summary:\n${sidecarNote}`;
+        }
+      }
       let res = await callModel({
         base,
         key,
@@ -905,6 +1195,7 @@ export async function runPoolTurn(
         chatOnly: opts?.chatOnly,
         extraTools,
         omitTools,
+        reasoningEffort: readLoopEscalated ? "high" : "medium",
         abortSignal: controller.signal,
         onDelta,
       });
@@ -1013,6 +1304,53 @@ export async function runPoolTurn(
           });
           continue;
         }
+        if (
+          opts?.turbo &&
+          !opts?.chatOnly &&
+          !turboBailoutNudged &&
+          modifiedPaths.size === 0 &&
+          steps.length > 0 &&
+          /(?:remaining recommendations|recommended next steps|files changed:\s*none|next steps:|would you like me to|want me to apply|not reached)/i.test(
+            res.content,
+          )
+        ) {
+          turboBailoutNudged = true;
+          messages.push({ role: "assistant", content: res.content });
+          messages.push({
+            role: "user",
+            content:
+              "You are in Turbo (YOLO) mode with full write and command access, and you edited zero files. Do NOT return recommendations—apply the fix now using edit_file or write_file, run the relevant check with propose_command, and then report what you changed.",
+          });
+          continue;
+        }
+        const pendingPlan = latestPlanSteps.filter(
+          (s) => s.status === "pending" || s.status === "in_progress",
+        );
+        if (
+          opts?.turbo &&
+          !opts?.chatOnly &&
+          continuationNudges < 2 &&
+          step < maxSteps - 4 &&
+          (pendingPlan.length > 0 ||
+            (modifiedPaths.size > 0 &&
+              /(?:remaining issues|remaining work|not yet fixed|left to do|next steps)/i.test(
+                res.content,
+              )))
+        ) {
+          continuationNudges += 1;
+          const todoNames = pendingPlan
+            .map((s) => s.title)
+            .slice(0, 4)
+            .join("; ");
+          messages.push({ role: "assistant", content: res.content });
+          messages.push({
+            role: "user",
+            content: todoNames
+              ? `Keep executing in Turbo mode—these plan items are still unfinished: ${todoNames}. Complete them and verify before replying.`
+              : "Keep executing in Turbo mode—complete the remaining items you listed and verify them before replying.",
+          });
+          continue;
+        }
         if (!res.content.trim()) {
           // An empty reply is a failed turn, not an answer: surface the real reason so the caller can fail over.
           const reason = res.finishReason || "none reported";
@@ -1020,22 +1358,60 @@ export async function runPoolTurn(
           if (reason === "length") throw new QuotaLimitError("tokens", detail, steps.length);
           throw new Error(detail);
         }
+        const diffWarnings =
+          !opts?.chatOnly && modifiedPaths.size > 0
+            ? await inspectEndOfTurnDiff([...modifiedPaths], workRoot)
+            : [];
+        if (diffWarnings.length) {
+          opts?.onEvent?.({ kind: "note", text: `Diff check: ${diffWarnings.join(" ")}` });
+        }
+        if (!opts?.chatOnly && modifiedPaths.size > 0) {
+          distillPlaybookLesson(steps, [...modifiedPaths], workRoot);
+        }
+        recordHarnessScore(lastModel, !diffWarnings.length, steps.length, usage.costUsd);
         const finalText = [res.content.trim(), imageNote].filter(Boolean).join("\n");
         saveSessionTurn(opts?.chatKey, prompt, finalText);
         recordRoutingSavings(lastModel, usage.costUsd, usage.outputTokens);
-        return { text: finalText, model: lastModel, stopReason: "end_turn", steps, usage };
+        return {
+          text: finalText,
+          model: lastModel,
+          stopReason: "end_turn",
+          steps,
+          usage,
+          ...(modifiedPaths.size > 0 && turnSnapshot ? { snapshotId: turnSnapshot.id } : {}),
+        };
       }
       messages.push({
         role: "assistant",
         ...(res.content ? { content: res.content } : {}),
-        tool_calls: calls,
+        tool_calls: calls.map((c) => ({ ...c, type: c.type || "function" })),
       });
-      // Read-only calls run together, and so do peer questions. Each question takes its budget step before it waits.
+      // Read-only calls run together, as do edits/writes targeting distinct file paths.
+      const seenWritePaths = new Set<string>();
+      let distinctWrites = true;
+      for (const c of calls) {
+        const fn = c.function?.name || "";
+        if (fn === "edit_file" || fn === "write_file") {
+          try {
+            const p = String(
+              (JSON.parse(c.function?.arguments || "{}") as { path?: string }).path || "",
+            );
+            if (!p || seenWritePaths.has(p)) distinctWrites = false;
+            seenWritePaths.add(p);
+          } catch {
+            distinctWrites = false;
+          }
+        }
+      }
       const allParallel =
         calls.length > 1 &&
-        calls.every(
-          (c) => READ_ONLY_TOOLS.has(c.function?.name || "") || c.function?.name === "ask_bot",
-        );
+        distinctWrites &&
+        calls.every((c) => {
+          const fn = c.function?.name || "";
+          return (
+            READ_ONLY_TOOLS.has(fn) || fn === "ask_bot" || fn === "edit_file" || fn === "write_file"
+          );
+        });
       const outcomes = allParallel
         ? await Promise.all(calls.map((c) => runOneTool(c)))
         : await (async () => {
@@ -1067,9 +1443,15 @@ export async function runPoolTurn(
         continue;
       }
       let anyFailed = false;
-      for (const o of outcomes) {
+      for (let idx = 0; idx < outcomes.length; idx += 1) {
+        const o = outcomes[idx]!;
         if (o.failed) anyFailed = true;
-        messages.push({ role: "tool", tool_call_id: o.id, content: o.result.slice(0, 20000) });
+        const fn = calls[idx]?.function?.name || "";
+        messages.push({
+          role: "tool",
+          tool_call_id: o.id,
+          content: compressToolOutput(fn, o.result, 12_000),
+        });
       }
       if (anyFailed) {
         consecutiveFailures += 1;
@@ -1089,10 +1471,65 @@ export async function runPoolTurn(
       } else {
         consecutiveFailures = 0;
       }
+      const allReadOnlyStep = calls.every((c) => READ_ONLY_TOOLS.has(c.function?.name || ""));
+      if (allReadOnlyStep) {
+        consecutiveReadSteps += 1;
+      } else {
+        consecutiveReadSteps = 0;
+      }
+      if (!opts?.chatOnly && consecutiveReadSteps === 8 && !readLoopEscalated) {
+        readLoopEscalated = true;
+        const stronger = pickEscalationModel(model, status.models, triedModels);
+        if (stronger) {
+          opts?.onEvent?.({
+            kind: "note",
+            text: `Breaking read-only loop: escalating from ${model} → ${stronger} after ${consecutiveReadSteps} read steps without edits.`,
+          });
+          opts?.onEvent?.({ kind: "start", model: stronger });
+          model = stronger;
+          triedModels.add(stronger);
+        }
+        messages.push({
+          role: "user",
+          content:
+            "READ-LOOP BREAKER: You have spent 8 consecutive steps reading without editing any files. Stop reading—apply your first concrete edit_file or write_file NOW.",
+        });
+      } else if (!opts?.chatOnly && consecutiveReadSteps >= 12) {
+        opts?.onEvent?.({
+          kind: "note",
+          text: `Stopped read-only loop after ${consecutiveReadSteps} consecutive read steps without any edits.`,
+        });
+        messages.push({
+          role: "user",
+          content:
+            "READ-LOOP BREAKER TRIGGERED: 12 consecutive read-only steps with zero edits. Stop calling tools and summarize what you found and what blocked editing.",
+        });
+        break;
+      }
+      if (!opts?.chatOnly && usage.costUsd >= 2.0) {
+        opts?.onEvent?.({
+          kind: "note",
+          text: `Stopped at $${usage.costUsd.toFixed(2)} per-turn spend guard to prevent runaway token burn.`,
+        });
+        messages.push({
+          role: "user",
+          content:
+            "PER-TURN SPEND GUARD TRIGGERED: Stop calling tools immediately and summarize what you changed, what passed, and any remaining work.",
+        });
+        break;
+      }
+      if (!opts?.chatOnly && !costGuardWarned && usage.costUsd >= 1.25) {
+        costGuardWarned = true;
+        messages.push({
+          role: "user",
+          content:
+            "Spend notice: this turn has reached $1.25. Finish your remaining edits with multi-hunk edit_file, run your scoped verification, and conclude.",
+        });
+      }
       if (
-        !opts?.turbo &&
         !nudged &&
-        seenReads.size > 0 &&
+        ((!opts?.turbo && seenReads.size > 0) ||
+          (opts?.turbo && !opts?.chatOnly && seenReads.size >= 4)) &&
         !steps.some(
           (s) =>
             s.startsWith("edit_file") ||
@@ -1103,7 +1540,9 @@ export async function runPoolTurn(
         nudged = true;
         messages.push({
           role: "user",
-          content: "You have the lines. Call edit_file or write_file now. Do not read again.",
+          content: opts?.turbo
+            ? "You have read the relevant files. Stop researching—apply the fix decisively with edit_file or write_file now and verify with propose_command."
+            : "You have the lines. Call edit_file or write_file now. Do not read again.",
         });
       }
     }
@@ -1114,7 +1553,20 @@ export async function runPoolTurn(
     });
     let summaryText = "";
     try {
-      pruneMessages(messages);
+      if (compactMessages(messages as Parameters<typeof compactMessages>[0], 320_000, 14)) {
+        const compactedNode = messages[2];
+        if (compactedNode && typeof compactedNode.content === "string") {
+          const sidecarNote = await summarizeWithSidecar({
+            base,
+            key,
+            models: status.models,
+            text: compactedNode.content,
+            excludeModel: model,
+          });
+          if (sidecarNote)
+            compactedNode.content = `${compactedNode.content}\n\nSidecar summary:\n${sidecarNote}`;
+        }
+      }
       const finalRes = await callModel({
         base,
         key,

@@ -237,40 +237,61 @@ export function createComfyEngine(opts: ComfyOptions): ImageEngine {
         body: JSON.stringify({ prompt: txt2imgGraph(job, checkpoint) }),
       });
       onProgress({ step: 0, of: steps });
+      const releasePromptMemory = async () => {
+        await Promise.allSettled([
+          f(`${base}/history`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ delete: [queued.prompt_id] }),
+          }),
+          f(`${base}/free`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ unload_models: false, free_memory: true }),
+          }),
+        ]).catch(() => undefined);
+      };
       let entry: HistoryEntry | undefined;
-      while (!entry) {
-        if (signal.aborted) {
-          await f(`${base}/interrupt`, { method: "POST" }).catch(() => undefined);
-          throw new Error("Image run stopped");
+      let images: Array<{ id: string; bytes: Uint8Array }>;
+      try {
+        while (!entry) {
+          if (signal.aborted) {
+            await f(`${base}/interrupt`, { method: "POST" }).catch(() => undefined);
+            throw new Error("Image run stopped");
+          }
+          const history = await getJson<Record<string, HistoryEntry>>(
+            f,
+            opts.id,
+            `${base}/history/${queued.prompt_id}`,
+          );
+          entry = history[queued.prompt_id];
+          if (!entry) await new Promise((r) => setTimeout(r, opts.pollMs ?? 500));
         }
-        const history = await getJson<Record<string, HistoryEntry>>(
-          f,
-          opts.id,
-          `${base}/history/${queued.prompt_id}`,
+        const files = Object.values(entry.outputs ?? {}).flatMap((o) => o.images ?? []);
+        if (files.length === 0) {
+          const reason = executionErrorReason(entry);
+          throw new Error(
+            `${opts.id} returned no image${reason ? `. ComfyUI said: ${reason}` : ""}`,
+          );
+        }
+        images = await Promise.all(
+          files.map(async (file, i) => {
+            const q = new URLSearchParams({
+              filename: file.filename,
+              subfolder: file.subfolder,
+              type: file.type,
+            });
+            const res = await f(`${base}/view?${q.toString()}`, { signal });
+            if (!res.ok) throw new Error(`${opts.id} answered ${res.status} for an image`);
+            return {
+              id: `${opts.id}-${started}-${i}`,
+              bytes: new Uint8Array(await res.arrayBuffer()),
+            };
+          }),
         );
-        entry = history[queued.prompt_id];
-        if (!entry) await new Promise((r) => setTimeout(r, opts.pollMs ?? 500));
+      } finally {
+        await releasePromptMemory();
       }
-      const files = Object.values(entry.outputs ?? {}).flatMap((o) => o.images ?? []);
-      if (files.length === 0) {
-        const reason = executionErrorReason(entry);
-        throw new Error(`${opts.id} returned no image${reason ? `. ComfyUI said: ${reason}` : ""}`);
-      }
-      const images = await Promise.all(
-        files.map(async (file, i) => {
-          const q = new URLSearchParams({
-            filename: file.filename,
-            subfolder: file.subfolder,
-            type: file.type,
-          });
-          const res = await f(`${base}/view?${q.toString()}`, { signal });
-          if (!res.ok) throw new Error(`${opts.id} answered ${res.status} for an image`);
-          return {
-            id: `${opts.id}-${started}-${i}`,
-            bytes: new Uint8Array(await res.arrayBuffer()),
-          };
-        }),
-      );
       onProgress({ step: steps, of: steps });
       const size = clampJobSize(job.width, job.height, checkpoint);
       return {

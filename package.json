@@ -23,7 +23,8 @@
     "refresh:benchmarks": "node scripts/refresh-benchmarks.mjs",
     "host": "pnpm --filter \"@iris/host...\" run build && pnpm --filter @iris/host start",
     "phone": "node scripts/serve-phone.mjs",
-    "dev:pair": "node scripts/dev-pair.mjs"
+    "dev:pair": "node scripts/dev-pair.mjs",
+    "eval:iris": "node packages/host/dist/eval-cli.js"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",

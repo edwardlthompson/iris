@@ -136,10 +136,20 @@ export function renderBotForm(editing, ladderModels) {
     `<p class="botsFormHint">Bots follow Chat Turbo/Ask and the routing tiers you switch off there (for example Max and Performance).</p>` +
     `<label>Reply tier (fallback if Chat is Auto)<select id="btTier">${tierOpts}</select></label>` +
     `<label>Web search<select id="btWeb"><option value="on"${b.webSearch === false ? "" : " selected"}>On</option><option value="off"${b.webSearch === false ? " selected" : ""}>Off</option></select></label>` +
+    `<label>Capability profile<select id="btProfile">` +
+    `<option value="research"${!b.profile || b.profile === "research" ? " selected" : ""}>Research &amp; Docs</option>` +
+    `<option value="analyst"${b.profile === "analyst" ? " selected" : ""}>Data Analyst (Python/Node)</option>` +
+    `<option value="repo_watcher"${b.profile === "repo_watcher" ? " selected" : ""}>Repo Watcher (Read-Only)</option>` +
+    `<option value="full"${b.profile === "full" ? " selected" : ""}>Full Agent (Worktree + MCP)</option>` +
+    `</select></label>` +
     `<label>Schedule<select id="btPreset">${presetOpts}</select></label>` +
     `<label id="btCustomWrap" ${currentCron && !isPreset ? "" : "hidden"}>Custom 5-field cron<input id="btCron" value="${escHtml(currentCron)}" placeholder="0 7 * * *"></label>` +
     `<label>Scheduled task prompt (if scheduled)<input id="btTask" value="${escHtml(s?.prompt || "")}" placeholder="What should it run on schedule?"></label>` +
-    `<label>Notify<select id="btNotify"><option value="always"${s?.notifyOn !== "error" ? " selected" : ""}>Always notify when done</option><option value="error"${s?.notifyOn === "error" ? " selected" : ""}>Only notify on errors</option></select></label>` +
+    `<label>Notify<select id="btNotify">` +
+    `<option value="always"${!s?.notifyOn || s?.notifyOn === "always" ? " selected" : ""}>Always notify when done</option>` +
+    `<option value="change"${s?.notifyOn === "change" ? " selected" : ""}>Only notify if output changed</option>` +
+    `<option value="error"${s?.notifyOn === "error" ? " selected" : ""}>Only notify on errors</option>` +
+    `</select></label>` +
     `</div>` +
     `<div class="botsFormFoot">` +
     `<button type="button" class="botsPrimaryBtn" data-bt="save">Save Bot</button>` +

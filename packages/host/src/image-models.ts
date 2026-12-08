@@ -21,6 +21,7 @@ export const FREE_IMAGE_MODELS: readonly ImageModelFile[] = [
       "Frontier photorealism, multi-reference editing, complex studio lighting, and crisp typography.",
     sampleImage:
       "https://raw.githubusercontent.com/Comfy-Org/workflow_templates/main/templates/image_flux2-1.webp",
+    censored: true,
   },
   {
     id: "flux1-krea-dev-fp8",
@@ -38,6 +39,7 @@ export const FREE_IMAGE_MODELS: readonly ImageModelFile[] = [
       "Editorial photography and natural skin/textures without the glossy 'AI plastic' look; excels at artistic realism.",
     sampleImage:
       "https://raw.githubusercontent.com/Comfy-Org/workflow_templates/main/templates/flux1_krea_dev-1.webp",
+    censored: true,
   },
   {
     id: "cyberrealistic-flux-v21",
@@ -53,6 +55,7 @@ export const FREE_IMAGE_MODELS: readonly ImageModelFile[] = [
     notes: "1024px · 20 steps CFG 1 · all-in-one photorealistic Flux checkpoint",
     artStyle:
       "Ultra-sharp cinematic portraits, fashion photography, and unfiltered realistic scenes with strong anatomy.",
+    censored: false,
   },
   {
     id: "flux1-dev-fp8",
@@ -70,6 +73,7 @@ export const FREE_IMAGE_MODELS: readonly ImageModelFile[] = [
       "Versatile high-detail realism, clean hand/face anatomy, accurate text rendering, and multi-subject composition.",
     sampleImage:
       "https://raw.githubusercontent.com/Comfy-Org/workflow_templates/main/templates/flux_fill_inpaint_example-1.webp",
+    censored: true,
   },
   {
     id: "flux1-schnell-fp8",
@@ -87,6 +91,7 @@ export const FREE_IMAGE_MODELS: readonly ImageModelFile[] = [
       "Rapid 4-step photorealistic and graphic design drafts with strong prompt adherence and readable text.",
     sampleImage:
       "https://raw.githubusercontent.com/Comfy-Org/workflow_templates/main/templates/flux_schnell-1.webp",
+    censored: true,
   },
   {
     id: "sd35-large-fp8",
@@ -104,6 +109,7 @@ export const FREE_IMAGE_MODELS: readonly ImageModelFile[] = [
       "Balanced 3D renders, digital art, illustration, and stylized photography with strong typography.",
     sampleImage:
       "https://raw.githubusercontent.com/Comfy-Org/workflow_templates/main/templates/sd3.5_simple_example-1.webp",
+    censored: true,
   },
   {
     id: "realvisxl-v5",
@@ -119,6 +125,7 @@ export const FREE_IMAGE_MODELS: readonly ImageModelFile[] = [
     notes: "1024px · 20 steps CFG 7 · photorealistic SDXL fine-tune",
     artStyle:
       "Dedicated DSLR-style photorealism, natural skin pores, indoor/outdoor lighting, and studio portraits.",
+    censored: false,
   },
   {
     id: "juggernaut-xl-v9",
@@ -136,6 +143,7 @@ export const FREE_IMAGE_MODELS: readonly ImageModelFile[] = [
       "All-around cinematic photography, fantasy concept art, architectural scenes, and rich color grading.",
     sampleImage:
       "https://huggingface.co/RunDiffusion/Juggernaut-XL-v9/resolve/main/assets/Juggernaut_v9_banner.png",
+    censored: false,
   },
   {
     id: "dreamshaper-xl-turbo",
@@ -151,6 +159,7 @@ export const FREE_IMAGE_MODELS: readonly ImageModelFile[] = [
     notes: "1024px · 4-6 steps CFG 1.5 · fast artistic SDXL",
     artStyle:
       "Vibrant anime, painterly fantasy, stylized characters, and fast concept art in 4-6 steps.",
+    censored: false,
   },
   {
     id: "sdxl-base",
@@ -168,6 +177,7 @@ export const FREE_IMAGE_MODELS: readonly ImageModelFile[] = [
       "Clean general-purpose illustration, product shots, and wide LoRA ecosystem compatibility.",
     sampleImage:
       "https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/resolve/main/01.png",
+    censored: false,
   },
   {
     id: "sdxl-turbo",
@@ -185,6 +195,7 @@ export const FREE_IMAGE_MODELS: readonly ImageModelFile[] = [
     artStyle: "Near-instant 4-step 512px sketches, quick ideation, and stylized digital art.",
     sampleImage:
       "https://huggingface.co/stabilityai/sdxl-turbo/resolve/main/image_quality_one_step.png",
+    censored: false,
   },
   {
     id: "sd15",
@@ -201,6 +212,7 @@ export const FREE_IMAGE_MODELS: readonly ImageModelFile[] = [
     artStyle:
       "Classic 512px painterly art, retro textures, and ultra-fast generation on low-VRAM GPUs.",
     sampleImage: "https://huggingface.co/CompVis/stable-diffusion/resolve/main/v1-1-to-v1-5.png",
+    censored: false,
   },
   {
     id: "sd-turbo",
@@ -217,5 +229,6 @@ export const FREE_IMAGE_MODELS: readonly ImageModelFile[] = [
     artStyle: "Sub-second 512px concept thumbnails and lightweight low-VRAM previews.",
     sampleImage:
       "https://huggingface.co/stabilityai/sd-turbo/resolve/main/image_quality_one_step.png",
+    censored: false,
   },
 ];

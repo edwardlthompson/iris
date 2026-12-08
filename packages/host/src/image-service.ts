@@ -16,6 +16,7 @@ import {
 import { IMAGE_LADDER_MODELS, localCheckpointScore } from "./image-ladder.js";
 import { FREE_IMAGE_MODELS } from "./image-models.js";
 import { readVeniceKey } from "./venice-key.js";
+import { recordCostEntry } from "./cost-ledger.js";
 import type { ImageEngine, PresetId } from "@iris/protocol";
 import { classifyImagePrompt } from "@iris/router";
 import {
@@ -856,6 +857,21 @@ export function createImageService(deps: ImageServiceDeps) {
           if (used !== null) sample.peakMb = Math.max(sample.peakMb ?? 0, used);
           if (sample.peakMb !== null && tuned.model && tuned.precision) {
             await cache.recordPeak(tuned.model, tuned.precision, sample.peakMb);
+          }
+        }
+        if (out.ok) {
+          for (const r of out.receipts) {
+            const eng = String((r as { engine?: string }).engine || msg.engine || "image");
+            const mdl = String((r as { model?: string }).model || msg.model || "default");
+            recordCostEntry({
+              ts: Date.now(),
+              kind: "image",
+              targetId: `${eng}:${mdl}`,
+              targetLabel: `${eng} · ${mdl}`,
+              model: mdl,
+              costUsd: Number((r as { costUsd?: number }).costUsd || 0),
+              turns: 1,
+            });
           }
         }
         send(

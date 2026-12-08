@@ -15,7 +15,7 @@ vi.mock("./bot-router.js", async (importOriginal) => ({
 }));
 
 /** The model the pool falls back to last. The proxy sees it without the pool prefix. */
-const LAST_RESORT = "venice/openai-gpt-4o-mini-2024-07-18";
+const LAST_RESORT = "venice/openai-gpt-54-mini";
 /** A model the stub proxy refuses with HTTP 400. The router's default pick is this model, so it comes first. */
 const BAD = "venice/bad";
 

@@ -37,6 +37,8 @@ export type VeniceLiveInventory = {
   models: string[];
   usdBalance: number | null;
   diemBalance: number | null;
+  bundledCredits: number | null;
+  accessPermitted: boolean | null;
   nextEpochBegins: string | null;
 };
 
@@ -94,17 +96,34 @@ export async function fetchVeniceLiveInventory(
       : [];
     let usdBalance: number | null = null;
     let diemBalance: number | null = null;
+    let bundledCredits: number | null = null;
+    let accessPermitted: boolean | null = null;
     let nextEpochBegins: string | null = null;
     if (rRes.ok) {
       const rJson = (await rRes.json()) as {
-        data?: { balances?: { USD?: number; DIEM?: number }; nextEpochBegins?: string };
+        data?: {
+          accessPermitted?: boolean;
+          balances?: { USD?: number; DIEM?: number; BUNDLED_CREDITS?: number };
+          nextEpochBegins?: string;
+        };
       };
+      if (typeof rJson.data?.accessPermitted === "boolean")
+        accessPermitted = rJson.data.accessPermitted;
       if (typeof rJson.data?.balances?.USD === "number") usdBalance = rJson.data.balances.USD;
       if (typeof rJson.data?.balances?.DIEM === "number") diemBalance = rJson.data.balances.DIEM;
+      if (typeof rJson.data?.balances?.BUNDLED_CREDITS === "number")
+        bundledCredits = rJson.data.balances.BUNDLED_CREDITS;
       if (typeof rJson.data?.nextEpochBegins === "string")
         nextEpochBegins = rJson.data.nextEpochBegins;
     }
-    const data: VeniceLiveInventory = { models, usdBalance, diemBalance, nextEpochBegins };
+    const data: VeniceLiveInventory = {
+      models,
+      usdBalance,
+      diemBalance,
+      bundledCredits,
+      accessPermitted,
+      nextEpochBegins,
+    };
     veniceCache = { at: Date.now(), data };
     return data;
   } catch {

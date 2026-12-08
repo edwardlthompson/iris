@@ -374,8 +374,8 @@
   position: absolute;
   left: 10px;
   right: 10px;
-  bottom: 100%;
-  z-index: 1;
+  bottom: calc(100% + 8px);
+  z-index: 10;
   pointer-events: none;
   height: 20px;
   overflow: hidden;
@@ -387,6 +387,7 @@
   color: var(--muted, #bbb);
   background: var(--panel, #252526);
   border-radius: 8px 8px 0 0;
+  box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.3);
 }
 #dictateNote:empty {
   display: none;

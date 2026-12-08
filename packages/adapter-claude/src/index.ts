@@ -21,6 +21,10 @@ export {
   leftPct,
   parseClaudeUsageBody,
   resetIn,
+  FALLBACK_CLAUDE_CODE_VERSION,
+  usageUserAgent,
+  refreshUsageUserAgent,
+  pingClaudeUsage,
   type ClaudeUsageReading,
   type ClaudeUsageSnapshot,
 } from "./oauth-usage.js";

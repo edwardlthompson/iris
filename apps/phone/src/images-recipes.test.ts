@@ -37,3 +37,24 @@ describe("the Images tab sends and hears the recipe messages", () => {
     expect(boot).toMatch(/msg\.type === "image_recipe_done"/);
   });
 });
+
+describe("image error per-id handling", () => {
+  it("stores the failure reason per image id when image_error carries an id", () => {
+    expect(tab).toMatch(/msg\.type === "image_error" && msg\.id/);
+    expect(tab).toMatch(/failed\.set\(msg\.id, msg\.reason/);
+  });
+
+  it("clears the failed entry on retry click and re-sends image_get", () => {
+    expect(tab).toMatch(/failed\.delete\(r\.id\)/);
+    expect(tab).toMatch(/send\(\{ type: "image_get", id: r\.id \}\)/);
+  });
+
+  it("shows the failure reason text instead of 'Load image' when the failed map has an entry", () => {
+    expect(tab).toMatch(/failReason \? esc\(failReason\) : "Load image"/);
+  });
+
+  it("does not set busy=false for per-image errors (only for generation errors without id)", () => {
+    expect(tab).toMatch(/msg\.type === "image_error"\) \{\s*\/\/ Generation error/);
+    expect(tab).toMatch(/busy = false;\s*error = errorLine\(msg\);/);
+  });
+});

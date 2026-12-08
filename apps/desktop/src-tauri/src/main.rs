@@ -8,7 +8,7 @@ use std::sync::mpsc::{channel, Sender};
 use std::sync::Mutex;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 use tauri::webview::PageLoadEvent;
 
 fn repo_root() -> PathBuf {
@@ -25,6 +25,60 @@ fn script(name: &str) -> PathBuf {
 
 /// The only scripts the webview may start. A name outside this list never reaches the filesystem.
 const LAUNCHABLE_SCRIPTS: [&str; 2] = ["start-cursor.ps1", "start-antigravity.ps1"];
+
+#[tauri::command]
+fn capture_active_window() -> Result<String, String> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let script = "$t=(Add-Type -MemberDefinition '[DllImport(\"user32.dll\")]public static extern IntPtr GetForegroundWindow();[DllImport(\"user32.dll\")]public static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int c);' -Name W -PassThru); $h=$t::GetForegroundWindow(); $sb=New-Object System.Text.StringBuilder 256; [void]$t::GetWindowText($h,$sb,256); $sb.ToString()";
+        let out = Command::new("powershell")
+            .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", script])
+            .creation_flags(0x0800_0000)
+            .output()
+            .map_err(|e| e.to_string())?;
+        return Ok(String::from_utf8_lossy(&out.stdout).trim().to_string());
+    }
+    #[cfg(not(windows))]
+    {
+        Ok(String::new())
+    }
+}
+
+#[cfg(windows)]
+fn spawn_alt_space_hotkey(app: tauri::AppHandle) {
+    std::thread::spawn(move || {
+        #[repr(C)]
+        struct Msg {
+            hwnd: isize,
+            message: u32,
+            wparam: usize,
+            lparam: isize,
+            time: u32,
+            pt_x: i32,
+            pt_y: i32,
+        }
+        extern "system" {
+            fn RegisterHotKey(hwnd: isize, id: i32, fs_modifiers: u32, vk: u32) -> i32;
+            fn GetMessageW(msg: *mut Msg, hwnd: isize, min: u32, max: u32) -> i32;
+        }
+        unsafe {
+            // MOD_ALT (0x0001) + VK_SPACE (0x20)
+            if RegisterHotKey(0, 1, 0x0001, 0x20) != 0 {
+                let mut m: Msg = std::mem::zeroed();
+                while GetMessageW(&mut m, 0, 0, 0) > 0 {
+                    if m.message == 0x0312 {
+                        if let Some(w) = app.get_webview_window("main") {
+                            let _ = w.show();
+                            let _ = w.set_focus();
+                        }
+                        let _ = app.emit("iris-quick-capture", ());
+                    }
+                }
+            }
+        }
+    });
+}
 
 #[tauri::command]
 fn launch_script(name: String) -> Result<String, String> {
@@ -516,11 +570,13 @@ fn main() {
                         .creation_flags(0x0800_0000)
                         .spawn();
                 }
+                spawn_alt_space_hotkey(app.handle().clone());
             }
             Ok(())
         })
         .manage(Dictation::default())
         .invoke_handler(tauri::generate_handler![
+            capture_active_window,
             launch_script,
             dictate_start,
             dictate_push,

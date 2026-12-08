@@ -15,6 +15,9 @@ import { askVeniceDirect } from "./venice-direct.js";
 import { explicitLockPath } from "./workspace-lock.js";
 import { buildBotToolContext, modelCandidates } from "./bot-run-candidates.js";
 import { filterLocalModels, isBotOverCap, recordBotSpend } from "./bot-multimodel.js";
+import { recordCostEntry } from "./cost-ledger.js";
+import { appendVerifiedCitations } from "./bot-citations.js";
+import { resolveBotProfileTools, type BotProfile } from "./bot-profiles.js";
 import {
   botPrompt,
   type BotTurnOpts,
@@ -97,11 +100,13 @@ export async function runBotTurn(opts: BotTurnOpts): Promise<BotTurnResult> {
     const model = cand.replace(/^pool:/, "");
     let attemptFirst: number | undefined;
     try {
+      const prof = resolveBotProfileTools((bot as { profile?: BotProfile }).profile, bot.webSearch);
       out = await runPoolTurn(promptText, cand, {
         turbo: approval === "turbo" && !opts.askedBy && bot.mode === "repo",
         approval,
         onApproval: askPhone,
-        chatOnly: Boolean(opts.askedBy) || bot.mode === "chat",
+        chatOnly: Boolean(opts.askedBy) || (bot.mode === "chat" && prof.chatOnly),
+        omitTools: prof.omitTools,
         cwd: bot.mode === "chat" ? botFilesDir(bot.id) : undefined,
         webTools: bot.webSearch !== false,
         chatKey: opts.askedBy ? undefined : `bot:${bot.id}`,
@@ -173,11 +178,23 @@ export async function runBotTurn(opts: BotTurnOpts): Promise<BotTurnResult> {
     return { ok: false, error: CHAT_CAP_REASON, timing: timingNow(undefined, 0) };
   }
   if (out) {
+    const citedText = appendVerifiedCitations(out.text, out.steps);
     recordBotSpend(bot.id, out.usage.costUsd);
+    recordCostEntry({
+      ts: Date.now(),
+      kind: "bot",
+      targetId: bot.id,
+      targetLabel: bot.name || bot.id,
+      model: out.model,
+      inputTokens: out.usage.inputTokens,
+      outputTokens: out.usage.outputTokens,
+      costUsd: out.usage.costUsd,
+      turns: 1,
+    });
     return {
       ok: true,
       reply: {
-        text: out.text,
+        text: citedText,
         model: out.model,
         why: picked.reason,
         usage: out.usage,

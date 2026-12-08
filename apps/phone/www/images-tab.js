@@ -28,6 +28,7 @@ import {
 import { saveGalleryImage } from "./images-save.js";
 import { openImagePreview } from "./image-preview.js";
 import { closeSheet, openSheet } from "./shell.js";
+import { openInpaintMaskSheet, readStudioState, studioDrawerHtml } from "./image-studio-ui.js";
 
 function imageMime(b64) {
   if (typeof b64 === "string") {
@@ -59,6 +60,8 @@ export function bindImagesTab({ root, send, threadId }) {
   let receipts = [];
   const revealed = new Set();
   const pictures = new Map();
+  /** image id → reason string for images whose load failed on the host (so the user can retry). */
+  const failed = new Map();
   let recipes = [];
   // The recipe the builder sheet is drawing. Null until "New recipe" is tapped.
   let draft = null;
@@ -87,6 +90,7 @@ export function bindImagesTab({ root, send, threadId }) {
         <button type="button" id="imgRecipeGo" class="imgBtn">Run recipe</button>
         <button type="button" id="imgRecipes" class="imgBtn">Recipes</button>
       </div>
+      ${studioDrawerHtml()}
       <div id="imgRun" class="imgRun" hidden><div class="imgBar"><i id="imgFill"></i></div>
         <button type="button" id="imgStop" class="imgBtn">Stop</button></div>
       <p id="imgWhy" class="imgNote"></p><p id="imgErr" class="imgErr" role="alert"></p>
@@ -121,9 +125,10 @@ export function bindImagesTab({ root, send, threadId }) {
       .map((r) => {
         const src = pictures.get(r.id);
         const blur = isBlurred(r, revealed) ? " imgBlur" : "";
+        const failReason = failed.get(r.id);
         return src
           ? `<button type="button" class="imgThumb${blur}" data-id="${esc(r.id)}"><img alt="${esc(r.prompt)}" src="${src}" /></button>`
-          : `<button type="button" class="imgThumb" data-id="${esc(r.id)}" data-load="1">Load image</button>`;
+          : `<button type="button" class="imgThumb${blur}" data-id="${esc(r.id)}" data-load="1">${failReason ? esc(failReason) : "Load image"}</button>`;
       })
       .join("");
   }
@@ -175,6 +180,20 @@ export function bindImagesTab({ root, send, threadId }) {
     send({ type: "image_setup_local" });
   });
 
+  let pendingMaskDataUrl = "";
+  root.querySelectorAll("[data-st-aspect]").forEach((b) =>
+    b.addEventListener("click", () => {
+      root.querySelectorAll("[data-st-aspect]").forEach((x) => x.classList.remove("active"));
+      b.classList.add("active");
+    }),
+  );
+  $("stMaskBtn")?.addEventListener("click", () => {
+    openInpaintMaskSheet((url) => {
+      pendingMaskDataUrl = url;
+      note = "Mask attached for next generation.";
+      paint();
+    });
+  });
   $("imgPrompt").addEventListener("input", paint);
   $("imgGo").addEventListener("click", () => {
     const [width, height] = $("imgSize").value.split("x").map(Number);
@@ -183,6 +202,7 @@ export function bindImagesTab({ root, send, threadId }) {
     error = "";
     note = "";
     const steps = Number($("imgSteps").value) || undefined;
+    const studio = { ...readStudioState(root), ...(pendingMaskDataUrl ? { maskDataUrl: pendingMaskDataUrl } : {}) };
     send({
       type: "image_generate",
       steps,
@@ -191,6 +211,7 @@ export function bindImagesTab({ root, send, threadId }) {
       engine: $("imgEngine").value,
       width,
       height,
+      studio,
     });
     paint();
   });
@@ -393,7 +414,11 @@ export function bindImagesTab({ root, send, threadId }) {
     if (!btn) return;
     const r = receipts.find((x) => x.id === btn.dataset.id);
     if (!r) return;
-    if (btn.dataset.load) return send({ type: "image_get", id: r.id });
+    if (btn.dataset.load) {
+      failed.delete(r.id);
+      paint();
+      return send({ type: "image_get", id: r.id });
+    }
     if (isBlurred(r, revealed)) {
       revealed.add(r.id);
       return paint();
@@ -510,12 +535,13 @@ export function bindImagesTab({ root, send, threadId }) {
           ? `<button type="button" class="imgBtn" data-model-action="delete" data-model-id="${esc(row.id)}">Delete</button>`
           : "";
         const rank = v.rankBadge ? ` <span class="imgNote">(${esc(v.rankBadge)})</span>` : "";
+        const censorBadge = ` <span class="imgNote" style="font-weight:600;color:${v.censored ? "#fbbf24" : "#6ee7b7"}">[${esc(v.censorLabel)}]</span>`;
         const styleNote = v.artStyle ? `<span class="imgNote">${esc(v.artStyle)}</span>` : "";
         const notes = v.notes ? `<span class="imgNote">${esc(v.notes)}</span>` : "";
         const sample = v.sampleImage
           ? `<img src="${esc(v.sampleImage)}" alt="${esc(row.label)} sample" loading="lazy" style="width:128px;height:84px;object-fit:cover;border-radius:8px;margin:4px 0;border:1px solid var(--line,#333);" onerror="this.style.display='none'" />`
           : "";
-        return `<div class="mdlRow"><b>${esc(row.label)}</b>${rank}${sample}<span class="imgNote">${esc(v.detail)}</span>${styleNote}${notes}${bar}${reason}<div class="imgRow">${button}${toggleBtn}${deleteBtn}</div></div>`;
+        return `<div class="mdlRow"><b>${esc(row.label)}</b>${rank}${censorBadge}${sample}<span class="imgNote">${esc(v.detail)}</span>${styleNote}${notes}${bar}${reason}<div class="imgRow">${button}${toggleBtn}${deleteBtn}</div></div>`;
       })
       .join("");
   }
@@ -635,10 +661,31 @@ export function bindImagesTab({ root, send, threadId }) {
       else if (msg.type === "image_progress") progress = msg;
       else if (msg.type === "image_list") {
         receipts = msg.receipts;
-        for (const r of receipts) if (!pictures.has(r.id)) send({ type: "image_get", id: r.id });
+        // Request all images that aren't loaded or failed
+        for (const r of receipts) {
+          if (!pictures.has(r.id) && !failed.has(r.id)) {
+            send({ type: "image_get", id: r.id });
+          }
+        }
+        // Retry failed images after a short delay
+        if (failed.size > 0) {
+          setTimeout(() => {
+            for (const [id] of failed) {
+              const r = receipts.find((x) => x.id === id);
+              if (r) send({ type: "image_get", id: r.id });
+            }
+          }, 500);
+        }
       } else if (msg.type === "image_data") {
+        failed.delete(msg.id);
         const meta = imageMime(msg.base64);
-        pictures.set(msg.id, `data:${meta.mime};base64,${msg.base64}`);
+        const dataUrl = `data:${meta.mime};base64,${msg.base64}`;
+        while (pictures.size > 100) {
+          const oldest = pictures.keys().next().value;
+          if (!oldest || oldest === msg.id) break;
+          pictures.delete(oldest);
+        }
+        pictures.set(msg.id, dataUrl);
         if (pendingSaveId === msg.id) {
           const id = pendingSaveId;
           pendingSaveId = null;
@@ -662,6 +709,7 @@ export function bindImagesTab({ root, send, threadId }) {
         }
       } else if (msg.type === "image_deleted") {
         pictures.delete(msg.id);
+        failed.delete(msg.id);
         revealed.delete(msg.id);
         receipts = receipts.filter((r) => r.id !== msg.id);
         note = "Image deleted.";
@@ -703,7 +751,12 @@ export function bindImagesTab({ root, send, threadId }) {
         for (const r of msg.receipts) send({ type: "image_get", id: r.id });
       } else if (msg.type === "image_error" && msg.kind === "models") {
         modelNote = msg.reason;
+      } else if (msg.type === "image_error" && msg.id) {
+        // Per-image fetch failure — store the reason on the thumb so "Load image" becomes the reason text.
+        // The thumb's click handler (line 399) calls image_get again, so the user can retry.
+        failed.set(msg.id, msg.reason || "Load failed");
       } else if (msg.type === "image_error") {
+        // Generation error without a specific image id.
         busy = false;
         error = errorLine(msg);
       } else if (msg.type === "image_models") {

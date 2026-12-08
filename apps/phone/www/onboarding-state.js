@@ -82,6 +82,10 @@ export function remoteAccessRow(status) {
 /** The Settings notice while a VPN is the active network. Null when none is. */
 export const VPN_NOTICE = "A VPN is on. Some apps stop sending notifications while one is on.";
 
+/** Help note for Chrome/Android TLS 1.3 ML-KEM split-packet ClientHello stalls on tunnels/VPNs. */
+export const MLKEM_HELP_NOTE =
+  "Tunnel stalled? Chrome ML-KEM TLS ClientHello packets split across >1,500B can be dropped by VPNs/carriers. Try LAN/Tailscale or disable chrome://flags/#enable-tls13-kyber.";
+
 export function vpnNotice(active) {
   return active === true ? VPN_NOTICE : null;
 }

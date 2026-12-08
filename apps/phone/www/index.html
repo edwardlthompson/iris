@@ -75,7 +75,10 @@
             <svg class="ptSingle" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /></svg>
             <svg class="ptDual" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M12 4v16" /></svg><span class="itLabel">Dual pane</span>
           </button>
-          <span id="chatUsagePill" class="chatUsagePill" title="Usage for this chat (turns &amp; spend)">0 turns</span>
+          <button type="button" id="revertTurnBtn" class="iconTitleBtn" hidden aria-label="Revert last turn" title="Revert last turn's file edits">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7v6h6" /><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13" /></svg><span class="itLabel">Revert</span>
+          </button>
+          <span id="chatUsagePill" class="chatUsagePill" role="button" tabindex="0" title="Usage for this chat (tap for Costs)">0 turns</span>
         </div>
         <div id="quickMenu" class="quickMenu" role="dialog" aria-label="Pinned quick actions" hidden>
           <div class="qmHead">Pinned quick actions</div>
@@ -94,6 +97,10 @@
           <button type="button" id="toBottom" aria-label="Jump to the end of the chat">↓</button>
         </div>
         <div id="qnBar"></div>
+        <div id="chatViewControls" style="display:flex;justify-content:space-between;align-items:center;padding:4px 8px;background:var(--panel,#252526);border-bottom:1px solid var(--line,#333)">
+          <span id="chatViewLabel" style="font-size:12px;color:var(--muted,#aaa)">Chat view</span>
+          <button type="button" id="chatCondensedBtn" title="Toggle condensed view (prompt + final response only)" style="font-size:11px;padding:4px 8px;background:transparent;border:1px solid var(--line,#333);border-radius:4px;color:var(--fg,#e0e0e0);cursor:pointer">Condensed: Off</button>
+        </div>
         <div id="runPin" hidden></div>
         <div id="queueBar"></div>
         <div id="actionBar"></div>

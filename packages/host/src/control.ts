@@ -6,6 +6,17 @@ import { killTree } from "@iris/adapter-acp";
 import { checkVeniceStackStatus, runVeniceAutomatedSetup } from "./venice-featured.js";
 import { getLiveAaCategoryLadders } from "./benchmark-ladder.js";
 import { smartTriagePrompt } from "./smart-triage.js";
+import { queryCostLeaderboard, recordCostEntry } from "./cost-ledger.js";
+import { applySelfBenchToLadders } from "./self-bench.js";
+import { summarizeBotHealth } from "./bot-health.js";
+import { getTurnSnapshot, listTurnSnapshots, revertTurnSnapshot } from "./turn-snapshot.js";
+import { startHeartbeatLoop } from "./heartbeat.js";
+import {
+  readChannelConfig,
+  saveChannelConfig,
+  type ChannelBridgeConfig,
+} from "./channel-bridge.js";
+import { setNodeActionBroadcaster, settleNodeAction } from "./node-actions.js";
 import {
   cdpAgentBusy,
   cdpBusyWindows,
@@ -114,6 +125,15 @@ import { setupLeg } from "./leg-setup.js";
 import { rememberTurn, rememberUserPrompt, withHandoff } from "./thread-handoff.js";
 import { replyHitTokenLimit, type TokenHandoff } from "./token-handoff.js";
 import { publishTurnNotice } from "./turn-notice.js";
+import { readHarnessScores } from "./self-bench.js";
+import {
+  dispatchChannelAlert,
+  readChannelConfig,
+  saveChannelConfig,
+  type ChannelBridgeConfig,
+} from "./channel-bridge.js";
+import { readAutonomyFiles, saveAutonomyFile } from "./autonomy-files.js";
+import { discoverSkills } from "./skill-loader.js";
 import { readPrefs, savePrefs } from "./prefs.js";
 import { lockedRepo, setLockedRepo } from "./workspace-lock.js";
 import { listRepoCatalog } from "./repo-catalog.js";
@@ -136,6 +156,45 @@ import {
   steerPoolTurn,
 } from "./pool-runtime.js";
 import { getBudgetSummary, readBudgetConfig, saveBudgetConfig } from "./budget-guard.js";
+import { resolveBrowserTakeover } from "./pool-browser.js";
+import { runAdversarialReview } from "./pool-best-of-n.js";
+import { exportReplyArtifact, type ExportFormat } from "./artifact-export.js";
+import { killShellSession, listShellSessions } from "./pool-shells.js";
+import { indexRagFolder, indexRagText, queryRag, synthesizeAudioBriefing } from "./rag-store.js";
+import { detectTailscaleMesh, sendWakeOnLan } from "./mesh-wol.js";
+import { listRunHistory, parseNaturalSchedule } from "./schedule-nl.js";
+import {
+  executeWorkflowGraph,
+  listWorkflows,
+  recordArenaVote,
+  saveWorkflow,
+  type WorkflowGraph,
+} from "./arena-workflow.js";
+import {
+  BOT_TEMPLATES,
+  buildDeepResearchPlan,
+  exportAuditLog,
+  listIrisPlugins,
+  packageIrisPlugin,
+} from "./p2-platform.js";
+import { buildStudioPromptAndSize, validateComfyWorkflowJson } from "./image-studio.js";
+import { undoLastIrisCommit } from "./pool-atomic.js";
+import { parseAttachmentPayload } from "./attachment-parser.js";
+import { runConnectionDoctor, runFocusedSearch, type SearchFocus } from "./p2-schedule-ops.js";
+import {
+  createSharedSession,
+  listCustomModes,
+  saveCustomMode,
+  type CustomCodeMode,
+} from "./p2-session-modes.js";
+import {
+  buildAudioGenSpec,
+  buildCreativeUpscalePayload,
+  buildVideoMotionConfig,
+  detectTypographyRoute,
+  enhanceImagePrompt,
+  searchCivitaiModels,
+} from "./image-studio-pro.js";
 import {
   flushMorningDigest,
   isQuietHours,
@@ -171,7 +230,12 @@ import {
   summarizeBotUsage,
 } from "./bot-threads.js";
 
-const botsWithUsage = () => listBots().map((b) => ({ ...b, usage: summarizeBotUsage(b.id) }));
+const botsWithUsage = () =>
+  listBots().map((b) => ({
+    ...b,
+    usage: summarizeBotUsage(b.id),
+    health: summarizeBotHealth(readBotThread(b.id, 200)),
+  }));
 import {
   liveReplySender,
   recordPeerAnswer,
@@ -268,6 +332,42 @@ type InMsg =
   | { type: "save_leg_key"; envVar?: string; apiKey?: string }
   | { type: "logout_leg"; leg?: string; envVar?: string }
   | { type: "stop" }
+  | { type: "browser_resume" }
+  | { type: "export_reply"; format: ExportFormat; title?: string; content: string }
+  | { type: "tasks_list" }
+  | { type: "task_kill"; id: string }
+  | { type: "rag_index"; path?: string; source?: string; content?: string }
+  | { type: "rag_query"; query: string; topK?: number }
+  | { type: "audio_briefing"; title?: string; summary: string; renderAudio?: boolean }
+  | { type: "mesh_status" }
+  | { type: "wake_on_lan"; mac: string; broadcastIp?: string; port?: number }
+  | { type: "schedule_parse"; phrase: string; timezone?: string }
+  | { type: "schedule_history"; botId?: string }
+  | { type: "arena_vote"; winnerModel: string; loserModel: string; taskType?: string }
+  | { type: "workflow_list" }
+  | { type: "workflow_save"; graph: WorkflowGraph }
+  | { type: "workflow_run"; id: string }
+  | { type: "audit_export"; format: "csv" | "json" }
+  | { type: "bot_templates_get" }
+  | { type: "deep_research_plan"; topic: string }
+  | { type: "plugin_package"; name: string; files?: Record<string, string> }
+  | { type: "workflow_import_comfy"; raw: string }
+  | { type: "studio_resolve_prompt"; prompt: string; params?: Record<string, unknown> }
+  | { type: "attachment_upload"; fileName: string; dataBase64: string; mime?: string }
+  | { type: "connection_doctor" }
+  | { type: "focus_search"; query: string; focus: SearchFocus }
+  | { type: "custom_modes_list" }
+  | { type: "custom_mode_save"; mode: CustomCodeMode }
+  | { type: "session_share"; chatId: string; title: string; items: unknown[] }
+  | {
+      type: "studio_pro_action";
+      action: string;
+      prompt?: string;
+      styleId?: string;
+      query?: string;
+      types?: "Checkpoint" | "LORA";
+    }
+  | { type: "adversarial_review"; authorModel?: string; diff?: string }
   | { type: "rewind"; id?: string }
   | { type: "diff_review" }
   | { type: "diff_revert_file"; path: string }
@@ -624,7 +724,13 @@ export function createControlHandler(deps: ControlDeps) {
     onResult: (sched, text, ok) => {
       const threadId = sched.botId || `sched_${sched.id}`;
       broadcast({ type: "bot_thread", id: threadId, entries: readBotThread(threadId) });
-      broadcast({ type: "bot_unread", id: threadId, name: sched.name });
+      broadcast({
+        type: "bot_unread",
+        id: threadId,
+        name: sched.name,
+        title: `Iris · ${sched.name}${ok ? "" : " (failed)"}`,
+        body: text.slice(0, 180) || "Scheduled run finished",
+      });
       broadcast({ type: "schedules_list", schedules: listSchedules() });
       const bcfg = readBudgetConfig();
       if (isQuietHours(bcfg.quietHours)) {
@@ -641,6 +747,24 @@ export function createControlHandler(deps: ControlDeps) {
         text: text.slice(0, 180) || "Scheduled run finished",
       });
       pushFilesRefresh();
+    },
+  });
+  setNodeActionBroadcaster(broadcast);
+  startHeartbeatLoop({
+    runCheck: async (prompt) => {
+      const res = await runPoolTurn(prompt, undefined, { chatOnly: true, maxToolSteps: 6 });
+      return res.text;
+    },
+    onAlert: (text) => {
+      const body = text.slice(0, 180);
+      publishTurnNotice("Iris · Heartbeat", body);
+      broadcast({
+        type: "bot_unread",
+        id: "heartbeat",
+        name: "Heartbeat",
+        title: "Iris · Heartbeat",
+        body,
+      });
     },
   });
   // Routines (Phase 1): a pass every 30 seconds. A run shows in its bot's thread, like a schedule run.
@@ -832,6 +956,7 @@ export function createControlHandler(deps: ControlDeps) {
       models: snap?.models ?? [],
       usage: snap?.usage ?? null,
       pickedModel: snap?.pickedModel ?? null,
+      chatUsage: queryCostLeaderboard().chatUsage,
     });
     if (opts.sealWith && opts.token) setSessionKey(ws, opts.sealWith);
     deps.onPhonePaired?.(ws);
@@ -1412,7 +1537,14 @@ export function createControlHandler(deps: ControlDeps) {
     }
 
     if (msg.type === "rewind") {
-      const res = await rewindToCheckpoint(msg.id, lockedRepo().path);
+      const repoPath = lockedRepo().path;
+      const snap = msg.id
+        ? getTurnSnapshot(msg.id)
+        : listTurnSnapshots().find((s) => s.repoPath === repoPath);
+      const res = snap
+        ? await revertTurnSnapshot(snap.id)
+        : await rewindToCheckpoint(msg.id, repoPath);
+      if (snap && res.ok) pushFilesRefresh();
       send(ws, {
         type: "prompt_result",
         leg: "iris",
@@ -1486,6 +1618,319 @@ export function createControlHandler(deps: ControlDeps) {
 
     if (msg.type === "cost_replay") {
       send(ws, { type: "cost_replay", ...runCostReplay() });
+      return;
+    }
+
+    if (msg.type === "cost_leaderboard") {
+      send(ws, {
+        type: "cost_leaderboard",
+        ...queryCostLeaderboard(),
+        selfBench: readHarnessScores(),
+      });
+      return;
+    }
+
+    if (msg.type === "browser_resume") {
+      send(ws, { type: "browser_resume_ack", ok: resolveBrowserTakeover() });
+      return;
+    }
+
+    if (msg.type === "tasks_list") {
+      send(ws, { type: "tasks_list_result", tasks: listShellSessions() });
+      return;
+    }
+
+    if (msg.type === "rag_index") {
+      if (msg.path) {
+        const res = indexRagFolder(msg.path);
+        send(ws, { type: "rag_index_result", ok: true, ...res });
+      } else {
+        const chunks = indexRagText(msg.source || "note", msg.content || "");
+        send(ws, { type: "rag_index_result", ok: true, files: 1, chunks });
+      }
+      return;
+    }
+
+    if (msg.type === "rag_query") {
+      send(ws, {
+        type: "rag_query_result",
+        hits: queryRag(String(msg.query || ""), msg.topK ?? 5),
+      });
+      return;
+    }
+
+    if (msg.type === "audio_briefing") {
+      const out = await synthesizeAudioBriefing({
+        title: msg.title || "Iris Digest",
+        summary: String(msg.summary || ""),
+        renderAudio: msg.renderAudio !== false,
+      });
+      send(ws, { type: "audio_briefing_result", ...out });
+      return;
+    }
+
+    if (msg.type === "mesh_status") {
+      send(ws, { type: "mesh_status_result", ...(await detectTailscaleMesh()) });
+      return;
+    }
+
+    if (msg.type === "wake_on_lan") {
+      send(ws, {
+        type: "wake_on_lan_result",
+        ...(await sendWakeOnLan(msg.mac, msg.broadcastIp, msg.port)),
+      });
+      return;
+    }
+
+    if (msg.type === "schedule_parse") {
+      send(ws, {
+        type: "schedule_parse_result",
+        ...parseNaturalSchedule(msg.phrase, msg.timezone),
+      });
+      return;
+    }
+
+    if (msg.type === "schedule_history") {
+      send(ws, { type: "schedule_history_result", entries: listRunHistory(msg.botId) });
+      return;
+    }
+
+    if (msg.type === "arena_vote") {
+      send(ws, { type: "arena_vote_result", ...recordArenaVote(msg) });
+      return;
+    }
+
+    if (msg.type === "workflow_list") {
+      send(ws, { type: "workflow_list_result", workflows: listWorkflows() });
+      return;
+    }
+
+    if (msg.type === "workflow_save") {
+      send(ws, { type: "workflow_list_result", workflows: saveWorkflow(msg.graph) });
+      return;
+    }
+
+    if (msg.type === "workflow_run") {
+      const wf = listWorkflows().find((g) => g.id === msg.id);
+      if (!wf) {
+        send(ws, { type: "workflow_run_result", ok: false, error: "Workflow not found." });
+        return;
+      }
+      const res = await executeWorkflowGraph(
+        wf,
+        async (p) => (await runPoolTurn(p, { chatOnly: true, approval: "auto" })).text || "",
+      );
+      send(ws, { type: "workflow_run_result", ok: true, id: msg.id, ...res });
+      return;
+    }
+
+    if (msg.type === "audit_export") {
+      const text = exportAuditLog(msg.format || "csv");
+      send(ws, {
+        type: "export_reply_result",
+        ok: true,
+        fileName: `iris-audit.${msg.format || "csv"}`,
+        mime: msg.format === "json" ? "application/json" : "text/csv",
+        dataBase64: Buffer.from(text, "utf8").toString("base64"),
+      });
+      return;
+    }
+
+    if (msg.type === "bot_templates_get") {
+      send(ws, { type: "bot_templates", templates: BOT_TEMPLATES, plugins: listIrisPlugins() });
+      return;
+    }
+
+    if (msg.type === "deep_research_plan") {
+      send(ws, { type: "deep_research_plan_result", steps: buildDeepResearchPlan(msg.topic) });
+      return;
+    }
+
+    if (msg.type === "plugin_package") {
+      const path = packageIrisPlugin(msg.name || "iris-ext", msg.files || {});
+      send(ws, { type: "plugin_package_result", ok: true, path, plugins: listIrisPlugins() });
+      return;
+    }
+
+    if (msg.type === "workflow_import_comfy") {
+      send(ws, {
+        type: "workflow_import_comfy_result",
+        ...validateComfyWorkflowJson(String(msg.raw || "")),
+      });
+      return;
+    }
+
+    if (msg.type === "studio_resolve_prompt") {
+      send(ws, {
+        type: "studio_resolve_prompt_result",
+        ...buildStudioPromptAndSize(String(msg.prompt || ""), msg.params as never),
+      });
+      return;
+    }
+
+    if (msg.type === "attachment_upload") {
+      const parsed = await parseAttachmentPayload({
+        fileName: String(msg.fileName || "file.bin"),
+        dataBase64: String(msg.dataBase64 || ""),
+        mime: msg.mime,
+      });
+      send(ws, { type: "attachment_upload_result", ...parsed });
+      return;
+    }
+
+    if (msg.type === "connection_doctor") {
+      send(ws, { type: "connection_doctor_result", ...(await runConnectionDoctor()) });
+      return;
+    }
+
+    if (msg.type === "focus_search") {
+      send(ws, { type: "focus_search_result", ...runFocusedSearch(msg.query, msg.focus || "web") });
+      return;
+    }
+
+    if (msg.type === "custom_modes_list") {
+      send(ws, { type: "custom_modes_result", modes: listCustomModes() });
+      return;
+    }
+
+    if (msg.type === "custom_mode_save") {
+      send(ws, { type: "custom_modes_result", modes: saveCustomMode(msg.mode) });
+      return;
+    }
+
+    if (msg.type === "session_share") {
+      const snap = createSharedSession(msg.chatId, msg.title, msg.items || []);
+      broadcast({ type: "session_sync", chatId: msg.chatId, token: snap.token });
+      send(ws, { type: "session_share_result", ...snap });
+      return;
+    }
+
+    if (msg.type === "studio_pro_action") {
+      if (msg.action === "enhance") {
+        const prompt = enhanceImagePrompt(msg.prompt || "", msg.styleId);
+        send(ws, {
+          type: "studio_pro_result",
+          action: "enhance",
+          prompt,
+          ...detectTypographyRoute(prompt),
+        });
+      } else if (msg.action === "civitai_search") {
+        send(ws, {
+          type: "studio_pro_result",
+          action: "civitai_search",
+          items: await searchCivitaiModels(msg.query || "", msg.types || "LORA"),
+        });
+      } else if (msg.action === "upscale_creative") {
+        send(ws, {
+          type: "studio_pro_result",
+          action: "upscale_creative",
+          spec: buildCreativeUpscalePayload({ imageId: msg.query || "" }),
+        });
+      } else if (msg.action === "video_motion") {
+        send(ws, {
+          type: "studio_pro_result",
+          action: "video_motion",
+          spec: buildVideoMotionConfig({}),
+        });
+      } else {
+        send(ws, {
+          type: "studio_pro_result",
+          action: msg.action,
+          spec: buildAudioGenSpec({ mode: "voice_clone", prompt: msg.prompt || "" }),
+        });
+      }
+      return;
+    }
+
+    if (msg.type === "task_kill") {
+      send(ws, {
+        type: "task_kill_result",
+        id: msg.id,
+        message: killShellSession(String(msg.id || "")),
+      });
+      send(ws, { type: "tasks_list_result", tasks: listShellSessions() });
+      return;
+    }
+
+    if (msg.type === "export_reply") {
+      const out = await exportReplyArtifact({
+        format: msg.format,
+        title: msg.title,
+        content: msg.content,
+      });
+      send(ws, { type: "export_reply_result", ...out });
+      return;
+    }
+
+    if (msg.type === "adversarial_review") {
+      const diff = msg.diff ?? (await readDiff(lockedRepo().path));
+      const review = await runAdversarialReview({
+        authorModel: msg.authorModel || "venice/claude-fable-5-2",
+        diff,
+        callReviewer: async (model, prompt) => {
+          const out = await runPoolTurn(prompt, {
+            model,
+            chatOnly: true,
+            approval: "auto",
+            effort: "low",
+          });
+          return out.text || "";
+        },
+      });
+      send(ws, { type: "adversarial_review_result", ...review });
+      return;
+    }
+
+    if (msg.type === "revert_turn") {
+      const out = await revertTurnSnapshot(String(msg.id || ""));
+      send(ws, { type: "revert_turn_result", id: msg.id ?? null, ...out });
+      if (out.ok) pushFilesRefresh();
+      return;
+    }
+
+    if (msg.type === "channels_get") {
+      send(ws, { type: "channels_config", config: readChannelConfig() });
+      return;
+    }
+
+    if (msg.type === "channels_save") {
+      saveChannelConfig((msg.config || {}) as ChannelBridgeConfig);
+      send(ws, { type: "channels_config", config: readChannelConfig(), saved: true });
+      return;
+    }
+
+    if (msg.type === "channels_test") {
+      const sent = await dispatchChannelAlert(
+        "Iris · Test Ping",
+        "Webhook channel bridge is working!",
+        readChannelConfig(),
+      );
+      send(ws, { type: "channels_test_result", sent });
+      return;
+    }
+
+    if (msg.type === "autonomy_get") {
+      send(ws, {
+        type: "autonomy_state",
+        ...readAutonomyFiles(),
+        channels: readChannelConfig(),
+        skills: discoverSkills(lockedRepo().path),
+      });
+      return;
+    }
+
+    if (msg.type === "autonomy_save_file") {
+      const res = saveAutonomyFile(String(msg.file || ""), String(msg.content ?? ""));
+      send(ws, { type: "autonomy_saved", file: msg.file ?? "", ...res });
+      return;
+    }
+
+    if (msg.type === "node_action_result") {
+      settleNodeAction(String(msg.id || ""), {
+        ok: Boolean(msg.ok),
+        data: typeof msg.data === "string" ? msg.data : undefined,
+        error: typeof msg.error === "string" ? msg.error : undefined,
+      });
       return;
     }
 
@@ -1572,6 +2017,16 @@ export function createControlHandler(deps: ControlDeps) {
           timing: result.timing,
         });
         broadcast({ type: "bot_thread", id: bot.id, entries: readBotThread(bot.id, 1000) });
+        const failTitle = `Iris · ${bot.name} (failed)`;
+        const failBody = result.error.slice(0, 180) || "Bot run failed";
+        publishTurnNotice(failTitle, failBody);
+        broadcast({
+          type: "bot_unread",
+          id: bot.id,
+          name: bot.name,
+          title: failTitle,
+          body: failBody,
+        });
         return;
       }
       const reply = result.reply;
@@ -1593,6 +2048,17 @@ export function createControlHandler(deps: ControlDeps) {
       });
       broadcast({ type: "bot_files", id: bot.id, files: listBotWorkspaceAndDocs(bot.id) });
       broadcast({ type: "bots_list", bots: botsWithUsage() });
+      const botTitle = `Iris · ${bot.name}`;
+      const botBody = reply.text.slice(0, 180) || "Reply ready";
+      publishTurnNotice(botTitle, botBody);
+      broadcast({ type: "bot_unread", id: bot.id, name: bot.name, title: botTitle, body: botBody });
+      broadcast({
+        type: "turn_complete",
+        leg: "pool",
+        model: bot.name,
+        botId: bot.id,
+        text: botBody,
+      });
       send(ws, {
         type: "prompt_result",
         leg: "pool",
@@ -1949,9 +2415,49 @@ export function createControlHandler(deps: ControlDeps) {
         });
         return;
       }
-      if (/^\/rewind(?:\s+([a-f0-9]+))?$/i.test(trimmedPrompt)) {
-        const id = /^\/rewind\s+([a-f0-9]+)$/i.exec(trimmedPrompt)?.[1];
-        const res = await rewindToCheckpoint(id, lockedRepo().path);
+      if (/^\/undo$/i.test(trimmedPrompt)) {
+        const res = await undoLastIrisCommit(lockedRepo().path);
+        if (res.ok) pushFilesRefresh();
+        send(ws, {
+          type: "prompt_result",
+          leg: "iris",
+          stopReason: res.ok ? "end_turn" : "error",
+          text: res.message,
+          detail: res.message,
+        });
+        return;
+      }
+      if (
+        /^\/rewind/i.test(trimmedPrompt) &&
+        /^\/rewind(?:\s+(list|[a-f0-9]+))?$/i.test(trimmedPrompt)
+      ) {
+        const arg = /^\/rewind\s+(list|[a-f0-9]+)$/i.exec(trimmedPrompt)?.[1];
+        const repoPath = lockedRepo().path;
+        if (arg?.toLowerCase() === "list") {
+          const snaps = listTurnSnapshots()
+            .filter((s) => s.repoPath === repoPath)
+            .slice(0, 8)
+            .map((s) => `- turn \`${s.id}\` (${new Date(s.createdAt).toLocaleTimeString()})`);
+          const cps = (await listCheckpoints(repoPath))
+            .slice(0, 8)
+            .map((c) => `- checkpoint \`${c.id}\` ${c.label}`);
+          const text = [...snaps, ...cps].join("\n") || "No snapshots or checkpoints yet.";
+          send(ws, {
+            type: "prompt_result",
+            leg: "iris",
+            stopReason: "end_turn",
+            text,
+            detail: text,
+          });
+          return;
+        }
+        const snap = arg
+          ? getTurnSnapshot(arg)
+          : listTurnSnapshots().find((s) => s.repoPath === repoPath);
+        const res = snap
+          ? await revertTurnSnapshot(snap.id)
+          : await rewindToCheckpoint(arg, repoPath);
+        if (snap && res.ok) pushFilesRefresh();
         send(ws, {
           type: "prompt_result",
           leg: "iris",
@@ -2049,6 +2555,7 @@ export function createControlHandler(deps: ControlDeps) {
         msg = { ...msg, preset: "savings" };
       }
       const turnStartedAt = Date.now();
+      const turnChatId = activeChat.get(ws);
       setPromptStage("Sending your prompt…");
       const streamTurn = beginStreamTurn(msg.text);
       const streamId = streamTurn.turn;
@@ -2109,12 +2616,22 @@ export function createControlHandler(deps: ControlDeps) {
         poolPrivacy: openRouterPrivacyFrom(readPoolConfig()?.privacy),
         creditsOut: creditHolds(Date.now()),
       };
-      const aaLadders = (await getLiveAaCategoryLadders().catch(() => null)) ?? undefined;
+      const prefsNow = await readPrefs(files.prefs);
+      const approvalNow = parseApprovalLevel(prefsNow.approval) ?? DEFAULT_APPROVAL_LEVEL;
+      const triageTurbo = !prepared.readOnly && (prepared.useSandbox || approvalNow === "turbo");
+      const aaLadders = applySelfBenchToLadders(
+        (await getLiveAaCategoryLadders().catch(() => null)) ?? undefined,
+      );
       // Step 1 (2-step smart router): fast LLM triage classifies category + tier and tightens the prompt.
       const triage =
         msg.preset === "manual"
           ? null
-          : await smartTriagePrompt({ text: routeText }).catch(() => null);
+          : await smartTriagePrompt({
+              text: routeText,
+              turbo: triageTurbo,
+              aaLadders,
+              poolModels: snap.poolModels,
+            }).catch(() => null);
       if (triage?.usedLlm) {
         streamLegStep(streamId, {
           kind: "note",
@@ -2125,7 +2642,7 @@ export function createControlHandler(deps: ControlDeps) {
       // Step 2: Stage 1 reads the repo's pending change, then the #1 funded model on the AA ladder within the tier.
       const repoChanges = await changesFor(lockedRepo().path).catch(() => []);
       // Tiers the user switched off in the Routing menu: no pick, fallback or mid-run escalation lands on one.
-      const disabledTiers = parseDisabledTiers((await readPrefs(files.prefs)).disabledTiers);
+      const disabledTiers = parseDisabledTiers(prefsNow.disabledTiers);
       const routed = routePrompt({
         disabledTiers,
         text: triage?.usedLlm ? triage.rewrittenPrompt : routeText,
@@ -2309,7 +2826,7 @@ export function createControlHandler(deps: ControlDeps) {
                 out = wt.result;
                 if (wt.diff || wt.changedFiles.length) {
                   const patch = saveSandboxPatch(lock.path, wt.diff, wt.changedFiles);
-                  send(ws, {
+                  broadcast({
                     type: "sandbox_result",
                     id: patch.id,
                     files: patch.changedFiles,
@@ -2379,8 +2896,16 @@ export function createControlHandler(deps: ControlDeps) {
                   chatKey: activeChat.get(ws) ?? "unified",
                   newChat: poolNewChat,
                   onEvent: (event) => {
-                    // First pool event means the prompt is live — do not failover after this.
-                    runStarted = true;
+                    // Only mutating tools lock the pool run against model failover; thoughts and reads can safely retry elsewhere.
+                    if (
+                      event.kind === "edit" ||
+                      (event.kind === "tool" &&
+                        /^(edit_file|write_file|delete_file|propose_patch|propose_command|spawn_subagents)$/i.test(
+                          String((event as { name?: string }).name || ""),
+                        ))
+                    ) {
+                      runStarted = true;
+                    }
                     if (event.kind === "plan" && Array.isArray(event.steps)) {
                       broadcast({ type: "plan_update", steps: event.steps });
                       return;
@@ -2406,7 +2931,7 @@ export function createControlHandler(deps: ControlDeps) {
                 out = wt.result;
                 if (wt.diff || wt.changedFiles.length) {
                   const patch = saveSandboxPatch(lock.path, wt.diff, wt.changedFiles);
-                  send(ws, {
+                  broadcast({
                     type: "sandbox_result",
                     id: patch.id,
                     files: patch.changedFiles,
@@ -2437,15 +2962,53 @@ export function createControlHandler(deps: ControlDeps) {
                 broadcast({ type: "checkpoint_ready", checkpoint: { id: cp.id, label: cp.label } });
               rememberTurn("pool", msg.text, out.text, {
                 startedAt: turnStartedAt,
-                chatId: activeChat.get(ws),
+                model: out.model,
+                effort: pick.effort || pick.level,
+                chatId: turnChatId,
               });
-              send(ws, {
+              {
+                const repo = lockedRepo();
+                const inTok = Number(out.usage?.inputTokens || 0);
+                const outTok = Number(out.usage?.outputTokens || 0);
+                const costUsd = Number(out.usage?.costUsd || 0);
+                const now = Date.now();
+                if (turnChatId) {
+                  recordCostEntry({
+                    ts: now,
+                    kind: "chat",
+                    targetId: turnChatId,
+                    targetLabel: repo?.name
+                      ? `${repo.name} · ${turnChatId.slice(0, 8)}`
+                      : turnChatId,
+                    model: out.model,
+                    inputTokens: inTok,
+                    outputTokens: outTok,
+                    costUsd,
+                    turns: 1,
+                  });
+                }
+                if (repo?.path) {
+                  recordCostEntry({
+                    ts: now,
+                    kind: "repo",
+                    targetId: repo.path,
+                    targetLabel: repo.name || repo.path,
+                    model: out.model,
+                    inputTokens: inTok,
+                    outputTokens: outTok,
+                    costUsd,
+                    turns: 1,
+                  });
+                }
+              }
+              broadcast({
                 type: "prompt_result",
                 leg: "pool",
                 mode: chatMode,
                 model: out.model,
                 effort: pick.effort,
                 turnUsage: out.usage,
+                ...(out.snapshotId ? { snapshotId: out.snapshotId } : {}),
                 text: out.text,
                 stopReason: out.stopReason,
                 detail: out.text.slice(0, 4000),
@@ -2527,10 +3090,18 @@ export function createControlHandler(deps: ControlDeps) {
                   dead.add(leg);
                   continue;
                 }
-                send(ws, {
+                const timeoutDetail = out.text || `${pick.label} stalled with no further output.`;
+                rememberTurn(cliLeg, msg.text, `⚠️ ${timeoutDetail}`, {
+                  startedAt: turnStartedAt,
+                  model: pick.label,
+                  effort: pick.effort || pick.level,
+                  chatId: turnChatId,
+                });
+                pushChat(ws);
+                broadcast({
                   type: "error",
                   reason: "leg_timeout",
-                  detail: out.text || `${pick.label} stalled with no further output.`,
+                  detail: timeoutDetail,
                   legs: snap.legs,
                 });
                 broadcast({
@@ -2568,9 +3139,50 @@ export function createControlHandler(deps: ControlDeps) {
                 startedAt: turnStartedAt,
                 model: pick.label,
                 effort: pick.effort || pick.level,
-                chatId: activeChat.get(ws),
+                chatId: turnChatId,
               });
-              send(ws, {
+              {
+                const repo = lockedRepo();
+                const u = turnUsage as {
+                  inputTokens?: number;
+                  outputTokens?: number;
+                  costUsd?: number;
+                } | null;
+                const inTok = Number(u?.inputTokens || 0);
+                const outTok = Number(u?.outputTokens || 0);
+                const costUsd = Number(u?.costUsd || 0);
+                const now = Date.now();
+                if (turnChatId) {
+                  recordCostEntry({
+                    ts: now,
+                    kind: "chat",
+                    targetId: turnChatId,
+                    targetLabel: repo?.name
+                      ? `${repo.name} · ${turnChatId.slice(0, 8)}`
+                      : turnChatId,
+                    model: pick.label,
+                    inputTokens: inTok,
+                    outputTokens: outTok,
+                    costUsd,
+                    turns: 1,
+                  });
+                }
+                if (repo?.path) {
+                  recordCostEntry({
+                    ts: now,
+                    kind: "repo",
+                    targetId: repo.path,
+                    targetLabel: repo.name || repo.path,
+                    model: pick.label,
+                    inputTokens: inTok,
+                    outputTokens: outTok,
+                    costUsd,
+                    turns: 1,
+                  });
+                }
+              }
+              pushChat(ws);
+              broadcast({
                 type: "prompt_result",
                 leg: cliLeg,
                 model: pick.label,
@@ -2629,7 +3241,14 @@ export function createControlHandler(deps: ControlDeps) {
             }
             if (!mayFailOver(err, runStarted)) {
               // The prompt may already be running on this leg. Another leg would run it a second time.
-              send(ws, { type: "error", reason: "leg_unconfirmed", detail, legs: snap.legs });
+              rememberTurn(leg, msg.text, `⚠️ ${detail}`, {
+                startedAt: turnStartedAt,
+                model: pick.label,
+                effort: pick.effort || pick.level,
+                chatId: turnChatId,
+              });
+              pushChat(ws);
+              broadcast({ type: "error", reason: "leg_unconfirmed", detail, legs: snap.legs });
               broadcast({
                 type: "turn_complete",
                 leg,
@@ -2656,10 +3275,18 @@ export function createControlHandler(deps: ControlDeps) {
             }
             if (leg === "claude") {
               // Claude Code may already have edited files. Never re-run the prompt on another leg.
-              send(ws, {
+              const claudeErr = claudeFailureText(detail);
+              rememberTurn("claude", msg.text, `⚠️ ${claudeErr}`, {
+                startedAt: turnStartedAt,
+                model: pick.label,
+                effort: pick.effort || pick.level,
+                chatId: turnChatId,
+              });
+              pushChat(ws);
+              broadcast({
                 type: "error",
                 reason: "claude_failed",
-                detail: claudeFailureText(detail),
+                detail: claudeErr,
                 legs: snap.legs,
               });
               broadcast({
@@ -2675,7 +3302,10 @@ export function createControlHandler(deps: ControlDeps) {
             }
             // A failed run is harder work than the tier it ran on: escalate before the next leg/model takes it.
             await shiftAfter(pick, true);
-            if (leg === "pool" && !/ECONNREFUSED|fetch failed|not running/i.test(detail)) {
+            if (
+              leg === "pool" &&
+              !/ECONNREFUSED|fetch failed|not running|Monthly pool cap/i.test(detail)
+            ) {
               // One Venice/pool model returning 400/500/429 should skip only that model, not kill the whole pool leg.
               refusedModels.add(pick.id);
             } else {
@@ -2686,16 +3316,24 @@ export function createControlHandler(deps: ControlDeps) {
         }
         if (!sent) {
           const at = Date.now();
+          const noLegMsg = [
+            failures.join("\n"),
+            noLegDetail(snap.legs, pinnedLeg(routed.mode, routed.pick.leg)),
+          ]
+            .filter(Boolean)
+            .join("\n\n");
+          rememberTurn(routed.pick.leg, msg.text, `⚠️ ${noLegMsg || "No available leg"}`, {
+            startedAt: turnStartedAt,
+            model: routed.pick.label,
+            effort: routed.pick.effort || routed.pick.level,
+            chatId: turnChatId,
+          });
+          pushChat(ws);
           streamLegStep(streamId, { kind: "end", stopReason: "error:no_available_leg", at });
-          send(ws, {
+          broadcast({
             type: "error",
             reason: "no_available_leg",
-            detail: [
-              failures.join("\n"),
-              noLegDetail(snap.legs, pinnedLeg(routed.mode, routed.pick.leg)),
-            ]
-              .filter(Boolean)
-              .join("\n\n"),
+            detail: noLegMsg,
             legs: snap.legs,
           });
           broadcast({

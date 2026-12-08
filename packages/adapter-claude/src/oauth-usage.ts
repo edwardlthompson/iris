@@ -24,8 +24,8 @@ export interface ClaudeUsageReading extends ClaudeUsageSnapshot {
 }
 
 const USAGE_TTL_MS = 60_000;
-/** The version the usage request has always sent, used when the installed CLI cannot be read. */
-export const FALLBACK_CLAUDE_CODE_VERSION = "2.1.0";
+/** The version the usage request sends when the installed CLI cannot be read. Kept at the latest release. */
+export const FALLBACK_CLAUDE_CODE_VERSION = "2.1.337";
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T/;
 let memCache: ClaudeUsageSnapshot | null = null;
 let inflight: Promise<ClaudeUsageReading | null> | null = null;
@@ -227,6 +227,21 @@ export function usageUserAgent(): Promise<string> {
     .then((text) => `claude-code/${parseCliVersion(text) ?? FALLBACK_CLAUDE_CODE_VERSION}`)
     .catch(() => `claude-code/${FALLBACK_CLAUDE_CODE_VERSION}`);
   return userAgent;
+}
+
+/** Re-read the installed CLI version, so a newly updated Claude Code is used on the next usage request. */
+export function refreshUsageUserAgent(): Promise<string> {
+  userAgent = null;
+  return usageUserAgent();
+}
+
+/**
+ * A usage ping: re-read the installed CLI version, then force one live usage request with that version.
+ * Returns the fresh reading, or the last reading marked stale when the live request fails.
+ */
+export async function pingClaudeUsage(): Promise<ClaudeUsageReading | null> {
+  await refreshUsageUserAgent();
+  return claudeOauthUsage({ force: true });
 }
 
 /**

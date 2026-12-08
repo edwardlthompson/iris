@@ -13,7 +13,7 @@ export function geminiRules(ctx: RuleContext): FamilyRules {
       done: [DONE_LINE],
       checks: [checksLine(ctx.verifyCommands), "Add a unit test for any new code, and run it."],
       evidence: [
-        "In your final reply, list the files you changed, the tests you added or ran, and their results.",
+        "Briefly state the files you changed, the tests you added or ran, and their results.",
       ],
       constraints: [
         "Use only the libraries and APIs this repo already uses. Do not add dependencies.",

@@ -63,6 +63,25 @@ export function recordChatTurn(chatId, turnUsage, { now = Date.now(), storage } 
   return summarizeChatRecord(next, now);
 }
 
+/** Merges host-persisted per-chat usage into localStorage so turns/tokens survive reloads & upgrades. */
+export function hydrateChatUsage(serverMap, { storage } = {}) {
+  if (!serverMap || typeof serverMap !== "object") return;
+  const all = readAllChatUsage(storage);
+  for (const [rawId, entry] of Object.entries(serverMap)) {
+    if (!entry || typeof entry !== "object") continue;
+    const id = String(rawId || "unified");
+    const prev = all[id] || {};
+    all[id] = {
+      turns: Math.max(Number(prev.turns) || 0, Number(entry.turns) || 0),
+      tokens: Math.max(Number(prev.tokens) || 0, Number(entry.tokens) || 0),
+      costUsd: Math.max(Number(prev.costUsd) || 0, Number(entry.costUsd) || 0),
+      lastAt: Math.max(Number(prev.lastAt) || 0, Number(entry.lastTs) || 0) || null,
+      recent: Array.isArray(prev.recent) ? prev.recent : [],
+    };
+  }
+  writeAllChatUsage(all, storage);
+}
+
 function summarizeChatRecord(rec, now = Date.now()) {
   if (!rec) return { turns: 0, turns24h: 0, tokens: 0, costUsd: 0, cost24hUsd: 0, lastAt: null };
   const recent = Array.isArray(rec.recent) ? rec.recent.filter((r) => now - r.at < DAY_MS) : [];

@@ -14,12 +14,15 @@ import {
 const dirs: string[] = [];
 const savedHome = process.env.IRIS_HOME;
 const savedKey = process.env.LITELLM_MASTER_KEY;
+const savedVeniceKey = process.env.VENICE_API_KEY;
 
 afterEach(() => {
   if (savedHome === undefined) delete process.env.IRIS_HOME;
   else process.env.IRIS_HOME = savedHome;
   if (savedKey === undefined) delete process.env.LITELLM_MASTER_KEY;
   else process.env.LITELLM_MASTER_KEY = savedKey;
+  if (savedVeniceKey === undefined) delete process.env.VENICE_API_KEY;
+  else process.env.VENICE_API_KEY = savedVeniceKey;
   while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true });
 });
 
@@ -29,6 +32,7 @@ describe("pool-runtime", () => {
     dirs.push(root);
     process.env.IRIS_HOME = root;
     delete process.env.LITELLM_MASTER_KEY;
+    delete process.env.VENICE_API_KEY;
 
     let failNext = false;
     const srv = createServer((req, res) => {
@@ -153,5 +157,182 @@ describe("pool-runtime", () => {
     }));
     persistPoolSessions(new Map([["bot:pr", longMsgs]]));
     expect(loadPoolSessions().get("bot:pr")).toHaveLength(50);
+  });
+
+  it("nudges Turbo YOLO mode when a model tries to bail out with recommendations and no edits", async () => {
+    const root = mkdtempSync(join(tmpdir(), "iris-pool-yolo-"));
+    dirs.push(root);
+    process.env.IRIS_HOME = root;
+    writeFileSync(join(root, "app.ts"), "export const broken = true;\n");
+
+    let call = 0;
+    const srv = createServer(async (req, res) => {
+      res.setHeader("connection", "close");
+      if (req.url === "/v1/models") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ data: [{ id: "venice/claude-sonnet-5-5" }] }));
+        return;
+      }
+      if (req.url === "/v1/chat/completions") {
+        call += 1;
+        res.writeHead(200, { "content-type": "application/json" });
+        if (call === 1) {
+          res.end(
+            JSON.stringify({
+              model: "venice/claude-sonnet-5-5",
+              choices: [
+                {
+                  message: {
+                    tool_calls: [
+                      {
+                        id: "c1",
+                        type: "function",
+                        function: {
+                          name: "read_file",
+                          arguments: JSON.stringify({ path: "app.ts" }),
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            }),
+          );
+          return;
+        }
+        if (call === 2) {
+          res.end(
+            JSON.stringify({
+              model: "venice/claude-sonnet-5-5",
+              choices: [
+                {
+                  message: {
+                    content:
+                      "## Files changed\nNone.\n## Remaining recommendations\n1. Set broken = false.",
+                  },
+                },
+              ],
+            }),
+          );
+          return;
+        }
+        if (call === 3) {
+          res.end(
+            JSON.stringify({
+              model: "venice/claude-sonnet-5-5",
+              choices: [
+                {
+                  message: {
+                    tool_calls: [
+                      {
+                        id: "c2",
+                        type: "function",
+                        function: {
+                          name: "edit_file",
+                          arguments: JSON.stringify({
+                            path: "app.ts",
+                            target: "export const broken = true;",
+                            replacement: "export const broken = false;",
+                          }),
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            }),
+          );
+          return;
+        }
+        res.end(
+          JSON.stringify({
+            model: "venice/claude-sonnet-5-5",
+            choices: [{ message: { content: "Fixed app.ts (`broken = false`)." } }],
+          }),
+        );
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", () => resolve()));
+    const port = (srv.address() as { port: number }).port;
+    try {
+      writeFileSync(join(root, "litellm.env"), "LITELLM_MASTER_KEY=sk-iris-yolo\n");
+      writeFileSync(
+        join(root, "pool.json"),
+        JSON.stringify({
+          enabled: true,
+          proxyUrl: `http://127.0.0.1:${port}`,
+          monthlyCapUsd: 10,
+          defaultModel: "venice/claude-sonnet-5-5",
+        }),
+      );
+      await probePoolStatus({ fresh: true });
+      const out = await runPoolTurn("Fix broken in app.ts", "pool:venice/claude-sonnet-5-5", {
+        cwd: root,
+        turbo: true,
+      });
+      expect(call).toBe(4);
+      expect(out.text).toContain("Fixed app.ts");
+      expect(readFileSync(join(root, "app.ts"), "utf8")).toContain("broken = false");
+    } finally {
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+    }
+  });
+
+  it("allows Venice turns when local monthlyCapUsd is exceeded because Venice is balance-based", async () => {
+    const root = mkdtempSync(join(tmpdir(), "iris-pool-venice-"));
+    dirs.push(root);
+    process.env.IRIS_HOME = root;
+    const srv = createServer((req, res) => {
+      res.setHeader("connection", "close");
+      if (req.url === "/v1/models") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ data: [{ id: "venice/claude-sonnet-5-5" }] }));
+        return;
+      }
+      if (req.url === "/v1/chat/completions") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            model: "venice/claude-sonnet-5-5",
+            choices: [{ message: { content: "venice ok" } }],
+          }),
+        );
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", () => resolve()));
+    const port = (srv.address() as { port: number }).port;
+    try {
+      writeFileSync(
+        join(root, "litellm.env"),
+        "LITELLM_MASTER_KEY=sk-iris-v\nVENICE_API_KEY=vn_live_test\n",
+      );
+      writeFileSync(
+        join(root, "pool.json"),
+        JSON.stringify({
+          enabled: true,
+          proxyUrl: `http://127.0.0.1:${port}`,
+          monthlyCapUsd: 25,
+          defaultModel: "venice/claude-sonnet-5-5",
+        }),
+      );
+      writeFileSync(
+        join(root, "pool-spend.json"),
+        JSON.stringify({ month: new Date().toISOString().slice(0, 7), spentUsd: 35.0 }),
+      );
+      const st = await probePoolStatus({ fresh: true });
+      expect(st.connected).toBe(true);
+      expect(st.disabledReason).toBeNull();
+      const out = await runPoolTurn("hi", "pool:venice/claude-sonnet-5-5", { cwd: root });
+      expect(out.text).toBe("venice ok");
+    } finally {
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+    }
   });
 });

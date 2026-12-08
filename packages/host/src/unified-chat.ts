@@ -32,9 +32,23 @@ function fmtTime(ts: number): string {
   }
 }
 
+function legDisplayName(leg: string): string {
+  if (leg === "venice") return "Venice Pool";
+  if (leg === "cursor") return "Cursor";
+  if (leg === "claude") return "Claude Code";
+  if (leg === "antigravity") return "Antigravity";
+  if (leg === "grok") return "Grok Build";
+  if (leg === "codex") return "OpenAI Codex";
+  if (leg === "opencode") return "OpenCode";
+  if (leg === "aider") return "Aider";
+  if (leg === "cline") return "Cline";
+  return leg;
+}
+
 function formatItem(ev: UnifiedEvent): ChatItem {
   const time = fmtTime(ev.ts);
-  const tag = [ev.source, ev.model, ev.effort, ev.project, time].filter(Boolean).join(" · ");
+  const sourceName = legDisplayName(ev.source);
+  const tag = [sourceName, ev.model, ev.effort, ev.project, time].filter(Boolean).join(" · ");
   const text =
     ev.k === "tool" && !ev.t.includes("\n") && ev.t.length < 140
       ? `[${tag}] ${ev.t}`
@@ -43,7 +57,7 @@ function formatItem(ev: UnifiedEvent): ChatItem {
     k: ev.k,
     t: text,
     body: ev.t,
-    program: ev.source,
+    program: legDisplayName(ev.source),
     ...(ev.model ? { model: ev.model } : {}),
     ...(ev.effort ? { effort: ev.effort } : {}),
     ...(ev.project ? { project: ev.project } : {}),

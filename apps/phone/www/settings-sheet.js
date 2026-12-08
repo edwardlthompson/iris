@@ -30,8 +30,12 @@ export function showSettingsSheet(opts) {
     vpnNote = null,
     onLadder,
     onRoutingLadder,
-    onBudget,
-    budgetValue = "",
+    onCosts,
+    costsValue = "",
+    onAutonomy,
+    onTasks,
+    onSearch,
+    onVoice,
     onImport,
     importValue = "",
     onBriefing,
@@ -47,7 +51,11 @@ export function showSettingsSheet(opts) {
     ["Theme", "the colours of the app", true],
     ["Model ladder", "75 models by score and cost", Boolean(onLadder)],
     ["Routing ladder", "models by tier and task", Boolean(onRoutingLadder)],
-    ["Budget", "monthly cap, savings, quiet hours", Boolean(onBudget)],
+    ["Costs", "leaderboard, monthly cap, savings", Boolean(onCosts)],
+    ["Autonomy", "heartbeat, channels, SOUL, skills", Boolean(onAutonomy)],
+    ["Tasks", "background shells and workers", Boolean(onTasks)],
+    ["Search", "search all code and bot threads", Boolean(onSearch)],
+    ["Voice", "duplex interruptible voice mode", Boolean(onVoice)],
     ["Import", "pull CLIs, rules, MCP into Iris", Boolean(onImport)],
     ["Briefing", "workspace summary, diffs and checks", Boolean(onBriefing)],
     ["Glossary", "what each slash command does", Boolean(onGlossary)],
@@ -69,7 +77,11 @@ export function showSettingsSheet(opts) {
       row("theme", "Theme", themeName) +
       (onLadder ? row("ladder", "Model ladder") : "") +
       (onRoutingLadder ? row("routing-ladder", "Routing ladder") : "") +
-      (onBudget ? row("budget", "Budget", budgetValue || "Set a cap") : "") +
+      (onCosts ? row("costs", "Costs", costsValue || "Set a cap") : "") +
+      (onAutonomy ? row("autonomy", "Autonomy") : "") +
+      (onTasks ? row("tasks", "Tasks") : "") +
+      (onSearch ? row("search", "Search") : "") +
+      (onVoice ? row("voice", "Voice") : "") +
       (onImport ? row("import", "Import", importValue || "Scan this PC") : "") +
       (onBriefing ? row("briefing", "Workspace briefing") : "") +
       (onGlossary ? row("glossary", "Glossary") : "") +
@@ -92,7 +104,11 @@ export function showSettingsSheet(opts) {
       theme: () => showThemeSheet(themeId, onTheme),
       ladder: onLadder,
       "routing-ladder": onRoutingLadder,
-      budget: onBudget,
+      costs: onCosts,
+      autonomy: onAutonomy,
+      tasks: onTasks,
+      search: onSearch,
+      voice: onVoice,
       import: onImport,
       briefing: onBriefing,
       glossary: () => onGlossary?.(),

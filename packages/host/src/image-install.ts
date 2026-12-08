@@ -27,6 +27,8 @@ export type ImageModelFile = {
   artStyle?: string;
   /** Verified sample image URL illustrating the model's output. */
   sampleImage?: string;
+  /** True when the base model weights are safety-aligned / censored even locally. */
+  censored?: boolean;
 };
 
 export type InstallProgress = { done: number; total: number };

@@ -139,7 +139,13 @@ export class ImageStore {
       try {
         return { ok: true, bytes: openBytes(await this.key(), await readFile(encPath)) };
       } catch {
-        return { ok: false, reason: "Could not decrypt that private image." };
+        // The key may have been regenerated (e.g. key file missing → silent re-creation in key()).
+        // This is permanent for that image. The phone shows the reason on the thumb and lets the user retry
+        // (which will fail again with the same reason, so the user knows to generate it fresh).
+        return {
+          ok: false,
+          reason: "Could not decrypt that private image (key changed or corrupted).",
+        };
       }
     }
     const info = await stat(file).catch(() => null);

@@ -279,12 +279,61 @@ describe("the usage request's User-Agent (Sprint 31, row 54)", () => {
   });
 
   it("falls back to the version the host has always sent", () => {
-    expect(FALLBACK_CLAUDE_CODE_VERSION).toBe("2.1.0");
+    expect(FALLBACK_CLAUDE_CODE_VERSION).toBe("2.1.337");
   });
 
   it("sends the installed version on the usage request, not a fixed one", () => {
     const src = readFileSync(new URL("./oauth-usage.ts", import.meta.url), "utf8");
     expect(src).toMatch(/"User-Agent": await usageUserAgent\(\)/);
     expect(src).not.toContain('"User-Agent": "claude-code/2.1.0"');
+  });
+});
+
+describe("pingClaudeUsage and refreshUsageUserAgent", () => {
+  it("refreshUsageUserAgent returns a fresh User-Agent string", async () => {
+    const { refreshUsageUserAgent, usageUserAgent } = await usageModule();
+    await usageUserAgent();
+    const refreshed = await refreshUsageUserAgent();
+    expect(typeof refreshed).toBe("string");
+    expect(refreshed).toMatch(/^claude-code\//);
+  });
+
+  it("refreshUsageUserAgent replaces the cached User-Agent", async () => {
+    const { refreshUsageUserAgent, usageUserAgent } = await usageModule();
+    await usageUserAgent();
+    const refreshed = await refreshUsageUserAgent();
+    // After refresh, a new call to usageUserAgent should return the refreshed value
+    const after = await usageUserAgent();
+    expect(after).toBe(refreshed);
+  });
+
+  it("pingClaudeUsage returns a reading (live or stale) without throwing", async () => {
+    stubFetch(async () => okResponse(LIVE_BODY));
+    const { pingClaudeUsage } = await usageModule();
+    const result = await pingClaudeUsage();
+    expect(result).not.toBeNull();
+    if (result) {
+      expect(typeof result.sessionLeft).toBe("number");
+      expect(typeof result.weekLeft).toBe("number");
+      expect(typeof result.stale).toBe("boolean");
+    }
+  });
+
+  it("pingClaudeUsage returns stale reading when live request fails", async () => {
+    writeCache({
+      sessionLeft: 50,
+      weekLeft: 30,
+      reset5h: FIVE_H,
+      reset7d: SEVEN_D,
+      fetchedAt: NOW - 120_000,
+    });
+    stubFetch(async () => new Response("down", { status: 503 }));
+    const { pingClaudeUsage } = await usageModule();
+    const result = await pingClaudeUsage();
+    expect(result).toMatchObject({
+      stale: true,
+      sessionLeft: 50,
+      weekLeft: 30,
+    });
   });
 });

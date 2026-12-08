@@ -109,11 +109,12 @@ export function createChatModes({
         `<div class="planCardHead"><span>📋 <b>Draft Plan</b> (${draftSteps.length} steps)${savedNote ? ` · ${esc(savedNote)}` : ""}</span>` +
         `<button type="button" class="planChipBtn" data-pm="clear" aria-label="Clear">✕</button></div>` +
         `<div class="planSteps">${items}</div>` +
+        `<input id="planFeedbackIn" class="uxInput" placeholder="Optional feedback / constraints before running…" style="margin:6px 0">` +
         `<div class="planCardAct">` +
         `<button type="button" class="planChipBtn primary" data-pm="save">+ Add to BUILD_PLAN.md</button>` +
         (remaining > 0
           ? `<button type="button" class="planChipBtn" data-pm="next">▶ Run Step ${nextIndex + 1}/${draftSteps.length}</button>` +
-            (remaining > 1 ? `<button type="button" class="planChipBtn" data-pm="all">⏩ Queue All (${remaining})</button>` : "")
+            (remaining > 1 ? `<button type="button" class="planChipBtn primary" data-pm="all">✓ Proceed (${remaining})</button>` : "")
           : `<span class="planDoneTag">All steps sent</span>`) +
         `</div></div>`
       );
