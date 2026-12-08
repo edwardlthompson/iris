@@ -505,6 +505,35 @@ fn finish_dictation(mut session: DictationSession) -> Result<String, String> {
     Err("the recognizer returned nothing".into())
 }
 
+fn host_running() -> bool {
+    use std::net::{SocketAddr, TcpStream};
+    let addr = SocketAddr::from(([127, 0, 0, 1], 7842));
+    TcpStream::connect_timeout(&addr, Duration::from_millis(250)).is_ok()
+}
+
+fn spawn_host_silent() {
+    if host_running() {
+        return;
+    }
+    let root = repo_root();
+    let cli = root.join("packages").join("host").join("dist").join("cli.js");
+    if !cli.exists() {
+        return;
+    }
+    let mut cmd = Command::new("node");
+    cmd.arg(cli)
+        .current_dir(&root)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    let _ = cmd.spawn();
+}
+
 /// The baked desktop page should open the computer's UI when that server answers.
 fn should_open_live_ui(page_url: &str, live: bool) -> bool {
     live && page_url.contains("tauri.localhost")
@@ -577,11 +606,7 @@ fn main() {
                     } else if id == "anti" {
                         let _ = launch_script("start-antigravity.ps1".into());
                     } else if id == "host" {
-                        let root = repo_root();
-                        let _ = Command::new("pnpm")
-                            .args(["--filter", "@iris/host", "start"])
-                            .current_dir(root)
-                            .spawn();
+                        spawn_host_silent();
                     } else if id == "quit" {
                         app.exit(0);
                     }
@@ -590,6 +615,8 @@ fn main() {
                 tray = tray.icon(icon.clone());
             }
             let _ = tray.build(app);
+            // Auto-start the Iris host silently in the background (no console window) if :7842 is not up.
+            spawn_host_silent();
             // Turn-finished balloons come from the Windows tray notifier. It exits at once if one is already running.
             #[cfg(windows)]
             {
