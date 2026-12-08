@@ -787,7 +787,6 @@ export async function runPoolTurn(
         seenReads.clear();
         return { id: call.id, result: staleErr, failed: true };
       }
-      opts?.onEvent?.({ kind: "edit", name: "edit_file", detail: target });
       let rawEdits: unknown = (args as Record<string, unknown>).edits;
       if (typeof rawEdits === "string") {
         try {
@@ -796,16 +795,38 @@ export async function runPoolTurn(
           rawEdits = null;
         }
       }
+      const clipLines = (s: unknown) =>
+        String(s ?? "")
+          .split(/\r?\n/)
+          .filter((_, idx) => idx < 24);
       if (Array.isArray(rawEdits) && rawEdits.length > 0) {
         const pairs = rawEdits.map((e) => ({
           target: String((e as { target?: unknown })?.target ?? ""),
           replacement: String((e as { replacement?: unknown })?.replacement ?? ""),
         }));
+        opts?.onEvent?.({
+          kind: "edit",
+          name: "edit_file",
+          file: target,
+          mode: "rewrite",
+          removed: pairs.flatMap((p) => clipLines(p.target)).slice(0, 24),
+          added: pairs.flatMap((p) => clipLines(p.replacement)).slice(0, 24),
+          detail: target,
+        });
         result = await editLockedFileEdits(target, pairs, workRoot);
       } else if (
         (args as Record<string, unknown>).startLine != null &&
         (args as Record<string, unknown>).endLine != null
       ) {
+        opts?.onEvent?.({
+          kind: "edit",
+          name: "edit_file",
+          file: target,
+          mode: "rewrite",
+          removed: [],
+          added: clipLines(args.replacement),
+          detail: target,
+        });
         result = editFileLineRange(
           target,
           Number((args as Record<string, unknown>).startLine),
@@ -814,6 +835,15 @@ export async function runPoolTurn(
           workRoot,
         );
       } else {
+        opts?.onEvent?.({
+          kind: "edit",
+          name: "edit_file",
+          file: target,
+          mode: "rewrite",
+          removed: clipLines(args.target),
+          added: clipLines(args.replacement),
+          detail: target,
+        });
         result = await editLockedFile(
           target,
           String(args.target ?? ""),
@@ -832,8 +862,31 @@ export async function runPoolTurn(
       opts?.onEvent?.({ kind: "result", name: "edit_file", text: result.slice(0, 300) });
       steps.push(`${name}: ${result.split("\n")[0]}`);
     } else if (name === "propose_patch") {
-      opts?.onEvent?.({ kind: "edit", name: "propose_patch", detail: "Applying unified diff" });
-      result = await applyLockedDiff(String(args.diff || ""), workRoot);
+      const diffText = String(args.diff || "");
+      const diffLines = diffText.split(/\r?\n/);
+      const fileMatch =
+        diffLines
+          .find((l) => l.startsWith("+++ b/"))
+          ?.slice(6)
+          .trim() || "patch";
+      const removed = diffLines
+        .filter((l) => l.startsWith("-") && !l.startsWith("---"))
+        .map((l) => l.slice(1))
+        .slice(0, 24);
+      const added = diffLines
+        .filter((l) => l.startsWith("+") && !l.startsWith("+++"))
+        .map((l) => l.slice(1))
+        .slice(0, 24);
+      opts?.onEvent?.({
+        kind: "edit",
+        name: "propose_patch",
+        file: fileMatch,
+        mode: "rewrite",
+        removed,
+        added,
+        detail: fileMatch,
+      });
+      result = await applyLockedDiff(diffText, workRoot);
       failed = result.startsWith("Patch failed:") || result.startsWith("Rejected:");
       if (!failed) {
         const applied = result.replace(/^Applied\s+/, "").split(/,\s*/);
@@ -843,8 +896,17 @@ export async function runPoolTurn(
       steps.push(`${name}: ${result.split("\n")[0]}`);
     } else if (name === "write_file") {
       const target = String(args.path || "");
-      opts?.onEvent?.({ kind: "edit", name: "write_file", detail: target });
-      result = await writeLockedFile(target, String(args.content ?? ""), workRoot);
+      const contentStr = String(args.content ?? "");
+      opts?.onEvent?.({
+        kind: "edit",
+        name: "write_file",
+        file: target,
+        mode: "append",
+        removed: [],
+        added: contentStr.split(/\r?\n/).slice(0, 24),
+        detail: target,
+      });
+      result = await writeLockedFile(target, contentStr, workRoot);
       failed = result.startsWith("Write failed:") || result.startsWith("Rejected:");
       if (!failed && target) {
         modifiedPaths.add(target);
@@ -857,7 +919,15 @@ export async function runPoolTurn(
       steps.push(`${name}: ${result.split("\n")[0]}`);
     } else if (name === "delete_file") {
       const target = String(args.path || "");
-      opts?.onEvent?.({ kind: "edit", name: "delete_file", detail: target });
+      opts?.onEvent?.({
+        kind: "edit",
+        name: "delete_file",
+        file: target,
+        mode: "purge",
+        removed: target ? [target] : [],
+        added: [],
+        detail: target,
+      });
       result = await deleteLockedFile(target, workRoot);
       failed = result.startsWith("Delete failed:") || result.startsWith("Rejected:");
       opts?.onEvent?.({ kind: "result", name: "delete_file", text: result.slice(0, 300) });
@@ -897,15 +967,24 @@ export async function runPoolTurn(
           ops = [];
         }
       }
+      const opList = Array.isArray(ops) ? (ops as AtomicFileOp[]) : [];
+      const filesSummary = [...new Set(opList.map((o) => o.path).filter(Boolean))].join(", ");
       opts?.onEvent?.({
         kind: "edit",
         name: "atomic_edit",
-        detail: `${Array.isArray(ops) ? ops.length : 0} ops`,
+        file: filesSummary || "atomic_edit",
+        mode: "rewrite",
+        removed: opList
+          .flatMap((o) => String(o.target ?? "").split(/\r?\n/))
+          .filter(Boolean)
+          .slice(0, 24),
+        added: opList
+          .flatMap((o) => String(o.replacement ?? "").split(/\r?\n/))
+          .filter(Boolean)
+          .slice(0, 24),
+        detail: filesSummary || `${opList.length} ops`,
       });
-      const res = await atomicCrossFileEdit(
-        Array.isArray(ops) ? (ops as AtomicFileOp[]) : [],
-        workRoot,
-      );
+      const res = await atomicCrossFileEdit(opList, workRoot);
       result = res.message;
       failed = !res.ok;
       steps.push(`atomic_edit: ${res.ok ? "ok" : "rollback"}`);

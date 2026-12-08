@@ -126,7 +126,7 @@ export function applyAgentEvents(events) {
       case "edit":
         push({
           kind: "edit",
-          file: String(ev.file || ""),
+          file: String(ev.file || ev.detail || ev.target || ""),
           mode: String(ev.mode || "rewrite"),
           removed: Array.isArray(ev.removed) ? ev.removed.map(String) : [],
           added: Array.isArray(ev.added) ? ev.added.map(String) : [],
@@ -308,12 +308,16 @@ export function renderStreamItem(it) {
     case "edit": {
       const removed = it.removed.map((l) => `<div class="ln del"><b>−</b><span>${esc(l) || "&nbsp;"}</span></div>`).join("");
       const added = it.added.map((l) => `<div class="ln add"><b>+</b><span>${esc(l) || "&nbsp;"}</span></div>`).join("");
+      const body =
+        removed || added
+          ? `${removed}${added}`
+          : `<div class="ln add"><span>modified ${esc(it.file || "file")}</span></div>`;
       return (
         `<section class="as as-edit mode-${esc(it.mode)}" data-id="${it.id}">` +
         `<header>${ts}<span class="as-verb">${MODE_LABEL[it.mode] || "EDIT"}</span>` +
-        `<span class="as-file">▸ ${esc(it.file)}</span>` +
+        `<span class="as-file">▸ ${esc(it.file || "file")}</span>` +
         `<span class="as-stat"><em class="add">+${it.added.length}</em> <em class="del">−${it.removed.length}</em></span></header>` +
-        `<div class="as-body">${removed}${added}</div></section>`
+        `<div class="as-body">${body}</div></section>`
       );
     }
     case "result": {
