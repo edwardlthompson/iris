@@ -8,6 +8,13 @@ import {
   type PermissionOption,
 } from "./permission.js";
 import type { Capabilities } from "@iris/protocol";
+import {
+  advertisesQuota,
+  isQuotaExceeded,
+  routerQuotaView,
+  updateIsQuotaExceeded,
+  type RouterQuotaView,
+} from "./quota.js";
 
 export type SessionUpdate = {
   sessionId: string;
@@ -58,6 +65,7 @@ export const ACP_TIMEOUTS_MS: Record<string, number> = {
   "session/fork": 60_000,
   "session/set_mode": 15_000,
   "session/set_config_option": 15_000,
+  "quota/status": 15_000,
 };
 
 /** ACP client: initialise → session → prompt / cancel; surfaces tools, permissions and unknown agent requests. */
@@ -67,6 +75,8 @@ export class AcpClient extends EventEmitter {
   private sessionId: string | null = null;
   private session: SessionResult | null = null;
   private init: InitResult | null = null;
+  private supportsQuota = false;
+  private quotaSnapshot: unknown = null;
 
   constructor(
     stdin: Writable,
@@ -85,7 +95,32 @@ export class AcpClient extends EventEmitter {
       clientCapabilities: {},
     })) as InitResult;
     this.init = result;
+    this.supportsQuota = advertisesQuota(result.agentCapabilities);
+    if (this.supportsQuota) await this.refreshQuota();
     return result;
+  }
+
+  /** True when this agent's initialize reply advertised quota. */
+  get agentSupportsQuota(): boolean {
+    return this.supportsQuota;
+  }
+
+  /** The latest quota snapshot as remaining percents. Empty until the agent reports one. */
+  get quota(): RouterQuotaView {
+    return routerQuotaView(this.quotaSnapshot);
+  }
+
+  /** Reads `quota/status`. Ignored when the agent did not advertise quota, and a failure keeps the last snapshot. */
+  async refreshQuota(): Promise<RouterQuotaView> {
+    if (!this.supportsQuota) return this.quota;
+    try {
+      this.quotaSnapshot = await this.rpc.request("quota/status", {});
+    } catch (err) {
+      if (isQuotaExceeded(err)) this.emit("quotaExceeded", err);
+    }
+    const view = this.quota;
+    this.emit("quota", view);
+    return view;
   }
 
   get agentSupportsLoad(): boolean {
@@ -207,8 +242,15 @@ export class AcpClient extends EventEmitter {
   }
 
   private onAgentMessage(msg: JsonRpcMessage): void {
+    if (msg.method === "quota/status_update") {
+      this.quotaSnapshot = msg.params;
+      this.emit("quota", this.quota);
+      return;
+    }
     if (msg.method === "session/update" && msg.params) {
-      this.emit("update", msg.params as SessionUpdate);
+      const update = msg.params as SessionUpdate;
+      this.emit("update", update);
+      if (updateIsQuotaExceeded(update.update)) this.emit("quotaExceeded", update.update.error);
       return;
     }
     if (msg.method === "session/request_permission" && msg.id !== undefined && msg.id !== null) {

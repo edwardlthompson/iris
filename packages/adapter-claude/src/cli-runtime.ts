@@ -45,6 +45,27 @@ export function claudeCommand(): string {
 
 let statusCache: { at: number; value: { installed: boolean; loggedIn: boolean } } | null = null;
 
+export function clearClaudeStatusCache(): void {
+  statusCache = null;
+}
+
+/** Launches `claude auth login` so the user can reauthorize Claude Code CLI in the browser. */
+export async function reauthClaudeCli(): Promise<{ ok: boolean; detail: string }> {
+  clearClaudeStatusCache();
+  const cmd = claudeCommand();
+  try {
+    const out = await run(cmd, ["auth", "login"], 120_000);
+    clearClaudeStatusCache();
+    const st = await claudeCliStatus();
+    return {
+      ok: st.loggedIn,
+      detail: out.trim() || (st.loggedIn ? "Signed in" : "Login incomplete"),
+    };
+  } catch (err) {
+    return { ok: false, detail: err instanceof Error ? err.message : String(err) };
+  }
+}
+
 export async function claudeCliStatus(): Promise<{ installed: boolean; loggedIn: boolean }> {
   const now = Date.now();
   if (statusCache && now - statusCache.at < 60_000) return statusCache.value;

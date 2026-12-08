@@ -12,6 +12,7 @@ import type { HostDaemon } from "./daemon.js";
 import { pairedTokens } from "./devices.js";
 import { createRemoteAccess, type RemoteAccess } from "./remote-access.js";
 import { createGistPublisher } from "./tunnel-publish.js";
+import { startUiOtaServer } from "./ui-ota.js";
 
 export function lanIpv4(): string {
   const nets = networkInterfaces();
@@ -163,6 +164,8 @@ export async function startHostRuntime(
     onBinary: control.binary,
   });
   await relay.start();
+  // Start the live UI OTA server on :8787 (if free) so Desktop and USB-reversed Android load live www/.
+  void startUiOtaServer(8787).catch(() => null);
   // The relay is listening now, so a tunnel that is saved as on can forward to it.
   remoteAccess.resume();
   releaseWatch.resume();

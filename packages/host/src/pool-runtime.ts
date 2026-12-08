@@ -44,7 +44,7 @@ import { distillPlaybookLesson } from "./pool-playbook.js";
 import { compactBotHistory } from "./bot-compact.js";
 import { recordHarnessScore } from "./self-bench.js";
 import { runBrowserAction, type BrowserActionInput } from "./pool-browser.js";
-import { loadSkillContent } from "./skill-loader.js";
+import { loadSkillContent, saveSkillPackage } from "./skill-loader.js";
 import { requestNodeAction, type NodeActionKind } from "./node-actions.js";
 import {
   killShellSession,
@@ -1042,6 +1042,14 @@ export async function runPoolTurn(
       opts?.onEvent?.({ kind: "tool", name: "load_skill", detail: sname });
       result = loadSkillContent(sname, workRoot);
       steps.push(`load_skill: ${sname}`);
+    } else if (name === "save_skill") {
+      const sname = String(args.name || "");
+      const sdesc = String(args.description || "Custom skill");
+      const sbody = String(args.instructions || "");
+      opts?.onEvent?.({ kind: "tool", name: "save_skill", detail: sname });
+      const saved = saveSkillPackage(sname, sdesc, sbody);
+      result = `Saved skill "${saved.name}" at ${saved.path}`;
+      steps.push(`save_skill: ${saved.name}`);
     } else if (name === "browser_action") {
       const bArgs = args as unknown as BrowserActionInput;
       opts?.onEvent?.({

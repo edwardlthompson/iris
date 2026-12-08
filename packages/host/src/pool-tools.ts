@@ -726,6 +726,23 @@ export const POOL_TOOLS = [
   {
     type: "function",
     function: {
+      name: "save_skill",
+      description:
+        "Create or update a reusable SKILL.md skill under ~/.iris/skills/<name>/SKILL.md for Iris bots and coding chat.",
+      parameters: {
+        type: "object",
+        properties: {
+          name: { type: "string", description: "Short kebab-case slug, e.g. api-tester" },
+          description: { type: "string", description: "One-line summary of when to use it" },
+          instructions: { type: "string", description: "Markdown instructions for the skill" },
+        },
+        required: ["name", "instructions"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "device_action",
       description:
         "Invoke an action on the user's connected Desktop/Android device (clipboard_read, open_url, notify).",
@@ -767,6 +784,7 @@ export const CHAT_ONLY_TOOLS = POOL_TOOLS.filter((t) =>
     "web_fetch",
     "browser_action",
     "load_skill",
+    "save_skill",
     "device_action",
     "save_memory",
     "list_files",

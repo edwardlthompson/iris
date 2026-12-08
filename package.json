@@ -5,7 +5,7 @@
   "version": "0.0.0",
   "description": "Self-hosted phone remote for coding agents, with cost-aware routing",
   "license": "MIT",
-  "packageManager": "pnpm@12.25.1",
+  "packageManager": "pnpm@12.28.0",
   "engines": {
     "node": ">=22"
   },
@@ -44,13 +44,5 @@
   },
   "dependencies": {
     "@noble/ciphers": "^2.4.0"
-  },
-  "pnpm": {
-    "overrides": {
-      "esbuild": "^0.28.1",
-      "cross-spawn": ">=7.1.1",
-      "tar": ">=8.0.2",
-      "image-size": "^2.0.3"
-    }
   }
 }

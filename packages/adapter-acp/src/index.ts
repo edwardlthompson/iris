@@ -23,5 +23,18 @@ export {
 export { spawnAcp, killTree, minimalEnv, commandLine, type AcpLaunch } from "./spawn.js";
 export { FixtureAgent, type FixtureOptions } from "./fixture.js";
 export { ACP_CAPABILITIES } from "./capabilities.js";
+export {
+  ACP_QUOTA_EXCEEDED,
+  AcpRpcError,
+  advertisesQuota,
+  isQuotaExceeded,
+  parseQuotaSnapshot,
+  routerQuotaView,
+  updateIsQuotaExceeded,
+  type QuotaMeter,
+  type QuotaPool,
+  type QuotaSnapshot,
+  type RouterQuotaView,
+} from "./quota.js";
 export { NdjsonRpc, type JsonRpcMessage, type JsonRpcId } from "./rpc.js";
 export { extractAutoReview, formatAutoReviewLabel, type AutoReviewMeta } from "./autoreview.js";

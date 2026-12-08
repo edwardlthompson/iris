@@ -8,6 +8,10 @@ export type FixtureOptions = {
   elicit?: boolean;
   /** Advertise sessionCapabilities.fork. Default true. */
   fork?: boolean;
+  /** When set, initialize advertises quota and quota/status returns this snapshot. */
+  quota?: { pools: Array<Record<string, unknown>> };
+  /** session/prompt fails with ACP quota exceeded (-32003). */
+  promptQuotaExceeded?: boolean;
 };
 
 /** In-process ACP fixture: streams, elicits, permission options, cancel, load, mode and config. */
@@ -19,23 +23,33 @@ export class FixtureAgent {
   private readonly requireApproval: boolean;
   private readonly elicit: boolean;
   private readonly fork: boolean;
+  private readonly quota: FixtureOptions["quota"];
+  private readonly promptQuotaExceeded: boolean;
   /** The outcome the client answered the last permission request with. */
   lastPermissionOutcome: unknown = null;
   lastMode: string | null = null;
   lastForkedFrom: string | null = null;
   lastConfig: { configId: string; value: string } | null = null;
+  quotaStatusCalls = 0;
 
   constructor(stdin: Readable, stdout: Writable, opts: FixtureOptions = {}) {
     this.streamDelayMs = opts.streamDelayMs ?? 5;
     this.requireApproval = opts.requireApproval ?? true;
     this.elicit = opts.elicit ?? false;
     this.fork = opts.fork ?? true;
+    this.quota = opts.quota;
+    this.promptQuotaExceeded = opts.promptQuotaExceeded ?? false;
     this.rpc = new NdjsonRpc(stdout, stdin);
     this.rpc.on("message", (msg: JsonRpcMessage) => void this.onMessage(msg));
   }
 
   close(): void {
     this.rpc.close();
+  }
+
+  /** Sends a quota/status_update, replacing the snapshot the client holds. */
+  pushQuota(snapshot: { pools: Array<Record<string, unknown>> }): void {
+    this.rpc.notify("quota/status_update", snapshot);
   }
 
   private async onMessage(msg: JsonRpcMessage): Promise<void> {
@@ -62,6 +76,7 @@ export class FixtureAgent {
           loadSession: true,
           baseUrlOverride: true,
           ...(this.fork ? { sessionCapabilities: { fork: {} } } : {}),
+          ...(this.quota ? { quota: {} } : {}),
         },
         agentInfo: { name: "iris-fixture-agent", version: "0.0.0" },
         authMethods: [],
@@ -121,6 +136,11 @@ export class FixtureAgent {
       this.rpc.respond(id, {});
       return;
     }
+    if (method === "quota/status") {
+      this.quotaStatusCalls += 1;
+      this.rpc.respond(id, this.quota ?? { pools: [] });
+      return;
+    }
     if (method === "session/prompt") {
       await this.handlePrompt(id, msg);
       return;
@@ -136,6 +156,13 @@ export class FixtureAgent {
     const session = this.sessions.get(params.sessionId);
     if (!session) {
       this.rpc.respondError(id, -32000, "unknown session");
+      return;
+    }
+    if (this.promptQuotaExceeded) {
+      this.rpc.respondError(id, -32003, "5-hour limit reached", {
+        poolId: "plan",
+        meterId: "five_hour",
+      });
       return;
     }
     const text = params.prompt.find((p) => p.type === "text")?.text ?? "";

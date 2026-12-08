@@ -220,6 +220,12 @@
   #composerToggle[aria-expanded="true"] { color: var(--link, #9cc8ff); }
   /* Chat settings popup menu */
   .chatSettingsMenu { position: fixed; bottom: 80px; right: 10px; z-index: 200; background: var(--panel, #252526); border: 1px solid var(--line, #3c3c3c); border-radius: 12px; padding: 16px; min-width: 280px; max-width: 340px; max-height: 75dvh; overflow-y: auto; box-shadow: 0 8px 32px rgba(0,0,0,0.4); }
+  .dot.bad { background: #ef4444 !important; box-shadow: 0 0 6px rgba(239, 68, 68, 0.7); }
+  .tag.bad { color: #fca5a5; border-color: rgba(239, 68, 68, 0.5); background: rgba(239, 68, 68, 0.14); }
+  .legAuthBanner { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 8px 12px; margin: 4px 8px 0; border-radius: 8px; background: rgba(127, 29, 29, 0.92); border: 1px solid rgba(248, 113, 113, 0.6); color: #fee2e2; font-size: 12px; }
+  .legAuthBanner[hidden] { display: none !important; }
+  .legAuthBanner .labBtns { display: flex; gap: 6px; flex-wrap: wrap; }
+  .legAuthBanner button { padding: 4px 10px; border-radius: 6px; border: 1px solid rgba(254, 202, 202, 0.45); background: #dc2626; color: #fff; font-size: 12px; font-weight: 600; cursor: pointer; }
   .chatSettingsMenu[hidden] { display: none !important; }
   .csmHead { font-size: 14px; font-weight: 700; color: var(--text, #eee); margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--line, #3c3c3c); }
   .csmSection { margin-bottom: 16px; }

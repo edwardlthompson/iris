@@ -51,28 +51,37 @@ function limitReason(label: string, limit: { kind: LimitKind; until: number }): 
 
 export type CliLegReadiness = {
   ready: boolean;
+  /** True when the CLI tool is installed on this computer but authorization was lost or expired. */
+  authLost?: boolean;
   /** Why the leg is not ready, in words the phone can show. */
   reason: string | null;
   tool: CliToolStatus | null;
 };
 
+export type CliLegChecker = ((leg: CliLegId) => Promise<CliLegReadiness>) & {
+  invalidate?: (leg?: CliLegId) => void;
+};
+
 /** Whether a command-line leg can run now: installed, not shadowed, and signed in. */
-export function createCliLegReadiness(
-  deps: CliLegDeps,
-): (leg: CliLegId) => Promise<CliLegReadiness> {
+export function createCliLegReadiness(deps: CliLegDeps): CliLegChecker {
   const now = deps.now ?? Date.now;
   const ttl = deps.signedInTtlMs ?? 60_000;
   const signedCache = new Map<string, { at: number; ok: boolean }>();
-  return async (leg) => {
+  const check: CliLegChecker = async (leg) => {
     const reply = await deps.status();
     const tool = reply.tools.find((t) => t.id === TOOL_FOR[leg]) ?? null;
     const label = CLI_LEG_LABELS[leg];
     if (!tool || !tool.installed || !tool.path) {
-      return { ready: false, reason: `${label} is not installed. Open Setup to install it.`, tool };
+      return {
+        ready: false,
+        authLost: false,
+        reason: `${label} is not installed. Open Setup to install it.`,
+        tool,
+      };
     }
-    if (tool.warning) return { ready: false, reason: tool.warning, tool };
+    if (tool.warning) return { ready: false, authLost: false, reason: tool.warning, tool };
     const limit = deps.limitedUntil?.(leg) ?? null;
-    if (limit) return { ready: false, reason: limitReason(label, limit), tool };
+    if (limit) return { ready: false, authLost: false, reason: limitReason(label, limit), tool };
     const cached = signedCache.get(leg);
     let ok: boolean;
     if (cached && now() - cached.at < ttl) {
@@ -82,9 +91,19 @@ export function createCliLegReadiness(
       signedCache.set(leg, { at: now(), ok });
     }
     if (!ok)
-      return { ready: false, reason: `${label} is not signed in. Open Setup and sign in.`, tool };
-    return { ready: true, reason: null, tool };
+      return {
+        ready: false,
+        authLost: true,
+        reason: `${label} is not signed in. Open Setup and sign in.`,
+        tool,
+      };
+    return { ready: true, authLost: false, reason: null, tool };
   };
+  check.invalidate = (leg) => {
+    if (leg) signedCache.delete(leg);
+    else signedCache.clear();
+  };
+  return check;
 }
 
 /** The leg's spec, pointed at the command this computer runs, or null when the leg is not ready. */

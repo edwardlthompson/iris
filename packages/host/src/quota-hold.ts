@@ -36,7 +36,7 @@ export function quotaNoticeIn(text: string, now: number): QuotaNotice | null {
 /** Every row of the ladder on this model's leg and quota, the model included. */
 export function quotaGroupIds(model: LadderModel, quota: Quota): string[] {
   return ladderInventory(quota)
-    .filter((row) => row.leg === model.leg && row.quota === model.quota)
+    .filter((row) => row.leg === model.leg && (model.leg === "pool" || row.quota === model.quota))
     .map((row) => row.id);
 }
 

@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+* ACP agents that advertise quota report remaining percent, and a quota refusal switches like any other limit
+* The repo and CI install with pnpm 12.28.0
+
 ## [0.9.2](https://github.com/edwardlthompson/iris/compare/v0.9.1...v0.9.2) (2026-12-08)
 
 ### Added

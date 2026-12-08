@@ -71,6 +71,7 @@
             <div id="quickChips" aria-label="Saved quick actions"></div>
           </div>
         </div>
+        <div id="legAuthBanner" class="legAuthBanner" role="alert" hidden></div>
         <div id="repoAlert" hidden></div>
         <div id="briefingCard" hidden></div>
         <div id="list">
@@ -319,6 +320,13 @@
             </select>
           </div>
           <p class="csmHint">Warns or blocks turns exceeding this cost. Works with monthly budget in Costs sheet.</p>
+        </div>
+        <div class="csmSection">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
+            <span class="csmLabel" style="margin:0">Coding Skills</span>
+            <button type="button" id="addCodingSkillBtn" class="iconTitleBtn" style="font-size:11px;padding:3px 8px">+ Add Skill</button>
+          </div>
+          <div id="chatSkillsList" style="display:flex;flex-wrap:wrap;gap:6px;max-height:110px;overflow-y:auto"></div>
         </div>
         <div class="csmSection">
           <button type="button" id="csmClose" class="csmCloseBtn">Close</button>

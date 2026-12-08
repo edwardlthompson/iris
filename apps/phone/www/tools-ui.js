@@ -106,13 +106,17 @@ export function showLegsSheet(legs, { activeLeg, localModels = [], onAdd, onInst
   const rows = sortAlpha(legs || [], (l) => l.label || l.id)
     .map((l) => {
       const on = l.connected || l.enabled;
+      const bad = !on && Boolean(l.authLost);
       const isCur = l.id === activeLeg;
       const sub = on
         ? l.model
           ? `${isCur ? "Active" : "Connected"} · ${l.model}`
           : isCur ? "Active" : "Connected"
-        : l.setup || "Not configured";
-      return `<button type="button" class="opt${isCur ? " cur" : ""}" data-leg="${esc(l.id)}"><span class="dot${on ? " ok" : ""}"></span><span class="lbl">${esc(l.label || l.id)}<span class="sub">${esc(sub)}</span></span>${on ? (isCur ? '<span class="tag">Active</span>' : "") : '<span class="tag">Add</span>'}</button>`;
+        : bad
+          ? "Authorization lost · tap Reauthorize"
+          : l.setup || "Not configured";
+      const tag = on ? (isCur ? '<span class="tag">Active</span>' : "") : bad ? '<span class="tag bad">Reauthorize</span>' : '<span class="tag">Add</span>';
+      return `<button type="button" class="opt${isCur ? " cur" : ""}" data-leg="${esc(l.id)}"><span class="dot${on ? " ok" : bad ? " bad" : ""}"></span><span class="lbl">${esc(l.label || l.id)}<span class="sub">${esc(sub)}</span></span>${tag}</button>`;
     })
     .join("");
   const localHtml = localModels.length

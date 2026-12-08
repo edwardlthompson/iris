@@ -191,7 +191,12 @@ export async function snapshotLegs() {
         hasCredentials: cursorCli.ready,
         quotaOk: cursorCli.ready,
         available: cursorCli.ready,
-        disabledReason: cursorCli.ready ? undefined : "cli_not_ready",
+        disabledReason: cursorCli.ready
+          ? undefined
+          : cursorCli.authLost
+            ? "auth_lost"
+            : "cli_not_ready",
+        authLost: Boolean(cursorCli.authLost),
         model: cursorCli.ready ? "Auto" : null,
         rank: cursorCli.ready ? 40 : 0,
         enabled: cursorCli.ready,
@@ -200,6 +205,7 @@ export async function snapshotLegs() {
     }
     if (meta.id === "claude") {
       const on = (claude.installed || claudeAuthed) && claudeAuthed;
+      const authLost = !on && claude.installed;
       return {
         id: meta.id,
         label: meta.label,
@@ -209,7 +215,8 @@ export async function snapshotLegs() {
         // The 5-hour and weekly windows both have some left; no reading means no room is known.
         quotaRoom: on && claudeHasRoom(claudeUse),
         available: on,
-        disabledReason: on ? undefined : claude.installed ? "login_required" : "not_configured",
+        disabledReason: on ? undefined : authLost ? "auth_lost" : "not_configured",
+        authLost,
         model: on ? "claude.ai" : null,
         rank: on ? 25 : 0,
         enabled: on,
@@ -217,18 +224,21 @@ export async function snapshotLegs() {
       };
     }
     if (meta.id === "antigravity") {
+      const antiReady = antigravityCli.ready || Boolean(antigravityCli.tool?.installed && antiUp);
+      const authLost = !antiReady && Boolean(antigravityCli.authLost);
       return {
         id: meta.id,
         label: meta.label,
         setup: meta.setup,
-        hasCredentials: antigravityCli.ready,
-        quotaOk: antigravityCli.ready,
-        available: antigravityCli.ready,
-        disabledReason: antigravityCli.ready ? undefined : "cli_not_ready",
-        model: antigravityCli.ready ? antiModel || "Claude Sonnet 5.5" : null,
-        rank: antigravityCli.ready ? 30 : 0,
-        enabled: antigravityCli.ready,
-        connected: antigravityCli.ready,
+        hasCredentials: antiReady,
+        quotaOk: antiReady,
+        available: antiReady,
+        disabledReason: antiReady ? undefined : authLost ? "auth_lost" : "cli_not_ready",
+        authLost,
+        model: antiReady ? antiModel || "Claude Sonnet 5.5" : null,
+        rank: antiReady ? 30 : 0,
+        enabled: antiReady,
+        connected: antiReady,
       };
     }
     if (meta.id === "venice") {
@@ -337,7 +347,7 @@ export async function snapshotLegs() {
     const liveChip = null;
     const antiProducts = antiUp ? await scrapeAntigravityUsage().catch(() => []) : [];
     // Antigravity's own usage command. The reader keeps its answer for ten minutes.
-    const agyPath = antigravityCli.ready ? antigravityCli.tool?.path : null;
+    const agyPath = antigravityCli.tool?.installed ? antigravityCli.tool?.path : null;
     const agy = agyPath ? await readAntigravityQuota(agyPath).catch(() => null) : null;
     const grokQuota = grokCli.ready ? await readGrokQuota().catch(() => null) : null;
     usageCache = {
@@ -452,13 +462,28 @@ export async function snapshotLegs() {
     const note = holds.find((hold) => hold.quota === familyOf(product.id))?.note;
     if (note) product.models = `${product.models} · ${note}`;
   }
+  const antiReady =
+    antigravityCli.ready ||
+    Boolean(antigravityCli.tool?.installed && (agyQuota?.ok || antiProducts.length > 0 || antiUp));
+  const antiLeg = legs.find((l) => l.id === "antigravity");
+  if (antiLeg && antiReady && !antiLeg.connected) {
+    antiLeg.hasCredentials = true;
+    antiLeg.quotaOk = true;
+    antiLeg.available = true;
+    antiLeg.disabledReason = undefined;
+    antiLeg.authLost = false;
+    antiLeg.model = antiModel || "Claude Sonnet 5.5";
+    antiLeg.rank = 30;
+    antiLeg.enabled = true;
+    antiLeg.connected = true;
+  }
   const cursorLeft = usage.products.find((p) => p.id === "cursor")?.d7Left ?? null;
   const antiGroups = antigravityGroups(usage.products, agyQuota?.ok ? agyQuota.quota : null);
   const inventory = ladderInventory({
     cursorLeft,
     groups: antiGroups,
     claudeOn: claude.loggedIn || Boolean(claudeUse),
-    antiOn: antigravityCli.ready,
+    antiOn: antiReady,
     grokOn: grokCli.ready,
     poolOn: true,
     poolModels: veniceIds.map((id) => `venice/${id}`),

@@ -2,6 +2,8 @@ import type { PeerAnswer } from "./bot-peer-tools.js";
 import type { BotCallBudget } from "./bot-peers.js";
 import { appendBotThread, type BotAttachment, type BotTiming } from "./bot-threads.js";
 import type { IrisBot } from "./bots-schedules.js";
+import { explicitLockPath } from "./workspace-lock.js";
+import { formatSkillsPrompt } from "./skill-loader.js";
 import type { PoolTurnUsage } from "./pool-runtime.js";
 import type { PoolImage } from "./pool-tools.js";
 
@@ -104,8 +106,11 @@ export function recordPeerAnswer(threadBotId: string, p: PeerRecord): void {
 }
 
 export function botPrompt(bot: IrisBot, text: string, askedBy?: string): string {
+  const skillsBlock = bot.skills?.length
+    ? `${formatSkillsPrompt(bot.skills, explicitLockPath() || process.cwd())}\n\n`
+    : "";
   if (askedBy) {
-    return `Persona (${bot.name}): ${bot.systemPrompt}\n\nAnother Iris bot, ${askedBy}, asks you: ${text}\n\nAnswer that question on its own terms, in a few sentences. Do not greet or sign off.`;
+    return `${skillsBlock}Persona (${bot.name}): ${bot.systemPrompt}\n\nAnother Iris bot, ${askedBy}, asks you: ${text}\n\nAnswer that question on its own terms, in a few sentences. Do not greet or sign off.`;
   }
-  return `Persona (${bot.name}): ${bot.systemPrompt}\n\n[Tip: Remember and reuse exact statistics, numbers, and facts from earlier in this conversation and your saved memory. You can display charts, graphs, and interactive HTML/SVG/JS media inline using <svg>...</svg> or \`\`\`html ... \`\`\` with <canvas>/<script> — rendered unsandboxed inline in chat.]\n\nUser: ${text}`;
+  return `${skillsBlock}Persona (${bot.name}): ${bot.systemPrompt}\n\n[Tip: Remember and reuse exact statistics, numbers, and facts from earlier in this conversation and your saved memory. You can display charts, graphs, and interactive HTML/SVG/JS media inline using <svg>...</svg> or \`\`\`html ... \`\`\` with <canvas>/<script> — rendered unsandboxed inline in chat.]\n\nUser: ${text}`;
 }

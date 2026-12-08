@@ -26,9 +26,11 @@ import {
 } from "@iris/adapter-antigravity";
 import {
   ClaudeSession,
+  clearClaudeStatusCache,
   createCliClaudeRuntime,
   interruptActiveClaude,
   onAgentEvent,
+  reauthClaudeCli,
 } from "@iris/adapter-claude";
 import { runClaudeTurn, steerClaudeTurn } from "./claude-turn.js";
 import { splitTurns } from "./chat-turns.js";
@@ -52,6 +54,8 @@ import { CLI_LEG_LABELS, resolveCliSpec } from "./cli-leg-registry.js";
 import {
   cliLegReadiness,
   cliStatusReader,
+  invalidateCliReadiness,
+  reauthCliLeg,
   setCliLimitSource,
   setCliUsageReader,
 } from "./cli-leg-shared.js";
@@ -63,6 +67,7 @@ import { listProcessLines } from "./process-table.js";
 import { cliConfigFor, type CliLegId } from "./cli-leg-specs.js";
 import { DEFAULT_APPROVAL_LEVEL, parseApprovalLevel } from "./approval-ladder.js";
 import { createCliInstaller } from "./cli-install-handler.js";
+import { buildUiBundle, computeUiManifest, resolvePhoneWwwDir } from "./ui-ota.js";
 import { createInstallRuntime } from "./cli-install-runtime.js";
 import { CLI_CATALOG, type CliToolId } from "./cli-setup-catalog.js";
 
@@ -128,7 +133,13 @@ import {
   type ChannelBridgeConfig,
 } from "./channel-bridge.js";
 import { readAutonomyFiles, saveAutonomyFile } from "./autonomy-files.js";
-import { discoverSkills } from "./skill-loader.js";
+import {
+  deleteSkillPackage,
+  discoverSkills,
+  formatSkillsPrompt,
+  saveSkillPackage,
+} from "./skill-loader.js";
+import { ensureStarterSkills } from "./starter-skills.js";
 import { readPrefs, savePrefs } from "./prefs.js";
 import { lockedRepo, setLockedRepo } from "./workspace-lock.js";
 import { listRepoCatalog } from "./repo-catalog.js";
@@ -1810,6 +1821,27 @@ export function createControlHandler(deps: ControlDeps) {
       return;
     }
 
+    if (msg.type === "reauth_leg") {
+      const legId = String(msg.leg || "").toLowerCase();
+      let res: { ok: boolean; detail: string };
+      if (legId === "claude") {
+        res = await reauthClaudeCli();
+      } else if (
+        legId === "cursor" ||
+        legId === "antigravity" ||
+        legId === "grok" ||
+        legId === "codex"
+      ) {
+        res = await reauthCliLeg(legId as CliLegId);
+      } else {
+        res = { ok: false, detail: `Reauthorization is not supported for ${legId || "unknown"}.` };
+      }
+      const nextSnap = await snapshotLegs();
+      send(ws, { type: "reauth_leg_result", leg: legId, ...res, ...statusPayload(nextSnap) });
+      broadcast({ type: "status", ...statusPayload(nextSnap) });
+      return;
+    }
+
     if (msg.type === "local_models_list") {
       const hw = await probeHardware({ run: defaultRunner }).catch(() => ({
         gpu: null,
@@ -1967,6 +1999,56 @@ export function createControlHandler(deps: ControlDeps) {
     if (msg.type === "autonomy_save_file") {
       const res = saveAutonomyFile(String(msg.file || ""), String(msg.content ?? ""));
       send(ws, { type: "autonomy_saved", file: msg.file ?? "", ...res });
+      return;
+    }
+
+    if (msg.type === "skills_list") {
+      ensureStarterSkills();
+      send(ws, { type: "skills_result", skills: discoverSkills(lockedRepo().path) });
+      return;
+    }
+
+    if (msg.type === "skill_save") {
+      try {
+        const saved = saveSkillPackage(
+          String(msg.name || ""),
+          String(msg.description || "Custom skill"),
+          String(msg.instructions || ""),
+        );
+        send(ws, {
+          type: "skill_saved",
+          ok: true,
+          skill: saved,
+          skills: discoverSkills(lockedRepo().path),
+        });
+      } catch (err) {
+        send(ws, {
+          type: "skill_saved",
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+      return;
+    }
+
+    if (msg.type === "skill_delete") {
+      const ok = deleteSkillPackage(String(msg.name || ""));
+      send(ws, { type: "skill_deleted", ok, skills: discoverSkills(lockedRepo().path) });
+      return;
+    }
+
+    if (msg.type === "ui_sync_check") {
+      const wwwDir = resolvePhoneWwwDir();
+      if (!wwwDir) {
+        send(ws, { type: "ui_sync_up_to_date", uiHash: msg.uiHash || "" });
+        return;
+      }
+      const manifest = computeUiManifest(wwwDir);
+      if (msg.uiHash && msg.uiHash === manifest.uiHash) {
+        send(ws, { type: "ui_sync_up_to_date", uiHash: manifest.uiHash });
+        return;
+      }
+      send(ws, { type: "ui_bundle", ...buildUiBundle(wwwDir) });
       return;
     }
 
@@ -2718,7 +2800,11 @@ export function createControlHandler(deps: ControlDeps) {
       // A route with nothing left to run does not name a model it cannot use.
       setPromptStage(routed.nothingFunded ? null : `Routing to ${routed.pick.label}…`);
       // A model that runs out of tokens hands the work on: the next agent gets the request and what was done so far.
-      let prompt = withHandoff(routed.sentText, activeChat.get(ws));
+      const activeSkillsBlock =
+        Array.isArray(msg.skills) && msg.skills.length
+          ? `${formatSkillsPrompt(msg.skills.map(String), lockedRepo().path)}\n\n`
+          : "";
+      let prompt = `${activeSkillsBlock}${withHandoff(routed.sentText, activeChat.get(ws))}`;
       const tokenHandoffs: TokenHandoff[] = [];
       // Every fallback is ordered by the route's AA category ladder, the same source as the first pick.
       const aaForRoute = aaScoresFor(routed.aaCategory, aaLadders);
@@ -3306,12 +3392,29 @@ export function createControlHandler(deps: ControlDeps) {
               break;
             }
             if (refusedBeforeRun(err)) {
-              // Claude Code refused this model before it ran a tool, e.g. Fable without usage credits.
+              // Claude Code refused this model before it ran a tool (e.g. Fable without credits or expired login).
               // Nothing ran, so the next model in the order may take the prompt.
+              if (leg === "claude") {
+                clearClaudeStatusCache();
+                dead.add("claude");
+              }
+              if (CLI_LEGS.has(leg)) invalidateCliReadiness(leg as CliLegId);
+              const nextPick = order.find(
+                (m) => !dead.has(m.leg) && !refusedModels.has(m.id) && m.id !== pick.id,
+              );
+              const noteText = nextPick
+                ? `${pick.label} is unavailable (${detail.slice(0, 120)}). Failing over → ${nextPick.label}.`
+                : `${pick.label} is unavailable (${detail.slice(0, 120)}).`;
               streamLegStep(streamId, {
                 kind: "note",
-                text: `${pick.label} has no usage credits, so the prompt moves to the next model.`,
+                text: noteText,
                 at: Date.now(),
+              });
+              broadcast({
+                type: "turn_failover",
+                from: pick.label,
+                to: nextPick?.label ?? null,
+                reason: detail.slice(0, 240),
               });
               holdForCredits(pick.id, Date.now());
               refusedModels.add(pick.id);
@@ -3347,15 +3450,31 @@ export function createControlHandler(deps: ControlDeps) {
             }
             // A failed run is harder work than the tier it ran on: escalate before the next leg/model takes it.
             await shiftAfter(pick, true);
-            if (
+            const poolOutOfFunds =
               leg === "pool" &&
-              !/ECONNREFUSED|fetch failed|not running|Monthly pool cap/i.test(detail)
-            ) {
+              /ECONNREFUSED|fetch failed|not running|Monthly pool cap|\b402\b|payment required|insufficient.*(?:balance|credits|funds|diem)|out of tokens|no tokens/i.test(
+                detail,
+              );
+            if (leg === "pool" && !poolOutOfFunds) {
               // One Venice/pool model returning 400/500/429 should skip only that model, not kill the whole pool leg.
               refusedModels.add(pick.id);
             } else {
               dead.add(leg);
+              if (poolOutOfFunds) {
+                for (const m of order) {
+                  if (m.leg === "pool") refusedModels.add(m.id);
+                }
+              }
             }
+            const nextAfterFail = order.find(
+              (m) => !dead.has(m.leg) && !refusedModels.has(m.id) && m.id !== pick.id,
+            );
+            broadcast({
+              type: "turn_failover",
+              from: pick.label,
+              to: nextAfterFail?.label ?? null,
+              reason: detail.slice(0, 240),
+            });
             failures.push(`${leg}: ${detail}`);
           }
         }

@@ -60,3 +60,20 @@ export const cliLegReadiness = createCliLegReadiness({
   },
   limitedUntil: (leg) => limitSource(leg),
 });
+
+export function invalidateCliReadiness(leg?: CliLegId): void {
+  cliLegReadiness.invalidate?.(leg);
+}
+
+/** Triggers the CLI sign-in flow for a leg and clears its cached readiness state. */
+export async function reauthCliLeg(leg: CliLegId): Promise<{ ok: boolean; detail: string }> {
+  invalidateCliReadiness(leg);
+  const reply = await cliStatusReader();
+  const toolId = leg === "codex" ? "cursor" : leg;
+  const entry = CLI_CATALOG.find((e) => e.id === toolId);
+  const tool = reply.tools.find((t) => t.id === toolId);
+  if (!entry || !tool) return { ok: false, detail: `${leg} CLI is not installed.` };
+  const open = await installRuntime.openSignIn(entry, tool);
+  invalidateCliReadiness(leg);
+  return { ok: open.opened, detail: open.message };
+}

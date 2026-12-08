@@ -26,6 +26,8 @@ export type IrisBot = {
   monthlyCapUsd?: number | undefined;
   /** Phase 5: starred primary bot that suggests routines. */
   primary?: boolean | undefined;
+  /** Attached skill slugs loaded from ~/.iris/skills/ or workspace skills. */
+  skills?: string[] | undefined;
   createdAt: number;
 };
 

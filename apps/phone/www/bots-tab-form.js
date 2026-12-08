@@ -93,7 +93,7 @@ export function fmtTime(ts) {
   }
 }
 
-export function renderBotForm(editing, ladderModels) {
+export function renderBotForm(editing, ladderModels, availableSkills = []) {
   const b = editing.bot;
   const s = editing.sched;
   const currentCron = s?.cron || "";
@@ -136,6 +136,16 @@ export function renderBotForm(editing, ladderModels) {
     `<p class="botsFormHint">Bots follow Chat Turbo/Ask and the routing tiers you switch off there (for example Max and Performance).</p>` +
     `<label>Reply tier (fallback if Chat is Auto)<select id="btTier">${tierOpts}</select></label>` +
     `<label>Web search<select id="btWeb"><option value="on"${b.webSearch === false ? "" : " selected"}>On</option><option value="off"${b.webSearch === false ? " selected" : ""}>Off</option></select></label>` +
+    (availableSkills.length
+      ? `<div class="btSkillsField"><span class="btSkillsLabel">Skills</span><div class="btSkillsGrid">` +
+        availableSkills
+          .map((sk) => {
+            const on = Array.isArray(b.skills) && b.skills.includes(sk.name);
+            return `<label class="btSkillChip" title="${escHtml(sk.description || "")}"><input type="checkbox" data-bt-skill="${escHtml(sk.name)}"${on ? " checked" : ""}> ${escHtml(sk.name)}</label>`;
+          })
+          .join("") +
+        `</div></div>`
+      : "") +
     `<label>Capability profile<select id="btProfile">` +
     `<option value="research"${!b.profile || b.profile === "research" ? " selected" : ""}>Research &amp; Docs</option>` +
     `<option value="analyst"${b.profile === "analyst" ? " selected" : ""}>Data Analyst (Python/Node)</option>` +
@@ -153,6 +163,9 @@ export function renderBotForm(editing, ladderModels) {
     `</div>` +
     `<div class="botsFormFoot">` +
     `<button type="button" class="botsPrimaryBtn" data-bt="save">Save Bot</button>` +
+    (!editing.isNew && b.id
+      ? `<button type="button" class="botsBtn danger" data-bt="delEditing" data-id="${escHtml(b.id)}">Delete Bot</button>`
+      : "") +
     `<button type="button" class="botsBtn" data-bt="cancel">Cancel</button>` +
     `</div></div>`
   );

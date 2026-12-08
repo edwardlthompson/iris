@@ -13,6 +13,8 @@ export {
   buildClaudeArgs,
   interruptActiveClaude,
   claudeCliStatus,
+  clearClaudeStatusCache,
+  reauthClaudeCli,
   claudeCommand,
   claudeOauthUsage,
   hasClaudeCredentials,

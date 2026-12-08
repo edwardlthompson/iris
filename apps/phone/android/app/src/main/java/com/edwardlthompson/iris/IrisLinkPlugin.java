@@ -549,6 +549,48 @@ public class IrisLinkPlugin extends Plugin {
     }
   }
 
+  /** Writes an OTA web UI bundle to filesDir/iris-ota and switches the Capacitor server base path. */
+  @PluginMethod
+  public void applyOtaUi(PluginCall call) {
+    String uiHash = call.getString("uiHash", "");
+    JSObject files = call.getObject("files");
+    if (files == null || uiHash.isEmpty()) {
+      call.reject("Missing uiHash or files");
+      return;
+    }
+    try {
+      java.io.File otaDir = new java.io.File(getContext().getFilesDir(), "iris-ota");
+      if (!otaDir.exists() && !otaDir.mkdirs()) {
+        call.reject("Could not create OTA directory");
+        return;
+      }
+      java.util.Iterator<String> keys = files.keys();
+      while (keys.hasNext()) {
+        String rel = keys.next();
+        if (rel.contains("..") || rel.startsWith("/")) continue;
+        String content = files.getString(rel);
+        if (content == null) continue;
+        java.io.File target = new java.io.File(otaDir, rel);
+        java.io.File parent = target.getParentFile();
+        if (parent != null && !parent.exists()) parent.mkdirs();
+        try (java.io.FileOutputStream fos = new java.io.FileOutputStream(target)) {
+          fos.write(content.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        }
+      }
+      java.io.File hashFile = new java.io.File(otaDir, ".ui-hash");
+      try (java.io.FileOutputStream fos = new java.io.FileOutputStream(hashFile)) {
+        fos.write(uiHash.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+      }
+      getBridge().setServerBasePath(otaDir.getAbsolutePath());
+      JSObject out = new JSObject();
+      out.put("applied", true);
+      out.put("uiHash", uiHash);
+      call.resolve(out);
+    } catch (Exception e) {
+      call.reject("Failed to apply OTA UI: " + e.getMessage());
+    }
+  }
+
   private boolean batteryUnrestricted() {
     PowerManager pm = (PowerManager) getContext().getSystemService(Context.POWER_SERVICE);
     return pm != null && pm.isIgnoringBatteryOptimizations(getContext().getPackageName());

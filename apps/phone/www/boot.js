@@ -461,6 +461,10 @@ function refreshBotsTabData() {
   ws?.send(JSON.stringify({ type: "schedules_list" }));
   ws?.send(JSON.stringify({ type: "routines_list" }));
   ws?.send(JSON.stringify({ type: "bot_ladder" }));
+  ws?.send(JSON.stringify({ type: "skills_list" }));
+  if (window.Capacitor?.Plugins?.IrisLink?.applyOtaUi) {
+    ws?.send(JSON.stringify({ type: "ui_sync_check", uiHash: localStorage.getItem("iris.uiHash") || "" }));
+  }
 }
 
 function paintQueue() {
@@ -754,8 +758,37 @@ function focusEditor(name) {
   requestFile(name);
 }
 
+function syncLegAuthBanner() {
+  const el = document.getElementById("legAuthBanner");
+  if (!el) return;
+  const lost = (legs || []).filter((l) => l.authLost);
+  if (!lost.length) {
+    el.setAttribute("hidden", "");
+    el.innerHTML = "";
+    return;
+  }
+  const names = lost.map((l) => l.label || l.id).join(", ");
+  const btns = lost
+    .map(
+      (l) =>
+        `<button type="button" data-reauth-leg="${String(l.id).replace(/[^a-z0-9_-]/gi, "")}">Reauthorize ${String(l.label || l.id).replace(/[<>&"]/g, "")}</button>`,
+    )
+    .join("");
+  el.innerHTML = `<span>⚠ Authorization lost for: <b>${names.replace(/[<>&"]/g, "")}</b></span><span class="labBtns">${btns}</span>`;
+  el.removeAttribute("hidden");
+  el.querySelectorAll("[data-reauth-leg]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = btn.getAttribute("data-reauth-leg");
+      if (!id) return;
+      ws?.send(JSON.stringify({ type: "reauth_leg", leg: id }));
+      setStatusMsg(`Reauthorizing ${id}…`);
+    });
+  });
+}
+
 function applySnap(payload) {
   legs = payload.legs || [];
+  syncLegAuthBanner();
   if (document.querySelector("#sheet h3")?.textContent === "Legs") paintLegs();
   models = payload.models || models;
   if (Array.isArray(payload.poolModels)) poolModels = payload.poolModels;
@@ -966,6 +999,13 @@ function sendPrompt(text, extra = {}) {
   if (activeMode === "agent") setRunStage("Sending your prompt…");
   else setRunStage(chatModes.stageLabel());
   paintQueue();
+  let activeCodingSkills = [];
+  try {
+    activeCodingSkills = JSON.parse(localStorage.getItem("iris.codingSkills") || "[]");
+  } catch {
+    activeCodingSkills = [];
+  }
+
   const payload = {
     type: "prompt",
     text,
@@ -973,6 +1013,7 @@ function sendPrompt(text, extra = {}) {
     leg: activeLeg,
     mode: activeMode,
     planMode: usePlan,
+    skills: activeCodingSkills,
     ...extra,
   };
   if (pendingPhotos.length) {
@@ -1136,9 +1177,49 @@ function bindSocket(socket) {
       updateWizardStatus(msg);
     } else if (msg.type === "prefs") {
       applyShared(msg);
+    } else if (msg.type === "skills_result" || msg.type === "skill_saved" || msg.type === "skill_deleted") {
+      if (Array.isArray(msg.skills)) {
+        botsTab.setSkills(msg.skills);
+        const wrap = document.getElementById("chatSkillsList");
+        if (wrap) {
+          let sel = [];
+          try { sel = JSON.parse(localStorage.getItem("iris.codingSkills") || "[]"); } catch { sel = []; }
+          wrap.innerHTML = msg.skills
+            .map((s) => {
+              const on = sel.includes(s.name);
+              return `<button type="button" class="iconTitleBtn${on ? " on" : ""}" data-coding-skill="${String(s.name).replace(/"/g, "")}" title="${String(s.description || "").replace(/"/g, "")}" style="font-size:11px;padding:3px 8px">${on ? "✓ " : ""}${String(s.name).replace(/[<>&]/g, "")}</button>`;
+            })
+            .join("");
+          wrap.querySelectorAll("[data-coding-skill]").forEach((b) => {
+            b.addEventListener("click", () => {
+              const name = b.getAttribute("data-coding-skill");
+              if (!name) return;
+              sel = sel.includes(name) ? sel.filter((x) => x !== name) : [...sel, name];
+              localStorage.setItem("iris.codingSkills", JSON.stringify(sel));
+              ws?.send(JSON.stringify({ type: "skills_list" }));
+            });
+          });
+        }
+      }
+      if (msg.type === "skill_saved") {
+        setStatusMsg(msg.ok ? `Saved skill ${msg.skill?.name || ""}` : `Skill error: ${msg.error || "failed"}`);
+      }
+    } else if (msg.type === "ui_bundle" && msg.uiHash && msg.files) {
+      const capOta = window.Capacitor?.Plugins?.IrisLink?.applyOtaUi;
+      if (typeof capOta === "function" && localStorage.getItem("iris.uiHash") !== msg.uiHash) {
+        void capOta({ uiHash: msg.uiHash, files: msg.files })
+          .then(() => {
+            localStorage.setItem("iris.uiHash", msg.uiHash);
+            window.location.reload();
+          })
+          .catch(() => {});
+      }
     } else if (msg.type === "status") {
       applySnap(msg);
       refreshUsage();
+    } else if (msg.type === "reauth_leg_result") {
+      applySnap(msg);
+      setStatusMsg(msg.ok ? `${msg.leg} reauthorized.` : `${msg.leg}: ${msg.detail || "reauth failed"}`);
     } else if (msg.type === "file") {
       if (refreshingFile && msg.name === refreshingFile) {
         // A live reload: repaint in place, quietly, and only if the reader still has that file open.
@@ -1791,6 +1872,11 @@ function paintLegs() {
       syncChips();
       pushPrefs();
       const leg = legs.find((l) => l.id === id);
+      if (leg?.authLost) {
+        ws?.send(JSON.stringify({ type: "reauth_leg", leg: id }));
+        setStatusMsg(`Reauthorizing ${leg?.label || activeLeg}…`);
+        return;
+      }
       setStatusMsg(`Leg · ${leg?.label || activeLeg}`);
       if (id === "venice" || !(leg?.connected || leg?.enabled)) {
         const sendHost = (m) => ws?.send(JSON.stringify(m));
@@ -2641,12 +2727,22 @@ function toggleChatSettingsMenu(ev) {
     chatSettingsMenu?.removeAttribute("hidden");
     chatSettingsBtn?.setAttribute("aria-expanded", "true");
     chatTopSetupBtn?.setAttribute("aria-expanded", "true");
+    ws?.send(JSON.stringify({ type: "skills_list" }));
   } else {
     chatSettingsMenu?.setAttribute("hidden", "");
     chatSettingsBtn?.setAttribute("aria-expanded", "false");
     chatTopSetupBtn?.setAttribute("aria-expanded", "false");
   }
 }
+
+document.getElementById("addCodingSkillBtn")?.addEventListener("click", () => {
+  const name = window.prompt?.("New skill slug (e.g. api-tester):");
+  if (!name?.trim()) return;
+  const desc = window.prompt?.("Short description:") || "Custom skill";
+  const instructions = window.prompt?.("Skill markdown instructions:") || "";
+  if (!instructions.trim()) return;
+  ws?.send(JSON.stringify({ type: "skill_save", name: name.trim(), description: desc, instructions }));
+});
 
 chatSettingsBtn?.addEventListener("click", toggleChatSettingsMenu);
 chatTopSetupBtn?.addEventListener("click", toggleChatSettingsMenu);

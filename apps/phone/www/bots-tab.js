@@ -67,6 +67,7 @@ export function createBotsTab(rootEl, actions) {
   let routineEditing = null;
   let routinesLoaded = false;
   let ladderModels = [];
+  let availableSkills = [];
   let selectedId = null;
   let editing = null;
   let voiceMode = false;
@@ -188,7 +189,7 @@ export function createBotsTab(rootEl, actions) {
   }
 
   function renderMain() {
-    if (editing) return renderBotForm(editing, ladderModels);
+    if (editing) return renderBotForm(editing, ladderModels, availableSkills);
     if (routinesOpen) return routinesPanelHtml({ routines, bots, editing: routineEditing, loading: !routinesLoaded });
     const bot = bots.find((b) => b.id === selectedId) || bots[0] || null;
     if (!bot) {
@@ -586,9 +587,12 @@ export function createBotsTab(rootEl, actions) {
       const replyTier = rootEl.querySelector("#btTier")?.value || "balanced";
       const webSearch = rootEl.querySelector("#btWeb")?.value !== "off";
       const profile = rootEl.querySelector("#btProfile")?.value || "research";
+      const skills = [...rootEl.querySelectorAll("[data-bt-skill]:checked")].map((x) =>
+        x.getAttribute("data-bt-skill"),
+      );
       const bundle = botSaveBundle({
         id: editing.isNew ? undefined : editing.bot.id,
-        form: { name, systemPrompt, mode, model, approval, replyTier, webSearch, profile },
+        form: { name, systemPrompt, mode, model, approval, replyTier, webSearch, profile, skills },
         sched: editing.sched,
         cron,
         taskPrompt,
@@ -605,10 +609,25 @@ export function createBotsTab(rootEl, actions) {
     } else if (act === "del") {
       moreOpen = false;
       if (!selectedId) return;
+      const bot = bots.find((b) => b.id === selectedId);
+      if (typeof window.confirm === "function" && !window.confirm(`Delete "${bot?.name || selectedId}"?`)) return;
       const s = schedFor(selectedId);
       actions.onDeleteBot(selectedId, s?.id || null);
       selectedId = null;
       mobileView = "list";
+      render();
+    } else if (act === "delEditing") {
+      const targetId = el.dataset.id || editing?.bot?.id;
+      if (!targetId) return;
+      const bot = bots.find((b) => b.id === targetId);
+      if (typeof window.confirm === "function" && !window.confirm(`Delete "${bot?.name || targetId}"?`)) return;
+      const s = schedFor(targetId);
+      editing = null;
+      if (selectedId === targetId) {
+        selectedId = null;
+        mobileView = "list";
+      }
+      actions.onDeleteBot(targetId, s?.id || null);
       render();
     } else if (act === "export") {
       moreOpen = false;
@@ -733,6 +752,52 @@ export function createBotsTab(rootEl, actions) {
     }
   });
 
+  // Long-press (500ms) or right-click on any bot card opens Delete / Edit confirmation.
+  let longPressTimer = null;
+  let suppressNextCardClick = false;
+  const promptBotCardAction = (card) => {
+    const id = card?.dataset?.id;
+    const bot = bots.find((b) => b.id === id);
+    if (!id || !bot) return;
+    if (typeof window.confirm === "function" && window.confirm(`Delete bot "${bot.name}"?`)) {
+      const s = schedFor(id);
+      if (selectedId === id) {
+        selectedId = null;
+        mobileView = "list";
+      }
+      actions.onDeleteBot(id, s?.id || null);
+      render();
+    }
+  };
+  rootEl.addEventListener("pointerdown", (ev) => {
+    const card = ev.target.closest?.(".botCard[data-id]");
+    if (!card || ev.target.closest?.(".botGearBtn")) return;
+    clearTimeout(longPressTimer);
+    longPressTimer = setTimeout(() => {
+      suppressNextCardClick = true;
+      promptBotCardAction(card);
+    }, 520);
+  });
+  for (const evt of ["pointerup", "pointercancel", "pointermove"]) {
+    rootEl.addEventListener(evt, () => clearTimeout(longPressTimer));
+  }
+  rootEl.addEventListener("contextmenu", (ev) => {
+    const card = ev.target.closest?.(".botCard[data-id]");
+    if (!card || ev.target.closest?.(".botGearBtn")) return;
+    ev.preventDefault();
+    promptBotCardAction(card);
+  });
+  rootEl.addEventListener(
+    "click",
+    (ev) => {
+      if (suppressNextCardClick) {
+        suppressNextCardClick = false;
+        ev.stopPropagation();
+      }
+    },
+    true,
+  );
+
   /** System Back inside Bots. True when this press stayed in the app. */
   function consumeBack() {
     if (!rootEl.classList.contains("active")) return false;
@@ -807,6 +872,10 @@ export function createBotsTab(rootEl, actions) {
     },
     setModels(list) {
       ladderModels = Array.isArray(list) ? list : [];
+      render();
+    },
+    setSkills(list) {
+      availableSkills = Array.isArray(list) ? list : [];
       render();
     },
     setLive(botId, live) {

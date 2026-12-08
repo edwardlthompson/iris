@@ -58,6 +58,7 @@ describe("limitFromTurn", () => {
       message: "error:You hit your weekly limit.",
     });
     expect(limitFromTurn({ stopReason: "error:rate limit exceeded", text: "" })?.kind).toBe("rate");
+    expect(limitFromTurn({ stopReason: "error:quota exceeded", text: "" })?.kind).toBe("exhausted");
   });
 
   it("reads a short normal reply that is only a limit notice", () => {

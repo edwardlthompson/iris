@@ -8,6 +8,7 @@ import {
 import type { PermissionDecision } from "./permission.js";
 import { MessageText } from "./message-text.js";
 import { killTree, spawnAcp, type AcpLaunch } from "./spawn.js";
+import { isQuotaExceeded, updateIsQuotaExceeded, type RouterQuotaView } from "./quota.js";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 
 export type TurnPermission = { title: string; kind: string | null; decision: PermissionDecision };
@@ -48,6 +49,8 @@ export type AcpTurnResult = {
   usage: unknown;
   configErrors: string[];
   permissions: TurnPermission[];
+  /** Remaining percents from the agent's quota snapshot, when it advertises quota. */
+  quota: RouterQuotaView | null;
 };
 
 export type AcpTurnHandle = {
@@ -128,6 +131,7 @@ export function startAcpTurn(opts: AcpTurnOptions): AcpTurnHandle {
     const update = u.update;
     replyText.add(update);
     if (update.sessionUpdate === "usage_update") usage = update;
+    if (updateIsQuotaExceeded(update)) stopOverride = "error:quota exceeded";
     try {
       opts.onUpdate?.(u);
     } catch {
@@ -171,6 +175,7 @@ export function startAcpTurn(opts: AcpTurnOptions): AcpTurnHandle {
     usage,
     configErrors: [...configErrors],
     permissions: [...permissions],
+    quota: client.agentSupportsQuota ? client.quota : null,
   });
 
   const run = async (): Promise<AcpTurnResult> => {
@@ -217,7 +222,7 @@ export function startAcpTurn(opts: AcpTurnOptions): AcpTurnHandle {
         if (reported) usage = reported;
         return r.stopReason;
       },
-      (err: unknown) => `error:${errorText(err)}`,
+      (err: unknown) => (isQuotaExceeded(err) ? "error:quota exceeded" : `error:${errorText(err)}`),
     );
     const reason = await Promise.race([reply, stopped]);
     return result(stopOverride ?? reason);

@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 2 · LOCAL 2 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 0 · **2 open**
+**Remaining:** AGENT 0 · LOCAL 0 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 0 · **0 open**
 <!-- /remaining-tally -->
 
 **Sprint state:** [`docs/STATE.md`](docs/STATE.md) · **Decisions:** [`docs/DECISIONS.md`](docs/DECISIONS.md)
@@ -68,8 +68,13 @@ Standing queue for This Computer. Rows: `🔲 [AGENT][LOCAL] … — scope: path
 Bot parity plan: [docs/specs/bot-parity-plan.md](docs/specs/bot-parity-plan.md). Feature gaps: [GAP_LIST.md](GAP_LIST.md) — **when any `[P0]`–`[P3]` row below is marked ✅ done, also mark the matching item ✅ in `GAP_LIST.md`.**
 
 <!-- local-agent-lane:begin -->
-- 🔲 [AGENT][LOCAL] [P3] Bump `packageManager` to `pnpm@12.28.0` (or later 12.x) and the `pnpm/action-setup` `version: 12.25.1` pin in .github/workflows/ci.yml ([source](https://github.com/pnpm/pnpm/releases/tag/v12.28.0)) — scope: docs/NEWS_INBOX.md
-- 🔲 [AGENT][LOCAL] [P3] Teach the ACP adapter to read the unstable `quota/status` method and `quota/status_update` notification when an agent's `initialize` reply advertises `quota`, map its pools/meters into the router's quota view, and treat error `-32003` as quota exceeded ([source](https://github.com/agentclientprotocol/agent-client-protocol/pull/3069)) — scope: docs/NEWS_INBOX.md
+- ✅ [AGENT][LOCAL] [P0] Auto-detect lost/expired CLI leg auth (Claude Code, Antigravity/`agy`, Cursor, Grok), show a red dot on the leg + persistent notification banner until resolved, trigger one-tap reauthorization, and recognize `agy` so Antigravity appears in Legs and the manual model picker — scope: packages/host/src/cli-leg-registry.ts,packages/host/src/legs.ts,apps/phone/www/tools-ui.js,apps/phone/www/boot.js
+- ✅ [AGENT][LOCAL] [P0] Fix Auto mode failover pipeline when Venice runs out of tokens (hold all `venice/*` models on 402/insufficient balance) or Claude CLI is unauthenticated (`dead.add(leg)` + readiness cache clear) so routing advances cleanly to the next funded model (Antigravity, Cursor, Grok, or Ollama) — scope: packages/host/src/control.ts,packages/host/src/credit-memory.ts,packages/host/src/route-prompt.ts
+- ✅ [AGENT][LOCAL] [P1] Add Delete Bot action (with confirmation) to the `⚙` bot settings cog menu/edit form and long-press / context-menu on `.botCard` for chatbots and strategy bots — scope: apps/phone/www/bots-tab.js,apps/phone/www/bots-tab-form.js
+- ✅ [AGENT][LOCAL] [P1] Wire `~/.iris/skills/*.md` into Coding Chat, Chatbots, and Strategy Bots (UI picker + `manage_skills` tool + prompt injection) and pre-seed 12 baked-in starter skills (`code-reviewer`, `test-first-verifier`, `bug-triager`, `refactor-architect`, `security-auditor`, `performance-profiler`, `api-integrator`, `strategy-analyst`, `deep-researcher`, `daily-digest`, `release-manager`, `doc-writer`) — scope: packages/host/src/bot-skills.ts,packages/host/src/bot-run.ts,packages/host/src/control.ts,apps/phone/www/bots-tab-form.js
+- ✅ [AGENT][LOCAL] [P1] Implement OTA UI updates (Host-served `/ui/` + `/ui-manifest.json` with SHA-256 verification and bundled `www/` offline fallback) for Android (Capacitor) and Desktop (Tauri) so UI updates apply on reload without rebuilding `.apk` or `.exe` — scope: packages/host/src/control.ts,apps/phone/android,apps/desktop/src-tauri,apps/phone/www
+- ✅ [AGENT][LOCAL] [P3] Bump `packageManager` to `pnpm@12.28.0` (or later 12.x) and the `pnpm/action-setup` `version: 12.25.1` pin in .github/workflows/ci.yml ([source](https://github.com/pnpm/pnpm/releases/tag/v12.28.0)) — scope: docs/NEWS_INBOX.md
+- ✅ [AGENT][LOCAL] [P3] Teach the ACP adapter to read the unstable `quota/status` method and `quota/status_update` notification when an agent's `initialize` reply advertises `quota`, map its pools/meters into the router's quota view, and treat error `-32003` as quota exceeded ([source](https://github.com/agentclientprotocol/agent-client-protocol/pull/3069)) — scope: docs/NEWS_INBOX.md
 <!-- local-agent-lane:end -->
 
 ### Owner decisions and device checks

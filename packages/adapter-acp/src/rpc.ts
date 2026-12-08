@@ -1,5 +1,6 @@
 import { EventEmitter } from "node:events";
 import type { Readable, Writable } from "node:stream";
+import { AcpRpcError } from "./quota.js";
 
 export type JsonRpcId = string | number;
 
@@ -79,8 +80,12 @@ export class NdjsonRpc extends EventEmitter {
     this.write({ jsonrpc: "2.0", id, result });
   }
 
-  respondError(id: JsonRpcId, code: number, message: string): void {
-    this.write({ jsonrpc: "2.0", id, error: { code, message } });
+  respondError(id: JsonRpcId, code: number, message: string, data?: unknown): void {
+    this.write({
+      jsonrpc: "2.0",
+      id,
+      error: data === undefined ? { code, message } : { code, message, data },
+    });
   }
 
   close(): void {
@@ -114,7 +119,7 @@ export class NdjsonRpc extends EventEmitter {
       const pending = this.pending.get(msg.id);
       if (!pending) return;
       if (msg.error) {
-        pending.reject(new Error(`${msg.error.code}: ${msg.error.message}`));
+        pending.reject(new AcpRpcError(msg.error.code, msg.error.message, msg.error.data));
       } else {
         pending.resolve(msg.result);
       }

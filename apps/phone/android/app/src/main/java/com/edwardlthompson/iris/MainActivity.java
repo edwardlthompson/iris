@@ -42,6 +42,12 @@ public class MainActivity extends BridgeActivity {
     super.onStart();
     WebView webView = getBridge().getWebView();
     if (webView == null) return;
+    java.io.File otaDir = new java.io.File(getFilesDir(), "iris-ota");
+    java.io.File otaIndex = new java.io.File(otaDir, "index.html");
+    if (otaIndex.exists() && getBridge().getServerUrl() != null
+        && !otaDir.getAbsolutePath().equals(getBridge().getServerBasePath())) {
+      getBridge().setServerBasePath(otaDir.getAbsolutePath());
+    }
     webView.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_YES);
     webView.getSettings().setSaveFormData(true);
     String current = webView.getUrl();

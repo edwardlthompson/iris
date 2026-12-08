@@ -28,11 +28,19 @@ export function actionForCliTimeout(ranTools: boolean): "failover" | "error" {
 }
 
 const CREDITS_REFUSAL = /requires usage credits/i;
+const AUTH_OR_MISSING =
+  /not logged in|please run \/login|authentication[_\s-]*error|unauthorized|\b401\b|enoent|not installed|not signed in|not ready/i;
 
 /**
  * True when Claude Code refused the model before it ran a single tool, for example Fable 5.2 without
- * usage credits. Nothing was done, so the next model in the order may take the prompt.
+ * usage credits or expired CLI login. Nothing was done, so the next model in the order may take the prompt.
  */
 export function refusedBeforeRun(err: unknown): boolean {
-  return err instanceof ClaudeRunError && err.toolUses === 0 && CREDITS_REFUSAL.test(err.partial);
+  if (err instanceof ClaudeRunError) {
+    return (
+      err.toolUses === 0 && (CREDITS_REFUSAL.test(err.partial) || AUTH_OR_MISSING.test(err.partial))
+    );
+  }
+  const msg = err instanceof Error ? err.message : String(err);
+  return AUTH_OR_MISSING.test(msg);
 }
