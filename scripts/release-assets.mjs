@@ -24,6 +24,7 @@ import {
   assetNames,
   gradleArgs,
   longPathRemoveScript,
+  overrideAppVersion,
   overrideCargoVersion,
   overrideGradleVersion,
   overrideTauriVersion,
@@ -99,6 +100,7 @@ function applyVersion(src, version) {
   const desktop = join(src, "apps", "desktop", "src-tauri");
   edit(join(desktop, "tauri.conf.json"), (t) => overrideTauriVersion(t, version));
   edit(join(desktop, "Cargo.toml"), (t) => overrideCargoVersion(t, version));
+  edit(join(src, "apps", "phone", "www", "app-version.js"), (t) => overrideAppVersion(t, version));
 }
 
 /**

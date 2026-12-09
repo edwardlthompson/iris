@@ -40,6 +40,16 @@ export function overrideTauriVersion(text, version) {
   return `${JSON.stringify({ ...conf, version }, null, 2)}\n`;
 }
 
+/**
+ * Sets APP_VERSION in the phone UI's app-version.js. The installed app shows and compares this number in Settings →
+ * About, so a build that leaves it at the old version keeps offering the same update.
+ */
+export function overrideAppVersion(text, version) {
+  const pattern = /export const APP_VERSION = "[^"]*";/;
+  if (!pattern.test(text)) throw new Error("app-version.js has no APP_VERSION line to set");
+  return text.replace(pattern, `export const APP_VERSION = "${version}";`);
+}
+
 /** Sets the version in the [package] table of Cargo.toml, leaving dependency lines alone. */
 export function overrideCargoVersion(text, version) {
   let inPackage = false;

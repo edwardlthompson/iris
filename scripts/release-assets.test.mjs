@@ -3,11 +3,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { pickAsset } from "../apps/phone/www/update-model.js";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   androidVersionCode,
   assetNames,
   gradleArgs,
   longPathRemoveScript,
+  overrideAppVersion,
   overrideCargoVersion,
   overrideGradleVersion,
   overrideTauriVersion,
@@ -112,4 +116,26 @@ test("a checkout that git cannot delete is removed through the long-path prefix,
 
 test("the Gradle wrapper is named by path, so cmd finds it when the current folder is not searched", () => {
   assert.deepEqual(gradleArgs("assembleRelease"), ["/c", ".\\gradlew.bat", "assembleRelease"]);
+});
+
+test("the phone UI's APP_VERSION takes the release's version, so Settings → About shows the number that was installed", () => {
+  const appVersion = 'export const APP_VERSION = "0.9.5"; // x-release-please-version\nexport const UI_VERSION = 206;\n';
+  assert.equal(
+    overrideAppVersion(appVersion, "0.9.7"),
+    'export const APP_VERSION = "0.9.7"; // x-release-please-version\nexport const UI_VERSION = 206;\n',
+  );
+  assert.throws(() => overrideAppVersion("export const UI_VERSION = 206;\n", "0.9.7"), /no APP_VERSION/);
+});
+
+test("the version sources in the repo agree, so a tag cannot ship an app that reports an older version", () => {
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+  const manifest = JSON.parse(readFileSync(join(root, ".release-please-manifest.json"), "utf8"))["."].trim();
+  const tauri = JSON.parse(readFileSync(join(root, "apps/desktop/src-tauri/tauri.conf.json"), "utf8")).version;
+  const cargo = /\[package\][^[]*?^version\s*=\s*"([^"]+)"/m.exec(
+    readFileSync(join(root, "apps/desktop/src-tauri/Cargo.toml"), "utf8"),
+  )?.[1];
+  const ui = /export const APP_VERSION = "([^"]+)"/.exec(
+    readFileSync(join(root, "apps/phone/www/app-version.js"), "utf8"),
+  )?.[1];
+  assert.deepEqual({ tauri, cargo, ui }, { tauri: manifest, cargo: manifest, ui: manifest });
 });

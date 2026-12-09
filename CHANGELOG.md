@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.7] (2026-12-09)
+
+### Fixes
+
+* Settings → About shows the installed version, so the updater stops offering the same update again. Release builds now set the phone UI version as well as the installer versions.
+* The version sources (release manifest, Tauri config, Cargo, and the phone's app-version.js) are checked to agree before a release.
+* Supersedes v0.9.6, whose release gate failed because its manifest still read 0.9.5.
+
 ## [0.9.5] (2026-12-09)
 
 ### Features
