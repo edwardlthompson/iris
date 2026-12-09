@@ -44,7 +44,7 @@ Inbox empty (`feedback-inbox`: no `fixes` / `features` / `blocked` / `security_s
 > Auto-managed. Do not hand-edit rows inside the markers.
 
 <!-- open-prs-sync:begin -->
-_No open PRs._
+_No open Dependabot or Release Please PRs._
 <!-- open-prs-sync:end -->
 
 ### Template gaps (synced)
