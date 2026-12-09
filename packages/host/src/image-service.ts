@@ -240,8 +240,8 @@ async function ensureLocalComfyRunning(
         "8188",
         "--disable-auto-launch",
         "--disable-pinned-memory",
+        "--disable-mmap",
         "--lowvram",
-        "--cpu-vae",
       ],
       { cwd: root, detached: true, windowsHide: true, stdio: "ignore" },
     );

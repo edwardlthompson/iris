@@ -5,7 +5,7 @@ import type { snapshotLegs } from "./legs.js";
 /** The legs, models and usage the host knows at one moment, as a status reply carries them. */
 export type StatusSnapshot = Pick<
   Awaited<ReturnType<typeof snapshotLegs>>,
-  "bestLeg" | "legs" | "models" | "poolModels" | "usage" | "pickedModel"
+  "bestLeg" | "legs" | "models" | "poolModels" | "usage" | "pickedModel" | "githubAuth"
 >;
 
 export type StatusReplyOpts = {
@@ -35,6 +35,7 @@ export function statusReply(opts: StatusReplyOpts) {
     ladderPlan: buildLadderPlan(opts.snap.models, opts.ladderAa),
     usage: opts.snap.usage,
     pickedModel: opts.snap.pickedModel,
+    githubAuth: opts.snap.githubAuth,
     remoteAccess: opts.remoteAccess,
     releaseWatch: opts.releaseWatch,
     remote: { gist: opts.remoteGist },

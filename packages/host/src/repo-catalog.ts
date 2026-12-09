@@ -50,6 +50,7 @@ async function gitRoot(cwd: string): Promise<string | null> {
 function scanParents(lock: RepoLock): string[] {
   return [
     join(lock.path, ".."),
+    join(homedir(), "Argus Runner"),
     join(homedir(), "source"),
     join(homedir(), "repos"),
     join(homedir(), "projects"),

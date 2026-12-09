@@ -76,6 +76,7 @@ const LIVE_STREAM_MAX = 200;
 import { ClaudeRunError, claudeFailureText } from "./claude-failure.js";
 import type { PairingService } from "./pairing.js";
 import { probeOllamaModels, snapshotLegs } from "./legs.js";
+import { clearGithubToken, probeGithubAuth, saveGithubToken, startGhWebLogin } from "./github-auth.js";
 import { keyedTtlSingleFlight, ttlSingleFlight } from "./ttl-single-flight.js";
 import { buildRunnerTally } from "./run-tally.js";
 import { planEscalation, type LastRun } from "./escalate.js";
@@ -351,6 +352,10 @@ type InMsg =
   | { type: "cli_status" }
   | { type: "venice_status" }
   | { type: "venice_setup"; apiKey?: string }
+  | { type: "github_auth_status"; fresh?: boolean }
+  | { type: "github_auth_save_token"; token?: string }
+  | { type: "github_auth_gh_login" }
+  | { type: "github_auth_logout" }
   | { type: "save_leg_key"; envVar?: string; apiKey?: string }
   | { type: "logout_leg"; leg?: string; envVar?: string }
   | { type: "stop" }
@@ -1232,6 +1237,36 @@ export function createControlHandler(deps: ControlDeps) {
       return;
     }
 
+    if (msg.type === "github_auth_status") {
+      const githubAuth = await probeGithubAuth({ fresh: Boolean(msg.fresh) });
+      send(ws, { type: "github_auth_status_result", githubAuth });
+      return;
+    }
+
+    if (msg.type === "github_auth_save_token") {
+      const res = await saveGithubToken(String(msg.token ?? ""));
+      send(ws, { type: "github_auth_save_result", ...res });
+      if (res.ok && res.status) broadcast({ type: "github_auth_status_result", githubAuth: res.status });
+      return;
+    }
+
+    if (msg.type === "github_auth_gh_login") {
+      startGhWebLogin((ev) => {
+        send(ws, { type: "github_auth_login_progress", ...ev });
+        if (ev.stage === "done" && ev.status) {
+          broadcast({ type: "github_auth_status_result", githubAuth: ev.status });
+        }
+      });
+      return;
+    }
+
+    if (msg.type === "github_auth_logout") {
+      const githubAuth = await clearGithubToken();
+      send(ws, { type: "github_auth_status_result", githubAuth });
+      broadcast({ type: "github_auth_status_result", githubAuth });
+      return;
+    }
+
     if (msg.type === "save_leg_key") {
       const allowed = new Set([
         "VENICE_API_KEY",
@@ -1922,6 +1957,11 @@ export function createControlHandler(deps: ControlDeps) {
               detail: `Ollama connected (${tags.length} model${tags.length === 1 ? "" : "s"}).`,
             }
           : { ok: false, detail: "Ollama has no models installed or daemon is offline." };
+      } else if (legId === "github") {
+        const gh = await probeGithubAuth({ fresh: true });
+        res = gh.authenticated
+          ? { ok: true, detail: `GitHub connected as @${gh.login || "user"}.` }
+          : { ok: false, openSetup: true, detail: gh.reason || "GitHub needs authorization." };
       } else {
         res = { ok: false, detail: `Reauthorization is not supported for ${legId || "unknown"}.` };
       }

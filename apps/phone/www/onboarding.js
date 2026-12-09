@@ -19,6 +19,12 @@ import {
 } from "./onboarding-state.js";
 import { cliBlockHtml, escapeHtml, summaryText } from "./cli-setup-model.js";
 import { confirmLines, missingTools, progressLabel, resultSummary } from "./cli-install-model.js";
+import { githubOnboardingRow, openGithubAuthWizard } from "./github-auth.js";
+
+let githubAuthState = null;
+export function setOnboardingGithubAuth(st) {
+  githubAuthState = st ?? githubAuthState;
+}
 
 const DONE_KEY = "iris.onboarded";
 /** Which command-line tools the person has ticked as signed in. Per phone, never sent anywhere. */
@@ -131,6 +137,7 @@ function paint(perms, url = "") {
   openSheet(
     `<h3>Set up Iris</h3>` +
       featuredVeniceBlock() +
+      githubOnboardingRow(githubAuthState) +
       `<p class="hint">Iris tells you when a turn finishes, even with the app in the background. Two permissions make that reliable.</p>` +
       row(
         "Notifications",
@@ -189,6 +196,9 @@ async function onOnboardingClick(ev) {
     handleCliAction(action, btn);
   } else if (action === "cliCopy") {
     await copyCommand(btn);
+  } else if (action === "githubWizard") {
+    openGithubAuthWizard(cliSend, githubAuthState);
+    return;
   } else if (action === "veniceValidate") {
     const inp = document.getElementById("obVeniceKey");
     const status = document.getElementById("obVeniceStatus");
@@ -237,7 +247,7 @@ function watchStatus() {
  * Returns false and marks onboarding done when everything is already allowed.
  */
 export async function openOnboarding({ force = false } = {}) {
-  if (!isNativeApp()) return false;
+  if (!isNativeApp() && !force) return false;
   const { perms, url } = await current();
   const state = onboardingState(perms, { done: onboardingDone(), force });
   if (state.markDone) markDone();

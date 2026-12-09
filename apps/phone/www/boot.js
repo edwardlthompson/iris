@@ -74,7 +74,9 @@ import {
   receiveCliStatus,
   receiveVeniceSetupResult,
   setCliSender,
+  setOnboardingGithubAuth,
 } from "./onboarding.js";
+import { openGithubAuthWizard, receiveGithubAuthMessage } from "./github-auth.js";
 import { singleFlight } from "./single-flight.js";
 import { pairOver } from "./secure-channel.js";
 import {
@@ -402,7 +404,7 @@ function costsActions() {
     },
     onQuickStart: () => {
       costsSheetOpen = false;
-      openOnboarding?.();
+      openOnboarding?.({ force: true });
     },
     replay: lastCostReplay,
   };
@@ -744,6 +746,7 @@ function refreshUsage() {
       usageSheetOpen = true;
       showUsageSheet(data, { onLeaderboard: () => openCostsSheet("leaderboard") });
       ws?.send(JSON.stringify({ type: "status" }));
+  ws?.send(JSON.stringify({ type: "github_auth_status" }));
     },
   });
   // Auto-repaint the usage sheet when fresh status arrives and it is still open
@@ -782,23 +785,39 @@ function focusEditor(name) {
   requestFile(name);
 }
 
+let githubAuth = null;
+
 function syncLegAuthBanner() {
   const el = document.getElementById("legAuthBanner");
   if (!el) return;
   const lost = (legs || []).filter((l) => l.authLost);
-  if (!lost.length) {
+  const ghNeedsAuth = githubAuth && (githubAuth.authLost || !githubAuth.authenticated);
+  if (!lost.length && !ghNeedsAuth) {
     el.setAttribute("hidden", "");
     el.innerHTML = "";
     return;
   }
-  const names = lost.map((l) => l.label || l.id).join(", ");
+  const parts = [];
+  if (lost.length) {
+    const names = lost.map((l) => l.label || l.id).join(", ");
+    parts.push(`<span>⚠ Authorization lost for: <b>${names.replace(/[<>&"]/g, "")}</b></span>`);
+  }
+  if (ghNeedsAuth) {
+    const ghMsg = githubAuth.authLost
+      ? "⚠ GitHub authorization expired/rejected"
+      : "⚠ GitHub not connected (needed for Argus &amp; repo bots)";
+    parts.push(`<span>${ghMsg}</span>`);
+  }
   const btns = lost
     .map(
       (l) =>
         `<button type="button" data-reauth-leg="${String(l.id).replace(/[^a-z0-9_-]/gi, "")}">Reauthorize ${String(l.label || l.id).replace(/[<>&"]/g, "")}</button>`,
     )
     .join("");
-  el.innerHTML = `<span>⚠ Authorization lost for: <b>${names.replace(/[<>&"]/g, "")}</b></span><span class="labBtns">${btns}</span>`;
+  const ghBtn = ghNeedsAuth
+    ? `<button type="button" data-gh-wizard="1">${githubAuth.authLost ? "Reauthorize GitHub" : "Connect GitHub"}</button>`
+    : "";
+  el.innerHTML = `${parts.join(" · ")}<span class="labBtns">${btns}${ghBtn}</span>`;
   el.removeAttribute("hidden");
   el.querySelectorAll("[data-reauth-leg]").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -808,10 +827,19 @@ function syncLegAuthBanner() {
       setStatusMsg(`Reauthorizing ${id}…`);
     });
   });
+  el.querySelectorAll("[data-gh-wizard]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      openGithubAuthWizard((m) => ws?.send(JSON.stringify(m)), githubAuth);
+    });
+  });
 }
 
 function applySnap(payload) {
   legs = payload.legs || [];
+  if (payload.githubAuth) {
+    githubAuth = payload.githubAuth;
+    setOnboardingGithubAuth(githubAuth);
+  }
   syncLegAuthBanner();
   if (document.querySelector("#sheet.open h3")?.textContent === "Legs") paintLegs();
   models = payload.models || models;
@@ -1223,6 +1251,7 @@ function applyPaired(msg) {
   setStatusMsg(`Paired · ${activeRung}`);
   startChatPoll();
   ws?.send(JSON.stringify({ type: "status" }));
+  ws?.send(JSON.stringify({ type: "github_auth_status" }));
   ws?.send(JSON.stringify({ type: "chat", id: activeChatId || undefined }));
   ws?.send(JSON.stringify({ type: "repos" }));
   ws?.send(JSON.stringify({ type: "file_index" }));
@@ -1267,6 +1296,16 @@ function bindSocket(socket) {
     } else if (msg.type === "venice_setup_result") {
       receiveVeniceSetupResult(msg);
       updateWizardStatus(msg);
+    } else if (
+      msg.type === "github_auth_status_result" ||
+      msg.type === "github_auth_login_progress" ||
+      msg.type === "github_auth_save_result"
+    ) {
+      if (msg.githubAuth) githubAuth = msg.githubAuth;
+      if (msg.status) githubAuth = msg.status;
+      setOnboardingGithubAuth(githubAuth);
+      syncLegAuthBanner();
+      receiveGithubAuthMessage(msg);
     } else if (msg.type === "prefs") {
       applyShared(msg);
     } else if (msg.type === "skills_result" || msg.type === "skill_saved" || msg.type === "skill_deleted") {
@@ -1992,6 +2031,7 @@ let lastLocalModels = [];
 /** Legs sheet. Painted again when a fresh status arrives, so it never stays on an empty first paint. */
 function openLegs() {
   ws?.send(JSON.stringify({ type: "status" }));
+  ws?.send(JSON.stringify({ type: "github_auth_status" }));
   ws?.send(JSON.stringify({ type: "local_models_list" }));
   paintLegs();
 }
@@ -2183,11 +2223,13 @@ async function openSettings() {
     onLadder: () => {
       // Ask for a fresh status, so the chart marks the models the host can reach now, not the ones it knew at pairing.
       ws?.send(JSON.stringify({ type: "status" }));
+  ws?.send(JSON.stringify({ type: "github_auth_status" }));
       ladder.open();
     },
     onRoutingLadder: () => {
       openLadderPlanSheet(ladderPlan);
       ws?.send(JSON.stringify({ type: "status" }));
+  ws?.send(JSON.stringify({ type: "github_auth_status" }));
     },
     onCosts: openCostsSheet,
     costsValue: budgetRowValue(lastBudgetSummary),

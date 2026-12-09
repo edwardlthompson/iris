@@ -25,6 +25,7 @@ import {
   providerOf,
 } from "./bot-provider-holds.js";
 import { filterLocalModels, isBotOverCap, recordBotSpend } from "./bot-multimodel.js";
+import { tryBotCliFallback } from "./bot-cli-fallback.js";
 import { recordCostEntry } from "./cost-ledger.js";
 import { appendVerifiedCitations } from "./bot-citations.js";
 import { resolveBotProfileTools } from "./bot-profiles.js";
@@ -125,7 +126,7 @@ async function runBotTurnOnce(opts: BotTurnOpts): Promise<BotTurnResult> {
   };
   let out: Awaited<ReturnType<typeof runPoolTurn>> | null = null;
   let lastErr = "";
-  const candidates = modelCandidates(
+  const rawCandidates = modelCandidates(
     bot,
     picked,
     avail,
@@ -133,6 +134,10 @@ async function runBotTurnOnce(opts: BotTurnOpts): Promise<BotTurnResult> {
     asksForDepth(opts.text) || tier === "max" || tier === "performance",
     disabledTiers,
   );
+  const isLocalCand = (c: string) => filterLocalModels([c]).length > 0;
+  const cloudCands = rawCandidates.filter((c) => !isLocalCand(c));
+  const localCands = rawCandidates.filter((c) => isLocalCand(c));
+  const candidates = [...cloudCands, ...localCands];
   // Show the model before the first call goes out, so the phone can name it while routing and the first call start.
   report({
     phase: "waiting",
@@ -164,9 +169,35 @@ async function runBotTurnOnce(opts: BotTurnOpts): Promise<BotTurnResult> {
     ask: askPeer,
   };
   const capMs = bot.mode === "chat" ? CHAT_TURN_CAP_MS : undefined;
+  let cliTried = false;
   for (const [index, cand] of candidates.entries()) {
     const capLeft = capMs === undefined ? undefined : capMs - clock.activeMs();
     if (capLeft !== undefined && capLeft <= 0) break;
+    // Before dropping to slow local models, try ready funded CLI legs (Antigravity, Cursor, Grok).
+    if (isLocalCand(cand) && !cliTried && !bot.localOnly && !bot.model) {
+      cliTried = true;
+      const cliOut = await tryBotCliFallback({
+        botId: bot.id,
+        prompt: promptText,
+        cwd:
+          bot.mode === "chat"
+            ? botFilesDir(bot.id)
+            : (pinned?.root ?? explicitLockPath() ?? process.cwd()),
+        level: readsAllRepos ? "ask" : approval,
+        askPhone: (summary) => askPhone(summary, summary),
+        onAttempt: (a) => attempts.push(a),
+      });
+      if (cliOut) {
+        out = {
+          text: cliOut.text,
+          model: cliOut.model,
+          stopReason: "end_turn",
+          steps: [],
+          usage: cliOut.usage,
+        } as unknown as Awaited<ReturnType<typeof runPoolTurn>>;
+        break;
+      }
+    }
     // A provider that ran out during this turn is skipped for the rest of it, not tried again.
     if (isProviderHeld(providerOf(cand))) continue;
     const attemptStart = Date.now();
@@ -240,6 +271,28 @@ async function runBotTurnOnce(opts: BotTurnOpts): Promise<BotTurnResult> {
           httpStatus: refusal.status,
           body: refusal.detail,
         });
+    }
+  }
+  if (!out && !cliTried && !bot.localOnly && !bot.model) {
+    const cliOut = await tryBotCliFallback({
+      botId: bot.id,
+      prompt: promptText,
+      cwd:
+        bot.mode === "chat"
+          ? botFilesDir(bot.id)
+          : (pinned?.root ?? explicitLockPath() ?? process.cwd()),
+      level: readsAllRepos ? "ask" : approval,
+      askPhone: (summary) => askPhone(summary, summary),
+      onAttempt: (a) => attempts.push(a),
+    });
+    if (cliOut) {
+      out = {
+        text: cliOut.text,
+        model: cliOut.model,
+        stopReason: "end_turn",
+        steps: [],
+        usage: cliOut.usage,
+      } as unknown as Awaited<ReturnType<typeof runPoolTurn>>;
     }
   }
   const timingNow = (answered: string | undefined, toolSteps: number): BotTiming => ({

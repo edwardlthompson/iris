@@ -22,6 +22,7 @@ import { ladderInventory, ladderLabel } from "./model-ladder.js";
 import { creditHolds } from "./credit-memory.js";
 import { applyUsageHolds, familyOf } from "./quota-holds.js";
 import { readActionsMinutes } from "./actions-minutes.js";
+import { probeGithubAuth } from "./github-auth.js";
 import { claudeUsageRow } from "./claude-usage-row.js";
 import { fetchVeniceLiveInventory, veniceMeterFromBalance } from "./venice-featured.js";
 import { probePoolStatus } from "./pool-runtime.js";
@@ -539,6 +540,7 @@ export async function snapshotLegs() {
     poolModels: veniceIds.map((id) => `venice/${id}`),
     creditsOut: creditHolds(Date.now()),
   });
+  const [githubAuth] = await Promise.all([probeGithubAuth().catch(() => ({ authenticated: false, authLost: false, ghInstalled: false }))]);
   return {
     legs,
     bestLeg: best,
@@ -551,5 +553,6 @@ export async function snapshotLegs() {
     usage,
     antiGroups,
     pickedModel: flags.model ?? credits.bestModel ?? pickForPreset("balanced").id,
+    githubAuth,
   };
 }

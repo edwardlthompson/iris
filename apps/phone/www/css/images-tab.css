@@ -59,6 +59,9 @@ body.images-only #paneSplit {
 .imgRow select {
   flex: 1 1 140px;
   min-width: 0;
+  color-scheme: dark;
+  background: var(--ctl, #2d2d2d);
+  color: var(--text, #e6e6e6);
 }
 
 .imgPrimary {

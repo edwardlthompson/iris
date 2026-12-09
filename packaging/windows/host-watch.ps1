@@ -63,7 +63,7 @@ while ($true) {
   $comfyPy = Join-Path $comfyDir ".venv\Scripts\python.exe"
   if ((Test-Path $comfyPy) -and -not (Test-PortListening 8188) -and -not (Test-ProcRunning "main\.py.*--port\s+8188")) {
     Start-Process -FilePath $comfyPy `
-      -ArgumentList @("main.py", "--listen", "127.0.0.1", "--port", "8188", "--disable-auto-launch", "--disable-pinned-memory", "--cache-none") `
+      -ArgumentList @("main.py", "--listen", "127.0.0.1", "--port", "8188", "--disable-auto-launch", "--disable-pinned-memory", "--disable-mmap", "--lowvram", "--cache-none") `
       -WorkingDirectory $comfyDir `
       -RedirectStandardOutput (Join-Path $irisDir "comfyui.log") `
       -RedirectStandardError (Join-Path $irisDir "comfyui.err.log") `

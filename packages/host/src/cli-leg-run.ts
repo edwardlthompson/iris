@@ -8,9 +8,10 @@ import {
 } from "@iris/adapter-acp";
 import { needsPhoneApproval, type ApprovalLevel } from "./approval-ladder.js";
 import type { CliLegSpec } from "./cli-leg-specs.js";
+import { getGithubAuthEnv } from "./github-auth.js";
 
 /** A turn that goes quiet this long is stopped. Pauses while a permission waits for the phone. */
-export const CLI_IDLE_TIMEOUT_MS = 5 * 60_000;
+export const CLI_IDLE_TIMEOUT_MS = 12 * 60_000;
 
 export type CliConfigFor = NonNullable<AcpTurnOptions["configFor"]>;
 
@@ -44,7 +45,12 @@ export function summarizeRequest(request: PermissionRequest): string {
 export function runCliLegTurn(input: CliLegRunInput): AcpTurnHandle {
   const { spec, level } = input;
   return startAcpTurn({
-    launch: { command: spec.command, args: spec.args, cwd: input.cwd, env: minimalEnv() },
+    launch: {
+      command: spec.command,
+      args: spec.args,
+      cwd: input.cwd,
+      env: { ...minimalEnv(), ...getGithubAuthEnv() },
+    },
     prompt: input.prompt,
     cwd: input.cwd,
     resumeSessionId: input.resumeSessionId ?? null,
