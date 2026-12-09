@@ -533,6 +533,40 @@
   color: #9fb0c8;
 }
 
+/* Read aloud: a switch, a quality and voice pick, and an optional local speech server address. */
+#paneLiveView .leSpeech {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed #2a303a;
+}
+#paneLiveView .leSpeechField {
+  display: grid;
+  grid-template-columns: 9.5em 1fr;
+  align-items: center;
+  gap: 8px;
+  font: 12px/1.2 ui-monospace, Menlo, monospace;
+  color: #9fb0c8;
+}
+#paneLiveView .leSpeechField select,
+#paneLiveView .leSpeechField input {
+  min-height: 40px;
+  min-width: 0;
+  padding: 0 8px;
+  background: #0d1014;
+  color: #d6e2f0;
+  border: 1px solid #2a303a;
+  border-radius: 6px;
+  font: inherit;
+}
+#paneLiveView .leSpeechHint {
+  margin: 2px 0 0;
+  font: 11px/1.4 ui-monospace, Menlo, monospace;
+  color: #7f8ea3;
+}
+
 /* Verbose Live view: the agent's stream, as it happens. Monospace, glowing, with faint scanlines. */
 #paneLiveView .leFeed {
   font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
@@ -700,8 +734,9 @@
   --foot-bar-h: 53px;
 }
 /* The foot: the activity line, and while text is still queued, the Show all pill that shows it at once. */
-/* The foot rests at the bar height. The pill has 2 px of air above and below, so the foot grows by about 4 px while
-   the pill shows, and shrinks back when it is hidden. */
+/* The foot rests at the bar height and never grows. The bar's content box is 44 px tall (53 px minus 8 px padding and
+   the 1 px border), which is exactly the pill's height, so the pill takes no margin and the bar stays the same
+   whether or not the pill shows. */
 #paneLiveView .leFoot {
   flex: none;
   display: flex;
@@ -722,8 +757,10 @@
 }
 #paneLiveView .leShowAll {
   flex: none;
+  box-sizing: border-box;
+  height: 44px;
   min-height: 44px;
-  margin: 2px 0 2px auto;
+  margin: 0 0 0 auto;
   padding: 0 14px;
   border-radius: 99px;
   border: 1px solid #3d5a80;

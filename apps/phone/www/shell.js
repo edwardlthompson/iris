@@ -376,13 +376,14 @@ export function setStatusMsg(text, err = false) {
 }
 
 /** ⋯ menu: the status that used to live behind the bell, plus reload and disconnect. */
-function showMainMenu(onUnpair, info) {
+function showMainMenu(onUnpair, info, onRestartHost) {
   const connected = !!info?.connected;
   const legs = info?.legs?.length ? info.legs.map((n) => esc(n)).join(", ") : "none";
   openSheet(
     `<h3>Iris</h3><div class="statusConn ${connected ? "ok" : ""}"><i></i><span>${connected ? "Connected" : "Disconnected"}</span></div>` +
       `<p class="hint">${esc(info?.host || "No host")}</p><p class="hint">Legs: ${legs}</p><p class="hint">UI ${UI_BUILD}</p>` +
       `<button type="button" class="opt" data-act="report"><span class="lbl">Report an error</span></button>` +
+      `<button type="button" class="opt" data-act="restart-host"><span class="lbl">Restart Host</span></button>` +
       `<button type="button" class="opt" data-act="reload"><span class="lbl">Reload UI</span></button>` +
       `<button type="button" class="opt danger" data-act="unpair"><span class="lbl">Disconnect</span></button>` +
       `${closeButtonHtml()}`,
@@ -396,6 +397,9 @@ function showMainMenu(onUnpair, info) {
     else if (t.dataset.act === "report") {
       closeSheet();
       document.dispatchEvent(new CustomEvent("iris:report-error"));
+    } else if (t.dataset.act === "restart-host") {
+      closeSheet();
+      onRestartHost?.();
     } else if (t.dataset.act === "reload") {
       void (async () => {
         try {
@@ -428,6 +432,7 @@ function showMainMenu(onUnpair, info) {
 
 export function bindShell({
   onUnpair,
+  onRestartHost,
   getConn,
   getOverflow,
   onSettings,
@@ -461,7 +466,7 @@ export function bindShell({
   $("settingsBtn")?.addEventListener("click", () => onSettings?.());
   $("connDot")?.addEventListener("click", () => {
     setUnread(false);
-    showMainMenu(onUnpair, overflow());
+    showMainMenu(onUnpair, overflow(), onRestartHost);
   });
   $("composerToggle")?.addEventListener("click", () => {
     setComposerCollapsed(!document.body.classList.contains("composer-collapsed"));

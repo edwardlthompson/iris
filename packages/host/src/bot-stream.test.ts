@@ -3,7 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { newBotCallBudget } from "./bot-peers.js";
-import { liveReplySender, runBotTurn, type LiveBotReply } from "./bot-run.js";
+import {
+  appendThinking,
+  liveReplySender,
+  runBotTurn,
+  THINKING_CAP,
+  type LiveBotReply,
+} from "./bot-run.js";
 import { listBots, saveBot } from "./bots-schedules.js";
 import { probePoolStatus } from "./pool-runtime.js";
 
@@ -104,6 +110,39 @@ describe("a bot reply reports its progress while the model writes it", () => {
     expect(states.find((s) => s.phase === "thinking")?.since).toBeGreaterThan(0);
     expect(states.at(-1)).toMatchObject({ phase: "writing", text: "Hello", model: "venice/good" });
   });
+
+  it("names the model before the first call, and streams the reasoning and keeps it with the reply", async () => {
+    const bot = saveBot({
+      name: "Eye",
+      systemPrompt: "Be brief.",
+      mode: "chat",
+      model: "venice/good",
+    });
+    const states: LiveBotReply[] = [];
+    const res = await runBotTurn({
+      bot,
+      text: "Hello",
+      chain: [bot.id],
+      budget: newBotCallBudget(),
+      listBots,
+      onPeer: () => {},
+      onLive: (live) => states.push({ ...live }),
+    });
+    if (!res.ok) throw new Error(res.error);
+    expect(states[0]).toMatchObject({ phase: "waiting", model: "venice/good", thinking: "" });
+    expect(states.at(-1)?.thinking).toBe("Let me see.");
+    expect(res.reply.thinking).toBe("Let me see.");
+  });
+});
+
+describe("the reasoning kept for one reply is capped", () => {
+  it("appends in order and stops at the cap, keeping the start", () => {
+    expect(appendThinking("", "ab")).toBe("ab");
+    expect(appendThinking("ab", "cd")).toBe("abcd");
+    const full = "x".repeat(THINKING_CAP);
+    expect(appendThinking(full, "more")).toBe(full);
+    expect(appendThinking("x".repeat(THINKING_CAP - 2), "yyyy")).toHaveLength(THINKING_CAP);
+  });
 });
 
 describe("a live reply goes out at most every 250 milliseconds", () => {
@@ -112,6 +151,7 @@ describe("a live reply goes out at most every 250 milliseconds", () => {
     since: 0,
     text,
     model: "venice/good",
+    thinking: "",
   });
 
   beforeEach(() => vi.useFakeTimers());

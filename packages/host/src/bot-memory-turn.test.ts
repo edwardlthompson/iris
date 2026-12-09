@@ -78,6 +78,12 @@ const fakeFetch = vi.fn(
   },
 );
 
+// The subscription and Ollama fallbacks would probe this computer's real tools. Tests answer "no" here.
+vi.mock("./bot-fallback-legs.js", () => ({
+  askCliLegs: vi.fn(async () => ({ ok: false, error: "fallbacks are off in tests" })),
+  askOllamaDirect: vi.fn(async () => ({ ok: false, error: "fallbacks are off in tests" })),
+}));
+
 describe("a chat bot's save_memory note reaches its next prompt, and the repo memory stays as it was", () => {
   let turnHome = "";
   let savedHome: string | undefined;

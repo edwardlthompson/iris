@@ -5,6 +5,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { promisify } from "node:util";
 import { runPostEditDiagnostics } from "./pool-diagnostics.js";
 import { lockedRepo } from "./workspace-lock.js";
+import { listReadableRepos, resolveCatalogRepo } from "./cross-repo.js";
 import { readDiff, readNamedFile } from "./workspace-file.js";
 
 function killPidTree(pid: number): void {
@@ -249,14 +250,22 @@ export async function execPoolTool(
   args: Record<string, string>,
   root = lockedRepo().path,
 ): Promise<string> {
+  if (name === "list_repos") {
+    const repos = await listReadableRepos();
+    return JSON.stringify(repos, null, 2);
+  }
   if (name === "read_file") {
-    const file = await readNamedFile(String(args.path || ""), root);
+    const targetRepo = await resolveCatalogRepo(args.repo, root);
+    if (targetRepo.error) return targetRepo.error;
+    const file = await readNamedFile(String(args.path || ""), targetRepo.root);
     return file
-      ? `${file.path}\n${fileWindow(file.text, args.start, args.count)}`
-      : "File not in the locked repo.";
+      ? `${targetRepo.external ? `[${targetRepo.name}] ` : ""}${file.path}\n${fileWindow(file.text, args.start, args.count)}`
+      : `File not in ${targetRepo.name}.`;
   }
   if (name === "git_diff") {
-    const diff = await readDiff(String(args.path || "."), root);
+    const targetRepo = await resolveCatalogRepo(args.repo, root);
+    if (targetRepo.error) return targetRepo.error;
+    const diff = await readDiff(String(args.path || "."), targetRepo.root);
     return diff || "(no diff)";
   }
   return "Unknown tool.";
@@ -266,13 +275,23 @@ export const POOL_TOOLS = [
   {
     type: "function",
     function: {
+      name: "list_repos",
+      description:
+        "List all local git repos available for read-only inspection (name, path, branch, and which repo is locked for editing).",
+      parameters: { type: "object", properties: {} },
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "read_file",
       description:
-        "Read a line window from a file in the locked repo. Lines are numbered. Pass start to read further down.",
+        "Read a line window from a file in the locked repo or another local repo (pass optional repo name, e.g. 'Argus'). Lines are numbered.",
       parameters: {
         type: "object",
         properties: {
           path: { type: "string" },
+          repo: { type: "string", description: "Optional other repo name or path to read from" },
           start: { type: "string" },
           count: { type: "string" },
         },
@@ -288,7 +307,13 @@ export const POOL_TOOLS = [
         "List top-level functions, classes, exports, and line numbers of a file in the locked repo before reading specific line windows.",
       parameters: {
         type: "object",
-        properties: { path: { type: "string" } },
+        properties: {
+          path: { type: "string" },
+          repo: {
+            type: "string",
+            description: "Optional external repo (requires explicit user permission)",
+          },
+        },
         required: ["path"],
       },
     },
@@ -297,8 +322,11 @@ export const POOL_TOOLS = [
     type: "function",
     function: {
       name: "git_diff",
-      description: "Show the git diff in the locked repo",
-      parameters: { type: "object", properties: { path: { type: "string" } } },
+      description: "Show the git diff in the locked repo or another local repo (read-only).",
+      parameters: {
+        type: "object",
+        properties: { path: { type: "string" }, repo: { type: "string" } },
+      },
     },
   },
   {
@@ -319,6 +347,10 @@ export const POOL_TOOLS = [
         type: "object",
         properties: {
           path: { type: "string" },
+          repo: {
+            type: "string",
+            description: "Optional external repo (requires explicit user permission)",
+          },
           target: { type: "string" },
           replacement: { type: "string" },
           edits: {
@@ -347,6 +379,10 @@ export const POOL_TOOLS = [
         type: "object",
         properties: {
           path: { type: "string" },
+          repo: {
+            type: "string",
+            description: "Optional external repo (requires explicit user permission)",
+          },
           content: { type: "string" },
         },
         required: ["path", "content"],
@@ -360,7 +396,13 @@ export const POOL_TOOLS = [
       description: "Delete a file inside the locked repo.",
       parameters: {
         type: "object",
-        properties: { path: { type: "string" } },
+        properties: {
+          path: { type: "string" },
+          repo: {
+            type: "string",
+            description: "Optional external repo (requires explicit user permission)",
+          },
+        },
         required: ["path"],
       },
     },
@@ -370,11 +412,12 @@ export const POOL_TOOLS = [
     function: {
       name: "list_files",
       description:
-        "List files and directories inside the locked repo (skips node_modules, .git, dist, target). Optional path and substring filter.",
+        "List files and directories inside the locked repo or another local repo (read-only; skips node_modules, .git, dist, target).",
       parameters: {
         type: "object",
         properties: {
           path: { type: "string" },
+          repo: { type: "string", description: "Optional other repo name or path to inspect" },
           pattern: { type: "string" },
         },
       },
@@ -385,12 +428,13 @@ export const POOL_TOOLS = [
     function: {
       name: "grep_search",
       description:
-        "Search across the locked repo using extended regex (e.g. 'foo|bar') or plain text via git grep. Returns matching file:line:text lines.",
+        "Search across the locked repo or another local repo (read-only) using extended regex or plain text via git grep.",
       parameters: {
         type: "object",
         properties: {
           query: { type: "string" },
           path: { type: "string" },
+          repo: { type: "string", description: "Optional other repo name or path to search" },
         },
         required: ["query"],
       },
@@ -787,8 +831,10 @@ export const CHAT_ONLY_TOOLS = POOL_TOOLS.filter((t) =>
     "save_skill",
     "device_action",
     "save_memory",
+    "list_repos",
     "list_files",
     "read_file",
+    "grep_search",
     "write_file",
     "edit_file",
     "delete_file",

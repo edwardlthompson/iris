@@ -146,6 +146,12 @@ function turn() {
   });
 }
 
+// The subscription and Ollama fallbacks would probe this computer's real tools. Tests answer "no" here.
+vi.mock("./bot-fallback-legs.js", () => ({
+  askCliLegs: vi.fn(async () => ({ ok: false, error: "fallbacks are off in tests" })),
+  askOllamaDirect: vi.fn(async () => ({ ok: false, error: "fallbacks are off in tests" })),
+}));
+
 describe("a bot reply records how it was reached", () => {
   it("a candidate the proxy refuses with HTTP 400 is recorded, and the next candidate answers", async () => {
     const res = await turn();

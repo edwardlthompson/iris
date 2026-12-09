@@ -75,7 +75,7 @@ import { CLI_CATALOG, type CliToolId } from "./cli-setup-catalog.js";
 const LIVE_STREAM_MAX = 200;
 import { ClaudeRunError, claudeFailureText } from "./claude-failure.js";
 import type { PairingService } from "./pairing.js";
-import { snapshotLegs } from "./legs.js";
+import { probeOllamaModels, snapshotLegs } from "./legs.js";
 import { keyedTtlSingleFlight, ttlSingleFlight } from "./ttl-single-flight.js";
 import { buildRunnerTally } from "./run-tally.js";
 import { planEscalation, type LastRun } from "./escalate.js";
@@ -88,7 +88,7 @@ import { BUILTIN_SLASH_ALIASES, translateSlashHabit } from "./slash-translator.j
 import { applyWorkspaceImport, scanWorkspaceImport } from "./workspace-import.js";
 import { runCostReplay } from "./cost-replay.js";
 import { fetchDevPreview, probeDevPorts } from "./dev-preview.js";
-import { repoTurnBusy, repoTurnEnded, repoTurnStarted } from "./repo-turns.js";
+import { anyRepoTurnBusy, repoTurnBusy, repoTurnEnded, repoTurnStarted } from "./repo-turns.js";
 import { legFilter, pinnedLeg } from "./leg-scope.js";
 import { withHostErrorReply } from "./host-error.js";
 import { fallbackOrder, type LadderModel } from "./model-ladder.js";
@@ -142,6 +142,7 @@ import {
 import { ensureStarterSkills } from "./starter-skills.js";
 import { readPrefs, savePrefs } from "./prefs.js";
 import { lockedRepo, setLockedRepo } from "./workspace-lock.js";
+import { resolveCatalogRepo } from "./cross-repo.js";
 import { listRepoCatalog } from "./repo-catalog.js";
 import {
   listChanges,
@@ -201,7 +202,18 @@ import {
   enhanceImagePrompt,
   searchCivitaiModels,
 } from "./image-studio-pro.js";
-import { installLocalModel, listFeasibleLocalModels } from "./local-llm-catalog.js";
+import {
+  installLocalModel,
+  listFeasibleLocalModels,
+  uninstallLocalModel,
+} from "./local-llm-catalog.js";
+import { rankedEngines, speechUrl } from "./voice-engines.js";
+import {
+  installVoiceEngine,
+  startVoiceServer,
+  stopVoiceServer,
+  voiceEngineStatus,
+} from "./voice-install.js";
 import { defaultRunner, probeHardware } from "./image-hardware.js";
 import {
   flushMorningDigest,
@@ -305,6 +317,8 @@ export type ControlDeps = {
   remotePublisher?: Pick<GistPublisher, "gistId" | "refresh">;
   /** Called once a phone has paired and been sent its pairing reply. Release events are sent from here. */
   onPhonePaired?: (ws: WebSocket) => void;
+  /** Restarts this host: starts the restart helper and stops. Unset: the phone's restart request is refused. */
+  hostRestart?: () => void;
 };
 
 /** The image router knows four presets. Auto and manual fall back to balanced. */
@@ -390,10 +404,18 @@ type InMsg =
       systemPrompt: string;
       model?: string;
       mode?: "chat" | "repo";
+      repoScope?: "locked" | "all";
+      profile?: "research" | "analyst" | "repo_watcher" | "full";
       webSearch?: boolean;
     }
   | { type: "local_models_list" }
   | { type: "local_model_install"; modelId: string }
+  | { type: "local_model_uninstall"; modelId: string }
+  | { type: "voice_engines_list" }
+  | { type: "voice_install"; engineId: string }
+  | { type: "voice_start"; engineId: string }
+  | { type: "voice_stop"; engineId: string }
+  | { type: "host_restart"; force?: boolean }
   | {
       type: "chat_generate_images";
       prompt: string;
@@ -421,6 +443,11 @@ type InMsg =
         systemPrompt: string;
         model?: string;
         mode?: "chat" | "repo";
+        /** A repo bot's reach: the one chosen repo, or every local repo read-only. */
+        repoScope?: "locked" | "all";
+        profile?: "research" | "analyst" | "repo_watcher" | "full";
+        /** Skill names the bot may use. An empty list means none. Left out, the saved list is kept. */
+        skills?: string[];
       };
       schedule?: {
         id?: string;
@@ -471,14 +498,14 @@ type InMsg =
   | { type: "digest_flush" }
   | { type: "cli_install"; confirmed?: boolean; tools?: string[] }
   | { type: "cli_signin"; confirmed?: boolean; tool: string }
-  | { type: "file"; name: string }
+  | { type: "file"; name: string; repo?: string }
   | { type: "changes" }
   | { type: "live_edit"; file?: string; since?: number }
   | { type: "new_chat" }
   | { type: "branch_caps" }
   | ImageMessage
   | { type: "branch_chat"; leg: string }
-  | { type: "file_index" }
+  | { type: "file_index"; repo?: string }
   | { type: "diff"; name: string }
   | { type: "plan_save"; title: string; steps: string[] }
   | { type: "sandbox_apply"; id: string }
@@ -522,6 +549,26 @@ type InMsg =
 
 function send(ws: WebSocket, obj: unknown): void {
   if (ws.readyState === ws.OPEN) sendJson(ws, obj);
+}
+
+/** How long one voice engine's status probe may take before the list goes on without it. */
+export const VOICE_STATUS_MS = 3000;
+
+/** Resolves with `p`, or with `fallback` when `p` fails or takes longer than `ms`. The list must always be answered. */
+export function withinMs<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(fallback), ms);
+    p.then(
+      (v) => {
+        clearTimeout(timer);
+        resolve(v);
+      },
+      () => {
+        clearTimeout(timer);
+        resolve(fallback);
+      },
+    );
+  });
 }
 
 /** Sends one message to a paired phone. False when its socket is no longer open. */
@@ -754,7 +801,7 @@ export function createControlHandler(deps: ControlDeps) {
         return;
       }
       const title = `Iris · ${sched.name}${ok ? "" : " (failed)"}`;
-      publishTurnNotice(title, text.slice(0, 180) || "Scheduled run finished");
+      publishTurnNotice(title, text.slice(0, 180) || "Scheduled run finished", { desktop: false });
       broadcast({
         type: "turn_complete",
         leg: "pool",
@@ -773,7 +820,7 @@ export function createControlHandler(deps: ControlDeps) {
     },
     onAlert: (text) => {
       const body = text.slice(0, 180);
-      publishTurnNotice("Iris · Heartbeat", body);
+      publishTurnNotice("Iris · Heartbeat", body, { desktop: false });
       broadcast({
         type: "bot_unread",
         id: "heartbeat",
@@ -801,7 +848,9 @@ export function createControlHandler(deps: ControlDeps) {
       return;
     }
     const title = `Iris · ${routine.name}${ok ? "" : " (failed)"}`;
-    publishTurnNotice(title, record.detail.slice(0, 180) || "Routine run finished");
+    publishTurnNotice(title, record.detail.slice(0, 180) || "Routine run finished", {
+      desktop: false,
+    });
     broadcast({
       type: "turn_complete",
       leg: "pool",
@@ -818,7 +867,9 @@ export function createControlHandler(deps: ControlDeps) {
     if (!readDigestQueue().length) return;
     const digest = flushMorningDigest();
     if (!digest.count) return;
-    publishTurnNotice("Iris · Morning Digest", `${digest.count} overnight briefing(s) ready`);
+    publishTurnNotice("Iris · Morning Digest", `${digest.count} overnight briefing(s) ready`, {
+      desktop: false,
+    });
     broadcast({ type: "morning_digest", ...digest });
   }, 60_000).unref();
   // The run card follows the stage live: no waiting for the next chat poll, which probes the IDEs and can take seconds.
@@ -1334,8 +1385,15 @@ export function createControlHandler(deps: ControlDeps) {
     }
 
     if (msg.type === "file_index") {
-      const files = await listRepoFiles();
-      send(ws, { type: "file_index", files, total: files.length });
+      const target = await resolveCatalogRepo(typeof msg.repo === "string" ? msg.repo : undefined);
+      const files = await listRepoFiles(target.root);
+      send(ws, {
+        type: "file_index",
+        repo: target.root,
+        repoName: target.name,
+        files,
+        total: files.length,
+      });
       return;
     }
 
@@ -1423,11 +1481,12 @@ export function createControlHandler(deps: ControlDeps) {
     }
 
     if (msg.type === "file") {
-      const file = await readNamedFile(msg.name);
+      const target = await resolveCatalogRepo(typeof msg.repo === "string" ? msg.repo : undefined);
+      const file = await readNamedFile(msg.name, target.root);
       send(
         ws,
         file
-          ? { type: "file", name: msg.name, path: file.path, text: file.text }
+          ? { type: "file", name: msg.name, repo: target.root, path: file.path, text: file.text }
           : { type: "file", name: msg.name, error: "not in workspace" },
       );
       return;
@@ -1823,7 +1882,7 @@ export function createControlHandler(deps: ControlDeps) {
 
     if (msg.type === "reauth_leg") {
       const legId = String(msg.leg || "").toLowerCase();
-      let res: { ok: boolean; detail: string };
+      let res: { ok: boolean; detail: string; openSetup?: boolean };
       if (legId === "claude") {
         res = await reauthClaudeCli();
       } else if (
@@ -1833,6 +1892,33 @@ export function createControlHandler(deps: ControlDeps) {
         legId === "codex"
       ) {
         res = await reauthCliLeg(legId as CliLegId);
+      } else if (
+        legId === "venice" ||
+        legId === "opencode" ||
+        legId === "aider" ||
+        legId === "cline"
+      ) {
+        const pool = await probePoolStatus({ fresh: true }).catch(() => ({ connected: false }));
+        const hasDeepseek = Boolean(process.env.DEEPSEEK_API_KEY?.trim());
+        const ok = pool.connected || (legId !== "venice" && hasDeepseek);
+        res = ok
+          ? {
+              ok: true,
+              detail: `Reconnected ${legId} via ${pool.connected ? "LiteLLM/Venice" : "DeepSeek"}.`,
+            }
+          : {
+              ok: false,
+              openSetup: true,
+              detail: "LiteLLM / Venice or DeepSeek key needs setup or recharge.",
+            };
+      } else if (legId === "ollama") {
+        const tags = await probeOllamaModels().catch(() => []);
+        res = tags.length
+          ? {
+              ok: true,
+              detail: `Ollama connected (${tags.length} model${tags.length === 1 ? "" : "s"}).`,
+            }
+          : { ok: false, detail: "Ollama has no models installed or daemon is offline." };
       } else {
         res = { ok: false, detail: `Reauthorization is not supported for ${legId || "unknown"}.` };
       }
@@ -1843,16 +1929,25 @@ export function createControlHandler(deps: ControlDeps) {
     }
 
     if (msg.type === "local_models_list") {
-      const hw = await probeHardware({ run: defaultRunner }).catch(() => ({
-        gpu: null,
-        ramMb: 16384,
-        cpuCores: 8,
-        arch: process.arch,
-        unifiedMemory: false,
-        freeDiskMb: null,
-        probedAt: Date.now(),
+      const [hw, installedTags] = await Promise.all([
+        probeHardware({ run: defaultRunner }).catch(() => ({
+          gpu: null,
+          ramMb: 16384,
+          cpuCores: 8,
+          arch: process.arch,
+          unifiedMemory: false,
+          freeDiskMb: null,
+          probedAt: Date.now(),
+        })),
+        probeOllamaModels().catch(() => []),
+      ]);
+      const installedSet = new Set(installedTags.map((t) => t.toLowerCase()));
+      // Include models that do not fit, so an installed one that is too big can still be removed.
+      const models = listFeasibleLocalModels(hw, true).map((m) => ({
+        ...m,
+        installed: installedSet.has(m.id.toLowerCase()),
       }));
-      send(ws, { type: "local_models_result", models: listFeasibleLocalModels(hw) });
+      send(ws, { type: "local_models_result", models });
       return;
     }
 
@@ -1861,6 +1956,66 @@ export function createControlHandler(deps: ControlDeps) {
         send(ws, { type: "local_model_progress", ...ev });
       });
       send(ws, { type: "local_model_install_done", modelId: msg.modelId, ...res });
+      return;
+    }
+
+    if (msg.type === "local_model_uninstall") {
+      const res = await uninstallLocalModel(String(msg.modelId || ""));
+      send(ws, { type: "local_model_uninstall_done", modelId: msg.modelId, ...res });
+      return;
+    }
+
+    if (msg.type === "voice_engines_list") {
+      const engines = await Promise.all(
+        rankedEngines().map(async (e) => {
+          const status = await withinMs(voiceEngineStatus(e.id), VOICE_STATUS_MS, null);
+          return {
+            id: e.id,
+            label: e.label,
+            rank: e.rank,
+            blurb: e.blurb,
+            downloadMb: e.downloadMb,
+            installed: status?.installed ?? false,
+            running: status?.running ?? false,
+            url: speechUrl(e.port),
+          };
+        }),
+      );
+      send(ws, { type: "voice_engines_result", engines });
+      return;
+    }
+
+    if (msg.type === "voice_install") {
+      const engineId = String(msg.engineId || "");
+      const res = await installVoiceEngine(engineId, (ev) => {
+        send(ws, { type: "voice_progress", ...ev });
+      });
+      send(ws, { type: "voice_install_done", engineId, ...res });
+      return;
+    }
+
+    if (msg.type === "voice_start" || msg.type === "voice_stop") {
+      const engineId = String(msg.engineId || "");
+      let ok = true;
+      if (msg.type === "voice_start") ok = await startVoiceServer(engineId);
+      else stopVoiceServer();
+      send(ws, { type: "voice_action_done", engineId, action: msg.type, ok });
+      return;
+    }
+
+    if (msg.type === "host_restart") {
+      // A restart stops every turn, so a running turn refuses unless the phone sends force after the person confirms.
+      if (!deps.hostRestart) {
+        send(ws, { type: "host_restart_result", ok: false, reason: "not_offered" });
+        return;
+      }
+      if (anyRepoTurnBusy() && msg.force !== true) {
+        send(ws, { type: "host_restart_result", ok: false, reason: "turn_running" });
+        return;
+      }
+      // The reply is sent first; the restart helper starts the new host once this one has exited.
+      send(ws, { type: "host_restart_result", ok: true });
+      deps.hostRestart();
       return;
     }
 
@@ -2166,6 +2321,7 @@ export function createControlHandler(deps: ControlDeps) {
         ok: true,
         attachments: reply.documents.length ? reply.documents : undefined,
         timing: reply.timing,
+        thinking: reply.thinking,
       });
       broadcast({
         type: "bot_thread",
@@ -2330,7 +2486,9 @@ export function createControlHandler(deps: ControlDeps) {
       }
       const res = await executeSchedule(sched, {
         onResult: (s, text, ok) => {
-          publishTurnNotice(`Iris · ${s.name}${ok ? "" : " (failed)"}`, text.slice(0, 180));
+          publishTurnNotice(`Iris · ${s.name}${ok ? "" : " (failed)"}`, text.slice(0, 180), {
+            desktop: false,
+          });
         },
       });
       broadcast({ type: "schedules_list", schedules: listSchedules() });
@@ -3099,18 +3257,20 @@ export function createControlHandler(deps: ControlDeps) {
               });
               {
                 const repo = lockedRepo();
+                // A chat with no id (the unified chat) still counts under its own row.
+                const ledgerChatId = turnChatId ?? "unified";
                 const inTok = Number(out.usage?.inputTokens || 0);
                 const outTok = Number(out.usage?.outputTokens || 0);
                 const costUsd = Number(out.usage?.costUsd || 0);
                 const now = Date.now();
-                if (turnChatId) {
+                if (ledgerChatId) {
                   recordCostEntry({
                     ts: now,
                     kind: "chat",
-                    targetId: turnChatId,
+                    targetId: ledgerChatId,
                     targetLabel: repo?.name
-                      ? `${repo.name} · ${turnChatId.slice(0, 8)}`
-                      : turnChatId,
+                      ? `${repo.name} · ${ledgerChatId.slice(0, 8)}`
+                      : ledgerChatId,
                     model: out.model,
                     inputTokens: inTok,
                     outputTokens: outTok,
@@ -3274,6 +3434,8 @@ export function createControlHandler(deps: ControlDeps) {
               });
               {
                 const repo = lockedRepo();
+                // A chat with no id (the unified chat) still counts under its own row.
+                const ledgerChatId = turnChatId ?? "unified";
                 const u = turnUsage as {
                   inputTokens?: number;
                   outputTokens?: number;
@@ -3283,14 +3445,14 @@ export function createControlHandler(deps: ControlDeps) {
                 const outTok = Number(u?.outputTokens || 0);
                 const costUsd = Number(u?.costUsd || 0);
                 const now = Date.now();
-                if (turnChatId) {
+                if (ledgerChatId) {
                   recordCostEntry({
                     ts: now,
                     kind: "chat",
-                    targetId: turnChatId,
+                    targetId: ledgerChatId,
                     targetLabel: repo?.name
-                      ? `${repo.name} · ${turnChatId.slice(0, 8)}`
-                      : turnChatId,
+                      ? `${repo.name} · ${ledgerChatId.slice(0, 8)}`
+                      : ledgerChatId,
                     model: pick.label,
                     inputTokens: inTok,
                     outputTokens: outTok,

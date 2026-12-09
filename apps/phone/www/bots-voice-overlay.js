@@ -1,7 +1,7 @@
 /**
  * Full-screen hands-free Voice Call overlay for mobile & desktop bot conversations.
  */
-import { speakText, stopSpeaking, toggleBotMic } from "./bot-voice.js";
+import { isSpeaking, speakText, stopSpeaking, toggleBotMic } from "./bot-voice.js";
 import { escHtml } from "./bots-tab-form.js";
 
 export function createVoiceOverlay(rootEl, { onSend }) {
@@ -126,7 +126,7 @@ export function createVoiceOverlay(rootEl, { onSend }) {
     paint();
     speakText(lastBot);
     setTimeout(() => {
-      if (active && state === "speaking" && !window.speechSynthesis?.speaking) {
+      if (active && state === "speaking" && !isSpeaking()) {
         state = "idle";
         paint();
       }

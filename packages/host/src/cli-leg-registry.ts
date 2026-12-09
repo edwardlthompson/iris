@@ -25,7 +25,7 @@ const SPEC_FOR: Record<CliLegId, (command: string) => CliLegSpec> = {
 };
 
 export const CLI_LEG_LABELS: Record<CliLegId, string> = {
-  cursor: "Cursor",
+  cursor: "Grok Build",
   antigravity: "Antigravity",
   grok: "Grok Build",
   codex: "OpenAI Codex",

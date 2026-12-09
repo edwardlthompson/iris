@@ -126,6 +126,7 @@ export function messageHtml(e, idx, bot, imageCache = null) {
     `<div class="botMsg ${cls}">` +
     `<div class="bmMeta"><span>${who}${e.scheduled ? " · ⏰" : ""}${model}${when ? ` · ${when}` : ""}</span>${actions}</div>` +
     asked +
+    thinkingHtml(e.thinking, { label: "Thought process" }) +
     renderRichBody(e.text, isUser) +
     details +
     docsHtml(e.attachments, bot.id, imageCache) +
@@ -157,6 +158,21 @@ export function liveLabel(live, nowMs) {
   return `Waiting for the model · ${secs}s`;
 }
 
+/**
+ * The model's reasoning as a collapsible block. A reply being written opens it, so the reasoning streams in view;
+ * a saved reply keeps it shut until the reader opens it. Empty reasoning gives no block.
+ */
+export function thinkingHtml(thinking, { open = false, label = "Thinking" } = {}) {
+  const text = String(thinking ?? "");
+  if (!text) return "";
+  return (
+    `<details class="botThink"${open ? " open" : ""}>` +
+    `<summary>${esc(label)}</summary>` +
+    `<div class="botThinkText">${esc(text)}</div>` +
+    `</details>`
+  );
+}
+
 /** A reply the bot is still writing, shown under the thread until saved. */
 export function liveHtml(live, bot, nowMs) {
   const model = live.model ? ` · ${esc(String(live.model).replace(/^pool:/, ""))}` : "";
@@ -165,6 +181,7 @@ export function liveHtml(live, bot, nowMs) {
     `<div class="botMsg bot live">` +
     `<div class="bmMeta"><span>${esc(bot.name)}${model}</span></div>` +
     `<div class="hint botLiveStatus">${esc(liveLabel(live, nowMs))}</div>` +
+    thinkingHtml(live.thinking, { open: true, label: "Thinking" }) +
     text +
     `</div>`
   );

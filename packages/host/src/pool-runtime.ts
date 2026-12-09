@@ -42,6 +42,7 @@ import { summarizeWithSidecar } from "./pool-sidecar.js";
 import { inspectEndOfTurnDiff } from "./pool-sanity.js";
 import { distillPlaybookLesson } from "./pool-playbook.js";
 import { compactBotHistory } from "./bot-compact.js";
+import { READ_ONLY_OMIT } from "./bot-profiles.js";
 import { recordHarnessScore } from "./self-bench.js";
 import { runBrowserAction, type BrowserActionInput } from "./pool-browser.js";
 import { loadSkillContent, saveSkillPackage } from "./skill-loader.js";
@@ -454,6 +455,8 @@ export async function runPoolTurn(
     approval?: ApprovalLevel | undefined;
     /** False removes the web tools, web_search and web_fetch, from this turn. Unset counts as on. */
     webTools?: boolean | undefined;
+    /** True removes every tool that changes files, runs a command or acts outside Iris. Reading tools stay. */
+    readOnly?: boolean | undefined;
     /** A scheduled run has no one to ask: a step that needs approval holds the run there, and nothing after it runs. */
     holdForApproval?: boolean | undefined;
     /** Called for each request sent to the proxy, retries included. A bot turn counts its model calls with it. */
@@ -604,7 +607,14 @@ export async function runPoolTurn(
       : "";
   // With web search off, the tool list in the prompt names no web tool, and the request offers none.
   const webOff = opts?.webTools === false;
-  const omitTools = webOff ? ["web_search", "web_fetch"] : undefined;
+  const omitList = [
+    ...(webOff ? ["web_search", "web_fetch"] : []),
+    ...(opts?.readOnly ? READ_ONLY_OMIT : []),
+  ];
+  const omitTools = omitList.length ? omitList : undefined;
+  const readOnlyNote = opts?.readOnly
+    ? "\n\nThis turn is read-only. No tool here changes files or runs a command, so do not try one."
+    : "";
   const toolPrompt = botTools ? `${baseSystem}\n\n${BOT_TOOL_NOTE}` : baseSystem;
   // A chat bot reads the notes it saved before, so it does not ask the user for them again.
   const memoryNote = opts?.botMemoryId ? botMemoryPrompt(opts.botMemoryId) : "";
@@ -636,6 +646,7 @@ export async function runPoolTurn(
   const system =
     (webOff ? toolPrompt.replace("web_search, web_fetch, ", "") : toolPrompt) +
     approvalNote +
+    readOnlyNote +
     memoryNote +
     filesNote +
     historyDigest;
@@ -764,16 +775,20 @@ export async function runPoolTurn(
         return { id: call.id, result: "Denied", failed: false };
       }
     }
-    if (name === "read_file") {
+    if (name === "list_repos") {
+      opts?.onEvent?.({ kind: "tool", name: "list_repos", detail: "local repos" });
+      result = await execPoolTool(name, args, workRoot);
+      steps.push("list_repos");
+    } else if (name === "read_file") {
       opts?.onEvent?.({ kind: "tool", name: "read_file", detail: String(args.path || "") });
-      const rkey = `${args.path || ""}|${args.start || ""}|${args.count || ""}`;
+      const rkey = `${args.repo || ""}|${args.path || ""}|${args.start || ""}|${args.count || ""}`;
       if (seenReads.has(rkey)) {
         result =
           "Already read above (unchanged). Use edit_file / write_file directly instead of re-reading.";
       } else {
         seenReads.add(rkey);
         result = await execPoolTool(name, args, workRoot);
-        if (args.path) recordFileRead(resolve(workRoot, String(args.path)));
+        if (args.path && !args.repo) recordFileRead(resolve(workRoot, String(args.path)));
       }
       steps.push(`${name}: ${String(args.path || "").slice(0, 120)}`);
     } else if (name === "get_outline") {
@@ -783,7 +798,31 @@ export async function runPoolTurn(
       steps.push(`get_outline: ${target.slice(0, 120)}`);
     } else if (name === "edit_file") {
       const target = String(args.path || "");
-      const staleErr = checkFileGuard(resolve(workRoot, target), { root: workRoot });
+      let writeRoot = workRoot;
+      if (args.repo) {
+        const { resolveCatalogRepo } = await import("./cross-repo.js");
+        const resolved = await resolveCatalogRepo(String(args.repo), workRoot);
+        if (resolved.error) return { id: call.id, result: resolved.error, failed: true };
+        if (resolved.external) {
+          const allowed = opts?.onApproval
+            ? await opts.onApproval(
+                `Allow Iris to edit "${target}" in external repo "${resolved.name}"?`,
+              )
+            : false;
+          if (!allowed) {
+            return {
+              id: call.id,
+              result: `Permission denied: editing "${target}" in external repo "${resolved.name}" requires explicit permission.`,
+              failed: true,
+            };
+          }
+          writeRoot = resolved.root;
+        }
+      }
+      const staleErr =
+        writeRoot === workRoot
+          ? checkFileGuard(resolve(workRoot, target), { root: workRoot })
+          : null;
       if (staleErr) {
         seenReads.clear();
         return { id: call.id, result: staleErr, failed: true };
@@ -814,7 +853,7 @@ export async function runPoolTurn(
           added: pairs.flatMap((p) => clipLines(p.replacement)).slice(0, 24),
           detail: target,
         });
-        result = await editLockedFileEdits(target, pairs, workRoot);
+        result = await editLockedFileEdits(target, pairs, writeRoot);
       } else if (
         (args as Record<string, unknown>).startLine != null &&
         (args as Record<string, unknown>).endLine != null
@@ -833,7 +872,7 @@ export async function runPoolTurn(
           Number((args as Record<string, unknown>).startLine),
           Number((args as Record<string, unknown>).endLine),
           String(args.replacement ?? ""),
-          workRoot,
+          writeRoot,
         );
       } else {
         opts?.onEvent?.({
@@ -849,7 +888,7 @@ export async function runPoolTurn(
           target,
           String(args.target ?? ""),
           String(args.replacement ?? ""),
-          workRoot,
+          writeRoot,
         );
       }
       failed = result.startsWith("Edit failed:") || result.startsWith("Rejected:");
@@ -898,6 +937,27 @@ export async function runPoolTurn(
     } else if (name === "write_file") {
       const target = String(args.path || "");
       const contentStr = String(args.content ?? "");
+      let writeRoot = workRoot;
+      if (args.repo) {
+        const { resolveCatalogRepo } = await import("./cross-repo.js");
+        const resolved = await resolveCatalogRepo(String(args.repo), workRoot);
+        if (resolved.error) return { id: call.id, result: resolved.error, failed: true };
+        if (resolved.external) {
+          const allowed = opts?.onApproval
+            ? await opts.onApproval(
+                `Allow Iris to write "${target}" in external repo "${resolved.name}"?`,
+              )
+            : false;
+          if (!allowed) {
+            return {
+              id: call.id,
+              result: `Permission denied: writing "${target}" in external repo "${resolved.name}" requires explicit permission.`,
+              failed: true,
+            };
+          }
+          writeRoot = resolved.root;
+        }
+      }
       opts?.onEvent?.({
         kind: "edit",
         name: "write_file",
@@ -907,19 +967,40 @@ export async function runPoolTurn(
         added: contentStr.split(/\r?\n/).slice(0, 24),
         detail: target,
       });
-      result = await writeLockedFile(target, contentStr, workRoot);
+      result = await writeLockedFile(target, contentStr, writeRoot);
       failed = result.startsWith("Write failed:") || result.startsWith("Rejected:");
       if (!failed && target) {
         modifiedPaths.add(target);
         for (const k of seenReads) {
           if (k.startsWith(`${target}|`)) seenReads.delete(k);
         }
-        void captureStepSnapshot(workRoot, steps.length, "edit_file");
+        void captureStepSnapshot(writeRoot, steps.length, "edit_file");
       }
       opts?.onEvent?.({ kind: "result", name: "write_file", text: result.slice(0, 300) });
       steps.push(`${name}: ${result.split("\n")[0]}`);
     } else if (name === "delete_file") {
       const target = String(args.path || "");
+      let writeRoot = workRoot;
+      if (args.repo) {
+        const { resolveCatalogRepo } = await import("./cross-repo.js");
+        const resolved = await resolveCatalogRepo(String(args.repo), workRoot);
+        if (resolved.error) return { id: call.id, result: resolved.error, failed: true };
+        if (resolved.external) {
+          const allowed = opts?.onApproval
+            ? await opts.onApproval(
+                `Allow Iris to delete "${target}" in external repo "${resolved.name}"?`,
+              )
+            : false;
+          if (!allowed) {
+            return {
+              id: call.id,
+              result: `Permission denied: deleting "${target}" in external repo "${resolved.name}" requires explicit permission.`,
+              failed: true,
+            };
+          }
+          writeRoot = resolved.root;
+        }
+      }
       opts?.onEvent?.({
         kind: "edit",
         name: "delete_file",
@@ -929,19 +1010,33 @@ export async function runPoolTurn(
         added: [],
         detail: target,
       });
-      result = await deleteLockedFile(target, workRoot);
+      result = await deleteLockedFile(target, writeRoot);
       failed = result.startsWith("Delete failed:") || result.startsWith("Rejected:");
       opts?.onEvent?.({ kind: "result", name: "delete_file", text: result.slice(0, 300) });
       steps.push(`${name}: ${result.split("\n")[0]}`);
     } else if (name === "list_files") {
       const detail = String(args.path || ".");
       opts?.onEvent?.({ kind: "tool", name: "list_files", detail });
-      result = await listLockedFiles(detail, args.pattern, workRoot);
+      const { resolveCatalogRepo } = await import("./cross-repo.js");
+      const targetRepo = await resolveCatalogRepo(
+        args.repo ? String(args.repo) : undefined,
+        workRoot,
+      );
+      result = targetRepo.error
+        ? targetRepo.error
+        : await listLockedFiles(detail, args.pattern, targetRepo.root);
       steps.push(`${name}: ${detail}`);
     } else if (name === "grep_search") {
       const q = String(args.query || "");
       opts?.onEvent?.({ kind: "tool", name: "grep_search", detail: q });
-      result = await grepLockedFiles(q, args.path, workRoot);
+      const { resolveCatalogRepo } = await import("./cross-repo.js");
+      const targetRepo = await resolveCatalogRepo(
+        args.repo ? String(args.repo) : undefined,
+        workRoot,
+      );
+      result = targetRepo.error
+        ? targetRepo.error
+        : await grepLockedFiles(q, args.path, targetRepo.root);
       steps.push(`${name}: ${q.slice(0, 80)}`);
     } else if (name === "find_symbol") {
       const q = String(args.query || "");

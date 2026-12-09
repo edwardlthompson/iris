@@ -8,6 +8,7 @@ import {
   type ApprovalLevel,
 } from "./approval-ladder.js";
 import { DEFAULT_REPLY_TIER, parseTier, type Tier } from "./tier-shift.js";
+import { parseBotProfile, type BotProfile } from "./bot-profiles.js";
 
 export type IrisBot = {
   id: string;
@@ -15,6 +16,13 @@ export type IrisBot = {
   systemPrompt: string;
   model?: string | undefined;
   mode: "chat" | "repo";
+  /**
+   * A repo bot's reach. "locked" works in the one repo chosen in Iris. "all" reads every local repo through list_repos,
+   * read-only, and needs no chosen repo. Unset reads as "locked".
+   */
+  repoScope?: "locked" | "all" | undefined;
+  /** The capability profile chosen on the phone. Unset reads as Research. */
+  profile?: BotProfile | undefined;
   webSearch: boolean;
   /** How much the bot may do before the phone is asked. A bot saved before levels existed reads as Ask. */
   approval?: ApprovalLevel | undefined;
@@ -86,6 +94,19 @@ export function botReplyTier(bot: Pick<IrisBot, "replyTier"> | undefined): Tier 
 
 export const listBots = (): IrisBot[] => readJson<IrisBot>("bots.json");
 
+/** From the phone, so any shape may arrive. Keeps the distinct non-empty names, trimmed, up to 50 of 120 characters. */
+function cleanSkillNames(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== "string") continue;
+    const name = item.trim().slice(0, 120);
+    if (name && !out.includes(name)) out.push(name);
+    if (out.length >= 50) break;
+  }
+  return out;
+}
+
 export function saveBot(
   input: Partial<Omit<IrisBot, "approval" | "replyTier">> & {
     name: string;
@@ -105,6 +126,9 @@ export function saveBot(
     systemPrompt: input.systemPrompt.trim().slice(0, 4000),
     model: input.model?.trim() || undefined,
     mode: input.mode === "repo" ? "repo" : "chat",
+    repoScope:
+      input.repoScope === "all" || input.repoScope === "locked" ? input.repoScope : prev?.repoScope,
+    profile: parseBotProfile(input.profile) ?? prev?.profile,
     webSearch: input.webSearch !== false,
     approval:
       parseApprovalLevel(input.approval) ?? (prev ? botApproval(prev) : DEFAULT_APPROVAL_LEVEL),
@@ -115,6 +139,8 @@ export function saveBot(
         ? input.monthlyCapUsd
         : prev?.monthlyCapUsd,
     primary: input.primary ?? prev?.primary ?? false,
+    // A save that sends no skills keeps the saved list. An empty list clears it.
+    skills: input.skills !== undefined ? cleanSkillNames(input.skills) : prev?.skills,
     createdAt: existingIdx >= 0 ? bots[existingIdx]!.createdAt : Date.now(),
   };
   if (existingIdx >= 0) bots[existingIdx] = bot;

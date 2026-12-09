@@ -94,7 +94,13 @@ export type HostRuntime = {
 /** Attach LAN WebSocket relay so phones can pair and talk to the host. */
 export async function startHostRuntime(
   daemon: HostDaemon,
-  opts?: { port?: number; bind?: string; log?: (line: string) => void },
+  opts?: {
+    port?: number;
+    bind?: string;
+    log?: (line: string) => void;
+    /** The phone asked for a restart. The caller stops this host and starts a new one. */
+    onRestartRequested?: () => void;
+  },
 ): Promise<HostRuntime> {
   await daemon.start();
   const fingerprint = daemon.pairing.hostFingerprint();
@@ -153,6 +159,7 @@ export async function startHostRuntime(
     releaseWatch,
     remotePublisher: publisher,
     onPhonePaired: (ws) => releases.attach(ws, (event) => sendToPhone(ws, event)),
+    hostRestart: () => opts?.onRestartRequested?.(),
   });
   const relay = new RelayServer({
     discovery: new LanDiscovery(),

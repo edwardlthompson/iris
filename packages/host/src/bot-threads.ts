@@ -50,6 +50,8 @@ export type BotThreadEntry = {
   attachments?: BotAttachment[] | undefined;
   /** How the reply was reached. Set on a bot's reply, and on a failed turn. */
   timing?: BotTiming | undefined;
+  /** The model's reasoning for a bot's reply, shown collapsed under it. */
+  thinking?: string | undefined;
   at: number;
 };
 

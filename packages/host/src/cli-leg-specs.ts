@@ -21,7 +21,7 @@ export { codexSpec };
 export function cursorSpec(command: string): CliLegSpec {
   return {
     id: "cursor",
-    label: "Cursor",
+    label: "Grok Build",
     command,
     args: ["acp"],
     authMethodId: "cursor_login",

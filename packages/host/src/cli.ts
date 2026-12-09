@@ -3,6 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { HostDaemon } from "./daemon.js";
+import { scheduleHostRestart } from "./host-restart.js";
 import { FileKeyStore } from "./keystore.js";
 import { configureHoldFile } from "./credit-memory.js";
 import { installProcessErrorLog } from "./error-log.js";
@@ -23,6 +24,9 @@ async function publishPairCode(fingerprint: string, port: number): Promise<void>
   await writeFile(join(dir, "pair-code.json"), payload, "utf8");
 }
 
+/** Set once the runtime is up: a restart request from the phone stops the host through this. */
+let stopHost: (sig: NodeJS.Signals) => void = () => process.exit(0);
+
 async function main(): Promise<void> {
   const log = createLogger();
   // An uncaught error or unhandled rejection is written to the local error log before the host exits, as before.
@@ -32,6 +36,15 @@ async function main(): Promise<void> {
   const daemon = new HostDaemon({ logger: log, keyStore: new FileKeyStore() });
   const rt = await startHostRuntime(daemon, {
     log: (line) => log.info("remote access", { line }),
+    onRestartRequested: () => {
+      log.info("restart requested by phone");
+      scheduleHostRestart({
+        pid: process.pid,
+        cli: process.argv[1] ?? "",
+        cwd: process.cwd(),
+        stop: () => stopHost("SIGTERM"),
+      });
+    },
   });
   await publishPairCode(rt.fingerprint, rt.port).catch((e) =>
     log.info("pair-code publish skipped", { err: String(e) }),
@@ -69,15 +82,15 @@ async function main(): Promise<void> {
   runBenchmarkCheck();
   setInterval(runBenchmarkCheck, 24 * 60 * 60 * 1000).unref();
 
-  const onSignal = (sig: NodeJS.Signals) => {
+  stopHost = (sig: NodeJS.Signals) => {
     void rt
       .closeRemote()
       .then(() => rt.relay.stop())
       .then(() => daemon.stop(sig))
       .then(() => process.exit(0));
   };
-  process.on("SIGTERM", () => onSignal("SIGTERM"));
-  process.on("SIGINT", () => onSignal("SIGINT"));
+  process.on("SIGTERM", () => stopHost("SIGTERM"));
+  process.on("SIGINT", () => stopHost("SIGINT"));
 }
 
 main().catch((err: unknown) => {

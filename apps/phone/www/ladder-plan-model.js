@@ -13,7 +13,7 @@ export const TIER_TITLES = {
 export const LEG_NAMES = {
   claude: "Claude Code",
   antigravity: "Antigravity",
-  cursor: "Cursor",
+  cursor: "Grok Build",
   grok: "Grok Build",
   pool: "Venice pool",
 };

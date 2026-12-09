@@ -1,6 +1,7 @@
 /** Bot/Chat UX helpers: follow-up chips, global thread search, and duplex interruptible voice mode. */
 import { closeSheet, openSheet } from "./shell.js";
 import { closeButtonHtml } from "./close-button.js";
+import { stopSpeaking } from "./bot-voice.js";
 
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -74,7 +75,7 @@ export function startDuplexVoice({ onTranscript, onStatus } = {}) {
   rec.onstart = () => onStatus?.("Duplex voice active — speak to interrupt or send");
   rec.onspeechstart = () => {
     try {
-      window.speechSynthesis?.cancel();
+      stopSpeaking();
     } catch {
       /* ignore */
     }

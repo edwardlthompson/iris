@@ -93,7 +93,7 @@ describe("usage limits", () => {
     });
     expect(await ready("cursor")).toMatchObject({
       ready: false,
-      reason: expect.stringMatching(/Cursor is rate limited/),
+      reason: expect.stringMatching(/Grok Build is rate limited/),
     });
   });
 

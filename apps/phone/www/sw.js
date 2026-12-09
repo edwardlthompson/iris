@@ -1,10 +1,11 @@
 /** Shell cache plus notification taps that open the approval sheet. */
-const CACHE = "iris-shell-v188";
+const CACHE = "iris-shell-v206";
 const ASSETS = [
   "./",
   "./index.html",
   "./manifest.webmanifest",
   "./shell.js",
+  "./host-restart-model.js",
   "./error-report.js",
   "./error-report-ui.js",
   "./boot.js",
@@ -14,6 +15,11 @@ const ASSETS = [
   "./live-edit-ui.js",
   "./live-feed-blocks.js",
   "./live-filter.js",
+  "./live-speech.js",
+  "./voice-engines-model.js",
+  "./voice-engines-ui.js",
+  "./voice-engines-controller.js",
+  "./tts-voices.js",
   "./follow-scroll.js",
   "./settings-sheet.js",
   "./autonomy-sheet.js",
@@ -45,6 +51,10 @@ const ASSETS = [
   "./bot-documents.js",
   "./bot-file-viewer.js",
   "./bots-density.js",
+  "./bots-layout-model.js",
+  "./schedule-picker-model.js",
+  "./schedule-picker.js",
+  "./bots-tier-checklist.js",
   "./bot-approval-sheet.js",
   "./bots-tab-form.js",
   "./bots-voice-overlay.js",

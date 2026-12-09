@@ -1,6 +1,10 @@
 /**
  * Bot templates, schedule presets, and create/edit form markup for the Bots tab.
  */
+import { botTierChecklistHtml } from "./bots-tier-checklist.js";
+import { recurrenceFromCron } from "./schedule-picker-model.js";
+import { schedulePickerHtml } from "./schedule-picker.js";
+
 export const escHtml = (s) =>
   String(s ?? "").replace(
     /[&<>"']/g,
@@ -9,12 +13,51 @@ export const escHtml = (s) =>
 
 export const SCHEDULE_PRESETS = [
   { label: "Manual only (no schedule)", cron: "" },
+  { label: "Every 15 minutes", cron: "*/15 * * * *" },
+  { label: "Every 30 minutes", cron: "*/30 * * * *" },
+  { label: "Every hour", cron: "0 * * * *" },
+  { label: "Every 2 hours", cron: "0 */2 * * *" },
+  { label: "Every 4 hours", cron: "0 */4 * * *" },
+  { label: "Every 6 hours", cron: "0 */6 * * *" },
+  { label: "Every 12 hours", cron: "0 */12 * * *" },
+  { label: "Daily at 6:00 AM", cron: "0 6 * * *" },
   { label: "Daily at 7:00 AM", cron: "0 7 * * *" },
   { label: "Daily at 8:00 AM", cron: "0 8 * * *" },
+  { label: "Daily at 9:00 AM", cron: "0 9 * * *" },
+  { label: "Daily at 6:00 PM", cron: "0 18 * * *" },
   { label: "Weekdays at 8:30 AM", cron: "30 8 * * 1-5" },
-  { label: "Every 6 hours", cron: "0 */6 * * *" },
+  { label: "Weekdays at 5:00 PM", cron: "0 17 * * 1-5" },
+  { label: "Weekends at 9:00 AM", cron: "0 9 * * 0,6" },
   { label: "Weekly Mon 9:00 AM", cron: "0 9 * * 1" },
+  { label: "Weekly Fri 5:00 PM", cron: "0 17 * * 5" },
+  { label: "First day of every month at 9:00 AM", cron: "0 9 1 * *" },
+  { label: "Every January 1 at 9:00 AM", cron: "0 9 1 1 *" },
 ];
+
+/** The option that opens the Google Calendar style picker. Its value is never a cron expression. */
+export const PICKER_OPTION = { value: "__picker__", label: "Build a repeat… (calendar picker)" };
+export const CUSTOM_OPTION = { value: "__custom__", label: "Advanced: type a cron code…" };
+
+/**
+ * The Schedule select's options and the value to select. A cron that matches a preset selects that preset. One the picker
+ * can show selects the picker. Anything else selects the custom cron box.
+ */
+export function scheduleSelectState(currentCron, { includeManual = true } = {}) {
+  const cron = String(currentCron || "");
+  const presets = SCHEDULE_PRESETS.filter((p) => includeManual || p.cron);
+  let selected = "";
+  if (SCHEDULE_PRESETS.some((p) => p.cron === cron)) selected = cron;
+  else if (recurrenceFromCron(cron)) selected = PICKER_OPTION.value;
+  else selected = CUSTOM_OPTION.value;
+  const opts = [
+    ...presets.map(
+      (p) => `<option value="${escHtml(p.cron)}"${selected === p.cron ? " selected" : ""}>${escHtml(p.label)}</option>`,
+    ),
+    `<option value="${PICKER_OPTION.value}"${selected === PICKER_OPTION.value ? " selected" : ""}>${escHtml(PICKER_OPTION.label)}</option>`,
+    `<option value="${CUSTOM_OPTION.value}"${selected === CUSTOM_OPTION.value ? " selected" : ""}>${escHtml(CUSTOM_OPTION.label)}</option>`,
+  ].join("");
+  return { opts, selected };
+}
 
 /** The four approval levels a bot can run at. The names match the coding chat's. */
 export const APPROVAL_OPTIONS = [
@@ -93,11 +136,48 @@ export function fmtTime(ts) {
   }
 }
 
-export function renderBotForm(editing, ladderModels, availableSkills = []) {
+/**
+ * The Skills block of a bot's settings: a "Select all" switch over one checkbox chip per SKILL.md. A chip is on when the
+ * bot already lists that skill. Returns "" when there are no skills to show.
+ */
+export function botSkillsFieldHtml(availableSkills = [], attached = []) {
+  if (!availableSkills.length) return "";
+  const have = new Set(Array.isArray(attached) ? attached : []);
+  const allOn = availableSkills.every((sk) => have.has(sk.name));
+  const chips = availableSkills
+    .map((sk) => {
+      const on = have.has(sk.name);
+      return (
+        `<label class="btSkillChip" title="${escHtml(sk.description || "")}">` +
+        `<input type="checkbox" data-bt-skill="${escHtml(sk.name)}"${on ? " checked" : ""}> ${escHtml(sk.name)}</label>`
+      );
+    })
+    .join("");
+  return (
+    `<div class="btSkillsField" id="btSkillsField">` +
+    `<div class="btSkillsHead"><span class="btSkillsLabel">Skills</span>` +
+    `<label class="btSkillsAll"><input type="checkbox" id="btSkillsAll"${allOn ? " checked" : ""}> Select all</label></div>` +
+    `<div class="btSkillsGrid">${chips}</div></div>`
+  );
+}
+
+/**
+ * The skills ticked in the open form. Undefined when the skill grid is not on screen (no skills loaded yet), so the save
+ * leaves the saved list alone. An empty array is a real choice: every chip was unticked.
+ */
+export function readSkillChoices(root) {
+  if (!root?.querySelector?.("#btSkillsField")) return undefined;
+  return [...root.querySelectorAll("[data-bt-skill]:checked")].map((x) => x.getAttribute("data-bt-skill"));
+}
+
+export function renderBotForm(editing, ladderModels, availableSkills = [], disabledTiers = []) {
   const b = editing.bot;
   const s = editing.sched;
   const currentCron = s?.cron || "";
-  const isPreset = SCHEDULE_PRESETS.some((p) => p.cron === currentCron);
+  const sched = scheduleSelectState(currentCron);
+  const isPicker = sched.selected === PICKER_OPTION.value;
+  const isCustom = sched.selected === CUSTOM_OPTION.value;
+  const pickerRec = isPicker ? recurrenceFromCron(currentCron) : null;
   const modelOpts = [
     `<option value="">Auto (Best benchmark model)</option>`,
     ...ladderModels.map(
@@ -113,13 +193,6 @@ export function renderBotForm(editing, ladderModels, availableSkills = []) {
     (o) =>
       `<option value="${o.value}"${(b.replyTier || "balanced") === o.value ? " selected" : ""}>${escHtml(o.label)}</option>`,
   ).join("");
-  const presetOpts = [
-    ...SCHEDULE_PRESETS.map(
-      (p) =>
-        `<option value="${escHtml(p.cron)}"${currentCron === p.cron ? " selected" : ""}>${escHtml(p.label)}</option>`,
-    ),
-    `<option value="__custom__"${currentCron && !isPreset ? " selected" : ""}>Custom cron…</option>`,
-  ].join("");
   return (
     `<div class="botsForm">` +
     `<div class="botsSheetHandle" aria-hidden="true"></div>` +
@@ -132,28 +205,30 @@ export function renderBotForm(editing, ladderModels, availableSkills = []) {
     `<label>Persona / Instructions<textarea id="btSys" rows="3" placeholder="How should this bot behave?">${escHtml(b.systemPrompt || "")}</textarea></label>` +
     `<label>Model<select id="btModel">${modelOpts}</select></label>` +
     `<label>Mode<select id="btMode"><option value="chat"${b.mode !== "repo" ? " selected" : ""}>Chat & Web Search (no repo access)</option><option value="repo"${b.mode === "repo" ? " selected" : ""}>Repo Agent (can read/edit/run tools)</option></select></label>` +
+    `<label id="btScopeWrap"${b.mode === "repo" ? "" : " hidden"}>Repos it can read<select id="btScope">` +
+    `<option value="locked"${b.repoScope !== "all" ? " selected" : ""}>The one repo I choose in Iris</option>` +
+    `<option value="all"${b.repoScope === "all" ? " selected" : ""}>All my local repos (read-only)</option>` +
+    `</select></label>` +
     `<label>Approval (Chat tab wins when set)<select id="btApproval">${approvalOpts}</select></label>` +
-    `<p class="botsFormHint">Bots follow Chat Turbo/Ask and the routing tiers you switch off there (for example Max and Performance).</p>` +
-    `<label>Reply tier (fallback if Chat is Auto)<select id="btTier">${tierOpts}</select></label>` +
+    `<p class="botsFormHint">Bots follow Chat's Turbo/Ask and Routing. Where Chat sets a value, it wins over this bot's.</p>` +
+    `<label>Reply tier (used when Chat is Auto)<select id="btTier">${tierOpts}</select></label>` +
+    botTierChecklistHtml(disabledTiers) +
     `<label>Web search<select id="btWeb"><option value="on"${b.webSearch === false ? "" : " selected"}>On</option><option value="off"${b.webSearch === false ? " selected" : ""}>Off</option></select></label>` +
-    (availableSkills.length
-      ? `<div class="btSkillsField"><span class="btSkillsLabel">Skills</span><div class="btSkillsGrid">` +
-        availableSkills
-          .map((sk) => {
-            const on = Array.isArray(b.skills) && b.skills.includes(sk.name);
-            return `<label class="btSkillChip" title="${escHtml(sk.description || "")}"><input type="checkbox" data-bt-skill="${escHtml(sk.name)}"${on ? " checked" : ""}> ${escHtml(sk.name)}</label>`;
-          })
-          .join("") +
-        `</div></div>`
-      : "") +
+    botSkillsFieldHtml(availableSkills, b.skills) +
     `<label>Capability profile<select id="btProfile">` +
     `<option value="research"${!b.profile || b.profile === "research" ? " selected" : ""}>Research &amp; Docs</option>` +
     `<option value="analyst"${b.profile === "analyst" ? " selected" : ""}>Data Analyst (Python/Node)</option>` +
     `<option value="repo_watcher"${b.profile === "repo_watcher" ? " selected" : ""}>Repo Watcher (Read-Only)</option>` +
     `<option value="full"${b.profile === "full" ? " selected" : ""}>Full Agent (Worktree + MCP)</option>` +
     `</select></label>` +
-    `<label>Schedule<select id="btPreset">${presetOpts}</select></label>` +
-    `<label id="btCustomWrap" ${currentCron && !isPreset ? "" : "hidden"}>Custom 5-field cron<input id="btCron" value="${escHtml(currentCron)}" placeholder="0 7 * * *"></label>` +
+    `<label>Schedule<select id="btPreset">${sched.opts}</select></label>` +
+    schedulePickerHtml({
+      id: "btPicker",
+      cronId: "btPickedCron",
+      rec: pickerRec || undefined,
+      hidden: !isPicker,
+    }) +
+    `<label id="btCustomWrap" ${isCustom ? "" : "hidden"}>Advanced cron code (only for patterns the picker can't show)<input id="btCron" value="${escHtml(isCustom ? currentCron : "")}" placeholder="0 7 * * *"></label>` +
     `<label>Scheduled task prompt (if scheduled)<input id="btTask" value="${escHtml(s?.prompt || "")}" placeholder="What should it run on schedule?"></label>` +
     `<label>Notify<select id="btNotify">` +
     `<option value="always"${!s?.notifyOn || s?.notifyOn === "always" ? " selected" : ""}>Always notify when done</option>` +
@@ -250,7 +325,9 @@ export function routineFormHtml(editing, bots) {
   const cron = trigger?.kind === "schedule" ? trigger.cron : "";
   const url = trigger?.kind === "watch" ? trigger.url : "";
   const filter = trigger?.kind === "github" ? trigger.filter : "any";
-  const customCron = cron && !SCHEDULE_PRESETS.some((p) => p.cron === cron) ? cron : "";
+  const sched = scheduleSelectState(cron, { includeManual: false });
+  const isPicker = sched.selected === PICKER_OPTION.value;
+  const customCron = sched.selected === CUSTOM_OPTION.value ? cron : "";
   const enabled = r ? r.enabled !== false : true;
   const botOpts = bots
     .map((b) => `<option value="${escHtml(b.id)}"${b.id === r?.botId ? " selected" : ""}>${escHtml(b.name)}</option>`)
@@ -258,12 +335,6 @@ export function routineFormHtml(editing, bots) {
   const kindOpts = ROUTINE_KINDS.map(
     (o) => `<option value="${o.value}"${kind === o.value ? " selected" : ""}>${escHtml(o.label)}</option>`,
   ).join("");
-  const cronOpts = [
-    ...SCHEDULE_PRESETS.filter((p) => p.cron).map(
-      (p) => `<option value="${escHtml(p.cron)}"${cron === p.cron ? " selected" : ""}>${escHtml(p.label)}</option>`,
-    ),
-    `<option value="__custom__"${customCron ? " selected" : ""}>Custom cron…</option>`,
-  ].join("");
   const filterOpts = ROUTINE_GITHUB_FILTERS.map(
     (o) => `<option value="${o.value}"${filter === o.value ? " selected" : ""}>${escHtml(o.label)}</option>`,
   ).join("");
@@ -274,8 +345,15 @@ export function routineFormHtml(editing, bots) {
     `<label>Bot<select name="botId" id="rtBot">${botOpts}</select></label>` +
     `<label>Starts when<select name="kind" id="rtKind">${kindOpts}</select></label>` +
     `<div data-rt-kind="schedule"${kind === "schedule" ? "" : " hidden"}>` +
-    `<label>Schedule<select name="cron" id="rtCron">${cronOpts}</select></label>` +
-    `<label id="rtCustomWrap"${customCron ? "" : " hidden"}>Custom 5-field cron<input name="customCron" value="${escHtml(customCron)}" placeholder="0 7 * * *"></label>` +
+    `<label>Schedule<select name="cron" id="rtCron">${sched.opts}</select></label>` +
+    schedulePickerHtml({
+      id: "rtPicker",
+      cronId: "rtPickedCron",
+      cronName: "pickedCron",
+      rec: isPicker ? recurrenceFromCron(cron) || undefined : undefined,
+      hidden: !isPicker,
+    }) +
+    `<label id="rtCustomWrap"${customCron ? "" : " hidden"}>Advanced cron code (only for patterns the picker can't show)<input name="customCron" value="${escHtml(customCron)}" placeholder="0 7 * * *"></label>` +
     `</div>` +
     `<div data-rt-kind="watch"${kind === "watch" ? "" : " hidden"}>` +
     `<label>Page address<input name="url" value="${escHtml(url)}" placeholder="https://example.com/page"></label>` +
@@ -333,7 +411,13 @@ export function routineInputFromForm(values = {}) {
   const kind = field("kind");
   let trigger;
   if (kind === "schedule") {
-    const cron = field("cron") === "__custom__" ? field("customCron") : field("cron");
+    const choice = field("cron");
+    const cron =
+      choice === CUSTOM_OPTION.value
+        ? field("customCron")
+        : choice === PICKER_OPTION.value
+          ? field("pickedCron")
+          : choice;
     if (!cron) return { error: "Pick a schedule, or type a cron expression." };
     trigger = { kind: "schedule", cron };
   } else if (kind === "watch") {

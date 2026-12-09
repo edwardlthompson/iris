@@ -1,0 +1,151 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { READ_ONLY_OMIT, parseBotProfile } from "./bot-profiles.js";
+import {
+  ALL_REPOS_NOTE,
+  botNeedsLockedRepo,
+  botPrompt,
+  botReadsAllRepos,
+} from "./bot-run-types.js";
+import { listBots, saveBot, type IrisBot } from "./bots-schedules.js";
+
+/**
+ * Argus must read every local repo without a repo picked in Iris, and a bot's profile and repo scope must survive a save.
+ */
+let home = "";
+let savedHome: string | undefined;
+
+beforeEach(() => {
+  savedHome = process.env.IRIS_HOME;
+  home = mkdtempSync(join(tmpdir(), "iris-bot-scope-"));
+  process.env.IRIS_HOME = home;
+});
+
+afterEach(() => {
+  if (savedHome === undefined) delete process.env.IRIS_HOME;
+  else process.env.IRIS_HOME = savedHome;
+  rmSync(home, { recursive: true, force: true });
+});
+
+describe("bot repo scope and profile persist through saveBot", () => {
+  it("stores an all-repos scope and a profile, and reads them back", () => {
+    const bot = saveBot({
+      name: "Argus Report",
+      systemPrompt: "Report.",
+      mode: "repo",
+      repoScope: "all",
+      profile: "repo_watcher",
+    });
+    const stored = listBots().find((b) => b.id === bot.id);
+    expect(stored?.repoScope).toBe("all");
+    expect(stored?.profile).toBe("repo_watcher");
+  });
+
+  it("keeps the saved scope and profile when a later save sends neither", () => {
+    const first = saveBot({
+      name: "Argus",
+      systemPrompt: "R.",
+      mode: "repo",
+      repoScope: "all",
+      profile: "full",
+    });
+    const again = saveBot({
+      id: first.id,
+      name: "Argus",
+      systemPrompt: "R, updated.",
+      mode: "repo",
+    });
+    expect(again.repoScope).toBe("all");
+    expect(again.profile).toBe("full");
+  });
+
+  it("ignores an unknown scope or profile and keeps the saved one", () => {
+    const first = saveBot({
+      name: "Argus",
+      systemPrompt: "R.",
+      mode: "repo",
+      repoScope: "all",
+      profile: "analyst",
+    });
+    const again = saveBot({
+      id: first.id,
+      name: "Argus",
+      systemPrompt: "R.",
+      mode: "repo",
+      repoScope: "everything" as unknown as "all",
+      profile: "root" as unknown as "full",
+    });
+    expect(again.repoScope).toBe("all");
+    expect(again.profile).toBe("analyst");
+  });
+
+  it("parses only the known profiles", () => {
+    expect(parseBotProfile("repo_watcher")).toBe("repo_watcher");
+    expect(parseBotProfile("root")).toBeUndefined();
+    expect(parseBotProfile(undefined)).toBeUndefined();
+  });
+});
+
+describe("which repo bots need a chosen repo", () => {
+  const bot = (over: Partial<IrisBot>) =>
+    ({ mode: "repo" as const, ...over }) as Pick<IrisBot, "mode" | "repoScope">;
+
+  it("a locked repo bot needs the repo chosen in Iris, and so does one with no scope saved", () => {
+    expect(botNeedsLockedRepo(bot({ repoScope: "locked" }))).toBe(true);
+    expect(botNeedsLockedRepo(bot({}))).toBe(true);
+  });
+
+  it("an all-repos bot needs no chosen repo", () => {
+    expect(botNeedsLockedRepo(bot({ repoScope: "all" }))).toBe(false);
+    expect(botReadsAllRepos(bot({ repoScope: "all" }))).toBe(true);
+  });
+
+  it("a chat bot never needs a repo, whatever its scope", () => {
+    expect(botNeedsLockedRepo({ mode: "chat", repoScope: "locked" })).toBe(false);
+    expect(botReadsAllRepos({ mode: "chat", repoScope: "all" })).toBe(false);
+  });
+});
+
+describe("the prompt tells an all-repos bot how to read", () => {
+  const base = {
+    id: "a1",
+    name: "Argus",
+    systemPrompt: "Report.",
+    webSearch: true,
+    createdAt: 0,
+  } as IrisBot;
+
+  it("adds the read-only note with the list_repos step for an all-repos bot", () => {
+    const text = botPrompt({ ...base, mode: "repo", repoScope: "all" }, "Report on my repos");
+    expect(text).toContain(ALL_REPOS_NOTE);
+    expect(text).toContain("list_repos");
+  });
+
+  it("leaves the note out of a bot that works in its locked repo", () => {
+    const text = botPrompt({ ...base, mode: "repo", repoScope: "locked" }, "Report on my repo");
+    expect(text).not.toContain(ALL_REPOS_NOTE);
+  });
+});
+
+describe("a read-only run has no write tool", () => {
+  it("omits every tool that changes files, runs a command or acts outside Iris", () => {
+    for (const name of [
+      "edit_file",
+      "write_file",
+      "delete_file",
+      "propose_patch",
+      "shell_session",
+      "mcp_call",
+    ]) {
+      expect(READ_ONLY_OMIT).toContain(name);
+    }
+  });
+
+  it("keeps the tools that read the repos", () => {
+    for (const name of ["list_repos", "read_file", "list_files", "grep_search", "git_diff"]) {
+      expect(READ_ONLY_OMIT).not.toContain(name);
+    }
+  });
+});

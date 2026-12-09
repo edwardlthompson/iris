@@ -25,7 +25,7 @@ body.bots-only #paneSplit {
 }
 
 .botsRail {
-  width: 300px;
+  width: var(--botsRailW, 300px);
   max-width: 40%;
   background: rgba(255, 255, 255, 0.03);
   border-right: 2px solid rgba(125, 145, 235, 0.32);
@@ -52,7 +52,7 @@ body.bots-only #paneSplit {
 }
 
 .botsFilesCol {
-  width: 265px;
+  width: var(--botsFilesW, 265px);
   flex-shrink: 0;
   background: rgba(255, 255, 255, 0.025);
   border-left: 2px solid rgba(125, 145, 235, 0.28);
@@ -437,6 +437,29 @@ body.bots-only #paneSplit {
   opacity: 0.85;
   background: rgba(46, 168, 255, 0.12);
   border: 1px solid rgba(46, 168, 255, 0.3);
+}
+
+/* The model's reasoning: open and streaming while the reply is written, collapsed once it is saved. */
+.botThink {
+  margin: 4px 0 6px;
+  font-size: 12px;
+  opacity: 0.85;
+}
+
+.botThink > summary {
+  cursor: pointer;
+  user-select: none;
+}
+
+.botThinkText {
+  max-height: 180px;
+  overflow: auto;
+  white-space: pre-wrap;
+  margin-top: 4px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border-left: 2px solid rgba(46, 168, 255, 0.5);
+  background: rgba(46, 168, 255, 0.06);
 }
 
 /* The mic, photo and Send buttons keep their width; only the text box gives way when the row is narrow. */
@@ -904,6 +927,71 @@ body.bots-only #paneSplit {
   font-size: 12px;
 }
 
+/* The schedule picker: the repeat controls, the day chips and the plain-words summary. */
+.spPicker {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  margin: 4px 0 8px;
+  border-radius: 10px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.14));
+}
+
+.spPicker[hidden],
+.spPicker [hidden] {
+  display: none;
+}
+
+.spDays {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.spDay {
+  flex-direction: row !important;
+  align-items: center;
+}
+
+.spDay input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.spDay span {
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.14));
+  cursor: pointer;
+  user-select: none;
+}
+
+.spDay input:checked + span {
+  background: var(--accent, #4f8cff);
+  border-color: var(--accent, #4f8cff);
+  color: #fff;
+}
+
+.spLabel {
+  margin: 0;
+  font-size: 12px;
+  opacity: 0.8;
+}
+
+.spSummary {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.spHint {
+  margin: 0;
+  font-size: 11px;
+  opacity: 0.7;
+}
+
 .botsForm input,
 .botsForm select,
 .botsForm textarea {
@@ -915,6 +1003,70 @@ body.bots-only #paneSplit {
   font-size: 13px;
 }
 
+/* A native dropdown paints its list in the system colours (white), so its light text vanished. Keep the list dark. */
+.botsForm select,
+.botsSortSel {
+  color-scheme: dark;
+}
+
+.botsForm select option,
+.botsSortSel option {
+  background: var(--panel, #252526);
+  color: var(--text, #eef2ff);
+}
+
+/* Skills: a select-all switch above a wrap of named chips. Each chip is a checkbox with its name beside it. */
+.btSkillsHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.btSkillsLabel {
+  font-size: 12px;
+}
+
+.btSkillsAll,
+.btSkillChip {
+  flex-direction: row !important;
+  align-items: center;
+  gap: 6px !important;
+  cursor: pointer;
+}
+
+.btSkillsAll {
+  font-size: 12px;
+  opacity: 0.9;
+}
+
+.btSkillsGrid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.btSkillChip {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.14));
+  font-size: 12px;
+}
+
+.btSkillChip:has(input:checked) {
+  border-color: var(--accent, #4f8cff);
+  background: rgba(79, 140, 255, 0.16);
+}
+
+.btSkillsAll input,
+.btSkillChip input {
+  width: auto;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--accent, #4f8cff);
+}
+
 @media (max-width: 720px) {
   /* Absolute, like every view: the Bots view fills the area above the tab bar and scrolls inside it. A view that
      grows to its content runs under the tab bar, which hides Save Bot. */
@@ -922,6 +1074,9 @@ body.bots-only #paneSplit {
     flex-direction: column;
     position: absolute;
     inset: 0;
+  }
+  .botsResize {
+    display: none;
   }
   #botsView.mobile-list .botsRail {
     width: 100%;
@@ -1805,3 +1960,229 @@ body.bots-only #paneSplit {
   cursor: pointer;
   list-style: none;
 }
+
+/* Bots layout: two columns you can drag, a Chat / Schedule tab pair in the rail, a settings cog, and the simpler header.
+   The widths come from --botsRailW and --botsFilesW, which the view sets from the saved values. */
+.botsResize {
+  flex: 0 0 8px;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+  position: relative;
+  background: transparent;
+}
+
+.botsResize::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 2px;
+  background: rgba(125, 145, 235, 0.32);
+  transition: background 120ms ease;
+}
+
+.botsResize:hover::after,
+.botsResize:focus-visible::after,
+.botsResize.dragging::after {
+  background: var(--accent, #2ea8ff);
+}
+
+.botsResize:focus-visible {
+  outline: none;
+}
+
+/* The rail is a column that scrolls as a whole. Its parts keep their height, so a taller density never squeezes a row. */
+.botsRail > * {
+  flex-shrink: 0;
+}
+
+/* The rail's tabs sit at the top of the left column, above the sort and unread controls. */
+.botsRailTabs {
+  display: flex;
+  gap: 0;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.14));
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.botsRailTab {
+  flex: 1;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--text, #eef2ff);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.botsRailTab + .botsRailTab {
+  border-left: 1px solid var(--border, rgba(255, 255, 255, 0.14));
+}
+
+.botsRailTab.on {
+  background: rgba(46, 168, 255, 0.18);
+  color: var(--accent, #2ea8ff);
+}
+
+.botsRailTab:focus-visible {
+  outline: 2px solid var(--accent, #2ea8ff);
+  outline-offset: -2px;
+}
+
+.botsRailCount {
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0.7;
+}
+
+/* The rail header: the title keeps clear of the scroll bar, and the cog sits at its right. */
+.botsRailHead {
+  padding-right: 6px;
+}
+
+.botsRailHead h3 {
+  padding-left: 2px;
+}
+
+.botsRailMenuWrap {
+  position: relative;
+  flex: none;
+}
+
+.botsRailGear.on {
+  border-color: var(--accent, #2ea8ff);
+  color: var(--accent, #2ea8ff);
+}
+
+.botsRailMenu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 40;
+  width: 232px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  background: var(--surface, #151929);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+}
+
+.botsRailMenuLabel {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  opacity: 0.7;
+}
+
+.botsRailMenuItem {
+  min-height: 36px;
+  text-align: left;
+  padding: 6px 10px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.14));
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text, #eef2ff);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.botsRailMenuItem:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+/* Chat header: just the name, with the cog on the same line at the right. Clear of the rail's scroll bar. */
+#botsView .botsHead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px 10px 22px;
+  border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+}
+
+#botsView .botsHeadMeta {
+  min-width: 0;
+  flex: 1;
+}
+
+#botsView .botsHeadMeta h3 {
+  margin: 0;
+  font-size: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#botsView .botsHeadAct {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+
+#botsView .botsMoreBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  min-height: 36px;
+  font-size: 16px;
+}
+
+#botsView .botsMoreBtn.high {
+  border-color: #f59e0b;
+}
+
+.botsMoreInfo {
+  font-size: 12px;
+  opacity: 0.75;
+  padding: 0 6px 8px;
+}
+
+/* Tier rows in a bot's settings: the same switches as the coding chat's Routing menu. */
+.botTierBox {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.botTierTitle {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.botTierRow {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.14));
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text, #eef2ff);
+  text-align: left;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.botTierRow.on {
+  border-color: var(--accent, #2ea8ff);
+  background: rgba(46, 168, 255, 0.1);
+}
+
+.botTierRow small {
+  font-size: 11px;
+  opacity: 0.7;
+}
+

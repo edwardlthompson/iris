@@ -173,3 +173,32 @@ export async function openNativeSettings() {
 export function nativePlugin() {
   return plugin();
 }
+
+/**
+ * Read-aloud through the phone's own text-to-speech engine (Android app only). Resolves when the speech ends, with
+ * stopped true when it was stopped. Rejects when the engine is missing or fails.
+ */
+export async function nativeSpeak({ text, channel, voice }) {
+  const p = plugin();
+  if (!p) throw new Error("no native speech");
+  return p.speak({ text, channel, voice });
+}
+
+/** Stops the phone's speech now. A no-op outside the Android app. */
+export function nativeStopSpeaking() {
+  const p = plugin();
+  if (!p?.stopSpeaking) return;
+  p.stopSpeaking().catch(() => {});
+}
+
+/** The phone's text-to-speech voices as { name, lang }. Empty outside the Android app or when none load. */
+export async function nativeVoices() {
+  const p = plugin();
+  if (!p) return [];
+  try {
+    const out = await p.voices();
+    return Array.isArray(out?.voices) ? out.voices : [];
+  } catch {
+    return [];
+  }
+}

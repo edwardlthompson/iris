@@ -17,9 +17,10 @@ Deep dive: [`docs/help/LOCAL_AGENT.md`](help/LOCAL_AGENT.md) · Troubleshooting:
 |------|----------------|----------------------------------------|---------------------|
 | Entry | ≤ 8 GB | `qwen2.5-coder:7b` (or 3b) | 8k–16k |
 | Budget | 12–16 GB | `qwen2.5-coder:14b` | 16k–32k |
-| **Sweet spot** | **24 GB** | **`qwen3-coder:30b` (MoE)**, `qwen3.6:27b`, `qwen2.5-coder:32b` | **32k–64k** |
+| **Sweet spot** | **24 GB** | **`qwen2.5-coder:14b`** (fits with room for context); `qwen3-coder:30b` (MoE) only with the GPU otherwise idle | **16k–32k** |
+| Large | 32 GB+ free VRAM | `qwen2.5-coder:32b` (about 20 GB of weights before context) | 16k–32k |
 | High | 32 GB+ | Larger MoE / denser 30–35B / 70B Q4 with offload | 64k–128k |
-**24 GB + ≥48 GB system RAM (reference):** primary `qwen3-coder:30b` with a 64k custom Modelfile; leave headroom for KV cache. Always use a custom Modelfile — Ollama’s default `num_ctx` is far too small for agent loops.
+**24 GB card (reference, measured):** a 24 GB card rarely has more than about 19 GB free, and Windows Ollama failed to load `qwen2.5-coder:32b` there (the 19.4 GB buffer did not fit, and CPU offload ran out of commit memory). Use `qwen2.5-coder:14b`. The Legs sheet ranks only models that fit the free VRAM the probe reports. Always use a custom Modelfile — Ollama’s default `num_ctx` is far too small for agent loops.
 
 ## Probe and recommend
 

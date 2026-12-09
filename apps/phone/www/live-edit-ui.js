@@ -17,6 +17,17 @@ import {
 } from "./agent-stream.js";
 import { isFollowing, paintKeepingPlace } from "./follow-scroll.js";
 import { CATEGORIES, filterActive, filterPanelHtml, readFilter } from "./live-filter.js";
+import { createNarrator, speechPanelHtml, voicePickHtml } from "./live-speech.js";
+import {
+  createSpeechQueue,
+  deviceVoices,
+  loadNativeVoices,
+  saveTtsSettings,
+  speakText,
+  ttsSettings,
+} from "./bot-voice.js";
+import { isNativeApp } from "./native-link.js";
+import { resolveDevicePick, speechUrlOk, withNeuralDefaults } from "./tts-voices.js";
 
 const feed = { lastId: 0 };
 
@@ -39,6 +50,13 @@ let filterOn = null;
 /** Whether the filter panel is open. Kept here, so the head redraws with the panel's state. */
 let filterOpen = false;
 const FILTER_KEY = "iris.liveFilter";
+/** Read aloud is off until it is turned on on this device. Null until first read. */
+let ttsOn = null;
+const TTS_ON_KEY = "iris.liveTts";
+const speechQueue = createSpeechQueue();
+/** The narrator turns the stream into spoken lines. Made again when read aloud is turned on. */
+let narrator = null;
+let voicesWatched = false;
 const SLIDERS =
   `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false" fill="none" ` +
   `stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/>` +
@@ -116,6 +134,45 @@ function currentFilter() {
   return filterOn;
 }
 
+/** Whether the Live view reads aloud. Storage that cannot be read means off. */
+function speakOn() {
+  if (ttsOn === null) {
+    try {
+      ttsOn = globalThis.localStorage?.getItem(TTS_ON_KEY) === "on";
+    } catch {
+      ttsOn = false;
+    }
+  }
+  return ttsOn;
+}
+
+/** Turns read aloud on or off on this device. Turning it off stops what is being read at once. */
+function setSpeakOn(on) {
+  ttsOn = Boolean(on);
+  try {
+    globalThis.localStorage?.setItem(TTS_ON_KEY, ttsOn ? "on" : "off");
+  } catch {
+    /* storage unavailable: the choice lasts until the page reloads */
+  }
+  narrator = null;
+  if (!ttsOn) speechQueue.clear();
+}
+
+/** Reads one applied host event aloud, when read aloud is on. Only the kinds the filter shows are spoken. */
+function speakEvent(ev) {
+  if (!speakOn()) return;
+  if (!narrator) narrator = createNarrator((cat) => currentFilter().includes(cat));
+  for (const line of narrator.feed(ev)) speechQueue.add(line.text);
+}
+
+/** Refills the voice list when the quality or the device voices change, in place, so the panel keeps its state. */
+function refreshVoices(el) {
+  const pick = el.querySelector("[data-le-tts-pick]");
+  if (!pick) return;
+  const settings = ttsSettings();
+  pick.innerHTML = voicePickHtml(settings.quality, settings, deviceVoices());
+}
+
 /** Shows the given categories, remembers the choice on this device, and repaints. */
 function setCategories(el, keys) {
   const enabled = CATEGORIES.map((c) => c.key).filter((k) => keys.includes(k));
@@ -144,7 +201,8 @@ function checkedCategories(el) {
 
 /** The filter panel. It stays in the pane, and is shown or hidden by the head's button. */
 function panelHtml(enabled) {
-  return `<div class="leFilter" id="leFilter" role="group" aria-label="Show in the Live view"${filterOpen ? "" : " hidden"}>${filterPanelHtml(enabled)}</div>`;
+  const speech = speechPanelHtml({ on: speakOn(), settings: ttsSettings(), deviceVoices: deviceVoices(), native: isNativeApp() });
+  return `<div class="leFilter" id="leFilter" role="group" aria-label="Show in the Live view"${filterOpen ? "" : " hidden"}>${filterPanelHtml(enabled)}${speech}</div>`;
 }
 
 function footHtml() {
@@ -195,6 +253,12 @@ export function renderLiveEditPane(el, data, opts = {}) {
   if (!el.querySelector(".leFeed")) {
     el.innerHTML = `${headHtml(d, active, enabled)}${panelHtml(enabled)}<div class="leFeed" role="log" aria-live="off"></div><button type="button" class="leToEnd" data-le-end aria-label="Jump to the end of the Live view" hidden>↓</button><div class="leFoot">${footHtml(d)}</div>`;
     el.querySelector(".leFeed").onscroll = () => syncJumpToEnd(el);
+    if (!voicesWatched) {
+      voicesWatched = true;
+      globalThis.speechSynthesis?.addEventListener?.("voiceschanged", () => refreshVoices(el));
+    }
+    // The Android app's voices come from the phone's engine, so the list is filled once they load.
+    if (isNativeApp()) loadNativeVoices().then(() => refreshVoices(el));
   } else {
     el.querySelector(".leHead").outerHTML = headHtml(d, active, enabled);
     el.querySelector(".leFoot").innerHTML = footHtml(d);
@@ -219,16 +283,77 @@ export function renderLiveEditPane(el, data, opts = {}) {
     if (ev.target.closest("[data-le-filter-open]")) toggleFilterPanel(el);
     if (ev.target.closest("[data-le-filter-all]")) setCategories(el, CATEGORIES.map((c) => c.key));
     if (ev.target.closest("[data-le-filter-none]")) setCategories(el, []);
+    if (ev.target.closest("[data-le-voices]")) {
+      window.dispatchEvent(new CustomEvent("iris:voices-open"));
+    }
+    if (ev.target.closest("[data-le-tts-test]")) {
+      speechQueue.clear();
+      const btn = ev.target.closest("[data-le-tts-test]");
+      speakText("This is the voice for the Live view.", {
+        onFail: (why) => {
+          btn.textContent = why === "no-server"
+            ? "No speech server address. Used the device voice."
+            : why === "native"
+              ? "This phone could not speak. Check its text-to-speech engine in Android settings."
+              : "The speech server did not answer. Used the device voice.";
+          setTimeout(() => (btn.textContent = "Test voice"), 6000);
+        },
+      });
+    }
   };
   el.onchange = (ev) => {
-    if (ev.target.matches?.("[data-le-cat]")) setCategories(el, checkedCategories(el));
+    const t = ev.target;
+    if (t.matches?.("[data-le-cat]")) setCategories(el, checkedCategories(el));
+    if (t.matches?.("[data-le-tts-on]")) setSpeakOn(t.checked);
+    if (t.matches?.("[data-le-tts-quality]")) {
+      saveTtsSettings(withNeuralDefaults({ ...ttsSettings(), quality: t.value === "neural" ? "neural" : "device" }));
+      refreshVoices(el);
+    }
+    if (t.matches?.("[data-le-tts-channel]")) {
+      saveTtsSettings({ ...ttsSettings(), channel: t.value });
+    }
+    if (t.matches?.("[data-le-tts-lang]")) {
+      // A new language starts at its first accent and first voice.
+      const settings = ttsSettings();
+      const pick = resolveDevicePick(deviceVoices(), {
+        ...settings,
+        deviceLang: t.value,
+        deviceAccent: null,
+      });
+      saveTtsSettings({ ...settings, ...pick });
+      refreshVoices(el);
+    }
+    if (t.matches?.("[data-le-tts-accent]")) {
+      const settings = ttsSettings();
+      saveTtsSettings({
+        ...settings,
+        ...resolveDevicePick(deviceVoices(), { ...settings, deviceAccent: t.value }),
+      });
+      refreshVoices(el);
+    }
+    if (t.matches?.("[data-le-tts-voice]")) {
+      const settings = ttsSettings();
+      saveTtsSettings(
+        settings.quality === "neural"
+          ? { ...settings, neuralVoice: t.value }
+          : {
+              ...settings,
+              ...resolveDevicePick(deviceVoices(), { ...settings, deviceVoice: t.value }),
+            },
+      );
+    }
+    if (t.matches?.("[data-le-tts-url]")) {
+      const url = speechUrlOk(t.value) || "";
+      saveTtsSettings({ ...ttsSettings(), url });
+      refreshVoices(el);
+    }
   };
   return agentStreamCount();
 }
 
 /** Live events from the host, as they happen. Repaints the Live view when it is on screen. */
 export function pushAgentEvents(events) {
-  if (!applyAgentEvents(events)) return;
+  if (!applyAgentEvents(events, speakEvent)) return;
   const el = document.getElementById("paneLiveView");
   if (el && el.offsetParent !== null) renderLiveEditPane(el, null);
 }

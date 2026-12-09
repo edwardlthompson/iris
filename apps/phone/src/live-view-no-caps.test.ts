@@ -34,7 +34,19 @@ describe("live view CSS does not cap what it shows", () => {
     expect(declarationsOf("#paneLiveView .leShowAll")).toMatch(/min-height:\s*44px/);
   });
 
-  it("gives the pill 2 px of air above and below, so the bar grows by about 4 px while the pill shows", () => {
-    expect(declarationsOf("#paneLiveView .leShowAll")).toMatch(/margin:\s*2px 0/);
+  it("keeps the pill inside the bar with no vertical margin, so the bar never grows while the pill shows", () => {
+    const pill = declarationsOf("#paneLiveView .leShowAll");
+    expect(pill).toMatch(/height:\s*44px/);
+    expect(pill).toMatch(/margin:\s*0 0 0 auto/);
+  });
+
+  it("matches the run card's Stop button to the Show all pill at 44 px", () => {
+    expect(declarationsOf("#runPin .runStop")).toMatch(/min-height:\s*44px/);
+    expect(declarationsOf("#paneLiveView .leShowAll")).toMatch(/height:\s*44px/);
+  });
+
+  it("keeps the foot and the run card at the same bar height", () => {
+    expect(declarationsOf("#paneLiveView .leFoot")).toMatch(/min-height:\s*var\(--foot-bar-h\)/);
+    expect(declarationsOf("#runPin .runCard")).toMatch(/min-height:\s*var\(--foot-bar-h\)/);
   });
 });

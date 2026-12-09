@@ -1,6 +1,7 @@
 import { newTurnClock } from "./turn-clock.js";
 import type { BotAttachment, BotAttempt, BotTiming } from "./bot-threads.js";
 import { botFilesDir } from "./bot-memory.js";
+import { saveBotReplyFiles } from "./bot-file-saves.js";
 import { createLogger } from "./logger.js";
 import { resolveBotChatPolicy } from "./bot-chat-prefs.js";
 import { smartTriagePrompt } from "./smart-triage.js";
@@ -13,14 +14,24 @@ import {
 import type { BotToolContext } from "./bot-peer-tools.js";
 import { PoolHttpError, probePoolStatus, runPoolTurn } from "./pool-runtime.js";
 import { askVeniceDirect } from "./venice-direct.js";
+import { askCliLegs, askOllamaDirect } from "./bot-fallback-legs.js";
 import { explicitLockPath } from "./workspace-lock.js";
 import { modelCandidates } from "./bot-run-candidates.js";
+import {
+  isProviderExhausted,
+  isProviderHeld,
+  noteProviderExhausted,
+  providerOf,
+} from "./bot-provider-holds.js";
 import { filterLocalModels, isBotOverCap, recordBotSpend } from "./bot-multimodel.js";
 import { recordCostEntry } from "./cost-ledger.js";
 import { appendVerifiedCitations } from "./bot-citations.js";
-import { resolveBotProfileTools, type BotProfile } from "./bot-profiles.js";
+import { resolveBotProfileTools } from "./bot-profiles.js";
 import {
+  appendThinking,
+  botNeedsLockedRepo,
   botPrompt,
+  botReadsAllRepos,
   type BotTurnOpts,
   type BotTurnResult,
   type LiveBotReply,
@@ -39,10 +50,27 @@ const CHAT_TOOL_STEPS = 8;
 export const NO_REPO_REASON =
   "This repo bot has no repo yet. Choose its repo in Iris first. Iris does not pick one from the host's folder.";
 
-/** Runs one bot turn: picks a model, tries candidates with failover, and falls back to Venice direct. */
+/**
+ * Runs one bot turn and saves any file the reply asks for into the bot's Local Files. The save happens here, so every
+ * route that answers (the pool, Venice, the subscription legs and Ollama) gets it the same way.
+ */
 export async function runBotTurn(opts: BotTurnOpts): Promise<BotTurnResult> {
+  const result = await runBotTurnOnce(opts);
+  if (!result.ok) return result;
+  const saved = saveBotReplyFiles({
+    userText: opts.text,
+    text: result.reply.text,
+    dir: botFilesDir(opts.bot.id),
+  });
+  if (saved.text === result.reply.text) return result;
+  return { ...result, reply: { ...result.reply, text: saved.text } };
+}
+
+/** Runs one bot turn: picks a model, tries candidates with failover, and falls back to Venice direct. */
+async function runBotTurnOnce(opts: BotTurnOpts): Promise<BotTurnResult> {
   const { bot } = opts;
-  if (bot.mode === "repo" && !explicitLockPath()) return { ok: false, error: NO_REPO_REASON };
+  if (botNeedsLockedRepo(bot) && !explicitLockPath()) return { ok: false, error: NO_REPO_REASON };
+  const readsAllRepos = botReadsAllRepos(bot);
   if (isBotOverCap(bot)) {
     return { ok: false, error: `${bot.name} reached its $${bot.monthlyCapUsd} monthly spend cap.` };
   }
@@ -77,7 +105,13 @@ export async function runBotTurn(opts: BotTurnOpts): Promise<BotTurnResult> {
   let modelCalls = 0;
   let firstTokenMs: number | undefined;
   const attempts: BotAttempt[] = [];
-  let live: LiveBotReply = { phase: "waiting", since: turnStart, text: "", model: "" };
+  let live: LiveBotReply = {
+    phase: "waiting",
+    since: turnStart,
+    text: "",
+    model: "",
+    thinking: "",
+  };
   const report = (next: LiveBotReply) => {
     live = next;
     opts.onLive?.(next);
@@ -92,6 +126,14 @@ export async function runBotTurn(opts: BotTurnOpts): Promise<BotTurnResult> {
     asksForDepth(opts.text) || tier === "max" || tier === "performance",
     disabledTiers,
   );
+  // Show the model before the first call goes out, so the phone can name it while routing and the first call start.
+  report({
+    phase: "waiting",
+    since: turnStart,
+    text: "",
+    model: (candidates[0] ?? "").replace(/^pool:/, ""),
+    thinking: "",
+  });
   const askPeer: BotToolContext["ask"] = async (target, message, chain) => {
     const result = await runBotTurn({
       ...opts,
@@ -118,16 +160,20 @@ export async function runBotTurn(opts: BotTurnOpts): Promise<BotTurnResult> {
   for (const [index, cand] of candidates.entries()) {
     const capLeft = capMs === undefined ? undefined : capMs - clock.activeMs();
     if (capLeft !== undefined && capLeft <= 0) break;
+    // A provider that ran out during this turn is skipped for the rest of it, not tried again.
+    if (isProviderHeld(providerOf(cand))) continue;
     const attemptStart = Date.now();
     const model = cand.replace(/^pool:/, "");
     let attemptFirst: number | undefined;
     try {
-      const prof = resolveBotProfileTools((bot as { profile?: BotProfile }).profile, bot.webSearch);
+      const prof = resolveBotProfileTools(bot.profile, bot.webSearch);
       out = await runPoolTurn(promptText, cand, {
-        turbo: approval === "turbo" && !opts.askedBy && bot.mode === "repo",
+        // Turbo would act without asking, so a bot that only reads never runs in it.
+        turbo: approval === "turbo" && !opts.askedBy && bot.mode === "repo" && !readsAllRepos,
         approval,
         onApproval: askPhone,
         chatOnly: Boolean(opts.askedBy) || (bot.mode === "chat" && prof.chatOnly),
+        readOnly: readsAllRepos,
         cwd: bot.mode === "chat" ? botFilesDir(bot.id) : undefined,
         webTools: bot.webSearch !== false,
         chatKey: opts.askedBy ? undefined : `bot:${bot.id}`,
@@ -137,16 +183,18 @@ export async function runBotTurn(opts: BotTurnOpts): Promise<BotTurnResult> {
         images: opts.images,
         onModelCall: () => {
           modelCalls += 1;
-          report({ phase: "waiting", since: Date.now(), text: "", model });
+          report({ phase: "waiting", since: Date.now(), text: "", model, thinking: "" });
         },
         onEvent: (event) => {
           if (event.kind !== "thought") return;
-          if (event.part === "thinking") {
-            if (live.phase === "waiting") report({ ...live, phase: "thinking", since: Date.now() });
-            return;
-          }
           const text = typeof event.text === "string" ? event.text : "";
           if (!text) return;
+          if (event.part === "thinking") {
+            const base: LiveBotReply =
+              live.phase === "waiting" ? { ...live, phase: "thinking", since: Date.now() } : live;
+            report({ ...base, thinking: appendThinking(base.thinking, text) });
+            return;
+          }
           const base: LiveBotReply =
             live.phase === "writing" ? live : { ...live, phase: "writing", since: Date.now() };
           report({ ...base, text: base.text + text });
@@ -173,6 +221,10 @@ export async function runBotTurn(opts: BotTurnOpts): Promise<BotTurnResult> {
         detail: refusal ? refusal.detail : lastErr.slice(0, 600),
         ms: Date.now() - attemptStart,
       });
+      if (isProviderExhausted(lastErr)) {
+        noteProviderExhausted(providerOf(cand));
+        botLog.warn("bot provider is out of balance, holding it", { provider: providerOf(cand) });
+      }
       if (!bot.model) noteModelFailure(bot.id, model, refusal?.status);
       if (refusal)
         botLog.warn("bot model refused the call", {
@@ -222,15 +274,25 @@ export async function runBotTurn(opts: BotTurnOpts): Promise<BotTurnResult> {
         stopReason: out.stopReason,
         heldFor: out.heldFor,
         fromVenice: false,
+        thinking: live.thinking || undefined,
         documents,
         timing: timingNow(out.model, out.steps.length),
       },
     };
   }
-  const direct = await askVeniceDirect({
-    prompt: promptText,
-    ...(capMs === undefined ? {} : { timeoutMs: capMs - clock.activeMs() }),
-  });
+  // A local-only bot never leaves the computer, so Venice and the subscriptions are not asked for it.
+  const veniceSpent = isProviderHeld("venice");
+  const direct = bot.localOnly
+    ? { ok: false as const, error: "this bot is local-only" }
+    : veniceSpent
+      ? { ok: false as const, error: "Venice is out of balance, so it was not asked again" }
+      : await askVeniceDirect({
+          prompt: promptText,
+          ...(capMs === undefined ? {} : { timeoutMs: capMs - clock.activeMs() }),
+        });
+  if (!direct.ok && !veniceSpent && isProviderExhausted(direct.error)) {
+    noteProviderExhausted("venice");
+  }
   if (direct.ok) {
     return {
       ok: true,
@@ -246,9 +308,55 @@ export async function runBotTurn(opts: BotTurnOpts): Promise<BotTurnResult> {
       },
     };
   }
+  // The subscriptions' command-line legs, then the local Ollama model. Neither needs the pool or Venice, so a bot
+  // (and a schedule, which must run) still gets a reply when both are out of balance.
+  const failures = [`Venice could not answer either: ${direct.error}`];
+  const fallbackReply = (text: string, model: string, why: string): BotTurnResult => ({
+    ok: true,
+    reply: {
+      text,
+      model,
+      why,
+      usage: { inputTokens: 0, outputTokens: 0, costUsd: 0 },
+      stopReason: "stop",
+      fromVenice: false,
+      documents,
+      timing: timingNow(model, 0),
+    },
+  });
+  const timeLeft = () => (capMs === undefined ? undefined : capMs - clock.activeMs());
+  const legsLeft = timeLeft();
+  if (!bot.localOnly && (legsLeft === undefined || legsLeft > 0)) {
+    const legs = await askCliLegs({
+      prompt: promptText,
+      cwd: botFilesDir(bot.id),
+      ...(legsLeft === undefined ? {} : { timeoutMs: legsLeft }),
+    });
+    if (legs.ok) {
+      return fallbackReply(
+        legs.text,
+        legs.model,
+        `Pool failed (${lastErr || "none"}), ${legs.model} answered.`,
+      );
+    }
+    failures.push(`Subscription legs: ${legs.error}`);
+  }
+  const localLeft = timeLeft();
+  const local = await askOllamaDirect({
+    prompt: promptText,
+    ...(localLeft === undefined ? {} : { timeoutMs: Math.max(1, localLeft) }),
+  });
+  if (local.ok) {
+    return fallbackReply(
+      local.text,
+      local.model,
+      `Pool failed (${lastErr || "none"}), the local model answered.`,
+    );
+  }
+  failures.push(`Ollama: ${local.error}`);
   return {
     ok: false,
-    error: `${lastErr || "all candidate models failed"}. Venice could not answer either: ${direct.error}`,
+    error: `${lastErr || "all candidate models failed"}. ${failures.join(". ")}`,
     timing: timingNow(undefined, 0),
   };
 }

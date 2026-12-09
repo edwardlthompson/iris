@@ -131,7 +131,8 @@ describe("the live view keeps its foot bar at a fixed height", () => {
 describe("the Bots tab and the page agree on their calls", () => {
   // The methods the tab hands back to the page: the lines `    name(…) {` inside its return object.
   const tabReturn = botsTab.slice(botsTab.lastIndexOf("  return {"));
-  const tabMethods = [...tabReturn.matchAll(/^ {4}(\w+)\(/gm)].map((m) => m[1]);
+  // Both `name(…) {` methods and shorthand `name,` properties count as methods the tab hands back.
+  const tabMethods = [...tabReturn.matchAll(/^ {4}(\w+)(?:\(|,$)/gm)].map((m) => m[1]);
   // The action object the page passes to createBotsTab.
   const actionsStart = boot.indexOf('createBotsTab(document.getElementById("botsView"), {');
   const actionsBlock = boot.slice(actionsStart, boot.indexOf("\n});", actionsStart));

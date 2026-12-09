@@ -36,6 +36,11 @@ export function repoTurnBusy(repoPath: string): boolean {
   return running.has(key(repoPath));
 }
 
+/** True while a turn runs in any repo. A host restart stops every turn, so it checks this first. */
+export function anyRepoTurnBusy(): boolean {
+  return running.size > 0;
+}
+
 /** Calls the listener each time a repo goes from busy to idle. Returns the function that stops it. */
 export function onRepoIdle(listener: (repoPath: string) => void): () => void {
   idleListeners.add(listener);

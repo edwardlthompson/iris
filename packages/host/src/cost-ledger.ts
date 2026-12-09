@@ -66,7 +66,7 @@ export function recordCostEntry(entry: CostLedgerEntry, filePath = DEFAULT_LEDGE
     kind: entry.kind,
     targetId: String(entry.targetId || "unknown"),
     targetLabel: String(entry.targetLabel || entry.targetId || "unknown"),
-    model: entry.model ? String(entry.model) : undefined,
+    ...(entry.model ? { model: String(entry.model) } : {}),
     inputTokens: Math.max(0, Number(entry.inputTokens || 0)),
     outputTokens: Math.max(0, Number(entry.outputTokens || 0)),
     costUsd: Math.max(0, Number(entry.costUsd || 0)),

@@ -93,8 +93,11 @@ function push(item) {
   items.push({ id: ++seq, at: Date.now(), ...item });
 }
 
-/** Adds live events from the host, in arrival order. Returns true when the stream changed. */
-export function applyAgentEvents(events) {
+/**
+ * Adds live events from the host, in arrival order. Returns true when the stream changed. onApplied, when given,
+ * is called with each event that was added (not a repeat), so the Live view can read it aloud once.
+ */
+export function applyAgentEvents(events, onApplied) {
   let changed = false;
   for (const ev of events || []) {
     if (!fresh(ev)) continue;
@@ -179,6 +182,7 @@ export function applyAgentEvents(events) {
         continue;
     }
     changed = true;
+    onApplied?.(ev);
   }
   return changed;
 }

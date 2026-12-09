@@ -24,6 +24,7 @@ import { applyUsageHolds, familyOf } from "./quota-holds.js";
 import { readActionsMinutes } from "./actions-minutes.js";
 import { claudeUsageRow } from "./claude-usage-row.js";
 import { fetchVeniceLiveInventory, veniceMeterFromBalance } from "./venice-featured.js";
+import { probePoolStatus } from "./pool-runtime.js";
 import { readVeniceKey } from "./venice-key.js";
 import {
   chooseVeniceModels,
@@ -45,7 +46,7 @@ export const LEG_CATALOG = [
   },
   {
     id: "cursor",
-    label: "Cursor",
+    label: "Grok Build",
     setup: "Install the Cursor CLI and sign in. Setup sheet does both for you.",
   },
   {
@@ -160,6 +161,25 @@ let usageCache: {
   grokQuota: UsageResult | null;
 } | null = null;
 
+async function commandExists(bin: string): Promise<boolean> {
+  try {
+    const tool = process.platform === "win32" ? "where.exe" : "which";
+    await execFileAsync(tool, [bin], { timeout: 600, windowsHide: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function probeLiteLlm(): Promise<boolean> {
+  try {
+    const st = await probePoolStatus({ fresh: true });
+    return st.connected;
+  } catch {
+    return false;
+  }
+}
+
 export async function snapshotLegs() {
   const ide = processNameProbe(listProcessNames);
   const antiUp = await antigravityReachable();
@@ -171,17 +191,36 @@ export async function snapshotLegs() {
   // Usage ping: re-read the installed Claude Code version (so an updated CLI is used) and force
   // one live usage request, rather than a stale reading from the last host start.
   const claudeUse = await pingClaudeUsage().catch(() => null);
-  const claudeAuthed = claude.loggedIn || hasClaudeCredentials() || Boolean(claudeUse);
+  const claudeAuthed = Boolean(claude.loggedIn || hasClaudeCredentials() || claudeUse);
   const cursor = await probeCursorLeg(ide, cursorCredits());
   const flags = candidacyFlags(cursor);
   const credits = await cursorCredits().snapshot();
+  const veniceKey = readVeniceKey();
   // Cursor and Antigravity answer through their command-line tools now. An open window is not needed.
-  const [cursorCli, antigravityCli, grokCli, ollamaModels] = await Promise.all([
+  const [
+    cursorCli,
+    antigravityCli,
+    grokCli,
+    ollamaModels,
+    veniceLive,
+    liteLlmUp,
+    opencodeBin,
+    aiderBin,
+    clineBin,
+  ] = await Promise.all([
     cliLegReadiness("cursor"),
     cliLegReadiness("antigravity"),
     cliLegReadiness("grok"),
     probeOllamaModels(),
+    veniceKey ? fetchVeniceLiveInventory(veniceKey).catch(() => null) : Promise.resolve(null),
+    veniceKey ? probeLiteLlm() : Promise.resolve(false),
+    commandExists("opencode"),
+    commandExists("aider"),
+    commandExists("cline"),
   ]);
+  const veniceHasBalance =
+    veniceLive == null || (veniceLive.usdBalance ?? 0) > 0 || (veniceLive.diemBalance ?? 0) > 0;
+  const veniceHealthy = Boolean(veniceKey) && liteLlmUp && veniceHasBalance;
   const legs = LEG_CATALOG.map((meta) => {
     if (meta.id === "cursor") {
       return {
@@ -197,7 +236,7 @@ export async function snapshotLegs() {
             ? "auth_lost"
             : "cli_not_ready",
         authLost: Boolean(cursorCli.authLost),
-        model: cursorCli.ready ? "Auto" : null,
+        model: cursorCli.ready ? "via Cursor CLI" : null,
         rank: cursorCli.ready ? 40 : 0,
         enabled: cursorCli.ready,
         connected: cursorCli.ready,
@@ -242,15 +281,23 @@ export async function snapshotLegs() {
       };
     }
     if (meta.id === "venice") {
-      const on = Boolean(readVeniceKey());
+      const configured = Boolean(veniceKey);
+      const on = veniceHealthy;
+      const authLost = configured && !on;
+      const reason = !configured ? "not_configured" : !liteLlmUp ? "proxy_down" : "no_credits";
       return {
         id: meta.id,
         label: meta.label,
-        setup: meta.setup,
-        hasCredentials: on,
-        quotaOk: on,
+        setup: !configured
+          ? meta.setup
+          : !liteLlmUp
+            ? "LiteLLM proxy (:4000) is offline · tap Reconnect"
+            : "Venice balance depleted · recharge to reconnect",
+        hasCredentials: configured,
+        quotaOk: veniceHasBalance,
         available: on,
-        disabledReason: on ? undefined : "not_configured",
+        disabledReason: on ? undefined : reason,
+        authLost,
         model: on ? "Venice Pool (LiteLLM)" : null,
         rank: on ? 40 : 0,
         enabled: on,
@@ -267,6 +314,7 @@ export async function snapshotLegs() {
         quotaOk: on,
         available: on,
         disabledReason: on ? undefined : "not_configured",
+        authLost: false,
         model: on ? "OpenAI Codex" : null,
         rank: on ? 20 : 0,
         enabled: on,
@@ -274,15 +322,19 @@ export async function snapshotLegs() {
       };
     }
     if (meta.id === "opencode" || meta.id === "aider" || meta.id === "cline") {
-      const on = Boolean(process.env.DEEPSEEK_API_KEY?.trim() || readVeniceKey());
+      const hasBin =
+        meta.id === "opencode" ? opencodeBin : meta.id === "aider" ? aiderBin : clineBin;
+      const hasApi = Boolean(process.env.DEEPSEEK_API_KEY?.trim() || veniceHealthy);
+      const on = hasBin && hasApi;
       return {
         id: meta.id,
         label: meta.label,
-        setup: meta.setup,
-        hasCredentials: on,
-        quotaOk: on,
+        setup: !hasBin ? meta.setup : "DeepSeek / Venice not active · tap Reconnect",
+        hasCredentials: hasApi,
+        quotaOk: hasApi,
         available: on,
-        disabledReason: on ? undefined : "not_configured",
+        disabledReason: on ? undefined : !hasBin ? "not_installed" : "not_configured",
+        authLost: hasBin && !hasApi,
         model: on ? "DeepSeek / Venice" : null,
         rank: on ? 18 : 0,
         enabled: on,
@@ -372,8 +424,8 @@ export async function snapshotLegs() {
             {
               id: "cursor",
               program: "cursor",
-              label: "Cursor",
-              name: "Cursor",
+              label: "Grok Build",
+              name: "Grok Build",
               models: "From Cursor account",
               h5Left: cursorQuota.h5Left,
               d7Left: cursorQuota.d7Left,
@@ -411,8 +463,6 @@ export async function snapshotLegs() {
       h5Disabled: true,
     });
   }
-  const veniceKey = readVeniceKey();
-  const veniceLive = veniceKey ? await fetchVeniceLiveInventory(veniceKey).catch(() => null) : null;
   // The live list is saved, so a Venice outage keeps the models this key reaches on the ladder. Without it the
   // pool would fall back to a short list with no Anthropic, OpenAI or Google models.
   const veniceLiveIds = veniceLive?.models ?? [];

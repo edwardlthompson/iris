@@ -266,3 +266,35 @@ export async function installLocalModel(
     });
   });
 }
+
+/** Remove a pulled model with `ollama rm`. Only plain Ollama tags are accepted, never a path or flag. */
+export async function uninstallLocalModel(
+  modelId: string,
+): Promise<{ ok: boolean; message: string }> {
+  if (!/^[a-z0-9][a-z0-9._:/-]{0,120}$/i.test(modelId)) {
+    return { ok: false, message: "Invalid model id." };
+  }
+  const exe = findOllamaExe();
+  if (!exe) return { ok: false, message: "Ollama is not installed." };
+  return new Promise((resolve) => {
+    const child = spawn(exe, ["rm", modelId], {
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let tail = "";
+    const grab = (buf: Buffer) => {
+      const text = buf.toString("utf8").trim();
+      if (text) tail = text.slice(-200);
+    };
+    child.stdout?.on("data", grab);
+    child.stderr?.on("data", grab);
+    child.on("error", (err) => resolve({ ok: false, message: err.message }));
+    child.on("close", (code) =>
+      resolve(
+        code === 0
+          ? { ok: true, message: `${modelId} removed.` }
+          : { ok: false, message: tail || `Exited with code ${code}` },
+      ),
+    );
+  });
+}

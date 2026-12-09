@@ -11,25 +11,23 @@ const WINDOWS = [
   { key: "all", label: "All Recorded History" },
 ];
 
+/** The spend categories the host reports (packages/host/src/cost-ledger.ts). */
+const HOST_SPEND_CATS = ["repos", "chats", "bots", "images"];
+
+/** The spend categories, then Iris's own benchmarks. */
 const CATS = [
-  { key: "models", label: "Models" },
   { key: "repos", label: "Repos" },
-  { key: "sources", label: "Sources" },
-  { key: "workflows", label: "Workflows" },
-  { key: "tools", label: "Tools" },
-  { key: "turns", label: "Turns" },
-  { key: "budget", label: "Budget" },
+  { key: "chats", label: "Chats" },
+  { key: "bots", label: "Bots" },
+  { key: "images", label: "Image Generator" },
   { key: "bench", label: "Benchmarks" },
 ];
 
 const CAT_TITLES = {
-  models: "Model / Cost / Usage / Performance Leaderboard",
-  repos: "Repo / Cost / Usage / Performance Leaderboard",
-  sources: "Source / Cost / Usage / Performance Leaderboard",
-  workflows: "Workflow / Cost / Usage / Performance Leaderboard",
-  tools: "Tool / Cost / Usage / Performance Leaderboard",
-  turns: "Turns / Cost / Usage / Performance Leaderboard",
-  budget: "Budget Guardrails & Savings",
+  repos: "Repo / Cost / Usage Leaderboard",
+  chats: "Chat / Cost / Usage Leaderboard",
+  bots: "Bot / Cost / Usage Leaderboard",
+  images: "Image Generator / Cost / Usage Leaderboard",
   bench: "Iris Self-Benchmarking (Empirical Pass Rate & Avg Cost)",
 };
 
@@ -108,14 +106,22 @@ function windowLabel(win) {
   return WINDOWS.find((w) => w.key === win)?.label || "Weekly";
 }
 
+/** The window's totals as the host sends them: windows[win].totals. */
+function windowTotals(report, win) {
+  const t = report?.windows?.[win]?.totals || {};
+  return {
+    costUsd: Number(t.costUsd || 0),
+    turns: Number(t.turns || 0),
+    tokens: Number(t.inputTokens || 0) + Number(t.outputTokens || 0),
+  };
+}
+
 function statsHtml(report, win) {
-  const stats = report?.stats?.[win] || {};
+  const t = windowTotals(report, win);
   const fields = [
-    ["Total Cost", fmtUsd(stats.costUsd)],
-    ["Turns / Runs", `${fmtInt(stats.turns)} / ${fmtInt(stats.runs)}`],
-    ["Tokens", fmtInt(stats.tokens)],
-    ["Cache Read", fmtInt(stats.cacheRead)],
-    ["Cache Write", fmtInt(stats.cacheWrite)],
+    ["Total Cost", fmtUsd(t.costUsd)],
+    ["Turns / Runs", fmtInt(t.turns)],
+    ["Tokens", fmtInt(t.tokens)],
   ];
   return `<div class="costLbStats">` +
     fields
@@ -139,42 +145,22 @@ function categoryTableHtml(report, win, cat) {
       .join("");
     return `<div class="mdTable costLbTable"><table><thead><tr><th>Model</th><th class="num">Runs</th><th class="num">Pass Rate</th><th class="num">Avg Steps</th><th class="num">Avg Cost</th></tr></thead><tbody>${bRows}</tbody></table></div>`;
   }
-  const catData = report?.breakdowns?.[win] || {};
-  const rowMap = {
-    models: catData.by_model || [],
-    repos: catData.by_repo || [],
-    sources: catData.by_source || [],
-    workflows: catData.by_workflow || [],
-    tools: catData.by_tool || [],
-    turns: catData.turns || [],
-    budget: catData.budget || [],
-  };
-  const rows = rowMap[cat] || [];
-  const head =
-    cat === "turns"
-      ? ["Turn", "Cost", "Tokens", "Model"]
-      : cat === "budget"
-        ? ["Period", "Spent", "Cap", "Saved"]
-        : ["Name", "Cost", "Turns", "Tokens"];
-  const cols = head.length;
+  const rows = HOST_SPEND_CATS.includes(cat) ? report?.windows?.[win]?.[cat] || [] : [];
+  const head = ["Name", "Cost", "Turns", "Tokens"];
   if (!rows.length) {
-    return `<div class="mdTable costLbTable"><table><thead><tr>${head.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody><tr><td class="empty" colspan="${cols}">No recorded activity for this window.</td></tr></tbody></table></div>`;
+    return `<div class="mdTable costLbTable"><table><thead><tr>${head.map((h, i) => `<th${i > 0 ? ' class="num"' : ""}>${esc(h)}</th>`).join("")}</tr></thead><tbody><tr><td class="empty" colspan="${head.length}">No recorded activity for this window.</td></tr></tbody></table></div>`;
   }
   const body = rows
     .map((r) => {
-      if (cat === "turns") {
-        return `<tr><td>${esc(r.label ?? r.turn ?? "")}</td><td class="num">${esc(fmtUsd(r.costUsd))}</td><td class="num">${esc(fmtInt(r.tokens))}</td><td>${esc(r.model ?? "")}</td></tr>`;
-      }
-      if (cat === "budget") {
-        return `<tr><td>${esc(r.label ?? r.period ?? "")}</td><td class="num">${esc(fmtUsd(r.spentUsd))}</td><td class="num">${esc(fmtUsd(r.capUsd))}</td><td class="num">${esc(fmtUsd(r.savedUsd))}</td></tr>`;
-      }
-      return `<tr><td>${esc(r.label ?? r.name ?? "")}</td><td class="num">${esc(fmtUsd(r.costUsd))}</td><td class="num">${esc(fmtInt(r.turns))}</td><td class="num">${esc(fmtInt(r.tokens))}</td></tr>`;
+      const tokens = Number(r.inputTokens || 0) + Number(r.outputTokens || 0);
+      const models = Array.isArray(r.models) && r.models.length ? `<div class="hint">${esc(r.models.slice(0, 3).join(", "))}</div>` : "";
+      return `<tr><td>${esc(r.targetLabel || r.targetId || "")}${models}</td><td class="num">${esc(fmtUsd(r.costUsd))}</td><td class="num">${esc(fmtInt(r.turns))}</td><td class="num">${esc(fmtInt(tokens))}</td></tr>`;
     })
     .join("");
   return `<div class="mdTable costLbTable"><table><thead><tr>${head.map((h, i) => `<th${i > 0 ? ' class="num"' : ""}>${esc(h)}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table></div>`;
 }
 
-function leaderboardSectionHtml(report, win, cat) {
+export function leaderboardSectionHtml(report, win, cat) {
   const winTabs = WINDOWS.map(
     (w) => `<button type="button" class="costLbTab${win === w.key ? " on" : ""}" data-win="${w.key}">${esc(w.label)}</button>`,
   ).join("");
@@ -198,7 +184,7 @@ function leaderboardSectionHtml(report, win, cat) {
 export function showCostsSheet(
   summary = {},
   report = null,
-  { activeTab = "budget", win = "weekly", cat = "models", actions = {}, onRefresh, onStateChange } = {},
+  { activeTab = "budget", win = "weekly", cat = "repos", actions = {}, onRefresh, onStateChange } = {},
 ) {
   const replay = actions.replay || null;
   const tabs = [

@@ -102,21 +102,28 @@ export function autoModelForPreset(preset, lastAuto, _activeLeg, models) {
   return PRESET_MODEL[preset] || PRESET_MODEL.balanced;
 }
 
-export function showLegsSheet(legs, { activeLeg, localModels = [], onAdd, onInstallLocal } = {}) {
+export function showLegsSheet(
+  legs,
+  { activeLeg, preset = "auto", localModels = [], onAdd, onInstallLocal, onUninstallLocal } = {},
+) {
+  const autoMode = preset !== "manual";
   const rows = sortAlpha(legs || [], (l) => l.label || l.id)
     .map((l) => {
       const on = l.connected || l.enabled;
-      const bad = !on && Boolean(l.authLost);
-      const isCur = l.id === activeLeg;
+      const isCur = on && (autoMode || l.id === activeLeg);
       const sub = on
         ? l.model
-          ? `${isCur ? "Active" : "Connected"} · ${l.model}`
-          : isCur ? "Active" : "Connected"
-        : bad
-          ? "Authorization lost · tap Reauthorize"
-          : l.setup || "Not configured";
-      const tag = on ? (isCur ? '<span class="tag">Active</span>' : "") : bad ? '<span class="tag bad">Reauthorize</span>' : '<span class="tag">Add</span>';
-      return `<button type="button" class="opt${isCur ? " cur" : ""}" data-leg="${esc(l.id)}"><span class="dot${on ? " ok" : bad ? " bad" : ""}"></span><span class="lbl">${esc(l.label || l.id)}<span class="sub">${esc(sub)}</span></span>${tag}</button>`;
+          ? `${isCur ? (autoMode ? "Active (Auto)" : "Active") : "Connected"} · ${l.model}`
+          : isCur ? (autoMode ? "Active (Auto)" : "Active") : "Connected"
+        : l.authLost
+          ? l.setup || "Authorization lost · tap Reauthorize"
+          : l.setup || "Not connected";
+      const tag = on
+        ? isCur
+          ? '<span class="tag">Active ✓</span>'
+          : ""
+        : `<span class="tag bad">${l.authLost ? "Reauthorize" : "Reconnect"}</span>`;
+      return `<button type="button" class="opt${isCur ? " cur" : ""}" data-leg="${esc(l.id)}"><span class="dot${on ? " ok" : " bad"}"></span><span class="lbl">${esc(l.label || l.id)}<span class="sub">${esc(sub)}</span></span>${tag}</button>`;
     })
     .join("");
   const localHtml = localModels.length
@@ -126,8 +133,13 @@ export function showLegsSheet(legs, { activeLeg, localModels = [], onAdd, onInst
         .map(
           (m) =>
             `<div class="uxSplitRow">` +
-            `<span class="uxTrunc"><b>${esc(m.label)}</b> <small>Score ${esc(m.backrestScore)} · ${esc(m.vramGb)}GB VRAM${m.isBestFallback ? " · Best Fallback" : ""}</small></span>` +
-            `<button type="button" class="opt uxInlineBtn" data-install-local="${esc(m.id)}">Install</button>` +
+            `<span class="uxTrunc">${m.installed ? '<span class="dot ok" style="display:inline-block;margin-right:6px;vertical-align:middle"></span>' : ""}<b>${esc(m.label)}</b> <small>Score ${esc(m.backrestScore)} · ${esc(m.vramGb)}GB VRAM${m.isBestFallback ? " · Best Fallback" : ""}</small></span>` +
+            (m.installed
+              ? `<span class="tag" style="color:#4ade80;border-color:rgba(74,222,128,.45)">Installed ✓</span>` +
+                `<button type="button" class="opt uxInlineBtn" data-uninstall-local="${esc(m.id)}">Uninstall</button>`
+              : m.feasible
+                ? `<button type="button" class="opt uxInlineBtn" data-install-local="${esc(m.id)}">Install</button>`
+                : `<span class="tag bad">Too big for this card</span>`) +
             `</div>`,
         )
         .join("")
@@ -136,6 +148,19 @@ export function showLegsSheet(legs, { activeLeg, localModels = [], onAdd, onInst
   bindSheet("data-leg", onAdd);
   document.getElementById("sheet")?.querySelectorAll("[data-install-local]").forEach((b) =>
     b.addEventListener("click", () => onInstallLocal?.(b.getAttribute("data-install-local"))),
+  );
+  // Removing a model is two taps: the first arms the button, the second removes it.
+  document.getElementById("sheet")?.querySelectorAll("[data-uninstall-local]").forEach((b) =>
+    b.addEventListener("click", () => {
+      if (b.dataset.armed !== "1") {
+        b.dataset.armed = "1";
+        b.textContent = "Tap again to remove";
+        return;
+      }
+      b.disabled = true;
+      b.textContent = "Removing…";
+      onUninstallLocal?.(b.getAttribute("data-uninstall-local"));
+    }),
   );
 }
 
@@ -580,7 +605,7 @@ export function showModelSheet(
   const legTabs = [
     ["all", `All (${ranked.length})`],
     ["antigravity", "Antigravity"],
-    ["cursor", "Cursor"],
+    ["cursor", "Grok Build"],
     ["claude", "Claude"],
   ].map(([k, lbl]) => {
     const cnt = k === "all" ? ranked.length : ranked.filter((m) => m.leg === k).length;

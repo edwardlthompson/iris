@@ -108,6 +108,9 @@
         <div id="panePreviewView"></div>
         <div id="panePicker">
           <div class="ppRow">
+            <select id="paneRepoSelect" aria-label="Browse repo (read-only)" title="Browse any local repo (read-only)" style="max-width:150px;padding:6px 8px;border-radius:8px;border:1px solid #3c3c3c;background:#1e1e1e;color:#e5e5e5;font-size:12px">
+              <option value="">Current repo</option>
+            </select>
             <input
               id="panePickInput"
               placeholder="Search files…"
@@ -335,6 +338,8 @@
       <div id="msg" aria-live="polite"></div>
     </footer>
 
+    <div id="restartBanner" role="status" aria-live="polite" hidden></div>
+
     <div id="shade"></div>
     <div id="sheet" role="dialog" aria-modal="true"></div>
 
@@ -376,6 +381,6 @@
     </div>
 
     <script type="module" src="./shell.js?v=85"></script>
-    <script type="module" src="./boot.js?v=90"></script>
+    <script type="module" src="./boot.js?v=92"></script>
   </body>
 </html>

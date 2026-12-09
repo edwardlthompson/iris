@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { WebSocket } from "ws";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openText, proofFor, sealText, sessionKeyFor } from "@iris/relay-core";
+import { clearProviderHolds } from "./bot-provider-holds.js";
 import { readBotThread } from "./bot-threads.js";
 import { saveBot } from "./bots-schedules.js";
 import { createControlHandler, type ControlDeps } from "./control.js";
@@ -15,6 +16,12 @@ import { askVeniceDirect } from "./venice-direct.js";
 
 // The control handler starts Claude Code's permission watch and never stops it. The watch writes a heartbeat into
 // IRIS_HOME every half second, and this file removes that folder after each test. This stub keeps the watch from running.
+// The subscription and Ollama fallbacks would probe this computer's real tools. Tests answer "no" here.
+vi.mock("./bot-fallback-legs.js", () => ({
+  askCliLegs: vi.fn(async () => ({ ok: false, error: "fallbacks are off in tests" })),
+  askOllamaDirect: vi.fn(async () => ({ ok: false, error: "fallbacks are off in tests" })),
+}));
+
 vi.mock("./permission-bridge.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./permission-bridge.js")>()),
   startPermissionWatch: () => ({ stop: () => {} }),
@@ -71,6 +78,7 @@ describe("bot_run falls back to Venice when the LiteLLM pool cannot answer", () 
     process.env.IRIS_HOME = root; // bots and their threads are stored under IRIS_HOME
     vi.mocked(runPoolTurn).mockReset();
     vi.mocked(askVeniceDirect).mockReset();
+    clearProviderHolds(); // a spent Venice in one test must not hide the Venice fallback in the next
   });
 
   afterEach(() => {

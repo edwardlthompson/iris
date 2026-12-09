@@ -1,0 +1,83 @@
+import { spawn } from "node:child_process";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { RESTART_HELPER_SCRIPT, scheduleHostRestart } from "./host-restart.js";
+
+describe("scheduleHostRestart", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("starts the detached helper with the old pid, the CLI and the folder, then stops after the delay", () => {
+    const unref = vi.fn();
+    const spawnFn = vi.fn(() => ({ unref }));
+    const stop = vi.fn();
+
+    scheduleHostRestart({
+      pid: 4242,
+      cli: "C:/iris/dist/cli.js",
+      cwd: "C:/iris",
+      stop,
+      spawn: spawnFn,
+    });
+
+    expect(spawnFn).toHaveBeenCalledTimes(1);
+    const [command, args, options] = spawnFn.mock.calls[0] as unknown as [
+      string,
+      string[],
+      Record<string, unknown>,
+    ];
+    expect(command).toBe(process.execPath);
+    expect(args[0]).toBe("-e");
+    expect(args[1]).toBe(RESTART_HELPER_SCRIPT);
+    expect(args.slice(2)).toEqual(["4242", "C:/iris/dist/cli.js", "C:/iris"]);
+    expect(options).toMatchObject({ detached: true, stdio: "ignore", windowsHide: true });
+    expect(unref).toHaveBeenCalled();
+
+    expect(stop).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(500);
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("restart helper script", () => {
+  it("waits for the old process to exit, then starts the CLI again in the given folder", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "iris-restart-"));
+    try {
+      const marker = join(dir, "started.txt");
+      const cli = join(dir, "fake-cli.cjs");
+      await writeFile(
+        cli,
+        `require("node:fs").writeFileSync(${JSON.stringify(marker)}, process.cwd());`,
+        "utf8",
+      );
+      // The "old host": alive for about 1.5 s, then exits.
+      const old = spawn(process.execPath, ["-e", "setTimeout(() => {}, 1500)"], {
+        stdio: "ignore",
+      });
+      const oldExited = new Promise((resolve) => old.once("exit", resolve));
+
+      const helper = spawn(
+        process.execPath,
+        ["-e", RESTART_HELPER_SCRIPT, String(old.pid), cli, dir],
+        { detached: true, stdio: "ignore", windowsHide: true },
+      );
+      helper.unref();
+
+      await oldExited;
+      let text = "";
+      for (let i = 0; i < 60 && !text; i++) {
+        await new Promise((r) => setTimeout(r, 250));
+        text = await readFile(marker, "utf8").catch(() => "");
+      }
+      expect(text).toBe(dir);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 20_000);
+});

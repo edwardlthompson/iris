@@ -1,4 +1,5 @@
 import { loadQueue, saveQueue } from "./queue-store.js";
+import { createVoiceEngines } from "./voice-engines-controller.js";
 import {
   bindShell,
   closeSheet,
@@ -13,6 +14,13 @@ import {
   setStatusMsg,
   setUnread,
 } from "./shell.js";
+import {
+  hostRestartFailureText,
+  hostRestartStep,
+  RESTART_RECONNECT_TRIES,
+  restartBannerText,
+  restartReconnectDelay,
+} from "./host-restart-model.js";
 import { notificationOptions, showDesktopPermissions } from "./desktop-permissions.js";
 import { imageNoticeBody, turnNoticeBody } from "./notify-text.js";
 import { paintSlashPreview, resolveClientSlash } from "./slash-preview.js";
@@ -350,6 +358,13 @@ const botsTab = createBotsTab(document.getElementById("botsView"), {
     setStatusMsg("Running routine…");
   },
   onNotice: (text, err) => setStatusMsg(text, err),
+  // The routing tiers a bot form shows are the coding chat's own list, so a switch in either place is one switch.
+  onTiers: (off) => {
+    disabledTiers = cleanDisabledTiers(off);
+    localStorage.setItem("iris.disabledTiers", JSON.stringify(disabledTiers));
+    pushTiers();
+    botsTab.setTiers(disabledTiers);
+  },
   // Share to chat: the bot reply goes into the coding chat draft. Dual pane keeps the bot beside the chat;
   // a full-screen Bots tab switches to the chat so the draft can be read and sent.
   onShareToChat: (text) => {
@@ -369,7 +384,7 @@ let lastCostReplay = null;
 let lastWorkspaceScan = null;
 let activeCostsTab = "budget";
 let activeCostsWin = "weekly";
-let activeCostsCat = "models";
+let activeCostsCat = "repos";
 let briefingDismissed = true;
 
 function hostOpen() {
@@ -519,6 +534,12 @@ function flushQueue() {
 }
 
 let ws = null;
+/** The Voices sheet and its host messages. Sends through the open socket. */
+const voiceEngines = createVoiceEngines({
+  send: (msg) => ws?.send(JSON.stringify(msg)),
+  setStatus: (text, isError) => setStatusMsg(text, isError),
+});
+window.addEventListener("iris:voices-open", () => voiceEngines.open());
 /** The host's remote-access status (RemoteStatus), from the paired, status and remote_access messages. */
 let remoteStatus = null;
 /** The repo's commands with their descriptions, from the host (slash_commands). Null until the first list arrives. */
@@ -551,6 +572,7 @@ let disabledTiers = (() => {
     return [];
   }
 })();
+botsTab.setTiers(disabledTiers);
 let lastAutoModel = null;
 let activeChatId = null;
 let lastChatMsg = null;
@@ -578,13 +600,14 @@ const pickerQuery = () => document.getElementById("panePickInput")?.value || "";
 const paintPicker = () =>
   renderFileHits(editorTabs, pickerQuery(), { onFocus: pickFile, inventory: fileInventory });
 /** Ask the host for a file and make sure the pane can show it (live mode hides the file view). */
+let browseRepoPath = "";
 function requestFile(name) {
   if (!name) return;
   if (refreshingFile === name) refreshingFile = null;
   rememberOpen(name);
   setLiveMode(false);
   showFiles();
-  ws?.send(JSON.stringify({ type: "file", name }));
+  ws?.send(JSON.stringify({ type: "file", name, ...(browseRepoPath ? { repo: browseRepoPath } : {}) }));
   setStatusMsg(`Opening ${name}…`);
 }
 function pickFile(name) {
@@ -687,6 +710,7 @@ function applyShared(prefs) {
     pushTiers();
   }
   syncChips();
+  botsTab.setTiers(disabledTiers);
 }
 
 function pushPrefs() {
@@ -789,7 +813,7 @@ function syncLegAuthBanner() {
 function applySnap(payload) {
   legs = payload.legs || [];
   syncLegAuthBanner();
-  if (document.querySelector("#sheet h3")?.textContent === "Legs") paintLegs();
+  if (document.querySelector("#sheet.open h3")?.textContent === "Legs") paintLegs();
   models = payload.models || models;
   if (Array.isArray(payload.poolModels)) poolModels = payload.poolModels;
   if (payload.ladderPlan) ladderPlan = payload.ladderPlan;
@@ -1027,6 +1051,74 @@ function sendPrompt(text, extra = {}) {
   setStatusMsg(isManual(preset) ? `Sending · ${modelShortLabel(pickedModel)}…` : "Sending · auto…");
 }
 
+/** Set from the moment the host accepts a restart until the phone is paired again. */
+let restartingHost = false;
+let restartBannerTimer = null;
+
+/**
+ * Shows the Restart Host progress strip. The status line is clipped and hidden once paired, so this strip is the only
+ * feedback a restart gets. A non-sticky strip (success, cancel) clears itself; tapping any strip clears it.
+ */
+function showRestartBanner(text, tone = "busy", sticky = true) {
+  const el = document.getElementById("restartBanner");
+  if (!el) {
+    setStatusMsg(text, tone === "err");
+    return;
+  }
+  clearTimeout(restartBannerTimer);
+  el.textContent = text;
+  el.className = tone;
+  el.hidden = false;
+  if (!sticky) restartBannerTimer = setTimeout(hideRestartBanner, 4000);
+}
+
+function hideRestartBanner() {
+  clearTimeout(restartBannerTimer);
+  const el = document.getElementById("restartBanner");
+  if (el) el.hidden = true;
+}
+
+document.getElementById("restartBanner")?.addEventListener("click", hideRestartBanner);
+
+function sendHostRestart(force = false) {
+  if (!ws || ws.readyState !== WebSocket.OPEN) {
+    showRestartBanner("Not connected to the host. Reconnect, then try again.", "err");
+    return;
+  }
+  showRestartBanner(restartBannerText("asking"));
+  ws.send(JSON.stringify({ type: "host_restart", force }));
+}
+
+/**
+ * Waits for the host to come back, then pairs again: the saved device token first, and the saved 6-digit code if the
+ * token is refused. Tries for about a minute, since the host needs a few seconds to start.
+ */
+async function reconnectAfterHostRestart() {
+  const code = localStorage.getItem("iris.pairCode") || "";
+  for (let attempt = 0; attempt < RESTART_RECONNECT_TRIES; attempt++) {
+    await new Promise((r) => setTimeout(r, restartReconnectDelay(attempt)));
+    const token = localStorage.getItem("iris.deviceToken") || "";
+    // Nothing to pair with: the person has to enter the code again, so stop waiting.
+    if (!token && !/^\d{6}$/.test(code)) break;
+    showRestartBanner(restartBannerText("reconnecting", attempt));
+    quietResume = true;
+    let paired = false;
+    try {
+      paired = await walkRungs(savedRungs(), code, token);
+    } finally {
+      quietResume = false;
+    }
+    if (paired) {
+      restartingHost = false;
+      showRestartBanner(restartBannerText("done"), "ok", false);
+      return;
+    }
+  }
+  restartingHost = false;
+  setConnOk(false);
+  showRestartBanner("The host did not come back. Restart it on the computer, then try again.", "err");
+}
+
 function unpair() {
   localStorage.removeItem("iris.deviceToken");
   void stopNativeLink();
@@ -1220,6 +1312,14 @@ function bindSocket(socket) {
     } else if (msg.type === "reauth_leg_result") {
       applySnap(msg);
       setStatusMsg(msg.ok ? `${msg.leg} reauthorized.` : `${msg.leg}: ${msg.detail || "reauth failed"}`);
+      if (msg.openSetup) {
+        const legObj = (msg.legs || legs || []).find((l) => l.id === msg.leg) || {
+          id: msg.leg,
+          label: msg.leg,
+          setup: msg.detail || "Configure API key or start LiteLLM proxy.",
+        };
+        showAddWizard(legObj, { send: (m) => ws?.send(JSON.stringify(m)) });
+      }
     } else if (msg.type === "file") {
       if (refreshingFile && msg.name === refreshingFile) {
         // A live reload: repaint in place, quietly, and only if the reader still has that file open.
@@ -1334,6 +1434,19 @@ function bindSocket(socket) {
       paintPicker();
     } else if (msg.type === "repos") {
       paintRepo(msg.lock);
+      const sel = document.getElementById("paneRepoSelect");
+      if (sel && Array.isArray(msg.repos)) {
+        const cur = browseRepoPath || "";
+        sel.innerHTML =
+          `<option value="">${String(msg.lock?.name || "Current repo").replace(/[<>&]/g, "")} (locked)</option>` +
+          msg.repos
+            .filter((r) => r.cloned && r.path && r.path !== msg.lock?.path)
+            .map(
+              (r) =>
+                `<option value="${String(r.path).replace(/"/g, "&quot;")}"${cur === r.path ? " selected" : ""}>${String(r.name).replace(/[<>&]/g, "")} (read-only)</option>`,
+            )
+            .join("");
+      }
       if (pendingRepos) {
         pendingRepos = false;
         showRepoSheet(msg.repos || [], msg.lock?.path || "", {
@@ -1497,9 +1610,28 @@ function bindSocket(socket) {
     } else if (msg.type === "cost_leaderboard") {
       lastCostLeaderboard = msg;
       if (costsSheetVisible() && activeCostsTab === "leaderboard") renderCostsSheet();
+    } else if (msg.type === "host_restart_result") {
+      const step = hostRestartStep(msg);
+      if (step === "confirm") {
+        if (confirm("A turn is running. Restarting the host stops it. Restart anyway?")) {
+          sendHostRestart(true);
+        } else {
+          showRestartBanner(restartBannerText("cancelled"), "info", false);
+        }
+      } else if (step === "restarting") {
+        restartingHost = true;
+        showRestartBanner(restartBannerText("restarting"));
+      } else {
+        showRestartBanner(hostRestartFailureText(msg), "err");
+      }
+    } else if (voiceEngines.handle(msg)) {
+      // Voice engine messages are handled in voice-engines-controller.js.
     } else if (msg.type === "local_models_result") {
       lastLocalModels = msg.models || [];
       if (document.querySelector("#sheet.open [data-leg]")) paintLegs();
+    } else if (msg.type === "local_model_install_done" || msg.type === "local_model_uninstall_done") {
+      setStatusMsg(msg.ok ? msg.message || "Done." : msg.message || "Local model action failed.", !msg.ok);
+      ws?.send(JSON.stringify({ type: "local_models_list" }));
     } else if (msg.type === "local_model_progress") {
       const pct = Math.max(0, Math.min(100, Number(msg.pct) || 0));
       const detail = msg.detail || msg.phase || "working…";
@@ -1831,6 +1963,10 @@ function bindSocket(socket) {
     paintQueue();
     setConnOk(false);
     ws = null;
+    if (restartingHost) {
+      void reconnectAfterHostRestart();
+      return;
+    }
     const token = localStorage.getItem("iris.deviceToken") || "";
     if (!token) {
       setGateOpen(true);
@@ -1860,11 +1996,16 @@ function openLegs() {
 function paintLegs() {
   showLegsSheet(legs, {
     activeLeg,
+    preset,
     localModels: lastLocalModels,
     onInstallLocal: (modelId) => {
       showLocalInstallModal(modelId);
       ws?.send(JSON.stringify({ type: "local_model_install", modelId }));
       setStatusMsg(`Installing ${modelId}…`);
+    },
+    onUninstallLocal: (modelId) => {
+      ws?.send(JSON.stringify({ type: "local_model_uninstall", modelId }));
+      setStatusMsg(`Removing ${modelId}…`);
     },
     onAdd: (id) => {
       activeLeg = id || "cursor";
@@ -1965,6 +2106,7 @@ function openPresetPicker() {
       disabledTiers = cleanDisabledTiers(off);
       localStorage.setItem("iris.disabledTiers", JSON.stringify(disabledTiers));
       pushTiers();
+      botsTab.setTiers(disabledTiers);
     },
     onPick: (id) => {
       if (!["auto", "manual", "savings", "balanced", "performance", "max"].includes(id || ""))
@@ -2066,6 +2208,10 @@ async function openSettings() {
         ws?.send(JSON.stringify({ type: "chat", id }));
       });
     },
+    onVoices: () => {
+      closeSheet();
+      voiceEngines.open();
+    },
     onVoice: () => {
       closeSheet();
       startDuplexVoice({
@@ -2131,6 +2277,7 @@ function openImagesTab() {
 
 bindShell({
   onUnpair: unpair,
+  onRestartHost: () => sendHostRestart(false),
   getConn: () => !!ws && ws.readyState === WebSocket.OPEN,
   onSettings: openSettings,
   onBotsTab: refreshBotsTabData,
@@ -2196,9 +2343,7 @@ function legLabel(leg) {
       ? "Claude Code"
       : leg === "pool"
         ? "Venice Pool"
-        : leg === "grok"
-          ? "Grok Build"
-          : "Cursor";
+        : "Grok Build";
 }
 
 function markUnread() {
@@ -2658,7 +2803,12 @@ document.getElementById("paneOpen")?.addEventListener("click", () => {
   document.getElementById("panePicker")?.classList.add("show");
   document.getElementById("panePickInput")?.focus();
   paintPicker();
-  ws?.send(JSON.stringify({ type: "file_index" }));
+  ws?.send(JSON.stringify({ type: "repos" }));
+  ws?.send(JSON.stringify({ type: "file_index", ...(browseRepoPath ? { repo: browseRepoPath } : {}) }));
+});
+document.getElementById("paneRepoSelect")?.addEventListener("change", (ev) => {
+  browseRepoPath = ev.target?.value || "";
+  ws?.send(JSON.stringify({ type: "file_index", ...(browseRepoPath ? { repo: browseRepoPath } : {}) }));
 });
 document.getElementById("panePickInput")?.addEventListener("input", () => {
   paintPicker(); // instant, predictive: filter the cached inventory on every keystroke

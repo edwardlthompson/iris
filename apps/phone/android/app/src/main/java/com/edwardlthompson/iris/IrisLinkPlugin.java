@@ -16,6 +16,7 @@ import android.provider.Settings;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
+import android.speech.tts.Voice;
 import android.util.Base64;
 import android.view.HapticFeedbackConstants;
 import androidx.activity.result.ActivityResult;
@@ -49,6 +50,7 @@ public class IrisLinkPlugin extends Plugin {
   private PluginCall pendingMic;
   private PluginCall activeListen;
   private SpeechRecognizer recognizer;
+  private IrisSpeaker speaker;
 
   public IrisLinkPlugin() {
     current = this;
@@ -294,6 +296,77 @@ public class IrisLinkPlugin extends Plugin {
       });
     }
     call.resolve();
+  }
+
+  private IrisSpeaker speaker() {
+    if (speaker == null) speaker = new IrisSpeaker(getContext());
+    return speaker;
+  }
+
+  /**
+   * Read-aloud with the phone's own voice, on the chosen audio channel. Resolves when the speech ends, with
+   * stopped set when it was stopped. Rejects when the phone has no text-to-speech engine or it fails.
+   */
+  @PluginMethod
+  public void speak(PluginCall call) {
+    String text = call.getString("text", "");
+    if (text == null || text.trim().isEmpty()) {
+      call.reject("nothing to say");
+      return;
+    }
+    speaker()
+        .speak(
+            text,
+            call.getString("channel", "media"),
+            call.getString("voice", ""),
+            error -> {
+              if (error == null) {
+                call.resolve();
+              } else if ("stopped".equals(error)) {
+                JSObject out = new JSObject();
+                out.put("stopped", true);
+                call.resolve(out);
+              } else {
+                call.reject(error);
+              }
+            });
+  }
+
+  /** Read-aloud: stop what the phone is saying now. */
+  @PluginMethod
+  public void stopSpeaking(PluginCall call) {
+    speaker().stop();
+    call.resolve();
+  }
+
+  /** Read-aloud: the phone's text-to-speech voices, as { name, lang } for the Voice list. */
+  @PluginMethod
+  public void voices(PluginCall call) {
+    speaker()
+        .listVoices(
+            (list, error) -> {
+              if (error != null) {
+                call.reject(error);
+                return;
+              }
+              JSArray arr = new JSArray();
+              for (Voice v : list) {
+                if (v == null || v.getName() == null) continue;
+                JSObject o = new JSObject();
+                o.put("name", v.getName());
+                o.put("lang", v.getLocale() == null ? "" : v.getLocale().toLanguageTag());
+                arr.put(o);
+              }
+              JSObject out = new JSObject();
+              out.put("voices", arr);
+              call.resolve(out);
+            });
+  }
+
+  @Override
+  protected void handleOnDestroy() {
+    if (speaker != null) speaker.close();
+    super.handleOnDestroy();
   }
 
   /**

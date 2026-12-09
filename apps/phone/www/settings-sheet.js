@@ -36,6 +36,8 @@ export function showSettingsSheet(opts) {
     onTasks,
     onSearch,
     onVoice,
+    onVoices,
+    voicesValue = "",
     onImport,
     importValue = "",
     onBriefing,
@@ -56,6 +58,7 @@ export function showSettingsSheet(opts) {
     ["Tasks", "background shells and workers", Boolean(onTasks)],
     ["Search", "search all code and bot threads", Boolean(onSearch)],
     ["Voice", "duplex interruptible voice mode", Boolean(onVoice)],
+    ["Voices", "local read-aloud voices", Boolean(onVoices)],
     ["Import", "pull CLIs, rules, MCP into Iris", Boolean(onImport)],
     ["Briefing", "workspace summary, diffs and checks", Boolean(onBriefing)],
     ["Glossary", "what each slash command does", Boolean(onGlossary)],
@@ -82,6 +85,7 @@ export function showSettingsSheet(opts) {
       (onTasks ? row("tasks", "Tasks") : "") +
       (onSearch ? row("search", "Search") : "") +
       (onVoice ? row("voice", "Voice") : "") +
+      (onVoices ? row("voices", "Voices", voicesValue || "Device voice") : "") +
       (onImport ? row("import", "Import", importValue || "Scan this PC") : "") +
       (onBriefing ? row("briefing", "Workspace briefing") : "") +
       (onGlossary ? row("glossary", "Glossary") : "") +
@@ -109,6 +113,7 @@ export function showSettingsSheet(opts) {
       tasks: onTasks,
       search: onSearch,
       voice: onVoice,
+      voices: onVoices,
       import: onImport,
       briefing: onBriefing,
       glossary: () => onGlossary?.(),

@@ -9,6 +9,7 @@ import {
   botSaveBundle,
   cronLabel,
   escHtml as esc,
+  readSkillChoices,
   renderBotForm,
   routineInputFromForm,
   routinesPanelHtml,
@@ -19,6 +20,21 @@ import { readPhoto } from "./photo-shrink.js";
 import { createVoiceOverlay } from "./bots-voice-overlay.js";
 import { botsDensitySwitchHtml, densityStorage, readBotsDensity, saveBotsDensity } from "./bots-density.js";
 import { botsBackStep } from "./back-nav.js";
+import { botTierRowsHtml } from "./bots-tier-checklist.js";
+import { syncSchedulePicker } from "./schedule-picker.js";
+import { cleanDisabledTiers, toggleTier } from "./routing-tiers-model.js";
+import {
+  dragWidth,
+  FILES_WIDTH,
+  FILES_WIDTH_KEY,
+  normalizeRailTab,
+  RAIL_TABS,
+  RAIL_WIDTH,
+  RAIL_WIDTH_KEY,
+  railTabForBot,
+  readPaneWidth,
+  savePaneWidth,
+} from "./bots-layout-model.js";
 import {
   BOT_SORT_OPTIONS,
   defaultNewBotBundle,
@@ -78,6 +94,16 @@ export function createBotsTab(rootEl, actions) {
   let moreOpen = false;
   /** Comfortable or Compact, as saved on this device. Compact is the default. */
   let density = readBotsDensity(densityStorage());
+  /** Which rail tab is showing: Chat bots or Schedule bots. */
+  let railTab = normalizeRailTab(densityStorage()?.getItem("iris.botsRailTab"));
+  /** The Bots settings cog in the rail: density, Routines and Import live behind it. */
+  let railMenuOpen = false;
+  /** Column widths in CSS pixels, kept on this device and clamped to their bounds. */
+  let railWidth = readPaneWidth(densityStorage(), RAIL_WIDTH_KEY, RAIL_WIDTH);
+  let filesWidth = readPaneWidth(densityStorage(), FILES_WIDTH_KEY, FILES_WIDTH);
+  /** The routing tiers Auto may not use, shared with the coding chat. Shown in each bot's settings. */
+  let disabledTiers = [];
+  let dragState = null;
   const busyBots = new Set();
   const threads = new Map();
   const filesByBot = new Map();
@@ -158,29 +184,23 @@ export function createBotsTab(rootEl, actions) {
   };
   const voiceOverlay = createVoiceOverlay(rootEl, { onSend: sendCurrentBotPrompt });
 
-  function renderQuickBar(activeId) {
-    if (bots.length < 2) return "";
-    return (
-      `<div class="botsQuickBar" role="tablist" aria-label="Switch bot">` +
-      bots
-        .map(
-          (b) =>
-            `<button type="button" class="botsQuickPill${b.id === activeId ? " on" : ""}" data-bt="pick" data-id="${esc(b.id)}">${esc(b.name)}</button>`,
-        )
-        .join("") +
-      `</div>`
-    );
-  }
-
-  function renderMoreSheet(bot, sched) {
+  /**
+   * The cog's menu for the open bot. It holds what used to sit in the header: call, auto-read, files, export and
+   * delete, plus the bot settings form. `info` is the one-line summary of model, schedule and usage.
+   */
+  function renderMoreSheet(bot, sched, info) {
     if (!moreOpen) return "";
     return (
       `<div class="botsMoreBackdrop" data-bt="closeMore">` +
       `<div class="botsMoreSheet" role="menu">` +
       `<div class="botsSheetHandle" aria-hidden="true"></div>` +
       `<div class="botsMoreTitle">${esc(bot.name)}</div>` +
+      `<div class="botsMoreInfo">${esc(info)}</div>` +
+      `<button type="button" class="botsMoreItem" data-bt="edit">⚙ Bot settings</button>` +
+      `<button type="button" class="botsMoreItem" data-bt="call">🎙 Call</button>` +
+      `<button type="button" class="botsMoreItem" data-bt="voice">🔊 Auto-read replies: ${voiceMode ? "on" : "off"}</button>` +
+      `<button type="button" class="botsMoreItem" data-bt="toggleFiles">📁 Local files</button>` +
       (sched ? `<button type="button" class="botsMoreItem" data-bt="runNow">▶ Run scheduled task now</button>` : "") +
-      `<button type="button" class="botsMoreItem" data-bt="edit">✎ Edit bot & schedule</button>` +
       `<button type="button" class="botsMoreItem" data-bt="export">⤓ Export bot JSON</button>` +
       `<button type="button" class="botsMoreItem danger" data-bt="del">🗑 Delete bot</button>` +
       `<button type="button" class="botsMoreItem" data-bt="closeMore">Cancel</button>` +
@@ -189,7 +209,7 @@ export function createBotsTab(rootEl, actions) {
   }
 
   function renderMain() {
-    if (editing) return renderBotForm(editing, ladderModels, availableSkills);
+    if (editing) return renderBotForm(editing, ladderModels, availableSkills, disabledTiers);
     if (routinesOpen) return routinesPanelHtml({ routines, bots, editing: routineEditing, loading: !routinesLoaded });
     const bot = bots.find((b) => b.id === selectedId) || bots[0] || null;
     if (!bot) {
@@ -212,23 +232,17 @@ export function createBotsTab(rootEl, actions) {
     let thinking = "";
     if (live) thinking = liveHtml(live, bot, Date.now());
     else if (busyBots.has(bot.id)) thinking = `<div class="botThinking">● ${esc(bot.name)} is thinking…</div>`;
+    const info = [modelLabel, sched ? `⏰ ${cronLabel(sched.cron)}` : "", formatBotUsage(botUsage)]
+      .filter(Boolean)
+      .join(" · ");
     return (
       `<div class="botsHead">` +
       `<button type="button" class="botsBtn botsBackBtn" data-bt="back" aria-label="Back to bots">←</button>` +
-      `<div class="botsHeadMeta"><h3>${esc(bot.name)}</h3><div class="botsSub">${esc(modelLabel)}${sched ? ` · ⏰ ${esc(cronLabel(sched.cron))}` : ""} · <span class="botUsageTag${highUsage ? " high" : ""}">${highUsage ? "⚠ " : ""}${esc(formatBotUsage(botUsage))}</span></div></div>` +
+      `<div class="botsHeadMeta"><h3>${esc(bot.name)}</h3></div>` +
       `<div class="botsHeadAct">` +
-      `<button type="button" class="botsBtn botsFilesToggleBtn" data-bt="toggleFiles" title="Local files">📁 Files (${(filesByBot.get(bot.id) || []).length})</button>` +
-      `<button type="button" class="botsBtn${voiceMode ? " on" : ""}" data-bt="voice" title="Auto-read replies">${voiceMode ? "🔊 On" : "🔊"}</button>` +
-      `<button type="button" class="botsBtn" data-bt="call" title="Hands-free voice mode">🎙 Call</button>` +
-      `<span class="botsDesktopAct">` +
-      (sched ? `<button type="button" class="botsBtn" data-bt="runNow">▶ Run</button>` : "") +
-      `<button type="button" class="botsBtn" data-bt="edit" title="Bot settings" aria-label="Bot settings">⚙</button>` +
-      `<button type="button" class="botsBtn" data-bt="export">Export</button>` +
-      `<button type="button" class="botsBtn danger" data-bt="del">Delete</button>` +
-      `</span>` +
-      `<button type="button" class="botsBtn botsMoreBtn" data-bt="more" aria-label="More actions">⋯</button>` +
+      `<button type="button" class="botsBtn botsMoreBtn${highUsage ? " high" : ""}" data-bt="more"` +
+      ` title="Bot settings and actions" aria-label="Bot settings and actions">⚙</button>` +
       `</div></div>` +
-      renderQuickBar(bot.id) +
       `<div class="botsThread" id="botsThreadBody">${msgs}${thinking}</div>` +
       `<div class="botsPhotoStrip" id="botsPhotoStrip">${pictureStripHtml()}</div>` +
       `<form class="botsComposer" id="botsCompForm">` +
@@ -238,7 +252,7 @@ export function createBotsTab(rootEl, actions) {
       `<button type="submit" class="botsPrimaryBtn">Send</button>` +
       `</form>` +
       `<input type="file" id="botsImgFile" accept="image/*" hidden>` +
-      renderMoreSheet(bot, sched)
+      renderMoreSheet(bot, sched, info)
     );
   }
 
@@ -279,9 +293,15 @@ export function createBotsTab(rootEl, actions) {
     if (!body || !bot || !live) return;
     body.querySelector(".botThinking")?.remove();
     const shown = body.querySelector(".botMsg.live");
+    // The reader's choice to open or shut the reasoning survives each repaint of the live reply.
+    const keepOpen = shown?.querySelector("details.botThink")?.open ?? true;
     const html = liveHtml(live, bot, Date.now());
     if (shown) shown.outerHTML = html;
     else body.insertAdjacentHTML("beforeend", html);
+    const details = body.querySelector(".botMsg.live details.botThink");
+    if (details) details.open = keepOpen;
+    const reasoning = body.querySelector(".botMsg.live .botThinkText");
+    if (reasoning) reasoning.scrollTop = reasoning.scrollHeight;
     body.scrollTop = body.scrollHeight;
   }
 
@@ -346,10 +366,8 @@ export function createBotsTab(rootEl, actions) {
     );
   }
 
-  function render() {
-    rootEl.classList.toggle("mobile-detail", mobileView === "detail");
-    rootEl.classList.toggle("mobile-list", mobileView !== "detail");
-    rootEl.dataset.density = density;
+  /** The rail: its header with the settings cog, the Chat / Schedule tabs, and the list for the tab showing. */
+  function renderRail() {
     const unreadCount = bots.filter((b) => hasBotUnread(b, usageFor(b), lastSeenMap, selectedId)).length;
     const sortOpts = BOT_SORT_OPTIONS.map(
       (o) => `<option value="${o.value}"${sortBy === o.value ? " selected" : ""}>${esc(o.label)}</option>`,
@@ -357,35 +375,86 @@ export function createBotsTab(rootEl, actions) {
     const visible = unreadOnly
       ? bots.filter((b) => hasBotUnread(b, usageFor(b), lastSeenMap, selectedId))
       : bots;
-    const chatbots = sortBotsList(
-      visible.filter((b) => !schedFor(b.id)),
-      { sortBy, getUsage: usageFor },
-    );
-    const schedBots = sortBotsList(
-      visible.filter((b) => Boolean(schedFor(b.id))),
-      { sortBy, getUsage: usageFor },
-    );
-    const chatCards = chatbots.length
-      ? chatbots.map(renderCard).join("")
-      : `<p class="hint" style="margin:4px 0 6px">${unreadOnly ? "No unread chatbots." : "No chatbots yet — tap <b>+</b> to start one."}</p>`;
-    const schedCards = schedBots.length
-      ? schedBots.map(renderCard).join("")
-      : `<p class="hint" style="margin:4px 0 6px">${unreadOnly ? "No unread scheduled bots." : "No scheduled bots yet — tap <b>+</b> to create one."}</p>`;
-    const rail =
-      `<aside class="botsRail">` +
-      `<div class="botsRailHead"><h3>Bots</h3><div style="display:flex;gap:6px"><button type="button" class="botsBtn" data-bt="routines">Routines</button><button type="button" class="botsBtn" data-bt="import">Import</button></div></div>` +
-      `${botsDensitySwitchHtml(density)}` +
+    const chatbots = visible.filter((b) => railTabForBot(Boolean(schedFor(b.id))) === "chat");
+    const schedBots = visible.filter((b) => railTabForBot(Boolean(schedFor(b.id))) === "schedule");
+    const onChat = railTab === "chat";
+    const shown = sortBotsList(onChat ? chatbots : schedBots, { sortBy, getUsage: usageFor });
+    const emptyText = onChat
+      ? unreadOnly ? "No unread chatbots." : "No chatbots yet — tap <b>+</b> to start one."
+      : unreadOnly ? "No unread scheduled bots." : "No scheduled bots yet — tap <b>+</b> to create one.";
+    const cards = shown.length
+      ? shown.map(renderCard).join("")
+      : `<p class="hint" style="margin:4px 0 6px">${emptyText}</p>`;
+    const counts = { chat: chatbots.length, schedule: schedBots.length };
+    const tabs = RAIL_TABS.map(
+      (t) =>
+        `<button type="button" role="tab" class="botsRailTab${railTab === t.id ? " on" : ""}" aria-selected="${railTab === t.id}"` +
+        ` data-bt="railTab" data-tab="${t.id}">${t.label}<span class="botsRailCount">${counts[t.id]}</span></button>`,
+    ).join("");
+    const menu = railMenuOpen
+      ? `<div class="botsRailMenu" role="menu" aria-label="Bots settings">` +
+        `<div class="botsRailMenuLabel">Density</div>${botsDensitySwitchHtml(density)}` +
+        `<button type="button" class="botsRailMenuItem" data-bt="routines">Routines</button>` +
+        `<button type="button" class="botsRailMenuItem" data-bt="import">Import bot</button>` +
+        `</div>`
+      : "";
+    return (
+      `<aside class="botsRail" aria-label="Bots list">` +
+      `<div class="botsRailHead"><h3>Bots</h3>` +
+      `<div class="botsRailMenuWrap">` +
+      `<button type="button" class="botsBtn botsRailGear${railMenuOpen ? " on" : ""}" data-bt="railMenu"` +
+      ` aria-expanded="${railMenuOpen}" aria-label="Bots settings" title="Bots settings">⚙</button>${menu}</div></div>` +
+      `<div class="botsRailTabs" role="tablist" aria-label="Bot types">${tabs}</div>` +
       `<div class="botsControls">` +
       `<select id="botsSortSel" class="botsSortSel" aria-label="Sort bots">${sortOpts}</select>` +
       `<button type="button" class="botsUnreadBtn${unreadOnly ? " on" : ""}" data-bt="toggleUnread" title="Filter by unread messages">Unread${unreadCount ? ` (${unreadCount})` : ""}</button>` +
       `</div>` +
-      `<div class="botsSecHead"><span>Chatbots</span><button type="button" class="botsPlusBtn" data-bt="newChat" title="New chatbot (auto-routing)" aria-label="New chatbot">+</button></div>` +
-      `<div class="botsList">${chatCards}</div>` +
-      `<div class="botsSecHead"><span>Scheduled Bots</span><button type="button" class="botsPlusBtn" data-bt="newSched" title="New scheduled bot (auto-routing)" aria-label="New scheduled bot">+</button></div>` +
-      `<div class="botsList">${schedCards}</div>` +
-      `</aside>`;
+      `<div class="botsSecHead"><span>${onChat ? "Chatbots" : "Scheduled Bots"}</span>` +
+      `<button type="button" class="botsPlusBtn" data-bt="${onChat ? "newChat" : "newSched"}"` +
+      ` title="${onChat ? "New chatbot (auto-routing)" : "New scheduled bot (auto-routing)"}"` +
+      ` aria-label="${onChat ? "New chatbot" : "New scheduled bot"}">+</button></div>` +
+      `<div class="botsList">${cards}</div>` +
+      `</aside>`
+    );
+  }
+
+  /** Redraws only the rail, so a tab, the cog menu or the density switch does not disturb the open bot or its draft. */
+  function paintRail() {
+    const old = rootEl.querySelector(".botsRail");
+    if (old) old.outerHTML = renderRail();
+    else render();
+  }
+
+  /** Sets the two column widths on the view, where the CSS reads them. */
+  function applyWidths() {
+    rootEl.style.setProperty("--botsRailW", `${railWidth}px`);
+    rootEl.style.setProperty("--botsFilesW", `${filesWidth}px`);
+  }
+
+  /** Puts the rail on the tab the open bot belongs to, so the bot is in view. */
+  function showTabFor(botId) {
+    railTab = railTabForBot(Boolean(schedFor(botId)));
+    try {
+      localStorage.setItem("iris.botsRailTab", railTab);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  function render() {
+    rootEl.classList.toggle("mobile-detail", mobileView === "detail");
+    rootEl.classList.toggle("mobile-list", mobileView !== "detail");
+    rootEl.dataset.density = density;
+    applyWidths();
+    const rail = renderRail();
+    const handle = (which) =>
+      `<div class="botsResize" data-resize="${which}" role="separator" aria-orientation="vertical"` +
+      ` aria-label="${which === "rail" ? "Resize the bot list" : "Resize local files"}" title="Drag to resize"></div>`;
     const existingOverlay = rootEl.querySelector(".botsVoiceOverlay");
-    rootEl.innerHTML = `${rail}<section class="botsMain">${renderMain()}</section>${renderFilesCol()}`;
+    const files = renderFilesCol();
+    rootEl.innerHTML =
+      `${rail}${handle("rail")}<section class="botsMain">${renderMain()}</section>` +
+      (files ? `${handle("files")}${files}` : "");
     hydrateRichMedia(rootEl);
     if (existingOverlay) rootEl.appendChild(existingOverlay);
     const threadEl = rootEl.querySelector("#botsThreadBody");
@@ -421,12 +490,36 @@ export function createBotsTab(rootEl, actions) {
       } catch {
         /* ignore */
       }
-      render();
+      paintRail();
+      return;
+    }
+    if (ev.target.id === "btSkillsAll") {
+      const on = ev.target.checked;
+      rootEl.querySelectorAll("[data-bt-skill]").forEach((x) => {
+        x.checked = on;
+      });
+      return;
+    }
+    if (ev.target.hasAttribute?.("data-bt-skill")) {
+      // One chip changed by hand: the switch reads on only when every chip is on.
+      const chips = [...rootEl.querySelectorAll("[data-bt-skill]")];
+      const all = rootEl.querySelector("#btSkillsAll");
+      if (all) all.checked = chips.length > 0 && chips.every((x) => x.checked);
+      return;
+    }
+    if (ev.target.id === "btMode") {
+      const scopeWrap = rootEl.querySelector("#btScopeWrap");
+      if (scopeWrap) scopeWrap.hidden = ev.target.value !== "repo";
       return;
     }
     if (ev.target.id === "btPreset") {
       const wrap = rootEl.querySelector("#btCustomWrap");
       if (wrap) wrap.hidden = ev.target.value !== "__custom__";
+      const picker = rootEl.querySelector("#btPicker");
+      if (picker) {
+        picker.hidden = ev.target.value !== "__picker__";
+        syncSchedulePicker(picker);
+      }
     }
     if (ev.target.id === "rtKind") {
       for (const block of rootEl.querySelectorAll("[data-rt-kind]")) {
@@ -436,7 +529,14 @@ export function createBotsTab(rootEl, actions) {
     if (ev.target.id === "rtCron") {
       const wrap = rootEl.querySelector("#rtCustomWrap");
       if (wrap) wrap.hidden = ev.target.value !== "__custom__";
+      const picker = rootEl.querySelector("#rtPicker");
+      if (picker) {
+        picker.hidden = ev.target.value !== "__picker__";
+        syncSchedulePicker(picker);
+      }
     }
+    const pickerRoot = ev.target.closest?.("[data-sp-root]");
+    if (pickerRoot) syncSchedulePicker(pickerRoot);
     if (ev.target.id === "botsImgFile") addPicture(ev.target);
   });
 
@@ -477,11 +577,35 @@ export function createBotsTab(rootEl, actions) {
       return;
     }
     const el = ev.target.closest("[data-bt]");
+    // A tap outside the Bots settings menu closes it.
+    if (railMenuOpen && !ev.target.closest(".botsRailMenuWrap")) {
+      railMenuOpen = false;
+      paintRail();
+      if (!el || el.dataset.bt === "railMenu") return;
+    }
     if (!el) return;
     const act = el.dataset.bt;
     // Opening a bot, a template or the bot form leaves the Routines panel.
     if (["pick", "new", "newChat", "newSched", "tpl", "edit", "editId"].includes(act)) routinesOpen = false;
-    if (act === "back") {
+    if (act === "railMenu") {
+      railMenuOpen = !railMenuOpen;
+      paintRail();
+    } else if (act === "railTab") {
+      railTab = normalizeRailTab(el.dataset.tab);
+      try {
+        localStorage.setItem("iris.botsRailTab", railTab);
+      } catch {
+        /* ignore */
+      }
+      paintRail();
+    } else if (act === "tier") {
+      const next = toggleTier(disabledTiers, el.dataset.tier);
+      if (next.join() !== disabledTiers.join()) {
+        disabledTiers = next;
+        actions.onTiers?.(next);
+        paintTiers();
+      }
+    } else if (act === "back") {
       moreOpen = false;
       mobileView = "list";
       render();
@@ -500,6 +624,7 @@ export function createBotsTab(rootEl, actions) {
       editing = null;
       moreOpen = false;
       selectedId = el.dataset.id;
+      showTabFor(selectedId);
       markSeen(selectedId, Date.now());
       mobileView = "detail";
       actions.onSelectBot(selectedId);
@@ -507,6 +632,7 @@ export function createBotsTab(rootEl, actions) {
     } else if (act === "newChat" || act === "newSched") {
       moreOpen = false;
       editing = null;
+      railTab = act === "newSched" ? "schedule" : "chat";
       pendingSelectNew = true;
       mobileView = "detail";
       actions.onSaveBotWithSchedule(defaultNewBotBundle(act === "newSched" ? "schedule" : "chat", bots));
@@ -544,6 +670,7 @@ export function createBotsTab(rootEl, actions) {
       render();
     } else if (act === "routines") {
       editing = null;
+      railMenuOpen = false;
       routinesOpen = true;
       routineEditing = null;
       mobileView = "detail";
@@ -579,7 +706,12 @@ export function createBotsTab(rootEl, actions) {
       const model = rootEl.querySelector("#btModel")?.value || undefined;
       const mode = rootEl.querySelector("#btMode")?.value === "repo" ? "repo" : "chat";
       const preset = rootEl.querySelector("#btPreset")?.value || "";
-      const cron = preset === "__custom__" ? rootEl.querySelector("#btCron")?.value.trim() : preset;
+      const cron =
+        preset === "__custom__"
+          ? rootEl.querySelector("#btCron")?.value.trim()
+          : preset === "__picker__"
+            ? rootEl.querySelector("#btPickedCron")?.value.trim()
+            : preset;
       const taskPrompt = rootEl.querySelector("#btTask")?.value.trim() || `Run ${name}`;
       const rawNotify = rootEl.querySelector("#btNotify")?.value;
       const notifyOn = rawNotify === "error" || rawNotify === "change" ? rawNotify : "always";
@@ -587,12 +719,11 @@ export function createBotsTab(rootEl, actions) {
       const replyTier = rootEl.querySelector("#btTier")?.value || "balanced";
       const webSearch = rootEl.querySelector("#btWeb")?.value !== "off";
       const profile = rootEl.querySelector("#btProfile")?.value || "research";
-      const skills = [...rootEl.querySelectorAll("[data-bt-skill]:checked")].map((x) =>
-        x.getAttribute("data-bt-skill"),
-      );
+      const skills = readSkillChoices(rootEl);
+      const repoScope = rootEl.querySelector("#btScope")?.value === "all" ? "all" : "locked";
       const bundle = botSaveBundle({
         id: editing.isNew ? undefined : editing.bot.id,
-        form: { name, systemPrompt, mode, model, approval, replyTier, webSearch, profile, skills },
+        form: { name, systemPrompt, mode, model, approval, replyTier, webSearch, profile, skills, repoScope },
         sched: editing.sched,
         cron,
         taskPrompt,
@@ -660,6 +791,8 @@ export function createBotsTab(rootEl, actions) {
       }
       render();
     } else if (act === "import") {
+      railMenuOpen = false;
+      paintRail();
       const inp = document.createElement("input");
       inp.type = "file";
       inp.accept = "application/json,.json";
@@ -684,15 +817,21 @@ export function createBotsTab(rootEl, actions) {
       };
       inp.click();
     } else if (act === "density") {
+      // Only the rail repaints, and the view's density attribute changes in place, so the open bot keeps its draft.
       density = saveBotsDensity(el.dataset.density, densityStorage());
-      render();
+      rootEl.dataset.density = density;
+      // The menu closes after a pick, so it never sits over the tabs.
+      railMenuOpen = false;
+      paintRail();
     } else if (act === "voice") {
+      moreOpen = false;
       voiceMode = !voiceMode;
       if (!voiceMode) stopSpeaking();
       render();
     } else if (act === "call") {
       const bot = bots.find((b) => b.id === selectedId);
       if (!bot) return;
+      moreOpen = false;
       voiceMode = true;
       voiceOverlay.open(bot.name);
     } else if (act === "share") {
@@ -742,6 +881,7 @@ export function createBotsTab(rootEl, actions) {
       pendingPictures.splice(Number(el.dataset.idx), 1);
       paintPictures();
     } else if (act === "toggleFiles") {
+      moreOpen = false;
       filesDrawerOpen = !filesDrawerOpen;
       render();
     } else if (act === "refreshFiles") {
@@ -751,6 +891,59 @@ export function createBotsTab(rootEl, actions) {
       if (f && selectedId) actions.onOpenBotFile?.(selectedId, f);
     }
   });
+
+  /** Redraws only the tier rows in an open bot form, so the name, prompt and other fields keep what was typed. */
+  function paintTiers() {
+    const box = rootEl.querySelector("#btTierBox");
+    if (box) {
+      const rows = box.querySelectorAll(".botTierRow");
+      if (rows.length) rows.forEach((r) => r.remove());
+      box.insertAdjacentHTML("beforeend", botTierRowsHtml(disabledTiers));
+    }
+  }
+
+  // Dragging the handle between two columns sets its width. The width is saved when the drag ends.
+  rootEl.addEventListener("pointerdown", (ev) => {
+    const handle = ev.target.closest?.("[data-resize]");
+    if (!handle || ev.button > 0) return;
+    const which = handle.dataset.resize;
+    dragState = {
+      which,
+      startX: ev.clientX,
+      startWidth: which === "rail" ? railWidth : filesWidth,
+      pointerId: ev.pointerId,
+    };
+    handle.classList.add("dragging");
+    handle.setPointerCapture?.(ev.pointerId);
+    ev.preventDefault();
+  });
+  rootEl.addEventListener("pointermove", (ev) => {
+    if (!dragState) return;
+    const bounds = dragState.which === "rail" ? RAIL_WIDTH : FILES_WIDTH;
+    const width = dragWidth(
+      {
+        startWidth: dragState.startWidth,
+        startX: dragState.startX,
+        x: ev.clientX,
+        // The rail's handle sits on its right edge; the files column's handle sits on its left edge.
+        fromRight: dragState.which === "rail",
+      },
+      bounds,
+    );
+    if (dragState.which === "rail") railWidth = width;
+    else filesWidth = width;
+    applyWidths();
+  });
+  const endDrag = () => {
+    if (!dragState) return;
+    const storage = densityStorage();
+    if (dragState.which === "rail") railWidth = savePaneWidth(storage, RAIL_WIDTH_KEY, railWidth, RAIL_WIDTH);
+    else filesWidth = savePaneWidth(storage, FILES_WIDTH_KEY, filesWidth, FILES_WIDTH);
+    rootEl.querySelectorAll(".botsResize.dragging").forEach((h) => h.classList.remove("dragging"));
+    dragState = null;
+  };
+  rootEl.addEventListener("pointerup", endDrag);
+  rootEl.addEventListener("pointercancel", endDrag);
 
   // Long-press (500ms) or right-click on any bot card opens Delete / Edit confirmation.
   let longPressTimer = null;
@@ -849,6 +1042,7 @@ export function createBotsTab(rootEl, actions) {
       if (pendingSelectNew && saved?.id) {
         pendingSelectNew = false;
         selectedId = saved.id;
+        showTabFor(selectedId);
         markSeen(selectedId, Date.now());
         editing = null;
         mobileView = "detail";
@@ -856,6 +1050,7 @@ export function createBotsTab(rootEl, actions) {
       } else if (!selectedId && bots[0]) {
         const sorted = sortBotsList(bots, { sortBy, getUsage: usageFor });
         selectedId = (sorted[0] || bots[0]).id;
+        showTabFor(selectedId);
         markSeen(selectedId, Date.now());
         actions.onSelectBot(selectedId);
       }
@@ -873,6 +1068,11 @@ export function createBotsTab(rootEl, actions) {
     setModels(list) {
       ladderModels = Array.isArray(list) ? list : [];
       render();
+    },
+    /** The routing tiers Auto may not use, as the coding chat holds them. A bot form shows them as they are. */
+    setTiers(list) {
+      disabledTiers = cleanDisabledTiers(list);
+      paintTiers();
     },
     setSkills(list) {
       availableSkills = Array.isArray(list) ? list : [];
@@ -928,6 +1128,7 @@ export function createBotsTab(rootEl, actions) {
     },
     selectBot(botId) {
       selectedId = botId;
+      showTabFor(botId);
       markSeen(botId, Date.now());
       editing = null;
       routinesOpen = false;

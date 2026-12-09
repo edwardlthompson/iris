@@ -810,7 +810,10 @@ public class IrisLinkService extends Service {
 
   private void notifyTurn(String title, String body) {
     // The web app shows its own notice while it is in view. Posting here too would show the same reply twice.
-    if (appForeground) return;
+    if (appForeground) {
+      Log.i(TAG, "turn notice skipped: app in foreground");
+      return;
+    }
     NotificationManagerCompat nm = NotificationManagerCompat.from(this);
     Log.i(TAG, "notify " + title + " enabled=" + nm.areNotificationsEnabled());
     if (!nm.areNotificationsEnabled()) return;
@@ -928,7 +931,7 @@ public class IrisLinkService extends Service {
 
   private static String legLabel(String id) {
     switch (id) {
-      case "cursor": return "Cursor";
+      case "cursor": return "Grok Build";
       case "claude": return "Claude Code";
       case "antigravity": return "Antigravity";
       case "codex": return "Codex";

@@ -8,10 +8,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.4](https://github.com/edwardlthompson/iris/compare/v0.9.3...v0.9.4) (2026-12-09)
+
+### Added
+
+* Bots can read all of your local repos: a repo bot without a chosen repo scans the parent folder of the locked repo
+* Schedule picker offers plain-words choices such as "On chosen hours" and "On chosen days of the week"
+* Voice engines, bot fallback legs, file saves and provider holds for bot runs
+
 ### Changed
 
+* Windows balloons fire only for permission and question prompts, chat and bot replies, failed bot runs, and IDE turn-end; heartbeat, scheduled, routine and digest runs stay quiet
 * ACP agents that advertise quota report remaining percent, and a quota refusal switches like any other limit
 * The repo and CI install with pnpm 12.28.0
+
+### Fixed
+
+* Bot skills stay saved; an empty skill list from a hidden grid no longer clears them
+* Bot capability profile is saved with the bot
 
 ## [0.9.2](https://github.com/edwardlthompson/iris/compare/v0.9.1...v0.9.2) (2026-12-08)
 
@@ -36,7 +50,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * **antigravity:** Capability table matches headless CLI + quota; gap list in `docs/specs/antigravity-parity-gaps.md`
 
 ## [0.9.0](https://github.com/edwardlthompson/iris/compare/v0.8.3...v0.9.0) (2026-12-07)
-
 
 ### Added
 
@@ -109,7 +122,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * **usage:** headless usage meters for Cursor, xAI and Antigravity ([6f5a946](https://github.com/edwardlthompson/iris/commit/6f5a946707bb483a4c5314d490285042e8a1f098))
 * **ux:** add budget guardrails, savings tracker, quiet hours digest, Why pills, and bot pack export/import ([39faeae](https://github.com/edwardlthompson/iris/commit/39faeae65a980f6445a87647cbc5c70a56af1ada))
 * **ux:** add budget guardrails, savings tracker, quiet hours digest, Why pills, and bot pack export/import ([f2cdc1e](https://github.com/edwardlthompson/iris/commit/f2cdc1e2571b7e19772e4d281ef0652eb60954be))
-
 
 ### Fixed
 

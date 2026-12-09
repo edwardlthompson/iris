@@ -24,7 +24,7 @@ export function costChipSnapshot(preset, modelId) {
       : PRESET_EFFORT[preset] || "medium";
   const estimateUsd = USD[effort] ?? USD.medium;
   return {
-    text: `Cursor · grok-4.7 · ${effort} · ~$${estimateUsd.toFixed(2)}`,
+    text: `Grok Build · grok-4.7 · ${effort} · ~$${estimateUsd.toFixed(2)}`,
     tone: estimateUsd >= 6 ? "warn" : "ok",
     estimateUsd,
     effort,

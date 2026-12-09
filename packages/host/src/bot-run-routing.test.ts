@@ -4,9 +4,17 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { newBotCallBudget } from "./bot-peers.js";
 import { runBotTurn } from "./bot-run.js";
+import { clearProviderHolds } from "./bot-provider-holds.js";
+import { askOllamaDirect } from "./bot-fallback-legs.js";
 import { measuredFirstToken, selectBestBotModel } from "./bot-router.js";
 import { listBots, saveBot, type IrisBot } from "./bots-schedules.js";
 import { probePoolStatus } from "./pool-runtime.js";
+
+// The subscription and Ollama fallbacks would probe this computer's real tools. Tests answer "no" here.
+vi.mock("./bot-fallback-legs.js", () => ({
+  askCliLegs: vi.fn(async () => ({ ok: false, error: "fallbacks are off in tests" })),
+  askOllamaDirect: vi.fn(async () => ({ ok: false, error: "fallbacks are off in tests" })),
+}));
 
 // The router's first pick is replaced, so each test decides it. The candidate filters (failures) are the real ones.
 vi.mock("./bot-router.js", async (importOriginal) => ({
@@ -101,6 +109,7 @@ beforeEach(async () => {
     }),
   );
   calls = [];
+  clearProviderHolds();
   answerFor = (call) => streamed(call.model, "done");
   vi.stubGlobal("fetch", fakeFetch);
   fakeFetch.mockClear();
@@ -186,5 +195,34 @@ describe("the first-token time of a reply is kept for ordering", () => {
     const res = await turnFor(bot, "Hello");
     if (!res.ok) throw new Error(res.error);
     expect(measuredFirstToken("venice/good")).toBeDefined();
+  });
+});
+
+describe("a spent provider does not end the reply", () => {
+  it("a Venice balance that is spent holds Venice, and the local model answers", async () => {
+    answerFor = (call) =>
+      call.model.startsWith("venice/")
+        ? new Response("Venice balance is exhausted ($0.00 USD / 0.00 DIEM).", { status: 402 })
+        : streamed(call.model, "done");
+    vi.mocked(askOllamaDirect).mockResolvedValueOnce({
+      ok: true,
+      text: "Local answer.",
+      model: "ollama/qwen2.5-coder:14b",
+    });
+    const bot = chatBot("Spent", "venice/good");
+    const res = await turnFor(bot, "Hello");
+    if (!res.ok) throw new Error(res.error);
+    expect(res.reply.text).toBe("Local answer.");
+    expect(res.reply.model).toBe("ollama/qwen2.5-coder:14b");
+    // The next reply does not ask Venice again while its hold lasts.
+    const before = calls.length;
+    vi.mocked(askOllamaDirect).mockResolvedValueOnce({
+      ok: true,
+      text: "Again.",
+      model: "ollama/m",
+    });
+    const second = await turnFor(bot, "Again");
+    if (!second.ok) throw new Error(second.error);
+    expect(calls.slice(before).some((c) => c.model.startsWith("venice/"))).toBe(false);
   });
 });

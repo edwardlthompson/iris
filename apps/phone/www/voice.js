@@ -87,16 +87,21 @@ export async function startDictation({ onPartial, onFinal, onError }) {
     }
     onPartial(finalText + interim);
   };
-  rec.onerror = (ev) => {
-    endSession();
-    if (ev.error !== "no-speech" && ev.error !== "aborted") onError(`Voice input stopped (${ev.error}).`);
-  };
-  rec.onend = () => {
-    endSession();
-    onFinal(finalText);
-  };
-  session = { stop: () => rec.stop() };
-  rec.start();
+  // Resolves when the recognizer ends, so the caller keeps the listening state until then.
+  await new Promise((resolve) => {
+    rec.onerror = (ev) => {
+      endSession();
+      if (ev.error !== "no-speech" && ev.error !== "aborted") onError(`Voice input stopped (${ev.error}).`);
+      resolve();
+    };
+    rec.onend = () => {
+      endSession();
+      onFinal(finalText);
+      resolve();
+    };
+    session = { stop: () => rec.stop() };
+    rec.start();
+  });
 }
 
 export function stopDictation() {
