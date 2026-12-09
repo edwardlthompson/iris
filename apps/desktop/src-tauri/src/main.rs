@@ -534,6 +534,15 @@ fn spawn_host_silent() {
     let _ = cmd.spawn();
 }
 
+fn spawn_host_watchdog() {
+    std::thread::spawn(|| loop {
+        std::thread::sleep(Duration::from_secs(10));
+        if !host_running() {
+            spawn_host_silent();
+        }
+    });
+}
+
 /// The baked desktop page should open the computer's UI when that server answers.
 fn should_open_live_ui(page_url: &str, live: bool) -> bool {
     live && page_url.contains("tauri.localhost")
@@ -615,8 +624,10 @@ fn main() {
                 tray = tray.icon(icon.clone());
             }
             let _ = tray.build(app);
-            // Auto-start the Iris host silently in the background (no console window) if :7842 is not up.
+            // Auto-start the Iris host silently in the background (no console window) if :7842 is not up,
+            // and keep it alive via a lightweight background watchdog.
             spawn_host_silent();
+            spawn_host_watchdog();
             // Turn-finished balloons come from the Windows tray notifier. It exits at once if one is already running.
             #[cfg(windows)]
             {
