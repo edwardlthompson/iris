@@ -8,6 +8,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.5] (2026-12-09)
+
+### Features
+
+* Bots: a repo picker in the bot form. A repo bot can read one chosen repo, or all local repos read-only.
+* Argus-style bots reading all repos now save their scope and no longer report "no repo yet".
+
+### Fixes
+
+* A repo bot saves its repo scope even when the save sends none, so the scope never goes missing.
+
+
 ## [0.9.4](https://github.com/edwardlthompson/iris/compare/v0.9.3...v0.9.4) (2026-12-09)
 
 ### Added

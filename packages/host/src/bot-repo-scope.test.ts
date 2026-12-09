@@ -81,6 +81,41 @@ describe("bot repo scope and profile persist through saveBot", () => {
     expect(again.profile).toBe("analyst");
   });
 
+  it("pins a repo bot to the repo picked on the phone, and clears the pin on an empty name", () => {
+    const first = saveBot({
+      name: "Lineage",
+      systemPrompt: "R.",
+      mode: "repo",
+      repoScope: "locked",
+      repoName: "  Lineage Lens  ",
+    });
+    expect(listBots().find((b) => b.id === first.id)?.repoName).toBe("Lineage Lens");
+    const kept = saveBot({ id: first.id, name: "Lineage", systemPrompt: "R.", mode: "repo" });
+    expect(kept.repoName).toBe("Lineage Lens");
+    const cleared = saveBot({
+      id: first.id,
+      name: "Lineage",
+      systemPrompt: "R.",
+      mode: "repo",
+      repoName: "",
+    });
+    expect(cleared.repoName).toBeUndefined();
+  });
+
+  it("gives a repo bot a saved scope even when the save sends none", () => {
+    const bot = saveBot({ name: "Argus", systemPrompt: "R.", mode: "repo" });
+    expect(bot.repoScope).toBe("locked");
+    const chat = saveBot({ name: "Helper", systemPrompt: "H." });
+    expect(chat.repoScope).toBeUndefined();
+  });
+
+  it("keeps a saved repo bot's mode when a save sends none", () => {
+    const first = saveBot({ name: "Argus", systemPrompt: "R.", mode: "repo", repoScope: "all" });
+    const again = saveBot({ id: first.id, name: "Argus", systemPrompt: "R, updated." });
+    expect(again.mode).toBe("repo");
+    expect(again.repoScope).toBe("all");
+  });
+
   it("parses only the known profiles", () => {
     expect(parseBotProfile("repo_watcher")).toBe("repo_watcher");
     expect(parseBotProfile("root")).toBeUndefined();
@@ -90,7 +125,7 @@ describe("bot repo scope and profile persist through saveBot", () => {
 
 describe("which repo bots need a chosen repo", () => {
   const bot = (over: Partial<IrisBot>) =>
-    ({ mode: "repo" as const, ...over }) as Pick<IrisBot, "mode" | "repoScope">;
+    ({ mode: "repo" as const, ...over }) as Pick<IrisBot, "mode" | "repoScope" | "repoName">;
 
   it("a locked repo bot needs the repo chosen in Iris, and so does one with no scope saved", () => {
     expect(botNeedsLockedRepo(bot({ repoScope: "locked" }))).toBe(true);
@@ -100,6 +135,10 @@ describe("which repo bots need a chosen repo", () => {
   it("an all-repos bot needs no chosen repo", () => {
     expect(botNeedsLockedRepo(bot({ repoScope: "all" }))).toBe(false);
     expect(botReadsAllRepos(bot({ repoScope: "all" }))).toBe(true);
+  });
+
+  it("a locked repo bot pinned to a repo on the phone needs no repo chosen in Iris", () => {
+    expect(botNeedsLockedRepo(bot({ repoScope: "locked", repoName: "Lineage Lens" }))).toBe(false);
   });
 
   it("a chat bot never needs a repo, whatever its scope", () => {

@@ -1434,6 +1434,9 @@ function bindSocket(socket) {
       paintPicker();
     } else if (msg.type === "repos") {
       paintRepo(msg.lock);
+      if (Array.isArray(msg.repos)) {
+        botsTab.setRepos(msg.repos.filter((r) => r.cloned && r.path).map((r) => r.name));
+      }
       const sel = document.getElementById("paneRepoSelect");
       if (sel && Array.isArray(msg.repos)) {
         const cur = browseRepoPath || "";

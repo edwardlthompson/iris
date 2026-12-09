@@ -16,6 +16,7 @@ import { PoolHttpError, probePoolStatus, runPoolTurn } from "./pool-runtime.js";
 import { askVeniceDirect } from "./venice-direct.js";
 import { askCliLegs, askOllamaDirect } from "./bot-fallback-legs.js";
 import { explicitLockPath } from "./workspace-lock.js";
+import { resolveCatalogRepo } from "./cross-repo.js";
 import { modelCandidates } from "./bot-run-candidates.js";
 import {
   isProviderExhausted,
@@ -70,6 +71,12 @@ export async function runBotTurn(opts: BotTurnOpts): Promise<BotTurnResult> {
 async function runBotTurnOnce(opts: BotTurnOpts): Promise<BotTurnResult> {
   const { bot } = opts;
   if (botNeedsLockedRepo(bot) && !explicitLockPath()) return { ok: false, error: NO_REPO_REASON };
+  // A repo bot pinned to a repo on the phone works in that repo, not the one chosen in Iris.
+  const pinned =
+    bot.mode === "repo" && bot.repoScope !== "all" && bot.repoName
+      ? await resolveCatalogRepo(bot.repoName)
+      : null;
+  if (pinned?.error) return { ok: false, error: `${bot.name}: ${pinned.error}` };
   const readsAllRepos = botReadsAllRepos(bot);
   if (isBotOverCap(bot)) {
     return { ok: false, error: `${bot.name} reached its $${bot.monthlyCapUsd} monthly spend cap.` };
@@ -175,6 +182,7 @@ async function runBotTurnOnce(opts: BotTurnOpts): Promise<BotTurnResult> {
         chatOnly: Boolean(opts.askedBy) || (bot.mode === "chat" && prof.chatOnly),
         readOnly: readsAllRepos,
         cwd: bot.mode === "chat" ? botFilesDir(bot.id) : undefined,
+        repoRoot: pinned?.root,
         webTools: bot.webSearch !== false,
         chatKey: opts.askedBy ? undefined : `bot:${bot.id}`,
         botMemoryId: bot.mode === "chat" ? bot.id : undefined,

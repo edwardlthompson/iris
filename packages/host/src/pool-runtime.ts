@@ -446,6 +446,8 @@ export async function runPoolTurn(
     newChat?: boolean | undefined;
     depth?: number | undefined;
     cwd?: string | undefined;
+    /** A repo bot pinned to one repo: its turn works there, without the worktree isolation a chat bot gets. */
+    repoRoot?: string | undefined;
     /** Asks the owner about one step. `summary` is one line; `detail` is the step's whole text, for the sheet. */
     onApproval?: ((summary: string, detail?: string) => Promise<boolean>) | undefined;
     onEvent?: ((event: Record<string, unknown>) => void) | undefined;
@@ -574,7 +576,7 @@ export async function runPoolTurn(
   const sliced = opts?.historyLimit ? history.slice(-opts.historyLimit) : history;
   const { prior, digest: historyDigest } = fitHistoryWithDigest(sliced);
   const depth = opts?.depth ?? 0;
-  const workRoot = opts?.cwd ?? lockedRepo().path;
+  const workRoot = opts?.cwd ?? opts?.repoRoot ?? lockedRepo().path;
   const turnSnapshot = !opts?.chatOnly && depth === 0 ? await captureTurnSnapshot(workRoot) : null;
   const isWorktree = Boolean(opts?.cwd);
   const repoCtx = opts?.chatOnly

@@ -84,6 +84,8 @@ export function createBotsTab(rootEl, actions) {
   let routinesLoaded = false;
   let ladderModels = [];
   let availableSkills = [];
+  // The local checkouts a repo bot can be pinned to, from the host's repo list.
+  let repoNames = [];
   let selectedId = null;
   let editing = null;
   let voiceMode = false;
@@ -209,7 +211,7 @@ export function createBotsTab(rootEl, actions) {
   }
 
   function renderMain() {
-    if (editing) return renderBotForm(editing, ladderModels, availableSkills, disabledTiers);
+    if (editing) return renderBotForm(editing, ladderModels, availableSkills, disabledTiers, repoNames);
     if (routinesOpen) return routinesPanelHtml({ routines, bots, editing: routineEditing, loading: !routinesLoaded });
     const bot = bots.find((b) => b.id === selectedId) || bots[0] || null;
     if (!bot) {
@@ -510,6 +512,11 @@ export function createBotsTab(rootEl, actions) {
     if (ev.target.id === "btMode") {
       const scopeWrap = rootEl.querySelector("#btScopeWrap");
       if (scopeWrap) scopeWrap.hidden = ev.target.value !== "repo";
+      syncRepoPickWrap(rootEl);
+      return;
+    }
+    if (ev.target.id === "btScope") {
+      syncRepoPickWrap(rootEl);
       return;
     }
     if (ev.target.id === "btPreset") {
@@ -721,9 +728,24 @@ export function createBotsTab(rootEl, actions) {
       const profile = rootEl.querySelector("#btProfile")?.value || "research";
       const skills = readSkillChoices(rootEl);
       const repoScope = rootEl.querySelector("#btScope")?.value === "all" ? "all" : "locked";
+      // An empty pick means the repo chosen in Iris. Only a locked repo bot is pinned to one.
+      const repoName =
+        mode === "repo" && repoScope === "locked" ? rootEl.querySelector("#btRepo")?.value || "" : "";
       const bundle = botSaveBundle({
         id: editing.isNew ? undefined : editing.bot.id,
-        form: { name, systemPrompt, mode, model, approval, replyTier, webSearch, profile, skills, repoScope },
+        form: {
+          name,
+          systemPrompt,
+          mode,
+          model,
+          approval,
+          replyTier,
+          webSearch,
+          profile,
+          skills,
+          repoScope,
+          repoName,
+        },
         sched: editing.sched,
         cron,
         taskPrompt,
@@ -1078,6 +1100,10 @@ export function createBotsTab(rootEl, actions) {
       availableSkills = Array.isArray(list) ? list : [];
       render();
     },
+    setRepos(list) {
+      repoNames = Array.isArray(list) ? list.filter((n) => typeof n === "string" && n) : [];
+      render();
+    },
     setLive(botId, live) {
       if (live) liveByBot.set(botId, live);
       else liveByBot.delete(botId);
@@ -1139,4 +1165,13 @@ export function createBotsTab(rootEl, actions) {
     },
     consumeBack,
   };
+}
+
+/** Shows the repo picker only for a locked repo bot. An all-repos bot reads every repo and needs no pick. */
+function syncRepoPickWrap(rootEl) {
+  const wrap = rootEl.querySelector("#btRepoWrap");
+  if (!wrap) return;
+  const isRepo = rootEl.querySelector("#btMode")?.value === "repo";
+  const locked = rootEl.querySelector("#btScope")?.value !== "all";
+  wrap.hidden = !(isRepo && locked);
 }

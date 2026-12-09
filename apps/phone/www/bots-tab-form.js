@@ -170,7 +170,22 @@ export function readSkillChoices(root) {
   return [...root.querySelectorAll("[data-bt-skill]:checked")].map((x) => x.getAttribute("data-bt-skill"));
 }
 
-export function renderBotForm(editing, ladderModels, availableSkills = [], disabledTiers = []) {
+/**
+ * The repo choices for a repo bot: the repo chosen in Iris first, then each local checkout. A pinned repo that is no
+ * longer in the list stays as an option, so an edit never drops it silently.
+ */
+export function repoPickOptionsHtml(repoNames = [], pinned = "") {
+  const names = Array.isArray(repoNames) ? repoNames.filter(Boolean) : [];
+  const all = pinned && !names.includes(pinned) ? [...names, pinned] : names;
+  return (
+    `<option value=""${pinned ? "" : " selected"}>The repo I chose in Iris</option>` +
+    all
+      .map((n) => `<option value="${escHtml(n)}"${pinned === n ? " selected" : ""}>${escHtml(n)}</option>`)
+      .join("")
+  );
+}
+
+export function renderBotForm(editing, ladderModels, availableSkills = [], disabledTiers = [], repoNames = []) {
   const b = editing.bot;
   const s = editing.sched;
   const currentCron = s?.cron || "";
@@ -206,8 +221,11 @@ export function renderBotForm(editing, ladderModels, availableSkills = [], disab
     `<label>Model<select id="btModel">${modelOpts}</select></label>` +
     `<label>Mode<select id="btMode"><option value="chat"${b.mode !== "repo" ? " selected" : ""}>Chat & Web Search (no repo access)</option><option value="repo"${b.mode === "repo" ? " selected" : ""}>Repo Agent (can read/edit/run tools)</option></select></label>` +
     `<label id="btScopeWrap"${b.mode === "repo" ? "" : " hidden"}>Repos it can read<select id="btScope">` +
-    `<option value="locked"${b.repoScope !== "all" ? " selected" : ""}>The one repo I choose in Iris</option>` +
+    `<option value="locked"${b.repoScope !== "all" ? " selected" : ""}>One repo</option>` +
     `<option value="all"${b.repoScope === "all" ? " selected" : ""}>All my local repos (read-only)</option>` +
+    `</select></label>` +
+    `<label id="btRepoWrap"${b.mode === "repo" && b.repoScope !== "all" ? "" : " hidden"}>Which repo<select id="btRepo">` +
+    repoPickOptionsHtml(repoNames, b.repoName) +
     `</select></label>` +
     `<label>Approval (Chat tab wins when set)<select id="btApproval">${approvalOpts}</select></label>` +
     `<p class="botsFormHint">Bots follow Chat's Turbo/Ask and Routing. Where Chat sets a value, it wins over this bot's.</p>` +

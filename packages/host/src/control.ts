@@ -405,6 +405,7 @@ type InMsg =
       model?: string;
       mode?: "chat" | "repo";
       repoScope?: "locked" | "all";
+      repoName?: string;
       profile?: "research" | "analyst" | "repo_watcher" | "full";
       webSearch?: boolean;
     }
@@ -445,6 +446,8 @@ type InMsg =
         mode?: "chat" | "repo";
         /** A repo bot's reach: the one chosen repo, or every local repo read-only. */
         repoScope?: "locked" | "all";
+        /** The one repo a locked repo bot works in. Empty or left out uses the repo chosen in Iris. */
+        repoName?: string;
         profile?: "research" | "analyst" | "repo_watcher" | "full";
         /** Skill names the bot may use. An empty list means none. Left out, the saved list is kept. */
         skills?: string[];

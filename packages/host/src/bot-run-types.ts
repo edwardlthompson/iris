@@ -119,9 +119,12 @@ export function recordPeerAnswer(threadBotId: string, p: PeerRecord): void {
   });
 }
 
-/** A repo bot that reads only the repo chosen in Iris cannot run until one is chosen. "all" needs no chosen repo. */
-export function botNeedsLockedRepo(bot: Pick<IrisBot, "mode" | "repoScope">): boolean {
-  return bot.mode === "repo" && bot.repoScope !== "all";
+/**
+ * A repo bot that reads only the repo chosen in Iris cannot run until one is chosen. "all" needs no chosen repo, and
+ * neither does a bot pinned to a repo of its own on the phone.
+ */
+export function botNeedsLockedRepo(bot: Pick<IrisBot, "mode" | "repoScope" | "repoName">): boolean {
+  return bot.mode === "repo" && bot.repoScope !== "all" && !bot.repoName;
 }
 
 /** A repo bot that reads every local repo is read-only and reaches them through the catalog tools. */

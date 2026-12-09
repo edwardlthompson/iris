@@ -21,6 +21,11 @@ export type IrisBot = {
    * read-only, and needs no chosen repo. Unset reads as "locked".
    */
   repoScope?: "locked" | "all" | undefined;
+  /**
+   * The one repo a "locked" repo bot works in, picked from the local repo catalog on the phone. Unset reads as the
+   * repo chosen in Iris. Ignored when the scope is "all".
+   */
+  repoName?: string | undefined;
   /** The capability profile chosen on the phone. Unset reads as Research. */
   profile?: BotProfile | undefined;
   webSearch: boolean;
@@ -107,6 +112,31 @@ function cleanSkillNames(raw: unknown): string[] {
   return out;
 }
 
+/**
+ * A repo bot always has a scope saved, so its reach is never left to a default. A save that sends none keeps the saved
+ * scope, and a first save of a repo bot reads as "locked".
+ */
+export function repoScopeFor(
+  input: { mode?: unknown; repoScope?: unknown },
+  prev: IrisBot | undefined,
+): IrisBot["repoScope"] {
+  if (input.repoScope === "all" || input.repoScope === "locked") return input.repoScope;
+  const mode = input.mode === "repo" || input.mode === "chat" ? input.mode : prev?.mode;
+  if (mode !== "repo") return prev?.repoScope;
+  return prev?.repoScope ?? "locked";
+}
+
+/** The repo a bot is pinned to. Sending an empty name clears the pin; sending none keeps the saved one. */
+export function repoNameFor(
+  input: { repoName?: unknown },
+  prev: IrisBot | undefined,
+): string | undefined {
+  if (input.repoName === undefined) return prev?.repoName;
+  if (typeof input.repoName !== "string") return undefined;
+  const name = input.repoName.trim().slice(0, 120);
+  return name || undefined;
+}
+
 export function saveBot(
   input: Partial<Omit<IrisBot, "approval" | "replyTier">> & {
     name: string;
@@ -125,9 +155,9 @@ export function saveBot(
     name: input.name.trim().slice(0, 60),
     systemPrompt: input.systemPrompt.trim().slice(0, 4000),
     model: input.model?.trim() || undefined,
-    mode: input.mode === "repo" ? "repo" : "chat",
-    repoScope:
-      input.repoScope === "all" || input.repoScope === "locked" ? input.repoScope : prev?.repoScope,
+    mode: input.mode === "repo" || input.mode === "chat" ? input.mode : (prev?.mode ?? "chat"),
+    repoScope: repoScopeFor(input, prev),
+    repoName: repoNameFor(input, prev),
     profile: parseBotProfile(input.profile) ?? prev?.profile,
     webSearch: input.webSearch !== false,
     approval:
