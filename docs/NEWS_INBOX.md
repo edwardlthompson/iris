@@ -317,3 +317,17 @@ Catch-up for Nov 17–18 (the daily brief did not run those mornings).
 
 - [x] Bump `packageManager` to `pnpm@12.28.0` (or later 12.x) and the `pnpm/action-setup` `version: 12.25.1` pin in .github/workflows/ci.yml — it fixes a crash that a malicious registry response could trigger and hardens install output, at no config cost for Iris. Label: `[AGENT][LOCAL]` · Priority: P3 · https://github.com/pnpm/pnpm/releases/tag/v12.28.0 (synced to BUILD_PLAN)
 - [x] Teach the ACP adapter to read the unstable `quota/status` method and `quota/status_update` notification when an agent's `initialize` reply advertises `quota`, map its pools/meters into the router's quota view, and treat error `-32003` as quota exceeded — it gives the cost-aware router live quota for ACP legs without per-CLI scraping. Label: `[AGENT][LOCAL]` · Priority: P3 · https://github.com/agentclientprotocol/agent-client-protocol/pull/3069 (synced to BUILD_PLAN)
+
+## 2026-12-09
+
+**News and updates**
+
+- Antigravity CLI [1.5.27](https://github.com/google-antigravity/antigravity-cli/releases/tag/1.5.27) (Dec 9) adds multimodal prompts to `agy acp`: `initialize` now advertises `promptCapabilities.audio`, and `session/prompt` accepts inline `audio` blocks plus embedded `audio/*`, `video/*` and `application/pdf` resources, rejecting malformed or oversized media up front with JSON-RPC `-32602`. The same release stops `PreToolUse` hooks that return `ask`/`deny` from being silently allowed on some tools (they are now denied in headless `-p` runs), blocks shell commands and plugin sidecars from calling sign-in, plan/project selection and user-data deletion on the CLI's local server, and stops CLI startup from overwriting `~/.gemini/config/projects/default-cli-project.json`. Iris's ACP adapter reports `imageInput: false` (packages/adapter-acp/src/capabilities.ts) and does its own .mp4/.pdf attachment analysis, so the Antigravity leg could now take those files natively.
+
+- OpenAI Codex CLI [0.175.0](https://github.com/openai/codex/releases/tag/rust-v0.175.0) (Dec 9) removes the legacy `codex cloud` and `codex apply` commands (use `codex exec --cloud`) and deprecates `-c`/`--config` for anything but legacy keys. Iris starts Codex as `codex acp` (packages/host/src/codex-leg.ts) and installs it with `npm install -g @openai/codex`, so nothing breaks; `/status` now also shows rate limits reported by custom model providers.
+
+- Cursor published [GHSA-9c7f-cw7v-hw39](https://github.com/cursor/cursor/security/advisories/GHSA-9c7f-cw7v-hw39) (Dec 4, high, CVSS 7.8): before 3.32.25, Cursor Desktop did not consistently enforce extension signature verification for extensions installed from outside the official marketplace, so a malicious VSIX could run with the user's privileges. Iris drives the desktop Cursor app on the host PC, so keep that install at 3.32.25 or later; no code change.
+
+**Tasks for the planning agent**
+
+- [ ] Let the Antigravity ACP leg send audio, video and PDF attachments as ACP prompt resources when `agy`'s `initialize` reply advertises them, instead of Iris's own extraction, and surface `-32602` media rejections in the run card — Antigravity CLI 1.5.27 accepts these resources natively in `agy acp`, which gives the model the real file and saves Iris a pre-processing step. Label: `[AGENT][LOCAL]` · Priority: P3 · https://github.com/google-antigravity/antigravity-cli/releases/tag/1.5.27
