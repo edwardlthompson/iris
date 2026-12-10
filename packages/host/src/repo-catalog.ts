@@ -123,6 +123,11 @@ async function buildCatalog(lock: RepoLock): Promise<RepoRow[]> {
   return [...local, ...remote];
 }
 
+/** The local checkouts only, found on disk. No GitHub lookup, so it returns at once. */
+export function listLocalRepoRows(lock: RepoLock = lockedRepo()): Promise<RepoRow[]> {
+  return localRoots(lock);
+}
+
 /** Local checkouts first, then GitHub names from the PC's existing gh login. Cached per repo lock. */
 export async function listRepoCatalog(lock: RepoLock = lockedRepo()): Promise<RepoRow[]> {
   const key = lock.path;

@@ -97,17 +97,6 @@ describe("a bot turn passes its approval level and reply tier", () => {
     expect(lastPoolOpts()).toMatchObject({ approval: "turbo", turbo: true });
   });
 
-  it("a chat bot set to Turbo stays chat-only and is not in Turbo mode", async () => {
-    const bot = saveBot({
-      name: "Chatty",
-      systemPrompt: "Chat.",
-      mode: "chat",
-      approval: "turbo",
-    });
-    await runBotTurn(turnOpts(bot));
-    expect(lastPoolOpts()).toMatchObject({ approval: "turbo", turbo: false, chatOnly: true });
-  });
-
   it("a question from another bot is never in Turbo, and its approvals go to the same phone", async () => {
     const bot = saveBot({
       name: "Coder",
@@ -191,5 +180,51 @@ describe("a bot turn passes its approval level and reply tier", () => {
     const open = saveBot({ name: "Open", systemPrompt: "Be brief.", mode: "chat" });
     await runBotTurn(turnOpts(open));
     expect(lastPoolOpts()).toMatchObject({ webTools: true });
+  });
+});
+
+describe("a free bot runs at its own saved level with the full toolset", () => {
+  it("a chat bot saved as Turbo runs free, with no chat-only limit", async () => {
+    const bot = saveBot({ name: "Helper", systemPrompt: "Help.", approval: "turbo" });
+    await runBotTurn(turnOpts(bot));
+    expect(lastPoolOpts()).toMatchObject({ approval: "turbo", turbo: true, chatOnly: false });
+  });
+
+  it("a chat bot's research profile does not narrow a free bot", async () => {
+    const bot = saveBot({ name: "Helper", systemPrompt: "Help.", profile: "research" });
+    await runBotTurn(turnOpts(bot));
+    expect(lastPoolOpts()).toMatchObject({ chatOnly: false });
+  });
+
+  it("a scheduled codebot runs free at its saved Turbo level", async () => {
+    const bot = saveBot({ name: "Argus", systemPrompt: "Scan.", mode: "repo", approval: "turbo" });
+    await runBotTurn(turnOpts(bot, { scheduled: true }));
+    expect(lastPoolOpts()).toMatchObject({ approval: "turbo", turbo: true, chatOnly: false });
+  });
+
+  it("Chat's Turbo does not unlock a free bot saved as Ask", async () => {
+    writeFileSync(join(root, "ui-prefs.json"), JSON.stringify({ approval: "turbo" }));
+    const bot = saveBot({ name: "Reader", systemPrompt: "Read.", approval: "ask" });
+    await runBotTurn(turnOpts(bot));
+    expect(lastPoolOpts()).toMatchObject({ approval: "ask", turbo: false });
+  });
+
+  it("a Repo Agent saved to every repo runs free at its saved Turbo, even when Chat is Ask", async () => {
+    writeFileSync(join(root, "ui-prefs.json"), JSON.stringify({ approval: "ask" }));
+    const bot = saveBot({
+      name: "News Bot",
+      systemPrompt: "Sweep the repos.",
+      mode: "repo",
+      repoScope: "all",
+      approval: "turbo",
+    });
+    await runBotTurn(turnOpts(bot));
+    expect(lastPoolOpts()).toMatchObject({ approval: "turbo", turbo: true, chatOnly: false });
+  });
+
+  it("a free bot saved as Turbo only asks when it answers another bot", async () => {
+    const bot = saveBot({ name: "Helper", systemPrompt: "Help.", approval: "turbo" });
+    await runBotTurn(turnOpts(bot, { askedBy: "Asker" }));
+    expect(lastPoolOpts()).toMatchObject({ approval: "ask", turbo: false, chatOnly: true });
   });
 });

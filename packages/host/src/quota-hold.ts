@@ -21,7 +21,9 @@ export type QuotaNotice = { retryAt: number };
  * waits the default cooldown.
  */
 export function quotaNoticeIn(text: string, now: number): QuotaNotice | null {
-  const flat = text.trim();
+  // The CLIs can put a line of text before the notice, so the notice is the last paragraph of the reply.
+  const paragraphs = text.trim().split(/\n\s*\n/);
+  const flat = (paragraphs[paragraphs.length - 1] ?? "").trim();
   if (flat.length === 0 || flat.length > NOTICE_CHARS) return null;
   // A reset time is as good a mark as the warning sign: the CLIs do not always print the sign.
   const marked =

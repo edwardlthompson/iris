@@ -1,5 +1,5 @@
 import { execFile, spawn } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -203,6 +203,7 @@ export async function writeLockedFile(
   relPath: string,
   content: string,
   root = lockedRepo().path,
+  mode: "overwrite" | "append" = "overwrite",
 ): Promise<string> {
   const clean = String(relPath || "")
     .trim()
@@ -225,8 +226,13 @@ export async function writeLockedFile(
   }
   try {
     await mkdir(dirname(absTarget), { recursive: true });
-    await writeFile(absTarget, content, "utf8");
     const lines = content.split(/\r?\n/).length;
+    if (mode === "append") {
+      // Adds to the end and keeps what is there, so an append-only file such as docs/NEWS_INBOX.md is never rewritten.
+      await appendFile(absTarget, content, "utf8");
+      return `Appended ${lines} lines to ${clean}`;
+    }
+    await writeFile(absTarget, content, "utf8");
     const diag = await runPostEditDiagnostics(clean, absTarget, root);
     return `Wrote ${clean} (${lines} lines)${diag}`;
   } catch (err) {
@@ -374,7 +380,7 @@ export const POOL_TOOLS = [
     function: {
       name: "write_file",
       description:
-        "Create or overwrite a file in the locked repo with full UTF-8 content (ideal for new files like CODE_REVIEW.md or clean rewrites).",
+        'Create or overwrite a file in the locked repo with full UTF-8 content (ideal for new files like CODE_REVIEW.md or clean rewrites). Use mode "append" to add to the end of an existing file and keep what is already there.',
       parameters: {
         type: "object",
         properties: {
@@ -384,6 +390,12 @@ export const POOL_TOOLS = [
             description: "Optional external repo (requires explicit user permission)",
           },
           content: { type: "string" },
+          mode: {
+            type: "string",
+            enum: ["overwrite", "append"],
+            description:
+              "overwrite (default) replaces the whole file. append adds the content to the end and keeps the rest.",
+          },
         },
         required: ["path", "content"],
       },

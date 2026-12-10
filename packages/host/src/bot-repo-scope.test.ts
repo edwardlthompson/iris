@@ -8,6 +8,9 @@ import {
   botNeedsLockedRepo,
   botPrompt,
   botReadsAllRepos,
+  botReadsEveryRepo,
+  botRunsFree,
+  repoRootFor,
 } from "./bot-run-types.js";
 import { listBots, saveBot, type IrisBot } from "./bots-schedules.js";
 
@@ -123,27 +126,46 @@ describe("bot repo scope and profile persist through saveBot", () => {
   });
 });
 
-describe("which repo bots need a chosen repo", () => {
-  const bot = (over: Partial<IrisBot>) =>
-    ({ mode: "repo" as const, ...over }) as Pick<IrisBot, "mode" | "repoScope" | "repoName">;
+describe("which bots are locked to one repo", () => {
+  const codebot = (over: Partial<IrisBot>) =>
+    ({ mode: "repo" as const, ...over }) as Pick<IrisBot, "mode" | "repoName">;
 
-  it("a locked repo bot needs the repo chosen in Iris, and so does one with no scope saved", () => {
-    expect(botNeedsLockedRepo(bot({ repoScope: "locked" }))).toBe(true);
-    expect(botNeedsLockedRepo(bot({}))).toBe(true);
+  it("a codebot needs the repo chosen in Iris, and never reaches every repo", () => {
+    expect(botNeedsLockedRepo(codebot({}))).toBe(true);
+    expect(botReadsAllRepos(codebot({}))).toBe(false);
   });
 
-  it("an all-repos bot needs no chosen repo", () => {
-    expect(botNeedsLockedRepo(bot({ repoScope: "all" }))).toBe(false);
-    expect(botReadsAllRepos(bot({ repoScope: "all" }))).toBe(true);
+  it("a codebot pinned to a repo on the phone needs no repo chosen in Iris", () => {
+    expect(botNeedsLockedRepo(codebot({ repoName: "Lineage Lens" }))).toBe(false);
   });
 
-  it("a locked repo bot pinned to a repo on the phone needs no repo chosen in Iris", () => {
-    expect(botNeedsLockedRepo(bot({ repoScope: "locked", repoName: "Lineage Lens" }))).toBe(false);
+  it("a Repo Agent saved to every repo runs free: it needs no repo and reaches every repo", () => {
+    const everyRepo = codebot({ repoScope: "all" } as Partial<IrisBot>);
+    expect(botNeedsLockedRepo(everyRepo)).toBe(false);
+    expect(botReadsAllRepos(everyRepo)).toBe(true);
+    expect(botRunsFree(everyRepo)).toBe(true);
   });
 
-  it("a chat bot never needs a repo, whatever its scope", () => {
-    expect(botNeedsLockedRepo({ mode: "chat", repoScope: "locked" })).toBe(false);
-    expect(botReadsAllRepos({ mode: "chat", repoScope: "all" })).toBe(false);
+  it("a Repo Agent locked to the repo chosen in Iris stays locked when its scope is locked", () => {
+    const locked = codebot({ repoScope: "locked" } as Partial<IrisBot>);
+    expect(botNeedsLockedRepo(locked)).toBe(true);
+    expect(botRunsFree(locked)).toBe(false);
+  });
+
+  it("a Repo Agent pinned to a repo stays on that repo even with the all-repos scope", () => {
+    const pinned = codebot({ repoScope: "all", repoName: "Lineage Lens" } as Partial<IrisBot>);
+    expect(botReadsEveryRepo(pinned)).toBe(false);
+    expect(botRunsFree(pinned)).toBe(false);
+  });
+
+  it("a scheduled codebot is free: it needs no repo and reaches every repo", () => {
+    expect(botNeedsLockedRepo(codebot({}), true)).toBe(false);
+    expect(botReadsAllRepos(codebot({}), true)).toBe(true);
+  });
+
+  it("a chat bot is free: it needs no repo and reaches every repo", () => {
+    expect(botNeedsLockedRepo({ mode: "chat" })).toBe(false);
+    expect(botReadsAllRepos({ mode: "chat" })).toBe(true);
   });
 });
 
@@ -156,15 +178,62 @@ describe("the prompt tells an all-repos bot how to read", () => {
     createdAt: 0,
   } as IrisBot;
 
-  it("adds the read-only note with the list_repos step for an all-repos bot", () => {
-    const text = botPrompt({ ...base, mode: "repo", repoScope: "all" }, "Report on my repos");
+  it("adds the approval note with the list_repos step for a chat bot", () => {
+    const text = botPrompt({ ...base, mode: "chat" }, "Report on my repos");
     expect(text).toContain(ALL_REPOS_NOTE);
     expect(text).toContain("list_repos");
   });
 
-  it("leaves the note out of a bot that works in its locked repo", () => {
-    const text = botPrompt({ ...base, mode: "repo", repoScope: "locked" }, "Report on my repo");
+  it("lists the repos and their paths in place of the list_repos step when the catalog is known", () => {
+    const repos = [
+      { name: "Iris", path: "C:/Users/edwar/Iris", branch: "main" },
+      { name: "argus-runner", path: "C:/Users/edwar/Argus Runner/argus-runner", branch: null },
+    ];
+    const text = botPrompt({ ...base, mode: "chat" }, "Report on my repos", undefined, repos);
+    expect(text).toContain("C:/Users/edwar/Iris");
+    expect(text).toContain("C:/Users/edwar/Argus Runner/argus-runner");
+    expect(text).toContain("Iris (main)");
+    expect(text).not.toContain("list_repos");
+  });
+
+  it("leaves the note out of a codebot, which works in its one locked repo", () => {
+    const text = botPrompt({ ...base, mode: "repo" }, "Report on my repo");
     expect(text).not.toContain(ALL_REPOS_NOTE);
+  });
+
+  it("adds the note to a scheduled codebot, which runs free", () => {
+    const text = botPrompt(
+      { ...base, mode: "repo" },
+      "Report on my repos",
+      undefined,
+      [],
+      false,
+      true,
+    );
+    expect(text).toContain(ALL_REPOS_NOTE);
+  });
+});
+
+describe("the folder a CLI leg runs in covers every repo the bot reads", () => {
+  it("is the deepest folder all the repos share", () => {
+    expect(repoRootFor(["C:/Users/edwar/Iris", "C:/Users/edwar/Argus Runner/argus-runner"])).toBe(
+      "C:/Users/edwar",
+    );
+  });
+
+  it("accepts Windows separators and a trailing slash", () => {
+    expect(repoRootFor(["C:\\Users\\edwar\\Iris\\", "C:\\Users\\edwar\\Iris"])).toBe(
+      "C:/Users/edwar/Iris",
+    );
+  });
+
+  it("keeps a drive root with its slash", () => {
+    expect(repoRootFor(["C:/a/x", "C:/b/y"])).toBe("C:/");
+  });
+
+  it("returns null when there are no repos or nothing is shared", () => {
+    expect(repoRootFor([])).toBeNull();
+    expect(repoRootFor(["C:/a", "D:/b"])).toBeNull();
   });
 });
 
@@ -186,5 +255,19 @@ describe("a read-only run has no write tool", () => {
     for (const name of ["list_repos", "read_file", "list_files", "grep_search", "git_diff"]) {
       expect(READ_ONLY_OMIT).not.toContain(name);
     }
+  });
+});
+
+describe("botPrompt for a free bot", () => {
+  const bot = { name: "Helper", systemPrompt: "Run.", mode: "chat" } as IrisBot;
+
+  it("says edits wait for approval when the bot is not writable", () => {
+    expect(botPrompt(bot, "go")).toContain("Edits and commands wait for the owner's approval");
+  });
+
+  it("says edits run without asking when the bot may write", () => {
+    const prompt = botPrompt(bot, "go", undefined, [], true);
+    expect(prompt).toContain("You are in Turbo here");
+    expect(prompt).not.toContain("wait for the owner's approval");
   });
 });

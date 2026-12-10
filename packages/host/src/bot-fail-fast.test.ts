@@ -9,6 +9,12 @@ import { listBots, saveBot, type IrisBot } from "./bots-schedules.js";
 import { probePoolStatus } from "./pool-runtime.js";
 
 // The router is replaced, so each test decides the candidate order. A pinned bot keeps its model, as the router does.
+// A free chat bot lists the local repos before its model call. Here the list is empty, so no git or disk I/O runs
+// under the fake clock.
+vi.mock("./cross-repo.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./cross-repo.js")>()),
+  listLocalReadableRepos: vi.fn(async () => []),
+}));
 vi.mock("./bot-router.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./bot-router.js")>()),
   selectBestBotModel: vi.fn(),
@@ -42,6 +48,8 @@ const fakeFetch = vi.fn(
       if (probeFails) throw new TypeError("fetch failed");
       return json({ data: [{ id: "venice/good" }] });
     }
+    // A free bot's browser tool probes the local debug ports. Those are not model calls: no browser is open here.
+    if (String(input).endsWith("/json/list")) return new Response("", { status: 404 });
     const body = JSON.parse(String(init?.body ?? "{}")) as {
       model: string;
       tools?: unknown[];

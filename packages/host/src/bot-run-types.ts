@@ -103,6 +103,8 @@ export type BotTurnOpts = {
   onPeer: (record: PeerRecord) => void;
   approve?: ((request: BotApprovalRequest) => Promise<boolean>) | undefined;
   holdForApproval?: boolean | undefined;
+  /** Set for a scheduled run. A scheduled bot runs free, like a chat bot, whatever its mode. */
+  scheduled?: boolean | undefined;
   images?: PoolImage[] | undefined;
   onLive?: ((live: LiveBotReply) => void) | undefined;
 };
@@ -120,28 +122,104 @@ export function recordPeerAnswer(threadBotId: string, p: PeerRecord): void {
 }
 
 /**
- * A repo bot that reads only the repo chosen in Iris cannot run until one is chosen. "all" needs no chosen repo, and
- * neither does a bot pinned to a repo of its own on the phone.
+ * A Repo Agent saved to every repo: no repo pinned on the phone and the scope set to "all". It runs free, like a chat bot.
  */
-export function botNeedsLockedRepo(bot: Pick<IrisBot, "mode" | "repoScope" | "repoName">): boolean {
-  return bot.mode === "repo" && bot.repoScope !== "all" && !bot.repoName;
+export function botReadsEveryRepo(bot: Pick<IrisBot, "mode" | "repoName" | "repoScope">): boolean {
+  return bot.mode === "repo" && bot.repoScope === "all" && !bot.repoName;
 }
 
-/** A repo bot that reads every local repo is read-only and reaches them through the catalog tools. */
-export function botReadsAllRepos(bot: Pick<IrisBot, "mode" | "repoScope">): boolean {
-  return bot.mode === "repo" && bot.repoScope === "all";
+/**
+ * A bot runs free when it is a chat bot, a scheduled run, or a Repo Agent saved to every repo: it reaches every local
+ * repo, the web and the PC's programs, at its own saved approval level. A Repo Agent locked to one repo never reaches others.
+ */
+export function botRunsFree(
+  bot: Pick<IrisBot, "mode" | "repoName" | "repoScope">,
+  scheduled = false,
+): boolean {
+  return bot.mode === "chat" || scheduled || botReadsEveryRepo(bot);
+}
+
+/** A free bot reaches every local repo through the catalog tools. A locked Repo Agent never does. */
+export function botReadsAllRepos(
+  bot: Pick<IrisBot, "mode" | "repoName" | "repoScope">,
+  scheduled = false,
+): boolean {
+  return botRunsFree(bot, scheduled);
+}
+
+/**
+ * A locked Repo Agent needs the one repo chosen in Iris, unless it is pinned to a repo of its own on the phone. A free bot
+ * needs no repo at all.
+ */
+export function botNeedsLockedRepo(
+  bot: Pick<IrisBot, "mode" | "repoName" | "repoScope">,
+  scheduled = false,
+): boolean {
+  return !botRunsFree(bot, scheduled) && !bot.repoName;
 }
 
 export const ALL_REPOS_NOTE =
-  "You can read every local repo. Call list_repos first, then pass a repo name to read_file, list_files, grep_search or git_diff. You are read-only here: do not edit, write or run anything.";
+  "You can reach every local repo, the web and the programs on this PC. Call list_repos first, then pass a repo name to read_file, list_files, grep_search, git_diff or edit_file. Edits and commands wait for the owner's approval.";
 
-export function botPrompt(bot: IrisBot, text: string, askedBy?: string): string {
+/** The note for a free bot whose level lets it edit and run without asking. */
+export const ALL_REPOS_TURBO_NOTE =
+  "You can reach every local repo, the web and the programs on this PC. Call list_repos first, then pass a repo name to read_file, list_files, grep_search, git_diff or edit_file. You are in Turbo here: edits and commands run without asking. Fix root causes and run each repo's tests.";
+
+/** One local repo a bot may read: its name, the folder it lives in, and its branch. */
+export type ReadableRepo = { name: string; path: string; branch: string | null };
+
+/**
+ * The repos listed in the prompt, so the model reads them at once. A CLI leg has no list_repos tool,
+ * so it cannot find the repos without this list.
+ */
+export function allReposNote(repos: ReadableRepo[], writable = false): string {
+  const lines = repos.map((r) => `- ${r.name} (${r.branch ?? "detached"}): ${r.path}`);
+  const rule = writable
+    ? "You are in Turbo here: edits and commands run without asking. Fix root causes and run the repo's tests."
+    : "Edits and commands wait for the owner's approval.";
+  return `You can reach every local repo. They are listed here with the folder each lives in. Read files from those folders:\n${lines.join("\n")}\n${rule}`;
+}
+
+/**
+ * The deepest folder that holds every repo, so a CLI leg started there can read all of them. Pure.
+ * Null when there are no repos or they share no folder (for example two different drives).
+ */
+export function repoRootFor(paths: string[]): string | null {
+  const parts = paths
+    .filter((p) => p.trim())
+    .map((p) => p.replace(/\\/g, "/").replace(/\/+$/, "").split("/"));
+  if (!parts.length) return null;
+  const first = parts[0]!;
+  const shared: string[] = [];
+  for (let i = 0; i < first.length; i++) {
+    const seg = first[i]!;
+    if (!parts.every((p) => p[i] === seg)) break;
+    shared.push(seg);
+  }
+  if (!shared.length) return null;
+  const joined = shared.join("/");
+  return /^[A-Za-z]:$/.test(joined) ? `${joined}/` : joined;
+}
+
+export function botPrompt(
+  bot: IrisBot,
+  text: string,
+  askedBy?: string,
+  repos: ReadableRepo[] = [],
+  writable = false,
+  scheduled = false,
+): string {
   const skillsBlock = bot.skills?.length
     ? `${formatSkillsPrompt(bot.skills, explicitLockPath() || process.cwd())}\n\n`
     : "";
   if (askedBy) {
     return `${skillsBlock}Persona (${bot.name}): ${bot.systemPrompt}\n\nAnother Iris bot, ${askedBy}, asks you: ${text}\n\nAnswer that question on its own terms, in a few sentences. Do not greet or sign off.`;
   }
-  const reposBlock = botReadsAllRepos(bot) ? `${ALL_REPOS_NOTE}\n\n` : "";
+  const reposNote = repos.length
+    ? allReposNote(repos, writable)
+    : writable
+      ? ALL_REPOS_TURBO_NOTE
+      : ALL_REPOS_NOTE;
+  const reposBlock = botReadsAllRepos(bot, scheduled) ? `${reposNote}\n\n` : "";
   return `${skillsBlock}Persona (${bot.name}): ${bot.systemPrompt}\n\n${reposBlock}[Tip: Remember and reuse exact statistics, numbers, and facts from earlier in this conversation and your saved memory. You can display charts, graphs, and interactive HTML/SVG/JS media inline using <svg>...</svg> or \`\`\`html ... \`\`\` with <canvas>/<script> — rendered unsandboxed inline in chat.]${asksToSave(text) ? `\n\n${FILE_SAVE_PROMPT_NOTE}` : ""}\n\nUser: ${text}`;
 }

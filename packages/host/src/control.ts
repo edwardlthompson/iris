@@ -92,7 +92,8 @@ import { fetchDevPreview, probeDevPorts } from "./dev-preview.js";
 import { anyRepoTurnBusy, repoTurnBusy, repoTurnEnded, repoTurnStarted } from "./repo-turns.js";
 import { legFilter, pinnedLeg } from "./leg-scope.js";
 import { withHostErrorReply } from "./host-error.js";
-import { fallbackOrder, type LadderModel } from "./model-ladder.js";
+import { fallbackOrder, type LadderModel, type Quota } from "./model-ladder.js";
+import { setBotLadderSource } from "./bot-cli-fallback.js";
 import { aaScoresFor } from "./aa-order.js";
 import { statusReply } from "./status-reply.js";
 import { repoSignalsFrom } from "./repo-signals.js";
@@ -144,7 +145,8 @@ import { ensureStarterSkills } from "./starter-skills.js";
 import { readPrefs, savePrefs } from "./prefs.js";
 import { lockedRepo, setLockedRepo } from "./workspace-lock.js";
 import { resolveCatalogRepo } from "./cross-repo.js";
-import { listRepoCatalog } from "./repo-catalog.js";
+import { listLocalRepoRows, listRepoCatalog } from "./repo-catalog.js";
+import { formatSweepReply, sweepRepos } from "./repo-sweep.js";
 import {
   listChanges,
   listRepoFiles,
@@ -246,6 +248,7 @@ import { routineRunner, startRoutineLoop } from "./triggers/production.js";
 import { rankVeniceBotModels } from "./bot-router.js";
 import {
   appendBotThread,
+  noteScheduleRunStarted,
   clearBotThread,
   readBotThread,
   summarizeBotUsage,
@@ -456,6 +459,8 @@ type InMsg =
         profile?: "research" | "analyst" | "repo_watcher" | "full";
         /** Skill names the bot may use. An empty list means none. Left out, the saved list is kept. */
         skills?: string[];
+        /** Repo names a chat or scheduled bot may reach. `null` means every repo. Left out, the saved list is kept. */
+        repoAccess?: string[] | null;
       };
       schedule?: {
         id?: string;
@@ -739,6 +744,32 @@ export function createControlHandler(deps: ControlDeps) {
     LEGS_SNAPSHOT_TTL_MS,
   );
   const liveLadders = deps.liveLadders ?? getLiveAaCategoryLadders;
+  /** The quota the AA ladder routes by, from one legs snapshot. Chat and the bot path both build it this way. */
+  const ladderQuotaFrom = (snap: Awaited<ReturnType<typeof legsSnapshot>>): Quota => {
+    const cursorLeft = snap.usage.products.find((p) => p.id === "cursor")?.d7Left ?? null;
+    const poolLeg = snap.legs.find((l) => l.id === "pool" && l.connected);
+    const poolProd = snap.usage.products.find((p) => p.id === "venice" || p.id === "pool");
+    const veniceLeg = snap.legs.find((l) => l.id === "venice" && l.connected);
+    return {
+      cursorLeft,
+      groups: snap.antiGroups,
+      claudeOn: snap.legs.some((l) => l.id === "claude" && l.connected),
+      antiOn: snap.legs.some((l) => l.id === "antigravity" && l.connected),
+      grokOn: snap.legs.some((l) => l.id === "grok" && l.connected),
+      poolOn: Boolean(veniceLeg || poolLeg),
+      poolLeft: poolProd?.d7Left ?? null,
+      poolModel: veniceLeg?.model ?? poolLeg?.model ?? null,
+      poolModels: snap.poolModels,
+      poolPrivacy: openRouterPrivacyFrom(readPoolConfig()?.privacy),
+      creditsOut: creditHolds(Date.now()),
+    };
+  };
+  // Bot replies (chat bots, schedules, peer asks) order their CLI fallbacks by the same ladder as chat.
+  setBotLadderSource(async () => {
+    const snap = await legsSnapshot();
+    const aaLadders = applySelfBenchToLadders((await liveLadders().catch(() => null)) ?? undefined);
+    return { quota: ladderQuotaFrom(snap), aa: aaScoresFor(undefined, aaLadders) };
+  });
   const changesFor = keyedTtlSingleFlight((cwd: string) => listChanges(cwd), CHANGES_TTL_MS);
   const sockets = new Set<WebSocket>();
   const activeChat = new WeakMap<WebSocket, string | undefined>();
@@ -2527,13 +2558,28 @@ export function createControlHandler(deps: ControlDeps) {
         send(ws, { type: "error", reason: "schedule_not_found", detail: "Schedule not found." });
         return;
       }
-      const res = await executeSchedule(sched, {
-        onResult: (s, text, ok) => {
-          publishTurnNotice(`Iris · ${s.name}${ok ? "" : " (failed)"}`, text.slice(0, 180), {
-            desktop: false,
-          });
-        },
-      });
+      // A bot's thread shows the press at once and a busy marker until the run ends. The run writes its reply last.
+      const threadBotId = sched.botId;
+      if (threadBotId) {
+        noteScheduleRunStarted(threadBotId, sched.name);
+        broadcast({ type: "bot_thread", id: threadBotId, entries: readBotThread(threadBotId, 1000) });
+        broadcast({ type: "bot_busy", id: threadBotId, busy: true });
+      }
+      let res: Awaited<ReturnType<typeof executeSchedule>>;
+      try {
+        res = await executeSchedule(sched, {
+          onResult: (s, text, ok) => {
+            publishTurnNotice(`Iris · ${s.name}${ok ? "" : " (failed)"}`, text.slice(0, 180), {
+              desktop: false,
+            });
+          },
+        });
+      } finally {
+        if (threadBotId) broadcast({ type: "bot_busy", id: threadBotId, busy: false });
+      }
+      if (threadBotId) {
+        broadcast({ type: "bot_thread", id: threadBotId, entries: readBotThread(threadBotId, 1000) });
+      }
       broadcast({ type: "schedules_list", schedules: listSchedules() });
       send(ws, {
         type: "prompt_result",
@@ -2617,6 +2663,25 @@ export function createControlHandler(deps: ControlDeps) {
 
     if (msg.type === "prompt") {
       const trimmedPrompt = msg.text.trim();
+      if (/^\/sweep(?:\s+(all))?$/i.test(trimmedPrompt)) {
+        // `/sweep` indexes the locked repo. `/sweep all` indexes every local checkout the catalog finds.
+        const all = /^\/sweep\s+all$/i.test(trimmedPrompt);
+        const lock = lockedRepo();
+        const repos = all
+          ? (await listLocalRepoRows(lock))
+              .filter((r) => r.path)
+              .map((r) => ({ name: r.name, path: r.path as string }))
+          : [{ name: lock.name, path: lock.path }];
+        const reply = formatSweepReply(await sweepRepos(repos));
+        send(ws, {
+          type: "prompt_result",
+          leg: "iris",
+          stopReason: "end_turn",
+          text: reply,
+          detail: reply,
+        });
+        return;
+      }
       if (/^\/bot(?:\s+([\s\S]+))?$/i.test(trimmedPrompt)) {
         const arg = /^\/bot\s+([\s\S]+)$/i.exec(trimmedPrompt)?.[1]?.trim() || "list";
         let reply = "";
@@ -2926,24 +2991,7 @@ export function createControlHandler(deps: ControlDeps) {
         return;
       }
 
-      const cursorLeft = snap.usage.products.find((p) => p.id === "cursor")?.d7Left ?? null;
-      const groups = snap.antiGroups;
-      const poolLeg = snap.legs.find((l) => l.id === "pool" && l.connected);
-      const poolProd = snap.usage.products.find((p) => p.id === "venice" || p.id === "pool");
-      const veniceLeg = snap.legs.find((l) => l.id === "venice" && l.connected);
-      const quota = {
-        cursorLeft,
-        groups,
-        claudeOn: snap.legs.some((l) => l.id === "claude" && l.connected),
-        antiOn: snap.legs.some((l) => l.id === "antigravity" && l.connected),
-        grokOn: snap.legs.some((l) => l.id === "grok" && l.connected),
-        poolOn: Boolean(veniceLeg || poolLeg),
-        poolLeft: poolProd?.d7Left ?? null,
-        poolModel: veniceLeg?.model ?? poolLeg?.model ?? null,
-        poolModels: snap.poolModels,
-        poolPrivacy: openRouterPrivacyFrom(readPoolConfig()?.privacy),
-        creditsOut: creditHolds(Date.now()),
-      };
+      const quota = ladderQuotaFrom(snap);
       const prefsNow = await readPrefs(files.prefs);
       const approvalNow = parseApprovalLevel(prefsNow.approval) ?? DEFAULT_APPROVAL_LEVEL;
       const triageTurbo = !prepared.readOnly && (prepared.useSandbox || approvalNow === "turbo");

@@ -151,6 +151,11 @@ vi.mock("./bot-fallback-legs.js", () => ({
   askCliLegs: vi.fn(async () => ({ ok: false, error: "fallbacks are off in tests" })),
   askOllamaDirect: vi.fn(async () => ({ ok: false, error: "fallbacks are off in tests" })),
 }));
+// The ladder's command-line legs would run this computer's real CLIs (Cursor, Grok). Tests answer "no" here.
+vi.mock("./bot-cli-fallback.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./bot-cli-fallback.js")>()),
+  tryBotCliFallback: vi.fn(async () => null),
+}));
 
 describe("a bot reply records how it was reached", () => {
   it("a candidate the proxy refuses with HTTP 400 is recorded, and the next candidate answers", async () => {

@@ -164,10 +164,68 @@ export function botSkillsFieldHtml(availableSkills = [], attached = []) {
 /**
  * The skills ticked in the open form. Undefined when the skill grid is not on screen (no skills loaded yet), so the save
  * leaves the saved list alone. An empty array is a real choice: every chip was unticked.
+ *
+ * A saved skill with no chip on screen is kept. A skill lives in one repo's folder, so it drops off the grid whenever the
+ * locked repo changes. Saving the form must not unlearn it.
  */
-export function readSkillChoices(root) {
+export function readSkillChoices(root, saved = []) {
   if (!root?.querySelector?.("#btSkillsField")) return undefined;
-  return [...root.querySelectorAll("[data-bt-skill]:checked")].map((x) => x.getAttribute("data-bt-skill"));
+  const checked = [...root.querySelectorAll("[data-bt-skill]:checked")].map((x) => x.getAttribute("data-bt-skill"));
+  const shown = new Set([...root.querySelectorAll("[data-bt-skill]")].map((x) => x.getAttribute("data-bt-skill")));
+  const hidden = (Array.isArray(saved) ? saved : []).filter((name) => !shown.has(name));
+  return [...checked, ...hidden];
+}
+
+/**
+ * The repos a chat or scheduled bot may reach, one checkbox each, with Select all and Select none. A bot with no saved
+ * list reaches every repo, so every box starts ticked. Returns "" when there are no repos to show.
+ */
+export function botRepoAccessFieldHtml(repoNames = [], saved) {
+  const names = Array.isArray(repoNames) ? [...new Set(repoNames.filter(Boolean))] : [];
+  if (!names.length) return "";
+  const have = Array.isArray(saved) ? new Set(saved) : null;
+  const chips = names
+    .map((name) => {
+      const on = !have || have.has(name);
+      return (
+        `<label class="btSkillChip">` +
+        `<input type="checkbox" data-bt-repo="${escHtml(name)}"${on ? " checked" : ""}> ${escHtml(name)}</label>`
+      );
+    })
+    .join("");
+  return (
+    `<div class="btSkillsField" id="btRepoAccessField">` +
+    `<div class="btSkillsHead"><span class="btSkillsLabel">Repos it can reach</span>` +
+    `<span class="btRepoAccessBtns">` +
+    `<button type="button" class="botsBtn" data-bt="repoAll">Select all</button> ` +
+    `<button type="button" class="botsBtn" data-bt="repoNone">Select none</button></span></div>` +
+    `<div class="btSkillsGrid">${chips}</div></div>`
+  );
+}
+
+/**
+ * The repos ticked in the open form. Undefined when the repo grid is not on screen, so the save keeps the saved list.
+ * Null when every repo is ticked and no saved repo is hidden, which saves as "every repo" so a repo added later is reached
+ * too. Otherwise the ticked
+ * names, plus any saved name with no box on screen (a repo that is not cloned right now) so the save does not drop it.
+ */
+export function readRepoAccess(root, saved) {
+  if (!root?.querySelector?.("#btRepoAccessField")) return undefined;
+  const boxes = [...root.querySelectorAll("[data-bt-repo]")];
+  const shown = new Set(boxes.map((x) => x.getAttribute("data-bt-repo")));
+  const hidden = (Array.isArray(saved) ? saved : []).filter((name) => !shown.has(name));
+  if (boxes.length && boxes.every((x) => x.checked) && !hidden.length) return null;
+  const checked = boxes.filter((x) => x.checked).map((x) => x.getAttribute("data-bt-repo"));
+  return [...checked, ...hidden];
+}
+
+/**
+ * The repo scope a bot saves with. A Repo Agent with no repo pinned and every repo ticked saves as "all": it reaches
+ * every repo at its own level. Any other Repo Agent stays "locked" to the repo chosen in Iris. A chat bot saves as "locked"
+ * too, which the host ignores for a chat bot.
+ */
+export function repoScopeForSave({ mode, repoName, repoAccess }) {
+  return mode === "repo" && !repoName && repoAccess === null ? "all" : "locked";
 }
 
 /**
@@ -220,13 +278,11 @@ export function renderBotForm(editing, ladderModels, availableSkills = [], disab
     `<label>Persona / Instructions<textarea id="btSys" rows="3" placeholder="How should this bot behave?">${escHtml(b.systemPrompt || "")}</textarea></label>` +
     `<label>Model<select id="btModel">${modelOpts}</select></label>` +
     `<label>Mode<select id="btMode"><option value="chat"${b.mode !== "repo" ? " selected" : ""}>Chat & Web Search (no repo access)</option><option value="repo"${b.mode === "repo" ? " selected" : ""}>Repo Agent (can read/edit/run tools)</option></select></label>` +
-    `<label id="btScopeWrap"${b.mode === "repo" ? "" : " hidden"}>Repos it can read<select id="btScope">` +
-    `<option value="locked"${b.repoScope !== "all" ? " selected" : ""}>One repo</option>` +
-    `<option value="all"${b.repoScope === "all" ? " selected" : ""}>All my local repos (read-only)</option>` +
-    `</select></label>` +
-    `<label id="btRepoWrap"${b.mode === "repo" && b.repoScope !== "all" ? "" : " hidden"}>Which repo<select id="btRepo">` +
+    `<label id="btRepoWrap"${b.mode === "repo" ? "" : " hidden"}>Which repo (a Repo Agent works only here)<select id="btRepo">` +
     repoPickOptionsHtml(repoNames, b.repoName) +
     `</select></label>` +
+    `<p class="botsFormHint">Chat and scheduled bots reach only the repos ticked here. A Repo Agent in chat stays on its one repo.</p>` +
+    botRepoAccessFieldHtml(repoNames, b.repoAccess) +
     `<label>Approval (Chat tab wins when set)<select id="btApproval">${approvalOpts}</select></label>` +
     `<p class="botsFormHint">Bots follow Chat's Turbo/Ask and Routing. Where Chat sets a value, it wins over this bot's.</p>` +
     `<label>Reply tier (used when Chat is Auto)<select id="btTier">${tierOpts}</select></label>` +

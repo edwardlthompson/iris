@@ -10,6 +10,7 @@ import {
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import type { UnifiedEvent } from "./sources-cursor.js";
+import { chatMemoryFiles } from "./chat-memory.js";
 
 function claudeDir(): string {
   return process.env.CLAUDE_PROJECTS_DIR || join(homedir(), ".claude", "projects");
@@ -210,12 +211,21 @@ function legLabel(leg: string): string {
   return "Iris";
 }
 
-export function readIrisLogEvents(limit = 80): UnifiedEvent[] {
-  const file = join(irisDir(), "chat-log.jsonl");
+/**
+ * The Iris chat as the phone shows it: every prompt and reply of the default chat, since the chat began.
+ * The chat's own record (chats/default/turns.jsonl) keeps all of it. chat-log.jsonl only keeps the last 300
+ * rows, so it is the fallback for a home folder that has no record yet.
+ */
+export function readIrisLogEvents(): UnifiedEvent[] {
+  const record = join(irisDir(), chatMemoryFiles(undefined).log);
+  const useRecord = existsSync(record);
+  const file = useRecord ? record : join(irisDir(), "chat-log.jsonl");
   if (!existsSync(file)) return [];
   try {
-    const { lines, mtimeMs } = readTail(file, 100_000);
-    const slice = lines.filter((l) => l.startsWith("{")).slice(-limit);
+    const { lines, mtimeMs } = useRecord
+      ? { lines: readFileSync(file, "utf8").split(/\r?\n/), mtimeMs: statSync(file).mtimeMs }
+      : readTail(file, 100_000);
+    const slice = lines.filter((l) => l.startsWith("{"));
     const events: UnifiedEvent[] = [];
     for (let i = 0; i < slice.length; i++) {
       try {

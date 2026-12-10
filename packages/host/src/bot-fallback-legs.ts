@@ -10,7 +10,7 @@ import { quotaNoticeIn } from "./quota-hold.js";
  */
 
 export const OLLAMA_URL = "http://127.0.0.1:11434";
-/** The order the subscription legs are tried in. Codex is first: it is the coding one. */
+/** The order the subscription legs are tried in when a caller does not name them. Codex is first: it is the coding one. */
 const CLI_LEG_ORDER: CliLegId[] = ["codex", "cursor", "grok", "antigravity"];
 const OLLAMA_TIMEOUT_MS = 120_000;
 
@@ -25,12 +25,14 @@ export async function askCliLegs(opts: {
   prompt: string;
   cwd: string;
   timeoutMs?: number;
+  /** The legs to ask, in order. Defaults to all subscription legs. */
+  legs?: CliLegId[];
 }): Promise<FallbackReply> {
   // Loaded when first needed: the readiness check looks at the computer's installed tools.
   const { cliLegReadiness } = await import("./cli-leg-shared.js");
   const { resolveCliSpec } = await import("./cli-leg-registry.js");
   const notes: string[] = [];
-  for (const leg of CLI_LEG_ORDER) {
+  for (const leg of opts.legs ?? CLI_LEG_ORDER) {
     const hold = `cli:${leg}`;
     if (isProviderHeld(hold)) {
       notes.push(`${leg} is out of quota`);

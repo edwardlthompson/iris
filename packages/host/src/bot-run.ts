@@ -1,9 +1,11 @@
+import { homedir } from "node:os";
 import { newTurnClock } from "./turn-clock.js";
 import type { BotAttachment, BotAttempt, BotTiming } from "./bot-threads.js";
 import { botFilesDir } from "./bot-memory.js";
 import { saveBotReplyFiles } from "./bot-file-saves.js";
 import { createLogger } from "./logger.js";
 import { resolveBotChatPolicy } from "./bot-chat-prefs.js";
+import { botApproval } from "./bots-schedules.js";
 import { smartTriagePrompt } from "./smart-triage.js";
 import {
   asksForDepth,
@@ -16,7 +18,8 @@ import { PoolHttpError, probePoolStatus, runPoolTurn } from "./pool-runtime.js";
 import { askVeniceDirect } from "./venice-direct.js";
 import { askCliLegs, askOllamaDirect } from "./bot-fallback-legs.js";
 import { explicitLockPath } from "./workspace-lock.js";
-import { resolveCatalogRepo } from "./cross-repo.js";
+import { listLocalReadableRepos, resolveCatalogRepo } from "./cross-repo.js";
+import { runWithRepoAccess } from "./repo-access.js";
 import { modelCandidates } from "./bot-run-candidates.js";
 import {
   isProviderExhausted,
@@ -34,6 +37,8 @@ import {
   botNeedsLockedRepo,
   botPrompt,
   botReadsAllRepos,
+  botRunsFree,
+  repoRootFor,
   type BotTurnOpts,
   type BotTurnResult,
   type LiveBotReply,
@@ -57,7 +62,10 @@ export const NO_REPO_REASON =
  * route that answers (the pool, Venice, the subscription legs and Ollama) gets it the same way.
  */
 export async function runBotTurn(opts: BotTurnOpts): Promise<BotTurnResult> {
-  const result = await runBotTurnOnce(opts);
+  // A free bot reaches only the repos ticked in its settings (all of them when none were saved). A codebot is not filtered
+  // here: it is already locked to its one repo.
+  const repoList = botRunsFree(opts.bot, Boolean(opts.scheduled)) ? opts.bot.repoAccess : undefined;
+  const result = await runWithRepoAccess(repoList, () => runBotTurnOnce(opts));
   if (!result.ok) return result;
   const saved = saveBotReplyFiles({
     userText: opts.text,
@@ -71,14 +79,17 @@ export async function runBotTurn(opts: BotTurnOpts): Promise<BotTurnResult> {
 /** Runs one bot turn: picks a model, tries candidates with failover, and falls back to Venice direct. */
 async function runBotTurnOnce(opts: BotTurnOpts): Promise<BotTurnResult> {
   const { bot } = opts;
-  if (botNeedsLockedRepo(bot) && !explicitLockPath()) return { ok: false, error: NO_REPO_REASON };
-  // A repo bot pinned to a repo on the phone works in that repo, not the one chosen in Iris.
-  const pinned =
-    bot.mode === "repo" && bot.repoScope !== "all" && bot.repoName
-      ? await resolveCatalogRepo(bot.repoName)
-      : null;
+  const scheduled = Boolean(opts.scheduled);
+  const peer = Boolean(opts.askedBy);
+  // A free bot (a chat bot, or a scheduled run) reaches every repo. A codebot is locked to one.
+  const free = botRunsFree(bot, scheduled);
+  if (botNeedsLockedRepo(bot, scheduled) && !explicitLockPath()) {
+    return { ok: false, error: NO_REPO_REASON };
+  }
+  // A codebot pinned to a repo on the phone works in that repo, not the one chosen in Iris.
+  const pinned = !free && bot.repoName ? await resolveCatalogRepo(bot.repoName) : null;
   if (pinned?.error) return { ok: false, error: `${bot.name}: ${pinned.error}` };
-  const readsAllRepos = botReadsAllRepos(bot);
+  const readsAllRepos = botReadsAllRepos(bot, scheduled);
   if (isBotOverCap(bot)) {
     return { ok: false, error: `${bot.name} reached its $${bot.monthlyCapUsd} monthly spend cap.` };
   }
@@ -89,9 +100,24 @@ async function runBotTurnOnce(opts: BotTurnOpts): Promise<BotTurnResult> {
         opts.approve!({ bot: bot.name, askedBy: opts.askedBy, summary, detail: detail ?? summary })
     : async () => false;
   const documents: BotAttachment[] = [];
-  const promptText = botPrompt(bot, opts.text, opts.askedBy);
-  // Match Chat: ui-prefs approval + disabled tiers + small-model smart triage win when auto-routed.
+  // A free bot gets the repo list in its prompt: a CLI leg has no list_repos tool to find them.
+  const readRepos = readsAllRepos ? await listLocalReadableRepos().catch(() => []) : [];
+  // A free bot runs at its own saved level, never Chat's: Chat's Turbo must not unlock a bot saved as Ask.
+  // A bot that answers another bot only ever asks, so it never writes. A codebot keeps Chat's level as before.
   const { approval, tier: baseTier, disabledTiers } = resolveBotChatPolicy(bot);
+  const botLevel = free ? (peer ? "ask" : botApproval(bot)) : approval;
+  const promptText = botPrompt(
+    bot,
+    opts.text,
+    opts.askedBy,
+    readRepos,
+    botLevel === "turbo",
+    scheduled,
+  );
+  // The folder a CLI leg runs in. A free bot runs where every repo it reaches can be reached, or the home folder.
+  const cliCwd = free
+    ? (repoRootFor(readRepos.map((r) => r.path)) ?? homedir())
+    : (pinned?.root ?? explicitLockPath() ?? process.cwd());
   const triage = !bot.model ? await smartTriagePrompt({ text: opts.text }).catch(() => null) : null;
   const tier =
     triage?.usedLlm && triage.tier && !disabledTiers.includes(triage.tier) ? triage.tier : baseTier;
@@ -179,11 +205,9 @@ async function runBotTurnOnce(opts: BotTurnOpts): Promise<BotTurnResult> {
       const cliOut = await tryBotCliFallback({
         botId: bot.id,
         prompt: promptText,
-        cwd:
-          bot.mode === "chat"
-            ? botFilesDir(bot.id)
-            : (pinned?.root ?? explicitLockPath() ?? process.cwd()),
-        level: readsAllRepos ? "ask" : approval,
+        cwd: cliCwd,
+        level: botLevel,
+        tier,
         askPhone: (summary) => askPhone(summary, summary),
         onAttempt: (a) => attempts.push(a),
       });
@@ -204,15 +228,18 @@ async function runBotTurnOnce(opts: BotTurnOpts): Promise<BotTurnResult> {
     const model = cand.replace(/^pool:/, "");
     let attemptFirst: number | undefined;
     try {
-      const prof = resolveBotProfileTools(bot.profile, bot.webSearch);
+      // A free bot has the full toolset, so its profile does not narrow it. A bot answering another bot stays chat-only.
+      const prof = resolveBotProfileTools(free && !peer ? "full" : bot.profile, bot.webSearch);
       out = await runPoolTurn(promptText, cand, {
-        // Turbo would act without asking, so a bot that only reads never runs in it.
-        turbo: approval === "turbo" && !opts.askedBy && bot.mode === "repo" && !readsAllRepos,
-        approval,
+        // Turbo acts without asking, at the bot's own level. A bot answering another bot never runs in it.
+        turbo: botLevel === "turbo" && !peer,
+        // A free bot at Turbo may write its inbox and BUILD_PLAN in every repo it reaches. Nobody is at the phone for that.
+        allowExternalWrites: free && botLevel === "turbo" && !peer,
+        approval: botLevel,
         onApproval: askPhone,
-        chatOnly: Boolean(opts.askedBy) || (bot.mode === "chat" && prof.chatOnly),
-        readOnly: readsAllRepos,
+        chatOnly: peer || (bot.mode === "chat" && prof.chatOnly),
         cwd: bot.mode === "chat" ? botFilesDir(bot.id) : undefined,
+        skipRepoContext: bot.mode === "chat",
         repoRoot: pinned?.root,
         webTools: bot.webSearch !== false,
         chatKey: opts.askedBy ? undefined : `bot:${bot.id}`,
@@ -277,11 +304,9 @@ async function runBotTurnOnce(opts: BotTurnOpts): Promise<BotTurnResult> {
     const cliOut = await tryBotCliFallback({
       botId: bot.id,
       prompt: promptText,
-      cwd:
-        bot.mode === "chat"
-          ? botFilesDir(bot.id)
-          : (pinned?.root ?? explicitLockPath() ?? process.cwd()),
-      level: readsAllRepos ? "ask" : approval,
+      cwd: cliCwd,
+      level: botLevel,
+      tier,
       askPhone: (summary) => askPhone(summary, summary),
       onAttempt: (a) => attempts.push(a),
     });
@@ -369,7 +394,7 @@ async function runBotTurnOnce(opts: BotTurnOpts): Promise<BotTurnResult> {
       },
     };
   }
-  // The subscriptions' command-line legs, then the local Ollama model. Neither needs the pool or Venice, so a bot
+  // Codex (not a ladder row) and then the local Ollama model. Neither needs the pool or Venice, so a bot
   // (and a schedule, which must run) still gets a reply when both are out of balance.
   const failures = [`Venice could not answer either: ${direct.error}`];
   const fallbackReply = (text: string, model: string, why: string): BotTurnResult => ({
@@ -388,9 +413,11 @@ async function runBotTurnOnce(opts: BotTurnOpts): Promise<BotTurnResult> {
   const timeLeft = () => (capMs === undefined ? undefined : capMs - clock.activeMs());
   const legsLeft = timeLeft();
   if (!bot.localOnly && (legsLeft === undefined || legsLeft > 0)) {
+    // The ladder legs were already tried above. Codex is not a ladder row, so it is the one subscription leg left.
     const legs = await askCliLegs({
       prompt: promptText,
       cwd: botFilesDir(bot.id),
+      legs: ["codex"],
       ...(legsLeft === undefined ? {} : { timeoutMs: legsLeft }),
     });
     if (legs.ok) {

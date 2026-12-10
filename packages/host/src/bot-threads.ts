@@ -79,6 +79,19 @@ export function appendBotThread(
 }
 
 /** Read the last `limit` messages from a bot's persistent thread. */
+/**
+ * The line a bot's thread shows the moment its scheduled run is pressed, so the owner sees the run started before it
+ * finishes. A scheduled run only writes its reply at the end.
+ */
+export function noteScheduleRunStarted(
+  botId: string,
+  scheduleName: string,
+  at = Date.now(),
+): BotThreadEntry {
+  const name = scheduleName.trim().slice(0, 120) || "Scheduled task";
+  return appendBotThread(botId, { role: "schedule", text: `Running ${name} now…`, at });
+}
+
 export function readBotThread(botId: string, limit = 60): BotThreadEntry[] {
   const file = threadFile(botId);
   if (!existsSync(file)) return [];
