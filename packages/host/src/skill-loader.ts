@@ -8,7 +8,10 @@ export interface DiscoveredSkill {
   path: string;
 }
 
-function parseFrontmatter(raw: string): { name?: string; description?: string } {
+function parseFrontmatter(raw: string): {
+  name?: string | undefined;
+  description?: string | undefined;
+} {
   const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(raw);
   if (!m) return {};
   const name = /^name:\s*(.+)$/m

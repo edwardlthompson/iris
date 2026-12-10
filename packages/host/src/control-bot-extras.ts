@@ -68,8 +68,15 @@ export type ExtraBotMsg =
   | { type: "profile_fact_delete"; key: string }
   | { type: "skills_list" }
   | { type: "skill_read"; slug: string }
-  | { type: "skill_save"; slug: string; content: string }
-  | { type: "skill_delete"; slug: string }
+  | {
+      type: "skill_save";
+      slug: string;
+      content: string;
+      name?: string;
+      description?: string;
+      instructions?: string;
+    }
+  | { type: "skill_delete"; slug: string; name?: string }
   | { type: "bot_set_primary"; botId: string }
   | { type: "bot_routine_suggest"; botId: string; recentPrompts: string[] }
   | { type: "bot_groups_list" }

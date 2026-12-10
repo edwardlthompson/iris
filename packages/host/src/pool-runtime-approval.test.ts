@@ -74,13 +74,17 @@ afterAll(async () => {
 let root = "";
 let savedHome: string | undefined;
 let savedKey: string | undefined;
+let savedVenice: string | undefined;
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "iris-pool-approval-"));
   savedHome = process.env.IRIS_HOME;
   savedKey = process.env.LITELLM_MASTER_KEY;
+  savedVenice = process.env.VENICE_API_KEY;
   process.env.IRIS_HOME = root;
   delete process.env.LITELLM_MASTER_KEY;
+  // A real Venice key in the shell would make these turns ask the live Venice balance.
+  delete process.env.VENICE_API_KEY;
   writeFileSync(join(root, "litellm.env"), "LITELLM_MASTER_KEY=sk-iris-approval-test\n");
   writeFileSync(
     join(root, "pool.json"),
@@ -99,6 +103,8 @@ afterEach(() => {
   else process.env.IRIS_HOME = savedHome;
   if (savedKey === undefined) delete process.env.LITELLM_MASTER_KEY;
   else process.env.LITELLM_MASTER_KEY = savedKey;
+  if (savedVenice === undefined) delete process.env.VENICE_API_KEY;
+  else process.env.VENICE_API_KEY = savedVenice;
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -230,9 +236,12 @@ describe("the owner's approval shows the whole question, and a late approval doe
       documents: [],
       ask: async () => ({ text: "4", ok: true, attachments: [] }),
     };
-    // The owner takes 1.5 s to answer, and the turn's limit is 1 s of working time. The wait must not count.
+    // The turn's clock is driven here, so only the owner's wait moves it: the answer takes 5 s on the clock, and
+    // the limit is 1 s of working time. The wait must not count, so the turn still finishes.
+    let clockMs = 0;
+    const clock = newTurnClock(() => clockMs);
     const onApproval = vi.fn(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 1500));
+      clockMs += 5_000;
       return true;
     });
     const out = await runPoolTurn("do the thing", "pool:venice/x", {
@@ -240,7 +249,7 @@ describe("the owner's approval shows the whole question, and a late approval doe
       approval: "ask",
       onApproval,
       botTools,
-      turnLimit: { clock: newTurnClock(), limitMs: 1000 },
+      turnLimit: { clock, limitMs: 1000 },
     });
     expect(out.stopReason).toBe("end_turn");
     expect(out.text).toBe("done");

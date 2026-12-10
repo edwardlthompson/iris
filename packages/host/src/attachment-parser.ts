@@ -7,7 +7,7 @@ import { inspectDocumentTool } from "./pool-doc-inspect.js";
 export async function parseAttachmentPayload(opts: {
   fileName: string;
   dataBase64: string;
-  mime?: string;
+  mime?: string | undefined;
 }): Promise<{ ok: boolean; savedPath: string; extractedText: string }> {
   const dir = join(process.env.IRIS_HOME || join(homedir(), ".iris"), "attachments");
   mkdirSync(dir, { recursive: true });

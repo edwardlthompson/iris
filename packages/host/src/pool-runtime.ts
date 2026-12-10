@@ -1268,6 +1268,9 @@ export async function runPoolTurn(
           }
         }
       }
+      if (!failed && /typecheck|test|lint|verify|check/i.test(cmdStr)) ranVerifyCmd = true;
+      opts?.onEvent?.({ kind: "result", name: "propose_command", text: result.slice(0, 300) });
+      steps.push(`${name}: ${result.split("\n")[0]}`);
     } else if (name === "shell_session") {
       const act = String(args.action || "");
       const sid = String((args as Record<string, unknown>).sessionId || "");
@@ -1293,9 +1296,6 @@ export async function runPoolTurn(
         result = "Rejected: unknown shell_session action.";
       }
       steps.push(`shell_session: ${act}`);
-      if (!failed && /typecheck|test|lint|verify|check/i.test(cmdStr)) ranVerifyCmd = true;
-      opts?.onEvent?.({ kind: "result", name: "propose_command", text: result.slice(0, 300) });
-      steps.push(`${name}: ${result.split("\n")[0]}`);
     } else if (name === "spawn_subagents") {
       if (depth > 0) {
         result = "Rejected: subagents cannot recursively spawn more subagents.";
@@ -1392,7 +1392,7 @@ export async function runPoolTurn(
           const sidecarNote = await summarizeWithSidecar({
             base,
             key,
-            models: status.models,
+            models: status.models.map((id) => ({ id })),
             text: compactedNode.content,
             excludeModel: model,
           });
@@ -1774,7 +1774,7 @@ export async function runPoolTurn(
           const sidecarNote = await summarizeWithSidecar({
             base,
             key,
-            models: status.models,
+            models: status.models.map((id) => ({ id })),
             text: compactedNode.content,
             excludeModel: model,
           });

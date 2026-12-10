@@ -142,11 +142,11 @@ export async function smartTriagePrompt(opts: {
   text: string;
   apiKey?: string;
   model?: string;
-  aaLadders?: Partial<AaCategoryLadders>;
+  aaLadders?: Partial<AaCategoryLadders> | undefined;
   poolModels?: string[];
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
-  turbo?: boolean;
+  turbo?: boolean | undefined;
 }): Promise<SmartTriageResult> {
   const fast = fastPathTriage(opts.text);
   if (fast) return fast;

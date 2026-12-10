@@ -61,8 +61,9 @@ export function runNotebookTool(input: NotebookInput, root = lockedRepo().path):
   if (input.action === "edit_cell") {
     if (idx < 0 || idx >= nb.cells.length)
       return `Cell index ${idx} out of range (0..${nb.cells.length - 1}).`;
-    nb.cells[idx].source = toLines(String(input.source ?? ""));
-    if (input.cellType) nb.cells[idx].cell_type = input.cellType;
+    const cell = nb.cells[idx]!;
+    cell.source = toLines(String(input.source ?? ""));
+    if (input.cellType) cell.cell_type = input.cellType;
     writeFileSync(loc.abs, JSON.stringify(nb, null, 2) + "\n", "utf8");
     return `Updated cell ${idx} in ${loc.clean}.`;
   }

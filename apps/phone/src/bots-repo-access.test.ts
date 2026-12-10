@@ -60,14 +60,15 @@ function fakeForm({ grid, names, ticked }: { grid: boolean; names: string[]; tic
 
 describe("readRepoAccess", () => {
   it("returns null when every repo is ticked, which saves as every repo", () => {
-    expect(readRepoAccess(fakeForm({ grid: true, names: repos, ticked: repos }), ["Iris"])).toBeNull();
+    expect(
+      readRepoAccess(fakeForm({ grid: true, names: repos, ticked: repos }), ["Iris"]),
+    ).toBeNull();
   });
 
   it("returns the ticked repos when only some are ticked", () => {
-    expect(readRepoAccess(fakeForm({ grid: true, names: repos, ticked: ["Iris", "Argus"] }))).toEqual([
-      "Iris",
-      "Argus",
-    ]);
+    expect(
+      readRepoAccess(fakeForm({ grid: true, names: repos, ticked: ["Iris", "Argus"] })),
+    ).toEqual(["Iris", "Argus"]);
   });
 
   it("returns an empty list when nothing is ticked (a real choice: no repo)", () => {
@@ -80,7 +81,9 @@ describe("readRepoAccess", () => {
   });
 
   it("returns undefined when no repo grid is on screen, so a save keeps the saved list", () => {
-    expect(readRepoAccess(fakeForm({ grid: false, names: repos, ticked: [] }), ["Iris"])).toBeUndefined();
+    expect(
+      readRepoAccess(fakeForm({ grid: false, names: repos, ticked: [] }), ["Iris"]),
+    ).toBeUndefined();
   });
 });
 
@@ -127,7 +130,9 @@ describe("repoScopeForSave", () => {
   });
 
   it("keeps a Repo Agent locked when a repo is pinned on the phone", () => {
-    expect(repoScopeForSave({ mode: "repo", repoName: "Lineage Lens", repoAccess: null })).toBe("locked");
+    expect(repoScopeForSave({ mode: "repo", repoName: "Lineage Lens", repoAccess: null })).toBe(
+      "locked",
+    );
   });
 
   it("keeps a Repo Agent locked when some repos are unticked", () => {

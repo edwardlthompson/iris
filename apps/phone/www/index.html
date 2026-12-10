@@ -66,10 +66,6 @@
             </svg>
             <span class="itLabel">Dual pane</span>
           </button>
-          <div id="quickMenu" class="quickMenu" role="dialog" aria-label="Pinned quick actions" hidden>
-            <div class="qmHead">Pinned quick actions</div>
-            <div id="quickChips" aria-label="Saved quick actions"></div>
-          </div>
         </div>
         <div id="legAuthBanner" class="legAuthBanner" role="alert" hidden></div>
         <div id="repoAlert" hidden></div>
@@ -291,15 +287,19 @@
         <div class="csmSection">
           <div class="csmLabel">Workspace &amp; Chat Controls</div>
           <div id="chatTabStrip" role="toolbar" aria-label="Chat shortcuts" style="display:flex;flex-wrap:wrap;gap:6px">
-            <button type="button" id="chatRepoBtn" class="iconTitleBtn" aria-label="Repo" title="Pick the repo Iris is locked to">Repo</button>
-            <button type="button" id="chatHistoryBtn" class="iconTitleBtn" aria-label="History" title="Older chats in this repo">History</button>
-            <button type="button" id="chatRoutingBtn" class="iconTitleBtn" aria-label="Routing" title="Which leg a prompt goes to">Routing</button>
-            <button type="button" id="chatApprovalsBtn" class="iconTitleBtn" aria-label="Approvals" title="When a tool waits for your Allow">Approvals</button>
+            <button type="button" id="chatRepoBtn" class="iconTitleBtn" aria-label="Repo" title="Pick the repo Iris is locked to"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 7h5l2 2h11v10H3z"/></svg><span class="itLabel">Repo</span></button>
+            <button type="button" id="chatHistoryBtn" class="iconTitleBtn" aria-label="History" title="Older chats in this repo"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span class="itLabel">History</span></button>
+            <button type="button" id="chatRoutingBtn" class="iconTitleBtn" aria-label="Routing" title="Which leg a prompt goes to"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="8" r="2"/><path d="M6 7v10M18 10c0 4-6 3-12 7"/></svg><span class="itLabel">Routing</span></button>
+            <button type="button" id="chatApprovalsBtn" class="iconTitleBtn" aria-label="Approvals" title="When a tool waits for your Allow"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg><span class="itLabel">Approvals</span></button>
             <button type="button" id="quickActionsBtn" class="iconTitleBtn" aria-label="Pinned quick actions" aria-controls="quickMenu" aria-expanded="false">Pinned</button>
             <button type="button" id="revertTurnBtn" class="iconTitleBtn" hidden aria-label="Revert last turn" title="Revert last turn's file edits">Revert</button>
             <button type="button" id="chatCondensedBtn" class="iconTitleBtn" title="Toggle condensed view (prompt + final response only)">Condensed: Off</button>
             <span id="chatUsagePill" class="chatUsagePill" role="button" tabindex="0" title="Usage for this chat (tap for Costs)">0 turns</span>
           </div>
+            <div id="quickMenu" class="quickMenu" role="dialog" aria-label="Pinned quick actions" hidden>
+              <div class="qmHead">Pinned quick actions</div>
+              <div id="quickChips" aria-label="Saved quick actions"></div>
+            </div>
         </div>
         <div class="csmSection">
           <div class="csmLabel">Turn cap per chat</div>

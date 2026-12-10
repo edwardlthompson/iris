@@ -50,7 +50,8 @@ export async function findReferencesInRepo(
   for (const raw of stdout.trim().split(/\r?\n/)) {
     const m = /^([^:]+:\d+):(.*)$/.exec(raw);
     if (!m) continue;
-    const [, loc, code] = m;
+    const loc = m[1]!;
+    const code = m[2]!;
     if (COMMENT_LINE_RE.test(code)) continue;
     const isDef = new RegExp(
       `\\b(?:function|class|const|let|var|type|interface|enum|def|fn|struct)\\s+${escaped}\\b`,

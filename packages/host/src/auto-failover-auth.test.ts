@@ -39,7 +39,7 @@ describe("Auto mode failover & leg auth watchdog", () => {
   it("marks an installed CLI leg with authLost: true when sign-in is lost", async () => {
     const ready = createCliLegReadiness({
       status: async () => ({
-        type: "cli_status",
+        type: "cli_status_result",
         platform: "win32",
         checkedAt: 0,
         catalog: [],

@@ -58,7 +58,7 @@ function toHtml(title: string, md: string): string {
 /** Export markdown/text reply into PDF, DOCX, XLSX, PPTX, CSV, or HTML and return base64 bytes. */
 export async function exportReplyArtifact(opts: {
   format: ExportFormat;
-  title?: string;
+  title?: string | undefined;
   content: string;
 }): Promise<{ ok: boolean; fileName: string; mime: string; dataBase64: string; error?: string }> {
   const fmt = opts.format;

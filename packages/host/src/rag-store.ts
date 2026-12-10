@@ -32,7 +32,7 @@ function tfVector(text: string): Record<string, number> {
   const counts: Record<string, number> = {};
   for (const w of words) counts[w] = (counts[w] || 0) + 1;
   const norm = Math.sqrt(Object.values(counts).reduce((s, n) => s + n * n, 0)) || 1;
-  for (const k of Object.keys(counts)) counts[k] /= norm;
+  for (const k of Object.keys(counts)) counts[k] = (counts[k] ?? 0) / norm;
   return counts;
 }
 

@@ -23,6 +23,7 @@ const ASSETS = [
   "./follow-scroll.js",
   "./settings-sheet.js",
   "./autonomy-sheet.js",
+  "./github-auth.js",
   "./artifact-pane.js",
   "./tasks-sheet.js",
   "./chat-ux.js",

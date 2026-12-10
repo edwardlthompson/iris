@@ -60,7 +60,7 @@ describe("P2-1 to P2-6 schedule, arena, workflows, templates, and plugins", () =
       saveWorkflow(wf);
       expect(listWorkflows().length).toBe(1);
       const execRes = await executeWorkflowGraph(wf, async () => "all ok");
-      expect(execRes.steps[1].output).toBe("condition:true");
+      expect(execRes.steps[1]?.output).toBe("condition:true");
 
       expect(BOT_TEMPLATES.length).toBeGreaterThanOrEqual(4);
       expect(buildDeepResearchPlan("Iris RAG").length).toBe(3);

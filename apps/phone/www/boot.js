@@ -2223,13 +2223,13 @@ async function openSettings() {
     onLadder: () => {
       // Ask for a fresh status, so the chart marks the models the host can reach now, not the ones it knew at pairing.
       ws?.send(JSON.stringify({ type: "status" }));
-  ws?.send(JSON.stringify({ type: "github_auth_status" }));
       ladder.open();
+      ws?.send(JSON.stringify({ type: "github_auth_status" }));
     },
     onRoutingLadder: () => {
       openLadderPlanSheet(ladderPlan);
       ws?.send(JSON.stringify({ type: "status" }));
-  ws?.send(JSON.stringify({ type: "github_auth_status" }));
+      ws?.send(JSON.stringify({ type: "github_auth_status" }));
     },
     onCosts: openCostsSheet,
     costsValue: budgetRowValue(lastBudgetSummary),

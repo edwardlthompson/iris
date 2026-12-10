@@ -70,11 +70,12 @@ describe("a pool call retries an upstream 500", () => {
     });
   }, 20_000);
 
-  it("does not retry a 400, because the request itself is the problem", async () => {
+  it("does not back off and retry a 400, because the request itself is the problem", async () => {
+    // One compatibility retry drops the cache hints a provider may reject. A 400 that persists is returned.
     await withProxy([400], async (base, hits) => {
       const res = await ask(base);
       expect(res.status).toBe(400);
-      expect(hits()).toBe(1);
+      expect(hits()).toBe(2);
     });
   });
 });

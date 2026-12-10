@@ -3128,6 +3128,20 @@
       "owner": "maintainer"
     },
     {
+      "path": ".github/workflows/sync-news-inbox.yml",
+      "purpose": "On main pushes, sync the NEWS_INBOX and BUILD_PLAN news block",
+      "read_when": "reference",
+      "update_when": "milestone_boundary",
+      "owner": "maintainer"
+    },
+    {
+      "path": ".github/workflows/sync-feature-local-llms.yml",
+      "purpose": "On main pushes, sync the FEATURE_LOCAL_LLMS and BUILD_PLAN local-model block",
+      "read_when": "reference",
+      "update_when": "milestone_boundary",
+      "owner": "maintainer"
+    },
+    {
       "path": ".cursor/commands/resume.md",
       "purpose": "Slash command: pick up after Cloud Agent on This Computer",
       "read_when": "session_start",

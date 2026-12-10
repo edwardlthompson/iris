@@ -540,7 +540,9 @@ export async function snapshotLegs() {
     poolModels: veniceIds.map((id) => `venice/${id}`),
     creditsOut: creditHolds(Date.now()),
   });
-  const [githubAuth] = await Promise.all([probeGithubAuth().catch(() => ({ authenticated: false, authLost: false, ghInstalled: false }))]);
+  const [githubAuth] = await Promise.all([
+    probeGithubAuth().catch(() => ({ authenticated: false, authLost: false, ghInstalled: false })),
+  ]);
   return {
     legs,
     bestLeg: best,

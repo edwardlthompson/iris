@@ -27,7 +27,7 @@ describe("P1-9 and P1-10 RAG, audio briefing, mesh, and Wake-on-LAN", () => {
 
       const hits = queryRag("Wake-on-LAN magic packets");
       expect(hits.length).toBeGreaterThan(0);
-      expect(hits[0].source).toBe("notes.md");
+      expect(hits[0]?.source).toBe("notes.md");
 
       const brief = await synthesizeAudioBriefing({
         title: "Morning Digest",

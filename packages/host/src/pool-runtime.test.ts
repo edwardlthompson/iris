@@ -4,6 +4,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { probePoolStatus, readPoolMasterKey, runPoolTurn } from "./pool-runtime.js";
+
+// The live Venice inventory is a network call. Tests set the balance they want here instead of reaching Venice.
+const venice = vi.hoisted(() => ({ live: null as null | Record<string, unknown> }));
+vi.mock("./venice-featured.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./venice-featured.js")>()),
+  fetchVeniceLiveInventory: async () => venice.live,
+}));
+afterEach(() => {
+  venice.live = null;
+});
 import {
   buildRepoContext,
   loadPoolSessions,
@@ -326,11 +336,20 @@ describe("pool-runtime", () => {
         join(root, "pool-spend.json"),
         JSON.stringify({ month: new Date().toISOString().slice(0, 7), spentUsd: 35.0 }),
       );
+      venice.live = {
+        models: ["venice/claude-sonnet-5-5"],
+        usdBalance: 5,
+        diemBalance: 0,
+        bundledCredits: null,
+        accessPermitted: true,
+        nextEpochBegins: null,
+      };
       const st = await probePoolStatus({ fresh: true });
       expect(st.connected).toBe(true);
       expect(st.disabledReason).toBeNull();
       const out = await runPoolTurn("hi", "pool:venice/claude-sonnet-5-5", { cwd: root });
       expect(out.text).toBe("venice ok");
+      venice.live = null;
     } finally {
       await new Promise<void>((resolve) => srv.close(() => resolve()));
     }

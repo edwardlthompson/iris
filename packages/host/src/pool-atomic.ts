@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { relative } from "node:path";
 import { promisify } from "node:util";
 import { resolveLockedPath } from "./pool-agent-tools.js";
 import { runPostEditDiagnostics } from "./pool-diagnostics.js";
@@ -79,7 +80,10 @@ export async function atomicCrossFileEdit(
         writeFileSync(loc.abs, src.replace(target, op.replacement), "utf8");
       }
     }
-    const diag = await runPostEditDiagnostics([...backups.keys()][0], root).catch(() => "");
+    const firstEdited = [...backups.keys()][0];
+    const diag = firstEdited
+      ? await runPostEditDiagnostics(relative(root, firstEdited), firstEdited, root).catch(() => "")
+      : "";
     return {
       ok: true,
       message: `Applied ${ops.length} atomic edit(s) across ${backups.size} file(s).${diag ? `\n${diag}` : ""}`,

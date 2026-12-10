@@ -35,9 +35,15 @@ describe("every turn end pushes a refresh", () => {
       join(dirname(fileURLToPath(import.meta.url)), "control.ts"),
       "utf8",
     );
-    const turnEnds = control.match(/type: "turn_complete"/g)?.length ?? 0;
-    const pushes = control.match(/pushFilesRefresh\(\);/g)?.length ?? 0;
-    expect(turnEnds).toBeGreaterThan(0);
-    expect(pushes).toBe(turnEnds);
+    // Other paths (a reverted turn, for one) also refresh the list, so count per turn end, not in total.
+    const lines = control.split("\n");
+    const turnEnds = lines.flatMap((line, i) =>
+      line.includes('type: "turn_complete"') ? [i] : [],
+    );
+    expect(turnEnds.length).toBeGreaterThan(0);
+    for (const i of turnEnds) {
+      const nearby = lines.slice(i, i + 10).join("\n");
+      expect(nearby, `turn_complete at control.ts line ${i + 1}`).toMatch(/pushFilesRefresh\(\);/);
+    }
   });
 });

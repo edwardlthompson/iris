@@ -35,8 +35,14 @@ describe("p0-2 to p0-6 features", () => {
   it("starts, reads, lists, and kills persistent background shell sessions", async () => {
     const started = startShellSession("echo hello_pty", process.cwd());
     expect(started.id).toBeTruthy();
-    await new Promise((r) => setTimeout(r, 400));
-    expect(readShellSession(started.id)).toContain("hello_pty");
+    // Poll for the output: a fixed pause is too short when the machine is busy.
+    const deadline = Date.now() + 10_000;
+    let output = readShellSession(started.id);
+    while (!output.includes("hello_pty") && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 100));
+      output = readShellSession(started.id);
+    }
+    expect(output).toContain("hello_pty");
     expect(listShellSessions()).toContain(started.id);
     expect(killShellSession(started.id)).toContain("Killed");
   });

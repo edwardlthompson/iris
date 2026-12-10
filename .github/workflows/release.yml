@@ -223,10 +223,10 @@ jobs:
 
       - uses: pnpm/action-setup@v6
 
+      # No dependency cache here: a release build must not restore cache entries that another run could poison.
       - uses: actions/setup-node@v7
         with:
           node-version: "22"
-          cache: pnpm
 
       - uses: dtolnay/rust-toolchain@stable
 

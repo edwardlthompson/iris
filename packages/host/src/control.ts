@@ -76,7 +76,12 @@ const LIVE_STREAM_MAX = 200;
 import { ClaudeRunError, claudeFailureText } from "./claude-failure.js";
 import type { PairingService } from "./pairing.js";
 import { probeOllamaModels, snapshotLegs } from "./legs.js";
-import { clearGithubToken, probeGithubAuth, saveGithubToken, startGhWebLogin } from "./github-auth.js";
+import {
+  clearGithubToken,
+  probeGithubAuth,
+  saveGithubToken,
+  startGhWebLogin,
+} from "./github-auth.js";
 import { keyedTtlSingleFlight, ttlSingleFlight } from "./ttl-single-flight.js";
 import { buildRunnerTally } from "./run-tally.js";
 import { planEscalation, type LastRun } from "./escalate.js";
@@ -526,6 +531,8 @@ type InMsg =
   | {
       type: "prompt";
       text: string;
+      /** Skill slugs the phone picked for this prompt. */
+      skills?: string[];
       model?: string;
       mode?: string;
       planMode?: boolean;
@@ -556,6 +563,19 @@ type InMsg =
   | { type: "workspace_scan" }
   | { type: "workspace_import" }
   | { type: "cost_replay" }
+  | { type: "cost_leaderboard" }
+  | { type: "reauth_leg"; leg?: string }
+  | { type: "revert_turn"; id?: string }
+  | { type: "channels_get" }
+  | { type: "channels_save"; config?: unknown }
+  | { type: "channels_test" }
+  | { type: "autonomy_get" }
+  | { type: "autonomy_save_file"; file?: string; content?: string }
+  | { type: "skills_list" }
+  | { type: "skill_save"; name?: string; description?: string; instructions?: string }
+  | { type: "skill_delete"; name?: string }
+  | { type: "node_action_result"; id?: string; ok?: boolean; data?: unknown; error?: unknown }
+  | { type: "ui_sync_check"; uiHash?: string }
   | { type: "morning_briefing" }
   | { type: "preview_probe" }
   | { type: "preview_fetch"; port: number; path?: string };
@@ -775,6 +795,15 @@ export function createControlHandler(deps: ControlDeps) {
   const activeChat = new WeakMap<WebSocket, string | undefined>();
   let pendingNewChat = false;
   let imageService: ReturnType<typeof createImageService> | undefined;
+  /** Built on first use, so pairing and start-up never wait on image engines. */
+  const imageServiceFor = (): ReturnType<typeof createImageService> => {
+    imageService ??= createImageService({
+      dir: imageHostDir(deps.stateDir),
+      cloudEngines: () => defaultCloudImageEngines(deps.stateDir),
+      preset: async () => imagePreset((await readPrefs(files.prefs)).preset),
+    });
+    return imageService;
+  };
   /** Set by branch_chat: the next prompt forks from this chat's session instead of starting empty. */
   let pendingBranchFrom: string | null = null;
   const broadcast = (obj: unknown) => {
@@ -1277,7 +1306,8 @@ export function createControlHandler(deps: ControlDeps) {
     if (msg.type === "github_auth_save_token") {
       const res = await saveGithubToken(String(msg.token ?? ""));
       send(ws, { type: "github_auth_save_result", ...res });
-      if (res.ok && res.status) broadcast({ type: "github_auth_status_result", githubAuth: res.status });
+      if (res.ok && res.status)
+        broadcast({ type: "github_auth_status_result", githubAuth: res.status });
       return;
     }
 
@@ -1497,14 +1527,8 @@ export function createControlHandler(deps: ControlDeps) {
     }
 
     if (typeof msg.type === "string" && msg.type.startsWith("image_")) {
-      // Built on first use, so pairing and start-up never wait on image engines.
-      imageService ??= createImageService({
-        dir: imageHostDir(deps.stateDir),
-        cloudEngines: () => defaultCloudImageEngines(deps.stateDir),
-        preset: async () => imagePreset((await readPrefs(files.prefs)).preset),
-      });
       try {
-        await imageService.handle(msg as ImageMessage, (reply) => send(ws, reply));
+        await imageServiceFor().handle(msg as ImageMessage, (reply) => send(ws, reply));
       } catch (err) {
         send(ws, { type: "image_error", reason: err instanceof Error ? err.message : String(err) });
       }
@@ -1855,14 +1879,16 @@ export function createControlHandler(deps: ControlDeps) {
     }
 
     if (msg.type === "workflow_run") {
-      const wf = listWorkflows().find((g) => g.id === msg.id);
+      const wfId = msg.id;
+      const wf = listWorkflows().find((g) => g.id === wfId);
       if (!wf) {
         send(ws, { type: "workflow_run_result", ok: false, error: "Workflow not found." });
         return;
       }
       const res = await executeWorkflowGraph(
         wf,
-        async (p) => (await runPoolTurn(p, { chatOnly: true, approval: "auto" })).text || "",
+        async (p) =>
+          (await runPoolTurn(p, undefined, { chatOnly: true, approval: "auto" })).text || "",
       );
       send(ws, { type: "workflow_run_result", ok: true, id: msg.id, ...res });
       return;
@@ -1997,8 +2023,16 @@ export function createControlHandler(deps: ControlDeps) {
         res = { ok: false, detail: `Reauthorization is not supported for ${legId || "unknown"}.` };
       }
       const nextSnap = await snapshotLegs();
-      send(ws, { type: "reauth_leg_result", leg: legId, ...res, ...statusPayload(nextSnap) });
-      broadcast({ type: "status", ...statusPayload(nextSnap) });
+      const nextStatus = statusReply({
+        fingerprint: deps.fingerprint,
+        snap: nextSnap,
+        ladderAa: (await liveLadders().catch(() => null)) ?? undefined,
+        remoteAccess: deps.remoteAccess?.status() ?? null,
+        releaseWatch: deps.releaseWatch?.status() ?? null,
+        remoteGist: deps.remotePublisher?.gistId() ?? null,
+      });
+      send(ws, { ...nextStatus, type: "reauth_leg_result", leg: legId, ...res });
+      broadcast(nextStatus);
       return;
     }
 
@@ -2104,8 +2138,21 @@ export function createControlHandler(deps: ControlDeps) {
       const route = detectTypographyRoute(enhanced);
       const count = Math.min(4, Math.max(1, msg.count ?? 3));
       const model = route.recommendedModel || "venice/flux-dev";
-      const out = await images
-        .generate({ prompt: enhanced, model, count, width: 1024, height: 1024 })
+      // Runs through the image service like any image_generate; its results reach the phone as they arrive.
+      const out = await imageServiceFor()
+        .handle(
+          {
+            type: "image_generate",
+            threadId: "chat",
+            prompt: enhanced,
+            model,
+            count,
+            width: 1024,
+            height: 1024,
+          },
+          (reply) => send(ws, reply),
+        )
+        .then(() => ({ ok: true }))
         .catch((err: unknown) => ({ error: err instanceof Error ? err.message : String(err) }));
       send(ws, { type: "chat_images_result", prompt: enhanced, model, count, result: out });
       return;
@@ -2169,16 +2216,14 @@ export function createControlHandler(deps: ControlDeps) {
     }
 
     if (msg.type === "adversarial_review") {
-      const diff = msg.diff ?? (await readDiff(lockedRepo().path));
+      const diff = msg.diff ?? (await readDiff(lockedRepo().path)) ?? "";
       const review = await runAdversarialReview({
         authorModel: msg.authorModel || "venice/claude-fable-5-2",
         diff,
         callReviewer: async (model, prompt) => {
-          const out = await runPoolTurn(prompt, {
-            model,
+          const out = await runPoolTurn(prompt, model, {
             chatOnly: true,
             approval: "auto",
-            effort: "low",
           });
           return out.text || "";
         },
@@ -2416,6 +2461,7 @@ export function createControlHandler(deps: ControlDeps) {
         botId: bot.id,
         text: botBody,
       });
+      pushFilesRefresh();
       send(ws, {
         type: "prompt_result",
         leg: "pool",
@@ -2562,7 +2608,11 @@ export function createControlHandler(deps: ControlDeps) {
       const threadBotId = sched.botId;
       if (threadBotId) {
         noteScheduleRunStarted(threadBotId, sched.name);
-        broadcast({ type: "bot_thread", id: threadBotId, entries: readBotThread(threadBotId, 1000) });
+        broadcast({
+          type: "bot_thread",
+          id: threadBotId,
+          entries: readBotThread(threadBotId, 1000),
+        });
         broadcast({ type: "bot_busy", id: threadBotId, busy: true });
       }
       let res: Awaited<ReturnType<typeof executeSchedule>>;
@@ -2578,7 +2628,11 @@ export function createControlHandler(deps: ControlDeps) {
         if (threadBotId) broadcast({ type: "bot_busy", id: threadBotId, busy: false });
       }
       if (threadBotId) {
-        broadcast({ type: "bot_thread", id: threadBotId, entries: readBotThread(threadBotId, 1000) });
+        broadcast({
+          type: "bot_thread",
+          id: threadBotId,
+          entries: readBotThread(threadBotId, 1000),
+        });
       }
       broadcast({ type: "schedules_list", schedules: listSchedules() });
       send(ws, {
