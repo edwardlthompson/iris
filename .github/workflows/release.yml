@@ -243,7 +243,7 @@ jobs:
           pnpm install --frozen-lockfile
           # tauri.conf.json lists nsis/deb/appimage only, so macOS needs the dmg bundle named here.
           if [ "$RUNNER_OS" = "macOS" ]; then
-            pnpm --filter @iris/desktop build -- --bundles dmg
+            pnpm --filter @iris/desktop exec tauri build --bundles dmg
           else
             pnpm --filter @iris/desktop build
           fi
