@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const hoisted = vi.hoisted(() => ({
   calls: 0,
@@ -45,6 +45,32 @@ vi.mock("./pool-stream.js", () => ({
 }));
 
 import { runPoolTurn } from "./pool-runtime.js";
+
+// The pool config is written under a temp IRIS_HOME, so the suite never depends on ~/.iris or a Venice key.
+let savedHome: string | undefined;
+let savedVenice: string | undefined;
+beforeEach(() => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "iris-read-loop-home-"));
+  fs.writeFileSync(
+    path.join(home, "pool.json"),
+    JSON.stringify({
+      enabled: true,
+      proxyUrl: "http://127.0.0.1:9",
+      defaultModel: "venice/qwen3-5",
+    }),
+  );
+  fs.writeFileSync(path.join(home, "litellm.env"), "LITELLM_MASTER_KEY=sk-iris-read-loop-test\n");
+  savedHome = process.env.IRIS_HOME;
+  savedVenice = process.env.VENICE_API_KEY;
+  process.env.IRIS_HOME = home;
+  delete process.env.VENICE_API_KEY;
+});
+afterEach(() => {
+  if (savedHome === undefined) delete process.env.IRIS_HOME;
+  else process.env.IRIS_HOME = savedHome;
+  if (savedVenice === undefined) delete process.env.VENICE_API_KEY;
+  else process.env.VENICE_API_KEY = savedVenice;
+});
 
 describe("pool-runtime read-loop breaker", () => {
   it("breaks out of a 12-step consecutive read-only loop in Turbo mode", async () => {
