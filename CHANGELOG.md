@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0](https://github.com/edwardlthompson/iris/compare/v0.9.7...v1.0.0) (2026-12-10)
+
+
+### Fixed
+
+* **bots:** News Bot runs free on every repo and the bot fallback walks the ladder ([1af9c47](https://github.com/edwardlthompson/iris/commit/1af9c4771e19345792f5ee16e2c0692556bc3fe1))
+* **host:** make the release build pass and fix runtime bugs behind failing tests ([1ac71e1](https://github.com/edwardlthompson/iris/commit/1ac71e199fd95c31cd62f0ee16d0472c826f0326))
+
 ## [0.9.7] (2026-12-09)
 
 ### Fixes
