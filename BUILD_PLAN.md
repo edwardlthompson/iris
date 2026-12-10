@@ -44,9 +44,9 @@ Inbox empty (`feedback-inbox`: no `fixes` / `features` / `blocked` / `security_s
 > Auto-managed. Do not hand-edit rows inside the markers.
 
 <!-- open-prs-sync:begin -->
+- 🔲 [AUTO] Merge Dependabot [#48](https://github.com/edwardlthompson/iris/pull/48) (chore(deps): bump the github-actions group with 2 updates)
 - 🔲 [AUTO] Merge Dependabot [#47](https://github.com/edwardlthompson/iris/pull/47) (chore(deps-dev): bump the web-dependencies group in /examples/web with 3 updates)
 - 🔲 [AUTO] Merge Dependabot [#46](https://github.com/edwardlthompson/iris/pull/46) (chore(deps): bump androidx.compose:compose-bom from 2026.09.00 to 2026.12.00 in /examples/android in the android-dependencies group)
-- 🔲 [AUTO] Merge Dependabot [#45](https://github.com/edwardlthompson/iris/pull/45) (chore(deps-dev): bump @biomejs/biome from 2.6.9 to 2.6.10 in /examples/node in the node-dependencies group)
 - 🔲 [AGENT][LOCAL] Merge release [#44](https://github.com/edwardlthompson/iris/pull/44) (chore(main): release 0.10.0) — scope: .
 <!-- open-prs-sync:end -->
 
