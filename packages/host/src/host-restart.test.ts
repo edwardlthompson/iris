@@ -77,7 +77,8 @@ describe("restart helper script", () => {
       }
       expect(text).toBe(dir);
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      // The detached helper may still hold the folder as its working directory for a moment (EBUSY on Windows).
+      await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     }
   }, 20_000);
 });
