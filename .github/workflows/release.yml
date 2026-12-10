@@ -252,13 +252,13 @@ jobs:
           if [ -z "$TAG" ]; then
             TAG="v$(python3 -c "import json; print(json.load(open('.release-please-manifest.json'))['.'].strip())")"
           fi
-          shopt -s nullglob globstar
+          shopt -s nullglob
           ASSETS=(
-            apps/desktop/src-tauri/target/release/bundle/**/*.exe
-            apps/desktop/src-tauri/target/release/bundle/**/*.msi
-            apps/desktop/src-tauri/target/release/bundle/**/*.dmg
-            apps/desktop/src-tauri/target/release/bundle/**/*.AppImage
-            apps/desktop/src-tauri/target/release/bundle/**/*.deb
+            apps/desktop/src-tauri/target/release/bundle/*/*.exe
+            apps/desktop/src-tauri/target/release/bundle/*/*.msi
+            apps/desktop/src-tauri/target/release/bundle/*/*.dmg
+            apps/desktop/src-tauri/target/release/bundle/*/*.AppImage
+            apps/desktop/src-tauri/target/release/bundle/*/*.deb
           )
           if [ ${#ASSETS[@]} -eq 0 ]; then
             echo "No desktop installer bundles found"
