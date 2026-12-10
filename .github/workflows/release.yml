@@ -240,7 +240,12 @@ jobs:
       - name: Install dependencies and build Desktop installer
         run: |
           pnpm install --frozen-lockfile
-          pnpm --filter @iris/desktop build
+          # tauri.conf.json lists nsis/deb/appimage only, so macOS needs the dmg bundle named here.
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            pnpm --filter @iris/desktop build -- --bundles dmg
+          else
+            pnpm --filter @iris/desktop build
+          fi
 
       - name: Upload Desktop installers to GitHub Release
         shell: bash
