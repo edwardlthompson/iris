@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 2 · LOCAL 2 · CLOUD 0 · AUTO 3 · HUMAN 0 · ADB 0 · **5 open**
+**Remaining:** AGENT 1 · LOCAL 1 · CLOUD 0 · AUTO 3 · HUMAN 0 · ADB 0 · **4 open**
 <!-- /remaining-tally -->
 
 **Sprint state:** [`docs/STATE.md`](docs/STATE.md) · **Decisions:** [`docs/DECISIONS.md`](docs/DECISIONS.md)
@@ -47,7 +47,6 @@ Inbox empty (`feedback-inbox`: no `fixes` / `features` / `blocked` / `security_s
 - 🔲 [AUTO] Merge Dependabot [#48](https://github.com/edwardlthompson/iris/pull/48) (chore(deps): bump the github-actions group with 2 updates)
 - 🔲 [AUTO] Merge Dependabot [#47](https://github.com/edwardlthompson/iris/pull/47) (chore(deps-dev): bump the web-dependencies group in /examples/web with 3 updates)
 - 🔲 [AUTO] Merge Dependabot [#46](https://github.com/edwardlthompson/iris/pull/46) (chore(deps): bump androidx.compose:compose-bom from 2026.09.00 to 2026.12.00 in /examples/android in the android-dependencies group)
-- 🔲 [AGENT][LOCAL] Merge release [#44](https://github.com/edwardlthompson/iris/pull/44) (chore(main): release 0.10.0) — scope: .
 <!-- open-prs-sync:end -->
 
 ### Template gaps (synced)
