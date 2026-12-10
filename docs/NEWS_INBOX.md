@@ -331,3 +331,17 @@ Catch-up for Nov 17–18 (the daily brief did not run those mornings).
 **Tasks for the planning agent**
 
 - [ ] Let the Antigravity ACP leg send audio, video and PDF attachments as ACP prompt resources when `agy`'s `initialize` reply advertises them, instead of Iris's own extraction, and surface `-32602` media rejections in the run card — Antigravity CLI 1.5.27 accepts these resources natively in `agy acp`, which gives the model the real file and saves Iris a pre-processing step. Label: `[AGENT][LOCAL]` · Priority: P3 · https://github.com/google-antigravity/antigravity-cli/releases/tag/1.5.27
+
+## 2026-12-10
+
+**News and updates**
+
+- Antigravity CLI [1.5.28](https://github.com/google-antigravity/antigravity-cli/releases/tag/1.5.28) (Dec 10) adds top-level `agy login` (browser OAuth with an automatic paste-code fallback over SSH or headless Linux; `--no-browser`), `agy login --status` (exit 0 when signed in, 1 otherwise) and `agy logout`. It also fixes `agy acp` (including `--process-per-session` workers) auto-resuming unrelated interrupted conversations on startup, which could race with `session/resume`; makes `agy usage` / `-p "/usage"` JSON omit `remaining_amount`/`remaining_fraction` when a bucket has no data instead of reporting 0 (Iris's parsers in packages/usage/src/antigravity.ts and packages/host/src/antigravity-quota.ts already treat a missing fraction as unknown); adds per-turn `session/fork` via step-keyed `messageId`; and binds pre-registered MCP OAuth clients to their canonical HTTPS server URLs. Iris's CLI catalog (packages/host/src/cli-setup-catalog.ts) still checks Antigravity sign-in with an ACP handshake (`signInCheck: { kind: "acp" }`) and signs in by launching bare `agy`.
+
+- Claude Code [v2.1.341](https://github.com/anthropics/claude-code/releases/tag/v2.1.341) (Dec 9) adds `customHeadersHelper`, a setting for a command that adds HTTP headers to model requests, for gateways that need a short-lived token, and fixes remote MCP servers asking to sign in again when several sessions use them, images being dropped from conversations, and resumed `claude -p` sessions missing earlier messages. Useful if the LiteLLM pool (ANTHROPIC_BASE_URL) ever moves to short-lived keys; news only.
+
+- ACP schema [v1.37.0](https://github.com/agentclientprotocol/agent-client-protocol/releases/tag/schema-v1.37.0) / Rust crate v1.24.0 (Dec 9) stabilize session titles and add ACP error codes for MCP-over-ACP binding failures (unstable). News only.
+
+**Tasks for the planning agent**
+
+- [x] Check Antigravity sign-in with `agy login --status` (exit code 0/1) instead of an ACP handshake, start sign-in with `agy login` (`--no-browser` on headless/SSH hosts), and treat agy older than 1.5.28 as outdated in CLI setup — It makes the leg auth watchdog cheaper and more reliable, and 1.5.28 also stops `agy acp` from auto-resuming unrelated sessions that can race Iris's `session/resume`. Label: `[AGENT][LOCAL]` · Priority: P2 · https://github.com/google-antigravity/antigravity-cli/releases/tag/1.5.28 (synced to BUILD_PLAN)

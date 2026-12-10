@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 0 · LOCAL 0 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 0 · **0 open**
+**Remaining:** AGENT 1 · LOCAL 1 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 0 · **1 open**
 <!-- /remaining-tally -->
 
 **Sprint state:** [`docs/STATE.md`](docs/STATE.md) · **Decisions:** [`docs/DECISIONS.md`](docs/DECISIONS.md)
@@ -75,6 +75,7 @@ Bot parity plan: [docs/specs/bot-parity-plan.md](docs/specs/bot-parity-plan.md).
 - ✅ [AGENT][LOCAL] [P1] Implement OTA UI updates (Host-served `/ui/` + `/ui-manifest.json` with SHA-256 verification and bundled `www/` offline fallback) for Android (Capacitor) and Desktop (Tauri) so UI updates apply on reload without rebuilding `.apk` or `.exe` — scope: packages/host/src/control.ts,apps/phone/android,apps/desktop/src-tauri,apps/phone/www
 - ✅ [AGENT][LOCAL] [P3] Bump `packageManager` to `pnpm@12.28.0` (or later 12.x) and the `pnpm/action-setup` `version: 12.25.1` pin in .github/workflows/ci.yml ([source](https://github.com/pnpm/pnpm/releases/tag/v12.28.0)) — scope: docs/NEWS_INBOX.md
 - ✅ [AGENT][LOCAL] [P3] Teach the ACP adapter to read the unstable `quota/status` method and `quota/status_update` notification when an agent's `initialize` reply advertises `quota`, map its pools/meters into the router's quota view, and treat error `-32003` as quota exceeded ([source](https://github.com/agentclientprotocol/agent-client-protocol/pull/3069)) — scope: docs/NEWS_INBOX.md
+- 🔲 [AGENT][LOCAL] Check Antigravity sign-in with agy login --status exit code instead of an ACP handshake, sign in with agy login (--no-browser when headless), require agy 1.5.28+ — scope: packages/host/src/cli-setup-catalog.ts,packages/host/src/cli-install-runtime.ts (news P2, 2026-12-10) https://github.com/google-antigravity/antigravity-cli/releases/tag/1.5.28
 <!-- local-agent-lane:end -->
 
 ### Owner decisions and device checks
