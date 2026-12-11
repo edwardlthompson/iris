@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 22 · LOCAL 22 · CLOUD 0 · AUTO 3 · HUMAN 2 · ADB 0 · **27 open**
+**Remaining:** AGENT 26 · LOCAL 26 · CLOUD 0 · AUTO 3 · HUMAN 2 · ADB 0 · **31 open**
 <!-- /remaining-tally -->
 
 
@@ -110,6 +110,10 @@ Bot parity plan: [docs/specs/bot-parity-plan.md](docs/specs/bot-parity-plan.md).
 - 🔲 [AGENT][LOCAL] [P2] Treat Codex 0.176.0 and newer as sending approval requests to the user by default, and keep the live reply when the phone switches Codex threads (0.177.0) ([source](https://github.com/openai/codex/releases/tag/rust-v0.176.0)) — scope: packages/adapter-acp/src
 - 🔲 [AGENT][LOCAL] Raise .cursor/mcp-allowlist.json pins to mcp-server-fetch 2026.12.11 and server-filesystem 2.4.3 (mcp-server-git 2026.12.11 if listed) — scope: .cursor/mcp-allowlist.json (news P2, 2026-12-11) https://github.com/modelcontextprotocol/servers/releases/tag/v2.8.0
 - 🔲 [AGENT][LOCAL] Bump the Gradle wrapper 8.14.8 (apps/phone/android), 9.9.3 (examples/android) → 8.14.9 for apps/phone/android and 9.9.4 for examples/android and commit the regenerated wrapper jar and distributionSha256Sum (Critical Kotlin DSL plugin-accessor code injection, High includeModule regex filter) — scope: apps/phone/android, examples/android (news P1, 2026-12-11) https://docs.gradle.org/9.9.4/release-notes.html
+- 🔲 [AGENT][LOCAL] [P3] Let the Antigravity ACP leg send audio, video and PDF attachments as ACP prompt resources when `agy`'s `initialize` reply advertises them, instead of Iris's own extraction, and surface `-32602` media rejections in the run card ([source](https://github.com/google-antigravity/antigravity-cli/releases/tag/1.5.27)) — scope: docs/NEWS_INBOX.md
+- 🔲 [AGENT][LOCAL] [P2] On Antigravity CLI 1.5.29 or newer, do not send sign-in, sign-out, or plan changes over Remote Control, and reject remote-agent inline attachments above 8 MiB before upload. ([source](https://github.com/google-antigravity/antigravity-cli/releases/tag/1.5.29)) — scope: docs/NEWS_INBOX.md
+- 🔲 [AGENT][LOCAL] [P2] When Claude Code 2.1.345 or newer asks a question, drop the other actions it planned in that same reply until it decides again with the answer. ([source](https://code.claude.com/docs/en/changelog)) — scope: docs/NEWS_INBOX.md
+- 🔲 [AGENT][LOCAL] [P2] Treat Codex 0.176.0 and newer as sending approval requests to the user by default, and keep the live reply when the phone switches Codex threads (0.177.0). ([source](https://github.com/openai/codex/releases/tag/rust-v0.176.0)) — scope: docs/NEWS_INBOX.md
 <!-- local-agent-lane:end -->
 
 
