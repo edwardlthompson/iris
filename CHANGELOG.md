@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.1](https://github.com/edwardlthompson/iris/compare/v1.1.0...v1.1.1) (2026-12-11)
+
+
+### Fixed
+
+* **phone:** fetch shell past HTTP cache, re-read gist after update; fix CI gates ([9454d34](https://github.com/edwardlthompson/iris/commit/9454d3489f46b0e46a70fe0ebf7f78bbe0ab4040))
+* **phone:** fetch the shell past the HTTP cache, re-read the gist after an update; fix CI gates ([2258955](https://github.com/edwardlthompson/iris/commit/2258955aaeedbed1837c5d5de4f39a09ad0056db))
+
 ## [Unreleased]
 
 ### Fixed
