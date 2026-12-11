@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 27 · LOCAL 27 · CLOUD 0 · AUTO 3 · HUMAN 2 · ADB 0 · **32 open**
+**Remaining:** AGENT 27 · LOCAL 27 · CLOUD 0 · AUTO 4 · HUMAN 2 · ADB 0 · **33 open**
 <!-- /remaining-tally -->
 
 
@@ -52,6 +52,7 @@ Inbox empty (`feedback-inbox`: no `fixes` / `features` / `blocked` / `security_s
 
 
 <!-- open-prs-sync:begin -->
+- 🔲 [AUTO] Merge Dependabot [#52](https://github.com/edwardlthompson/iris/pull/52) (chore(deps): bump glob and @lhci/cli in /examples/web)
 - 🔲 [AUTO] Merge Dependabot [#48](https://github.com/edwardlthompson/iris/pull/48) (chore(deps): bump the github-actions group with 2 updates)
 - 🔲 [AUTO] Merge Dependabot [#47](https://github.com/edwardlthompson/iris/pull/47) (chore(deps-dev): bump the web-dependencies group in /examples/web with 3 updates)
 - 🔲 [AUTO] Merge Dependabot [#46](https://github.com/edwardlthompson/iris/pull/46) (chore(deps): bump androidx.compose:compose-bom from 2026.09.00 to 2026.12.00 in /examples/android in the android-dependencies group)
