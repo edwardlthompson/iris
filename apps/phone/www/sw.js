@@ -1,5 +1,5 @@
 /** Shell cache plus notification taps that open the approval sheet. */
-const CACHE = "iris-shell-v217";
+const CACHE = "iris-shell-v218";
 const ASSETS = [
   "./",
   "./index.html",
@@ -145,8 +145,17 @@ const ASSETS = [
   "./css/iris-gate.css",
 ];
 
+// The shell must come from the network, never the browser's HTTP cache: that cache outlives an in-place app update,
+// so an old app-version.js or boot.js would keep the old version number and code on the phone.
+const fresh = (url) => new Request(url, { cache: "reload" });
+
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(ASSETS)).then(() => self.skipWaiting()));
+  event.waitUntil(
+    caches
+      .open(CACHE)
+      .then((cache) => cache.addAll(ASSETS.map(fresh)))
+      .then(() => self.skipWaiting()),
+  );
 });
 
 self.addEventListener("activate", (event) => {
@@ -160,7 +169,7 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const path = new URL(req.url).pathname;
   if (/\.(js|css|html)$/.test(path)) {
-    event.respondWith(fetch(req));
+    event.respondWith(fetch(req, { cache: "no-cache" }));
     return;
   }
   event.respondWith(

@@ -92,4 +92,11 @@ describe("the service worker caches what the page loads", () => {
     expect(UI_VERSION).toBeGreaterThanOrEqual(100);
     expect(sw).toContain(`const CACHE = "iris-shell-v${UI_VERSION}";`);
   });
+
+  it("reads the shell past the browser's HTTP cache, so an in-place app update is never served stale", () => {
+    // A stale app-version.js would keep the old version number on the phone after an update.
+    expect(sw).toContain('fetch(req, { cache: "no-cache" })');
+    expect(sw).toContain('new Request(url, { cache: "reload" })');
+    expect(sw).toContain("cache.addAll(ASSETS.map(fresh))");
+  });
 });

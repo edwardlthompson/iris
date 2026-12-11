@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 26 · LOCAL 26 · CLOUD 0 · AUTO 3 · HUMAN 2 · ADB 0 · **31 open**
+**Remaining:** AGENT 27 · LOCAL 27 · CLOUD 0 · AUTO 3 · HUMAN 2 · ADB 0 · **32 open**
 <!-- /remaining-tally -->
 
 
@@ -66,7 +66,10 @@ Inbox empty (`feedback-inbox`: no `fixes` / `features` / `blocked` / `security_s
 
 
 <!-- template-gaps-sync:begin -->
-_No template gaps; .template-version matches upstream (or template maintainer N/A)._
+Parent `1.13.2` → `1.13.2` (edwardlthompson/agent-project-bootstrap)
+
+#### Golden Path features
+- 🔲 [AGENT][LOCAL] Feature gap: [icon-factory — Photoreal icon factory](docs/features/icon-factory.md) — scope: docs/features/icon-factory.md
 <!-- template-gaps-sync:end -->
 
 

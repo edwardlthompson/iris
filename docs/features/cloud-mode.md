@@ -27,7 +27,7 @@ Not built yet (open rows in `BUILD_PLAN.md` under "Cloud Mode (Pure API)"): the 
 modal in the UI, host-unreachable detection, the cloud adapters (coding, chat, schedule, image), cloud-mode routing,
 and budget meters.
 
-## Acceptance Criteria (from the spec)
+## Acceptance criteria
 
 - Default mode is Local. A fresh install never starts in Cloud.
 - Cloud and Auto require confirmation when entered from Local.
@@ -47,13 +47,31 @@ and budget meters.
 - Automatic failover between cloud paths while a work item is locked.
 - Cloud products beyond the providers already used or easily added for coding, chat and image.
 
+## Smoke scenario
+
+1. Fresh install (no `iris.cloudMode` key): the header pill reads PC HOST, and no cloud call is made.
+2. Pick Cloud from the mode control: a confirmation appears before the mode changes.
+3. Reload the app: the saved mode loads through `boot.js`. If storage throws, the app falls back to Local.
+
+## Container map
+
+| Layer | Path |
+|-------|------|
+| Pure mode model (default, cleaning, confirmation, badge, persistence) | `apps/phone/www/cloud-mode-model.js` |
+| Boot load of the saved mode | `apps/phone/www/boot.js` |
+| Tests | `apps/phone/src/cloud-mode-model.test.ts` |
+
 ## Tests
+
+Automated: yes
 
 - `apps/phone/src/cloud-mode-model.test.ts`: default, mode cleaning, confirmation rules, badge, hint, and persistence (including storage that throws).
 
-## Checks
+## Fallback validation
 
 ```
 cd apps/phone && npx vitest run src/cloud-mode-model.test.ts
+pnpm exec prettier --check docs/features/cloud-mode.md apps/phone/www/cloud-mode-model.js apps/phone/src/cloud-mode-model.test.ts
+bash scripts/check-feature-specs.sh
 pnpm exec prettier --check docs/features/cloud-mode.md apps/phone/www/cloud-mode-model.js apps/phone/src/cloud-mode-model.test.ts
 ```

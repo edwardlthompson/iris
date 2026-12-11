@@ -8,6 +8,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+* The phone's shell files (`app-version.js`, `boot.js` and the rest) are fetched past the browser's HTTP cache. An installed phone shows the new version after an app update, not the old one. The shell cache is now v218.
+* After a new build, the phone reads the tunnel address from the gist in full, instead of trusting a cached "unchanged" answer that could leave a stale tunnel route in place.
+* CI: the feature spec for bot connectors and cloud mode has the required sections, the template index lists the daily benchmarks workflow, the template-gaps block in `BUILD_PLAN.md` is in sync, and the repo-catalog test no longer depends on the OS path separator.
+
+### Docs
+
+* README refreshed for bots, bot connectors, routines, browser tools, Cloud Mode, desktop dictation, app updates and crash reports, with a Status row for each.
+
 ## [1.1.0](https://github.com/edwardlthompson/iris/compare/v1.0.0...v1.1.0) (2026-12-11)
 
 
