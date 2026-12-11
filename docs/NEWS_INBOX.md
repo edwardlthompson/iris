@@ -345,3 +345,20 @@ Catch-up for Nov 17–18 (the daily brief did not run those mornings).
 **Tasks for the planning agent**
 
 - [x] Check Antigravity sign-in with `agy login --status` (exit code 0/1) instead of an ACP handshake, start sign-in with `agy login` (`--no-browser` on headless/SSH hosts), and treat agy older than 1.5.28 as outdated in CLI setup — It makes the leg auth watchdog cheaper and more reliable, and 1.5.28 also stops `agy acp` from auto-resuming unrelated sessions that can race Iris's `session/resume`. Label: `[AGENT][LOCAL]` · Priority: P2 · https://github.com/google-antigravity/antigravity-cli/releases/tag/1.5.28 (synced to BUILD_PLAN)
+
+## 2026-12-11
+
+**News and updates**
+
+- Gradle [9.9.4](https://docs.gradle.org/9.9.4/release-notes.html) and [8.14.9](https://docs.gradle.org/8.14.9/release-notes.html) (Dec 10) fix a **Critical (9.3)** code-injection bug in Kotlin DSL plugin accessors and a High (8.9) bug where the repository content filter includeModule matched module names as regular expressions, so a filter could let in modules it was meant to exclude. Both also bump bundled Apache Commons Codec, Apache MINA SSHD (4 CVEs) and dd-plist. This repo's wrapper is on 8.14.8 (apps/phone/android), 9.9.3 (examples/android); the target is 8.14.9 for apps/phone/android and 9.9.4 for examples/android.
+
+- MCP reference servers [v2.8.0](https://github.com/modelcontextprotocol/servers/releases/tag/v2.8.0) (Dec 11) fix GHSA-hv7x-73r7-c6pf in mcp-server-fetch (a gzip/deflate response that decodes to almost nothing could be read without bound) and finish two v2.7.0 fixes (one 60-second deadline, memory cap on every OS and a 4-page concurrency cap for page simplification, plus a server-filesystem fix). Iris's .cursor/mcp-allowlist.json pins server-filesystem 2.4.2 and mcp-server-fetch 2026.12.5; safe versions are mcp-server-fetch / mcp-server-git 2026.12.11 and @modelcontextprotocol/server-filesystem 2.4.3. MCP Inspector [2.19.0](https://github.com/modelcontextprotocol/inspector/releases/tag/2.19.0) / 1.0.9 fix four more advisories (app views calling hidden tools, cross-origin EMA credentials, unbounded XML pretty-printing, token revocation), and Inspector v1 reaches end of life on 2027-01-01.
+
+- Antigravity CLI [1.5.29](https://github.com/google-antigravity/antigravity-cli/releases/tag/1.5.29) (Dec 11) now writes mcp_config.json with owner-only 0600 permissions to protect stored MCP secrets, cuts the per-file attachment limit in --remote-agent cloud conversations from 20 MB to 8 MiB (oversized files now fail up front), adds f:/-f: file filters to /diff search and renders local HTML artifact widgets inline. Nothing in Iris's ACP leg needs to change; news only.
+
+- Better Stack covered [Orca Bots](https://www.youtube.com/watch?v=KIgVuvexq6Q) (Dec 11), a free, open-source take on always-on AI bots that run on your own machine on an existing Claude Code or Codex plan; you mention one in Slack or put it on a schedule and it comes back with a pull request ([orca.dev/bots](https://orca.dev/bots)). Worth a look for Iris's repo bots and schedule picker as a comparison point.
+
+**Tasks for the planning agent**
+
+- [x] Bump the Gradle wrapper 8.14.8 (apps/phone/android), 9.9.3 (examples/android) → 8.14.9 for apps/phone/android and 9.9.4 for examples/android and commit the regenerated wrapper jar and distributionSha256Sum (Critical Kotlin DSL plugin-accessor code injection, High includeModule regex filter) — It closes a Critical build-time code-injection hole and a dependency-filter bypass in every Gradle build of this repo. Label: [AGENT][LOCAL] · Priority: P1 · https://docs.gradle.org/9.9.4/release-notes.html (synced to BUILD_PLAN)
+- [x] Raise .cursor/mcp-allowlist.json pins to mcp-server-fetch 2026.12.11 and @modelcontextprotocol/server-filesystem 2.4.3 (mcp-server-git 2026.12.11 if listed) — The current fetch and filesystem pins predate the v2.8.0 security fixes. Label: [AGENT][LOCAL] · Priority: P2 · https://github.com/modelcontextprotocol/servers/releases/tag/v2.8.0 (synced to BUILD_PLAN)

@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 1 · LOCAL 1 · CLOUD 0 · AUTO 3 · HUMAN 0 · ADB 0 · **4 open**
+**Remaining:** AGENT 3 · LOCAL 3 · CLOUD 0 · AUTO 3 · HUMAN 0 · ADB 0 · **6 open**
 <!-- /remaining-tally -->
 
 **Sprint state:** [`docs/STATE.md`](docs/STATE.md) · **Decisions:** [`docs/DECISIONS.md`](docs/DECISIONS.md)
@@ -78,6 +78,8 @@ Bot parity plan: [docs/specs/bot-parity-plan.md](docs/specs/bot-parity-plan.md).
 - ✅ [AGENT][LOCAL] [P3] Bump `packageManager` to `pnpm@12.28.0` (or later 12.x) and the `pnpm/action-setup` `version: 12.25.1` pin in .github/workflows/ci.yml ([source](https://github.com/pnpm/pnpm/releases/tag/v12.28.0)) — scope: docs/NEWS_INBOX.md
 - ✅ [AGENT][LOCAL] [P3] Teach the ACP adapter to read the unstable `quota/status` method and `quota/status_update` notification when an agent's `initialize` reply advertises `quota`, map its pools/meters into the router's quota view, and treat error `-32003` as quota exceeded ([source](https://github.com/agentclientprotocol/agent-client-protocol/pull/3069)) — scope: docs/NEWS_INBOX.md
 - 🔲 [AGENT][LOCAL] Check Antigravity sign-in with agy login --status exit code instead of an ACP handshake, sign in with agy login (--no-browser when headless), require agy 1.5.28+ — scope: packages/host/src/cli-setup-catalog.ts,packages/host/src/cli-install-runtime.ts (news P2, 2026-12-10) https://github.com/google-antigravity/antigravity-cli/releases/tag/1.5.28
+- 🔲 [AGENT][LOCAL] Raise .cursor/mcp-allowlist.json pins to mcp-server-fetch 2026.12.11 and server-filesystem 2.4.3 (mcp-server-git 2026.12.11 if listed) — scope: .cursor/mcp-allowlist.json (news P2, 2026-12-11) https://github.com/modelcontextprotocol/servers/releases/tag/v2.8.0
+- 🔲 [AGENT][LOCAL] Bump the Gradle wrapper 8.14.8 (apps/phone/android), 9.9.3 (examples/android) → 8.14.9 for apps/phone/android and 9.9.4 for examples/android and commit the regenerated wrapper jar and distributionSha256Sum (Critical Kotlin DSL plugin-accessor code injection, High includeModule regex filter) — scope: apps/phone/android, examples/android (news P1, 2026-12-11) https://docs.gradle.org/9.9.4/release-notes.html
 <!-- local-agent-lane:end -->
 
 ### Owner decisions and device checks
