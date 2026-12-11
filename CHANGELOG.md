@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0](https://github.com/edwardlthompson/iris/compare/v1.0.0...v1.1.0) (2026-12-11)
+
+
+### Added
+
+* **ladder:** restore Expensive tier on the routing ladder and chart shading ([7f9c957](https://github.com/edwardlthompson/iris/commit/7f9c957bdf4fc0f09e2bf69dcb371ede43ceb3d3))
+
 ## [Unreleased]
 
 ## [1.0.0](https://github.com/edwardlthompson/iris/compare/v0.9.7...v1.0.0) (2026-12-10)
