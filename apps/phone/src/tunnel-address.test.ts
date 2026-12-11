@@ -5,6 +5,7 @@ import {
   addressKeyFor,
   addressRung,
   createGistPoller,
+  etagForBuild,
   fetchGistAddress,
   newerAddress,
   openAddress,
@@ -267,5 +268,24 @@ describe("fetchGistAddress reads this device's file from the secret gist (Sprint
     expect(result.status).toBe("ok");
     expect(result.address).toEqual({ url: null, ts: 1_790_000_600_000 });
     expect(addressRung(result.address)).toBeNull();
+  });
+});
+
+describe("etagForBuild", () => {
+  it("sends the stored ETag when the build has not changed", () => {
+    expect(etagForBuild("218", "218", 'W/"abc"')).toBe('W/"abc"');
+  });
+
+  it("drops the stored ETag after a new build, so the first gist read is a full read", () => {
+    expect(etagForBuild("217", "218", 'W/"abc"')).toBeNull();
+  });
+
+  it("drops the ETag when no build was recorded yet (the first run after this change)", () => {
+    expect(etagForBuild(null, "218", 'W/"abc"')).toBeNull();
+  });
+
+  it("returns null when there is no stored ETag", () => {
+    expect(etagForBuild("218", "218", "")).toBeNull();
+    expect(etagForBuild("218", "218", null)).toBeNull();
   });
 });

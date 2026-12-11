@@ -83,6 +83,7 @@ import { pairOver } from "./secure-channel.js";
 import {
   addressRung,
   createGistPoller,
+  etagForBuild,
   fetchGistAddress,
   newerAddress,
   withTunnelRung,
@@ -2661,12 +2662,15 @@ const gistPoller = createGistPoller();
 async function tryGistAddress(code, token) {
   const gistId = savedGist();
   if (!gistId || !gistPoller.due()) return false;
-  const etag = localStorage.getItem("iris.gistEtag") || null;
+  const build = String(UI_VERSION);
+  const etag = etagForBuild(localStorage.getItem("iris.gistBuild"), build, localStorage.getItem("iris.gistEtag"));
   const result = await fetchGistAddress({ gistId, token, etag });
   if (result.status !== "ok") {
     gistPoller.noteNoProgress();
     return false;
   }
+  // A full read for this build: from now on a 304 can be trusted again.
+  localStorage.setItem("iris.gistBuild", build);
   if (result.etag) localStorage.setItem("iris.gistEtag", result.etag);
   const next = newerAddress(savedAddressSeen(), result.address);
   if (next !== result.address) {

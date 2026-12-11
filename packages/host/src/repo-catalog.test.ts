@@ -59,7 +59,15 @@ describe("IRIS_REPO_ROOTS adds folders to scan for checkouts", () => {
   });
 
   it("splits on the OS path separator and drops blank entries", () => {
-    const raw = ["D:/Work", " ", "E:/Code "].join(delimiter) + delimiter;
-    expect(parseRepoRoots(raw)).toEqual(["D:/Work", "E:/Code"]);
+    // Use paths without a drive letter: on Windows "D:" carries its own colon, and on POSIX the delimiter is ":".
+    const raw = ["/work/one", " ", "/code/two "].join(delimiter) + delimiter;
+    expect(parseRepoRoots(raw)).toEqual(["/work/one", "/code/two"]);
   });
+
+  it.skipIf(process.platform !== "win32")(
+    "keeps Windows drive letters intact when ';' separates the entries",
+    () => {
+      expect(parseRepoRoots("D:/Work;E:/Code")).toEqual(["D:/Work", "E:/Code"]);
+    },
+  );
 });

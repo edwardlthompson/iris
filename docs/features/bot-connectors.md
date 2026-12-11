@@ -45,7 +45,7 @@ recipient and subject of a draft, and the title, start and end of an event.
 
 Keep `connectors.json` out of git. The tools never log its values, and error text leaves out tokens.
 
-## Acceptance checks
+## Acceptance criteria
 
 - A tool with no connector set up says so and names the setting. It does not fail the turn.
 - A read at Ask runs without asking. A draft or a new event is held at Ask.
@@ -53,7 +53,37 @@ Keep `connectors.json` out of git. The tools never log its values, and error tex
 - A Google error reports the HTTP status only. The token never appears in the text.
 - Scheduled bot runs and chat bot turns both get the connector tools, through the same bot turn path.
 
-Tests: `packages/host/src/connectors/*.test.ts`, with `bot-peer-tools` routing checked in `tools.test.ts`.
+## Smoke scenario
+
+1. Put a `connectors.json` with a `thunderbird` profile in `IRIS_HOME`, then ask a chat bot "find mail about invoices".
+   The `mail_search` tool runs at Ask without a prompt and lists the newest matches.
+2. Ask the bot to draft a reply. The approval card shows the recipient and subject. Approve it, and an unsent `.eml`
+   appears in `~/.iris/outbox/drafts/`.
+3. Remove the `thunderbird` entry, then ask again. The reply names the missing setting and the turn still completes.
+
+## Container map
+
+| Layer | Path |
+|-------|------|
+| Connector tools and approval kinds | `packages/host/src/connectors/tools.ts` |
+| Config read (each call, no restart) | `packages/host/src/connectors/config.ts` |
+| Thunderbird reader and draft writer | `packages/host/src/connectors/thunderbird.ts`, `mail-parse.ts` |
+| Google (Gmail, Calendar) | `packages/host/src/connectors/google.ts` |
+| Continuum `.ics` reader | `packages/host/src/connectors/ics.ts` |
+| Bot turn path that carries the tools | `packages/host/src/bot-peer-tools.ts` |
+
+## Tests
+
+Automated: yes
+
+- `packages/host/src/connectors/*.test.ts` (thunderbird, mail-parse, google, ics, tools).
+- `packages/host/src/bot-peer-tools.test.ts` for the routing through the bot turn path.
+
+## Fallback validation
+
+```
+pnpm exec vitest run packages/host/src/connectors packages/host/src/bot-peer-tools.test.ts && bash scripts/check-feature-specs.sh
+```
 
 ## Limits
 
