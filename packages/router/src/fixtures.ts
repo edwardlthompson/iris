@@ -28,7 +28,7 @@ export const STAGE1_FIXTURES: Stage1Fixture[] = [
       prompt: "Traceback (most recent) and prove O(n) amortized bound",
       repo: { files: ["algo.ts"], diffLines: 40 },
     },
-    expect: { kind: "preset", preset: "performance" },
+    expect: { kind: "preset", preset: "balanced" },
   },
   {
     id: "multi-step-refactor",
@@ -36,7 +36,7 @@ export const STAGE1_FIXTURES: Stage1Fixture[] = [
       prompt: "rename Foo and then extract Bar, also update callers",
       repo: { files: ["a.ts", "b.ts"], diffLines: 80 },
     },
-    expect: { kind: "preset", preset: "performance" },
+    expect: { kind: "preset", preset: "balanced" },
   },
   {
     id: "large-diff",
@@ -64,8 +64,8 @@ export const STAGE1_FIXTURES: Stage1Fixture[] = [
     input: {
       prompt: "typo in comment",
       repo: { files: ["x.ts"] },
-      overrides: { pin: "max" },
+      overrides: { pin: "expensive" },
     },
-    expect: { kind: "preset", preset: "max" },
+    expect: { kind: "preset", preset: "expensive" },
   },
 ];

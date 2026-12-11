@@ -36,7 +36,6 @@ import {
   appendThinking,
   botNeedsLockedRepo,
   botPrompt,
-  botReadsAllRepos,
   botRunsFree,
   repoRootFor,
   type BotTurnOpts,
@@ -89,7 +88,6 @@ async function runBotTurnOnce(opts: BotTurnOpts): Promise<BotTurnResult> {
   // A codebot pinned to a repo on the phone works in that repo, not the one chosen in Iris.
   const pinned = !free && bot.repoName ? await resolveCatalogRepo(bot.repoName) : null;
   if (pinned?.error) return { ok: false, error: `${bot.name}: ${pinned.error}` };
-  const readsAllRepos = botReadsAllRepos(bot, scheduled);
   if (isBotOverCap(bot)) {
     return { ok: false, error: `${bot.name} reached its $${bot.monthlyCapUsd} monthly spend cap.` };
   }
@@ -100,20 +98,13 @@ async function runBotTurnOnce(opts: BotTurnOpts): Promise<BotTurnResult> {
         opts.approve!({ bot: bot.name, askedBy: opts.askedBy, summary, detail: detail ?? summary })
     : async () => false;
   const documents: BotAttachment[] = [];
-  // A free bot gets the repo list in its prompt: a CLI leg has no list_repos tool to find them.
-  const readRepos = readsAllRepos ? await listLocalReadableRepos().catch(() => []) : [];
+  // Every bot gets the repo list in its prompt: a CLI leg has no list_repos tool to find them.
+  const readRepos = await listLocalReadableRepos().catch(() => []);
   // A free bot runs at its own saved level, never Chat's: Chat's Turbo must not unlock a bot saved as Ask.
   // A bot that answers another bot only ever asks, so it never writes. A codebot keeps Chat's level as before.
   const { approval, tier: baseTier, disabledTiers } = resolveBotChatPolicy(bot);
   const botLevel = free ? (peer ? "ask" : botApproval(bot)) : approval;
-  const promptText = botPrompt(
-    bot,
-    opts.text,
-    opts.askedBy,
-    readRepos,
-    botLevel === "turbo",
-    scheduled,
-  );
+  const promptText = botPrompt(bot, opts.text, opts.askedBy, readRepos, botLevel === "turbo");
   // The folder a CLI leg runs in. A free bot runs where every repo it reaches can be reached, or the home folder.
   const cliCwd = free
     ? (repoRootFor(readRepos.map((r) => r.path)) ?? homedir())
@@ -157,7 +148,7 @@ async function runBotTurnOnce(opts: BotTurnOpts): Promise<BotTurnResult> {
     picked,
     avail,
     tier,
-    asksForDepth(opts.text) || tier === "max" || tier === "performance",
+    asksForDepth(opts.text) || tier === "expensive",
     disabledTiers,
   );
   const isLocalCand = (c: string) => filterLocalModels([c]).length > 0;
@@ -233,8 +224,6 @@ async function runBotTurnOnce(opts: BotTurnOpts): Promise<BotTurnResult> {
       out = await runPoolTurn(promptText, cand, {
         // Turbo acts without asking, at the bot's own level. A bot answering another bot never runs in it.
         turbo: botLevel === "turbo" && !peer,
-        // A free bot at Turbo may write its inbox and BUILD_PLAN in every repo it reaches. Nobody is at the phone for that.
-        allowExternalWrites: free && botLevel === "turbo" && !peer,
         approval: botLevel,
         onApproval: askPhone,
         chatOnly: peer || (bot.mode === "chat" && prof.chatOnly),

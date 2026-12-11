@@ -221,7 +221,7 @@ describe("benchmark-ladder", () => {
     const routed = routePrompt({
       text: "Prove this calculus theorem and solve the integral equation",
       // AA prices Opus 5.5 at $20/M, the Max band, so the Max preset is the one that reaches it.
-      preset: "max",
+      preset: "expensive",
       aaLadders,
     });
     expect(routed.aaCategory).toBe("aa_math");

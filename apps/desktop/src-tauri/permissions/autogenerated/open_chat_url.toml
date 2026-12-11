@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-open-chat-url"
+description = "Enables the open_chat_url command without any pre-configured scope."
+commands.allow = ["open_chat_url"]
+
+[[permission]]
+identifier = "deny-open-chat-url"
+description = "Denies the open_chat_url command without any pre-configured scope."
+commands.deny = ["open_chat_url"]

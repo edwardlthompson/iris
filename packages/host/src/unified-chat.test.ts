@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { UnifiedEvent } from "./sources-cursor.js";
+import { invalidateChatView } from "./chat-view-cache.js";
 import { buildUnifiedChat, keepChatTurns, loadChatView } from "./unified-chat.js";
 
 const dirs: string[] = [];
@@ -236,5 +237,66 @@ describe("unified chat window", () => {
       expect(humans[0]!.body).toBe("Turn 1 prompt");
       expect(replies.at(-1)!.body).toBe("Turn 250 reply");
     }
+  });
+});
+
+describe("unified chat after New chat", () => {
+  it("shows only what was said since the cutoff, and the full history without one", () => {
+    const root = mkdtempSync(join(tmpdir(), "iris-unified-since-"));
+    dirs.push(root);
+    process.env.CURSOR_PROJECTS_DIR = join(root, "cursor");
+    process.env.ANTIGRAVITY_BRAIN_DIR = join(root, "brain");
+    process.env.CLAUDE_PROJECTS_DIR = join(root, "claude");
+    process.env.IRIS_HOME = join(root, "iris");
+    mkdirSync(join(root, "iris"), { recursive: true });
+    const cutoff = Date.parse("2026-11-26T23:00:00Z");
+    writeFileSync(
+      join(root, "iris", "chat-log.jsonl"),
+      [
+        JSON.stringify({
+          leg: "claude",
+          role: "user",
+          text: "Old question before the reset",
+          ts: cutoff - 60_000,
+        }),
+        JSON.stringify({
+          leg: "claude",
+          role: "assistant",
+          text: "Old answer before the reset",
+          ts: cutoff - 59_000,
+        }),
+        JSON.stringify({
+          leg: "claude",
+          role: "user",
+          text: "Fresh question after the reset",
+          ts: cutoff + 60_000,
+        }),
+      ].join("\n"),
+    );
+    invalidateChatView();
+
+    const full = buildUnifiedChat()
+      .items.map((i) => i.t)
+      .join("\n");
+    expect(full).toContain("Old question before the reset");
+
+    const fresh = buildUnifiedChat(cutoff)
+      .items.map((i) => i.t)
+      .join("\n");
+    expect(fresh).not.toContain("Old question before the reset");
+    expect(fresh).not.toContain("Old answer before the reset");
+    expect(fresh).toContain("Fresh question after the reset");
+
+    // The poll path caches by key: the cut view must not be served from the full view's entry.
+    const polled = loadChatView()
+      .items.map((i) => i.t)
+      .join("\n");
+    const cut = loadChatView(undefined, cutoff)
+      .items.map((i) => i.t)
+      .join("\n");
+    expect(polled).toContain("Old question before the reset");
+    expect(cut).not.toContain("Old question before the reset");
+    expect(cut).toContain("Fresh question after the reset");
+    invalidateChatView();
   });
 });

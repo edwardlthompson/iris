@@ -52,7 +52,7 @@ describe("the ladder data", () => {
 
   it("counts the bands, the frontier and the vendors", () => {
     const cards = ladderCards();
-    expect(bandCounts(cards)).toEqual({ Max: 22, Performance: 10, Balanced: 13, Savings: 30 });
+    expect(bandCounts(cards)).toEqual({ Expensive: 22, Balanced: 23, Savings: 30 });
     expect(frontierCards(cards)).toHaveLength(16);
     expect(vendorCounts(cards)).toEqual({
       Anthropic: 35,
@@ -130,8 +130,8 @@ describe("servedVendors with Venice poolModels", () => {
       [
         "venice/gpt-5.6",
         "venice/gemini-4-neon",
-        "venice/deepseek-v4.1-flash",
-        "venice/zai-org-glm-5.3",
+        "venice/deepseek-v4-1-flash",
+        "venice/z-ai-glm-5-3",
         "venice/muse-spark-1.3",
       ],
     );

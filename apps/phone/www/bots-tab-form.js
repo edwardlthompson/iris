@@ -71,8 +71,7 @@ export const APPROVAL_OPTIONS = [
 export const REPLY_TIER_OPTIONS = [
   { value: "savings", label: "Savings" },
   { value: "balanced", label: "Balanced" },
-  { value: "performance", label: "Performance" },
-  { value: "max", label: "Max" },
+  { value: "expensive", label: "Expensive" },
 ];
 
 export const BOT_TEMPLATES = [

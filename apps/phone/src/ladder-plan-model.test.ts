@@ -17,7 +17,7 @@ const plan = {
         { id: "pool:x", label: "DeepSeek V4.1 Flash", leg: "pool", tier: "savings", aaScore: null },
       ],
     },
-    { tier: "max", models: [] },
+    { tier: "expensive", models: [] },
   ],
   complications: [
     {
@@ -28,7 +28,7 @@ const plan = {
           id: "claude:fable-5.2",
           label: "Claude Fable 5.2",
           leg: "claude",
-          tier: "max",
+          tier: "expensive",
           aaScore: 70,
         },
       ],
@@ -39,7 +39,7 @@ const plan = {
 describe("ladderPlanView", () => {
   it("names each tier and keeps its models in order, first row first", () => {
     const view = ladderPlanView(plan);
-    expect(view.tiers.map((t) => t.title)).toEqual(["Savings", "Max"]);
+    expect(view.tiers.map((t) => t.title)).toEqual(["Savings", "Expensive"]);
     expect(view.tiers[0]!.rows[0]).toEqual({
       label: "Claude Haiku 5.5",
       leg: "Claude Code",

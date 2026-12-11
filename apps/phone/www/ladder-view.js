@@ -2,19 +2,41 @@
 // Opened from Settings. Android Back closes it first, then the sheet or the app as before (window.irisBack).
 // The logic is in ladder-model.js; this file only draws it.
 import {
-  COST_TICKS,
-  SCORE_TICKS,
   byScore,
-  chartPlace,
   detailLines,
   formatCost,
   ladderCards,
   routeState,
   servedVendors,
 } from "./ladder-model.js";
-import { BAND_COLOR, accessOf, cardColour, frontierPath, legendFor, vendorColour } from "./ladder-access.js";
+import {
+  BAND_COLOR,
+  accessOf,
+  applyFunding,
+  frontierPath,
+  hostOnlyLabels,
+} from "./ladder-access.js";
+import {
+  EXPORT_TIMEOUT_MS,
+  EXPORT_URL,
+  bandDefsFor,
+  bandForCost,
+  buildCategoryCards,
+  buildCursorbenchCards,
+  chartFor,
+  snapshotCovers,
+} from "./ladder-build.js";
 import { closeButtonHtml } from "./close-button.js";
 import { imageLadderCards } from "./image-ladder-data.js";
+import {
+  ROUTING_CSS,
+  drawRoutingPng,
+  routingChartHtml,
+  routingPngLayout,
+} from "./ladder-routing-chart.js";
+
+/** The category value for the routing chart: the host's routing order, not a benchmark feed. */
+export const ROUTING_CATEGORY = "routing";
 
 const STYLE = `
 .ladder{position:fixed;inset:0;z-index:9000;display:flex;flex-direction:column;box-sizing:border-box;
@@ -40,15 +62,17 @@ const STYLE = `
 .lrow .lrk{opacity:.65;font-weight:700;min-width:16px}
 .lrow .lnm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lrow .lsc{font-variant-numeric:tabular-nums;font-weight:600;color:var(--band)}
-.lband-div{position:absolute;top:0;bottom:0;width:1px;border-left:1px dashed rgba(255,255,255,.28);pointer-events:none}
-.lband-bg{position:absolute;top:0;bottom:0;opacity:.11;pointer-events:none}
 .llegend-bands{display:flex;flex-wrap:wrap;gap:10px;font-size:12px;opacity:.92;padding-bottom:6px}
 .llegend-bands .lkey i{width:12px;height:10px;border-radius:3px;display:inline-block;opacity:.75}
 @media (max-width: 720px){.lbody{flex-direction:column}.llist{flex:0 1 auto;max-width:none;max-height:28vh}}
 .lcard{position:absolute;transform:translate(-50%,-50%);display:flex;align-items:center;gap:3px;padding:7px;
   background:none;border:0;color:inherit;cursor:pointer}
 .ldot{width:10px;height:10px;border-radius:50%;background:var(--band);box-shadow:0 0 0 2px rgba(0,0,0,.45)}
-.lcard.not-routed{opacity:.65}
+.lcard.not-routed{opacity:.3}
+.lkey-unfunded{display:inline-block;width:12px;height:12px;border-radius:50%;background:#9aa0a6;opacity:.35}
+.lkey-full{display:inline-block;width:16px;border-top:2px dotted #9aa0a6;margin-right:4px;vertical-align:middle}
+.lband-div{position:absolute;top:0;bottom:0;width:1px;border-left:1px dashed rgba(255,255,255,.28);pointer-events:none}
+.lband-bg{position:absolute;top:0;bottom:0;opacity:.11;pointer-events:none}
 .lgrid-x,.lgrid-y{position:absolute;background:rgba(160,175,195,.32)}
 .lgrid-x{top:0;bottom:0;width:1px}
 .lgrid-y{left:0;right:0;height:1px}
@@ -59,6 +83,7 @@ const STYLE = `
 .lfrontLine polyline.lmodel{fill:none;stroke-width:1.4;opacity:.68;vector-effect:non-scaling-stroke}
 .ladder.no-lines .lfrontLine polyline.lmodel{display:none}
 .lfrontLine polyline.lfrontPath{fill:none;stroke:#ff4d4f;stroke-width:1.4;stroke-dasharray:3 2;vector-effect:non-scaling-stroke}
+.lfrontLine polyline.lfrontFull{fill:none;stroke:#9aa0a6;stroke-width:1.2;stroke-dasharray:1 3;vector-effect:non-scaling-stroke}
 .lname.off{color:#9aa0a6}
 .lswitch select{min-height:36px;background:var(--ctl,#2d2d2d);color:var(--text,#e6e6e6);border:1px solid var(--line,#3c3c3c);border-radius:8px;padding:0 8px}
 .lswitch select option{background:var(--panel,#252526);color:var(--text,#e6e6e6)}
@@ -71,23 +96,33 @@ const STYLE = `
 .ldetail dl{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;margin:6px 0 0}
 .ldetail dt{opacity:.7}
 .ldetail dd{margin:0}
-`;
+${ROUTING_CSS}`;
 
 const esc = (s) =>
-  String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  String(s ?? "").replace(
+    /[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
+  );
 
 /**
  * The overlay. `getLegs` is read at each open, so the route states are current. `doc` and `win` default to the page.
  */
-export function createLadder({ getLegs = () => [], getPoolModels = () => [], onSaveFile = null, doc = document, win = window } = {}) {
+export function createLadder({
+  getLegs = () => [],
+  getPoolModels = () => [],
+  // The host's per-model list from the last status (each row carries remainingPct). It decides what is funded.
+  getHostModels = () => [],
+  getRoutingPlan = () => null,
+  onSaveFile = null,
+  doc = document,
+  win = window,
+} = {}) {
   // The CursorBench rows are a labelled reference only. The chart starts empty and fills from the AA ladder.
   const baseCards = byScore(ladderCards());
   let cards = [];
   let root = null;
   let served = [];
   const PREFS_KEY = "iris.ladder.prefs";
-  const CACHE_KEY = "iris.ladder.cache.v2";
-  const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
   function readJson(key) {
     try {
       const raw = win.localStorage?.getItem(key);
@@ -102,7 +137,7 @@ export function createLadder({ getLegs = () => [], getPoolModels = () => [], onS
     } catch {}
   }
   const savedPrefs = readJson(PREFS_KEY) || {};
-  /** Dots are always coloured by company; vertical chart regions are shaded by performance band. */
+  /** Dots are always coloured by company; vertical chart regions are shaded by tier band. */
   let colourMode = "company";
   // The chart opens on the Artificial Analysis coding ladder. A saved CursorBench choice does not bring it back as the
   // default, since CursorBench is a reference only.
@@ -112,23 +147,40 @@ export function createLadder({ getLegs = () => [], getPoolModels = () => [], onS
       : "aa_coding_agent";
   let showNames = savedPrefs.showNames === true;
   let showLines = savedPrefs.showLines !== false;
+  /** The routing list's "Hide untested" filter: models with no AA score are hidden from the list. */
+  let hideUntested = savedPrefs.hideUntested === true;
+  /**
+   * True when the Routing menu opened the host's routing list. The Model Ladder's Routing option is the same category
+   * but draws the AA Coding Agent chart with the host's funding, so it leaves this false.
+   */
+  let routingList = false;
   let dataDate = "";
-  /** Warm in-memory cache so opening the ladder and switching any of the 31 categories is instant (0ms). */
-  let memCache = readJson(CACHE_KEY);
-  // Preload bundled snapshot into RAM immediately at app boot (before the user even opens the ladder).
-  if (!memCache && typeof fetch === "function") {
-    void fetch("./ladder-snapshot.json")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((snap) => {
-        if (snap && snap.byCategory) {
-          memCache = snap;
-          dataDate = snap.dataDate || dataDate;
-        }
-      })
-      .catch(() => {});
+  /** The bundled snapshot: every category's cards and chart geometry. Read once per page, so later taps never wait. */
+  let snapshotP = null;
+  function loadSnapshot() {
+    if (!snapshotP) {
+      snapshotP =
+        typeof fetch === "function"
+          ? fetch("./ladder-snapshot.json")
+              .then((r) => (r.ok ? r.json() : null))
+              .catch(() => null)
+          : Promise.resolve(null);
+    }
+    return snapshotP;
   }
+  /** The chart on screen: its cards and their geometry, from the snapshot, or built for a fallback. */
+  let chart = null;
+  /** True when neither the snapshot nor the live export has the category. */
+  let unavailable = false;
+  function setCards(list, isImage) {
+    // A card's band is read from its plotted cost, so each dot sits in the shaded band of its own tier.
+    cards = isImage ? list : list.map((c) => ({ ...c, band: bandForCost(c.cost) }));
+    chart = chartFor(cards, { isImage });
+  }
+  // Start the snapshot download as the page opens, so the first category is ready when the user taps it.
+  void loadSnapshot();
   function savePrefs() {
-    writeJson(PREFS_KEY, { category, showNames, showLines });
+    writeJson(PREFS_KEY, { category, showNames, showLines, hideUntested });
   }
 
   function styleOnce() {
@@ -139,179 +191,39 @@ export function createLadder({ getLegs = () => [], getPoolModels = () => [], onS
     doc.head.appendChild(style);
   }
 
-  const LLM_BAND_DEFS = [
-    { name: "Max", range: "$5.00+", min: 5, max: Infinity },
-    { name: "Performance", range: "$3.50–$5.00", min: 3.5, max: 5 },
-    { name: "Balanced", range: "$1.50–$3.50", min: 1.5, max: 3.5 },
-    { name: "Savings", range: "<$1.50", min: 0, max: 1.5 },
-  ];
-  const IMAGE_BAND_DEFS = [
-    { name: "Max", range: "$0.15+", min: 0.15, max: Infinity },
-    { name: "Performance", range: "$0.06–$0.15", min: 0.06, max: 0.15 },
-    { name: "Balanced", range: "$0.02–$0.06", min: 0.02, max: 0.06 },
-    { name: "Savings", range: "<$0.02", min: 0, max: 0.02 },
-  ];
-  const activeBands = () => {
-    const cat = readJson(PREFS_KEY)?.category ?? "coding";
-    return String(cat).startsWith("image_") ? IMAGE_BAND_DEFS : LLM_BAND_DEFS;
-  };
-
-  function computeScales(list) {
-    const isImage = String(readJson(PREFS_KEY)?.category ?? "").startsWith("image_");
-    const rawMaxScore = Math.max(100, ...list.map((c) => Number(c.score) || 0));
-    const scoreCeil = Math.max(100, Math.ceil(rawMaxScore / 25) * 25);
-    const yMax = scoreCeil;
-    const yAt = (s) => {
-      const clamped = Math.max(0, Math.min(yMax, Number(s) || 0));
-      return Math.max(0, Math.min(100, ((yMax - clamped) / yMax) * 100));
-    };
-    const scoreTicks = [];
-    const minorScores = [];
-    for (let s = 0; s <= scoreCeil; s += 25) scoreTicks.push(s);
-    for (let s = 10; s < scoreCeil; s += 10) {
-      if (s % 25 !== 0) minorScores.push(s);
-    }
-
-    const topCost = Math.max(isImage ? 0.05 : 1, ...list.map((c) => Number(c.cost) || 0));
-    const minVal = isImage ? 0.005 : 0.01;
-    const minExp = Math.log10(minVal);
-    const maxExp = Math.log10(topCost * 1.08);
-    const costTicks = [];
-    const minorCosts = [];
-    for (let e = Math.floor(minExp); e <= Math.ceil(maxExp); e++) {
-      const base = Math.pow(10, e);
-      if (base >= minVal && base <= topCost * 1.08) costTicks.push(base);
-      for (let m = 2; m <= 9; m++) {
-        const v = Number((base * m).toPrecision(2));
-        if (v > minVal && v <= topCost * 1.08) minorCosts.push(v);
-      }
-    }
-    const xAt = (cost) => {
-      const v = Math.max(minVal, Math.min(topCost * 1.08, Number(cost) || minVal));
-      return Math.max(0, Math.min(100, ((Math.log10(v) - minExp) / (maxExp - minExp)) * 100));
-    };
-    return { yAt, xAt, scoreTicks, minorScores, costTicks, minorCosts, scoreCeil, topCost };
-  }
-
-  function modelCurves(plotted) {
-    // Group by base model name (connects effort levels); if a category has 1 point per model, connect each provider's models by cost.
-    const byModel = new Map();
-    for (const c of plotted) {
-      const base = String(c.name || "").split(" · ")[0].trim();
-      const arr = byModel.get(base) || [];
-      arr.push(c);
-      byModel.set(base, arr);
-    }
-    const modelGroups = [...byModel.entries()].filter(([, pts]) => pts.length >= 2);
-    const source =
-      modelGroups.length > 0
-        ? modelGroups
-        : [...plotted.reduce((m, c) => {
-            const arr = m.get(c.vendor) || [];
-            arr.push(c);
-            m.set(c.vendor, arr);
-            return m;
-          }, new Map()).entries()].filter(([, pts]) => pts.length >= 2);
-    return source.map(([base, pts]) => {
-      const sorted = [...pts].sort((a, b) => a.cost - b.cost || a.score - b.score);
-      return { base, colour: vendorColour(sorted[0].vendor, plotted), pts: sorted };
-    });
-  }
+  /** The bands for the category on screen: the image bands for image categories, the LLM bands otherwise. */
+  const activeBands = () =>
+    bandDefsFor(String(readJson(PREFS_KEY)?.category ?? "coding").startsWith("image_"));
 
   function frontierByBand(plotted) {
-    // Only bands that actually contain frontier models: if the frontier maxes out in Balanced, Performance & Max are omitted.
-    return activeBands().map((b) => ({
-      band: b,
-      picks: plotted
-        .map((c, idx) => ({ c, idx }))
-        .filter(({ c }) => c.frontier && c.band === b.name)
-        .sort((a, z) => z.c.score - a.c.score),
-    })).filter((g) => g.picks.length > 0);
+    // Only bands that actually contain frontier models: if the frontier maxes out in Balanced, Expensive is omitted.
+    return activeBands()
+      .map((b) => ({
+        band: b,
+        picks: plotted
+          .map((c, idx) => ({ c, idx }))
+          .filter(({ c }) => c.frontier && c.band === b.name)
+          .sort((a, z) => z.c.score - a.c.score),
+      }))
+      .filter((g) => g.picks.length > 0);
   }
 
-  function markup(mode = "company") {
-    const { yAt, xAt, scoreTicks, minorScores, costTicks, minorCosts, topCost } = computeScales(cards);
-    const bands = activeBands();
+  /** The cards with funding applied: unfunded ones dim, and the frontier is the funded models' own. */
+  function fundedCards() {
+    return applyFunding(cards, getHostModels());
+  }
 
-    // Performance band legend ordered left-to-right: Savings -> Balanced -> Performance -> Max.
-    const bandLegend = [...bands]
-      .reverse()
-      .map(
-        (b) => `<span class="lkey"><i style="background:${BAND_COLOR[b.name]}"></i>${b.name} (${b.range})</span>`,
-      )
-      .join("");
-    const companyLegend = legendFor(cards, "company")
-      .map((e) => `<span class="lkey"><i style="background:${e.colour}"></i>${esc(e.label)}</span>`)
-      .join("");
+  /** "routed" for a card that is funded (or, before the host reports, reachable now); otherwise "not-routed". */
+  function stateOf(c) {
+    if (c.funded === null || c.funded === undefined) {
+      return accessOf(c, getLegs(), getPoolModels()).served ? "routed" : routeState(c, served);
+    }
+    return c.funded ? "routed" : "not-routed";
+  }
 
-    const plotted = cards.map((c) => ({ ...c, left: xAt(c.cost), top: yAt(c.score) }));
-    const labeledModels = new Set();
-    const dots = plotted
-      .map((c, i) => {
-        const access = accessOf(c, getLegs(), getPoolModels());
-        const state = access.served ? "routed" : routeState(c, served);
-        const baseName = String(c.name || "").split(" · ")[0].trim();
-        const showLabel = !labeledModels.has(baseName);
-        if (showLabel) labeledModels.add(baseName);
-        const label = `${c.name}, score ${c.score}%, ${formatCost(c.cost)} per task, ${state === "routed" ? "ready now" : "not routed"}`;
-        return (
-          `<button type="button" class="lcard ${state}" data-i="${i}" aria-label="${esc(label)}" ` +
-          `style="left:${c.left}%;top:${c.top}%;--band:${cardColour(c, "company", plotted)}">` +
-          `<span class="ldot"></span>${c.frontier ? '<span class="lfront" aria-hidden="true">◆</span>' : ""}` +
-          `${showLabel ? `<span class="lname${access.served ? "" : " off"}">${esc(baseName)}</span>` : ""}</button>`
-        );
-      })
-      .join("");
-    const [bMax, bPerf, bBal, bSav] = bands;
-    const cuts = [bBal.min, bPerf.min, bMax.min];
-    const bandRegions = [
-      { name: bSav.name, l: 0, r: xAt(bSav.max) },
-      { name: bBal.name, l: xAt(bBal.min), r: xAt(bBal.max) },
-      { name: bPerf.name, l: xAt(bPerf.min), r: xAt(bPerf.max) },
-      { name: bMax.name, l: xAt(bMax.min), r: 100 },
-    ]
-      .filter((b) => b.r > b.l)
-      .map(
-        (b) =>
-          `<span class="lband-bg" style="left:${b.l}%;width:${Math.max(0, b.r - b.l)}%;background:${BAND_COLOR[b.name]}"></span>`,
-      );
-    const bandDividers = cuts
-      .filter((c) => c < topCost)
-      .map((c) => `<span class="lband-div" style="left:${xAt(c)}%"></span>`);
-    const grid = [
-      ...bandRegions,
-      ...minorScores.map((s) => `<span class="lgrid-y minor" style="top:${yAt(s)}%;opacity:0.35"></span>`),
-      ...scoreTicks.map((s) => `<span class="lgrid-y" style="top:${yAt(s)}%"></span><span class="ltick-y" style="top:${yAt(s)}%">${s}%</span>`),
-      ...minorCosts.map((c) => `<span class="lgrid-x minor" style="left:${xAt(c)}%;opacity:0.45"></span>`),
-      ...costTicks.map((c) => `<span class="lgrid-x" style="left:${xAt(c)}%"></span><span class="ltick-x" style="left:${xAt(c)}%">$${c}</span>`),
-      ...bandDividers,
-    ].join("");
-    const line = frontierPath(plotted).map((p) => `${p.left},${p.top}`).join(" ");
-    const modelLinesSvg = modelCurves(plotted)
-      .map(
-        ({ colour, pts }) =>
-          `<polyline class="lmodel" points="${pts.map((p) => `${p.left},${p.top}`).join(" ")}" style="stroke:${colour}"/>`,
-      )
-      .join("");
-
-    // Right-side ranked ladder: all frontier models grouped by vertical performance band (higher bands omitted if frontier already maxed out).
-    const ladderHtml = frontierByBand(plotted)
-      .map(({ band: b, picks }) => {
-        const rows = picks
-          .map(({ c, idx }, r) => {
-            const state = accessOf(c, getLegs(), getPoolModels()).served ? "routed" : routeState(c, served);
-            return (
-              `<button type="button" class="lrow ${state}" data-i="${idx}" style="--band:${BAND_COLOR[b.name]}">` +
-              `<span class="lrk">${r + 1}.</span>` +
-              `<span class="lnm">${esc(c.vendor)} · ${esc(c.name)}</span>` +
-              `<span class="lsc">${c.score}%</span></button>`
-            );
-          })
-          .join("");
-        return `<h4 style="color:${BAND_COLOR[b.name]}"><i style="background:${BAND_COLOR[b.name]}"></i>${b.name} (${b.range})</h4>${rows}`;
-      })
-      .join("");
-
+  /** The header both views share: title, category picker, toggles, Save PNG and close. */
+  function headerHtml() {
+    const isRouting = category === ROUTING_CATEGORY && routingList;
     return (
       `<div class="lhead"><h2>Model ladder</h2>` +
       `<label class="lswitch">Category <select id="lCategory">` +
@@ -319,6 +231,7 @@ export function createLadder({ getLegs = () => [], getPoolModels = () => [], onS
         [
           "Artificial Analysis (Primary)",
           [
+            [ROUTING_CATEGORY, "Routing ladder (what Iris routes to)"],
             ["aa_coding_agent", "AA Coding Agent (Primary)"],
             ["aa_frontiercode", "AA: FrontierCode-AA"],
             ["aa_terminal_bench", "AA: Terminal-Bench 4"],
@@ -376,7 +289,10 @@ export function createLadder({ getLegs = () => [], getPoolModels = () => [], onS
           ([grp, opts]) =>
             `<optgroup label="${grp}">` +
             opts
-              .map(([val, lbl]) => `<option value="${val}"${val === category ? " selected" : ""}>${lbl}</option>`)
+              .map(
+                ([val, lbl]) =>
+                  `<option value="${val}"${val === category ? " selected" : ""}>${lbl}</option>`,
+              )
               .join("") +
             `</optgroup>`,
         )
@@ -384,35 +300,182 @@ export function createLadder({ getLegs = () => [], getPoolModels = () => [], onS
       `</select></label>` +
       `<label class="lswitch"><input type="checkbox" id="lNames"${showNames ? " checked" : ""}> Names</label>` +
       `<label class="lswitch"><input type="checkbox" id="lLines"${showLines ? " checked" : ""}> Lines</label>` +
+      (isRouting
+        ? `<label class="lswitch"><input type="checkbox" id="lHideUntested"${hideUntested ? " checked" : ""}> Hide untested</label>`
+        : "") +
       `<button type="button" class="lshare" id="lShare" aria-label="Save PNG">Save PNG</button>` +
-      `${closeButtonHtml({ cls: "lclose" })}</div>` +
-      `<div class="llegend-bands">${bandLegend}</div>` +
-      `<div class="llegend">${companyLegend}<span class="lkey"><span class="lfront">◆</span> frontier</span></div>` +
-      `<div class="lbody"><div class="lchart">${grid}<svg class="lfrontLine" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">` +
-      `${modelLinesSvg}<polyline class="lfrontPath" points="${line}"/></svg><span class="laxis-y">Score</span><span class="laxis-x">Cost per task (log)</span>${dots}</div>` +
-      `<aside class="llist" aria-label="Top 4 providers per performance band">${ladderHtml}</aside></div>` +
-      `<div class="ldetail" id="lDetail" aria-live="polite">Tap a dot or row to see its details. · ${esc(category[0].toUpperCase() + category.slice(1))}${dataDate ? ` (${esc(dataDate)})` : ""} · Source: LLMBenchmark.ai (CC BY 4.0)</div>`
+      `${closeButtonHtml({ cls: "lclose" })}</div>`
     );
+  }
+
+  /** The routing list: the host's plan as bars. It has no chart, so it never reads the chart's scales or points. */
+  function routingMarkup() {
+    const routingBody =
+      routingChartHtml(getRoutingPlan(), { bars: showLines, scoredOnly: hideUntested }) +
+      `<div class="ldetail" id="lDetail" aria-live="polite">Routing order from your Iris host. Tiers are Savings → Expensive. Source: Artificial Analysis</div>`;
+    return headerHtml() + routingBody;
+  }
+
+  /** The benchmark chart view. Its scales, positions and colours come from the chart (the snapshot's, or built once for a fallback). */
+  function benchmarkMarkup(mode = "company") {
+    // The scales, positions and colours come from the chart (the snapshot's, or built once for a fallback).
+    const { scales, points } = chart;
+    const bands = activeBands();
+    const view = fundedCards();
+    const hosted = getHostModels();
+    const fundedCount = view.filter((c) => c.funded === true).length;
+    const notPlaced = hostOnlyLabels(cards, hosted);
+    // Funding sits in the legend row, as chips like the other ladders' keys. The host's model names are never listed.
+    const fundingKeys =
+      view[0]?.funded === null
+        ? `<span class="lkey">Waiting for your host's funded models</span>`
+        : `<span class="lkey"><i class="lkey-unfunded"></i>Funded ${fundedCount} of ${view.length} (dimmed = not funded)</span>` +
+          (notPlaced.length
+            ? `<span class="lkey">${notPlaced.length} unscored, not plotted</span>`
+            : "");
+
+    // Tier band legend ordered left-to-right: Savings -> Balanced -> Expensive.
+    const bandLegend = [...bands]
+      .reverse()
+      .map(
+        (b) =>
+          `<span class="lkey"><i style="background:${BAND_COLOR[b.name]}"></i>${b.name} (${b.range})</span>`,
+      )
+      .join("");
+    const companyLegend = chart.legend.company
+      .map((e) => `<span class="lkey"><i style="background:${e.colour}"></i>${esc(e.label)}</span>`)
+      .join("");
+
+    // The funding overlay (which cards are funded, and the frontier of the funded ones) is live; the places are not.
+    const plotted = view.map((c, i) => ({
+      ...c,
+      left: points[i].left,
+      top: points[i].top,
+      colour: points[i].colour,
+    }));
+    const labeledModels = new Set();
+    const dots = plotted
+      .map((c, i) => {
+        const state = stateOf(c);
+        const baseName = String(c.name || "")
+          .split(" · ")[0]
+          .trim();
+        const showLabel = !labeledModels.has(baseName);
+        if (showLabel) labeledModels.add(baseName);
+        const status =
+          c.funded === null
+            ? state === "routed"
+              ? "reachable now"
+              : "not reachable"
+            : c.funded
+              ? "funded"
+              : "not funded";
+        const label = `${c.name}, score ${c.score}%, ${formatCost(c.cost)} per task, ${status}`;
+        return (
+          `<button type="button" class="lcard ${state}" data-i="${i}" aria-label="${esc(label)}" ` +
+          `style="left:${c.left}%;top:${c.top}%;--band:${c.colour.company}">` +
+          `<span class="ldot"></span>${c.frontier ? '<span class="lfront" aria-hidden="true">◆</span>' : ""}` +
+          `${showLabel ? `<span class="lname${state === "routed" ? "" : " off"}">${esc(baseName)}</span>` : ""}</button>`
+        );
+      })
+      .join("");
+    // Tier shading from the chart's own band geometry. Each card's tier comes from the same cost, so a dot always
+    // sits in the shade of its tier.
+    const grid = [
+      ...scales.bands.map(
+        (b) =>
+          `<span class="lband-bg" style="left:${b.l}%;width:${Math.max(0, b.r - b.l)}%;background:${BAND_COLOR[b.name]}"></span>`,
+      ),
+      ...scales.cuts
+        .filter(({ pos }) => pos > 0 && pos < 100)
+        .map(({ pos }) => `<span class="lband-div" style="left:${pos}%"></span>`),
+      ...scales.minorY.map(
+        ({ pos }) => `<span class="lgrid-y minor" style="top:${pos}%;opacity:0.35"></span>`,
+      ),
+      ...scales.yTicks.map(
+        ({ v, pos }) =>
+          `<span class="lgrid-y" style="top:${pos}%"></span><span class="ltick-y" style="top:${pos}%">${v}%</span>`,
+      ),
+      ...scales.minorX.map(
+        ({ pos }) => `<span class="lgrid-x minor" style="left:${pos}%;opacity:0.45"></span>`,
+      ),
+      ...scales.xTicks.map(
+        ({ v, pos }) =>
+          `<span class="lgrid-x" style="left:${pos}%"></span><span class="ltick-x" style="left:${pos}%">$${v}</span>`,
+      ),
+    ].join("");
+    const line = frontierPath(plotted)
+      .map((p) => `${p.left},${p.top}`)
+      .join(" ");
+    // The frontier across every plotted model, so the gap between it and the funded line is visible.
+    const fullLine = frontierPath(plotted.map((c) => ({ ...c, frontier: c.fullFrontier })))
+      .map((p) => `${p.left},${p.top}`)
+      .join(" ");
+    const modelLinesSvg = chart.curves
+      .map(
+        ({ colour, idx }) =>
+          `<polyline class="lmodel" points="${idx.map((i) => `${plotted[i].left},${plotted[i].top}`).join(" ")}" style="stroke:${colour}"/>`,
+      )
+      .join("");
+
+    // Right-side ranked ladder: all frontier models grouped by vertical tier band (higher bands omitted if frontier already maxed out).
+    const ladderHtml = frontierByBand(plotted)
+      .map(({ band: b, picks }) => {
+        const rows = picks
+          .map(({ c, idx }, r) => {
+            return (
+              `<button type="button" class="lrow ${stateOf(c)}" data-i="${idx}" style="--band:${BAND_COLOR[b.name]}">` +
+              `<span class="lrk">${r + 1}.</span>` +
+              `<span class="lnm">${esc(c.vendor)} · ${esc(c.name)}</span>` +
+              `<span class="lsc">${c.score}%</span></button>`
+            );
+          })
+          .join("");
+        return `<h4 style="color:${BAND_COLOR[b.name]}"><i style="background:${BAND_COLOR[b.name]}"></i>${b.name} (${b.range})</h4>${rows}`;
+      })
+      .join("");
+
+
+    return (
+      headerHtml() +
+      `<div class="llegend-bands">${bandLegend}</div>` +
+          `<div class="llegend">${companyLegend}<span class="lkey"><span class="lfront">◆</span> funded frontier</span>` +
+          `<span class="lkey"><i class="lkey-full"></i>all-model frontier</span>${fundingKeys}</div>` +
+          `<div class="lbody"><div class="lchart">${grid}<svg class="lfrontLine" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">` +
+          `${modelLinesSvg}<polyline class="lfrontFull" points="${fullLine}"/><polyline class="lfrontPath" points="${line}"/></svg>` +
+          `<span class="laxis-y">Score</span><span class="laxis-x">Cost per task (log)</span>${dots}</div>` +
+          `<aside class="llist" aria-label="Top 4 providers per tier band">${ladderHtml}</aside></div>` +
+          `<div class="ldetail" id="lDetail" aria-live="polite">Tap a dot or row to see its details. · ${esc(category[0].toUpperCase() + category.slice(1))}${dataDate ? ` (${esc(dataDate)})` : ""} · Source: LLMBenchmark.ai (CC BY 4.0)</div>`
+    );
+  }
+
+  /** The category decides the view: the routing list or the benchmark chart. */
+  function markup(mode = "company") {
+    return category === ROUTING_CATEGORY && routingList ? routingMarkup() : benchmarkMarkup(mode);
   }
 
   function show(card) {
     const detail = root.querySelector("#lDetail");
     if (!detail) return;
-    const rows = detailLines(card, served)
-      .map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`)
-      .join("");
-    const provHtml = Array.isArray(card.provenance) && card.provenance.length
-      ? card.provenance
-          .map(
-            (p) =>
-              `<dt>${esc(p.label)}</dt><dd>${esc(p.score)}%${p.effort ? ` (${esc(p.effort)})` : ""}${p.date ? ` · ${esc(p.date)}` : ""}${p.url ? ` · <a href="${esc(p.url)}" target="_blank" rel="noopener">source ↗</a>` : ""}</dd>`,
-          )
-          .join("")
-      : "";
+    // Once the host has reported, its funding replaces the vendor-level "Route" row.
+    const hasFunding = card.funded === true || card.funded === false;
+    const lines = detailLines(card, served).filter(([k]) => !(hasFunding && k === "Route"));
+    if (hasFunding) lines.push(["Funding", card.funded ? "funded now" : "not funded"]);
+    const rows = lines.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
+    const provHtml =
+      Array.isArray(card.provenance) && card.provenance.length
+        ? card.provenance
+            .map(
+              (p) =>
+                `<dt>${esc(p.label)}</dt><dd>${esc(p.score)}%${p.effort ? ` (${esc(p.effort)})` : ""}${p.date ? ` · ${esc(p.date)}` : ""}${p.url ? ` · <a href="${esc(p.url)}" target="_blank" rel="noopener">source ↗</a>` : ""}</dd>`,
+            )
+            .join("")
+        : "";
     detail.innerHTML = `<strong>${esc(card.name)}</strong><dl>${rows}${provHtml}</dl>`;
   }
 
   async function sharePng() {
+    if (category === ROUTING_CATEGORY && routingList) return void sharePngRouting();
     // Native 4K 16:9 export (3840x2160) drawn in a crisp 1600x900 logical coordinate space (2.4x scale).
     const W = 1600;
     const H = 900;
@@ -436,16 +499,16 @@ export function createLadder({ getLegs = () => [], getPoolModels = () => [], onS
     ctx.fillStyle = "#9aa0a6";
     ctx.font = "16px system-ui, -apple-system, sans-serif";
     ctx.fillText(
-      `View: ${colourMode === "company" ? "Company" : "Performance"}${dataDate ? ` · Data: ${dataDate}` : ""} · Source: LLMBenchmark.ai (CC BY 4.0)`,
+      `View: ${colourMode === "company" ? "Company" : "Tier"}${dataDate ? ` · Data: ${dataDate}` : ""} · Source: LLMBenchmark.ai (CC BY 4.0)`,
       32,
       74,
     );
 
-    // Performance band legend (left-to-right: Savings -> Max) + Company legend
+    // Tier band legend (left-to-right: Savings -> Expensive) + Company legend
     let bx = 32;
     const by = 98;
     ctx.font = "13px system-ui, -apple-system, sans-serif";
-    for (const b of [...BAND_DEFS].reverse()) {
+    for (const b of [...activeBands()].reverse()) {
       ctx.save();
       ctx.fillStyle = BAND_COLOR[b.name];
       ctx.globalAlpha = 0.75;
@@ -456,7 +519,7 @@ export function createLadder({ getLegs = () => [], getPoolModels = () => [], onS
       ctx.fillText(lbl, bx + 16, by);
       bx += ctx.measureText(lbl).width + 32;
     }
-    const legItems = legendFor(cards, "company");
+    const legItems = chart.legend.company;
     let lx = 32;
     const ly = 118;
     for (const item of legItems) {
@@ -478,42 +541,47 @@ export function createLadder({ getLegs = () => [], getPoolModels = () => [], onS
     const rx = cx + cw + 24;
     const rw = W - rx - 32;
 
-    const { yAt, xAt, scoreTicks, minorScores, costTicks, minorCosts } = computeScales(cards);
-    const px = (cost) => cx + (xAt(cost) / 100) * cw;
-    const py = (score) => cy + (yAt(score) / 100) * ch;
-
-    // Shaded vertical performance band regions
-    const pngRegions = [
-      { name: "Savings", x0: cx, x1: px(1.5) },
-      { name: "Balanced", x0: px(1.5), x1: px(3.5) },
-      { name: "Performance", x0: px(3.5), x1: px(5) },
-      { name: "Max", x0: px(5), x1: cx + cw },
-    ];
-    for (const r of pngRegions) {
-      ctx.save();
-      ctx.fillStyle = BAND_COLOR[r.name];
-      ctx.globalAlpha = 0.11;
-      ctx.fillRect(r.x0, cy, Math.max(0, r.x1 - r.x0), ch);
-      ctx.restore();
-    }
+    // Positions are percentages from the chart's precomputed scales.
+    const { scales } = chart;
+    const px = (pos) => cx + (pos / 100) * cw;
+    const py = (pos) => cy + (pos / 100) * ch;
 
     ctx.strokeStyle = "rgba(160,175,195,0.4)";
     ctx.lineWidth = 1.5;
     ctx.strokeRect(cx, cy, cw, ch);
 
+    // Shaded tier regions, from the same band geometry as the chart.
+    for (const b of scales.bands) {
+      ctx.save();
+      ctx.fillStyle = BAND_COLOR[b.name];
+      ctx.globalAlpha = 0.11;
+      ctx.fillRect(px(b.l), cy, Math.max(0, px(b.r) - px(b.l)), ch);
+      ctx.restore();
+    }
+    ctx.save();
+    ctx.setLineDash([6, 4]);
+    ctx.strokeStyle = "rgba(255,255,255,0.28)";
+    for (const { pos } of scales.cuts.filter(({ pos }) => pos > 0 && pos < 100)) {
+      ctx.beginPath();
+      ctx.moveTo(px(pos), cy);
+      ctx.lineTo(px(pos), cy + ch);
+      ctx.stroke();
+    }
+    ctx.restore();
+
     // Minor grid
     ctx.strokeStyle = "rgba(160,175,195,0.16)";
     ctx.lineWidth = 1;
-    for (const s of minorScores) {
+    for (const { pos } of scales.minorY) {
       ctx.beginPath();
-      ctx.moveTo(cx, py(s));
-      ctx.lineTo(cx + cw, py(s));
+      ctx.moveTo(cx, py(pos));
+      ctx.lineTo(cx + cw, py(pos));
       ctx.stroke();
     }
-    for (const c of minorCosts) {
+    for (const { pos } of scales.minorX) {
       ctx.beginPath();
-      ctx.moveTo(px(c), cy);
-      ctx.lineTo(px(c), cy + ch);
+      ctx.moveTo(px(pos), cy);
+      ctx.lineTo(px(pos), cy + ch);
       ctx.stroke();
     }
 
@@ -521,40 +589,33 @@ export function createLadder({ getLegs = () => [], getPoolModels = () => [], onS
     ctx.strokeStyle = "rgba(160,175,195,0.34)";
     ctx.fillStyle = "#9aa0a6";
     ctx.font = "13px system-ui, -apple-system, sans-serif";
-    for (const s of scoreTicks) {
-      const y = py(s);
+    for (const { v, pos } of scales.yTicks) {
+      const y = py(pos);
       ctx.beginPath();
       ctx.moveTo(cx, y);
       ctx.lineTo(cx + cw, y);
       ctx.stroke();
-      ctx.fillText(`${s}%`, cx + 6, y - 4);
+      ctx.fillText(`${v}%`, cx + 6, y - 4);
     }
-    for (const c of costTicks) {
-      const x = px(c);
+    for (const { v, pos } of scales.xTicks) {
+      const x = px(pos);
       ctx.beginPath();
       ctx.moveTo(x, cy);
       ctx.lineTo(x, cy + ch);
       ctx.stroke();
-      ctx.fillText(`$${c}`, x + 4, cy + ch - 8);
+      ctx.fillText(`$${v}`, x + 4, cy + ch - 8);
     }
-
-    // Band dividers
-    ctx.save();
-    ctx.setLineDash([6, 4]);
-    ctx.strokeStyle = "rgba(255,255,255,0.28)";
-    for (const c of [1.5, 3.5, 5]) {
-      const x = px(c);
-      ctx.beginPath();
-      ctx.moveTo(x, cy);
-      ctx.lineTo(x, cy + ch);
-      ctx.stroke();
-    }
-    ctx.restore();
 
     // Color-coded connecting lines (when Lines toggle is checked)
-    const plotted = cards.map((c) => ({ ...c, left: xAt(c.cost), top: yAt(c.score) }));
+    const plotted = fundedCards().map((c, i) => ({
+      ...c,
+      left: chart.points[i].left,
+      top: chart.points[i].top,
+      colour: chart.points[i].colour,
+    }));
     if (showLines) {
-      for (const { colour, pts } of modelCurves(plotted)) {
+      for (const { colour, idx } of chart.curves) {
+        const pts = idx.map((i) => plotted[i]);
         ctx.save();
         ctx.strokeStyle = colour;
         ctx.globalAlpha = 0.68;
@@ -595,17 +656,19 @@ export function createLadder({ getLegs = () => [], getPoolModels = () => [], onS
     for (const c of plotted) {
       const x = cx + (c.left / 100) * cw;
       const y = cy + (c.top / 100) * ch;
-      const state = routeState(c, served);
+      const state = stateOf(c);
       ctx.save();
-      ctx.globalAlpha = state === "routed" ? 1 : 0.65;
-      ctx.fillStyle = cardColour(c, colourMode, plotted);
+      ctx.globalAlpha = state === "routed" ? 1 : 0.3;
+      ctx.fillStyle = c.colour[colourMode];
       ctx.beginPath();
       ctx.arc(x, y, c.frontier ? 7 : 5.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = "rgba(0,0,0,0.6)";
       ctx.lineWidth = 1.5;
       ctx.stroke();
-      const baseName = String(c.name || "").split(" · ")[0].trim();
+      const baseName = String(c.name || "")
+        .split(" · ")[0]
+        .trim();
       if (showNames && !pngLabeled.has(baseName)) {
         pngLabeled.add(baseName);
         ctx.fillStyle = state === "routed" ? "#ffffff" : "#9aa0a6";
@@ -630,7 +693,7 @@ export function createLadder({ getLegs = () => [], getPoolModels = () => [], onS
       for (let i = 0; i < picks.length; i++) {
         if (ry > cy + ch - 34) break;
         const { c } = picks[i];
-        const state = routeState(c, served);
+        const state = stateOf(c);
         ctx.save();
         ctx.globalAlpha = state === "routed" ? 1 : 0.45;
         ctx.fillStyle = "rgba(255,255,255,0.05)";
@@ -651,9 +714,27 @@ export function createLadder({ getLegs = () => [], getPoolModels = () => [], onS
       ry += 18;
     }
 
+    savePng(canvas, `iris-model-ladder-${category}.png`);
+  }
+
+  /** The routing ladder export: scored models only, in the router's order. Untested models never reach the PNG. */
+  function sharePngRouting() {
+    const SCALE = 2.4;
+    const layout = routingPngLayout(getRoutingPlan());
+    const canvas = doc.createElement("canvas");
+    canvas.width = Math.round(layout.width * SCALE);
+    canvas.height = Math.round(layout.height * SCALE);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.scale(SCALE, SCALE);
+    drawRoutingPng(ctx, layout);
+    savePng(canvas, "iris-routing-ladder.png");
+  }
+
+  /** Saves a finished PNG canvas: the Android folder picker, the Tauri Save As dialog, or a browser download. */
+  function savePng(canvas, fileName) {
     canvas.toBlob(async (blob) => {
       if (!blob) return;
-      const fileName = `iris-model-ladder-${category}.png`;
       const detail = root?.querySelector("#lDetail");
 
       // 1. Android Capacitor native folder picker (ACTION_CREATE_DOCUMENT)
@@ -664,9 +745,7 @@ export function createLadder({ getLegs = () => [], getPoolModels = () => [], onS
           const base64 = dataUrl.slice(dataUrl.indexOf(",") + 1);
           const res = await nativeSave({ filename: fileName, base64 });
           if (detail) {
-            detail.textContent = res?.saved
-              ? `Saved 4K PNG (${fileName}).`
-              : "Save cancelled.";
+            detail.textContent = res?.saved ? `Saved 4K PNG (${fileName}).` : "Save cancelled.";
           }
           return;
         } catch (err) {
@@ -678,20 +757,27 @@ export function createLadder({ getLegs = () => [], getPoolModels = () => [], onS
       // 2. Tauri Desktop native Save As picker via host
       const isTauri = Boolean(
         win.__TAURI__ ||
-          win.__TAURI_INTERNALS__ ||
-          win.location?.hostname === "tauri.localhost" ||
-          win.location?.protocol === "tauri:",
+        win.__TAURI_INTERNALS__ ||
+        win.location?.hostname === "tauri.localhost" ||
+        win.location?.protocol === "tauri:",
       );
       if (isTauri && typeof win.__TAURI_INTERNALS__?.invoke === "function") {
-        const buf = await blob.arrayBuffer();
-        let bin = "";
-        const bytes = new Uint8Array(buf);
-        for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
-        const status = await win.__TAURI_INTERNALS__.invoke("save_file_dialog", {
-          filename: fileName,
-          base64: btoa(bin),
-        });
-        if (detail) detail.textContent = status === "cancelled" ? "Save cancelled." : `Saved 4K PNG (${fileName}).`;
+        try {
+          const buf = await blob.arrayBuffer();
+          let bin = "";
+          const bytes = new Uint8Array(buf);
+          for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
+          const status = await win.__TAURI_INTERNALS__.invoke("save_file_dialog", {
+            filename: fileName,
+            base64: btoa(bin),
+          });
+          if (detail)
+            detail.textContent =
+              status === "cancelled" ? "Save cancelled." : `Saved 4K PNG (${fileName}).`;
+        } catch (err) {
+          // Show the failure in the chart's status line. Without this, a rejected invoke vanished silently.
+          if (detail) detail.textContent = `Save failed: ${err?.message || err}`;
+        }
         return;
       }
       if (isTauri && typeof onSaveFile === "function") {
@@ -742,14 +828,17 @@ export function createLadder({ getLegs = () => [], getPoolModels = () => [], onS
     if (ev.target.closest("[data-close]")) return close();
     if (ev.target.closest("#lShare")) return void sharePng();
     const dot = ev.target.closest("[data-i]");
-    if (dot) show(cards[Number(dot.dataset.i)]);
+    if (dot) show(fundedCards()[Number(dot.dataset.i)]);
   }
 
   function repaint() {
     if (!root) return;
-    if (!cards.length) {
+    if (!cards.length && !(category === ROUTING_CATEGORY && routingList)) {
       // Until the AA ladder loads, the chart says so. It never draws CursorBench rows in its place.
-      root.innerHTML = `<div class="lhead"><h2>Model ladder</h2>${closeButtonHtml({ cls: "lclose" })}</div><div class="ldetail">Loading the Artificial Analysis ladder…</div>`;
+      const message = unavailable
+        ? "The benchmark scores aren't available right now. Try again later."
+        : "Loading the Artificial Analysis ladder…";
+      root.innerHTML = `<div class="lhead"><h2>Model ladder</h2>${closeButtonHtml({ cls: "lclose" })}</div><div class="ldetail">${esc(message)}</div>`;
       return;
     }
     root.innerHTML = markup(colourMode);
@@ -757,8 +846,13 @@ export function createLadder({ getLegs = () => [], getPoolModels = () => [], onS
     root.classList.toggle("no-lines", !showLines);
   }
 
-  function open() {
+  /** Opens the chart. `opts.category` starts it on that category (the Routing ladder menu item uses ROUTING_CATEGORY). */
+  function open(opts = {}) {
     if (root) return;
+    if (typeof opts.category === "string") category = opts.category;
+    // Only the Routing menu item opens the routing list. Any other open (the Model Ladder button, or a saved Routing
+    // category) draws the benchmark chart, so a list left open earlier must not carry over.
+    routingList = opts.category === ROUTING_CATEGORY;
     served = servedVendors(getLegs(), getPoolModels());
     styleOnce();
     root = doc.createElement("div");
@@ -769,225 +863,68 @@ export function createLadder({ getLegs = () => [], getPoolModels = () => [], onS
     doc.body.appendChild(root);
     root.addEventListener("click", onClick);
     // One delegated listener, so the colour switch can repaint the chart without losing the names toggle.
-    const CAT_METRICS = {
-      aa_coding_agent: new Set(["aa_frontiercode_2", "aa_terminal_bench_4", "aa_swe_atlas_qna", "aa_terminal_bench_hard"]),
-      aa_frontiercode: new Set(["aa_frontiercode_2"]),
-      aa_terminal_bench: new Set(["aa_terminal_bench_4"]),
-      aa_terminal_bench_hard: new Set(["aa_terminal_bench_hard"]),
-      aa_hle_diamond: new Set(["aa_hle_diamond"]),
-      aa_gpqa: new Set(["aa_gpqa"]),
-      aa_livecodebench: new Set(["aa_livecodebench"]),
-      aa_scicode: new Set(["aa_scicode"]),
-      aa_aime: new Set(["aa_aime_2025"]),
-      aa_tau2: new Set(["aa_tau2"]),
-      swebench: new Set(["swebench_resolved"]),
-      aider: new Set(["polyglot_pass_rate"]),
-      toolathlon: new Set(["toolathlon_verified_pass1"]),
-      bfcl: new Set(["bfcl_overall_accuracy"]),
-      taubench: new Set(["taubench_banking_pass1"]),
-      matharena: new Set(["matharena_expected_performance"]),
-      livebench_coding: new Set(["livebench_coding"]),
-      livebench_agentic: new Set(["livebench_long_agentic"]),
-      livebench_reasoning: new Set(["livebench_reasoning"]),
-      designarena: new Set(["design_code_overall_elo"]),
-      lmarena_webdev: new Set(["webdev_elo"]),
-      kagi: new Set(["kagi_accuracy"]),
-      coding: new Set(["cursorbench_4_0_score", "swebench_resolved", "polyglot_pass_rate", "livebench_coding", "aa_livecodebench", "aa_frontiercode_2", "aa_scicode"]),
-      coding_agentic: new Set([
-        "cursorbench_4_0_score", "swebench_resolved", "polyglot_pass_rate", "livebench_coding", "aa_livecodebench", "aa_frontiercode_2", "aa_scicode",
-        "livebench_long_agentic", "toolathlon_verified_pass1", "bfcl_overall_accuracy", "taubench_banking_pass1", "aa_terminal_bench_4", "aa_terminal_bench_hard", "aa_tau2",
-      ]),
-      cursorbench: new Set(["cursorbench_4_0_score"]),
-      agentic: new Set(["livebench_long_agentic", "toolathlon_verified_pass1", "bfcl_overall_accuracy", "taubench_banking_pass1", "aa_terminal_bench_4", "aa_terminal_bench_hard", "aa_tau2"]),
-      reasoning: new Set(["livebench_reasoning", "aa_hle_diamond", "aa_hle", "aa_long_context_reasoning", "aa_gpqa", "aa_critpt_hard"]),
-      math: new Set(["matharena_expected_performance", "aa_aime_2025"]),
-      knowledge: new Set(["aa_gpqa", "aa_mmlu_pro", "aa_ifbench"]),
-      design: new Set(["design_code_overall_elo", "webdev_elo"]),
-    };
-    const VENDOR_NAMES = {
-      anthropic: "Anthropic", openai: "OpenAI", google: "Google", "x-ai": "Grok", xai: "Grok",
-      deepseek: "DeepSeek", meta: "Meta", "meta-llama": "Meta", mistralai: "Mistral", qwen: "Qwen",
-      "z-ai": "Zhipu (GLM)", zhipu: "Zhipu (GLM)", amazon: "Amazon", cohere: "Cohere",
-      minimax: "MiniMax", moonshotai: "Moonshot", nousresearch: "Nous", perplexity: "Perplexity",
-    };
-    let exportCache = null;
-    function buildCategoryCards(ds, cat) {
-      const modelsById = new Map((ds.models || []).map((m) => [m.id, m]));
-      if (cat === "cursorbench") {
-        // Keep every effort level (`s.setting`) from LLMBenchmark.ai's CursorBench feed, plus any CursorBench website rows not yet in LLMBenchmark.
-        const list = [];
-        const seen = new Set();
-        for (const s of ds.scores || []) {
-          if (s.metric !== "cursorbench_4_0_score" || !modelsById.has(s.modelId)) continue;
-          if (s.unit !== "ratio" || !Number.isFinite(s.value) || s.value <= 0) continue;
-          const m = modelsById.get(s.modelId);
-          const score = Math.round(s.value * 1000) / 10;
-          const outP = Number(m.pricing?.outputPerM ?? m.pricing?.minOutputPerM ?? 0);
-          const cost = Math.max(0.01, outP > 0 ? outP : 1);
-          const rawProv = String(m.provider || s.modelId.split("/")[0] || "Unknown").toLowerCase();
-          const vendor = VENDOR_NAMES[rawProv] || rawProv.replace(/(^|[-_])(\w)/g, (_, a, b) => (a ? " " : "") + b.toUpperCase());
-          const effort = s.setting ? ` · ${s.setting}` : "";
-          const name = `${String(m.name || s.modelId).replace(/^[^:]+:\s*/, "")}${effort}`;
-          seen.add(name.toLowerCase());
-          list.push({
-            name,
-            score,
-            cost,
-            tokens: m.contextLength ? `${Math.round(Number(m.contextLength) / 1000)}k` : "—",
-            steps: s.setting ? `effort: ${s.setting}` : "CursorBench",
-            vendor,
-            band: bandForCost(cost),
-            frontier: false,
-            ...chartPlace(score, cost),
-          });
-        }
-        // Merge remaining CursorBench website rows from baseCards that LLMBenchmark.ai hasn't imported yet.
-        for (const c of baseCards) {
-          if (!seen.has(c.name.toLowerCase())) {
-            list.push({ ...c, frontier: false });
-          }
-        }
-        const sorted = list.sort((a, b) => b.score - a.score);
-        let best = -1;
-        for (const c of [...sorted].sort((a, b) => a.cost - b.cost || b.score - a.score)) {
-          if (c.score > best) {
-            c.frontier = true;
-            best = c.score;
-          }
-        }
-        return sorted;
-      }
-      const byModel = new Map();
-      const metrics = cat === "overall" ? null : CAT_METRICS[cat];
-      for (const s of ds.scores || []) {
-        if (!modelsById.has(s.modelId)) continue;
-        if (metrics && !metrics.has(s.metric)) continue;
-        let pct = null;
-        if (s.unit === "ratio" && Number.isFinite(s.value) && s.value > 0) {
-          pct = s.value * 100;
-        } else if (s.unit === "elo" && Number.isFinite(s.value) && (s.metric === "design_code_overall_elo" || s.metric === "webdev_elo")) {
-          const lo = s.metric === "webdev_elo" ? 1150 : 850;
-          const hi = s.metric === "webdev_elo" ? 1850 : 1500;
-          pct = Math.max(5, Math.min(98, ((s.value - lo) / (hi - lo)) * 88 + 8));
-        }
-        if (pct === null) continue;
-        const arr = byModel.get(s.modelId) || [];
-        arr.push({
-          pct,
-          label: `${s.source}:${s.metric}`,
-          effort: s.setting || null,
-          date: s.observedAt || dataDate,
-          url: s.sourceUrl || null,
-        });
-        byModel.set(s.modelId, arr);
-      }
-      const list = [];
-      for (const [id, vals] of byModel.entries()) {
-        const m = modelsById.get(id);
-        const avg = Math.round((vals.reduce((a, b) => a + b.pct, 0) / vals.length) * 10) / 10;
-        const outP = Number(m.pricing?.outputPerM ?? m.pricing?.minOutputPerM ?? 0);
-        const cost = Math.max(0.01, outP > 0 ? outP : 1);
-        const rawProv = String(m.provider || id.split("/")[0] || "Unknown").toLowerCase();
-        const vendor = VENDOR_NAMES[rawProv] || rawProv.replace(/(^|[-_])(\w)/g, (_, a, b) => (a ? " " : "") + b.toUpperCase());
-        const band = bandForCost(cost);
-        list.push({
-          name: String(m.name || id),
-          score: avg,
-          cost,
-          tokens: m.contextLength ? `${Math.round(Number(m.contextLength) / 1000)}k` : "—",
-          steps: `${vals.length} bench${vals.length === 1 ? "" : "es"}`,
-          vendor,
-          band,
-          frontier: false,
-          provenance: vals.slice(0, 6).map((v) => ({
-            label: v.label,
-            score: Math.round(v.pct * 10) / 10,
-            effort: v.effort,
-            date: v.date,
-            url: v.url,
-          })),
-          ...chartPlace(avg, cost),
-        });
-      }
-      // Keep top 75 models for readability, compute Pareto frontier (highest score at each cost).
-      const top = list.sort((a, b) => b.score - a.score).slice(0, 75);
-      let best = -1;
-      for (const c of [...top].sort((a, b) => a.cost - b.cost || b.score - a.score)) {
-        if (c.score > best) {
-          c.frontier = true;
-          best = c.score;
-        }
-      }
-      return top;
-    }
-    const ALL_CATS = ["cursorbench", ...Object.keys(CAT_METRICS), "overall"];
-    function applyCachedCategory(cat) {
-      const cached = memCache || readJson(CACHE_KEY);
-      if (cached && cached.byCategory && Array.isArray(cached.byCategory[cat]) && cached.byCategory[cat].length > 0) {
-        memCache = cached;
-        dataDate = cached.dataDate || "";
-        cards = cached.byCategory[cat];
-        return cached;
-      }
-      return null;
-    }
-    async function refreshExport(cat) {
+    // Loads one category. The bundled snapshot covers every category and carries its chart, so the normal path reads it
+    // and makes no network call. The live export is only a fallback for a category the snapshot lacks, with a timeout.
+    async function fetchExport() {
+      const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), EXPORT_TIMEOUT_MS) : null;
       try {
-        if (!exportCache) {
-          const res = await fetch("https://api.llmbenchmark.ai/v1/export");
-          if (res.ok) exportCache = await res.json();
-        }
-        const ds = exportCache?.dataset;
-        if (ds) {
-          dataDate = String(ds.generatedAt || "").slice(0, 10);
-          const byCategory = {};
-          for (const k of ALL_CATS) byCategory[k] = buildCategoryCards(ds, k);
-          memCache = { savedAt: Date.now(), dataDate, byCategory };
-          writeJson(CACHE_KEY, memCache);
-          if (byCategory[cat]?.length > 0) cards = byCategory[cat];
-        }
-      } catch {}
+        const res = await fetch(EXPORT_URL, ctrl ? { signal: ctrl.signal } : undefined);
+        if (!res.ok) return null;
+        return (await res.json())?.dataset ?? null;
+      } catch {
+        return null;
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
     }
-    async function loadCategory(cat) {
-      category = cat;
+    async function loadCategory(requested) {
+      category = requested;
+      if (requested !== ROUTING_CATEGORY) routingList = false;
       savePrefs();
-      if (String(cat).startsWith("image_")) {
-        cards = imageLadderCards(cat);
+      // The Routing menu's list is the host's plan, already in AA order. Nothing to load.
+      if (requested === ROUTING_CATEGORY && routingList) {
+        repaint();
+        return;
+      }
+      if (String(requested).startsWith("image_")) {
+        setCards(imageLadderCards(requested), true);
         dataDate = "2026-12-06";
         repaint();
         return;
       }
-      const hit = applyCachedCategory(cat);
-      if (hit) {
+      // The Routing option charts the AA Coding Agent scores the router orders by, with the host's funding applied.
+      const source = requested === ROUTING_CATEGORY ? "aa_coding_agent" : requested;
+      unavailable = false;
+      const snapshot = await loadSnapshot();
+      // The user may have moved on to another category while this one loaded.
+      if (category !== requested) return;
+      if (snapshotCovers(snapshot, source)) {
+        dataDate = snapshot.dataDate || "";
+        setCards(snapshot.byCategory[source], false);
         repaint();
-        if (Date.now() - (hit.savedAt || 0) > CACHE_TTL_MS) {
-          await refreshExport(cat);
-          repaint();
-        }
         return;
       }
-      // Try bundled snapshot before hitting the network so there is zero cold-load wait.
-      try {
-        const snapRes = await fetch("./ladder-snapshot.json");
-        if (snapRes.ok) {
-          const snap = await snapRes.json();
-          if (snap?.byCategory) {
-            memCache = snap;
-            if (applyCachedCategory(cat)) {
-              repaint();
-              void refreshExport(cat).then(() => repaint());
-              return;
-            }
-          }
-        }
-      } catch {}
       if (root) {
-        root.innerHTML = `<div class="lhead"><h2>Model ladder</h2>${closeButtonHtml({ cls: "lclose" })}</div><div class="ldetail">Loading ${esc(cat)} benchmarks…</div>`;
+        root.innerHTML = `<div class="lhead"><h2>Model ladder</h2>${closeButtonHtml({ cls: "lclose" })}</div><div class="ldetail">Loading ${esc(source)} benchmarks…</div>`;
       }
-      await refreshExport(cat);
+      const ds = await fetchExport();
+      if (category !== requested) return;
+      if (ds) {
+        dataDate = String(ds.generatedAt || "").slice(0, 10);
+        const list =
+          source === "cursorbench"
+            ? buildCursorbenchCards(ds, baseCards)
+            : buildCategoryCards(ds, source, { dataDate });
+        setCards(list, false);
+      } else {
+        cards = [];
+        chart = null;
+        unavailable = true;
+      }
       repaint();
     }
-    // Preload from cache (or download before rendering) using the user's saved category & toggles.
+    // Load the saved category, from the snapshot.
     void loadCategory(category);
     root.addEventListener("change", (ev) => {
       if (ev.target.id === "lNames") {
@@ -999,10 +936,17 @@ export function createLadder({ getLegs = () => [], getPoolModels = () => [], onS
         showLines = ev.target.checked;
         savePrefs();
         root.classList.toggle("no-lines", !showLines);
+        // The routing list draws its bars in markup, so it repaints to show or hide them.
+        if (category === ROUTING_CATEGORY && routingList) repaint();
+      }
+      if (ev.target.id === "lHideUntested") {
+        hideUntested = ev.target.checked;
+        savePrefs();
+        repaint();
       }
       if (ev.target.id === "lCategory") void loadCategory(ev.target.value);
       if (ev.target.id === "lColour") {
-        colourMode = ev.target.value === "company" ? "company" : "performance";
+        colourMode = ev.target.value === "company" ? "company" : "tier";
         savePrefs();
         repaint();
       }

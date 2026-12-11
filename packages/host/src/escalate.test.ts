@@ -11,11 +11,10 @@ const run = (over: Partial<LastRun> = {}): LastRun => ({
 describe("nextPreset", () => {
   it("steps up one preset at a time", () => {
     expect(nextPreset("savings")).toBe("balanced");
-    expect(nextPreset("balanced")).toBe("performance");
-    expect(nextPreset("performance")).toBe("max");
+    expect(nextPreset("balanced")).toBe("expensive");
   });
-  it("has nothing above Max, and nothing for a manual pick or an unknown preset", () => {
-    expect(nextPreset("max")).toBeNull();
+  it("has nothing above Expensive, and nothing for a manual pick or an unknown preset", () => {
+    expect(nextPreset("expensive")).toBeNull();
     expect(nextPreset("manual")).toBeNull();
     expect(nextPreset(null)).toBeNull();
     expect(nextPreset("bogus")).toBeNull();
@@ -28,8 +27,8 @@ describe("planEscalation", () => {
     expect(plan).toEqual({
       kind: "run",
       text: "Fix the failing test",
-      preset: "performance",
-      note: "Running again on a stronger model: Performance preset, after Balanced.",
+      preset: "expensive",
+      note: "Running again on a stronger model: Expensive preset, after Balanced.",
     });
   });
   it("refuses while a run is still going", () => {
@@ -44,8 +43,8 @@ describe("planEscalation", () => {
       reason: "already_escalated",
     });
   });
-  it("refuses at Max and for a manual pick", () => {
-    expect(planEscalation(run({ preset: "max" }), false)).toMatchObject({
+  it("refuses at Expensive and for a manual pick", () => {
+    expect(planEscalation(run({ preset: "expensive" }), false)).toMatchObject({
       kind: "none",
       reason: "top",
     });

@@ -40,16 +40,17 @@ describe("rankImageEngines", () => {
     sum("mid", { seconds: 15, costUsd: 0.02, quality: 0.6 }),
   ];
   const cands = [cand("fast"), cand("good"), cand("mid")];
-  const order = (preset: "savings" | "balanced" | "performance" | "max") =>
+  const order = (preset: "savings" | "balanced" | "balanced" | "expensive") =>
     rankImageEngines({ category: "photo", preset, candidates: cands, summaries: rows }).order.map(
       (o) => o.id,
     );
 
   it("changes the order with the preset", () => {
     expect(order("savings")[0]).toBe("fast");
-    expect(order("max")[0]).toBe("good");
-    // Performance still weighs speed, so the quick, decent engine beats the slow, best one.
-    expect(order("performance")[0]).toBe("mid");
+    expect(order("expensive")[0]).toBe("good");
+    // Balanced weighs speed and cost, so the quick, decent engine leads. The old Performance weights (quality-first)
+    // went with the collapse to three tiers; Expensive is the quality-first preset now.
+    expect(order("balanced")[0]).toBe("fast");
   });
 
   it("skips engines that are down, out of quota, or too big for the hardware, and says why", () => {
@@ -74,7 +75,7 @@ describe("rankImageEngines", () => {
   it("ranks measured engines before unmeasured ones and labels the unmeasured", () => {
     const out = rankImageEngines({
       category: "photo",
-      preset: "max",
+      preset: "expensive",
       summaries: [sum("mid", { quality: 0.1 })],
       candidates: [cand("new"), cand("mid")],
     });
@@ -86,7 +87,7 @@ describe("rankImageEngines", () => {
   it("uses only the rows for this category", () => {
     const out = rankImageEngines({
       category: "logo-vector",
-      preset: "max",
+      preset: "expensive",
       summaries: [
         sum("a", { category: "logo-vector", quality: 0.2 }),
         sum("b", { category: "photo", quality: 1 }),

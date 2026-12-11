@@ -4,8 +4,9 @@ import {
   type AaCategoryLadders,
   type AaRoutingCategory,
 } from "./benchmark-ladder.js";
+import { parseTier } from "./tier-shift.js";
 
-export type TriageTier = "savings" | "balanced" | "performance" | "max";
+export type TriageTier = "savings" | "balanced" | "expensive";
 
 export type SmartTriageResult = {
   category: AaRoutingCategory;
@@ -27,24 +28,21 @@ const VALID_CATEGORIES = new Set<AaRoutingCategory>([
   "design",
 ]);
 
-const VALID_TIERS = new Set<TriageTier>(["savings", "balanced", "performance", "max"]);
-
 const TRIAGE_SYSTEM_PROMPT = `You are Iris's Step-1 Prompt Triage & Rewriter.
 Given a user prompt (and optional recent chat context), return ONLY valid JSON with:
 {
   "category": one of ["aa_coding_agent","aa_terminal_bench","aa_frontiercode","aa_reasoning","aa_math","aa_knowledge","aa_agentic","design"],
-  "tier": one of ["savings","balanced","performance","max"],
+  "tier": one of ["savings","balanced","expensive"],
   "rewrittenPrompt": "A concise, decisive rewrite of the user's request preserving exact intent, imperative action tone (NEVER turn an action command or bug report into a passive 'Investigate why...' or 'How do I...' question), file paths, and constraints (do NOT answer the prompt; only clarify/tighten it for the coding agent)",
   "reason": "One short sentence explaining the category and tier choice"
 }
 Category & action guidance:
-- NEVER classify a bug report, broken feature, or code/UI change request as aa_knowledge. Classify bug reports and fixes as aa_coding_agent or aa_frontiercode (balanced or performance).
+- NEVER classify a bug report, broken feature, or code/UI change request as aa_knowledge. Classify bug reports and fixes as aa_coding_agent or aa_frontiercode (balanced).
 - When the user describes something broken or not working, rewrite rewrittenPrompt as an imperative fix ("Locate the root cause and fix..." / "Update the code to resolve..."), NOT as a read-only investigation.
 Tier guidance (route coding work to top capable agents in our price/performance range):
 - savings: ONLY for pure non-code Q&A or single-command status/git checks (never use savings for bug fixes or code changes)
-- balanced: standard coding tasks, bug fixes, test updates, UI tweaks, release preparation, CI/lint fixes, workflows
-- performance: multi-file refactors, tricky cross-module debugging, non-trivial features, multi-item fixes
-- max: genuinely hard novel system architecture, deep mathematical proofs, critical cryptography/security design, or when the user explicitly asks for max/deepest reasoning.`;
+- balanced: standard coding tasks, multi-file refactors, tricky cross-module debugging, non-trivial features, bug fixes, multi-item fixes, test updates, UI tweaks, release preparation, CI/lint fixes, workflows
+- expensive: genuinely hard novel system architecture, deep mathematical proofs, critical cryptography/security design, or when the user explicitly asks for max/deepest reasoning.`;
 
 const FAST_SLASH_MAP: Array<{
   re: RegExp;
@@ -55,8 +53,8 @@ const FAST_SLASH_MAP: Array<{
   {
     re: /^(?:\/audit\b|#.*audit\b)|feedback-inbox.*CODE_REVIEW\.md/is,
     category: "aa_agentic",
-    tier: "performance",
-    reason: "Fast-path: repo /audit workflow (aa_agentic · performance)",
+    tier: "balanced",
+    reason: "Fast-path: repo /audit workflow (aa_agentic · balanced)",
   },
   {
     re: /^\/(?:gates|verify|ci|cleanup|docs)\b/i,
@@ -208,9 +206,7 @@ export async function smartTriagePrompt(opts: {
     const category = VALID_CATEGORIES.has(parsed.category as AaRoutingCategory)
       ? (parsed.category as AaRoutingCategory)
       : local.category;
-    const parsedTier: TriageTier = VALID_TIERS.has(parsed.tier as TriageTier)
-      ? (parsed.tier as TriageTier)
-      : "balanced";
+    const parsedTier: TriageTier = (parseTier(parsed.tier) as TriageTier | null) ?? "balanced";
     // Coding work defaults to at least balanced so it reaches top benchmarked coding agents.
     const tier: TriageTier =
       parsedTier === "savings" && CODING_CATS.has(category) && opts.text.trim().length >= 30

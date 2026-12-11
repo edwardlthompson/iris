@@ -92,7 +92,7 @@ describe("llmbenchmark", () => {
     const aa = { "claude haiku 5 5": 60, "claude opus 5 5": 94 };
     const route = routePrompt({
       text: "Prove this calculus theorem",
-      preset: "max",
+      preset: "expensive",
       aaLadders: {
         aa_coding_agent: aa,
         aa_terminal_bench: aa,

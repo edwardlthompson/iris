@@ -29,10 +29,10 @@ describe("UI prefs", () => {
   });
 
   it("keeps the other prefs when only the approval level changes", async () => {
-    await savePrefs({ preset: "max", leg: "cursor" }, file);
+    await savePrefs({ preset: "expensive", leg: "cursor" }, file);
     await savePrefs({ approval: "ultra" }, file);
     expect(await readPrefs(file)).toMatchObject({
-      preset: "max",
+      preset: "expensive",
       leg: "cursor",
       approval: "ultra",
     });

@@ -171,7 +171,7 @@ export function buildClaudeArgs(
   prompt: string,
   model?: string,
   resume?: string,
-  opts?: { viaStdin?: boolean; permissionMode?: string },
+  opts?: { viaStdin?: boolean; permissionMode?: string; addDirs?: string[] },
 ): string[] {
   const args = [
     "-p",
@@ -185,6 +185,8 @@ export function buildClaudeArgs(
   ];
   if (model) args.splice(1, 0, "--model", claudeModelArg(model));
   if (resume) args.push("--resume", resume);
+  // Extra folders Claude may read, such as the chat's attached images, which live outside the repo.
+  for (const dir of opts?.addDirs ?? []) args.push("--add-dir", dir);
   return args;
 }
 
@@ -293,6 +295,7 @@ export function createCliClaudeRuntime(): ClaudeRuntime {
       const args = buildClaudeArgs(prompt, options?.model, options?.resume, {
         viaStdin: true,
         ...(options?.permissionMode ? { permissionMode: options.permissionMode } : {}),
+        ...(options?.addDirs?.length ? { addDirs: options.addDirs } : {}),
       });
       const parser = createAgentParser();
       const { stdout, stderr, code, interrupted, stalled } = await runToEnd(

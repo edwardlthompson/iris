@@ -1,7 +1,17 @@
 import { z } from "zod";
 import { TopologySchema } from "./pool.js";
 
-export const PresetIdSchema = z.enum(["savings", "balanced", "performance", "max"]);
+/** Preset names saved before the collapse to three tiers: performance became balanced, max became expensive. */
+const LEGACY_PRESET: Readonly<Record<string, string>> = {
+  performance: "balanced",
+  max: "expensive",
+};
+
+/** A routing tier. Pre-collapse names read from stored data and model output map to their new tier. */
+export const PresetIdSchema = z.preprocess(
+  (v) => (typeof v === "string" && Object.hasOwn(LEGACY_PRESET, v) ? LEGACY_PRESET[v] : v),
+  z.enum(["savings", "balanced", "expensive"]),
+);
 export type PresetId = z.infer<typeof PresetIdSchema>;
 
 export const LedgerOutcomeSchema = z.enum(["pass", "fail", "abandoned", "user_override"]);

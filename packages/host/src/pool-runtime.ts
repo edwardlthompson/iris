@@ -66,6 +66,7 @@ import { readBotThread } from "./bot-threads.js";
 import { appendRepoMemory } from "./repo-memory.js";
 import { findSymbolInRepo, prefetchRelevantContext } from "./symbol-index.js";
 import { lockedRepo } from "./workspace-lock.js";
+import { externalWriteRefusal } from "./cross-repo.js";
 import { BOT_TOOLS, BOT_TOOL_NOTE } from "./bot-tool-defs.js";
 import { botToolKind, needsPhoneApproval, type ApprovalLevel } from "./approval-ladder.js";
 import { BOT_TOOL_NAMES, runBotToolCall, type BotToolContext } from "./bot-peer-tools.js";
@@ -379,6 +380,10 @@ function describeToolCall(name: string, args: Record<string, string>): string {
     const prompt = String(args.prompt ?? "").trim();
     return `Generate image: ${prompt}`.slice(0, 160);
   }
+  if (name === "mail_draft")
+    return `Save mail draft to ${args.to || "?"}: ${args.subject || ""}`.slice(0, 160);
+  if (name === "calendar_add_event")
+    return `Add calendar event: ${args.title || "untitled"} (${args.start || "?"})`.slice(0, 160);
   const detail = toolDetail(args);
   return detail ? `${name}: ${detail.slice(0, 160)}` : name;
 }
@@ -397,6 +402,15 @@ function detailToolCall(name: string, args: Record<string, string>): string {
     return String(args.prompt ?? "")
       .trim()
       .slice(0, DETAIL_CHARS);
+  }
+  if (name === "mail_draft") {
+    return `To: ${args.to ?? ""}\nSubject: ${args.subject ?? ""}\n\n${String(args.body ?? "")}`.slice(
+      0,
+      DETAIL_CHARS,
+    );
+  }
+  if (name === "calendar_add_event") {
+    return `Title: ${args.title ?? ""}\nStart: ${args.start ?? ""}\nEnd: ${args.end ?? ""}\nPlace: ${args.location ?? ""}`;
   }
   return toolDetail(args).slice(0, DETAIL_CHARS);
 }
@@ -439,11 +453,6 @@ export async function runPoolTurn(
   opts?: {
     images?: PoolImage[] | undefined;
     turbo?: boolean | undefined;
-    /**
-     * Set for a free bot at Turbo (its scheduled or chat run). Its edits and writes to another local repo it may reach run
-     * without a phone prompt, since nobody is at the phone. Deletes still ask. Chat and codebots leave it unset.
-     */
-    allowExternalWrites?: boolean | undefined;
     chatOnly?: boolean | undefined;
     chatKey?: string | undefined;
     /** Set for a chat bot's turn: its save_memory notes go to its own file, and its prompt reads them. Repo bots leave it unset. */
@@ -808,27 +817,17 @@ export async function runPoolTurn(
       steps.push(`get_outline: ${target.slice(0, 120)}`);
     } else if (name === "edit_file") {
       const target = String(args.path || "");
-      let writeRoot = workRoot;
+      const writeRoot = workRoot;
       if (args.repo) {
         const { resolveCatalogRepo } = await import("./cross-repo.js");
         const resolved = await resolveCatalogRepo(String(args.repo), workRoot);
         if (resolved.error) return { id: call.id, result: resolved.error, failed: true };
         if (resolved.external) {
-          const allowed = opts?.allowExternalWrites
-            ? true
-            : opts?.onApproval
-              ? await opts.onApproval(
-                  `Allow Iris to edit "${target}" in external repo "${resolved.name}"?`,
-                )
-              : false;
-          if (!allowed) {
-            return {
-              id: call.id,
-              result: `Permission denied: editing "${target}" in external repo "${resolved.name}" requires explicit permission.`,
-              failed: true,
-            };
-          }
-          writeRoot = resolved.root;
+          return {
+            id: call.id,
+            result: externalWriteRefusal("editing", target, resolved.name),
+            failed: true,
+          };
         }
       }
       const staleErr =
@@ -950,27 +949,17 @@ export async function runPoolTurn(
       const target = String(args.path || "");
       const contentStr = String(args.content ?? "");
       const writeMode = String(args.mode || "") === "append" ? "append" : "overwrite";
-      let writeRoot = workRoot;
+      const writeRoot = workRoot;
       if (args.repo) {
         const { resolveCatalogRepo } = await import("./cross-repo.js");
         const resolved = await resolveCatalogRepo(String(args.repo), workRoot);
         if (resolved.error) return { id: call.id, result: resolved.error, failed: true };
         if (resolved.external) {
-          const allowed = opts?.allowExternalWrites
-            ? true
-            : opts?.onApproval
-              ? await opts.onApproval(
-                  `Allow Iris to write "${target}" in external repo "${resolved.name}"?`,
-                )
-              : false;
-          if (!allowed) {
-            return {
-              id: call.id,
-              result: `Permission denied: writing "${target}" in external repo "${resolved.name}" requires explicit permission.`,
-              failed: true,
-            };
-          }
-          writeRoot = resolved.root;
+          return {
+            id: call.id,
+            result: externalWriteRefusal("writing", target, resolved.name),
+            failed: true,
+          };
         }
       }
       opts?.onEvent?.({
@@ -995,25 +984,17 @@ export async function runPoolTurn(
       steps.push(`${name}: ${result.split("\n")[0]}`);
     } else if (name === "delete_file") {
       const target = String(args.path || "");
-      let writeRoot = workRoot;
+      const writeRoot = workRoot;
       if (args.repo) {
         const { resolveCatalogRepo } = await import("./cross-repo.js");
         const resolved = await resolveCatalogRepo(String(args.repo), workRoot);
         if (resolved.error) return { id: call.id, result: resolved.error, failed: true };
         if (resolved.external) {
-          const allowed = opts?.onApproval
-            ? await opts.onApproval(
-                `Allow Iris to delete "${target}" in external repo "${resolved.name}"?`,
-              )
-            : false;
-          if (!allowed) {
-            return {
-              id: call.id,
-              result: `Permission denied: deleting "${target}" in external repo "${resolved.name}" requires explicit permission.`,
-              failed: true,
-            };
-          }
-          writeRoot = resolved.root;
+          return {
+            id: call.id,
+            result: externalWriteRefusal("deleting", target, resolved.name),
+            failed: true,
+          };
         }
       }
       opts?.onEvent?.({

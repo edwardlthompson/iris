@@ -45,7 +45,7 @@ describe("composer action row (Sprint 35, row 71)", () => {
 });
 
 describe("composer icons under the message box show their titles in landscape only", () => {
-  const labelled = ["composerNewChat", "img", "sendMode", "planModeBtn", "dictate"];
+  const labelled = ["img", "sendMode", "planModeBtn", "dictate"];
   const cssB = readFileSync(join(www, "css", "remote-b.css"), "utf8");
   const boot = readFileSync(join(www, "boot.js"), "utf8");
 
@@ -86,8 +86,7 @@ describe("every composer action has one look (row 71)", () => {
     expect(shared).toMatch(/color:\s*var\(--muted/);
   });
 
-  it("does not recolour one button by its id, so New chat, Attach and Queue match the rest", () => {
-    expect(declarationsOf("#composerNewChat")).not.toMatch(/color:/);
+  it("does not recolour one button by its id, so Attach and Queue match the rest", () => {
     expect(declarationsOf("#img")).toBe("");
     expect(declarationsOf("#sendMode")).toBe("");
   });

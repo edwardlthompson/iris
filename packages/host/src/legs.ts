@@ -551,7 +551,7 @@ export async function snapshotLegs() {
     poolModels:
       veniceIds.length > 0
         ? veniceIds.map((id) => `venice/${id}`)
-        : ["venice/zai-org-glm-5.3", "venice/deepseek-v4.1-flash", "venice/qwen-3.6-plus"],
+        : ["venice/z-ai-glm-5-3", "venice/deepseek-v4-1-flash", "venice/qwen-3-6-plus"],
     usage,
     antiGroups,
     pickedModel: flags.model ?? credits.bestModel ?? pickForPreset("balanced").id,

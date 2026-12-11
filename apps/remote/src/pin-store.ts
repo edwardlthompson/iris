@@ -1,4 +1,4 @@
-import type { PresetId } from "@iris/protocol";
+import { PresetIdSchema, type PresetId } from "@iris/protocol";
 
 export type PinStore = {
   get(): PresetId | null;
@@ -26,8 +26,8 @@ export class LocalStoragePinStore implements PinStore {
 
   get(): PresetId | null {
     const v = this.storage.getItem(KEY);
-    if (v === "savings" || v === "balanced" || v === "performance" || v === "max") return v;
-    return null;
+    const parsed = PresetIdSchema.safeParse(v);
+    return parsed.success ? parsed.data : null;
   }
 
   set(preset: PresetId | null): void {

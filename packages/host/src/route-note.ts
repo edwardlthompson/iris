@@ -3,8 +3,7 @@ import type { Stage1Result } from "@iris/router";
 const TITLES: Record<string, string> = {
   savings: "Savings",
   balanced: "Balanced",
-  performance: "Performance",
-  max: "Max",
+  expensive: "Expensive",
 };
 
 function titleOf(preset: string): string {
@@ -40,7 +39,8 @@ export function routeNote(input: RouteNoteInput): string {
 }
 
 function autoNote(input: RouteNoteInput): string {
-  if (input.named === "max") return "Max preset: top model first, then the next one down.";
+  if (input.named === "expensive")
+    return "Expensive preset: top model first, then the next one down.";
   const title = input.named ? `${titleOf(input.named)} preset` : "Auto";
   const stage1 = input.stage1;
   if (!stage1) return `${title}.`;

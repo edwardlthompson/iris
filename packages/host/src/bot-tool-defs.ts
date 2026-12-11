@@ -1,5 +1,8 @@
-/** Tools a bot turn adds on top of its own: asking other bots and making files. Only bot turns are offered them. */
+import { CONNECTOR_TOOLS } from "./connectors/tools.js";
+
+/** Tools a bot turn adds on top of its own: asking other bots, making files, and the connectors. Only bot turns are offered them. */
 export const BOT_TOOLS = [
+  ...CONNECTOR_TOOLS,
   {
     type: "function",
     function: {
@@ -72,4 +75,4 @@ export const BOT_TOOLS = [
 
 /** One line added to a bot's system prompt, so it knows the tools exist. */
 export const BOT_TOOL_NOTE =
-  "You can ask other Iris bots with ask_bot (list_bots shows who is there), make files with create_document, and generate/display images with generate_image.";
+  "You can ask other Iris bots with ask_bot (list_bots shows who is there), make files with create_document, and generate/display images with generate_image. You can search the owner's mail (mail_search in Thunderbird, gmail_search in Gmail), save an unsent draft with mail_draft, list calendar_events from Google and Continuum, add a Google event with calendar_add_event, and list GitHub items with github_items.";

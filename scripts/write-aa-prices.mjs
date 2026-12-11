@@ -20,14 +20,25 @@ function canonicalModelKey(name) {
       /^(?:(venice|openrouter|pool|claude|ag|cursor|grok|openai|anthropic|google|deepseek|meta|qwen|z-ai|mistralai|moonshotai|minimax)[/:]\s*)+/i,
       "",
     )
+    .replace(/^(?:(z-ai|zai-org|openai|google|xiaomi)-)+/, "")
+    // Venice writes GPT 5.4 as "gpt-54": split the two digits, so it meets AA "GPT-5.4".
+    .replace(/\bgpt-(\d)(\d)\b/g, "gpt-$1-$2")
     .replace(/^[^:]+:\s*/, "")
     .replace(/\s*·\s*(low|medium|high|xhigh|max|minimal)$/i, "")
+    // AA marks a build with a parenthesised date: "Qwen3.8 Max (0902)" is the model Venice lists as "qwen-3-8-max".
+    .replace(/\s*\(\d{4}\)\s*$/, "")
     .replace(/[^a-z0-9]+/g, " ")
-    .trim();
+    .replace(/([a-z])(\d)/g, "$1 $2")
+    .replace(/\s+/g, " ")
+    .trim()
+    // Trailing words that name the same weights: an instruct or "-it" build, or a faster serving of the same model.
+    .replace(/(?: (?:instruct|it|fast|ultrafast|highspeed|api))+$/, "");
 }
 
 const snapshot = JSON.parse(readFileSync(SNAPSHOT, "utf8"));
-const rows = snapshot.byCategory?.aa_coding_agent ?? [];
+// `aaCoding` holds every AA coding model; the chart's category keeps only its top cards. Older snapshots have no
+// `aaCoding`, so they fall back to the category.
+const rows = snapshot.aaCoding ?? snapshot.byCategory?.aa_coding_agent ?? [];
 const table = new Map();
 for (const row of rows) {
   const key = canonicalModelKey(row.name);

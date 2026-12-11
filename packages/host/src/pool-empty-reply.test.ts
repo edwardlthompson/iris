@@ -10,12 +10,17 @@ import { QuotaLimitError } from "./quota-failure.js";
 const dirs: string[] = [];
 const savedHome = process.env.IRIS_HOME;
 const savedKey = process.env.LITELLM_MASTER_KEY;
+// A real Venice key in the environment makes runPoolTurn fetch the live balance first,
+// so these tests must clear it to stay independent of the machine they run on.
+const savedVeniceKey = process.env.VENICE_API_KEY;
 
 afterEach(() => {
   if (savedHome === undefined) delete process.env.IRIS_HOME;
   else process.env.IRIS_HOME = savedHome;
   if (savedKey === undefined) delete process.env.LITELLM_MASTER_KEY;
   else process.env.LITELLM_MASTER_KEY = savedKey;
+  if (savedVeniceKey === undefined) delete process.env.VENICE_API_KEY;
+  else process.env.VENICE_API_KEY = savedVeniceKey;
   while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true });
 });
 
@@ -30,6 +35,7 @@ async function withServer<T>(
   dirs.push(root);
   process.env.IRIS_HOME = root;
   delete process.env.LITELLM_MASTER_KEY;
+  delete process.env.VENICE_API_KEY;
   const srv = createServer((req, res) => {
     if (req.url === "/v1/chat/completions") {
       res.writeHead(200, { "content-type": "text/event-stream" });

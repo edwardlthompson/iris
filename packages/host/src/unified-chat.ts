@@ -86,7 +86,11 @@ export function keepChatTurns(
   return [...chat, ...steps].sort((a, b) => a.ts - b.ts || a.seq - b.seq);
 }
 
-export function buildUnifiedChat(): { id: string; title: string; items: ChatItem[] } {
+/**
+ * The unified view. `since` (epoch ms) starts a fresh chat: only events at or after it are shown,
+ * so a New chat does not bring the older transcript back on the next poll. 0 shows everything.
+ */
+export function buildUnifiedChat(since = 0): { id: string; title: string; items: ChatItem[] } {
   const ideEvents = [
     ...readCursorUnifiedEvents(),
     ...readAntigravityUnifiedEvents(),
@@ -110,28 +114,37 @@ export function buildUnifiedChat(): { id: string; title: string; items: ChatItem
   const seen = new Set(ideEvents.map((e) => normKey(e.k, e.t)));
   const extra = irisEvents.filter((e) => !seen.has(normKey(e.k, e.t)));
   const merged = keepChatTurns(
-    [...ideEvents, ...extra].sort((a, b) => a.ts - b.ts || a.seq - b.seq),
+    [...ideEvents, ...extra]
+      .filter((e) => e.ts >= since)
+      .sort((a, b) => a.ts - b.ts || a.seq - b.seq),
   );
   return { id: "unified", title: "Unified · All sources", items: merged.map(formatItem) };
 }
 
-export function loadChatView(id?: string): {
+export function loadChatView(
+  id?: string,
+  since = 0,
+): {
   source: string;
   id: string;
   title: string;
   items: ChatItem[];
 } {
-  return cachedChatView(id || "unified", () => readChatView(id));
+  const key = since > 0 && (!id || id === "unified") ? `unified@${since}` : id || "unified";
+  return cachedChatView(key, () => readChatView(id, since));
 }
 
-function readChatView(id?: string): {
+function readChatView(
+  id?: string,
+  since = 0,
+): {
   source: string;
   id: string;
   title: string;
   items: ChatItem[];
 } {
   if (!id || id === "unified") {
-    const u = buildUnifiedChat();
+    const u = buildUnifiedChat(since);
     return { source: "unified", ...u };
   }
   if (id.startsWith("ag:")) {

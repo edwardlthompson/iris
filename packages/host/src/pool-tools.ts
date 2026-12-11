@@ -283,7 +283,7 @@ export const POOL_TOOLS = [
     function: {
       name: "list_repos",
       description:
-        "List all local git repos available for read-only inspection (name, path, branch, and which repo is locked for editing).",
+        "List the git repos available for read-only inspection: local checkouts (name, path, branch, and which repo is locked for editing) and GitHub repos not cloned here (remote: true, path null). Pass a repo name to read_file or git_diff to read one; a GitHub repo is cloned read-only on first use. Only the locked repo can be edited.",
       parameters: { type: "object", properties: {} },
     },
   },

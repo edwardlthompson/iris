@@ -1,12 +1,11 @@
 // Routing ladder settings page, pure logic (no DOM). Turns the host's ladderPlan (status message) into the rows the
-// page draws: funded models per performance tier, and per complication type, ordered by Artificial Analysis score.
+// page draws: funded models per tier, and per complication type, ordered by Artificial Analysis score.
 import { imageLadderCards } from "./image-ladder-data.js";
 
 export const TIER_TITLES = {
   savings: "Savings",
   balanced: "Balanced",
-  performance: "Performance",
-  max: "Max",
+  expensive: "Expensive",
 };
 
 /** Where a model's leg runs, in words a person knows. */

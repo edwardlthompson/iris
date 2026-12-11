@@ -46,6 +46,8 @@ let single =
   store.get("single") === "images"
     ? store.get("single")
     : "chat";
+/** Whether the user last turned dual pane on for Code. Kept across Bots and Images, so returning to Code restores it. */
+let codeDual = store.get("codeDual") === "1";
 if (store.get("composer") === "collapsed" && typeof document !== "undefined") {
   document.body?.classList.add("composer-collapsed");
 }
@@ -236,10 +238,20 @@ export function getMode() {
 /** The dual pane icon: split the chat with Files, or go back to the single view. */
 export function toggleDual() {
   if (mode === "pane") {
+    codeDual = false;
+    store.set("codeDual", "0");
     setMode(single);
     return;
   }
+  codeDual = true;
+  store.set("codeDual", "1");
   setMode("pane", { side: "files" });
+}
+
+/** The Code tab: comes back in dual pane if the user last had it on, otherwise the single chat. */
+export function openCode() {
+  if (codeDual) setMode("pane", { side: "files" });
+  else setMode("chat");
 }
 
 /** Make sure the Files view is on screen: keeps dual pane or opens it. */
@@ -383,6 +395,7 @@ function showMainMenu(onUnpair, info, onRestartHost) {
     `<h3>Iris</h3><div class="statusConn ${connected ? "ok" : ""}"><i></i><span>${connected ? "Connected" : "Disconnected"}</span></div>` +
       `<p class="hint">${esc(info?.host || "No host")}</p><p class="hint">Legs: ${legs}</p><p class="hint">UI ${UI_BUILD}</p>` +
       `<button type="button" class="opt" data-act="report"><span class="lbl">Report an error</span></button>` +
+      `<button type="button" class="opt" data-act="reload-session"><span class="lbl">Reload session</span></button>` +
       `<button type="button" class="opt" data-act="restart-host"><span class="lbl">Restart Host</span></button>` +
       `<button type="button" class="opt" data-act="reload"><span class="lbl">Reload UI</span></button>` +
       `<button type="button" class="opt danger" data-act="unpair"><span class="lbl">Disconnect</span></button>` +
@@ -397,6 +410,9 @@ function showMainMenu(onUnpair, info, onRestartHost) {
     else if (t.dataset.act === "report") {
       closeSheet();
       document.dispatchEvent(new CustomEvent("iris:report-error"));
+    } else if (t.dataset.act === "reload-session") {
+      closeSheet();
+      document.dispatchEvent(new CustomEvent("iris:reload-session"));
     } else if (t.dataset.act === "restart-host") {
       closeSheet();
       onRestartHost?.();
@@ -445,7 +461,7 @@ export function bindShell({
   bindComposerGrow();
   bindToBottom();
 
-  $("tabChat")?.addEventListener("click", () => setMode("chat"));
+  $("tabChat")?.addEventListener("click", openCode);
   $("tabPane")?.addEventListener("click", toggleDual);
   $("tabFiles")?.addEventListener("click", () => pickSide("files"));
   $("tabBots")?.addEventListener("click", () => {
@@ -491,4 +507,4 @@ export function bindShell({
   }
 }
 
-globalThis.__IRIS_SHELL__ = { setMode, toggleDual, showFiles, getMode, applyViews, UI_BUILD };
+globalThis.__IRIS_SHELL__ = { setMode, toggleDual, openCode, showFiles, getMode, applyViews, UI_BUILD };

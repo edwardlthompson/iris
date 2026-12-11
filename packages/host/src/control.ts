@@ -102,7 +102,7 @@ import { setBotLadderSource } from "./bot-cli-fallback.js";
 import { aaScoresFor } from "./aa-order.js";
 import { statusReply } from "./status-reply.js";
 import { repoSignalsFrom } from "./repo-signals.js";
-import { insertAfter, parseDisabledTiers, shiftTier, type Tier } from "./tier-shift.js";
+import { insertAfter, parseDisabledTiers, parseTier, shiftTier, type Tier } from "./tier-shift.js";
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -129,7 +129,14 @@ import type { GistPublisher } from "./tunnel-publish.js";
 import { newChallenge, openText, sessionKeyFor } from "@iris/relay-core";
 import { sendJson, setSessionKey, sessionKeyOf } from "./control-channel.js";
 import { setupLeg } from "./leg-setup.js";
-import { rememberTurn, rememberUserPrompt, withHandoff } from "./thread-handoff.js";
+import {
+  clearNewChat,
+  markNewChat,
+  readNewChatSince,
+  rememberTurn,
+  rememberUserPrompt,
+  withHandoff,
+} from "./thread-handoff.js";
 import { replyHitTokenLimit, type TokenHandoff } from "./token-handoff.js";
 import { publishTurnNotice } from "./turn-notice.js";
 import { readHarnessScores } from "./self-bench.js";
@@ -195,6 +202,13 @@ import {
 import { buildStudioPromptAndSize, validateComfyWorkflowJson } from "./image-studio.js";
 import { undoLastIrisCommit } from "./pool-atomic.js";
 import { parseAttachmentPayload } from "./attachment-parser.js";
+import {
+  attachedImagesNote,
+  chatAttachmentDir,
+  saveChatImages,
+  skippedImagesNote,
+  withImageTag,
+} from "./chat-attachments.js";
 import { runConnectionDoctor, runFocusedSearch, type SearchFocus } from "./p2-schedule-ops.js";
 import {
   createSharedSession,
@@ -330,9 +344,9 @@ export type ControlDeps = {
   hostRestart?: () => void;
 };
 
-/** The image router knows four presets. Auto and manual fall back to balanced. */
-function imagePreset(value: unknown): "savings" | "balanced" | "performance" | "max" {
-  return value === "savings" || value === "performance" || value === "max" ? value : "balanced";
+/** The image router knows three presets. Auto and manual fall back to balanced. Old names map to their new tier. */
+function imagePreset(value: unknown): "savings" | "balanced" | "expensive" {
+  return parseTier(value) ?? "balanced";
 }
 
 function stateFile(dir: string | undefined, name: string): string | undefined {
@@ -682,6 +696,11 @@ function latestToolSummary(items: Array<{ k: string; body?: string; t: string }>
 
 const chatLog = createLogger();
 
+/** The cutoff for a socket's view: only the unified view is cut, and only after New chat (stored on disk). */
+function unifiedSince(_ws: WebSocket, id?: string): number {
+  return !id || id === "unified" ? readNewChatSince() : 0;
+}
+
 // Chat refreshes run fire-and-forget from many call sites. A failure is logged here instead of
 // rejecting unhandled, which would exit Node and take the whole host down.
 async function pushChat(ws: WebSocket, id?: string): Promise<void> {
@@ -709,7 +728,7 @@ async function pushChatUnguarded(ws: WebSocket, id?: string): Promise<void> {
     antigravityBusy: agBusy,
     claudeSessionsOutside: claudeRuns.length,
   });
-  const view = loadChatView(id);
+  const view = loadChatView(id, unifiedSince(ws, id));
   const agMeta = agBusy ? latestAntigravityTurnMeta() : { startedAt: null, label: null };
   const activity = irisBusy ? latestAntigravityActivity() || latestToolSummary(view.items) : null;
   const activeLabel = agMeta.label || (curBusy ? "Cursor Agent" : null);
@@ -1504,7 +1523,7 @@ export function createControlHandler(deps: ControlDeps) {
     if (msg.type === "live_edit") {
       const snap = await readLiveEditSnapshot(msg.file);
       const events = liveFeedSince(Number(msg.since) || 0);
-      const view = loadChatView(activeChat.get(ws));
+      const view = loadChatView(activeChat.get(ws), unifiedSince(ws, activeChat.get(ws)));
       const busyNow = await isAnyIdeBusy();
       // The live stream gets every step of the turn in progress; the chat only gets prompts and replies.
       const ops = splitTurns(view.items, busyNow)
@@ -1557,6 +1576,7 @@ export function createControlHandler(deps: ControlDeps) {
       pendingBranchFrom = null;
       pendingNewChat = true;
       activeChat.delete(ws);
+      markNewChat();
       const lock = lockedRepo();
       send(ws, { type: "new_chat_ack", repo: lock.name });
       return;
@@ -1685,6 +1705,8 @@ export function createControlHandler(deps: ControlDeps) {
     }
 
     if (msg.type === "chat") {
+      // An explicit pick of "All sources" shows the full history. A poll (no id) keeps the New chat cut.
+      if (msg.id === "unified") clearNewChat();
       if (!msg.id || msg.id === "unified") activeChat.delete(ws);
       else activeChat.set(ws, msg.id);
       await pushChat(ws, activeChat.get(ws));
@@ -3107,11 +3129,13 @@ export function createControlHandler(deps: ControlDeps) {
         Array.isArray(msg.skills) && msg.skills.length
           ? `${formatSkillsPrompt(msg.skills.map(String), lockedRepo().path)}\n\n`
           : "";
-      let prompt = `${activeSkillsBlock}${withHandoff(routed.sentText, activeChat.get(ws))}`;
+      let prompt = `${activeSkillsBlock}${withHandoff(routed.sentText, activeChat.get(ws), unifiedSince(ws, activeChat.get(ws)))}`;
       const tokenHandoffs: TokenHandoff[] = [];
       // Every fallback is ordered by the route's AA category ladder, the same source as the first pick.
       const aaForRoute = aaScoresFor(routed.aaCategory, aaLadders);
-      const startTier = (routed.preset === "manual" ? "max" : (routed.preset ?? "max")) as Tier;
+      const startTier = (
+        routed.preset === "manual" ? "expensive" : (routed.preset ?? "expensive")
+      ) as Tier;
       // A Manual pick is the user's own choice, so only Auto and the presets drop models from switched-off tiers.
       const tierOn = (m: LadderModel) =>
         routed.mode === "manual" || !disabledTiers.includes(m.level);
@@ -3160,7 +3184,12 @@ export function createControlHandler(deps: ControlDeps) {
           refusedModels.add(id);
         }
         tokenHandoffs.splice(0, tokenHandoffs.length, ...plan.handoffs);
-        if (plan.prompt) prompt = withHandoff(plan.prompt, activeChat.get(ws));
+        if (plan.prompt)
+          prompt = withHandoff(
+            plan.prompt,
+            activeChat.get(ws),
+            unifiedSince(ws, activeChat.get(ws)),
+          );
         const nextPick = order.find((m) => !dead.has(m.leg) && !refusedModels.has(m.id));
         const noteText = nextPick ? `${plan.note} Next: ${nextPick.label}.` : plan.note;
         streamLegStep(streamId, { kind: "note", text: noteText, at: Date.now() });
@@ -3231,15 +3260,27 @@ export function createControlHandler(deps: ControlDeps) {
                   ? `${pick.label} is running in sandbox worktree…`
                   : `${pick.label} is working…`,
               );
+              // The Claude CLI takes text only, so each attached image is written to disk and its path is named in the prompt.
+              const attachDir = chatAttachmentDir(imageHostDir(deps.stateDir));
+              const saved = saveChatImages(msg.images, attachDir);
+              const attachedPaths = saved.paths;
+              chatLog.info("chat images", {
+                leg: "claude",
+                received: msg.images?.length ?? 0,
+                saved: attachedPaths.length,
+                skipped: saved.skipped,
+              });
+              const claudePrompt = `${prompt}${attachedImagesNote(attachedPaths)}${skippedImagesNote(saved.skipped)}`;
               const runClaudeIn = (cwdPath: string) =>
                 runClaudeTurn(
-                  prompt,
+                  claudePrompt,
                   async (text, resume) => {
                     const session = new ClaudeSession({
                       runtime: createCliClaudeRuntime(),
                       model,
                       cwd: cwdPath,
                       permissionMode,
+                      ...(attachedPaths.length ? { addDirs: [attachDir] } : {}),
                       ...(resume ? { resume } : {}),
                     });
                     const run = await session.run(text);
@@ -3276,12 +3317,17 @@ export function createControlHandler(deps: ControlDeps) {
               if (!claudeStopped && replyHitTokenLimit(finalText, out.stopReason)) {
                 throw new Error(finalText || `Model hit ${out.stopReason}`);
               }
-              rememberTurn("claude", msg.text, finalText || out.stopReason, {
-                startedAt: turnStartedAt,
-                model: pick.label,
-                effort: pick.effort || pick.level,
-                chatId: activeChat.get(ws),
-              });
+              rememberTurn(
+                "claude",
+                withImageTag(msg.text, attachedPaths.length),
+                finalText || out.stopReason,
+                {
+                  startedAt: turnStartedAt,
+                  model: pick.label,
+                  effort: pick.effort || pick.level,
+                  chatId: activeChat.get(ws),
+                },
+              );
               send(ws, {
                 type: "prompt_result",
                 leg: "claude",
@@ -3480,6 +3526,9 @@ export function createControlHandler(deps: ControlDeps) {
               setPromptStage(`${pick.label} is working…`);
               // Set once a tool runs. A quota notice after that is reported, not run again elsewhere.
               let ranTools = false;
+              if (msg.images?.length) {
+                chatLog.warn("images not sent to CLI leg", { leg, received: msg.images.length });
+              }
               const out = await runCliPrompt({
                 spec,
                 level: approval,

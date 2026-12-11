@@ -8,5 +8,15 @@
       "https://cdn.jsdelivr.net/gh/edwardlthompson/iris/*"
     ]
   },
-  "permissions": ["core:default"]
+  "permissions": [
+    "core:default",
+    "allow-dictate-start",
+    "allow-dictate-push",
+    "allow-dictate-stop",
+    "allow-open-external",
+    "allow-open-chat-url",
+    "allow-open-local-file",
+    "allow-install-update",
+    "allow-save-file-dialog"
+  ]
 }

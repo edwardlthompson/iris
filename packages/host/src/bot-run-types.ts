@@ -139,14 +139,6 @@ export function botRunsFree(
   return bot.mode === "chat" || scheduled || botReadsEveryRepo(bot);
 }
 
-/** A free bot reaches every local repo through the catalog tools. A locked Repo Agent never does. */
-export function botReadsAllRepos(
-  bot: Pick<IrisBot, "mode" | "repoName" | "repoScope">,
-  scheduled = false,
-): boolean {
-  return botRunsFree(bot, scheduled);
-}
-
 /**
  * A locked Repo Agent needs the one repo chosen in Iris, unless it is pinned to a repo of its own on the phone. A free bot
  * needs no repo at all.
@@ -158,12 +150,17 @@ export function botNeedsLockedRepo(
   return !botRunsFree(bot, scheduled) && !bot.repoName;
 }
 
-export const ALL_REPOS_NOTE =
-  "You can reach every local repo, the web and the programs on this PC. Call list_repos first, then pass a repo name to read_file, list_files, grep_search, git_diff or edit_file. Edits and commands wait for the owner's approval.";
+/**
+ * Every bot can read every local repo. Only the locked repo (the one chosen in Iris) can be edited, so the note says
+ * which repos are read-only.
+ */
+const READ_ALL_REPOS_RULE =
+  "Read any local repo: call list_repos first, then pass a repo name to read_file, list_files, grep_search or git_diff. Only the locked repo can be edited: edit_file, write_file and delete_file refuse any other repo.";
 
-/** The note for a free bot whose level lets it edit and run without asking. */
-export const ALL_REPOS_TURBO_NOTE =
-  "You can reach every local repo, the web and the programs on this PC. Call list_repos first, then pass a repo name to read_file, list_files, grep_search, git_diff or edit_file. You are in Turbo here: edits and commands run without asking. Fix root causes and run each repo's tests.";
+export const ALL_REPOS_NOTE = `You can read every local repo, the web and the programs on this PC. ${READ_ALL_REPOS_RULE} Edits and commands wait for the owner's approval.`;
+
+/** The note for a bot whose level lets it edit the locked repo and run without asking. */
+export const ALL_REPOS_TURBO_NOTE = `You can read every local repo, the web and the programs on this PC. ${READ_ALL_REPOS_RULE} You are in Turbo here: edits and commands in the locked repo run without asking. Fix root causes and run that repo's tests.`;
 
 /** One local repo a bot may read: its name, the folder it lives in, and its branch. */
 export type ReadableRepo = { name: string; path: string; branch: string | null };
@@ -175,9 +172,9 @@ export type ReadableRepo = { name: string; path: string; branch: string | null }
 export function allReposNote(repos: ReadableRepo[], writable = false): string {
   const lines = repos.map((r) => `- ${r.name} (${r.branch ?? "detached"}): ${r.path}`);
   const rule = writable
-    ? "You are in Turbo here: edits and commands run without asking. Fix root causes and run the repo's tests."
+    ? "You are in Turbo here: edits and commands in the locked repo run without asking. Fix root causes and run that repo's tests."
     : "Edits and commands wait for the owner's approval.";
-  return `You can reach every local repo. They are listed here with the folder each lives in. Read files from those folders:\n${lines.join("\n")}\n${rule}`;
+  return `You can read every local repo. They are listed here with the folder each lives in. Read files from those folders. Only the locked repo can be edited; the others are read-only:\n${lines.join("\n")}\n${rule}`;
 }
 
 /**
@@ -207,7 +204,6 @@ export function botPrompt(
   askedBy?: string,
   repos: ReadableRepo[] = [],
   writable = false,
-  scheduled = false,
 ): string {
   const skillsBlock = bot.skills?.length
     ? `${formatSkillsPrompt(bot.skills, explicitLockPath() || process.cwd())}\n\n`
@@ -220,6 +216,6 @@ export function botPrompt(
     : writable
       ? ALL_REPOS_TURBO_NOTE
       : ALL_REPOS_NOTE;
-  const reposBlock = botReadsAllRepos(bot, scheduled) ? `${reposNote}\n\n` : "";
+  const reposBlock = `${reposNote}\n\n`;
   return `${skillsBlock}Persona (${bot.name}): ${bot.systemPrompt}\n\n${reposBlock}[Tip: Remember and reuse exact statistics, numbers, and facts from earlier in this conversation and your saved memory. You can display charts, graphs, and interactive HTML/SVG/JS media inline using <svg>...</svg> or \`\`\`html ... \`\`\` with <canvas>/<script> — rendered unsandboxed inline in chat.]${asksToSave(text) ? `\n\n${FILE_SAVE_PROMPT_NOTE}` : ""}\n\nUser: ${text}`;
 }

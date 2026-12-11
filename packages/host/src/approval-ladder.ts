@@ -76,6 +76,14 @@ const BOT_TOOL_KINDS = new Map<string, ToolKind>([
   ["update_plan", "think"],
   ["ask_bot", "other"],
   ["spawn_subagents", "other"],
+  // Connectors. Reads of mail, calendars and GitHub run at Ask; a draft is an edit; a new event is an
+  // outgoing change, so it asks like other tools at Auto.
+  ["mail_search", "read"],
+  ["gmail_search", "read"],
+  ["calendar_events", "read"],
+  ["github_items", "read"],
+  ["mail_draft", "edit"],
+  ["calendar_add_event", "other"],
 ]);
 
 /** The tool kind of one bot tool, by name. A name the map does not know counts as other. */

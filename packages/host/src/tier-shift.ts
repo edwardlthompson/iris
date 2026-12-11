@@ -1,21 +1,38 @@
 import type { RepoSignals } from "@iris/router";
 
-/** The four routing tiers, cheapest first. */
-export type Tier = "savings" | "balanced" | "performance" | "max";
-export const TIERS: readonly Tier[] = ["savings", "balanced", "performance", "max"];
+/** The three routing tiers, cheapest first. Expensive is the top price band (it was Max). */
+export type Tier = "savings" | "balanced" | "expensive";
+export const TIERS: readonly Tier[] = ["savings", "balanced", "expensive"];
+
+/**
+ * Tier names saved before the collapse to three tiers. "performance" becomes Balanced, the tier its models now sit in
+ * (its median AA score was below Balanced's); "max" becomes Expensive.
+ */
+const LEGACY_TIER: Readonly<Record<string, Tier>> = {
+  performance: "balanced",
+  max: "expensive",
+};
+
+/** A tier name, read from current or pre-collapse data. Anything else is null. */
+function tierName(value: unknown): Tier | null {
+  if (typeof value !== "string") return null;
+  if ((TIERS as readonly string[]).includes(value)) return value as Tier;
+  return LEGACY_TIER[value] ?? null;
+}
 
 /** The reply tier a bot answers at when none is set. The coding chat's default is the same. */
 export const DEFAULT_REPLY_TIER: Tier = "balanced";
 
-/** A tier name from stored or phone data, or null when it is not one of the four. */
+/** A tier name from stored or phone data, or null when it is not one of the three. Old names map to their new tier. */
 export function parseTier(value: unknown): Tier | null {
-  return (TIERS as readonly unknown[]).includes(value) ? (value as Tier) : null;
+  return tierName(value);
 }
 
 /** The tiers a stored list names, cheapest first. Unknown names drop out, and a list that would switch off every tier is ignored. */
 export function parseDisabledTiers(value: unknown): Tier[] {
   if (!Array.isArray(value)) return [];
-  const off = TIERS.filter((t) => value.includes(t));
+  const named = new Set(value.map(tierName));
+  const off = TIERS.filter((t) => named.has(t));
   return off.length >= TIERS.length ? [] : off;
 }
 
@@ -70,7 +87,7 @@ export function shiftTier(input: TierShiftInput): TierShift {
 
   if (failing || big) {
     if (i >= TIERS.length - 1)
-      return { tier: input.current, move: "hold", reason: "already at Max" };
+      return { tier: input.current, move: "hold", reason: "already at Expensive" };
     const up = TIERS.slice(i + 1).find((t) => !off.includes(t));
     if (!up) return { tier: input.current, move: "hold", reason: "no higher tier is switched on" };
     const why = failing ? "a model failed mid-run" : "the change is large";

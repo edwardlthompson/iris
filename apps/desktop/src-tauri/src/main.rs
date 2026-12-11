@@ -11,8 +11,60 @@ use std::time::{Duration, Instant};
 use tauri::{Emitter, Manager};
 use tauri::webview::PageLoadEvent;
 
+/// True when `dir` holds an Iris checkout with a built host.
+fn has_host(dir: &PathBuf) -> bool {
+    dir.join("packages").join("host").join("dist").join("cli.js").exists()
+}
+
+fn iris_home() -> PathBuf {
+    std::env::var_os("IRIS_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("USERPROFILE").map(|h| PathBuf::from(h).join(".iris")))
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".iris")))
+        .unwrap_or_else(|| PathBuf::from(".iris"))
+}
+
+/// The Iris checkout, found at runtime. The build folder baked in at compile time is only one candidate: release
+/// installers are built in a temporary worktree that is deleted afterwards, so relying on it alone left the watchdog
+/// unable to respawn the host after a crash or reboot (every device then lost its connection).
 fn repo_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..")
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Some(p) = std::env::var_os("IRIS_ROOT") {
+        candidates.push(PathBuf::from(p));
+    }
+    if let Ok(text) = fs::read_to_string(iris_home().join("host-root.txt")) {
+        let t = text.trim();
+        if !t.is_empty() {
+            candidates.push(PathBuf::from(t));
+        }
+    }
+    candidates.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.."));
+    if let Some(h) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) {
+        candidates.push(PathBuf::from(&h).join("Iris"));
+        candidates.push(PathBuf::from(&h).join("iris"));
+    }
+    for c in &candidates {
+        if has_host(c) {
+            return c.clone();
+        }
+    }
+    candidates
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.."))
+}
+
+/// Appends one line to ~/.iris/host-watchdog.log so a host that cannot start is never a silent failure.
+fn watchdog_log(line: &str) {
+    let path = iris_home().join("host-watchdog.log");
+    let _ = fs::create_dir_all(iris_home());
+    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(path) {
+        let ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let _ = writeln!(f, "{ts} {line}");
+    }
 }
 
 fn script(name: &str) -> PathBuf {
@@ -518,10 +570,11 @@ fn spawn_host_silent() {
     let root = repo_root();
     let cli = root.join("packages").join("host").join("dist").join("cli.js");
     if !cli.exists() {
+        watchdog_log(&format!("host not found at {} (set IRIS_ROOT or start the host once)", cli.display()));
         return;
     }
     let mut cmd = Command::new("node");
-    cmd.arg(cli)
+    cmd.arg(&cli)
         .current_dir(&root)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -531,7 +584,10 @@ fn spawn_host_silent() {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000);
     }
-    let _ = cmd.spawn();
+    match cmd.spawn() {
+        Ok(child) => watchdog_log(&format!("started host pid {} from {}", child.id(), cli.display())),
+        Err(e) => watchdog_log(&format!("failed to start host from {}: {e}", cli.display())),
+    }
 }
 
 fn spawn_host_watchdog() {

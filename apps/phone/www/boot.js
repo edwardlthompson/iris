@@ -46,6 +46,7 @@ import { saveBotDocument } from "./bot-documents.js";
 import { createChatModes } from "./plan-mode.js";
 import { showCostsSheet, costsSheetShown } from "./costs-sheet.js";
 import { showAutonomySheet } from "./autonomy-sheet.js";
+import { loadCloudMode, saveCloudMode } from "./cloud-mode-model.js";
 import { showImportSheet } from "./import-sheet.js";
 import { bindQuickChips } from "./quick-chips.js";
 import { bindQuickMenu, placeQuickChips } from "./quick-menu.js";
@@ -130,8 +131,8 @@ import {
   showUsageSheet,
 } from "./tools-ui.js";
 import { createCelebrator } from "./celebrate.js";
-import { createLadder } from "./ladder-view.js";
-import { openLadderPlanSheet, repaintLadderPlanSheet } from "./ladder-plan-view.js";
+import { ROUTING_CATEGORY, createLadder } from "./ladder-view.js";
+import { repaintLadderPlanSheet } from "./ladder-plan-view.js";
 import { aboutLabel, showAboutSheet, startUpdates } from "./update-ui.js";
 import { APP_VERSION, UI_VERSION } from "./app-version.js";
 import { installErrorCapture, pendingBannerEntry } from "./error-report.js";
@@ -180,6 +181,10 @@ let ladderPlan = null;
 // The frontier ladder overlay, opened from Settings (row 35). Availability uses both connected legs and funded Venice pool models.
 const ladder = createLadder({
   getLegs: () => legs,
+  // Every model the host knows, each with remainingPct from the last status. Unfunded rows are kept, so they can be dimmed.
+  getHostModels: () => models,
+  // The routing chart draws the same per-tier order the router uses, from the last status's plan.
+  getRoutingPlan: () => ladderPlan,
   getPoolModels: () => {
     const veniceDial = usage?.products?.find((p) => p.id === "venice");
     if (veniceDial && Number(veniceDial.d7Left) <= 0) return [];
@@ -226,6 +231,12 @@ let queueRestorePending = queued.length > 0;
 let idlePollCount = 0;
 let activeRunners = [];
 let lastTurnNotifiedAt = 0;
+// Cloud Mode: Local by default. Changes go through setCloudMode so the saved value stays in step.
+let cloudMode = loadCloudMode(localStorage);
+function setCloudMode(next) {
+  cloudMode = saveCloudMode(localStorage, next);
+  return cloudMode;
+}
 let liveEditOn = localStorage.getItem("iris.liveEdit") !== "off";
 let pinnedLiveFile = null;
 let lastLiveData = null;
@@ -562,9 +573,8 @@ let usage = null;
 let pickedModel = localStorage.getItem("iris.model") || "grok-4.7:medium";
 let preset = (() => {
   const p = localStorage.getItem("iris.preset");
-  return ["auto", "manual", "savings", "balanced", "performance", "max"].includes(p || "")
-    ? p
-    : "auto";
+  const now = p === "performance" ? "balanced" : p === "max" ? "expensive" : p;
+  return ["auto", "manual", "savings", "balanced", "expensive"].includes(now || "") ? now : "auto";
 })();
 /** Routing tiers switched off in the Routing menu. The host keeps the copy that counts. */
 let disabledTiers = (() => {
@@ -686,9 +696,10 @@ if (savedCode && codeEl) codeEl.value = savedCode;
 
 function applyShared(prefs) {
   if (!prefs) return;
-  const modes = ["auto", "manual", "savings", "balanced", "performance", "max"];
-  if (modes.includes(prefs.preset)) {
-    preset = prefs.preset;
+  const modes = ["auto", "manual", "savings", "balanced", "expensive"];
+  const named = prefs.preset === "performance" ? "balanced" : prefs.preset === "max" ? "expensive" : prefs.preset;
+  if (modes.includes(named)) {
+    preset = named;
     localStorage.setItem("iris.preset", preset);
   }
   if (prefs.model) {
@@ -849,7 +860,7 @@ function applySnap(payload) {
   repaintLadderPlanSheet(ladderPlan);
   ladder.refresh();
   if (payload.usage) usage = payload.usage;
-  // Do not let host credit-best overwrite Performance→model mapping.
+  // Do not let host credit-best overwrite the tier→model mapping.
   if (payload.pickedModel && isManual(preset)) pickedModel = payload.pickedModel;
   syncChips();
   refreshUsage();
@@ -1076,7 +1087,12 @@ function sendPrompt(text, extra = {}) {
   if (isManual(preset)) payload.model = pickedModel;
   ws.send(JSON.stringify(payload));
   void playHaptic("send");
-  setStatusMsg(isManual(preset) ? `Sending · ${modelShortLabel(pickedModel)}…` : "Sending · auto…");
+  const photoCount = payload.images?.length ?? 0;
+  const photoNote = photoCount ? ` · ${photoCount} photo${photoCount === 1 ? "" : "s"}` : "";
+  setStatusMsg(
+    (isManual(preset) ? `Sending · ${modelShortLabel(pickedModel)}` : "Sending · auto") +
+      `${photoNote}…`,
+  );
 }
 
 /** Set from the moment the host accepts a restart until the phone is paired again. */
@@ -2152,7 +2168,7 @@ function openPresetPicker() {
       botsTab.setTiers(disabledTiers);
     },
     onPick: (id) => {
-      if (!["auto", "manual", "savings", "balanced", "performance", "max"].includes(id || ""))
+      if (!["auto", "manual", "savings", "balanced", "expensive"].includes(id || ""))
         return;
       preset = id;
       localStorage.setItem("iris.preset", id);
@@ -2227,8 +2243,10 @@ async function openSettings() {
       ws?.send(JSON.stringify({ type: "github_auth_status" }));
     },
     onRoutingLadder: () => {
-      openLadderPlanSheet(ladderPlan);
+      // Ask for a fresh status first, so the routing chart reflects the host's current plan. The chart draws the same
+      // line-fill as the model ladder, on the routing category.
       ws?.send(JSON.stringify({ type: "status" }));
+      ladder.open({ category: ROUTING_CATEGORY });
       ws?.send(JSON.stringify({ type: "github_auth_status" }));
     },
     onCosts: openCostsSheet,
@@ -2784,6 +2802,10 @@ document.getElementById("send")?.addEventListener("click", () => {
 });
 
 function startNewChat() {
+  if (!ws || ws.readyState !== WebSocket.OPEN) {
+    setStatusMsg("Not connected to the computer yet.", true);
+    return;
+  }
   activeChatId = null;
   lastSnapshotId = null;
   refreshRevertTurnBtn();
@@ -2804,12 +2826,23 @@ function startNewChat() {
   setStatusMsg(`New chat ready in ${lockedRepo?.name || "locked repo"}`);
 }
 
+/** Re-reads the whole chat from the host. An explicit "unified" pick also clears the New chat cut, so the full history shows. */
+function reloadSession() {
+  if (!ws || ws.readyState !== WebSocket.OPEN) {
+    setStatusMsg("Not connected to the computer yet.", true);
+    return;
+  }
+  activeChatId = null;
+  ws.send(JSON.stringify({ type: "chat", id: "unified" }));
+  setStatusMsg("Session reloaded");
+}
+
 document.getElementById("paneLiveBtn")?.addEventListener("click", () => {
   setLiveMode(!liveEditOn);
 });
 
-// The + on the message box starts a clean chat in the locked repo.
-document.getElementById("composerNewChat")?.addEventListener("click", startNewChat);
+// Reload session in the upper-left ⋯ menu re-reads the full chat history from the host. It keeps the draft and the queue.
+document.addEventListener("iris:reload-session", reloadSession);
 
 // Diff review lives on the Files tab, beside Live and Preview.
 document.getElementById("paneDiffReviewBtn")?.addEventListener("click", () => {

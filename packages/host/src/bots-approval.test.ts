@@ -32,9 +32,9 @@ describe("bot approval level and reply tier", () => {
       name: "Helper",
       systemPrompt: "Be brief.",
       approval: "turbo",
-      replyTier: "max",
+      replyTier: "expensive",
     });
-    expect(set).toMatchObject({ approval: "turbo", replyTier: "max" });
+    expect(set).toMatchObject({ approval: "turbo", replyTier: "expensive" });
     const bad = saveBot({
       name: "Other",
       systemPrompt: "Be brief.",
@@ -71,9 +71,11 @@ describe("bot approval level and reply tier", () => {
     expect(botReplyTier(undefined)).toBe("balanced");
   });
 
-  it("parseTier accepts the four tier names only", () => {
+  it("parseTier accepts the three tier names, and maps the pre-collapse names", () => {
     expect(parseTier("savings")).toBe("savings");
-    expect(parseTier("max")).toBe("max");
+    expect(parseTier("expensive")).toBe("expensive");
+    expect(parseTier("max")).toBe("expensive");
+    expect(parseTier("performance")).toBe("balanced");
     expect(parseTier("huge")).toBeNull();
     expect(parseTier(undefined)).toBeNull();
   });

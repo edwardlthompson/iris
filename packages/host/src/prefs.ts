@@ -3,7 +3,7 @@ import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { parseApprovalLevel } from "./approval-ladder.js";
-import { parseDisabledTiers } from "./tier-shift.js";
+import { parseDisabledTiers, parseTier } from "./tier-shift.js";
 
 export type UiPrefs = {
   preset?: string | undefined;
@@ -11,11 +11,11 @@ export type UiPrefs = {
   leg?: string | undefined;
   /** The approval ladder level for command-line legs: turbo, auto, ask or ultra. */
   approval?: string | undefined;
-  /** Routing tiers the user switched off (savings, balanced, performance, max). Auto never picks a model from one. */
+  /** Routing tiers the user switched off (savings, balanced, expensive). Auto never picks a model from one. */
   disabledTiers?: string[] | undefined;
 };
 
-const MODES = new Set(["auto", "manual", "savings", "balanced", "performance", "max"]);
+const MODES = new Set(["auto", "manual", "savings", "balanced", "expensive"]);
 
 /** The default file is in the Iris home: IRIS_HOME when it is set, else ~/.iris. */
 function prefsFile(file?: string): string {
@@ -65,6 +65,8 @@ export async function savePrefs(patch: UiPrefs, file?: string): Promise<UiPrefs>
   const current = await readPrefsStrict(path);
   const next: UiPrefs = { ...current };
   if (patch.preset && MODES.has(patch.preset)) next.preset = patch.preset;
+  else if (patch.preset && parseTier(patch.preset))
+    next.preset = parseTier(patch.preset) ?? undefined;
   if (patch.model && typeof patch.model === "string") next.model = patch.model;
   if (patch.leg && typeof patch.leg === "string") next.leg = patch.leg;
   const level = parseApprovalLevel(patch.approval);

@@ -18,7 +18,7 @@ describe("@iris/router shadow → auto", () => {
         suggestedLeg: "claude",
         suggestedPreset: "balanced",
         actualLeg: "claude",
-        actualPreset: "performance",
+        actualPreset: "expensive",
         escalationNote: "two failures",
       }),
     );

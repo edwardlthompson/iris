@@ -33,6 +33,8 @@ export type QueryOptions = {
   cwd?: string | undefined;
   /** Claude CLI `--permission-mode` value (e.g. `acceptEdits`, `bypassPermissions`). */
   permissionMode?: string | undefined;
+  /** Extra folders the Claude CLI may read (`--add-dir`), such as the chat's attached images. */
+  addDirs?: string[] | undefined;
 };
 
 /**

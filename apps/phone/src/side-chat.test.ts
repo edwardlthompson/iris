@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { appendToDraft, sharedText } from "../www/bots-tab.js";
 import { placeQuickChips } from "../www/quick-menu.js";
 
@@ -110,6 +110,59 @@ describe("dual pane icon", () => {
     expect(shell.getMode()).toEqual({ mode: "pane", side: "files", dual: true });
     expect(els.paneView.classes.has("active")).toBe(true);
     expect(els.botsView.classes.has("active")).toBe(false);
+  });
+
+  it("comes back to Code in dual pane after Bots or Images when dual pane was on", () => {
+    shell.setMode("chat");
+    shell.toggleDual();
+    shell.setMode("bots");
+    shell.openCode();
+    expect(shell.getMode()).toEqual({ mode: "pane", side: "files", dual: true });
+    expect(els.botsView.classes.has("active")).toBe(false);
+    shell.setMode("images");
+    shell.openCode();
+    expect(shell.getMode().mode).toBe("pane");
+    shell.toggleDual();
+    expect(shell.getMode().mode).toBe("images");
+    shell.openCode();
+    expect(shell.getMode().mode).toBe("chat");
+  });
+
+  it("comes back to single Code after Bots or Images when dual pane was turned off", () => {
+    shell.setMode("chat");
+    shell.toggleDual();
+    shell.toggleDual();
+    shell.setMode("bots");
+    shell.openCode();
+    expect(shell.getMode().mode).toBe("chat");
+  });
+
+  it("opens Code single when Files was only opened by the app, not by the dual pane button", () => {
+    shell.setMode("chat");
+    shell.showFiles();
+    expect(shell.getMode().dual).toBe(true);
+    shell.setMode("bots");
+    shell.openCode();
+    expect(shell.getMode().mode).toBe("chat");
+  });
+
+  it("remembers dual pane for Code across a reload, both on and off", async () => {
+    // A reload re-reads the saved flags. Re-import shell.js so the module starts from storage, as the phone does.
+    shell.setMode("chat");
+    shell.toggleDual();
+    vi.resetModules();
+    const onAfterReload = (await import("../www/shell.js")) as unknown as Shell;
+    onAfterReload.setMode("bots");
+    onAfterReload.openCode();
+    expect(onAfterReload.getMode().mode).toBe("pane");
+
+    // Turn it off from dual pane: the saved flag must go to "0" so the next reload stays single.
+    onAfterReload.toggleDual();
+    vi.resetModules();
+    const offAfterReload = (await import("../www/shell.js")) as unknown as Shell;
+    offAfterReload.setMode("bots");
+    offAfterReload.openCode();
+    expect(offAfterReload.getMode().mode).toBe("chat");
   });
 
   it("sits in the chat top bar with an icon and a landscape title, not in the header", () => {

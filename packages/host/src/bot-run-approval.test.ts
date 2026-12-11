@@ -141,10 +141,10 @@ describe("a bot turn passes its approval level and reply tier", () => {
   });
 
   it("passes the reply tier to the router, and the default is Balanced", async () => {
-    const max = saveBot({ name: "Deep", systemPrompt: "Be brief.", replyTier: "max" });
+    const max = saveBot({ name: "Deep", systemPrompt: "Be brief.", replyTier: "expensive" });
     await runBotTurn(turnOpts(max));
     expect(vi.mocked(selectBestBotModel)).toHaveBeenLastCalledWith(
-      expect.objectContaining({ tier: "max", disabledTiers: [] }),
+      expect.objectContaining({ tier: "expensive", disabledTiers: [] }),
     );
     const plain = saveBot({ name: "Plain", systemPrompt: "Be brief." });
     await runBotTurn(turnOpts(plain));
@@ -153,17 +153,14 @@ describe("a bot turn passes its approval level and reply tier", () => {
     );
   });
 
-  it("passes Chat disabled tiers so Max and Performance stay off", async () => {
-    writeFileSync(
-      join(root, "ui-prefs.json"),
-      JSON.stringify({ disabledTiers: ["max", "performance"] }),
-    );
-    const bot = saveBot({ name: "Shop", systemPrompt: "Find deals.", replyTier: "max" });
+  it("passes Chat disabled tiers so Expensive stays off", async () => {
+    writeFileSync(join(root, "ui-prefs.json"), JSON.stringify({ disabledTiers: ["expensive"] }));
+    const bot = saveBot({ name: "Shop", systemPrompt: "Find deals.", replyTier: "expensive" });
     await runBotTurn(turnOpts(bot));
     expect(vi.mocked(selectBestBotModel)).toHaveBeenLastCalledWith(
       expect.objectContaining({
         tier: "balanced",
-        disabledTiers: ["performance", "max"],
+        disabledTiers: ["expensive"],
       }),
     );
   });

@@ -26,7 +26,7 @@ export const FEATURED_LINKS = {
 } as const;
 
 export const WHY_FEATURED_HINTS = [
-  "One credit pool instead of many subscriptions: Claude, Gemini, Grok, DeepSeek, Qwen, GLM, Kimi, and MiniMax from one top-up.",
+  "One credit pool instead of many subscriptions: Claude, Gemini, Grok, DeepSeek, Qwen, GLM, Kimi, and MiniMax M3/M4 from one top-up.",
   "No gateway tax: Venice charges published rates and self-hosted LiteLLM adds 0% fee.",
   "Quality parity: same frontier models as commercial tools, backed by OpenCode and daily LLMBenchmark rankings.",
   "Real usage dial: LiteLLM tracks actual spend, budgets, and per-model usage.",

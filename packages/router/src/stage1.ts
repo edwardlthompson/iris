@@ -22,9 +22,8 @@ export type Stage1Input = {
 
 function scoreToPreset(score: number): PresetId {
   if (score <= 0) return "savings";
-  if (score <= 2) return "balanced";
-  if (score <= 4) return "performance";
-  return "max";
+  if (score <= 4) return "balanced";
+  return "expensive";
 }
 
 /** Stage 1 local classifier — regex weights + repo signals; may emit unsure. */

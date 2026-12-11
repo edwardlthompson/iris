@@ -57,7 +57,7 @@ function byPlan(aa: Record<string, number> | undefined) {
 }
 
 /**
- * The model ladder as the settings page shows it: the funded models at each performance tier, and the funded
+ * The model ladder as the settings page shows it: the funded models at each tier, and the funded
  * models for each complication type. Both lists are ordered by AA score only.
  */
 export function buildLadderPlan(
@@ -66,21 +66,14 @@ export function buildLadderPlan(
 ): LadderPlan {
   const funded = models.filter((m) => m.remainingPct > 0);
   const codingAa = aaScoresFor("aa_coding_agent", ladders);
-  let bestLowerScore = -1;
-  const tiers = TIERS.map((tier) => {
-    const band = funded
-      .filter((m) => {
-        if (m.level !== tier) return false;
-        const s = aaScoreOf(m, codingAa);
-        return s === null || bestLowerScore < 0 || s >= bestLowerScore;
-      })
-      .sort(byPlan(codingAa));
-    for (const m of band) {
-      const s = aaScoreOf(m, codingAa);
-      if (s !== null && s > bestLowerScore) bestLowerScore = s;
-    }
-    return { tier, models: band.map((m) => toPlanModel(m, codingAa)) };
-  });
+  // Every funded model is listed in its own tier. A cheaper tier scoring higher does not hide a pricier model.
+  const tiers = TIERS.map((tier) => ({
+    tier,
+    models: funded
+      .filter((m) => m.level === tier)
+      .sort(byPlan(codingAa))
+      .map((m) => toPlanModel(m, codingAa)),
+  }));
   const complications = COMPLICATION_TITLES.map(([category, title]) => {
     const aa = aaScoresFor(category, ladders);
     const ranked = [...funded].sort(byPlan(aa));

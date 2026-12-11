@@ -1,0 +1,35 @@
+name: Benchmarks daily snapshot
+
+# Pulls the LLMBenchmark.ai export once a day and rebuilds apps/phone/www/ladder-snapshot.json: every category's cards
+# and chart geometry. The phone reads that file and never downloads the export itself.
+on:
+  schedule:
+    - cron: "0 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  snapshot:
+    name: Rebuild the ladder snapshot
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24.22.3"
+      - name: Rebuild the snapshot from the export
+        run: node scripts/refresh-benchmarks.mjs --force
+      - name: Open or update the PR when the snapshot changed
+        uses: peter-evans/create-pull-request@v8
+        with:
+          commit-message: "chore(benchmarks): refresh the ladder snapshot"
+          title: "chore(benchmarks): refresh the ladder snapshot"
+          body: |
+            Daily rebuild of `apps/phone/www/ladder-snapshot.json` from the LLMBenchmark.ai export.
+            Every category's cards and chart geometry are precomputed here, so the phone does no calculation on open.
+          branch: chore/ladder-snapshot-daily
+          labels: benchmarks
+          add-paths: apps/phone/www/ladder-snapshot.json

@@ -1,4 +1,11 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { repoLockLine } from "./workspace-lock.js";
 import { invalidateChatView } from "./chat-view-cache.js";
 import { homedir } from "node:os";
@@ -49,6 +56,36 @@ function irisDir(): string {
 
 function logFile(): string {
   return join(irisDir(), "chat-log.jsonl");
+}
+
+function newChatFile(): string {
+  return join(irisDir(), "new-chat.json");
+}
+
+/**
+ * The New chat cutoff (epoch ms), or 0 when none. It is kept on disk, not in memory, so a reload or a
+ * host restart does not bring the old chat back into view or into the prompt.
+ */
+export function readNewChatSince(): number {
+  try {
+    const row = JSON.parse(readFileSync(newChatFile(), "utf8")) as { since?: unknown };
+    return typeof row.since === "number" && Number.isFinite(row.since) ? row.since : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** Starts a fresh chat at `now`. Turns before this moment are hidden from the view and the prompt. */
+export function markNewChat(now = Date.now()): void {
+  mkdirSync(irisDir(), { recursive: true });
+  writeFileSync(newChatFile(), JSON.stringify({ since: now }));
+  invalidateChatView();
+}
+
+/** Clears the New chat cutoff, so the full history shows again (an explicit "All sources" pick). */
+export function clearNewChat(): void {
+  rmSync(newChatFile(), { force: true });
+  invalidateChatView();
 }
 
 function stripPairing(text: string): string {
@@ -141,8 +178,15 @@ function mergeRows(rows: Turn[]): Turn[] {
  * The recent chat, across every program, so the next model sees what the user is answering.
  * The newest reply is kept nearly whole, with its end intact; older turns are shortened.
  */
-export function handoffPreface(chatId?: string): string {
-  const rows = mergeRows([...readLog(), ...turns]);
+/** A stored repo lock line. It is written again on every prompt, so an old copy in history must not repeat it. */
+const REPO_LOCK_LINE = /^Iris repository lock:[^\n]*\n*/gm;
+
+/**
+ * The chat so far, for a prompt sent to another program. `since` is the New chat cutoff (epoch ms):
+ * only turns at or after it are shown, so a New chat starts with no earlier conversation.
+ */
+export function handoffPreface(chatId?: string, since = 0): string {
+  const rows = mergeRows([...readLog(), ...turns]).filter((r) => (r.ts ?? 0) >= since);
   // The prompt being sent now is already logged as the newest user turn. It follows the preface, so drop it here.
   if (rows[rows.length - 1]?.role === "user") rows.pop();
   if (!rows.length) return "";
@@ -158,13 +202,16 @@ export function handoffPreface(chatId?: string): string {
         : t.role === "user"
           ? HANDOFF_OLDER_PROMPT_CHARS
           : HANDOFF_OLDER_REPLY_CHARS;
-    return `${who}: ${clipMiddle(tidyReply(t.text), limit)}`;
+    const text = tidyReply(t.text).replace(REPO_LOCK_LINE, "").trim();
+    return `${who}: ${clipMiddle(text, limit)}`;
   });
   const last = rows[rows.length - 1]!;
-  // Point at the chat's files only once they exist, so a new chat never names a file that is not there yet.
-  const memoryHint = existsSync(join(irisDir(), chatMemoryFiles(chatId).log))
-    ? `${chatMemoryHint(chatId)}\n\n`
-    : "";
+  // Point at the chat's files only once they exist, and never after a New chat: the old record would carry
+  // the old conversation back in, so the new chat sees only its own turns.
+  const memoryHint =
+    since === 0 && existsSync(join(irisDir(), chatMemoryFiles(chatId).log))
+      ? `${chatMemoryHint(chatId)}\n\n`
+      : "";
   const question = last.role === "assistant" ? openQuestion(last.text) : "";
   const awaiting = question
     ? `\n\nThe assistant is waiting for the user's answer to: ${question}`
@@ -281,8 +328,8 @@ export function rememberTurn(
   invalidateChatView();
 }
 
-export function withHandoff(text: string, chatId?: string): string {
-  const prior = handoffPreface(chatId);
+export function withHandoff(text: string, chatId?: string, since = 0): string {
+  const prior = handoffPreface(chatId, since);
   const body = prior ? `${prior}\n\n${text}` : text;
   return `${repoLockLine()}\n\n${body}`;
 }

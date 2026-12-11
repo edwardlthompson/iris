@@ -7,7 +7,7 @@ import { toChipView } from "./view.js";
 describe("@iris/remote presets", () => {
   it("ships B8 defaults", () => {
     expect(PRESET_POLICIES.savings.default).toBe("claude-haiku-5-5");
-    expect(PRESET_POLICIES.max.hard_cap_usd).toBe(50);
+    expect(PRESET_POLICIES.expensive.hard_cap_usd).toBe(50);
   });
 });
 
@@ -53,7 +53,7 @@ describe("@iris/remote cost chip", () => {
     } as Storage;
     const store = new LocalStoragePinStore(storage);
     const a = new CostChipController(store);
-    a.pin("performance");
+    a.pin("expensive");
     const b = new CostChipController(new LocalStoragePinStore(storage));
     const snap = b.build({
       leg: "claude",
@@ -61,16 +61,16 @@ describe("@iris/remote cost chip", () => {
       topology: "direct",
       suggestedPreset: "savings",
     });
-    expect(snap.preset).toBe("performance");
+    expect(snap.preset).toBe("expensive");
     expect(snap.pinned).toBe(true);
-    expect(snap.model).toBe("claude-opus-5-5");
+    expect(snap.model).toBe("claude-fable-5-2");
   });
 
   it("colours budget warn/over from preset caps", () => {
     expect(budgetTone("balanced", 0.4)).toBe("ok");
     expect(budgetTone("balanced", 0.5)).toBe("warn");
     expect(budgetTone("balanced", 0.6)).toBe("over");
-    expect(budgetTone("max", 25)).toBe("warn");
-    expect(budgetTone("max", 50)).toBe("over");
+    expect(budgetTone("expensive", 25)).toBe("warn");
+    expect(budgetTone("expensive", 50)).toBe("over");
   });
 });

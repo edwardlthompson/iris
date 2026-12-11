@@ -7,7 +7,6 @@ import {
   ALL_REPOS_NOTE,
   botNeedsLockedRepo,
   botPrompt,
-  botReadsAllRepos,
   botReadsEveryRepo,
   botRunsFree,
   repoRootFor,
@@ -130,9 +129,9 @@ describe("which bots are locked to one repo", () => {
   const codebot = (over: Partial<IrisBot>) =>
     ({ mode: "repo" as const, ...over }) as Pick<IrisBot, "mode" | "repoName">;
 
-  it("a codebot needs the repo chosen in Iris, and never reaches every repo", () => {
+  it("a codebot needs the repo chosen in Iris, and does not run free", () => {
     expect(botNeedsLockedRepo(codebot({}))).toBe(true);
-    expect(botReadsAllRepos(codebot({}))).toBe(false);
+    expect(botRunsFree(codebot({}))).toBe(false);
   });
 
   it("a codebot pinned to a repo on the phone needs no repo chosen in Iris", () => {
@@ -142,7 +141,6 @@ describe("which bots are locked to one repo", () => {
   it("a Repo Agent saved to every repo runs free: it needs no repo and reaches every repo", () => {
     const everyRepo = codebot({ repoScope: "all" } as Partial<IrisBot>);
     expect(botNeedsLockedRepo(everyRepo)).toBe(false);
-    expect(botReadsAllRepos(everyRepo)).toBe(true);
     expect(botRunsFree(everyRepo)).toBe(true);
   });
 
@@ -160,12 +158,12 @@ describe("which bots are locked to one repo", () => {
 
   it("a scheduled codebot is free: it needs no repo and reaches every repo", () => {
     expect(botNeedsLockedRepo(codebot({}), true)).toBe(false);
-    expect(botReadsAllRepos(codebot({}), true)).toBe(true);
+    expect(botRunsFree(codebot({}), true)).toBe(true);
   });
 
   it("a chat bot is free: it needs no repo and reaches every repo", () => {
     expect(botNeedsLockedRepo({ mode: "chat" })).toBe(false);
-    expect(botReadsAllRepos({ mode: "chat" })).toBe(true);
+    expect(botRunsFree({ mode: "chat" })).toBe(true);
   });
 });
 
@@ -196,20 +194,14 @@ describe("the prompt tells an all-repos bot how to read", () => {
     expect(text).not.toContain("list_repos");
   });
 
-  it("leaves the note out of a codebot, which works in its one locked repo", () => {
+  it("gives a locked codebot the read-only note too: it reads every repo but edits only its own", () => {
     const text = botPrompt({ ...base, mode: "repo" }, "Report on my repo");
-    expect(text).not.toContain(ALL_REPOS_NOTE);
+    expect(text).toContain(ALL_REPOS_NOTE);
+    expect(text).toContain("Only the locked repo can be edited");
   });
 
   it("adds the note to a scheduled codebot, which runs free", () => {
-    const text = botPrompt(
-      { ...base, mode: "repo" },
-      "Report on my repos",
-      undefined,
-      [],
-      false,
-      true,
-    );
+    const text = botPrompt({ ...base, mode: "repo" }, "Report on my repos", undefined, []);
     expect(text).toContain(ALL_REPOS_NOTE);
   });
 });

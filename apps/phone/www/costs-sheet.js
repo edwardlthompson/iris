@@ -60,7 +60,7 @@ export function budgetSectionHtml(summary = {}, replay = null) {
   const replayBox = replay
     ? `<div class="uxReplayCard" role="status">` +
       `<div class="setLine"><b>Transcript replay</b> ${Number(replay.turns || 0)} turns analyzed</div>` +
-      `<div class="setLine">Max baseline: <b>$${Number(replay.maxUsd || 0).toFixed(2)}</b> · Iris ladder: <b>$${Number(replay.ladderUsd || 0).toFixed(2)}</b></div>` +
+      `<div class="setLine">Expensive baseline: <b>$${Number(replay.maxUsd || 0).toFixed(2)}</b> · Iris ladder: <b>$${Number(replay.ladderUsd || 0).toFixed(2)}</b></div>` +
       `<div class="setLine">Estimated savings: <b>$${Number(replay.savedUsd || 0).toFixed(2)} (${Number(replay.savedPct || 0)}%)</b></div>` +
       `</div>`
     : "";

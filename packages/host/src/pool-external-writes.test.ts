@@ -128,53 +128,60 @@ const appendInbox = {
   },
 };
 
-describe("a free bot's writes to another repo", () => {
-  it("at Turbo with the bot's grant, an append lands in the other repo without asking", async () => {
+describe("writes to another repo are refused at every level", () => {
+  it("at Turbo, an append to another repo is refused, and the file is untouched", async () => {
     script = appendInbox;
-    const onApproval = vi.fn(async () => false);
+    const onApproval = vi.fn(async () => true);
     await runPoolTurn("do the thing", "pool:venice/x", {
       cwd: root,
       turbo: true,
       approval: "turbo",
-      allowExternalWrites: true,
       onApproval,
     });
     expect(onApproval).not.toHaveBeenCalled();
-    expect(toolResults[0]).toMatch(/^Appended /);
-    const text = readFileSync(join(otherRoot, "docs", "NEWS_INBOX.md"), "utf8");
-    expect(text).toContain("# News Inbox");
-    expect(text).toContain("- An item");
+    expect(toolResults[0]).toMatch(
+      /^Permission denied: writing "docs\/NEWS_INBOX.md" in repo "other"/,
+    );
+    expect(readFileSync(join(otherRoot, "docs", "NEWS_INBOX.md"), "utf8")).toBe("# News Inbox\n");
   });
 
-  it("without the grant, an external write still asks the phone, and a Deny refuses it", async () => {
+  it("at Auto, an external write is refused without asking the phone", async () => {
     script = appendInbox;
-    const onApproval = vi.fn(async () => false);
-    // At Auto an edit runs without asking, so only the external-repo check can stop this write.
+    const onApproval = vi.fn(async () => true);
     await runPoolTurn("do the thing", "pool:venice/x", {
       cwd: root,
       turbo: false,
       approval: "auto",
       onApproval,
     });
-    expect(onApproval).toHaveBeenCalledTimes(1);
+    expect(onApproval).not.toHaveBeenCalled();
     expect(toolResults[0]).toMatch(/^Permission denied/);
     expect(readFileSync(join(otherRoot, "docs", "NEWS_INBOX.md"), "utf8")).toBe("# News Inbox\n");
   });
 
-  it("append keeps the existing text, and overwrite is still the default", async () => {
-    script = {
-      name: "write_file",
-      args: { path: "docs/NEWS_INBOX.md", repo: "other", content: "# Replaced\n" },
-    };
+  it("a delete in another repo is refused, and the file stays", async () => {
+    script = { name: "delete_file", args: { path: "docs/NEWS_INBOX.md", repo: "other" } };
+    const onApproval = vi.fn(async () => true);
     await runPoolTurn("do the thing", "pool:venice/x", {
       cwd: root,
       turbo: true,
       approval: "turbo",
-      allowExternalWrites: true,
+      onApproval,
+    });
+    expect(onApproval).not.toHaveBeenCalled();
+    expect(toolResults[0]).toMatch(/^Permission denied: deleting/);
+    expect(readFileSync(join(otherRoot, "docs", "NEWS_INBOX.md"), "utf8")).toBe("# News Inbox\n");
+  });
+
+  it("a write to the locked repo still lands when no other repo is named", async () => {
+    script = { name: "write_file", args: { path: "notes.md", content: "# Notes\n" } };
+    await runPoolTurn("do the thing", "pool:venice/x", {
+      cwd: root,
+      turbo: true,
+      approval: "turbo",
       onApproval: async () => false,
     });
-    // Without mode, the old behaviour stands: the file is replaced. The post-edit check may add a note, so only
-    // the content is compared.
-    expect(readFileSync(join(otherRoot, "docs", "NEWS_INBOX.md"), "utf8")).toBe("# Replaced\n");
+    expect(toolResults[0]).not.toMatch(/^Permission denied/);
+    expect(readFileSync(join(root, "notes.md"), "utf8")).toBe("# Notes\n");
   });
 });

@@ -34,20 +34,33 @@ describe("Settings no longer carries what has a home elsewhere", () => {
   });
 });
 
-describe("New chat is a + on the message box", () => {
+describe("Reload session is in the upper-left ⋯ menu, not on the message box", () => {
   const actions = html.slice(html.indexOf('<div class="composer-actions">'));
+  const shell = readFileSync(join(www, "shell.js"), "utf8");
 
-  it("draws #composerNewChat first in the composer action row", () => {
-    expect(html.match(/id="composerNewChat"/g)?.length).toBe(1);
-    expect(actions.indexOf('id="composerNewChat"')).toBeGreaterThan(-1);
-    expect(actions.indexOf('id="composerNewChat"')).toBeLessThan(actions.indexOf('id="img"'));
-    expect(actions).toMatch(/aria-label="New chat"/);
+  it("is not on the message box any more", () => {
+    expect(html).not.toMatch(/id="composerReloadSession"/);
+    expect(actions).not.toMatch(/Reload session/);
+    expect(actions).not.toMatch(/New chat/);
   });
 
-  it("starts a new chat when tapped", () => {
-    expect(boot).toMatch(
-      /getElementById\("composerNewChat"\)\?\.addEventListener\("click", startNewChat\)/,
+  it("offers Reload session as a row in the connection menu, beside Restart Host and Reload UI", () => {
+    const row = shell.indexOf('data-act="reload-session"');
+    expect(row).toBeGreaterThan(-1);
+    expect(shell.slice(row, row + 120)).toMatch(/<span class="lbl">Reload session<\/span>/);
+    expect(row).toBeLessThan(shell.indexOf('data-act="restart-host"'));
+    expect(shell.indexOf('data-act="reload"')).toBeGreaterThan(row);
+  });
+
+  it("the menu row dispatches the reload event, and boot.js re-reads the full history on it", () => {
+    expect(shell).toMatch(
+      /dataset\.act === "reload-session"[\s\S]*?new CustomEvent\("iris:reload-session"\)/,
     );
+    expect(boot).toMatch(/document\.addEventListener\("iris:reload-session", reloadSession\)/);
+    const at = boot.indexOf("function reloadSession()");
+    expect(at).toBeGreaterThan(-1);
+    expect(boot.slice(at, at + 400)).toContain('type: "chat", id: "unified"');
+    expect(boot.slice(at, at + 400)).not.toContain("new_chat");
   });
 });
 

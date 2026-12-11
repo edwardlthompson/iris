@@ -15,7 +15,7 @@ describe("Auto mode failover & leg auth watchdog", () => {
 
   it("holds all pool models together when Venice/pool runs out of credits", () => {
     const pick = {
-      id: "pool:venice/deepseek-v4.1-flash",
+      id: "pool:venice/deepseek-v4-1-flash",
       leg: "pool",
       level: "savings",
       label: "Venice · DeepSeek",
@@ -29,11 +29,11 @@ describe("Auto mode failover & leg auth watchdog", () => {
       antiOn: true,
       grokOn: false,
       poolOn: true,
-      poolModels: ["venice/deepseek-v4.1-flash", "venice/qwen-3.6-plus"],
+      poolModels: ["venice/deepseek-v4-1-flash", "venice/qwen-3-6-plus"],
     };
     const held = quotaGroupIds(pick, quota);
-    expect(held).toContain("pool:venice/deepseek-v4.1-flash");
-    expect(held).toContain("pool:venice/qwen-3.6-plus");
+    expect(held).toContain("pool:venice/deepseek-v4-1-flash");
+    expect(held).toContain("pool:venice/qwen-3-6-plus");
   });
 
   it("marks an installed CLI leg with authLost: true when sign-in is lost", async () => {

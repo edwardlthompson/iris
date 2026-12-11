@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, delimiter, join } from "node:path";
 import { promisify } from "node:util";
 import { lockedRepo, type RepoLock } from "./workspace-lock.js";
 
@@ -12,6 +12,8 @@ export type RepoRow = {
   path: string | null;
   branch: string | null;
   cloned: boolean;
+  /** owner/name on GitHub, for a repo that is not cloned here. */
+  slug?: string;
 };
 
 /** The catalog changes when repos are cloned, not on every tap. Five minutes is plenty. */
@@ -33,7 +35,7 @@ function readBranch(repoDir: string): string | null {
   }
 }
 
-async function gitRoot(cwd: string): Promise<string | null> {
+export async function gitRoot(cwd: string): Promise<string | null> {
   try {
     const { stdout } = await execFileAsync("git", ["-C", cwd, "rev-parse", "--show-toplevel"], {
       encoding: "utf8",
@@ -46,6 +48,17 @@ async function gitRoot(cwd: string): Promise<string | null> {
   }
 }
 
+/**
+ * Extra folders that hold checkouts, from IRIS_REPO_ROOTS (separated by the OS path separator). Lets a repo that lives
+ * outside the default folders be read. Empty entries are dropped. Pure.
+ */
+export function parseRepoRoots(raw: string | undefined): string[] {
+  return (raw ?? "")
+    .split(delimiter)
+    .map((p) => p.trim())
+    .filter(Boolean);
+}
+
 /** Parent folders that usually hold checkouts. Only their direct children are checked. */
 function scanParents(lock: RepoLock): string[] {
   return [
@@ -56,6 +69,7 @@ function scanParents(lock: RepoLock): string[] {
     join(homedir(), "projects"),
     join(homedir(), "dev"),
     join(homedir(), "code"),
+    ...parseRepoRoots(process.env.IRIS_REPO_ROOTS),
   ];
 }
 
@@ -96,18 +110,70 @@ async function localRoots(lock: RepoLock): Promise<RepoRow[]> {
   return rows;
 }
 
-async function ghNames(): Promise<string[]> {
+async function ghRepos(): Promise<{ name: string; slug: string }[]> {
   try {
     const { stdout } = await execFileAsync(
       "gh",
-      ["repo", "list", "--limit", "30", "--json", "name"],
+      ["repo", "list", "--limit", "100", "--json", "name,nameWithOwner"],
       { encoding: "utf8", windowsHide: true, timeout: 8000 },
     );
-    const rows = JSON.parse(stdout) as { name?: string }[];
-    return rows.map((r) => r.name || "").filter(Boolean);
+    const rows = JSON.parse(stdout) as { name?: string; nameWithOwner?: string }[];
+    return rows
+      .filter((r) => r.name && r.nameWithOwner)
+      .map((r) => ({ name: r.name!, slug: r.nameWithOwner! }));
   } catch {
     return [];
   }
+}
+
+/** Where a GitHub-only repo is cloned for read-only inspection. Never a folder a bot may edit. Pure. */
+export function remoteCacheDir(
+  slug: string,
+  home = process.env.IRIS_HOME || join(homedir(), ".iris"),
+): string {
+  return join(home, "remote-repos", slug.replace(/[^A-Za-z0-9._-]+/g, "__"));
+}
+
+/** A GitHub clone is refreshed after this long, so reads see recent commits without a clone per request. */
+const REMOTE_REFRESH_MS = 60 * 60 * 1000;
+const remoteInFlight = new Map<string, Promise<string>>();
+
+/**
+ * Makes sure a GitHub-only repo is cloned into the read-only cache and returns its folder. A shallow clone, through the
+ * PC's existing gh login. Refreshed when older than an hour. Concurrent calls for one repo share one clone.
+ */
+export function ensureRemoteClone(slug: string): Promise<string> {
+  const pending = remoteInFlight.get(slug);
+  if (pending) return pending;
+  const dir = remoteCacheDir(slug);
+  const work = (async () => {
+    if (existsSync(join(dir, ".git"))) {
+      const head = join(dir, ".git", "FETCH_HEAD");
+      const stale = !existsSync(head) || Date.now() - statSync(head).mtimeMs > REMOTE_REFRESH_MS;
+      if (stale) {
+        // A refresh that fails keeps the copy already on disk.
+        await execFileAsync("git", ["-C", dir, "pull", "--ff-only", "--quiet"], {
+          windowsHide: true,
+          timeout: 120_000,
+        }).catch(() => {});
+      }
+      return dir;
+    }
+    mkdirSync(join(dir, ".."), { recursive: true });
+    try {
+      await execFileAsync("gh", ["repo", "clone", slug, dir, "--", "--depth", "1", "--quiet"], {
+        windowsHide: true,
+        timeout: 180_000,
+      });
+    } catch (e) {
+      throw new Error(
+        `Could not fetch GitHub repo ${slug}: ${(e as Error).message.split(/\r?\n/)[0]}`,
+      );
+    }
+    return dir;
+  })().finally(() => remoteInFlight.delete(slug));
+  remoteInFlight.set(slug, work);
+  return work;
 }
 
 type Cached = { key: string; at: number; rows: RepoRow[] };
@@ -115,11 +181,11 @@ let cache: Cached | null = null;
 let inFlight: { key: string; promise: Promise<RepoRow[]> } | null = null;
 
 async function buildCatalog(lock: RepoLock): Promise<RepoRow[]> {
-  const [local, names] = await Promise.all([localRoots(lock), ghNames()]);
+  const [local, gh] = await Promise.all([localRoots(lock), ghRepos()]);
   const have = new Set(local.map((r) => r.name.toLowerCase()));
-  const remote = names
-    .filter((name) => !have.has(name.toLowerCase()))
-    .map((name) => ({ name, path: null, branch: null, cloned: false }));
+  const remote: RepoRow[] = gh
+    .filter((r) => !have.has(r.name.toLowerCase()))
+    .map((r) => ({ name: r.name, path: null, branch: null, cloned: false, slug: r.slug }));
   return [...local, ...remote];
 }
 

@@ -10,7 +10,7 @@ const esc = (s) =>
 
 /**
  * Repo, History, Routing and Approvals live on the Chat tab's shortcut strip, so they are not repeated here.
- * New chat is the + on the message box, Bots have their own tab, and Diff review lives on the Files tab.
+ * Reload session is the reload button on the message box, Bots have their own tab, and Diff review lives on the Files tab.
  */
 
 export function showSettingsSheet(opts) {

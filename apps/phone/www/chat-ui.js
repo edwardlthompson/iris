@@ -220,6 +220,31 @@ function flashCopyNote(row, ok) {
   setTimeout(() => note.remove(), 1500);
 }
 
+/**
+ * The Condensed view: each turn keeps its prompt and its final reply. Tool steps and narration between them are
+ * dropped. A turn still without a reply keeps only its prompt. Items before the first prompt keep their final reply.
+ * A list with no prompt at all is returned as it is.
+ */
+export function condenseTurns(items) {
+  if (!items.some((it) => it.k === "human")) return items;
+  const out = [];
+  let turn = { human: null, reply: null };
+  const flush = () => {
+    if (turn.human) out.push(turn.human);
+    if (turn.reply) out.push(turn.reply);
+  };
+  for (const it of items) {
+    if (it.k === "human") {
+      flush();
+      turn = { human: it, reply: null };
+    } else if (it.k === "assistant" && !it.tool) {
+      turn.reply = it;
+    }
+  }
+  flush();
+  return out;
+}
+
 export function renderChat(items, itemsEl, emptyEl, opts = {}) {
   if (!itemsEl) return;
   lastRender = { items, itemsEl, emptyEl, opts };
@@ -275,15 +300,8 @@ export function renderChat(items, itemsEl, emptyEl, opts = {}) {
   }
   emptyEl?.setAttribute("hidden", "");
 
-  // Condensed view: show only the first human prompt and the final assistant response.
-  let renderItems = items || [];
-  if (opts.condensed && !busy) {
-    const firstHuman = renderItems.findIndex((it) => it.k === "human");
-    const lastAssistant = renderItems.findLastIndex((it) => it.k === "assistant" && !it.tool);
-    if (firstHuman >= 0 && lastAssistant > firstHuman) {
-      renderItems = [renderItems[firstHuman], renderItems[lastAssistant]];
-    }
-  }
+  // Condensed view (only once the host is idle): every prompt, and each turn's final reply.
+  const renderItems = opts.condensed && !busy ? condenseTurns(items || []) : items || [];
 
   const escalateAt = opts.onEscalate ? escalateTargetIndex(renderItems, busy) : -1;
   for (const [at, it] of renderItems.entries()) {
