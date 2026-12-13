@@ -262,6 +262,15 @@ class IconSwapTests(unittest.TestCase):
             with self.subTest(dst=dst):
                 self.assertEqual(_read(ROOT / dst), _read(ROOT / src))
 
+    def test_size_gate_exempts_the_master_by_exact_path(self) -> None:
+        # The approved 904 KB master is exempt from the 500 KB gate by exact path, as the ladder
+        # snapshot is. The pre-commit hook and the gate script must both name it, so they cannot drift.
+        master = "branding/assets/app-icon-1024.png"
+        hook = (ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8")
+        gate = (ROOT / "scripts" / "check-large-tracked-files.sh").read_text(encoding="utf-8")
+        self.assertIn(master.replace(".", r"\."), hook)
+        self.assertIn(f'"{master}"', gate)
+
 
 if __name__ == "__main__":
     unittest.main()

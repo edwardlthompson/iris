@@ -8,8 +8,8 @@ repos:
       - id: check-json
       - id: check-added-large-files
         args: [--maxkb=500]
-        # Generated LLM benchmark snapshot, bundled into the phone app; exact path only.
-        exclude: ^apps/phone/www/ladder-snapshot\.json$
+        # Exact paths only: the generated LLM benchmark snapshot bundled into the phone app, and the approved 1024 px Iris master icon.
+        exclude: ^(apps/phone/www/ladder-snapshot\.json|branding/assets/app-icon-1024\.png)$
       - id: check-merge-conflict
       - id: detect-private-key
       - id: check-case-conflict

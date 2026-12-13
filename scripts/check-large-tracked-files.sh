@@ -28,6 +28,8 @@ while IFS= read -r line; do
   esac
   # Generated benchmark snapshot bundled into the phone app (docs/REPO_HYGIENE.md); exact path only.
   if [ "$path" = "apps/phone/www/ladder-snapshot.json" ]; then continue; fi
+  # Approved 1024 px Iris master icon (904 KB), kept byte-identical so every icon stays as approved; exact path only.
+  if [ "$path" = "branding/assets/app-icon-1024.png" ]; then continue; fi
   if [ "$size" -gt "$MAX_BYTES" ]; then
     kb=$((size / 1024))
     echo "LARGE TRACKED FILE: $path (${kb} KB > ${MAX_KB} KB)"
