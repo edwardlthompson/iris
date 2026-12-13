@@ -1,3 +1,5 @@
+![Iris: find the best AI model for your money, on a rainbow chart](branding/assets/social-preview.svg)
+
 # Iris
 
 ![MIT](https://img.shields.io/badge/license-MIT-2ea043?style=flat-square)
