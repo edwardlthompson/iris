@@ -45,8 +45,7 @@ export type AutoResult = {
 const WEIGHTS: Record<PresetId, { q: number; t: number; c: number }> = {
   savings: { q: 0.2, t: 0.1, c: 0.7 },
   balanced: { q: 0.45, t: 0.25, c: 0.3 },
-  performance: { q: 0.65, t: 0.3, c: 0.05 },
-  max: { q: 1, t: 0, c: 0 },
+  expensive: { q: 1, t: 0, c: 0 },
 };
 
 const rel = (v: number, max: number): number => (max > 0 ? v / max : 0);

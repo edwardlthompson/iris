@@ -23,11 +23,13 @@ describe("the bot form's repo picker", () => {
     expect(html).not.toContain("<img");
   });
 
-  it("shows the repo select only for a repo bot that reads one repo", () => {
+  it("shows the repo select for a codebot, and never offers an all-repos scope", () => {
     const repoBot = formFor({ mode: "repo", repoScope: "locked", repoName: "Iris" }, ["Iris"]);
     expect(repoBot).toContain('id="btRepoWrap"');
     expect(repoBot).toContain('<option value="Iris" selected>Iris</option>');
-    const allBot = formFor({ mode: "repo", repoScope: "all" }, ["Iris"]);
-    expect(allBot).toContain('id="btRepoWrap" hidden');
+    expect(repoBot).not.toContain('id="btScope"');
+    const chatBot = formFor({ mode: "chat" }, ["Iris"]);
+    expect(chatBot).toContain('id="btRepoWrap" hidden');
+    expect(chatBot).not.toContain('id="btScope"');
   });
 });

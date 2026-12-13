@@ -9,7 +9,7 @@ export async function readIdeFlowContext(): Promise<string> {
     parts.push(
       `Open Cursor tabs: ${cursorTabs
         .slice(0, 12)
-        .map((t) => t.title)
+        .map((t) => t.label || t.name)
         .join(", ")}`,
     );
   }
@@ -18,7 +18,7 @@ export async function readIdeFlowContext(): Promise<string> {
     parts.push(
       `Open Antigravity windows: ${agy
         .slice(0, 6)
-        .map((w) => w.title || w.workspace || "window")
+        .map((w) => w.label || w.name || "window")
         .join(", ")}`,
     );
   }

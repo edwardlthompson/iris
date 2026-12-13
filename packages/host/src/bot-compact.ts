@@ -1,4 +1,9 @@
-export type BotThreadLike = { role: string; text?: string; ok?: boolean; at?: number };
+export type BotThreadLike = {
+  role: string;
+  text?: string | undefined;
+  ok?: boolean | undefined;
+  at?: number | undefined;
+};
 
 /**
  * Compact long-running bot threads (e.g. 30+ turns) into a concise earlier digest plus the

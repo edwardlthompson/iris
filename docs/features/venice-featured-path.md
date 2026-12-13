@@ -4,7 +4,7 @@
 
 ## Why This Setup
 
-- **One credit pool:** Top up Venice once to access Claude, Gemini, Grok, DeepSeek V4/V4.1, Qwen, GLM 5.x, Kimi, MiniMax, and more.
+- **One credit pool:** Top up Venice once to access Claude, Gemini, Grok, DeepSeek V4/V4.1, Qwen, GLM 5.x, Kimi, MiniMax M3/M4, and more. Venice retired MiniMax M2.5 (its page gives 3 Dec 2026 as the end date), so M2.5 is not in the pool.
 - **0% gateway tax:** Venice charges published rates and self-hosted LiteLLM adds zero percentage markup.
 - **Real usage dial:** LiteLLM tracks actual spend, budgets, and per-model usage for Iris.
 - **Privacy-friendly:** Keys remain local on your machine (`VENICE_API_KEY`, `LITELLM_MASTER_KEY`). All steps are reversible.

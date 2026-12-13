@@ -4,7 +4,7 @@ Sprint 28, row 35. A full-screen chart of the 75 model cards from `docs/model-la
 
 ## Acceptance criteria
 
-- ✅ The 75 cards match the ladder page: bands (Max 22, Performance 10, Balanced 13, Savings 30), the frontier (16), and the vendors (Anthropic 35, OpenAI 15, Other 16, Google 5, Grok 4). Test: `apps/phone/src/ladder-model.test.ts`
+- ✅ The 75 cards match the ladder page: bands (Expensive 22, Balanced 23, Savings 30), the frontier (16), and the vendors (Anthropic 35, OpenAI 15, Other 16, Google 5, Grok 4). Test: `apps/phone/src/ladder-model.test.ts`
 - ✅ Each card's place on the chart is the page's `left` and `top` value. Test: "keeps the first card and its place exactly as the page has them"
 - ✅ A card whose vendor has no connected leg is dimmed and says "not routed"; a served vendor's card says "ready now". Tests: "counts a vendor as served only while its leg is connected", "dims a row whose vendor is not served, and leaves a served vendor's rows lit"
 - ✅ The Names switch shows the labels. With it off, only dots show, and a tap on a dot shows its details. Checked by screenshot at 360×740, 740×360 and 1100×800 in the built-in browser, against the local phone server
@@ -16,7 +16,7 @@ Sprint 28, row 35. A full-screen chart of the 75 model cards from `docs/model-la
 
 1. _Given_ the phone is connected and Settings is open
 2. _When_ the owner taps Model ladder
-3. _Then_ the chart opens with 75 dots; the header shows Names and Close, and the legend shows the four bands and the frontier mark
+3. _Then_ the chart opens with 75 dots; the header shows Names and Close, and the legend shows the three bands and the frontier mark
 4. _When_ a dot is tapped
 5. _Then_ its details appear, with Route set to "ready now" or "not routed"
 6. _When_ Names is switched on

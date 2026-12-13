@@ -65,7 +65,9 @@ function renderTextWithImages(text) {
 export function renderRichBody(text, isUser = false) {
   const src = String(text ?? "");
   if (isUser) return `<div>${esc(src)}</div>`;
-  return renderRichMarkdown(src, { allowExoticHtml: true }) || `<div></div>`;
+  // Bot links carry botLink, so the desktop app opens them outside the webview (see bots-tab.js).
+  const html = renderRichMarkdown(src, { allowExoticHtml: true });
+  return html ? html.replace(/class="mdLink"/g, 'class="botLink"') : `<div></div>`;
 }
 
 /** Executes inline <script> tags inside unsandboxed .botRichMedia blocks after DOM mount. */

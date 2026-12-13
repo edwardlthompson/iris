@@ -9,8 +9,10 @@ import {
   botSaveBundle,
   cronLabel,
   escHtml as esc,
+  readRepoAccess,
   readSkillChoices,
   renderBotForm,
+  repoScopeForSave,
   routineInputFromForm,
   routinesPanelHtml,
 } from "./bots-tab-form.js";
@@ -510,12 +512,6 @@ export function createBotsTab(rootEl, actions) {
       return;
     }
     if (ev.target.id === "btMode") {
-      const scopeWrap = rootEl.querySelector("#btScopeWrap");
-      if (scopeWrap) scopeWrap.hidden = ev.target.value !== "repo";
-      syncRepoPickWrap(rootEl);
-      return;
-    }
-    if (ev.target.id === "btScope") {
       syncRepoPickWrap(rootEl);
       return;
     }
@@ -594,6 +590,13 @@ export function createBotsTab(rootEl, actions) {
     const act = el.dataset.bt;
     // Opening a bot, a template or the bot form leaves the Routines panel.
     if (["pick", "new", "newChat", "newSched", "tpl", "edit", "editId"].includes(act)) routinesOpen = false;
+    if (act === "repoAll" || act === "repoNone") {
+      // Select all / Select none over the repo checkboxes of the open bot form.
+      rootEl.querySelectorAll("[data-bt-repo]").forEach((x) => {
+        x.checked = act === "repoAll";
+      });
+      return;
+    }
     if (act === "railMenu") {
       railMenuOpen = !railMenuOpen;
       paintRail();
@@ -726,11 +729,12 @@ export function createBotsTab(rootEl, actions) {
       const replyTier = rootEl.querySelector("#btTier")?.value || "balanced";
       const webSearch = rootEl.querySelector("#btWeb")?.value !== "off";
       const profile = rootEl.querySelector("#btProfile")?.value || "research";
-      const skills = readSkillChoices(rootEl);
-      const repoScope = rootEl.querySelector("#btScope")?.value === "all" ? "all" : "locked";
-      // An empty pick means the repo chosen in Iris. Only a locked repo bot is pinned to one.
-      const repoName =
-        mode === "repo" && repoScope === "locked" ? rootEl.querySelector("#btRepo")?.value || "" : "";
+      const skills = readSkillChoices(rootEl, editing.bot?.skills);
+      const repoName = mode === "repo" ? rootEl.querySelector("#btRepo")?.value || "" : "";
+      // The repos a bot may reach. Null when every repo is ticked.
+      const repoAccess = readRepoAccess(rootEl, editing.bot?.repoAccess);
+      // A Repo Agent with every repo ticked and none pinned reaches every repo. Any other Repo Agent is locked to the repo chosen in Iris.
+      const repoScope = repoScopeForSave({ mode, repoName, repoAccess });
       const bundle = botSaveBundle({
         id: editing.isNew ? undefined : editing.bot.id,
         form: {
@@ -745,6 +749,7 @@ export function createBotsTab(rootEl, actions) {
           skills,
           repoScope,
           repoName,
+          repoAccess,
         },
         sched: editing.sched,
         cron,
@@ -1167,11 +1172,9 @@ export function createBotsTab(rootEl, actions) {
   };
 }
 
-/** Shows the repo picker only for a locked repo bot. An all-repos bot reads every repo and needs no pick. */
+/** Shows the repo picker only for a repo bot. A codebot is locked to the one repo it is given. */
 function syncRepoPickWrap(rootEl) {
   const wrap = rootEl.querySelector("#btRepoWrap");
   if (!wrap) return;
-  const isRepo = rootEl.querySelector("#btMode")?.value === "repo";
-  const locked = rootEl.querySelector("#btScope")?.value !== "all";
-  wrap.hidden = !(isRepo && locked);
+  wrap.hidden = rootEl.querySelector("#btMode")?.value !== "repo";
 }

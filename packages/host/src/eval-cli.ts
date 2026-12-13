@@ -12,7 +12,7 @@ async function main(): Promise<void> {
     return;
   }
   const status = await probePoolStatus({ fresh: true });
-  if (!status.reachable || !status.models.length) {
+  if (!status.connected || !status.models.length) {
     console.log("LiteLLM pool not reachable; showing stored harness scores:");
     console.log(JSON.stringify(readHarnessScores(), null, 2));
     return;
@@ -21,7 +21,7 @@ async function main(): Promise<void> {
   const targetModel =
     process.argv.find((a) => a.startsWith("--model="))?.slice(8) ||
     status.defaultModel ||
-    status.models[0]!.id;
+    status.models[0]!;
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "iris-live-eval-"));
   execFileSync("git", ["init"], { cwd: dir, windowsHide: true });

@@ -3,6 +3,7 @@ import { botPeers, lookupPeer, type BotCallBudget } from "./bot-peers.js";
 import type { BotAttachment } from "./bot-threads.js";
 import { runCreateDocument } from "./documents/create-tool.js";
 import { runGenerateImageTool } from "./documents/generate-image-tool.js";
+import { CONNECTOR_TOOL_NAMES, runConnectorTool } from "./connectors/tools.js";
 
 /** One bot's answer to another bot's question, with the documents it made. */
 export type PeerAnswer = { text: string; ok: boolean; attachments: BotAttachment[] };
@@ -26,6 +27,7 @@ export const BOT_TOOL_NAMES = new Set([
   "ask_bot",
   "create_document",
   "generate_image",
+  ...CONNECTOR_TOOL_NAMES,
 ]);
 
 const MAX_QUESTION_CHARS = 2000;
@@ -37,6 +39,7 @@ export async function runBotToolCall(
   args: Record<string, unknown>,
   ctx: BotToolContext,
 ): Promise<string> {
+  if (CONNECTOR_TOOL_NAMES.has(name)) return runConnectorTool(name, args);
   if (name === "create_document") {
     return runCreateDocument(args, { ownerId: ctx.ownerId, documents: ctx.documents });
   }

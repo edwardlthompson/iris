@@ -7,8 +7,8 @@ const execFileAsync = promisify(execFile);
 export interface TailscaleMeshStatus {
   installed: boolean;
   online: boolean;
-  selfIp?: string;
-  magicDns?: string;
+  selfIp?: string | undefined;
+  magicDns?: string | undefined;
   peerCount: number;
 }
 

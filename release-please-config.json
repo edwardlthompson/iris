@@ -6,7 +6,12 @@
       "changelog-path": "CHANGELOG.md",
       "include-component-in-tag": false,
       "include-v-in-tag": true,
-      "extra-files": ["apps/phone/www/app-version.js"]
+      "extra-files": [
+        "apps/phone/www/app-version.js",
+        "apps/desktop/src-tauri/Cargo.toml",
+        { "type": "json", "path": "apps/desktop/src-tauri/tauri.conf.json", "jsonpath": "$.version" },
+        "apps/phone/android/app/build.gradle"
+      ]
     }
   },
   "changelog-sections": [

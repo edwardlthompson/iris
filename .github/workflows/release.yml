@@ -223,10 +223,11 @@ jobs:
 
       - uses: pnpm/action-setup@v6
 
+      # No dependency cache here: a release build must not restore cache entries that another run could poison.
       - uses: actions/setup-node@v7
         with:
           node-version: "22"
-          cache: pnpm
+          package-manager-cache: false
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -237,9 +238,15 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
 
       - name: Install dependencies and build Desktop installer
+        shell: bash
         run: |
           pnpm install --frozen-lockfile
-          pnpm --filter @iris/desktop build
+          # tauri.conf.json lists nsis/deb/appimage only, so macOS needs the dmg bundle named here.
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            pnpm --filter @iris/desktop exec tauri build --bundles dmg
+          else
+            pnpm --filter @iris/desktop build
+          fi
 
       - name: Upload Desktop installers to GitHub Release
         shell: bash
@@ -251,13 +258,13 @@ jobs:
           if [ -z "$TAG" ]; then
             TAG="v$(python3 -c "import json; print(json.load(open('.release-please-manifest.json'))['.'].strip())")"
           fi
-          shopt -s nullglob globstar
+          shopt -s nullglob
           ASSETS=(
-            apps/desktop/src-tauri/target/release/bundle/**/*.exe
-            apps/desktop/src-tauri/target/release/bundle/**/*.msi
-            apps/desktop/src-tauri/target/release/bundle/**/*.dmg
-            apps/desktop/src-tauri/target/release/bundle/**/*.AppImage
-            apps/desktop/src-tauri/target/release/bundle/**/*.deb
+            apps/desktop/src-tauri/target/release/bundle/*/*.exe
+            apps/desktop/src-tauri/target/release/bundle/*/*.msi
+            apps/desktop/src-tauri/target/release/bundle/*/*.dmg
+            apps/desktop/src-tauri/target/release/bundle/*/*.AppImage
+            apps/desktop/src-tauri/target/release/bundle/*/*.deb
           )
           if [ ${#ASSETS[@]} -eq 0 ]; then
             echo "No desktop installer bundles found"

@@ -52,7 +52,7 @@ function extractPyInfo(content: string): { imports: string[]; symbols: string[] 
     const im = /^(?:from\s+([.\w]+)\s+import|import\s+([\w.]+))/.exec(line);
     if (im) imports.push((im[1] || im[2] || "").replace(/\./g, "/"));
     const sym = /^(?:def|class)\s+([A-Za-z_]\w*)/.exec(line);
-    if (sym && !sym[1].startsWith("_")) symbols.push(sym[1]);
+    if (sym?.[1] && !sym[1].startsWith("_")) symbols.push(sym[1]);
   }
   return { imports, symbols };
 }

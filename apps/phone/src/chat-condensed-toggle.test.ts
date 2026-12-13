@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it } from "vitest";
-import { renderChat } from "../www/chat-ui.js";
+import { condenseTurns, renderChat } from "../www/chat-ui.js";
 
 const www = join(dirname(fileURLToPath(import.meta.url)), "..", "www");
 const boot = readFileSync(join(www, "boot.js"), "utf8");
@@ -122,6 +122,45 @@ describe("toggling Condensed On/Off", () => {
     clickToggle(itemsEl);
     expect(condensed).toBe(true);
     expect(itemsEl.children.length).toBe(2);
+  });
+
+  it("keeps every turn's prompt and reply when condensed, once the host is idle", () => {
+    const turns = [
+      { k: "human", t: "one", body: "prompt one" },
+      { k: "tool", t: "step", body: "step", tool: true },
+      { k: "assistant", t: "reply one", body: "reply one" },
+      { k: "human", t: "two", body: "prompt two" },
+      { k: "assistant", t: "mid", body: "mid" },
+      { k: "assistant", t: "reply two", body: "reply two" },
+      { k: "human", t: "three", body: "prompt three" },
+    ];
+    const itemsEl = makeEl();
+    renderChat(turns, itemsEl, makeEl(), { condensed: true, busy: false });
+    // Three prompts, and the two replies that were finished. The open third turn has no reply yet.
+    expect(itemsEl.children.length).toBe(5);
+    const bodies = itemsEl.children.map((row) => (row as ReturnType<typeof makeEl>).innerHTML);
+    expect(bodies.filter((h) => h.includes("prompt one")).length).toBe(1);
+    expect(bodies.filter((h) => h.includes("prompt three")).length).toBe(1);
+    expect(bodies.some((h) => h.includes("reply one"))).toBe(true);
+    expect(bodies.some((h) => h.includes("reply two"))).toBe(true);
+    expect(bodies.some((h) => h.includes("mid"))).toBe(false);
+  });
+
+  it("condenseTurns keeps prompts and final replies only, in order", () => {
+    const h = (t: string) => ({ k: "human", t });
+    const a = (t: string) => ({ k: "assistant", t });
+    const tool = { k: "tool", t: "step", tool: true };
+    expect(condenseTurns([h("a"), tool, a("a1"), h("b"), a("b1"), a("b2")])).toEqual([
+      h("a"),
+      a("a1"),
+      h("b"),
+      a("b2"),
+    ]);
+    // A turn with no reply yet keeps just its prompt.
+    expect(condenseTurns([h("a"), a("a1"), h("b")])).toEqual([h("a"), a("a1"), h("b")]);
+    // A list with no prompt is returned as it is.
+    const loose = [a("x"), a("y")];
+    expect(condenseTurns(loose)).toBe(loose);
   });
 
   it("does not reference undeclared handler bindings in the toggle path", () => {

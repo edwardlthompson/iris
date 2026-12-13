@@ -1,8 +1,8 @@
 export type BotHealthEntry = {
-  role?: string;
-  ok?: boolean;
-  costUsd?: number;
-  timing?: { totalMs?: number };
+  role?: string | undefined;
+  ok?: boolean | undefined;
+  costUsd?: number | undefined;
+  timing?: { totalMs?: number | undefined } | undefined;
 };
 
 export interface BotHealthSummary {

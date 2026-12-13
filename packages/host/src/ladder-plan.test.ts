@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildLadderPlan, COMPLICATION_TITLES } from "./ladder-plan.js";
+import type { LadderModel } from "./model-ladder.js";
 import { ladderInventory } from "./model-ladder.js";
 import { canonicalModelKey, type AaCategoryLadders } from "./benchmark-ladder.js";
 
@@ -15,9 +16,9 @@ const inventory = ladderInventory(QUOTA);
 const funded = inventory.filter((m) => m.remainingPct > 0);
 
 describe("buildLadderPlan", () => {
-  it("lists every performance tier and every complication type", () => {
+  it("lists every tier and every complication type", () => {
     const plan = buildLadderPlan(inventory, undefined);
-    expect(plan.tiers.map((t) => t.tier)).toEqual(["savings", "balanced", "performance", "max"]);
+    expect(plan.tiers.map((t) => t.tier)).toEqual(["savings", "balanced", "expensive"]);
     expect(plan.complications.map((c) => c.category)).toEqual(
       COMPLICATION_TITLES.map(([category]) => category),
     );
@@ -37,6 +38,25 @@ describe("buildLadderPlan", () => {
     const plan = buildLadderPlan(inventory, undefined);
     expect(plan.aaAvailable).toBe(false);
     for (const c of plan.complications) for (const m of c.models) expect(m.aaScore).toBeNull();
+  });
+
+  it("lists Expensive models even when a cheaper tier scores higher", () => {
+    const models = [
+      { id: "m-sav", label: "Savings Star", leg: "pool", level: "savings", remainingPct: 100 },
+      { id: "m-bal", label: "Balanced Star", leg: "pool", level: "balanced", remainingPct: 100 },
+      { id: "m-exp", label: "Expensive Lag", leg: "pool", level: "expensive", remainingPct: 100 },
+    ] as LadderModel[];
+    const ladders = {
+      aa_coding_agent: {
+        [canonicalModelKey("Savings Star")]: 60,
+        [canonicalModelKey("Balanced Star")]: 58.3,
+        [canonicalModelKey("Expensive Lag")]: 38.9,
+      },
+    } as Partial<AaCategoryLadders>;
+    const plan = buildLadderPlan(models, ladders);
+    const expensive = plan.tiers.find((t) => t.tier === "expensive")!;
+    expect(expensive.models.map((m) => m.id)).toEqual(["m-exp"]);
+    expect(expensive.models[0]!.aaScore).toBe(38.9);
   });
 
   it("orders each complication by AA score, with unscored models last", () => {

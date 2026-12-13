@@ -76,7 +76,12 @@ const LIVE_STREAM_MAX = 200;
 import { ClaudeRunError, claudeFailureText } from "./claude-failure.js";
 import type { PairingService } from "./pairing.js";
 import { probeOllamaModels, snapshotLegs } from "./legs.js";
-import { clearGithubToken, probeGithubAuth, saveGithubToken, startGhWebLogin } from "./github-auth.js";
+import {
+  clearGithubToken,
+  probeGithubAuth,
+  saveGithubToken,
+  startGhWebLogin,
+} from "./github-auth.js";
 import { keyedTtlSingleFlight, ttlSingleFlight } from "./ttl-single-flight.js";
 import { buildRunnerTally } from "./run-tally.js";
 import { planEscalation, type LastRun } from "./escalate.js";
@@ -92,11 +97,12 @@ import { fetchDevPreview, probeDevPorts } from "./dev-preview.js";
 import { anyRepoTurnBusy, repoTurnBusy, repoTurnEnded, repoTurnStarted } from "./repo-turns.js";
 import { legFilter, pinnedLeg } from "./leg-scope.js";
 import { withHostErrorReply } from "./host-error.js";
-import { fallbackOrder, type LadderModel } from "./model-ladder.js";
+import { fallbackOrder, type LadderModel, type Quota } from "./model-ladder.js";
+import { setBotLadderSource } from "./bot-cli-fallback.js";
 import { aaScoresFor } from "./aa-order.js";
 import { statusReply } from "./status-reply.js";
 import { repoSignalsFrom } from "./repo-signals.js";
-import { insertAfter, parseDisabledTiers, shiftTier, type Tier } from "./tier-shift.js";
+import { insertAfter, parseDisabledTiers, parseTier, shiftTier, type Tier } from "./tier-shift.js";
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -123,7 +129,14 @@ import type { GistPublisher } from "./tunnel-publish.js";
 import { newChallenge, openText, sessionKeyFor } from "@iris/relay-core";
 import { sendJson, setSessionKey, sessionKeyOf } from "./control-channel.js";
 import { setupLeg } from "./leg-setup.js";
-import { rememberTurn, rememberUserPrompt, withHandoff } from "./thread-handoff.js";
+import {
+  clearNewChat,
+  markNewChat,
+  readNewChatSince,
+  rememberTurn,
+  rememberUserPrompt,
+  withHandoff,
+} from "./thread-handoff.js";
 import { replyHitTokenLimit, type TokenHandoff } from "./token-handoff.js";
 import { publishTurnNotice } from "./turn-notice.js";
 import { readHarnessScores } from "./self-bench.js";
@@ -144,7 +157,8 @@ import { ensureStarterSkills } from "./starter-skills.js";
 import { readPrefs, savePrefs } from "./prefs.js";
 import { lockedRepo, setLockedRepo } from "./workspace-lock.js";
 import { resolveCatalogRepo } from "./cross-repo.js";
-import { listRepoCatalog } from "./repo-catalog.js";
+import { listLocalRepoRows, listRepoCatalog } from "./repo-catalog.js";
+import { formatSweepReply, sweepRepos } from "./repo-sweep.js";
 import {
   listChanges,
   listRepoFiles,
@@ -188,6 +202,13 @@ import {
 import { buildStudioPromptAndSize, validateComfyWorkflowJson } from "./image-studio.js";
 import { undoLastIrisCommit } from "./pool-atomic.js";
 import { parseAttachmentPayload } from "./attachment-parser.js";
+import {
+  attachedImagesNote,
+  chatAttachmentDir,
+  saveChatImages,
+  skippedImagesNote,
+  withImageTag,
+} from "./chat-attachments.js";
 import { runConnectionDoctor, runFocusedSearch, type SearchFocus } from "./p2-schedule-ops.js";
 import {
   createSharedSession,
@@ -246,6 +267,7 @@ import { routineRunner, startRoutineLoop } from "./triggers/production.js";
 import { rankVeniceBotModels } from "./bot-router.js";
 import {
   appendBotThread,
+  noteScheduleRunStarted,
   clearBotThread,
   readBotThread,
   summarizeBotUsage,
@@ -322,9 +344,9 @@ export type ControlDeps = {
   hostRestart?: () => void;
 };
 
-/** The image router knows four presets. Auto and manual fall back to balanced. */
-function imagePreset(value: unknown): "savings" | "balanced" | "performance" | "max" {
-  return value === "savings" || value === "performance" || value === "max" ? value : "balanced";
+/** The image router knows three presets. Auto and manual fall back to balanced. Old names map to their new tier. */
+function imagePreset(value: unknown): "savings" | "balanced" | "expensive" {
+  return parseTier(value) ?? "balanced";
 }
 
 function stateFile(dir: string | undefined, name: string): string | undefined {
@@ -456,6 +478,8 @@ type InMsg =
         profile?: "research" | "analyst" | "repo_watcher" | "full";
         /** Skill names the bot may use. An empty list means none. Left out, the saved list is kept. */
         skills?: string[];
+        /** Repo names a chat or scheduled bot may reach. `null` means every repo. Left out, the saved list is kept. */
+        repoAccess?: string[] | null;
       };
       schedule?: {
         id?: string;
@@ -521,6 +545,8 @@ type InMsg =
   | {
       type: "prompt";
       text: string;
+      /** Skill slugs the phone picked for this prompt. */
+      skills?: string[];
       model?: string;
       mode?: string;
       planMode?: boolean;
@@ -551,6 +577,19 @@ type InMsg =
   | { type: "workspace_scan" }
   | { type: "workspace_import" }
   | { type: "cost_replay" }
+  | { type: "cost_leaderboard" }
+  | { type: "reauth_leg"; leg?: string }
+  | { type: "revert_turn"; id?: string }
+  | { type: "channels_get" }
+  | { type: "channels_save"; config?: unknown }
+  | { type: "channels_test" }
+  | { type: "autonomy_get" }
+  | { type: "autonomy_save_file"; file?: string; content?: string }
+  | { type: "skills_list" }
+  | { type: "skill_save"; name?: string; description?: string; instructions?: string }
+  | { type: "skill_delete"; name?: string }
+  | { type: "node_action_result"; id?: string; ok?: boolean; data?: unknown; error?: unknown }
+  | { type: "ui_sync_check"; uiHash?: string }
   | { type: "morning_briefing" }
   | { type: "preview_probe" }
   | { type: "preview_fetch"; port: number; path?: string };
@@ -657,6 +696,11 @@ function latestToolSummary(items: Array<{ k: string; body?: string; t: string }>
 
 const chatLog = createLogger();
 
+/** The cutoff for a socket's view: only the unified view is cut, and only after New chat (stored on disk). */
+function unifiedSince(_ws: WebSocket, id?: string): number {
+  return !id || id === "unified" ? readNewChatSince() : 0;
+}
+
 // Chat refreshes run fire-and-forget from many call sites. A failure is logged here instead of
 // rejecting unhandled, which would exit Node and take the whole host down.
 async function pushChat(ws: WebSocket, id?: string): Promise<void> {
@@ -684,7 +728,7 @@ async function pushChatUnguarded(ws: WebSocket, id?: string): Promise<void> {
     antigravityBusy: agBusy,
     claudeSessionsOutside: claudeRuns.length,
   });
-  const view = loadChatView(id);
+  const view = loadChatView(id, unifiedSince(ws, id));
   const agMeta = agBusy ? latestAntigravityTurnMeta() : { startedAt: null, label: null };
   const activity = irisBusy ? latestAntigravityActivity() || latestToolSummary(view.items) : null;
   const activeLabel = agMeta.label || (curBusy ? "Cursor Agent" : null);
@@ -739,11 +783,46 @@ export function createControlHandler(deps: ControlDeps) {
     LEGS_SNAPSHOT_TTL_MS,
   );
   const liveLadders = deps.liveLadders ?? getLiveAaCategoryLadders;
+  /** The quota the AA ladder routes by, from one legs snapshot. Chat and the bot path both build it this way. */
+  const ladderQuotaFrom = (snap: Awaited<ReturnType<typeof legsSnapshot>>): Quota => {
+    const cursorLeft = snap.usage.products.find((p) => p.id === "cursor")?.d7Left ?? null;
+    const poolLeg = snap.legs.find((l) => l.id === "pool" && l.connected);
+    const poolProd = snap.usage.products.find((p) => p.id === "venice" || p.id === "pool");
+    const veniceLeg = snap.legs.find((l) => l.id === "venice" && l.connected);
+    return {
+      cursorLeft,
+      groups: snap.antiGroups,
+      claudeOn: snap.legs.some((l) => l.id === "claude" && l.connected),
+      antiOn: snap.legs.some((l) => l.id === "antigravity" && l.connected),
+      grokOn: snap.legs.some((l) => l.id === "grok" && l.connected),
+      poolOn: Boolean(veniceLeg || poolLeg),
+      poolLeft: poolProd?.d7Left ?? null,
+      poolModel: veniceLeg?.model ?? poolLeg?.model ?? null,
+      poolModels: snap.poolModels,
+      poolPrivacy: openRouterPrivacyFrom(readPoolConfig()?.privacy),
+      creditsOut: creditHolds(Date.now()),
+    };
+  };
+  // Bot replies (chat bots, schedules, peer asks) order their CLI fallbacks by the same ladder as chat.
+  setBotLadderSource(async () => {
+    const snap = await legsSnapshot();
+    const aaLadders = applySelfBenchToLadders((await liveLadders().catch(() => null)) ?? undefined);
+    return { quota: ladderQuotaFrom(snap), aa: aaScoresFor(undefined, aaLadders) };
+  });
   const changesFor = keyedTtlSingleFlight((cwd: string) => listChanges(cwd), CHANGES_TTL_MS);
   const sockets = new Set<WebSocket>();
   const activeChat = new WeakMap<WebSocket, string | undefined>();
   let pendingNewChat = false;
   let imageService: ReturnType<typeof createImageService> | undefined;
+  /** Built on first use, so pairing and start-up never wait on image engines. */
+  const imageServiceFor = (): ReturnType<typeof createImageService> => {
+    imageService ??= createImageService({
+      dir: imageHostDir(deps.stateDir),
+      cloudEngines: () => defaultCloudImageEngines(deps.stateDir),
+      preset: async () => imagePreset((await readPrefs(files.prefs)).preset),
+    });
+    return imageService;
+  };
   /** Set by branch_chat: the next prompt forks from this chat's session instead of starting empty. */
   let pendingBranchFrom: string | null = null;
   const broadcast = (obj: unknown) => {
@@ -1246,7 +1325,8 @@ export function createControlHandler(deps: ControlDeps) {
     if (msg.type === "github_auth_save_token") {
       const res = await saveGithubToken(String(msg.token ?? ""));
       send(ws, { type: "github_auth_save_result", ...res });
-      if (res.ok && res.status) broadcast({ type: "github_auth_status_result", githubAuth: res.status });
+      if (res.ok && res.status)
+        broadcast({ type: "github_auth_status_result", githubAuth: res.status });
       return;
     }
 
@@ -1443,7 +1523,7 @@ export function createControlHandler(deps: ControlDeps) {
     if (msg.type === "live_edit") {
       const snap = await readLiveEditSnapshot(msg.file);
       const events = liveFeedSince(Number(msg.since) || 0);
-      const view = loadChatView(activeChat.get(ws));
+      const view = loadChatView(activeChat.get(ws), unifiedSince(ws, activeChat.get(ws)));
       const busyNow = await isAnyIdeBusy();
       // The live stream gets every step of the turn in progress; the chat only gets prompts and replies.
       const ops = splitTurns(view.items, busyNow)
@@ -1466,14 +1546,8 @@ export function createControlHandler(deps: ControlDeps) {
     }
 
     if (typeof msg.type === "string" && msg.type.startsWith("image_")) {
-      // Built on first use, so pairing and start-up never wait on image engines.
-      imageService ??= createImageService({
-        dir: imageHostDir(deps.stateDir),
-        cloudEngines: () => defaultCloudImageEngines(deps.stateDir),
-        preset: async () => imagePreset((await readPrefs(files.prefs)).preset),
-      });
       try {
-        await imageService.handle(msg as ImageMessage, (reply) => send(ws, reply));
+        await imageServiceFor().handle(msg as ImageMessage, (reply) => send(ws, reply));
       } catch (err) {
         send(ws, { type: "image_error", reason: err instanceof Error ? err.message : String(err) });
       }
@@ -1502,6 +1576,7 @@ export function createControlHandler(deps: ControlDeps) {
       pendingBranchFrom = null;
       pendingNewChat = true;
       activeChat.delete(ws);
+      markNewChat();
       const lock = lockedRepo();
       send(ws, { type: "new_chat_ack", repo: lock.name });
       return;
@@ -1630,6 +1705,8 @@ export function createControlHandler(deps: ControlDeps) {
     }
 
     if (msg.type === "chat") {
+      // An explicit pick of "All sources" shows the full history. A poll (no id) keeps the New chat cut.
+      if (msg.id === "unified") clearNewChat();
       if (!msg.id || msg.id === "unified") activeChat.delete(ws);
       else activeChat.set(ws, msg.id);
       await pushChat(ws, activeChat.get(ws));
@@ -1824,14 +1901,16 @@ export function createControlHandler(deps: ControlDeps) {
     }
 
     if (msg.type === "workflow_run") {
-      const wf = listWorkflows().find((g) => g.id === msg.id);
+      const wfId = msg.id;
+      const wf = listWorkflows().find((g) => g.id === wfId);
       if (!wf) {
         send(ws, { type: "workflow_run_result", ok: false, error: "Workflow not found." });
         return;
       }
       const res = await executeWorkflowGraph(
         wf,
-        async (p) => (await runPoolTurn(p, { chatOnly: true, approval: "auto" })).text || "",
+        async (p) =>
+          (await runPoolTurn(p, undefined, { chatOnly: true, approval: "auto" })).text || "",
       );
       send(ws, { type: "workflow_run_result", ok: true, id: msg.id, ...res });
       return;
@@ -1966,8 +2045,16 @@ export function createControlHandler(deps: ControlDeps) {
         res = { ok: false, detail: `Reauthorization is not supported for ${legId || "unknown"}.` };
       }
       const nextSnap = await snapshotLegs();
-      send(ws, { type: "reauth_leg_result", leg: legId, ...res, ...statusPayload(nextSnap) });
-      broadcast({ type: "status", ...statusPayload(nextSnap) });
+      const nextStatus = statusReply({
+        fingerprint: deps.fingerprint,
+        snap: nextSnap,
+        ladderAa: (await liveLadders().catch(() => null)) ?? undefined,
+        remoteAccess: deps.remoteAccess?.status() ?? null,
+        releaseWatch: deps.releaseWatch?.status() ?? null,
+        remoteGist: deps.remotePublisher?.gistId() ?? null,
+      });
+      send(ws, { ...nextStatus, type: "reauth_leg_result", leg: legId, ...res });
+      broadcast(nextStatus);
       return;
     }
 
@@ -2073,8 +2160,21 @@ export function createControlHandler(deps: ControlDeps) {
       const route = detectTypographyRoute(enhanced);
       const count = Math.min(4, Math.max(1, msg.count ?? 3));
       const model = route.recommendedModel || "venice/flux-dev";
-      const out = await images
-        .generate({ prompt: enhanced, model, count, width: 1024, height: 1024 })
+      // Runs through the image service like any image_generate; its results reach the phone as they arrive.
+      const out = await imageServiceFor()
+        .handle(
+          {
+            type: "image_generate",
+            threadId: "chat",
+            prompt: enhanced,
+            model,
+            count,
+            width: 1024,
+            height: 1024,
+          },
+          (reply) => send(ws, reply),
+        )
+        .then(() => ({ ok: true }))
         .catch((err: unknown) => ({ error: err instanceof Error ? err.message : String(err) }));
       send(ws, { type: "chat_images_result", prompt: enhanced, model, count, result: out });
       return;
@@ -2138,16 +2238,14 @@ export function createControlHandler(deps: ControlDeps) {
     }
 
     if (msg.type === "adversarial_review") {
-      const diff = msg.diff ?? (await readDiff(lockedRepo().path));
+      const diff = msg.diff ?? (await readDiff(lockedRepo().path)) ?? "";
       const review = await runAdversarialReview({
         authorModel: msg.authorModel || "venice/claude-fable-5-2",
         diff,
         callReviewer: async (model, prompt) => {
-          const out = await runPoolTurn(prompt, {
-            model,
+          const out = await runPoolTurn(prompt, model, {
             chatOnly: true,
             approval: "auto",
-            effort: "low",
           });
           return out.text || "";
         },
@@ -2385,6 +2483,7 @@ export function createControlHandler(deps: ControlDeps) {
         botId: bot.id,
         text: botBody,
       });
+      pushFilesRefresh();
       send(ws, {
         type: "prompt_result",
         leg: "pool",
@@ -2527,13 +2626,36 @@ export function createControlHandler(deps: ControlDeps) {
         send(ws, { type: "error", reason: "schedule_not_found", detail: "Schedule not found." });
         return;
       }
-      const res = await executeSchedule(sched, {
-        onResult: (s, text, ok) => {
-          publishTurnNotice(`Iris · ${s.name}${ok ? "" : " (failed)"}`, text.slice(0, 180), {
-            desktop: false,
-          });
-        },
-      });
+      // A bot's thread shows the press at once and a busy marker until the run ends. The run writes its reply last.
+      const threadBotId = sched.botId;
+      if (threadBotId) {
+        noteScheduleRunStarted(threadBotId, sched.name);
+        broadcast({
+          type: "bot_thread",
+          id: threadBotId,
+          entries: readBotThread(threadBotId, 1000),
+        });
+        broadcast({ type: "bot_busy", id: threadBotId, busy: true });
+      }
+      let res: Awaited<ReturnType<typeof executeSchedule>>;
+      try {
+        res = await executeSchedule(sched, {
+          onResult: (s, text, ok) => {
+            publishTurnNotice(`Iris · ${s.name}${ok ? "" : " (failed)"}`, text.slice(0, 180), {
+              desktop: false,
+            });
+          },
+        });
+      } finally {
+        if (threadBotId) broadcast({ type: "bot_busy", id: threadBotId, busy: false });
+      }
+      if (threadBotId) {
+        broadcast({
+          type: "bot_thread",
+          id: threadBotId,
+          entries: readBotThread(threadBotId, 1000),
+        });
+      }
       broadcast({ type: "schedules_list", schedules: listSchedules() });
       send(ws, {
         type: "prompt_result",
@@ -2617,6 +2739,25 @@ export function createControlHandler(deps: ControlDeps) {
 
     if (msg.type === "prompt") {
       const trimmedPrompt = msg.text.trim();
+      if (/^\/sweep(?:\s+(all))?$/i.test(trimmedPrompt)) {
+        // `/sweep` indexes the locked repo. `/sweep all` indexes every local checkout the catalog finds.
+        const all = /^\/sweep\s+all$/i.test(trimmedPrompt);
+        const lock = lockedRepo();
+        const repos = all
+          ? (await listLocalRepoRows(lock))
+              .filter((r) => r.path)
+              .map((r) => ({ name: r.name, path: r.path as string }))
+          : [{ name: lock.name, path: lock.path }];
+        const reply = formatSweepReply(await sweepRepos(repos));
+        send(ws, {
+          type: "prompt_result",
+          leg: "iris",
+          stopReason: "end_turn",
+          text: reply,
+          detail: reply,
+        });
+        return;
+      }
       if (/^\/bot(?:\s+([\s\S]+))?$/i.test(trimmedPrompt)) {
         const arg = /^\/bot\s+([\s\S]+)$/i.exec(trimmedPrompt)?.[1]?.trim() || "list";
         let reply = "";
@@ -2926,24 +3067,7 @@ export function createControlHandler(deps: ControlDeps) {
         return;
       }
 
-      const cursorLeft = snap.usage.products.find((p) => p.id === "cursor")?.d7Left ?? null;
-      const groups = snap.antiGroups;
-      const poolLeg = snap.legs.find((l) => l.id === "pool" && l.connected);
-      const poolProd = snap.usage.products.find((p) => p.id === "venice" || p.id === "pool");
-      const veniceLeg = snap.legs.find((l) => l.id === "venice" && l.connected);
-      const quota = {
-        cursorLeft,
-        groups,
-        claudeOn: snap.legs.some((l) => l.id === "claude" && l.connected),
-        antiOn: snap.legs.some((l) => l.id === "antigravity" && l.connected),
-        grokOn: snap.legs.some((l) => l.id === "grok" && l.connected),
-        poolOn: Boolean(veniceLeg || poolLeg),
-        poolLeft: poolProd?.d7Left ?? null,
-        poolModel: veniceLeg?.model ?? poolLeg?.model ?? null,
-        poolModels: snap.poolModels,
-        poolPrivacy: openRouterPrivacyFrom(readPoolConfig()?.privacy),
-        creditsOut: creditHolds(Date.now()),
-      };
+      const quota = ladderQuotaFrom(snap);
       const prefsNow = await readPrefs(files.prefs);
       const approvalNow = parseApprovalLevel(prefsNow.approval) ?? DEFAULT_APPROVAL_LEVEL;
       const triageTurbo = !prepared.readOnly && (prepared.useSandbox || approvalNow === "turbo");
@@ -3005,11 +3129,13 @@ export function createControlHandler(deps: ControlDeps) {
         Array.isArray(msg.skills) && msg.skills.length
           ? `${formatSkillsPrompt(msg.skills.map(String), lockedRepo().path)}\n\n`
           : "";
-      let prompt = `${activeSkillsBlock}${withHandoff(routed.sentText, activeChat.get(ws))}`;
+      let prompt = `${activeSkillsBlock}${withHandoff(routed.sentText, activeChat.get(ws), unifiedSince(ws, activeChat.get(ws)))}`;
       const tokenHandoffs: TokenHandoff[] = [];
       // Every fallback is ordered by the route's AA category ladder, the same source as the first pick.
       const aaForRoute = aaScoresFor(routed.aaCategory, aaLadders);
-      const startTier = (routed.preset === "manual" ? "max" : (routed.preset ?? "max")) as Tier;
+      const startTier = (
+        routed.preset === "manual" ? "expensive" : (routed.preset ?? "expensive")
+      ) as Tier;
       // A Manual pick is the user's own choice, so only Auto and the presets drop models from switched-off tiers.
       const tierOn = (m: LadderModel) =>
         routed.mode === "manual" || !disabledTiers.includes(m.level);
@@ -3058,7 +3184,12 @@ export function createControlHandler(deps: ControlDeps) {
           refusedModels.add(id);
         }
         tokenHandoffs.splice(0, tokenHandoffs.length, ...plan.handoffs);
-        if (plan.prompt) prompt = withHandoff(plan.prompt, activeChat.get(ws));
+        if (plan.prompt)
+          prompt = withHandoff(
+            plan.prompt,
+            activeChat.get(ws),
+            unifiedSince(ws, activeChat.get(ws)),
+          );
         const nextPick = order.find((m) => !dead.has(m.leg) && !refusedModels.has(m.id));
         const noteText = nextPick ? `${plan.note} Next: ${nextPick.label}.` : plan.note;
         streamLegStep(streamId, { kind: "note", text: noteText, at: Date.now() });
@@ -3129,15 +3260,27 @@ export function createControlHandler(deps: ControlDeps) {
                   ? `${pick.label} is running in sandbox worktree…`
                   : `${pick.label} is working…`,
               );
+              // The Claude CLI takes text only, so each attached image is written to disk and its path is named in the prompt.
+              const attachDir = chatAttachmentDir(imageHostDir(deps.stateDir));
+              const saved = saveChatImages(msg.images, attachDir);
+              const attachedPaths = saved.paths;
+              chatLog.info("chat images", {
+                leg: "claude",
+                received: msg.images?.length ?? 0,
+                saved: attachedPaths.length,
+                skipped: saved.skipped,
+              });
+              const claudePrompt = `${prompt}${attachedImagesNote(attachedPaths)}${skippedImagesNote(saved.skipped)}`;
               const runClaudeIn = (cwdPath: string) =>
                 runClaudeTurn(
-                  prompt,
+                  claudePrompt,
                   async (text, resume) => {
                     const session = new ClaudeSession({
                       runtime: createCliClaudeRuntime(),
                       model,
                       cwd: cwdPath,
                       permissionMode,
+                      ...(attachedPaths.length ? { addDirs: [attachDir] } : {}),
                       ...(resume ? { resume } : {}),
                     });
                     const run = await session.run(text);
@@ -3174,12 +3317,17 @@ export function createControlHandler(deps: ControlDeps) {
               if (!claudeStopped && replyHitTokenLimit(finalText, out.stopReason)) {
                 throw new Error(finalText || `Model hit ${out.stopReason}`);
               }
-              rememberTurn("claude", msg.text, finalText || out.stopReason, {
-                startedAt: turnStartedAt,
-                model: pick.label,
-                effort: pick.effort || pick.level,
-                chatId: activeChat.get(ws),
-              });
+              rememberTurn(
+                "claude",
+                withImageTag(msg.text, attachedPaths.length),
+                finalText || out.stopReason,
+                {
+                  startedAt: turnStartedAt,
+                  model: pick.label,
+                  effort: pick.effort || pick.level,
+                  chatId: activeChat.get(ws),
+                },
+              );
               send(ws, {
                 type: "prompt_result",
                 leg: "claude",
@@ -3378,6 +3526,9 @@ export function createControlHandler(deps: ControlDeps) {
               setPromptStage(`${pick.label} is working…`);
               // Set once a tool runs. A quota notice after that is reported, not run again elsewhere.
               let ranTools = false;
+              if (msg.images?.length) {
+                chatLog.warn("images not sent to CLI leg", { leg, received: msg.images.length });
+              }
               const out = await runCliPrompt({
                 spec,
                 level: approval,

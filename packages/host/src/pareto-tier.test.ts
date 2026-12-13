@@ -4,18 +4,18 @@ import { canonicalModelKey } from "./benchmark-ladder.js";
 import { tierCandidates, type RankedBotModel } from "./bot-router.js";
 import type { LadderModel } from "./model-ladder.js";
 
-describe("Pareto tier dominance (never pick weaker higher band over stronger lower band)", () => {
-  it("excludes performance models that score below the best balanced model in buildLadderPlan", () => {
+describe("routing ladder lists every funded tier, even when a cheaper tier scores higher", () => {
+  it("keeps the models that were Performance in Balanced, ordered by score", () => {
     const models: LadderModel[] = [
       { id: "m-bal", label: "Balanced Star", leg: "pool", level: "balanced", remainingPct: 100 },
       {
         id: "m-perf",
         label: "Performance Lag",
         leg: "pool",
-        level: "performance",
+        level: "balanced",
         remainingPct: 100,
       },
-      { id: "m-max", label: "Max Star", leg: "pool", level: "max", remainingPct: 100 },
+      { id: "m-max", label: "Max Star", leg: "pool", level: "expensive", remainingPct: 100 },
     ] as LadderModel[];
     const ladders = {
       aa_coding_agent: {
@@ -26,14 +26,12 @@ describe("Pareto tier dominance (never pick weaker higher band over stronger low
     };
     const plan = buildLadderPlan(models, ladders as never);
     const bal = plan.tiers.find((t) => t.tier === "balanced")?.models || [];
-    const perf = plan.tiers.find((t) => t.tier === "performance")?.models || [];
-    const max = plan.tiers.find((t) => t.tier === "max")?.models || [];
-    expect(bal.map((m) => m.id)).toEqual(["m-bal"]);
-    expect(perf).toEqual([]);
+    const max = plan.tiers.find((t) => t.tier === "expensive")?.models || [];
+    expect(bal.map((m) => m.id)).toEqual(["m-bal", "m-perf"]);
     expect(max.map((m) => m.id)).toEqual(["m-max"]);
   });
 
-  it("shifts tierCandidates down to balanced when balanced outscores performance", () => {
+  it("orders the Balanced band by score, with no separate Performance band", () => {
     const ranked: RankedBotModel[] = [
       {
         modelId: "pool:bal",
@@ -51,11 +49,11 @@ describe("Pareto tier dominance (never pick weaker higher band over stronger low
         score: 75,
         costOutPerM: 5,
         signals: [],
-        band: "performance",
+        band: "balanced",
       },
     ];
-    const picked = tierCandidates(ranked, "performance");
+    const picked = tierCandidates(ranked, "balanced");
     expect(picked.band).toBe("balanced");
-    expect(picked.list.map((m) => m.modelId)).toEqual(["pool:bal"]);
+    expect(picked.list.map((m) => m.modelId)).toEqual(["pool:bal", "pool:perf"]);
   });
 });

@@ -19,7 +19,7 @@
 
 **Self-hosted phone remote for coding agents.** The host runs on your computer. The Android app, the PWA and the desktop app for Windows are the screens you use: the phone for the first two, the window on your computer for the third. Each prompt is routed by a rules-based classifier, and the phone shows an estimated cost for it.
 
-Iris has no account of its own and no hosted backend. It contacts GitHub only for the release watch (opt-in) and for the secret gist that holds the tunnel address. It contacts Cloudflare only while the tunnel is on.
+Iris has no account of its own and no hosted backend. It contacts GitHub to check for a new Iris release (at launch and every 24 hours; it asks before it downloads anything), for the release watch (opt-in), and for the secret gist that holds the tunnel address. Bot connectors reach mail, calendars and GitHub only with credentials you add yourself. It contacts Cloudflare only while the tunnel is on.
 
 ## Recommended Setup: One Credit Pool, Maximum Models
 
@@ -47,6 +47,15 @@ Iris works best with **Venice + LiteLLM + OpenCode**.
 - Previews a slash command above the text box as you type it, and lists every command, with its meaning, in a Glossary in Settings.
 - Keeps the screen awake while the app is open (Keep awake), and plays a haptic on the Android app for each kind of event, with a select tick for each Settings pick.
 - Watches GitHub for new releases of the repos you open, only when you switch Release watch on in Settings. It is off until you do.
+- **Bots.** Owner-only assistants that run on the PC and talk to you from the phone. Each has a persona, an optional pinned model, a chat or repo mode, a web-search switch, an approval level and a reply tier. Chat bots get the connector tools below.
+- **Connectors for bots.** Search mail (Thunderbird, Gmail), read and add calendar events (Google Calendar, plus a read-only Continuum `.ics` export), and read your PRs and issues through the `gh` CLI. Reads run at Ask. A mail draft is saved unsent, and a new event waits for your approval. Setup is one file, `connectors.json`, that the host reads on each call.
+- **Routines.** Scheduled bot runs and triggers, polled by the host every 30 seconds, with a cheap model that decides whether a run is needed. The phone has an editor for them.
+- **Browser reads and actions.** The host can read a page from a domain you allow, and act on it, with each step going through the same approval ladder. Built, but not yet offered to the bots.
+- **Desktop dictation (Windows).** A mic button in the desktop composer turns speech into text, with the recognizer running on the PC.
+- **App updates.** Checks for a new release at launch and every 24 hours, asks before it downloads or installs, and keeps your data.
+- **Opt-in crash reports and feedback.** Crashes are kept in a local queue, sanitised before they are saved. Nothing is sent without your action.
+- **Cloud Mode (planned).** The phone will default to Local, and can switch to cloud or auto paths for when the PC host is unreachable. The mode model is built. Routing and the cloud adapters are not.
+- **Self-healing tunnel address.** When the saved routes fail, the phone reads the current tunnel address from the sealed gist. After a new build is installed, it reads the gist in full instead of trusting a cached "unchanged" answer.
 
 ## Status
 
@@ -70,6 +79,15 @@ Each claim below is checked by the file in its last column. Status words: **Buil
 | The Live view ends each run with a settled line, and has a jump-to-end control | Built. Device checks open | [live-view-full-output.md](docs/features/live-view-full-output.md) |
 | Keep awake and sounds are switches in Permissions, and both stay on until turned off | Built. Device checks open | [keep-awake.md](docs/features/keep-awake.md) |
 | The pool's LiteLLM listens on 127.0.0.1 only, and pool keys stay in LiteLLM | Built | `packages/pool/src/litellm.ts` |
+| Bots answer in chat and run on schedules, with the approval level and reply tier each owner sets | Built. Phase 0 safety and speed items are open | [bots.md](docs/features/bots.md) |
+| Bot connectors: mail search and drafts, Gmail, calendar, and GitHub reads. Each needs your own credentials | Built and tested. Live accounts not yet checked | [bot-connectors.md](docs/features/bot-connectors.md) |
+| Routines: scheduled runs and polled triggers, with a phone editor | Built. Phone editor device check open | [routines.md](docs/features/routines.md) |
+| Browser read and act, with a domain allowlist and the approval ladder | Built and tested. Not connected to bots yet | [browser-read.md](docs/features/browser-read.md) |
+| Cloud Mode: the Local, Cloud and Auto model, with confirmation and persistence | Built and tested. Routing, adapters and host-offline detection not built | [cloud-mode.md](docs/features/cloud-mode.md) |
+| Windows desktop dictation into the composer | Built. Device checks open | [desktop-dictation.md](docs/features/desktop-dictation.md) |
+| App updates: launch and daily check, asks before download, keeps user data | Built and tested | [app-updates.md](docs/features/app-updates.md) |
+| Crash capture is opt-in, sanitised, and never auto-sends | Built and tested | [crash-capture.md](docs/features/crash-capture.md) |
+| After a new build the phone re-reads the tunnel address from the gist in full | Built and unit-tested. Device check after an update open | [remote-access.md](docs/features/remote-access.md) |
 | Second-stage classifier for unclear prompts | Not wired | `packages/router/src/stage2.ts` |
 | Ledger that learns from estimate-versus-actual cost | Not wired | `packages/ledger/src/calibration.ts` |
 The sprint board is `BUILD_PLAN.md`. Each feature doc in `docs/features/` lists its own open checks.

@@ -20,9 +20,8 @@ const PRESETS = [
   { id: "auto", label: "Auto", hint: "Pick the model from the task" },
   { id: "manual", label: "Manual", hint: "Pick any model yourself" },
   { id: "savings", label: "Savings", hint: "Under $1.50 per M output tokens (AA)" },
-  { id: "balanced", label: "Balanced", hint: "$1.50 to $3.49 per M output tokens (AA)" },
-  { id: "performance", label: "Performance", hint: "$3.50 to $4.99 per M output tokens (AA)" },
-  { id: "max", label: "Max", hint: "$5.00 and up per M output tokens (AA)" },
+  { id: "balanced", label: "Balanced", hint: "$1.50 to $4.99 per M output tokens (AA)" },
+  { id: "expensive", label: "Expensive", hint: "$5.00 and up per M output tokens (AA)" },
 ];
 
 /** Grok ladder fallback when host has not sent inventory yet. No scores here: the host's AA scores decide the order. */
@@ -36,8 +35,7 @@ export const GROK_MODELS = [
 const PRESET_MODEL = {
   savings: "grok-4.7:low",
   balanced: "grok-4.7:medium",
-  performance: "grok-4.7:high",
-  max: "grok-4.7:xhigh",
+  expensive: "grok-4.7:xhigh",
 };
 
 const esc = (s) =>
@@ -89,7 +87,7 @@ export function modelShortLabel(id) {
   return m ? `Grok · ${m[1].toLowerCase()}` : s;
 }
 
-/** Model Performance mode would highlight (before/after Stage1). */
+/** The model a tier mode would highlight (before/after Stage1). */
 export function autoModelForPreset(preset, lastAuto, _activeLeg, models) {
   if (lastAuto && preset === "auto") return lastAuto;
   const funded = (models || []).filter((m) => (m.remainingPct ?? 100) > 0);
@@ -201,7 +199,7 @@ export function showLocalInstallModal(modelId) {
 const LEG_WIZARDS = {
   venice: {
     title: "Venice + LiteLLM + OpenCode (Recommended)",
-    desc: "One credit pool for Claude, Gemini, Grok, DeepSeek, Qwen, GLM, Kimi, and MiniMax — 0% gateway fee and real usage tracking.",
+    desc: "One credit pool for Claude, Gemini, Grok, DeepSeek, Qwen, GLM, Kimi, and MiniMax M3/M4 — 0% gateway fee and real usage tracking.",
     links: [
       ["1. Open Venice", "https://venice.ai"],
       ["API Key Guide", "https://docs.venice.ai/guides/getting-started/generating-api-key"],
@@ -615,7 +613,7 @@ export function showModelSheet(
     return `<button type="button" class="opt${cur ? " primary" : ""}" style="display:inline-flex;width:auto;padding:4px 10px;margin:2px" data-leg-pill="${k}">${lbl}${k === "all" ? "" : ` (${cnt})`}</button>`;
   }).join("");
   const hint = locked
-    ? `<p class="hint">Performance manages the model. Switch to Manual to unlock every option.</p><button type="button" class="opt primary" data-act="manual"><span class="lbl">Switch to Manual</span></button>`
+    ? `<p class="hint">A routing tier manages the model. Switch to Manual to unlock every option.</p><button type="button" class="opt primary" data-act="manual"><span class="lbl">Switch to Manual</span></button>`
     : `<p class="hint">Models with tokens left, best benchmark first. Tiers you switched off stay hidden.</p>`;
   const controls = `<div style="margin:6px 0">${legTabs}</div><input id="modelSearchInput" type="search" placeholder="Search Claude, GPT-6.2, DeepSeek, Qwen, Gemini…" style="width:100%;margin:4px 0 8px;padding:7px 10px;border-radius:8px;border:1px solid #3c3c3c;background:#1e1e1e;color:#e5e5e5" />`;
   openSheet(`<h3>Model${locked ? " · Auto" : ""}</h3>${hint}${controls}<div id="modelRowsWrap">${ranked.map(rowHtml).join("")}</div>${closeButtonHtml()}`);

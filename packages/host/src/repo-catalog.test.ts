@@ -1,8 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { parseRepoRoots } from "./repo-catalog.js";
 import { historyForRepo } from "./unified-chat.js";
 import { repoMismatches } from "./ide-windows.js";
 import { setLockedRepo } from "./workspace-lock.js";
@@ -49,4 +50,24 @@ describe("set lock writes workspace.json", () => {
     );
     expect(lock.name).toBe(repo.split(/[\\/]/).pop());
   });
+});
+
+describe("IRIS_REPO_ROOTS adds folders to scan for checkouts", () => {
+  it("reads nothing when the variable is unset or empty", () => {
+    expect(parseRepoRoots(undefined)).toEqual([]);
+    expect(parseRepoRoots("")).toEqual([]);
+  });
+
+  it("splits on the OS path separator and drops blank entries", () => {
+    // Use paths without a drive letter: on Windows "D:" carries its own colon, and on POSIX the delimiter is ":".
+    const raw = ["/work/one", " ", "/code/two "].join(delimiter) + delimiter;
+    expect(parseRepoRoots(raw)).toEqual(["/work/one", "/code/two"]);
+  });
+
+  it.skipIf(process.platform !== "win32")(
+    "keeps Windows drive letters intact when ';' separates the entries",
+    () => {
+      expect(parseRepoRoots("D:/Work;E:/Code")).toEqual(["D:/Work", "E:/Code"]);
+    },
+  );
 });

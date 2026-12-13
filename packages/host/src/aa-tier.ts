@@ -1,48 +1,40 @@
 import { AA_CODING_MODELS } from "./aa-prices.js";
 import { canonicalModelKey } from "./benchmark-ladder.js";
 
-export type AaTier = "max" | "performance" | "balanced" | "savings";
+/** The three routing tiers, cheapest first in the names: savings, balanced, expensive. */
+export type AaTier = "expensive" | "balanced" | "savings";
 
 /**
  * AA output-price floors, in USD per million tokens. The same floors as the settings chart's price bands, so a model
  * sits in the same band on the chart and in the ladder.
  */
-export const AA_BAND_FLOORS = { max: 5, performance: 3.5, balanced: 1.5 } as const;
+export const AA_BAND_FLOORS = { expensive: 5, balanced: 1.5 } as const;
 
+/**
+ * The tier for an AA output price. Performance is gone: its models at $3.50 to $4.99 sit in Balanced, and $5 and up is
+ * Expensive (the old Max band).
+ */
 export function bandForOutputPrice(price: number): AaTier {
-  if (price >= AA_BAND_FLOORS.max) return "max";
-  if (price >= AA_BAND_FLOORS.performance) return "performance";
+  if (price >= AA_BAND_FLOORS.expensive) return "expensive";
   if (price >= AA_BAND_FLOORS.balanced) return "balanced";
   return "savings";
 }
 
-const EFFORT_TIER: Readonly<Record<string, AaTier>> = {
-  minimal: "savings",
-  low: "savings",
-  medium: "balanced",
-  high: "performance",
-  xhigh: "max",
-  max: "max",
-};
-
 const NAME_TIER: ReadonlyArray<[RegExp, AaTier]> = [
   [/flash|mini|nano|lite|haiku|3b|7b/i, "savings"],
-  [/opus|fable|ultra|pro|max|astra|terra/i, "performance"],
+  // Frontier-sounding names were Performance before the collapse, and Performance is now Balanced. "Pro" is too
+  // generic to mean Expensive: DeepSeek V4 Pro is priced at $3.96.
+  [/opus|fable|ultra|pro|max|astra|terra/i, "balanced"],
 ];
 
-/** The price lookup key: the canonical name, without a trailing effort word, so "Opus 5.5 High" finds "Opus 5.5". */
+/**
+ * The price lookup key: the canonical name. A trailing effort word is dropped only when the full name is not an AA
+ * model, so "Opus 5.5 High" finds "Opus 5.5" while "Qwen 3.8 Max" keeps its own key.
+ */
 function priceKey(text: string): string {
-  return canonicalModelKey(text).replace(/ (minimal|low|medium|high|xhigh|max)$/, "");
-}
-
-/** The last word of a label or id: "high" in "Grok 4.7 · high" or "grok-4.7:high". */
-function lastWord(text: string): string {
-  return (
-    text
-      .split(/[:·\s]+/)
-      .filter(Boolean)
-      .pop() ?? ""
-  ).toLowerCase();
+  const full = canonicalModelKey(text);
+  if (AA_CODING_MODELS[full]) return full;
+  return full.replace(/ (minimal|low|medium|high|xhigh|max)$/, "");
 }
 
 /** The AA output price (USD per million tokens) for a model, or undefined when AA does not price it. Label first, then id. */
@@ -63,16 +55,23 @@ export function aaStaticScoreOf(model: { id: string; label: string }): number | 
   return undefined;
 }
 
-/** A model AA does not price is tiered by its effort word, else by its name. Balanced is the last resort. */
+/**
+ * A model AA does not price is tiered by its name alone. The effort word is not read here, so "Haiku 5.5 · max" stays
+ * Savings. Balanced is the last resort.
+ */
 function unpricedTier(model: { id: string; label: string }): AaTier {
   for (const text of [model.label, model.id]) {
-    const effort = EFFORT_TIER[lastWord(text)];
-    if (effort) return effort;
-  }
-  for (const text of [model.label, model.id]) {
-    for (const [pattern, tier] of NAME_TIER) if (pattern.test(text)) return tier;
+    const name = withoutEffort(text);
+    for (const [pattern, tier] of NAME_TIER) if (pattern.test(name)) return tier;
   }
   return "balanced";
+}
+
+const EFFORT_SUFFIX = /(\s·\s|:)(minimal|low|medium|high|xhigh|max)$/i;
+
+/** The name without a trailing effort word ("· max" or ":max"), so "max" in "Mystery · max" is not read as a name. */
+function withoutEffort(text: string): string {
+  return text.replace(EFFORT_SUFFIX, "");
 }
 
 /**

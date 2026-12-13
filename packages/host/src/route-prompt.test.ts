@@ -38,7 +38,7 @@ describe("routePrompt", () => {
   it("uses an Antigravity model before Grok when that group has quota", () => {
     const r = routePrompt({
       text: "fix the typo in the readme title",
-      preset: "max",
+      preset: "expensive",
       quota: {
         cursorLeft: 40,
         groups: { "ag-claudegpt": 80, "ag-gemini": 70 },
@@ -54,7 +54,7 @@ describe("routePrompt", () => {
   it("uses Grok when Claude is not signed in", () => {
     const r = routePrompt({
       text: "fix the typo in the readme title",
-      preset: "max",
+      preset: "expensive",
       quota: { cursorLeft: 40, groups: {}, claudeOn: false, antiOn: false },
     });
     expect(r.pick.leg).toBe("cursor");
@@ -64,7 +64,7 @@ describe("routePrompt", () => {
   it("drops to the next leg when Cursor quota is gone", () => {
     const r = routePrompt({
       text: "fix the typo in the readme title",
-      preset: "max",
+      preset: "expensive",
       quota: { cursorLeft: 0, groups: { "ag-argon": 40 }, claudeOn: true, antiOn: true },
     });
     expect(r.pick.leg).toBe("claude");
@@ -79,16 +79,16 @@ describe("routePrompt", () => {
     });
     expect(easy.mode).toBe("auto");
     expect(easy.stage1).not.toBeNull();
-    expect(["savings", "balanced", "performance", "max"]).toContain(hard.preset);
+    expect(["savings", "balanced", "balanced", "expensive"]).toContain(hard.preset);
   });
 
   it("maps Max ceiling with hard prompt toward xhigh when Stage1 escalates", () => {
     const r = routePrompt({
       text: "architect a full rewrite of the multi-agent routing system with complex migrations",
-      preset: "max",
+      preset: "expensive",
     });
     expect(r.mode).toBe("auto");
-    expect(["performance", "max", "balanced"]).toContain(r.preset);
+    expect(["balanced", "expensive", "balanced"]).toContain(r.preset);
     expect(r.pick.id).toMatch(/sonnet|opus|fable/i);
   });
 
@@ -106,7 +106,7 @@ describe("routePrompt", () => {
   it("picks the frontier model with tokens left, then the next model down", () => {
     const emptyFrontier = routePrompt({
       text: "architect a full rewrite of the multi-agent routing system with complex migrations",
-      preset: "max",
+      preset: "expensive",
       quota: {
         cursorLeft: 0,
         groups: {},
@@ -161,7 +161,7 @@ describe("routePrompt", () => {
     expect(r.pick.level).toBe("savings");
   });
 
-  it("sends a balanced Auto prompt to a funded balanced-band model, not to a Max-band Sonnet", () => {
+  it("sends a balanced Auto prompt to a funded balanced-band model, not to a Expensive-band Sonnet", () => {
     const r = routePrompt({
       text: "Add the repo name to each row in the history sheet",
       preset: "auto",
@@ -182,7 +182,7 @@ describe("routePrompt", () => {
         ],
       },
     });
-    // AA prices Sonnet 5.5 at $10/M, the Max band, so it is not a balanced pick.
+    // AA prices Sonnet 5.5 at $10/M, the Expensive band, so it is not a balanced pick.
     expect(r.pick.level).toBe("balanced");
     expect(r.pick.id).not.toMatch(/sonnet/i);
   });
@@ -208,24 +208,24 @@ describe("routePrompt", () => {
   });
 
   it("keeps the Max tier when Max is picked, even for a trivial prompt", () => {
-    const r = routePrompt({ text: TRIVIAL_PROMPT, preset: "max", quota: FULL_QUOTA });
+    const r = routePrompt({ text: TRIVIAL_PROMPT, preset: "expensive", quota: FULL_QUOTA });
     expect(r.pick.id).toBe("claude:fable-5.2");
-    expect(r.preset).toBe("max");
+    expect(r.preset).toBe("expensive");
   });
 
   it("falls back to Antigravity Opus 5.5 High after Fable when Max is picked", () => {
-    const r = routePrompt({ text: TRIVIAL_PROMPT, preset: "max", quota: FULL_QUOTA });
-    const fallbacks = fallbackOrder(r.preset ?? "max", FULL_QUOTA).filter(
+    const r = routePrompt({ text: TRIVIAL_PROMPT, preset: "expensive", quota: FULL_QUOTA });
+    const fallbacks = fallbackOrder(r.preset ?? "expensive", FULL_QUOTA).filter(
       (m) => m.id !== r.pick.id,
     );
-    // After Fable, AA's next best Max-band model is Gemini 4 Neon (54.0), ahead of Opus 5.5 High (53.2).
+    // After Fable, AA's next best Expensive-band model is Gemini 4 Neon (54.0), ahead of Opus 5.5 High (53.2).
     expect(fallbacks[0]?.id).toBe("ag:gemini-4-neon");
   });
 
   it("runs a Max prompt on Antigravity when Claude is not signed in and Cursor is out", () => {
     const r = routePrompt({
       text: TRIVIAL_PROMPT,
-      preset: "max",
+      preset: "expensive",
       quota: {
         cursorLeft: 0,
         groups: { "ag-claudegpt": 100 },
@@ -296,8 +296,8 @@ describe("routePrompt", () => {
     // Claude Code native CLI beats Antigravity and Venice Pool
     const r1 = routePrompt({
       text: "Refactor the sidebar component",
-      // Sonnet 5.5 is in the Max band by AA price, so the Max preset is the one that reaches it.
-      preset: "max",
+      // Sonnet 5.5 is in the Expensive band by AA price, so the Expensive preset is the one that reaches it.
+      preset: "expensive",
       aaLadders,
       quota: {
         cursorLeft: 0,
@@ -315,7 +315,7 @@ describe("routePrompt", () => {
     // Once Claude Code is out, Antigravity native CLI still beats Venice Pool (even at 20% vs 100%)
     const r2 = routePrompt({
       text: "Refactor the sidebar component",
-      preset: "max",
+      preset: "expensive",
       aaLadders,
       quota: {
         cursorLeft: 0,
@@ -333,7 +333,7 @@ describe("routePrompt", () => {
     // Once all native CLIs are exhausted, falls back to Venice Pool
     const r3 = routePrompt({
       text: "Refactor the sidebar component",
-      preset: "max",
+      preset: "expensive",
       aaLadders,
       quota: {
         cursorLeft: 0,
@@ -353,7 +353,7 @@ describe("routePrompt", () => {
     const r = routePrompt({
       text: "Optimize the graph traversal algorithm",
       preset: "auto",
-      triage: { category: "aa_frontiercode", tier: "performance" },
+      triage: { category: "aa_frontiercode", tier: "balanced" },
       aaLadders: {
         aa_frontiercode: {
           "deepseek v4 pro": 78,
@@ -363,8 +363,8 @@ describe("routePrompt", () => {
       quota: {
         cursorLeft: 100,
         groups: { "ag-claudegpt": 100, "ag-gemini": 100 },
-        claudeOn: true,
-        antiOn: true,
+        claudeOn: false,
+        antiOn: false,
         poolOn: true,
         poolLeft: 100,
         poolModels: ["venice/deepseek-v4-pro"],

@@ -41,6 +41,8 @@ const fakeFetch = vi.fn(
     init?: Parameters<typeof fetch>[1],
   ): Promise<Response> => {
     if (String(input).endsWith("/v1/models")) return json({ data: [{ id: "venice/good" }] });
+    // A free bot's browser tool probes the local debug ports. Those are not model calls: no browser is open here.
+    if (String(input).endsWith("/json/list")) return new Response("", { status: 404 });
     const body = JSON.parse(String(init?.body ?? "{}")) as {
       model: string;
       tools?: unknown[];

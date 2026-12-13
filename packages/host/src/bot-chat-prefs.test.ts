@@ -40,13 +40,13 @@ describe("resolveBotChatPolicy", () => {
     });
   });
 
-  it("skips Max and Performance when Chat has them off", () => {
+  it("skips Expensive when Chat has it off (saved under its old name, max)", () => {
     writeFileSync(
       join(root, "ui-prefs.json"),
       JSON.stringify({
         approval: "turbo",
         preset: "auto",
-        disabledTiers: ["max", "performance"],
+        disabledTiers: ["max"],
       }),
     );
     const bot = saveBot({
@@ -55,8 +55,8 @@ describe("resolveBotChatPolicy", () => {
       replyTier: "max",
     });
     const policy = resolveBotChatPolicy(bot);
-    expect(policy.disabledTiers).toEqual(["performance", "max"]);
-    // Max is off, so the floor snaps down to Balanced (Performance also off).
+    expect(policy.disabledTiers).toEqual(["expensive"]);
+    // Expensive is off, so the floor snaps down to Balanced.
     expect(policy.tier).toBe("balanced");
     expect(policy.approval).toBe("turbo");
   });

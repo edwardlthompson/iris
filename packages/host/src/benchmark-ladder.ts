@@ -212,17 +212,30 @@ const AA_CATEGORY_METRICS: Record<AaRoutingCategory, Set<string>> = {
 
 /** Normalize any model label/id (e.g. "Anthropic: Claude Opus 5.5", "Venice · DeepSeek V4 Pro", "pool:venice/claude-sonnet-5-5") to a canonical key. */
 export function canonicalModelKey(name: string): string {
-  return String(name || "")
-    .toLowerCase()
-    .replace(/^(venice|openrouter|antigravity|grok\s+build|litellm\s+pool)\s*·\s*/i, "")
-    .replace(
-      /^(?:(venice|openrouter|pool|claude|ag|cursor|grok|openai|anthropic|google|deepseek|meta|qwen|z-ai|mistralai|moonshotai|minimax)[/:]\s*)+/i,
-      "",
-    )
-    .replace(/^[^:]+:\s*/, "")
-    .replace(/\s*·\s*(low|medium|high|xhigh|max|minimal)$/i, "")
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
+  return (
+    String(name || "")
+      .toLowerCase()
+      .replace(/^(venice|openrouter|antigravity|grok\s+build|litellm\s+pool)\s*·\s*/i, "")
+      .replace(
+        /^(?:(venice|openrouter|pool|claude|ag|cursor|grok|openai|anthropic|google|deepseek|meta|qwen|z-ai|mistralai|moonshotai|minimax)[/:]\s*)+/i,
+        "",
+      )
+      // Venice writes its vendor with a hyphen ("z-ai-glm-5-3", "openai-gpt-54"); AA writes it with a colon.
+      .replace(/^(?:(z-ai|zai-org|openai|google|xiaomi)-)+/, "")
+      // Venice writes GPT 5.4 as "gpt-54": split the two digits, so it meets AA "GPT-5.4".
+      .replace(/\bgpt-(\d)(\d)\b/g, "gpt-$1-$2")
+      .replace(/^[^:]+:\s*/, "")
+      .replace(/\s*·\s*(low|medium|high|xhigh|max|minimal)$/i, "")
+      // AA marks a build with a parenthesised date: "Qwen3.8 Max (0902)" is the model Venice lists as "qwen-3-8-max".
+      .replace(/\s*\(\d{4}\)\s*$/, "")
+      .replace(/[^a-z0-9]+/g, " ")
+      // "qwen3" (AA) and "qwen-3" (Venice) both become "qwen 3", so the two names meet on one key.
+      .replace(/([a-z])(\d)/g, "$1 $2")
+      .replace(/\s+/g, " ")
+      .trim()
+      // Trailing words that name the same weights: an instruct or "-it" build, or a faster serving of the same model.
+      .replace(/(?: (?:instruct|it|fast|ultrafast|highspeed|api))+$/, "")
+  );
 }
 
 const SIGNAL_RULES: Array<{ cat: AaRoutingCategory; weight: number; re: RegExp; tag: string }> = [

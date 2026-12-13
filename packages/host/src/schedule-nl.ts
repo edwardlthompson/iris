@@ -63,7 +63,7 @@ export interface RunHistoryEntry {
   botId: string;
   at: number;
   summary: string;
-  diff?: string;
+  diff?: string | undefined;
 }
 
 function historyFile(): string {

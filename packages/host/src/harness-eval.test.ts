@@ -2,7 +2,8 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { compactMessages, type CompactableMessage } from "./pool-compact.js";
 import { compressToolOutput } from "./pool-output.js";
 import { detectFastVerifyCommand } from "./pool-verify.js";
@@ -86,6 +87,32 @@ vi.mock("./pool-stream.js", () => ({
 import { editLockedFileEdits } from "./pool-agent-tools.js";
 import { runPoolTurn } from "./pool-runtime.js";
 
+// The pool config is written here, so the suite never reads the developer's ~/.iris or a Venice key from the shell.
+let savedHome: string | undefined;
+let savedVenice: string | undefined;
+beforeEach(() => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "iris-harness-home-"));
+  fs.writeFileSync(
+    path.join(home, "pool.json"),
+    JSON.stringify({
+      enabled: true,
+      proxyUrl: "http://127.0.0.1:9",
+      defaultModel: "venice/qwen3-5",
+    }),
+  );
+  fs.writeFileSync(path.join(home, "litellm.env"), "LITELLM_MASTER_KEY=sk-iris-harness-test\n");
+  savedHome = process.env.IRIS_HOME;
+  savedVenice = process.env.VENICE_API_KEY;
+  process.env.IRIS_HOME = home;
+  delete process.env.VENICE_API_KEY;
+});
+afterEach(() => {
+  if (savedHome === undefined) delete process.env.IRIS_HOME;
+  else process.env.IRIS_HOME = savedHome;
+  if (savedVenice === undefined) delete process.env.VENICE_API_KEY;
+  else process.env.VENICE_API_KEY = savedVenice;
+});
+
 describe("iris agent harness eval suite", () => {
   it("completes regex grep + parallel distinct-file edits in 3 steps", async () => {
     evalState.repoDir = fs.mkdtempSync(path.join(os.tmpdir(), "iris-eval-"));
@@ -164,7 +191,8 @@ describe("iris agent harness eval suite", () => {
   });
 
   it("selects scoped eslint verify command for changed JS files", () => {
-    const cmd = detectFastVerifyCommand(["apps/phone/www/boot.js"], "C:\\Users\\edwar\\Iris");
+    const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
+    const cmd = detectFastVerifyCommand(["apps/phone/www/boot.js"], repoRoot);
     expect(cmd).toContain("eslint");
     expect(cmd).toContain("apps/phone/www/boot.js");
   });

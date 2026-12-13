@@ -66,6 +66,7 @@ import { readBotThread } from "./bot-threads.js";
 import { appendRepoMemory } from "./repo-memory.js";
 import { findSymbolInRepo, prefetchRelevantContext } from "./symbol-index.js";
 import { lockedRepo } from "./workspace-lock.js";
+import { externalWriteRefusal } from "./cross-repo.js";
 import { BOT_TOOLS, BOT_TOOL_NOTE } from "./bot-tool-defs.js";
 import { botToolKind, needsPhoneApproval, type ApprovalLevel } from "./approval-ladder.js";
 import { BOT_TOOL_NAMES, runBotToolCall, type BotToolContext } from "./bot-peer-tools.js";
@@ -379,6 +380,10 @@ function describeToolCall(name: string, args: Record<string, string>): string {
     const prompt = String(args.prompt ?? "").trim();
     return `Generate image: ${prompt}`.slice(0, 160);
   }
+  if (name === "mail_draft")
+    return `Save mail draft to ${args.to || "?"}: ${args.subject || ""}`.slice(0, 160);
+  if (name === "calendar_add_event")
+    return `Add calendar event: ${args.title || "untitled"} (${args.start || "?"})`.slice(0, 160);
   const detail = toolDetail(args);
   return detail ? `${name}: ${detail.slice(0, 160)}` : name;
 }
@@ -397,6 +402,15 @@ function detailToolCall(name: string, args: Record<string, string>): string {
     return String(args.prompt ?? "")
       .trim()
       .slice(0, DETAIL_CHARS);
+  }
+  if (name === "mail_draft") {
+    return `To: ${args.to ?? ""}\nSubject: ${args.subject ?? ""}\n\n${String(args.body ?? "")}`.slice(
+      0,
+      DETAIL_CHARS,
+    );
+  }
+  if (name === "calendar_add_event") {
+    return `Title: ${args.title ?? ""}\nStart: ${args.start ?? ""}\nEnd: ${args.end ?? ""}\nPlace: ${args.location ?? ""}`;
   }
   return toolDetail(args).slice(0, DETAIL_CHARS);
 }
@@ -448,6 +462,8 @@ export async function runPoolTurn(
     cwd?: string | undefined;
     /** A repo bot pinned to one repo: its turn works there, without the worktree isolation a chat bot gets. */
     repoRoot?: string | undefined;
+    /** A chat bot's turn: its folder is not a repo, so the turn adds no repo context and takes no git snapshot. */
+    skipRepoContext?: boolean | undefined;
     /** Asks the owner about one step. `summary` is one line; `detail` is the step's whole text, for the sheet. */
     onApproval?: ((summary: string, detail?: string) => Promise<boolean>) | undefined;
     onEvent?: ((event: Record<string, unknown>) => void) | undefined;
@@ -577,9 +593,10 @@ export async function runPoolTurn(
   const { prior, digest: historyDigest } = fitHistoryWithDigest(sliced);
   const depth = opts?.depth ?? 0;
   const workRoot = opts?.cwd ?? opts?.repoRoot ?? lockedRepo().path;
-  const turnSnapshot = !opts?.chatOnly && depth === 0 ? await captureTurnSnapshot(workRoot) : null;
+  const skipRepo = Boolean(opts?.chatOnly || opts?.skipRepoContext);
+  const turnSnapshot = !skipRepo && depth === 0 ? await captureTurnSnapshot(workRoot) : null;
   const isWorktree = Boolean(opts?.cwd);
-  const repoCtx = opts?.chatOnly
+  const repoCtx = skipRepo
     ? ""
     : [
         await buildRepoContext(workRoot).catch(() => ""),
@@ -800,25 +817,17 @@ export async function runPoolTurn(
       steps.push(`get_outline: ${target.slice(0, 120)}`);
     } else if (name === "edit_file") {
       const target = String(args.path || "");
-      let writeRoot = workRoot;
+      const writeRoot = workRoot;
       if (args.repo) {
         const { resolveCatalogRepo } = await import("./cross-repo.js");
         const resolved = await resolveCatalogRepo(String(args.repo), workRoot);
         if (resolved.error) return { id: call.id, result: resolved.error, failed: true };
         if (resolved.external) {
-          const allowed = opts?.onApproval
-            ? await opts.onApproval(
-                `Allow Iris to edit "${target}" in external repo "${resolved.name}"?`,
-              )
-            : false;
-          if (!allowed) {
-            return {
-              id: call.id,
-              result: `Permission denied: editing "${target}" in external repo "${resolved.name}" requires explicit permission.`,
-              failed: true,
-            };
-          }
-          writeRoot = resolved.root;
+          return {
+            id: call.id,
+            result: externalWriteRefusal("editing", target, resolved.name),
+            failed: true,
+          };
         }
       }
       const staleErr =
@@ -939,37 +948,30 @@ export async function runPoolTurn(
     } else if (name === "write_file") {
       const target = String(args.path || "");
       const contentStr = String(args.content ?? "");
-      let writeRoot = workRoot;
+      const writeMode = String(args.mode || "") === "append" ? "append" : "overwrite";
+      const writeRoot = workRoot;
       if (args.repo) {
         const { resolveCatalogRepo } = await import("./cross-repo.js");
         const resolved = await resolveCatalogRepo(String(args.repo), workRoot);
         if (resolved.error) return { id: call.id, result: resolved.error, failed: true };
         if (resolved.external) {
-          const allowed = opts?.onApproval
-            ? await opts.onApproval(
-                `Allow Iris to write "${target}" in external repo "${resolved.name}"?`,
-              )
-            : false;
-          if (!allowed) {
-            return {
-              id: call.id,
-              result: `Permission denied: writing "${target}" in external repo "${resolved.name}" requires explicit permission.`,
-              failed: true,
-            };
-          }
-          writeRoot = resolved.root;
+          return {
+            id: call.id,
+            result: externalWriteRefusal("writing", target, resolved.name),
+            failed: true,
+          };
         }
       }
       opts?.onEvent?.({
         kind: "edit",
         name: "write_file",
         file: target,
-        mode: "append",
+        mode: writeMode,
         removed: [],
         added: contentStr.split(/\r?\n/).slice(0, 24),
         detail: target,
       });
-      result = await writeLockedFile(target, contentStr, writeRoot);
+      result = await writeLockedFile(target, contentStr, writeRoot, writeMode);
       failed = result.startsWith("Write failed:") || result.startsWith("Rejected:");
       if (!failed && target) {
         modifiedPaths.add(target);
@@ -982,25 +984,17 @@ export async function runPoolTurn(
       steps.push(`${name}: ${result.split("\n")[0]}`);
     } else if (name === "delete_file") {
       const target = String(args.path || "");
-      let writeRoot = workRoot;
+      const writeRoot = workRoot;
       if (args.repo) {
         const { resolveCatalogRepo } = await import("./cross-repo.js");
         const resolved = await resolveCatalogRepo(String(args.repo), workRoot);
         if (resolved.error) return { id: call.id, result: resolved.error, failed: true };
         if (resolved.external) {
-          const allowed = opts?.onApproval
-            ? await opts.onApproval(
-                `Allow Iris to delete "${target}" in external repo "${resolved.name}"?`,
-              )
-            : false;
-          if (!allowed) {
-            return {
-              id: call.id,
-              result: `Permission denied: deleting "${target}" in external repo "${resolved.name}" requires explicit permission.`,
-              failed: true,
-            };
-          }
-          writeRoot = resolved.root;
+          return {
+            id: call.id,
+            result: externalWriteRefusal("deleting", target, resolved.name),
+            failed: true,
+          };
         }
       }
       opts?.onEvent?.({
@@ -1255,6 +1249,9 @@ export async function runPoolTurn(
           }
         }
       }
+      if (!failed && /typecheck|test|lint|verify|check/i.test(cmdStr)) ranVerifyCmd = true;
+      opts?.onEvent?.({ kind: "result", name: "propose_command", text: result.slice(0, 300) });
+      steps.push(`${name}: ${result.split("\n")[0]}`);
     } else if (name === "shell_session") {
       const act = String(args.action || "");
       const sid = String((args as Record<string, unknown>).sessionId || "");
@@ -1280,9 +1277,6 @@ export async function runPoolTurn(
         result = "Rejected: unknown shell_session action.";
       }
       steps.push(`shell_session: ${act}`);
-      if (!failed && /typecheck|test|lint|verify|check/i.test(cmdStr)) ranVerifyCmd = true;
-      opts?.onEvent?.({ kind: "result", name: "propose_command", text: result.slice(0, 300) });
-      steps.push(`${name}: ${result.split("\n")[0]}`);
     } else if (name === "spawn_subagents") {
       if (depth > 0) {
         result = "Rejected: subagents cannot recursively spawn more subagents.";
@@ -1379,7 +1373,7 @@ export async function runPoolTurn(
           const sidecarNote = await summarizeWithSidecar({
             base,
             key,
-            models: status.models,
+            models: status.models.map((id) => ({ id })),
             text: compactedNode.content,
             excludeModel: model,
           });
@@ -1761,7 +1755,7 @@ export async function runPoolTurn(
           const sidecarNote = await summarizeWithSidecar({
             base,
             key,
-            models: status.models,
+            models: status.models.map((id) => ({ id })),
             text: compactedNode.content,
             excludeModel: model,
           });

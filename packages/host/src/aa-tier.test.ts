@@ -4,10 +4,10 @@ import { AA_CODING_MODELS } from "./aa-prices.js";
 import { aaPriceOf, bandForOutputPrice, tierForModel } from "./aa-tier.js";
 
 describe("bandForOutputPrice", () => {
-  it("bands by AA output price, with the same floors as the settings chart", () => {
-    expect(bandForOutputPrice(5)).toBe("max");
-    expect(bandForOutputPrice(4.99)).toBe("performance");
-    expect(bandForOutputPrice(3.5)).toBe("performance");
+  it("bands by AA output price: Expensive from $5, Balanced from $1.50, Savings below", () => {
+    expect(bandForOutputPrice(5)).toBe("expensive");
+    expect(bandForOutputPrice(4.99)).toBe("balanced");
+    expect(bandForOutputPrice(3.5)).toBe("balanced");
     expect(bandForOutputPrice(3.49)).toBe("balanced");
     expect(bandForOutputPrice(1.5)).toBe("balanced");
     expect(bandForOutputPrice(1.49)).toBe("savings");
@@ -30,39 +30,45 @@ describe("AA price table", () => {
 describe("tierForModel", () => {
   it("tiers a priced model by its AA price, not by CursorBench", () => {
     // Sonnet 5.5 is priced $10/M on AA, so it sits in the top band; the old CursorBench level said balanced.
-    expect(tierForModel({ id: "claude:sonnet-5.5", label: "Claude Sonnet 5.5" })).toBe("max");
+    expect(tierForModel({ id: "claude:sonnet-5.5", label: "Claude Sonnet 5.5" })).toBe("expensive");
   });
 
   it("drops an effort suffix before it looks up the price", () => {
     expect(
       tierForModel({ id: "ag:opus-5.5-high", label: "Antigravity · Claude Opus 5.5 High" }),
-    ).toBe("max");
+    ).toBe("expensive");
   });
 
-  it("tiers an unpriced model by its effort word", () => {
+  it("does not read the effort word for an unpriced model: the name decides", () => {
     const mystery = (effort: string) => ({
       id: `pool:venice/mystery:${effort}`,
       label: `Venice · Mystery · ${effort}`,
     });
-    expect(tierForModel(mystery("low"))).toBe("savings");
-    expect(tierForModel(mystery("medium"))).toBe("balanced");
-    expect(tierForModel(mystery("high"))).toBe("performance");
-    expect(tierForModel(mystery("xhigh"))).toBe("max");
+    for (const effort of ["low", "medium", "high", "xhigh", "max"]) {
+      expect(tierForModel(mystery(effort))).toBe("balanced");
+    }
   });
 
   it("prices Grok 4.7 by its AA price, which is the same for every effort", () => {
     // AA lists Grok 4.7 at $6/M, so each effort row is in the top band; the effort picks among them (model-ladder).
-    expect(tierForModel({ id: "grok-4.7:low", label: "Grok 4.7 · low" })).toBe("max");
-    expect(tierForModel({ id: "grok-4.7:xhigh", label: "Grok 4.7 · xhigh" })).toBe("max");
+    expect(tierForModel({ id: "grok-4.7:low", label: "Grok 4.7 · low" })).toBe("expensive");
+    expect(tierForModel({ id: "grok-4.7:xhigh", label: "Grok 4.7 · xhigh" })).toBe("expensive");
   });
 
-  it("tiers an unpriced model with no effort word by its name", () => {
+  it("tiers an unpriced model by its name, so Haiku max stays Savings", () => {
     expect(tierForModel({ id: "pool:venice/mystery-flash", label: "Venice · Mystery Flash" })).toBe(
       "savings",
     );
-    expect(tierForModel({ id: "pool:venice/mystery-opus", label: "Venice · Mystery Opus" })).toBe(
-      "performance",
+    expect(tierForModel({ id: "pool:venice/haiku-5-5", label: "Venice · Haiku 5.5 · max" })).toBe(
+      "savings",
     );
+    expect(tierForModel({ id: "pool:venice/mystery-opus", label: "Venice · Mystery Opus" })).toBe(
+      "balanced",
+    );
+    // "Pro" in a name is not Expensive: DeepSeek V4 Pro is $3.96 on AA, so it sits in Balanced.
+    expect(
+      tierForModel({ id: "pool:venice/deepseek-v4-pro", label: "Venice · DeepSeek V4 Pro" }),
+    ).toBe("balanced");
     expect(tierForModel({ id: "pool:venice/mystery", label: "Venice · Mystery" })).toBe("balanced");
   });
 

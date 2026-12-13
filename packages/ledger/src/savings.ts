@@ -4,7 +4,7 @@ export type TurnTokenSample = {
   inputTokens: number;
   outputTokens: number;
   actualUsd?: number;
-  tier?: "savings" | "balanced" | "performance" | "max";
+  tier?: "savings" | "balanced" | "expensive";
 };
 
 export type SavingsEstimate = {
@@ -22,8 +22,7 @@ const TIER_RATE: Record<
 > = {
   savings: { inPerM: 0.25, outPerM: 1.25 },
   balanced: { inPerM: 1.0, outPerM: 5.0 },
-  performance: { inPerM: 3.0, outPerM: 15.0 },
-  max: MAX_RATE,
+  expensive: MAX_RATE,
 };
 
 function round4(n: number): number {
@@ -38,7 +37,10 @@ export function estimateLadderSavings(samples: readonly TurnTokenSample[]): Savi
     const inp = Math.max(0, Number(s.inputTokens) || 0);
     const out = Math.max(0, Number(s.outputTokens) || 0);
     const mCost = (inp / 1_000_000) * MAX_RATE.inPerM + (out / 1_000_000) * MAX_RATE.outPerM;
-    const rate = TIER_RATE[s.tier ?? "balanced"];
+    // Rows written before the collapse carry "performance" or "max": they price as Balanced or Expensive.
+    const raw = (s.tier ?? "balanced") as string;
+    const tier = raw === "performance" ? "balanced" : raw === "max" ? "expensive" : raw;
+    const rate = TIER_RATE[tier as NonNullable<TurnTokenSample["tier"]>] ?? TIER_RATE.balanced;
     const lCost =
       typeof s.actualUsd === "number" && s.actualUsd >= 0
         ? s.actualUsd

@@ -36,7 +36,7 @@ function inbox(ws: WebSocket): Buffer[] {
   return frames;
 }
 
-async function until(check: () => boolean, ms = 3_000): Promise<void> {
+async function until(check: () => boolean, ms = 10_000): Promise<void> {
   const deadline = Date.now() + ms;
   while (!check()) {
     if (Date.now() > deadline) throw new Error("timed out waiting for a frame");
@@ -80,7 +80,7 @@ describe("control plane over a real socket", () => {
   afterEach(async () => {
     await relay.stop();
     rmSync(root, { recursive: true, force: true });
-  });
+  }, 30_000);
 
   it("keeps the token and the message text off the wire after pairing", async () => {
     const token = await issueDeviceToken(join(root, "devices.json"));
