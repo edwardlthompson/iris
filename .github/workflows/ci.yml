@@ -421,6 +421,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
       - uses: android-actions/setup-android@v4
         with:
           packages: platform-tools
@@ -430,10 +431,22 @@ jobs:
         run: bash scripts/sync-exemplar-config.sh
       - name: assembleDebug
         working-directory: examples/android
-        run: chmod +x gradlew && ./gradlew assembleDebug --no-daemon
+        # Maven Central answers HTTP 429 to some runner IPs; one pause and retry rides out a transient rate limit.
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon || {
+            echo "::warning::assembleDebug failed; retrying once after a pause in case a dependency download was rate-limited"
+            sleep 60
+            ./gradlew assembleDebug --no-daemon
+          }
       - name: unit tests
         working-directory: examples/android
-        run: ./gradlew test --parallel --no-daemon
+        run: |
+          ./gradlew test --parallel --no-daemon || {
+            echo "::warning::unit tests failed; retrying once after a pause in case a dependency download was rate-limited"
+            sleep 60
+            ./gradlew test --parallel --no-daemon
+          }
 
   android-instrumented:
     name: Android - connectedDebugAndroidTest
