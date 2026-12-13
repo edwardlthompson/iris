@@ -1,6 +1,6 @@
 import type { PresetId } from "@iris/protocol";
 
-const ORDER: PresetId[] = ["savings", "balanced", "performance", "max"];
+const ORDER: PresetId[] = ["savings", "balanced", "expensive"];
 
 export type OverrideInput = {
   /** User pin beats classifier. */
@@ -48,7 +48,7 @@ export function applyOverrides(preset: PresetId, o: OverrideInput): PresetId {
     /\bdebug-hard\b/i.test(prompt) ||
     (/\bdebug\b/i.test(prompt) && signals.includes("stack trace"))
   ) {
-    out = atLeast(out, "performance");
+    out = atLeast(out, "balanced");
   }
 
   if (o.quotaPct !== undefined && o.quotaPct < 0.15) out = cheaper(out);

@@ -134,6 +134,7 @@ export async function executeSchedule(
         listBots,
         onPeer: (p) => recordPeerAnswer(bot.id, p),
         holdForApproval: true,
+        scheduled: true,
       });
       if (!result.ok) {
         failedTiming = result.timing;

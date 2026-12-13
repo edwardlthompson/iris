@@ -35,17 +35,7 @@ export const PRESET_POLICIES: Record<PresetId, PresetPolicy> = {
     cap_usd: 0.6,
     on_cap: "escalate_or_ask",
   },
-  performance: {
-    class: "frontier",
-    default: "claude-opus-5-5",
-    effort_start: "high",
-    effort_ceiling: "xhigh",
-    steps: 80,
-    escalate: "on_2_fails",
-    cap_usd: 4.0,
-    on_cap: "escalate",
-  },
-  max: {
+  expensive: {
     class: "frontier",
     default: "claude-fable-5-2",
     effort_start: "high",

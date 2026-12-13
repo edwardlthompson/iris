@@ -64,6 +64,7 @@ export async function runMultiRepoQueue<T>(
   const runNext = async () => {
     while (idx < jobs.length) {
       const job = jobs[idx++];
+      if (!job) break;
       try {
         out.push({ id: job.id, ok: true, result: await worker(job) });
       } catch (err) {

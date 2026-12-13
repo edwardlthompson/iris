@@ -8,7 +8,7 @@ export type ImageLadderEntry = {
   tier: ImageLadderTier;
   score: number;
   priceUsd: number;
-  band: "Max" | "Performance" | "Balanced" | "Savings";
+  band: "Expensive" | "Balanced" | "Savings";
   notes: string;
 };
 
@@ -25,7 +25,7 @@ export const LOCAL_IMAGE_LADDER: readonly ImageLadderEntry[] = [
     tier: "local",
     score: 94,
     priceUsd: 0,
-    band: "Max",
+    band: "Expensive",
     notes: "1024px · ~48 GB+ VRAM (35.5 GB fp8 + Mistral-3 text encoder)",
   },
   {
@@ -36,7 +36,7 @@ export const LOCAL_IMAGE_LADDER: readonly ImageLadderEntry[] = [
     tier: "local",
     score: 91,
     priceUsd: 0,
-    band: "Max",
+    band: "Expensive",
     notes: "1024px · Krea aesthetic Flux UNet (16-24 GB VRAM)",
   },
   {
@@ -47,7 +47,7 @@ export const LOCAL_IMAGE_LADDER: readonly ImageLadderEntry[] = [
     tier: "local",
     score: 90,
     priceUsd: 0,
-    band: "Max",
+    band: "Expensive",
     notes: "1024px · all-in-one photorealistic Flux (16-24 GB VRAM)",
   },
   {
@@ -58,7 +58,7 @@ export const LOCAL_IMAGE_LADDER: readonly ImageLadderEntry[] = [
     tier: "local",
     score: 89,
     priceUsd: 0,
-    band: "Max",
+    band: "Expensive",
     notes: "1024px · 20 steps CFG 1 · best local quality for 16-24GB GPUs",
   },
   {
@@ -69,7 +69,7 @@ export const LOCAL_IMAGE_LADDER: readonly ImageLadderEntry[] = [
     tier: "local",
     score: 85,
     priceUsd: 0,
-    band: "Performance",
+    band: "Balanced",
     notes: "1024px · 4 steps CFG 1 · fast Apache-2.0 Flux",
   },
   {
@@ -80,7 +80,7 @@ export const LOCAL_IMAGE_LADDER: readonly ImageLadderEntry[] = [
     tier: "local",
     score: 82,
     priceUsd: 0,
-    band: "Performance",
+    band: "Balanced",
     notes: "1024px · 28 steps CFG 4.5 · prompt adherence & typography",
   },
   {
@@ -243,7 +243,7 @@ export const IMAGE_LADDER_MODELS: readonly ImageLadderEntry[] = [
     tier: "restricted",
     score: 96,
     priceUsd: 0.27,
-    band: "Max",
+    band: "Expensive",
     notes: "frontier prompt adherence & text",
   },
   {
@@ -254,7 +254,7 @@ export const IMAGE_LADDER_MODELS: readonly ImageLadderEntry[] = [
     tier: "restricted",
     score: 93,
     priceUsd: 0.18,
-    band: "Max",
+    band: "Expensive",
     notes: "high-detail composition & realism",
   },
   {
@@ -265,7 +265,7 @@ export const IMAGE_LADDER_MODELS: readonly ImageLadderEntry[] = [
     tier: "restricted",
     score: 91,
     priceUsd: 0.09,
-    band: "Performance",
+    band: "Balanced",
     notes: "studio photorealism",
   },
   {

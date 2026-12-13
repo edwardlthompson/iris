@@ -4,8 +4,8 @@ export type NodeActionKind = "clipboard_read" | "open_url" | "notify";
 
 export interface NodeActionResult {
   ok: boolean;
-  data?: string;
-  error?: string;
+  data?: string | undefined;
+  error?: string | undefined;
 }
 
 const pending = new Map<string, (res: NodeActionResult) => void>();

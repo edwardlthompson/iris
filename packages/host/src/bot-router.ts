@@ -15,7 +15,7 @@ export type RankedBotModel = {
   score: number;
   costOutPerM: number | null;
   signals: string[];
-  /** The benchmark band of this model (Savings to Max), or null when the snapshot names none. */
+  /** The benchmark band of this model (Savings to Expensive), or null when the snapshot names none. */
   band: Tier | null;
 };
 

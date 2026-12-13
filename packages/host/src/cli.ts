@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 import { mkdir, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { HostDaemon } from "./daemon.js";
-import { scheduleHostRestart } from "./host-restart.js";
+import { isTemporaryCheckout, scheduleHostRestart } from "./host-restart.js";
 import { FileKeyStore } from "./keystore.js";
 import { configureHoldFile } from "./credit-memory.js";
 import { installProcessErrorLog } from "./error-log.js";
@@ -22,6 +22,22 @@ async function publishPairCode(fingerprint: string, port: number): Promise<void>
   const dir = join(homedir(), ".iris");
   await mkdir(dir, { recursive: true });
   await writeFile(join(dir, "pair-code.json"), payload, "utf8");
+}
+
+/**
+ * Records where this host's checkout lives (~/.iris/host-root.txt). The desktop app's watchdog reads it to respawn the
+ * host, so an installer built in a temporary folder still finds the real checkout after a crash or reboot.
+ */
+async function publishHostRoot(): Promise<void> {
+  const cli = process.argv[1];
+  if (!cli) return;
+  const root = join(cli, "..", "..", "..", "..");
+  // A host run from a release build's temporary checkout would leave a path that is deleted after the build, so the
+  // last good root stays on disk instead.
+  if (isTemporaryCheckout(root, tmpdir(), join(homedir(), "iris-rel"))) return;
+  const dir = join(homedir(), ".iris");
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, "host-root.txt"), root, "utf8");
 }
 
 /** Set once the runtime is up: a restart request from the phone stops the host through this. */
@@ -49,6 +65,7 @@ async function main(): Promise<void> {
   await publishPairCode(rt.fingerprint, rt.port).catch((e) =>
     log.info("pair-code publish skipped", { err: String(e) }),
   );
+  await publishHostRoot().catch((e) => log.info("host-root publish skipped", { err: String(e) }));
   log.info("iris-host ready", {
     fingerprint: rt.fingerprint,
     wsUrl: rt.wsUrl,

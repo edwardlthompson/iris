@@ -70,6 +70,16 @@ export function withTunnelRung(rungs, rung) {
   return rung ? [...kept, rung] : kept;
 }
 
+/**
+ * The ETag to send with the next gist read. After a new build is installed the stored ETag is ignored, so the first read
+ * fetches the gist in full. Otherwise a 304 "unchanged" would skip the current address, and a stale tunnel rung would
+ * keep failing until the gist changed again.
+ */
+export function etagForBuild(storedBuild, currentBuild, storedEtag) {
+  if (String(storedBuild ?? "") !== String(currentBuild)) return null;
+  return storedEtag || null;
+}
+
 /** The wait before the next gist check, after this many checks in a row that brought nothing new: 30 s, then 1 min, then 2 min. */
 export function refreshDelayMs(misses) {
   return Math.min(RETRY_MAX_MS, RETRY_MIN_MS * 2 ** Math.max(0, misses));

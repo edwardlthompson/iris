@@ -12,17 +12,17 @@ const CACHE_TTL_MS = 60_000;
 export interface GithubAuthStatus {
   authenticated: boolean;
   authLost: boolean;
-  login?: string;
-  source?: "env" | "gh" | "iris";
+  login?: string | undefined;
+  source?: "env" | "gh" | "iris" | undefined;
   ghInstalled: boolean;
-  reason?: string;
+  reason?: string | undefined;
 }
 
 interface StoredGithubAuth {
-  token?: string;
-  login?: string;
-  hadToken?: boolean;
-  updatedAt?: number;
+  token?: string | undefined;
+  login?: string | undefined;
+  hadToken?: boolean | undefined;
+  updatedAt?: number | undefined;
 }
 
 let cached: { at: number; status: GithubAuthStatus } | null = null;
@@ -52,11 +52,14 @@ export function getGithubAuthEnv(): Record<string, string> {
   return token ? { GITHUB_TOKEN: token, GH_TOKEN: token } : {};
 }
 
-async function resolveGhCliToken(): Promise<{ installed: boolean; token?: string }> {
+async function resolveGhCliToken(): Promise<{ installed: boolean; token?: string | undefined }> {
   const cmd = ghCommand();
   if (!cmd) return { installed: false };
   try {
-    const { stdout } = await execFileAsync(cmd, ["auth", "token"], { windowsHide: true, timeout: 4000 });
+    const { stdout } = await execFileAsync(cmd, ["auth", "token"], {
+      windowsHide: true,
+      timeout: 4000,
+    });
     const t = stdout.trim();
     return { installed: true, token: t || undefined };
   } catch (err) {
@@ -65,10 +68,16 @@ async function resolveGhCliToken(): Promise<{ installed: boolean; token?: string
   }
 }
 
-async function validateToken(token: string): Promise<{ ok: boolean; status: number; login?: string }> {
+async function validateToken(
+  token: string,
+): Promise<{ ok: boolean; status: number; login?: string | undefined }> {
   try {
     const res = await fetch("https://api.github.com/user", {
-      headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "User-Agent": "iris-host" },
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/vnd.github+json",
+        "User-Agent": "iris-host",
+      },
       signal: AbortSignal.timeout(5000),
     });
     if (res.ok) {
@@ -101,14 +110,22 @@ export async function probeGithubAuth(opts?: { fresh?: boolean }): Promise<Githu
       authenticated: false,
       authLost: lost,
       ghInstalled: gh.installed,
-      reason: lost ? "GitHub authorization expired or was removed." : "GitHub is not connected yet.",
+      reason: lost
+        ? "GitHub authorization expired or was removed."
+        : "GitHub is not connected yet.",
     };
   } else {
     const check = await validateToken(picked.token);
     if (check.ok) {
       hadValidToken = true;
       process.env.GITHUB_TOKEN = picked.token;
-      status = { authenticated: true, authLost: false, login: check.login ?? stored.login, source: picked.source, ghInstalled: gh.installed };
+      status = {
+        authenticated: true,
+        authLost: false,
+        login: check.login ?? stored.login,
+        source: picked.source,
+        ghInstalled: gh.installed,
+      };
     } else {
       status = {
         authenticated: false,
@@ -123,7 +140,9 @@ export async function probeGithubAuth(opts?: { fresh?: boolean }): Promise<Githu
   return status;
 }
 
-export async function saveGithubToken(token: string): Promise<{ ok: boolean; error?: string; status?: GithubAuthStatus }> {
+export async function saveGithubToken(
+  token: string,
+): Promise<{ ok: boolean; error?: string; status?: GithubAuthStatus }> {
   const clean = token.trim();
   if (!clean) return { ok: false, error: "Token is empty." };
   const check = await validateToken(clean);
@@ -141,14 +160,22 @@ export async function clearGithubToken(): Promise<GithubAuthStatus> {
   delete process.env.GITHUB_TOKEN;
   try {
     if (existsSync(AUTH_FILE)) unlinkSync(AUTH_FILE);
-  } catch { /* ignore */ }
+  } catch {
+    /* ignore */
+  }
   hadValidToken = false;
   cached = null;
   return probeGithubAuth({ fresh: true });
 }
 
 export function startGhWebLogin(
-  onProgress: (ev: { stage: "starting" | "code" | "done" | "error"; code?: string; url?: string; error?: string; status?: GithubAuthStatus }) => void,
+  onProgress: (ev: {
+    stage: "starting" | "code" | "done" | "error";
+    code?: string | undefined;
+    url?: string | undefined;
+    error?: string | undefined;
+    status?: GithubAuthStatus | undefined;
+  }) => void,
 ): void {
   const cmd = ghCommand();
   if (!cmd) {
@@ -156,10 +183,23 @@ export function startGhWebLogin(
     return;
   }
   onProgress({ stage: "starting" });
-  const proc = spawn(cmd, ["auth", "login", "--web", "--git-protocol", "https", "--hostname", "github.com", "--skip-ssh-key"], {
-    windowsHide: true,
-    stdio: ["pipe", "pipe", "pipe"],
-  });
+  const proc = spawn(
+    cmd,
+    [
+      "auth",
+      "login",
+      "--web",
+      "--git-protocol",
+      "https",
+      "--hostname",
+      "github.com",
+      "--skip-ssh-key",
+    ],
+    {
+      windowsHide: true,
+      stdio: ["pipe", "pipe", "pipe"],
+    },
+  );
   let sentCode = false;
   const handleChunk = (chunk: Buffer) => {
     const text = chunk.toString("utf8");
@@ -167,7 +207,11 @@ export function startGhWebLogin(
     if (codeMatch && !sentCode) {
       sentCode = true;
       onProgress({ stage: "code", code: codeMatch[1], url: "https://github.com/login/device" });
-      try { proc.stdin.write("\n"); } catch { /* ignore */ }
+      try {
+        proc.stdin.write("\n");
+      } catch {
+        /* ignore */
+      }
     }
   };
   proc.stdout.on("data", handleChunk);

@@ -32,6 +32,11 @@ describe("quotaNoticeIn", () => {
     expect(quotaNoticeIn(ANTIGRAVITY_NOTICE, NOW)).toEqual({ retryAt: RESET_AT });
   });
 
+  it("reads a notice that follows a line of text in the same reply", () => {
+    const reply = `Profiling all 36 local repositories in read-only mode. Once they are collected, I will search for news.\n\n${ANTIGRAVITY_NOTICE}`;
+    expect(quotaNoticeIn(reply, NOW)).toEqual({ retryAt: RESET_AT });
+  });
+
   it("reads a notice that has no warning sign when it names a reset time", () => {
     expect(quotaNoticeIn("Third-party quota reached. Resets in 129h49m5s.", NOW)).toEqual({
       retryAt: RESET_AT,

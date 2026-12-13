@@ -3,13 +3,13 @@ import { buildPoolLadderModels, formatPoolLabel } from "./pool-models.js";
 import { aaPriceOf, aaStaticScoreOf, tierForModel } from "./aa-tier.js";
 import { aaScoreOf, type AaScores } from "./aa-order.js";
 
-/** Best model at each Performance level, then the next one down when quota is gone. */
+/** Best model at each tier, then the next one down when quota is gone. */
 
 export type LadderModel = {
   id: string;
   leg: "cursor" | "antigravity" | "claude" | "pool" | "grok";
   /** The tier, from the model's AA output price (see aa-tier.ts). CursorBench plays no part. */
-  level: "max" | "performance" | "balanced" | "savings";
+  level: "expensive" | "balanced" | "savings";
   label: string;
   quota: string;
   effort?: string;
@@ -183,7 +183,7 @@ const ROWS: Omit<LadderModel, "remainingPct" | "level" | "score">[] = [
   },
 ];
 
-const LEVELS = ["max", "performance", "balanced", "savings"] as const;
+const LEVELS = ["expensive", "balanced", "savings"] as const;
 
 export type Quota = {
   cursorLeft: number | null;
@@ -294,9 +294,9 @@ const EFFORT_LEVEL: Readonly<Record<string, LadderModel["level"]>> = {
   minimal: "savings",
   low: "savings",
   medium: "balanced",
-  high: "performance",
-  xhigh: "max",
-  max: "max",
+  high: "balanced",
+  xhigh: "expensive",
+  max: "expensive",
 };
 
 /**

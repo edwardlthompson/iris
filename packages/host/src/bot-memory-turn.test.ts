@@ -65,6 +65,8 @@ const fakeFetch = vi.fn(
     init?: Parameters<typeof fetch>[1],
   ): Promise<Response> => {
     if (String(input).endsWith("/v1/models")) return json({ data: [{ id: "venice/good" }] });
+    // A free bot's browser tool probes the local debug ports. Those are not model calls: no browser is open here.
+    if (String(input).endsWith("/json/list")) return new Response("", { status: 404 });
     const body = JSON.parse(String(init?.body ?? "{}")) as Call;
     calls.push({ model: body.model, messages: body.messages });
     // A tool result in the messages means the tool has run, so the model answers in text.
@@ -170,8 +172,14 @@ describe("a chat bot's save_memory note reaches its next prompt, and the repo me
     });
     if (!second.ok) throw new Error(second.error);
     // The note also sits in the saved thread, so only the system prompt proves it was injected.
-    const system = calls.at(-1)?.messages[0]?.content;
-    expect(typeof system === "string" ? system : "").toContain("Prefers short answers");
+    // With tools on the request, the system text is wrapped in a cache-control block: read its text.
+    const raw = calls.at(-1)?.messages[0]?.content;
+    const system = Array.isArray(raw)
+      ? raw.map((part: { text?: string }) => part.text ?? "").join("")
+      : typeof raw === "string"
+        ? raw
+        : "";
+    expect(system).toContain("Prefers short answers");
 
     expect(repoText()).toBe(repoBefore);
   });

@@ -123,7 +123,7 @@ describe("the pinned quick actions live behind one icon button, not above the te
   );
 
   it("keeps the saved chips inside the menu, which starts hidden", () => {
-    const menu = html.slice(html.indexOf('id="quickMenu"'), html.indexOf('id="repoAlert"'));
+    const menu = html.slice(html.indexOf('id="quickMenu"'), html.indexOf('id="turnCapSlider"'));
     expect(menu).toMatch(/id="quickMenu"[^>]*hidden/);
     expect(menu).toContain('id="quickChips"');
   });
@@ -137,9 +137,12 @@ describe("the pinned quick actions live behind one icon button, not above the te
   });
 
   it("hangs the menu under that strip, in the same block", () => {
-    const top = html.slice(html.indexOf('id="chatTop"'), html.indexOf('id="repoAlert"'));
-    expect(top.indexOf('id="chatTabStrip"')).toBeGreaterThan(-1);
-    expect(top.indexOf('id="quickMenu"')).toBeGreaterThan(top.indexOf('id="chatTabStrip"'));
+    const strip = html.indexOf('id="chatTabStrip"');
+    const menu = html.indexOf('id="quickMenu"');
+    expect(strip).toBeGreaterThan(-1);
+    expect(menu).toBeGreaterThan(strip);
+    // No section break between the strip and its menu.
+    expect(html.slice(strip, menu)).not.toContain("csmSection");
   });
 
   it("leaves the composer row alone: no pin button and no chips above the text box", () => {
@@ -160,7 +163,7 @@ describe("icon-first chrome: icon only in portrait, icon and title in landscape"
   const html = readFileSync(join(www, "index.html"), "utf8");
 
   it("gives each chat shortcut an icon and a title span", () => {
-    const strip = html.slice(html.indexOf('id="chatTabStrip"'), html.indexOf('id="repoAlert"'));
+    const strip = html.slice(html.indexOf('id="chatTabStrip"'), html.indexOf('id="chatUsagePill"'));
     for (const id of ["chatRepoBtn", "chatHistoryBtn", "chatRoutingBtn", "chatApprovalsBtn"]) {
       const at = strip.indexOf(`id="${id}"`);
       const next = strip.indexOf("</button>", at);

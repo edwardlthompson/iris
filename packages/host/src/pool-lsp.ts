@@ -1,11 +1,11 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, relative, resolve } from "node:path";
-import type tsType from "typescript";
+import type * as tsTypes from "typescript";
 import { resolveLockedPath } from "./pool-agent-tools.js";
 import { lockedRepo } from "./workspace-lock.js";
 
-const ts = createRequire(import.meta.url)("typescript") as typeof tsType;
+const ts = createRequire(import.meta.url)("typescript") as typeof tsTypes;
 
 export type LspAction = "hover" | "go_to_definition" | "rename_symbol";
 
@@ -17,10 +17,10 @@ export interface LspInput {
   newName?: string;
 }
 
-function makeTsService(root: string, targetAbs: string): ts.LanguageService {
+function makeTsService(root: string, targetAbs: string): tsTypes.LanguageService {
   const cfgPath = ts.findConfigFile(dirname(targetAbs), ts.sys.fileExists, "tsconfig.json");
   let fileNames = [targetAbs];
-  let options: ts.CompilerOptions = {
+  let options: tsTypes.CompilerOptions = {
     allowJs: true,
     checkJs: false,
     moduleResolution: ts.ModuleResolutionKind.NodeNext,
@@ -43,7 +43,7 @@ function makeTsService(root: string, targetAbs: string): ts.LanguageService {
     if (found.length) fileNames = found.includes(targetAbs) ? found : [...found, targetAbs];
   }
   const versions = new Map<string, string>();
-  const host: ts.LanguageServiceHost = {
+  const host: tsTypes.LanguageServiceHost = {
     getScriptFileNames: () => fileNames,
     getScriptVersion: (f) => versions.get(f) ?? "0",
     getScriptSnapshot: (f) =>
@@ -67,7 +67,7 @@ function posFromLineCol(text: string, line: number, column: number): number {
   return sf.getPositionOfLineAndCharacter(safeLine, Math.max(0, column - 1));
 }
 
-function formatLoc(root: string, fileName: string, span: ts.TextSpan): string {
+function formatLoc(root: string, fileName: string, span: tsTypes.TextSpan): string {
   const text = existsSync(fileName) ? readFileSync(fileName, "utf8") : "";
   const sf = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, false);
   const lc = sf.getLineAndCharacterOfPosition(span.start);
@@ -105,7 +105,7 @@ export async function runLspTool(input: LspInput, root = lockedRepo().path): Pro
     if (!/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(next)) return "Rejected: invalid newName identifier.";
     const locs = svc.findRenameLocations(loc.abs, pos, false, false) || [];
     if (!locs.length) return `No renameable symbol at ${loc.clean}:${input.line}:${input.column}`;
-    const byFile = new Map<string, ts.TextSpan[]>();
+    const byFile = new Map<string, tsTypes.TextSpan[]>();
     for (const r of locs) {
       if (!resolve(r.fileName).startsWith(absRoot)) continue;
       const arr = byFile.get(r.fileName) || [];

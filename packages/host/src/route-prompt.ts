@@ -20,7 +20,7 @@ import { snapTier, type Tier } from "./tier-shift.js";
 import { familyOf } from "./prompt-shape/family.js";
 import { shapePrompt, type ShapeRecord } from "./prompt-shape/shape.js";
 
-const TIERS_SET = new Set<string>(["savings", "balanced", "performance", "max"]);
+const TIERS_SET = new Set<string>(["savings", "balanced", "expensive"]);
 
 export type QuotaInput = {
   cursorLeft: number | null;
@@ -128,7 +128,7 @@ export function routePrompt(opts: {
   triage?:
     | {
         category?: AaRoutingCategory;
-        tier?: "savings" | "balanced" | "performance" | "max";
+        tier?: "savings" | "balanced" | "expensive";
         reason?: string;
       }
     | undefined;
@@ -160,17 +160,17 @@ export function routePrompt(opts: {
     };
   }
 
-  const named = ["savings", "balanced", "performance", "max"].includes(opts.preset ?? "")
+  const named = ["savings", "balanced", "expensive"].includes(opts.preset ?? "")
     ? (opts.preset as string)
     : null;
-  const ceiling = opts.preset === "auto" || !named ? "max" : named;
+  const ceiling = opts.preset === "auto" || !named ? "expensive" : named;
   const stage1 = classifyStage1({ prompt: opts.text, ...(opts.repo ? { repo: opts.repo } : {}) });
   // Auto starts on Savings and Stage 1 ramps up only when the prompt or the repo's change asks for more.
   // A named preset is the user's own choice, so when Stage 1 is unsure it keeps that tier.
   const start = stage1.kind === "preset" ? stage1.preset : (named ?? "savings");
   const suggested = opts.triage?.tier ?? start;
-  // A named Max always picks from the Max tier, so its fallbacks come from that tier too.
-  const wantedPreset = named === "max" ? "max" : capPreset(suggested, ceiling);
+  // A named Expensive always picks from the Expensive tier, so its fallbacks come from that tier too.
+  const wantedPreset = named === "expensive" ? "expensive" : capPreset(suggested, ceiling);
   const off = opts.disabledTiers ?? [];
   // A tier the user switched off is never used: the route moves to the nearest tier that is on.
   const preset = TIERS_SET.has(wantedPreset) ? snapTier(wantedPreset as Tier, off) : wantedPreset;
@@ -178,7 +178,7 @@ export function routePrompt(opts: {
   // Primary source of truth: Artificial Analysis per-category ladder (canonical model matching).
   const aaScores = aaScoresFor(aaClass.category, opts.aaLadders);
   let pick = pickDownLadder(preset, quota, tierOn, aaScores);
-  const TIER_ORDER = ["savings", "balanced", "performance", "max"];
+  const TIER_ORDER = ["savings", "balanced", "expensive"];
   // Strictly enforce the chosen preset tier and Pareto-dominance: never pick a higher-band model with a lower AA score than a lower band.
   const maxTierIdx = TIER_ORDER.indexOf(preset);
   const fundedOn = ladderInventory(quota).filter(

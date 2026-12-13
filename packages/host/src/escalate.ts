@@ -1,11 +1,10 @@
 /** Escalation, step one (B-7): a tap re-runs the same prompt once on the next preset, as a new turn. */
 
-const ORDER = ["savings", "balanced", "performance", "max"] as const;
+const ORDER = ["savings", "balanced", "expensive"] as const;
 const TITLES: Record<string, string> = {
   savings: "Savings",
   balanced: "Balanced",
-  performance: "Performance",
-  max: "Max",
+  expensive: "Expensive",
 };
 
 /** The prompt the last turn started with, and the preset it ran on. */
@@ -56,7 +55,7 @@ export function planEscalation(last: LastRun | null, running: boolean): Escalati
     return {
       kind: "none",
       reason: "top",
-      detail: "There is no stronger preset: it was a manual pick or already Max.",
+      detail: "There is no stronger preset: it was a manual pick or already Expensive.",
     };
   }
   const from = TITLES[last.preset ?? ""] ?? "";

@@ -7,7 +7,7 @@ export type ReplaySample = {
   inputTokens: number;
   outputTokens: number;
   actualUsd?: number;
-  tier?: "savings" | "balanced" | "performance" | "max";
+  tier?: "savings" | "balanced" | "expensive";
 };
 
 export type CostReplayReport = {
@@ -23,8 +23,7 @@ export type CostReplayReport = {
 const TIER_RATES = {
   savings: { inPerM: 0.25, outPerM: 1.25 },
   balanced: { inPerM: 1.0, outPerM: 5.0 },
-  performance: { inPerM: 3.0, outPerM: 15.0 },
-  max: { inPerM: 5.0, outPerM: 25.0 },
+  expensive: { inPerM: 5.0, outPerM: 25.0 },
 } as const;
 
 const round4 = (n: number) => Math.round(Math.max(0, n) * 10_000) / 10_000;
@@ -59,10 +58,8 @@ function readIrisChatSamples(): ReplaySample[] {
           row.effort === "low" || row.effort === "savings"
             ? "savings"
             : row.effort === "max" || row.effort === "xhigh"
-              ? "max"
-              : row.effort === "high" || row.effort === "performance"
-                ? "performance"
-                : "balanced";
+              ? "expensive"
+              : "balanced";
         out.push({ inputTokens: estOut * 4, outputTokens: estOut, tier });
       } catch {
         /* ignore malformed row */

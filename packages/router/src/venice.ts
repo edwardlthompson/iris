@@ -1,10 +1,10 @@
 import { z } from "zod";
-import type { PresetId } from "@iris/protocol";
+import { PresetIdSchema, type PresetId } from "@iris/protocol";
 import { CONFIDENCE_FLOOR, STAGE2_TIMEOUT_MS } from "./constants.js";
 
 export const VeniceDecisionSchema = z
   .object({
-    preset: z.enum(["savings", "balanced", "performance", "max"]),
+    preset: PresetIdSchema,
     confidence: z.number().min(0).max(1),
     reason: z.string().optional(),
   })

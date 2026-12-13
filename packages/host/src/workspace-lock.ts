@@ -119,7 +119,7 @@ export function lockedRepo(): RepoLock {
 
 export function repoLockLine(lock = lockedRepo()): string {
   const branch = lock.branch ? ` on branch ${lock.branch}` : "";
-  return `Iris repository lock: edit only ${lock.path} (${lock.name}${branch}). Do not open or change any other repository.`;
+  return `Iris repository lock: edit only ${lock.path} (${lock.name}${branch}). You may read other local and GitHub repositories, but do not edit, write, or delete files in any other repository.`;
 }
 
 /** Antigravity and Cursor window titles include the open folder name. */

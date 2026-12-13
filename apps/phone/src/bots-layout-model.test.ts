@@ -95,15 +95,15 @@ describe("bots layout model", () => {
 
 describe("bot tier checklist", () => {
   it("shows every tier, with the switched-off ones unticked", () => {
-    const html = botTierRowsHtml(["max"]);
-    expect(html.match(/data-bt="tier"/g)).toHaveLength(4);
-    expect(html).toMatch(/aria-checked="false" data-bt="tier" data-tier="max"/);
+    const html = botTierRowsHtml(["expensive"]);
+    expect(html.match(/data-bt="tier"/g)).toHaveLength(3);
+    expect(html).toMatch(/aria-checked="false" data-bt="tier" data-tier="expensive"/);
     expect(html).toMatch(/aria-checked="true" data-bt="tier" data-tier="savings"/);
   });
 
   it("marks the last tier left on so it cannot be switched off", () => {
-    const html = botTierRowsHtml(["savings", "balanced", "performance"]);
-    expect(html).toMatch(/data-tier="max" aria-disabled="true"/);
+    const html = botTierRowsHtml(["savings", "balanced"]);
+    expect(html).toMatch(/data-tier="expensive" aria-disabled="true"/);
   });
 
   it("wraps the rows in a box the form can repaint in place", () => {

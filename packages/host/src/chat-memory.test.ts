@@ -167,8 +167,12 @@ describe("the chat handler passes the chat id everywhere a turn is recorded or h
     expect(matches).toBeGreaterThanOrEqual(8);
   });
 
-  it("hands the active chat's id to both handoff builders", () => {
-    expect(control.match(/withHandoff\([^)]*activeChat\.get\(ws\)\)/g)?.length).toBe(2);
+  it("hands the active chat's id and the New chat cutoff to both handoff builders", () => {
+    expect(
+      control.match(
+        /withHandoff\([^;]*activeChat\.get\(ws\),\s*unifiedSince\(ws, activeChat\.get\(ws\)\)/g,
+      )?.length,
+    ).toBe(2);
   });
 });
 

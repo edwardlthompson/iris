@@ -25,17 +25,17 @@ describe("bot form approval level and reply tier", () => {
     expect(html).toContain('value="balanced" selected');
   });
 
-  it("offers the four reply tiers, and selects the bot's own", () => {
+  it("offers the three reply tiers, and selects the bot's own", () => {
     const html = formFor({
       id: "b3",
       name: "Deep",
       systemPrompt: "Be brief.",
       mode: "chat",
-      replyTier: "max",
+      replyTier: "expensive",
     });
     expect(html).toContain('id="btTier"');
     for (const o of REPLY_TIER_OPTIONS) expect(html).toContain(`value="${o.value}"`);
-    expect(html).toContain('value="max" selected');
+    expect(html).toContain('value="expensive" selected');
   });
 
   it("offers web search on and off, and selects the bot's own", () => {

@@ -2,7 +2,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { buildUnifiedChat, loadChatView } from "./unified-chat.js";
+import type { UnifiedEvent } from "./sources-cursor.js";
+import { invalidateChatView } from "./chat-view-cache.js";
+import { buildUnifiedChat, keepChatTurns, loadChatView } from "./unified-chat.js";
 
 const dirs: string[] = [];
 const envKeys = [
@@ -183,5 +185,118 @@ describe("unified multi-source chat compilation", () => {
     expect(agView.items[0]!.k).toBe("human");
     expect(agView.items[1]!.k).toBe("tool");
     expect(agView.items[2]!.k).toBe("assistant");
+  });
+});
+
+function ev(k: UnifiedEvent["k"], t: string, ts: number): UnifiedEvent {
+  return { k, t, source: "Iris", ts, seq: ts };
+}
+
+describe("unified chat window", () => {
+  it("keeps every prompt and reply even when tool steps far outnumber them", () => {
+    const chat = [ev("human", "first prompt", 1), ev("assistant", "first reply", 2)];
+    const steps = Array.from({ length: 500 }, (_, i) => ev("tool", `step ${i}`, 10 + i));
+    const kept = keepChatTurns([...chat, ...steps], 180, 2000);
+    expect(kept.filter((e) => e.k !== "tool").map((e) => e.t)).toEqual([
+      "first prompt",
+      "first reply",
+    ]);
+    expect(kept.filter((e) => e.k === "tool")).toHaveLength(180);
+    expect(kept.at(-1)!.t).toBe("step 499");
+  });
+
+  it("caps prompts and replies only at the chat limit, keeping the newest", () => {
+    const events = Array.from({ length: 10 }, (_, i) => ev("human", `p${i}`, i));
+    expect(keepChatTurns(events, 180, 4).map((e) => e.t)).toEqual(["p6", "p7", "p8", "p9"]);
+  });
+
+  it("shows the codebot's full record from the first prompt to the last reply", () => {
+    const root = mkdtempSync(join(tmpdir(), "iris-unified-record-"));
+    dirs.push(root);
+    // Point every other source at an empty folder, so only the codebot's record is read.
+    process.env.IRIS_HOME = root;
+    process.env.CURSOR_PROJECTS_DIR = join(root, "none-cursor");
+    process.env.ANTIGRAVITY_BRAIN_DIR = join(root, "none-brain");
+    process.env.CLAUDE_PROJECTS_DIR = join(root, "none-claude");
+    mkdirSync(join(root, "chats", "default"), { recursive: true });
+    {
+      const rows: string[] = [];
+      for (let i = 1; i <= 250; i += 1) {
+        const ts = Date.parse("2026-12-05T18:00:00Z") + i * 60_000;
+        rows.push(
+          JSON.stringify({ leg: "claude", role: "user", text: `Turn ${i} prompt`, ts }),
+          JSON.stringify({ leg: "claude", role: "assistant", text: `Turn ${i} reply`, ts: ts + 1 }),
+        );
+      }
+      writeFileSync(join(root, "chats", "default", "turns.jsonl"), `${rows.join("\n")}\n`);
+      const unified = buildUnifiedChat();
+      const humans = unified.items.filter((i) => i.k === "human");
+      const replies = unified.items.filter((i) => i.k === "assistant");
+      expect(humans).toHaveLength(250);
+      expect(replies).toHaveLength(250);
+      expect(humans[0]!.body).toBe("Turn 1 prompt");
+      expect(replies.at(-1)!.body).toBe("Turn 250 reply");
+    }
+  });
+});
+
+describe("unified chat after New chat", () => {
+  it("shows only what was said since the cutoff, and the full history without one", () => {
+    const root = mkdtempSync(join(tmpdir(), "iris-unified-since-"));
+    dirs.push(root);
+    process.env.CURSOR_PROJECTS_DIR = join(root, "cursor");
+    process.env.ANTIGRAVITY_BRAIN_DIR = join(root, "brain");
+    process.env.CLAUDE_PROJECTS_DIR = join(root, "claude");
+    process.env.IRIS_HOME = join(root, "iris");
+    mkdirSync(join(root, "iris"), { recursive: true });
+    const cutoff = Date.parse("2026-11-26T23:00:00Z");
+    writeFileSync(
+      join(root, "iris", "chat-log.jsonl"),
+      [
+        JSON.stringify({
+          leg: "claude",
+          role: "user",
+          text: "Old question before the reset",
+          ts: cutoff - 60_000,
+        }),
+        JSON.stringify({
+          leg: "claude",
+          role: "assistant",
+          text: "Old answer before the reset",
+          ts: cutoff - 59_000,
+        }),
+        JSON.stringify({
+          leg: "claude",
+          role: "user",
+          text: "Fresh question after the reset",
+          ts: cutoff + 60_000,
+        }),
+      ].join("\n"),
+    );
+    invalidateChatView();
+
+    const full = buildUnifiedChat()
+      .items.map((i) => i.t)
+      .join("\n");
+    expect(full).toContain("Old question before the reset");
+
+    const fresh = buildUnifiedChat(cutoff)
+      .items.map((i) => i.t)
+      .join("\n");
+    expect(fresh).not.toContain("Old question before the reset");
+    expect(fresh).not.toContain("Old answer before the reset");
+    expect(fresh).toContain("Fresh question after the reset");
+
+    // The poll path caches by key: the cut view must not be served from the full view's entry.
+    const polled = loadChatView()
+      .items.map((i) => i.t)
+      .join("\n");
+    const cut = loadChatView(undefined, cutoff)
+      .items.map((i) => i.t)
+      .join("\n");
+    expect(polled).toContain("Old question before the reset");
+    expect(cut).not.toContain("Old question before the reset");
+    expect(cut).toContain("Fresh question after the reset");
+    invalidateChatView();
   });
 });

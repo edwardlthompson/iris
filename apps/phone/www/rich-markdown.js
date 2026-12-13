@@ -111,7 +111,8 @@ export function inlineMd(s) {
   out = out.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label, url) =>
     hold(`<a class="mdLink" href="${esc(safeHref(url))}" target="_blank" rel="noopener">${label}</a>`),
   );
-  out = out.replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, (_, pre, url) =>
+  // A trailing sentence mark stays out of the link: "see https://x.com/data." links to https://x.com/data.
+  out = out.replace(/(^|[\s(])(https?:\/\/[^\s<)]*[^\s<).,;:!?])/g, (_, pre, url) =>
     `${pre}${hold(`<a class="mdLink" href="${esc(safeHref(url))}" target="_blank" rel="noopener">${url}</a>`)}`,
   );
   out = out.replace(/\*\*\*([^*\n]+)\*\*\*/g, "<strong><em>$1</em></strong>");

@@ -35,7 +35,7 @@ describe("shiftTier (mid-run escalation and de-escalation)", () => {
       failuresOnTier: 0,
       repo: { diffLines: 500, diffFileCount: 3 },
     });
-    expect(s).toMatchObject({ tier: "performance", move: "up" });
+    expect(s).toMatchObject({ tier: "expensive", move: "up" });
   });
 
   it("escalates when the change spans more than eight files", () => {
@@ -48,15 +48,15 @@ describe("shiftTier (mid-run escalation and de-escalation)", () => {
     expect(s.move).toBe("up");
   });
 
-  it("never goes above Max", () => {
-    const s = shiftTier({ floor: "savings", current: "max", failuresOnTier: 2, repo: calm });
-    expect(s).toMatchObject({ tier: "max", move: "hold" });
+  it("never goes above Expensive", () => {
+    const s = shiftTier({ floor: "savings", current: "expensive", failuresOnTier: 2, repo: calm });
+    expect(s).toMatchObject({ tier: "expensive", move: "hold" });
   });
 
   it("steps down one tier when the change is small and the run is above its floor", () => {
     const s = shiftTier({
       floor: "savings",
-      current: "performance",
+      current: "expensive",
       failuresOnTier: 0,
       repo: { diffLines: 12, diffFileCount: 1 },
     });
@@ -68,14 +68,14 @@ describe("shiftTier (mid-run escalation and de-escalation)", () => {
     expect(s).toMatchObject({ tier: "balanced", move: "hold" });
   });
 
-  it("keeps a Max/Performance floor (never hardcodes savings)", () => {
+  it("keeps an Expensive floor (never hardcodes savings)", () => {
     const s = shiftTier({
-      floor: "performance",
-      current: "performance",
+      floor: "expensive",
+      current: "expensive",
       failuresOnTier: 0,
       repo: calm,
     });
-    expect(s).toMatchObject({ tier: "performance", move: "hold" });
+    expect(s).toMatchObject({ tier: "expensive", move: "hold" });
   });
 
   it("holds when the change is mid-sized and nothing failed", () => {

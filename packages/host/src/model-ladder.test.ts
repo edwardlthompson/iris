@@ -21,7 +21,7 @@ const AA_CODING: AaScores = {
 
 describe("max fallback order", () => {
   it("tries Fable first, then Antigravity's Claude Opus 5.5 High, by AA score", () => {
-    const ids = fallbackOrder("max", LIVE_QUOTA, AA_CODING).map((m) => m.id);
+    const ids = fallbackOrder("expensive", LIVE_QUOTA, AA_CODING).map((m) => m.id);
     expect(ids.slice(0, 2)).toEqual(["claude:fable-5.2", "ag:claude-opus-5.5:high"]);
   });
 
@@ -31,7 +31,7 @@ describe("max fallback order", () => {
       [canonicalModelKey("Claude Fable 5.2")]: 40,
       [canonicalModelKey("Antigravity · Claude Opus 5.5 High")]: 90,
     };
-    const ids = fallbackOrder("max", LIVE_QUOTA, flipped).map((m) => m.id);
+    const ids = fallbackOrder("expensive", LIVE_QUOTA, flipped).map((m) => m.id);
     expect(ids[0]).toBe("ag:claude-opus-5.5:high");
   });
 });
@@ -41,7 +41,7 @@ const AA_ALL: AaScores = Object.fromEntries(
   ladderInventory(LIVE_QUOTA).map((m, i) => [canonicalModelKey(m.label), 100 - i]),
 );
 
-const LEVELS = ["max", "performance", "balanced", "savings"] as const;
+const LEVELS = ["expensive", "balanced", "balanced", "savings"] as const;
 const rank = (level: string) => LEVELS.indexOf(level as (typeof LEVELS)[number]);
 const quotas: [string, typeof LIVE_QUOTA][] = [
   ["live", LIVE_QUOTA],
@@ -91,7 +91,7 @@ describe("fallback chain", () => {
   }
 
   it("picks the first funded model and never a drained one when something is funded", () => {
-    const picked = pickDownLadder("max", { ...LIVE_QUOTA, claudeOn: false });
+    const picked = pickDownLadder("expensive", { ...LIVE_QUOTA, claudeOn: false });
     expect(picked.remainingPct).toBeGreaterThan(0);
     // AA scores Gemini 4 Neon (54.0) above Opus 5.5 High (53.2), so Neon is the top funded Max-band model.
     expect(picked.id).toBe("ag:gemini-4-neon");
@@ -100,7 +100,7 @@ describe("fallback chain", () => {
 
 describe("efficiency fallback", () => {
   it("leaves out a model that a cheaper model beats on AA, so no tokens go to it", () => {
-    const ids = fallbackOrder("max", LIVE_QUOTA).map((m) => m.id);
+    const ids = fallbackOrder("expensive", LIVE_QUOTA).map((m) => m.id);
     // Gemini 4 Neon scores higher than Opus 5.5 High on AA and costs less per million output tokens ($15 vs $20).
     expect(ids).toContain("ag:gemini-4-neon");
     expect(ids).not.toContain("ag:claude-opus-5.5:high");
@@ -108,7 +108,7 @@ describe("efficiency fallback", () => {
 
   it("keeps the model that no cheaper model beats", () => {
     // Fable 5.2 has the top AA score in the Max band, so nothing beats it on score and price.
-    const ids = fallbackOrder("max", LIVE_QUOTA).map((m) => m.id);
+    const ids = fallbackOrder("expensive", LIVE_QUOTA).map((m) => m.id);
     expect(ids).toContain("claude:fable-5.2");
   });
 });

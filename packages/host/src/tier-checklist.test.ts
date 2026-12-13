@@ -19,14 +19,14 @@ const BIG_PROMPT = "refactor the entire authentication architecture and migrate 
 
 describe("tier checklist: pure helpers", () => {
   it("parses only known tiers and refuses to switch every tier off", () => {
-    expect(parseDisabledTiers(["max", "nope"])).toEqual(["max"]);
-    expect(parseDisabledTiers(["savings", "balanced", "performance", "max"])).toEqual([]);
-    expect(parseDisabledTiers("max")).toEqual([]);
+    expect(parseDisabledTiers(["expensive", "nope"])).toEqual(["expensive"]);
+    expect(parseDisabledTiers(["savings", "balanced", "balanced", "expensive"])).toEqual([]);
+    expect(parseDisabledTiers("expensive")).toEqual([]);
   });
 
   it("snaps a switched-off tier to the nearest one that is on", () => {
-    expect(snapTier("max", ["max"])).toBe("performance");
-    expect(snapTier("max", ["max", "performance"])).toBe("balanced");
+    expect(snapTier("expensive", ["expensive"])).toBe("balanced");
+    expect(snapTier("expensive", ["expensive", "balanced"])).toBe("savings");
     expect(snapTier("savings", ["savings"])).toBe("balanced");
     expect(snapTier("balanced", [])).toBe("balanced");
   });
@@ -34,53 +34,58 @@ describe("tier checklist: pure helpers", () => {
   it("never escalates into a switched-off tier", () => {
     const up = shiftTier({
       floor: "savings",
-      current: "performance",
+      current: "balanced",
       failuresOnTier: 1,
       repo: calm,
-      disabled: ["max"],
+      disabled: ["expensive"],
     });
-    expect(up).toMatchObject({ tier: "performance", move: "hold" });
+    expect(up).toMatchObject({ tier: "balanced", move: "hold" });
     const skip = shiftTier({
       floor: "savings",
       current: "balanced",
       failuresOnTier: 1,
       repo: calm,
-      disabled: ["performance"],
+      disabled: ["balanced"],
     });
-    expect(skip).toMatchObject({ tier: "max", move: "up" });
+    expect(skip).toMatchObject({ tier: "expensive", move: "up" });
   });
 
   it("steps down past a switched-off tier", () => {
     const down = shiftTier({
       floor: "savings",
-      current: "max",
+      current: "expensive",
       failuresOnTier: 0,
       repo: calm,
-      disabled: ["performance"],
+      disabled: ["balanced"],
     });
-    expect(down).toMatchObject({ tier: "balanced", move: "down" });
+    expect(down).toMatchObject({ tier: "savings", move: "down" });
   });
 });
 
 describe("tier checklist: routing", () => {
-  it("a named Max with Max switched off picks no Max model", () => {
-    const r = routePrompt({ text: BIG_PROMPT, preset: "max", quota: FULL, disabledTiers: ["max"] });
-    expect(r.preset).toBe("performance");
-    expect(r.pick.level).not.toBe("max");
-    expect(r.note).toContain("Max is switched off");
+  it("a named Expensive with Max switched off picks no Max model", () => {
+    const r = routePrompt({
+      text: BIG_PROMPT,
+      preset: "expensive",
+      quota: FULL,
+      disabledTiers: ["expensive"],
+    });
+    expect(r.preset).toBe("balanced");
+    expect(r.pick.level).not.toBe("expensive");
+    expect(r.note).toContain("Expensive is switched off");
   });
 
   it("Auto never picks from a switched-off tier, even on a hard prompt", () => {
-    const off = ["max", "performance"] as const;
+    const off = ["expensive", "balanced"] as const;
     const r = routePrompt({ text: BIG_PROMPT, preset: "auto", quota: FULL, disabledTiers: off });
     expect(off).not.toContain(r.pick.level);
     expect(["savings", "balanced"]).toContain(r.preset);
   });
 
   it("with nothing switched off, Max still routes to Max", () => {
-    const r = routePrompt({ text: BIG_PROMPT, preset: "max", quota: FULL });
-    expect(r.preset).toBe("max");
-    expect(ladderInventory(FULL).find((m) => m.id === r.pick.id)?.level).toBe("max");
+    const r = routePrompt({ text: BIG_PROMPT, preset: "expensive", quota: FULL });
+    expect(r.preset).toBe("expensive");
+    expect(ladderInventory(FULL).find((m) => m.id === r.pick.id)?.level).toBe("expensive");
   });
 });
 
@@ -94,16 +99,23 @@ describe("tier checklist: saved prefs", () => {
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
   it("saves the list, replaces it whole, and keeps it when another pref changes", async () => {
-    await savePrefs({ disabledTiers: ["max"] }, file);
-    expect((await readPrefs(file)).disabledTiers).toEqual(["max"]);
+    await savePrefs({ disabledTiers: ["expensive"] }, file);
+    expect((await readPrefs(file)).disabledTiers).toEqual(["expensive"]);
     await savePrefs({ preset: "auto" }, file);
-    expect((await readPrefs(file)).disabledTiers).toEqual(["max"]);
+    expect((await readPrefs(file)).disabledTiers).toEqual(["expensive"]);
     await savePrefs({ disabledTiers: [] }, file);
     expect((await readPrefs(file)).disabledTiers).toEqual([]);
   });
 
+  it("saves a list and a preset written under the old names as their new tiers", async () => {
+    await savePrefs({ disabledTiers: ["max", "performance"], preset: "max" }, file);
+    const saved = await readPrefs(file);
+    expect(saved.disabledTiers).toEqual(["balanced", "expensive"]);
+    expect(saved.preset).toBe("expensive");
+  });
+
   it("will not save a list that switches every tier off", async () => {
-    await savePrefs({ disabledTiers: ["savings", "balanced", "performance", "max"] }, file);
+    await savePrefs({ disabledTiers: ["savings", "balanced", "balanced", "expensive"] }, file);
     expect((await readPrefs(file)).disabledTiers).toEqual([]);
   });
 });

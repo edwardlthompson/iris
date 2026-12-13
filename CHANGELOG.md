@@ -8,6 +8,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+* The phone's shell files (`app-version.js`, `boot.js` and the rest) are fetched past the browser's HTTP cache. An installed phone shows the new version after an app update, not the old one. The shell cache is now v218.
+* After a new build, the phone reads the tunnel address from the gist in full, instead of trusting a cached "unchanged" answer that could leave a stale tunnel route in place.
+* CI: the feature spec for bot connectors and cloud mode has the required sections, the template index lists the daily benchmarks workflow, the template-gaps block in `BUILD_PLAN.md` is in sync, and the repo-catalog test no longer depends on the OS path separator.
+
+### Docs
+
+* README refreshed for bots, bot connectors, routines, browser tools, Cloud Mode, desktop dictation, app updates and crash reports, with a Status row for each.
+
+## [1.1.1](https://github.com/edwardlthompson/iris/compare/v1.1.0...v1.1.1) (2026-12-11)
+
+
+### Fixed
+
+* **phone:** fetch shell past HTTP cache, re-read gist after update; fix CI gates ([9454d34](https://github.com/edwardlthompson/iris/commit/9454d3489f46b0e46a70fe0ebf7f78bbe0ab4040))
+* **phone:** fetch the shell past the HTTP cache, re-read the gist after an update; fix CI gates ([2258955](https://github.com/edwardlthompson/iris/commit/2258955aaeedbed1837c5d5de4f39a09ad0056db))
+
+## [1.1.0](https://github.com/edwardlthompson/iris/compare/v1.0.0...v1.1.0) (2026-12-11)
+
+
+### Added
+
+* **ladder:** restore Expensive tier on the routing ladder and chart shading ([7f9c957](https://github.com/edwardlthompson/iris/commit/7f9c957bdf4fc0f09e2bf69dcb371ede43ceb3d3))
+
+## [1.0.0](https://github.com/edwardlthompson/iris/compare/v0.9.7...v1.0.0) (2026-12-10)
+
+
+### Fixed
+
+* **bots:** News Bot runs free on every repo and the bot fallback walks the ladder ([1af9c47](https://github.com/edwardlthompson/iris/commit/1af9c4771e19345792f5ee16e2c0692556bc3fe1))
+* **host:** make the release build pass and fix runtime bugs behind failing tests ([1ac71e1](https://github.com/edwardlthompson/iris/commit/1ac71e199fd95c31cd62f0ee16d0472c826f0326))
+
 ## [0.9.7] (2026-12-09)
 
 ### Fixes

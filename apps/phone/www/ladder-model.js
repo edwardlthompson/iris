@@ -2,7 +2,7 @@
 // detail text. No DOM. The overlay (ladder-view.js) draws what these return.
 import { LADDER_ROWS } from "./ladder-data.js";
 
-export const BANDS = ["Max", "Performance", "Balanced", "Savings"];
+export const BANDS = ["Expensive", "Balanced", "Savings"];
 
 /**
  * The vendor each leg runs. A vendor counts as routed while its leg is connected or served by the Venice pool.

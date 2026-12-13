@@ -88,7 +88,7 @@ describe("@iris/router stage2", () => {
             status: 200,
           });
         }
-        return jsonRes({ preset: "performance", confidence: 0.85 });
+        return jsonRes({ preset: "balanced", confidence: 0.85 });
       },
     });
     const clock = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
@@ -114,7 +114,7 @@ describe("@iris/router stage2", () => {
       estUsd: 0.01,
       legs,
     });
-    expect(good).toMatchObject({ kind: "preset", preset: "performance", source: "venice" });
+    expect(good).toMatchObject({ kind: "preset", preset: "balanced", source: "venice" });
 
     const cached = await router.classify({
       prompt: "y",

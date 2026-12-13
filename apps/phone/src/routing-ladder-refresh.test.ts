@@ -25,9 +25,14 @@ describe("routing ladder and model ladder follow the host's status", () => {
     );
   });
 
-  it("asks the host for a fresh status when the routing ladder opens", () => {
+  // The Routing ladder menu item opens the line-fill chart on the routing category, not the text list.
+  it("opens the line-fill chart on the routing category from the Routing ladder menu item", () => {
     expect(boot).toMatch(
-      /onRoutingLadder: \(\) => \{\s*openLadderPlanSheet\(ladderPlan\);\s*ws\?\.send\(JSON\.stringify\(\{ type: "status" \}\)\);/,
+      /onRoutingLadder: \(\) => \{[\s\S]*?ws\?\.send\(JSON\.stringify\(\{ type: "status" \}\)\);\s*ladder\.open\(\{ category: ROUTING_CATEGORY \}\);/,
+    );
+    expect(boot).toMatch(/import \{[^}]*\bROUTING_CATEGORY\b[^}]*\} from "\.\/ladder-view\.js"/);
+    expect(boot).not.toMatch(
+      /onRoutingLadder: \(\) => \{[\s\S]*?openLadderPlanSheet\(ladderPlan\)/,
     );
   });
 
@@ -39,5 +44,16 @@ describe("routing ladder and model ladder follow the host's status", () => {
     const planView = read("ladder-plan-view.js");
     expect(planView).toContain("Loading the routing ladder from your Iris host.");
     expect(planView).toContain('textContent !== "Routing ladder"');
+  });
+
+  // Regression: the closed page keeps its heading, so the repaint must check the open state or it reopens full-screen.
+  it("repaints the routing page only while it is open, so a closed page does not pop up", () => {
+    const planView = read("ladder-plan-view.js");
+    const start = planView.indexOf("export function repaintLadderPlanSheet(");
+    const body = planView.slice(start, planView.indexOf("\n}", start));
+    expect(body).toContain('classList.contains("open")');
+    expect(body.indexOf('classList.contains("open")')).toBeLessThan(
+      body.indexOf("openSheet(ladderPlanHtml"),
+    );
   });
 });

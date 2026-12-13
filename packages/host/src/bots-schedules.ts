@@ -41,6 +41,11 @@ export type IrisBot = {
   primary?: boolean | undefined;
   /** Attached skill slugs loaded from ~/.iris/skills/ or workspace skills. */
   skills?: string[] | undefined;
+  /**
+   * The repos a chat or scheduled bot may reach, by name. Unset reads as every local repo. An empty list reaches none.
+   * A codebot ignores it: it is locked to its one repo.
+   */
+  repoAccess?: string[] | undefined;
   createdAt: number;
 };
 
@@ -99,17 +104,35 @@ export function botReplyTier(bot: Pick<IrisBot, "replyTier"> | undefined): Tier 
 
 export const listBots = (): IrisBot[] => readJson<IrisBot>("bots.json");
 
-/** From the phone, so any shape may arrive. Keeps the distinct non-empty names, trimmed, up to 50 of 120 characters. */
-function cleanSkillNames(raw: unknown): string[] {
+/** From the phone, so any shape may arrive. Keeps the distinct non-empty names, trimmed, up to `max` of 120 characters. */
+function cleanNames(raw: unknown, max: number): string[] {
   if (!Array.isArray(raw)) return [];
   const out: string[] = [];
   for (const item of raw) {
     if (typeof item !== "string") continue;
     const name = item.trim().slice(0, 120);
     if (name && !out.includes(name)) out.push(name);
-    if (out.length >= 50) break;
+    if (out.length >= max) break;
   }
   return out;
+}
+
+function cleanSkillNames(raw: unknown): string[] {
+  return cleanNames(raw, 50);
+}
+
+/**
+ * The repos a bot may reach. A save that sends no list keeps the saved one. `null` means every repo, so the field is
+ * cleared and any repo added later is reached too. An array is the exact list, empty included.
+ */
+export function repoAccessFor(
+  input: { repoAccess?: unknown },
+  prev: IrisBot | undefined,
+): string[] | undefined {
+  if (input.repoAccess === undefined) return prev?.repoAccess;
+  if (input.repoAccess === null) return undefined;
+  if (!Array.isArray(input.repoAccess)) return prev?.repoAccess;
+  return cleanNames(input.repoAccess, 500);
 }
 
 /**
@@ -138,13 +161,15 @@ export function repoNameFor(
 }
 
 export function saveBot(
-  input: Partial<Omit<IrisBot, "approval" | "replyTier">> & {
+  input: Partial<Omit<IrisBot, "approval" | "replyTier" | "repoAccess">> & {
     name: string;
     systemPrompt: string;
     /** From the phone, so any value may arrive. An unknown level keeps the saved one, or Ask. */
     approval?: unknown;
     /** From the phone, so any value may arrive. An unknown tier keeps the saved one, or Balanced. */
     replyTier?: unknown;
+    /** From the phone: a list of repo names, `null` for every repo, or left out to keep the saved list. */
+    repoAccess?: unknown;
   },
 ): IrisBot {
   const bots = listBots();
@@ -158,6 +183,7 @@ export function saveBot(
     mode: input.mode === "repo" || input.mode === "chat" ? input.mode : (prev?.mode ?? "chat"),
     repoScope: repoScopeFor(input, prev),
     repoName: repoNameFor(input, prev),
+    repoAccess: repoAccessFor(input, prev),
     profile: parseBotProfile(input.profile) ?? prev?.profile,
     webSearch: input.webSearch !== false,
     approval:

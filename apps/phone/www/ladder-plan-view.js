@@ -61,10 +61,14 @@ export function openLadderPlanSheet(plan) {
   openSheet(ladderPlanHtml(plan));
 }
 
-/** Repaints the routing ladder page in place when a status brings a plan. Any other open sheet is left alone. */
+/**
+ * Repaints the routing ladder page in place when a status brings a plan. Only an open page is repainted: a closed one
+ * keeps its heading in the DOM, so checking the heading alone would reopen it full-screen on the next status.
+ */
 export function repaintLadderPlanSheet(plan) {
   const sheet = document.getElementById("sheet");
-  if (sheet?.querySelector("h3")?.textContent !== "Routing ladder") return;
+  if (!sheet?.classList.contains("open")) return;
+  if (sheet.querySelector("h3")?.textContent !== "Routing ladder") return;
   const scroll = sheet.scrollTop;
   openSheet(ladderPlanHtml(plan));
   sheet.scrollTop = scroll;

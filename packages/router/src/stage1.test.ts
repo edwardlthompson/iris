@@ -23,6 +23,6 @@ describe("@iris/router stage1 overrides", () => {
       repo: { files: ["math.md"], diffLines: 5 },
     });
     expect(r.kind).toBe("preset");
-    if (r.kind === "preset") expect(r.preset).toBe("performance");
+    if (r.kind === "preset") expect(r.preset).toBe("balanced");
   });
 });

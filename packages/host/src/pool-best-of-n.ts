@@ -21,7 +21,7 @@ export function pickAdversarialReviewer(authorModel: string): string {
     "venice/gemini-4-neon",
     "venice/deepseek-v4-pro",
   ];
-  return pool.find((m) => m !== authorModel) || pool[0];
+  return pool.find((m) => m !== authorModel) ?? pool[0]!;
 }
 
 /** Run an adversarial cross-model review over `diff` using `callReviewer`. */

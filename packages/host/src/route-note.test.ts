@@ -11,7 +11,7 @@ const FULL_QUOTA: QuotaInput = {
 };
 const TRIVIAL_PROMPT = "Reply with exactly one word: pong. Do not use any tools.";
 
-const rated = (preset: "savings" | "balanced" | "performance" | "max") => ({
+const rated = (preset: "savings" | "balanced" | "balanced" | "expensive") => ({
   kind: "preset" as const,
   preset,
   score: 1,
@@ -37,22 +37,22 @@ describe("routeNote", () => {
         mode: "auto",
         named: "balanced",
         preset: "balanced",
-        stage1: rated("max"),
+        stage1: rated("expensive"),
         pickLabel: "Sonnet 5.5",
       }),
-    ).toBe("Balanced preset: Stage 1 rated it Max, capped at Balanced.");
+    ).toBe("Balanced preset: Stage 1 rated it Expensive, capped at Balanced.");
   });
 
   it("does not claim a cap when the rating is within the ceiling", () => {
     expect(
       routeNote({
         mode: "auto",
-        named: "performance",
+        named: "balanced",
         preset: "savings",
         stage1: rated("savings"),
         pickLabel: "Haiku 5.5",
       }),
-    ).toBe("Performance preset: Stage 1 rated it Savings.");
+    ).toBe("Balanced preset: Stage 1 rated it Savings.");
   });
 
   it("says why an unsure Stage 1 used the preset it did", () => {
@@ -67,16 +67,16 @@ describe("routeNote", () => {
     ).toBe("Auto: Stage 1 was unsure (few signals), so it uses Balanced.");
   });
 
-  it("explains the Max preset, which does not depend on Stage 1", () => {
+  it("explains the Expensive preset, which does not depend on Stage 1", () => {
     expect(
       routeNote({
         mode: "auto",
-        named: "max",
-        preset: "max",
+        named: "expensive",
+        preset: "expensive",
         stage1: rated("savings"),
         pickLabel: "Fable 5.2",
       }),
-    ).toBe("Max preset: top model first, then the next one down.");
+    ).toBe("Expensive preset: top model first, then the next one down.");
   });
 
   it("names a manual pick", () => {
@@ -98,12 +98,14 @@ describe("a credit hold in the note", () => {
       routeNote({
         mode: "auto",
         named: null,
-        preset: "max",
-        stage1: rated("max"),
+        preset: "expensive",
+        stage1: rated("expensive"),
         pickLabel: "Antigravity · Claude Opus 5.5 High",
         skipped: { label: "Claude Fable 5.2", minutes: 12 },
       }),
-    ).toBe("Auto: Stage 1 rated it Max. Claude Fable 5.2 has no usage credits (retry in 12 min).");
+    ).toBe(
+      "Auto: Stage 1 rated it Expensive. Claude Fable 5.2 has no usage credits (retry in 12 min).",
+    );
   });
 
   it("explains a held model picked by hand", () => {
@@ -119,24 +121,24 @@ describe("a credit hold in the note", () => {
     ).toBe("Claude Fable 5.2 has no usage credits (retry in 12 min), so another model runs.");
   });
 
-  it("says so when a Max route moves past a held Fable", () => {
+  it("says so when an Expensive route moves past a held Fable", () => {
     const r = routePrompt({
       text: TRIVIAL_PROMPT,
-      preset: "max",
+      preset: "expensive",
       quota: { ...FULL_QUOTA, creditsOut: { "claude:fable-5.2": 12 } },
     });
-    // Gemini 4 Neon costs less than Opus 5.5 High and scores at least as well on AA, so Opus is left out of the Max band.
+    // Gemini 4 Neon costs less than Opus 5.5 High and scores at least as well on AA, so Opus is left out of the Expensive band.
     expect(r.pick.id).toBe("ag:gemini-4-neon");
     expect(r.note).toBe(
-      "Max preset: top model first, then the next one down. Claude Fable 5.2 has no usage credits (retry in 12 min).",
+      "Expensive preset: top model first, then the next one down. Claude Fable 5.2 has no usage credits (retry in 12 min).",
     );
   });
 });
 
 describe("routePrompt's note", () => {
-  it("is the reason for a Max route", () => {
-    const r = routePrompt({ text: TRIVIAL_PROMPT, preset: "max", quota: FULL_QUOTA });
-    expect(r.note).toBe("Max preset: top model first, then the next one down.");
+  it("is the reason for an Expensive route", () => {
+    const r = routePrompt({ text: TRIVIAL_PROMPT, preset: "expensive", quota: FULL_QUOTA });
+    expect(r.note).toBe("Expensive preset: top model first, then the next one down.");
   });
 
   it("is the Stage 1 reading for an Auto prompt", () => {

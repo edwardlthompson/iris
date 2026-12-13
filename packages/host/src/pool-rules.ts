@@ -24,12 +24,12 @@ function globToRegExp(glob: string): RegExp {
 function parseMdc(name: string, raw: string): ScopedRule {
   const fm = /^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/.exec(raw);
   if (!fm) return { name, alwaysApply: true, globs: [], body: raw.trim() };
-  const meta = fm[1];
-  const body = fm[2].trim();
+  const meta = fm[1]!;
+  const body = fm[2]!.trim();
   const alwaysApply = /alwaysApply:\s*true/i.test(meta);
   const globMatch = /globs:\s*(.+)/i.exec(meta);
   const globs = globMatch
-    ? globMatch[1]
+    ? globMatch[1]!
         .replace(/[[\]"']/g, "")
         .split(",")
         .map((s) => s.trim())

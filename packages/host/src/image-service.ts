@@ -300,7 +300,12 @@ export function createImageService(deps: ImageServiceDeps) {
       const known = info.models.filter((m) => MODEL_NEEDS.families.some((f) => f.match.test(m)));
       const judged =
         vramBudgetMb(report) !== null && known.length > 0 && known.length === info.models.length;
-      fits.set(e.id, e.kind === "cloud" || !judged || tuneFor(report, known, memory).fits);
+      // ComfyUI unloads its own cached weights when a run needs the room, so its fit counts the whole card.
+      const engineReport =
+        e.id === "comfyui" && report.gpu
+          ? { ...report, gpu: { ...report.gpu, vramFreeMb: report.gpu.vramTotalMb } }
+          : report;
+      fits.set(e.id, e.kind === "cloud" || !judged || tuneFor(engineReport, known, memory).fits);
     }
     return fits;
   };
