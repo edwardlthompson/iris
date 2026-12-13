@@ -523,8 +523,9 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
+          # One folder per artifact. Each stack uploads a file named coverage-summary.json,
+          # so merging them into one folder made the files collide.
           pattern: coverage-*
-          merge-multiple: true
           path: coverage-artifacts
       - name: Post coverage summary
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -534,17 +535,24 @@ jobs:
             const path = require('path');
             const dir = 'coverage-artifacts';
             const lines = ['## Coverage summary', ''];
-            if (!fs.existsSync(dir)) {
+            const artifacts = fs.existsSync(dir)
+              ? fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort()
+              : [];
+            if (artifacts.length === 0) {
               lines.push('_No coverage artifacts uploaded._');
             } else {
-              for (const file of fs.readdirSync(dir)) {
-                if (!file.endsWith('.json')) continue;
-                const label = file.replace('coverage-summary.json', '').replace(/-$/, '') || 'root';
+              for (const artifact of artifacts) {
+                const label = artifact.replace(/^coverage-/, '') || artifact;
+                const file = path.join(dir, artifact, 'coverage-summary.json');
+                if (!fs.existsSync(file)) {
+                  lines.push(`- **${label}**: no coverage-summary.json in artifact`);
+                  continue;
+                }
                 let data;
                 try {
-                  data = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'));
+                  data = JSON.parse(fs.readFileSync(file, 'utf8'));
                 } catch (err) {
-                  lines.push(`- **${label}**: coverage artifact parse failed (${file})`);
+                  lines.push(`- **${label}**: coverage artifact parse failed (coverage-summary.json)`);
                   continue;
                 }
                 if (data.total && data.total.lines) {
@@ -553,7 +561,7 @@ jobs:
                 } else if (data.totals) {
                   lines.push(`- **${label}**: ${data.totals.percent_covered_display} lines`);
                 } else {
-                  lines.push(`- **${label}**: see artifact \`${file}\``);
+                  lines.push(`- **${label}**: see artifact \`${artifact}/coverage-summary.json\``);
                 }
               }
               if (lines.length === 2) lines.push('_Coverage JSON present but format not recognized._');
