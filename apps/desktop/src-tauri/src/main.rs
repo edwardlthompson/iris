@@ -13,6 +13,9 @@ use tauri::webview::PageLoadEvent;
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
 use tauri_plugin_notification::NotificationExt;
 
+mod iris_link;
+use iris_link::IrisLinkState;
+
 /// The tray icon's art at its native size, kept so the red-dot badge can be drawn from it.
 #[derive(Clone)]
 struct TrayBase {
@@ -168,23 +171,12 @@ fn script(name: &str) -> PathBuf {
 /// The only scripts the webview may start. A name outside this list never reaches the filesystem.
 const LAUNCHABLE_SCRIPTS: [&str; 2] = ["start-cursor.ps1", "start-antigravity.ps1"];
 
+/// Legacy alias for the IrisLink `active_window` command. Kept so existing
+/// ACL permissions and any external callers keep working; the foreground-window
+/// implementation now lives in one place (`iris_link::active_window`).
 #[tauri::command]
 fn capture_active_window() -> Result<String, String> {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        let script = "$t=(Add-Type -MemberDefinition '[DllImport(\"user32.dll\")]public static extern IntPtr GetForegroundWindow();[DllImport(\"user32.dll\")]public static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int c);' -Name W -PassThru); $h=$t::GetForegroundWindow(); $sb=New-Object System.Text.StringBuilder 256; [void]$t::GetWindowText($h,$sb,256); $sb.ToString()";
-        let out = Command::new("powershell")
-            .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", script])
-            .creation_flags(0x0800_0000)
-            .output()
-            .map_err(|e| e.to_string())?;
-        return Ok(String::from_utf8_lossy(&out.stdout).trim().to_string());
-    }
-    #[cfg(not(windows))]
-    {
-        Ok(String::new())
-    }
+    iris_link::active_window()
 }
 
 #[cfg(windows)]
@@ -737,6 +729,7 @@ fn main() {
                 }
             }
             let _ = webview.eval(pair_boot_js());
+            let _ = webview.eval(iris_link::iris_link_init_script());
         })
         .setup(|app| {
             use tauri::menu::{Menu, MenuItem};
@@ -802,6 +795,7 @@ fn main() {
             Ok(())
         })
         .manage(Dictation::default())
+        .manage(IrisLinkState::default())
         .invoke_handler(tauri::generate_handler![
             capture_active_window,
             launch_script,
@@ -812,7 +806,15 @@ fn main() {
             open_chat_url,
             open_local_file,
             install_update,
-            save_file_dialog
+            save_file_dialog,
+            iris_link::start,
+            iris_link::status,
+            iris_link::stop,
+            iris_link::consume_pending_unpair,
+            iris_link::request_unpair,
+            iris_link::focus_window,
+            iris_link::active_window,
+            iris_link::is_remotely_operable,
         ])
         .run(tauri::generate_context!())
         .expect("iris desktop");

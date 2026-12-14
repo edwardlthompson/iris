@@ -476,11 +476,14 @@ export const POOL_TOOLS = [
     function: {
       name: "lsp_symbol",
       description:
-        "TypeScript/JS Language Server queries: hover type/signature, go_to_definition, rename_symbol across the locked repo, or code_actions (quick fixes and auto-imports at a position; index 0 lists them, and a number from the list applies that fix).",
+        "TypeScript/JS Language Server queries: hover type/signature, go_to_definition, rename_symbol across the locked repo, code_actions (quick fixes and auto-imports at a position; index 0 lists them, and a number from the list applies that fix), or find_references (every use of a symbol across the locked repo, up to 100 listed).",
       parameters: {
         type: "object",
         properties: {
-          action: { type: "string", enum: ["hover", "go_to_definition", "rename_symbol", "code_actions"] },
+          action: {
+            type: "string",
+            enum: ["hover", "go_to_definition", "rename_symbol", "code_actions", "find_references"],
+          },
           path: { type: "string" },
           line: { type: "number" },
           column: { type: "number" },
@@ -805,13 +808,29 @@ export const POOL_TOOLS = [
     function: {
       name: "device_action",
       description:
-        "Invoke an action on the user's connected Desktop/Android device (clipboard_read, open_url, notify).",
+        "Remotely control the user's connected Desktop/Android device without screenshots. Use node_capabilities to discover a node, then ui_snapshot/ui_click/ui_fill/ui_extract to drive its UI by CSS selector. target selects which node answers (android, desktop, any).",
       parameters: {
         type: "object",
         properties: {
-          action: { type: "string", enum: ["clipboard_read", "open_url", "notify"] },
+          action: {
+            type: "string",
+            enum: [
+              "clipboard_read",
+              "open_url",
+              "notify",
+              "focus_window",
+              "active_window",
+              "node_capabilities",
+              "ui_click",
+              "ui_fill",
+              "ui_extract",
+              "ui_snapshot",
+            ],
+          },
+          target: { type: "string", enum: ["android", "desktop", "any"] },
           url: { type: "string" },
-          text: { type: "string" },
+          text: { type: "string", description: "Text for notify / ui_fill" },
+          selector: { type: "string", description: "CSS selector for ui_* actions" },
         },
         required: ["action"],
       },

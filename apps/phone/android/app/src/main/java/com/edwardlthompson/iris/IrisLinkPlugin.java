@@ -108,6 +108,40 @@ public class IrisLinkPlugin extends Plugin {
     call.resolve(out);
   }
 
+  /** Brings the Iris activity to the foreground so an agent's next UI action is visible. */
+  @PluginMethod
+  public void focusWindow(PluginCall call) {
+    Activity activity = getActivity();
+    if (activity == null) {
+      call.reject("no activity");
+      return;
+    }
+    activity.runOnUiThread(() -> {
+      Intent bring = new Intent(getContext(), MainActivity.class);
+      bring.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+      getContext().startActivity(bring);
+      activity.getWindow().getDecorView().bringToFront();
+      call.resolve();
+    });
+  }
+
+  /** The title of the Iris window, for parity with the desktop activeWindow command. */
+  @PluginMethod
+  public void activeWindow(PluginCall call) {
+    JSObject out = new JSObject();
+    out.put("title", getContext().getString(R.string.app_name));
+    call.resolve(out);
+  }
+
+  /** Capability probe: agents use this to confirm the Android shell is remotely operable. */
+  @PluginMethod
+  public void isRemotelyOperable(PluginCall call) {
+    JSObject out = new JSObject();
+    out.put("operable", true);
+    out.put("platform", "android");
+    call.resolve(out);
+  }
+
   /**
    * Settings: whether a VPN is the active network, for the notice. Reads the network state only, which the manifest
    * already allows (ACCESS_NETWORK_STATE).

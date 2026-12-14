@@ -81,12 +81,18 @@ const botCliSessions = createCliSessionStore(
   join(process.env.IRIS_HOME || join(homedir(), ".iris"), "bot-cli-sessions.json"),
 );
 /** A billing wall, e.g. Cursor's "Add a payment method to continue": the leg cannot answer until it is paid for. */
-const BILLING_BLOCK = /\bpayment method\b|\badd (a )?(payment|billing)\b|\bbilling (is )?(required|needed)\b/i;
+const BILLING_BLOCK =
+  /\bpayment method\b|\badd (a )?(payment|billing)\b|\bbilling (is )?(required|needed)\b/i;
 /** How long a leg stays out after a billing wall, since nothing on the reply says when it clears. */
 const BILLING_HOLD_MS = 6 * 60 * 60 * 1000;
 
 export function billingBlockIn(text: string): boolean {
-  const last = (text.trim().split(/\n\s*\n/).pop() ?? "").trim();
+  const last = (
+    text
+      .trim()
+      .split(/\n\s*\n/)
+      .pop() ?? ""
+  ).trim();
   return last.length > 0 && last.length <= 300 && BILLING_BLOCK.test(last);
 }
 
@@ -102,11 +108,24 @@ async function runClaudeLeg(opts: {
   cwd: string;
   level: ApprovalLevel;
   alias: ClaudeAlias;
-}): Promise<{ text: string; stopReason: string; usage?: { inputTokens: number; outputTokens: number } | undefined }> {
+}): Promise<{
+  text: string;
+  stopReason: string;
+  usage?: { inputTokens: number; outputTokens: number } | undefined;
+}> {
   const model = opts.alias;
   const permissionMode =
-    opts.level === "turbo" ? "bypassPermissions" : opts.level === "ask" || opts.level === "ultra" ? "plan" : "acceptEdits";
-  const session = new ClaudeSession({ runtime: createCliClaudeRuntime(), model, cwd: opts.cwd, permissionMode });
+    opts.level === "turbo"
+      ? "bypassPermissions"
+      : opts.level === "ask" || opts.level === "ultra"
+        ? "plan"
+        : "acceptEdits";
+  const session = new ClaudeSession({
+    runtime: createCliClaudeRuntime(),
+    model,
+    cwd: opts.cwd,
+    permissionMode,
+  });
   const run = await session.run(opts.prompt);
   return { text: run.texts.join("\n"), stopReason: run.stopReason, usage: run.usage };
 }
@@ -143,7 +162,8 @@ export async function tryBotCliFallback(opts: {
     const hold = `cli:${leg}`;
     // A leg whose quota is spent is skipped until its reset time, not asked again.
     if (isProviderHeld(hold)) continue;
-    const spec = leg === "claude" ? null : await resolveCliSpec(leg, cliLegReadiness).catch(() => null);
+    const spec =
+      leg === "claude" ? null : await resolveCliSpec(leg, cliLegReadiness).catch(() => null);
     if (leg !== "claude" && !spec) continue;
     const t0 = Date.now();
     const alias = opts.claudeAlias ?? claudeAliasFor(opts.tier);
@@ -170,12 +190,22 @@ export async function tryBotCliFallback(opts: {
       // session is dropped so the next reply starts clean, and the next leg is tried.
       if (billingBlockIn(out.text)) {
         noteProviderExhausted(hold, Date.now(), Date.now() + BILLING_HOLD_MS);
-        opts.onAttempt?.({ model: modelLabel, ok: false, detail: "billing wall", ms: Date.now() - t0 });
+        opts.onAttempt?.({
+          model: modelLabel,
+          ok: false,
+          detail: "billing wall",
+          ms: Date.now() - t0,
+        });
         continue;
       }
       if (EXECUTOR_ERROR.test(out.text)) {
         botCliSessions.forget(leg, `bot:${opts.botId}`);
-        opts.onAttempt?.({ model: modelLabel, ok: false, detail: out.text.slice(0, 200), ms: Date.now() - t0 });
+        opts.onAttempt?.({
+          model: modelLabel,
+          ok: false,
+          detail: out.text.slice(0, 200),
+          ms: Date.now() - t0,
+        });
         continue;
       }
       if (out.stopReason.startsWith("error") || out.stopReason === "timeout" || !out.text.trim()) {

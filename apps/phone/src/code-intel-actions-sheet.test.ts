@@ -13,7 +13,8 @@ const LIST = '[data-ci="code_actions"]';
 const FIX_PREVIEW = '[data-ci="fix_preview"]';
 const FIX_APPLY = '[data-ci="fix_apply"]';
 const FIX_TEXT = 'Would apply fix 2: Add import from "./util"\nsrc/main.ts ×1 (1 edit(s))';
-const RENAME_TEXT = "Would rename to hello_user across 2 file(s) (3 occurrence(s)):\npkg-a/use.ts x2";
+const RENAME_TEXT =
+  "Would rename to hello_user across 2 file(s) (3 occurrence(s)):\npkg-a/use.ts x2";
 
 type FakeEl = {
   value: string;
@@ -56,7 +57,9 @@ describe("code-intelligence sheet: code actions", () => {
 
   beforeEach(() => {
     api = fakeSheet();
-    vi.stubGlobal("document", { getElementById: (id: string) => (id === "sheet" ? api.sheet : null) });
+    vi.stubGlobal("document", {
+      getElementById: (id: string) => (id === "sheet" ? api.sheet : null),
+    });
     vi.mocked(openSheet).mockClear();
     send = vi.fn();
   });
@@ -96,7 +99,13 @@ describe("code-intelligence sheet: code actions", () => {
     fill("packages/host/src/main.ts", "1", "20", "", "2");
     clickOf(LIST);
     expect(send).toHaveBeenLastCalledWith(
-      expect.objectContaining({ action: "code_actions", index: 0, apply: false, line: 1, column: 20 }),
+      expect.objectContaining({
+        action: "code_actions",
+        index: 0,
+        apply: false,
+        line: 1,
+        column: 20,
+      }),
     );
   });
 
@@ -105,7 +114,9 @@ describe("code-intelligence sheet: code actions", () => {
     fill("packages/host/src/main.ts", "1", "20", "", "");
     clickOf(FIX_PREVIEW);
     expect(send).not.toHaveBeenCalled();
-    expect(api.get("#ciOut").textContent).toBe("Enter a fix number from the list. Tap Code actions to see the list.");
+    expect(api.get("#ciOut").textContent).toBe(
+      "Enter a fix number from the list. Tap Code actions to see the list.",
+    );
   });
 
   it("Preview fix sends the typed fix number with apply off", () => {
@@ -148,7 +159,9 @@ describe("code-intelligence sheet: code actions", () => {
     expect(api.get(FIX_APPLY).disabled).toBe(true);
     clickOf(FIX_APPLY);
     expect(send).not.toHaveBeenCalledWith(expect.objectContaining({ apply: true }));
-    expect(api.get("#ciOut").textContent).toBe("Preview this fix first. The file, position or fix number changed.");
+    expect(api.get("#ciOut").textContent).toBe(
+      "Preview this fix first. The file, position or fix number changed.",
+    );
   });
 
   it("a list, an error or an applied fix turns Apply fix back off", () => {
@@ -157,11 +170,15 @@ describe("code-intelligence sheet: code actions", () => {
     clickOf(FIX_PREVIEW);
     deliverCodeIntelResult({ text: FIX_TEXT });
     expect(api.get(FIX_APPLY).disabled).toBe(false);
-    deliverCodeIntelResult({ text: "Code actions at packages/host/src/main.ts:1:20 (2):\n1. Add import\n2. Declare" });
+    deliverCodeIntelResult({
+      text: "Code actions at packages/host/src/main.ts:1:20 (2):\n1. Add import\n2. Declare",
+    });
     expect(api.get(FIX_APPLY).disabled).toBe(true);
     clickOf(FIX_PREVIEW);
     deliverCodeIntelResult({ text: FIX_TEXT });
-    deliverCodeIntelResult({ text: 'Applied fix 2: Add import from "./util" in 1 file(s) (1 edit(s)).' });
+    deliverCodeIntelResult({
+      text: 'Applied fix 2: Add import from "./util" in 1 file(s) (1 edit(s)).',
+    });
     expect(api.get(FIX_APPLY).disabled).toBe(true);
   });
 

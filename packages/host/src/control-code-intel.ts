@@ -3,7 +3,13 @@ import { lockedRepo } from "./workspace-lock.js";
 
 type Send = (payload: Record<string, unknown>) => void;
 
-const ACTIONS: readonly LspAction[] = ["hover", "go_to_definition", "rename_symbol", "code_actions"];
+const ACTIONS: readonly LspAction[] = [
+  "hover",
+  "go_to_definition",
+  "rename_symbol",
+  "code_actions",
+  "find_references",
+];
 const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 
 /**
@@ -38,7 +44,10 @@ async function runQuery(msg: Record<string, unknown>, root: string): Promise<str
     const index = msg.index === undefined ? 0 : Number(msg.index);
     if (!Number.isInteger(index) || index < 0) return "Enter a fix number from the list.";
     const expect = typeof msg.expect === "string" ? msg.expect : undefined;
-    return runLspTool({ action, path, line, column, index, expect, apply: msg.apply === true }, root);
+    return runLspTool(
+      { action, path, line, column, index, expect, apply: msg.apply === true },
+      root,
+    );
   }
   return runLspTool({ action, path, line, column, newName, apply: msg.apply === true }, root);
 }

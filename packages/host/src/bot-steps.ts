@@ -1,11 +1,17 @@
 import type { LadderModel } from "./model-ladder.js";
 import type { Rung } from "./ladder-plan.js";
 import type { RoutedRungCandidate } from "./route-prompt.js";
-import { botLegOfRung, CLAUDE_MODEL_ID, type BotLeg, type ClaudeAlias } from "./bot-cli-fallback.js";
+import {
+  botLegOfRung,
+  CLAUDE_MODEL_ID,
+  type BotLeg,
+  type ClaudeAlias,
+} from "./bot-cli-fallback.js";
 import { rungFailoverOrder } from "./ladder-plan.js";
 
 /** One attempt in a bot turn: a pool model, or a command-line leg (Claude, Antigravity, Cursor, Grok). */
-export type BotStep = { kind: "pool"; cand: string } | { kind: "cli"; leg: BotLeg; model: LadderModel };
+export type BotStep =
+  { kind: "pool"; cand: string } | { kind: "cli"; leg: BotLeg; model: LadderModel };
 
 /** The Claude alias a ladder rung runs, read from its name. */
 export function claudeAliasOf(m: LadderModel): ClaudeAlias {

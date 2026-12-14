@@ -32,10 +32,7 @@ import {
   providerOf,
 } from "./bot-provider-holds.js";
 import { filterLocalModels, isBotOverCap, recordBotSpend } from "./bot-multimodel.js";
-import {
-  botLadderInputs,
-  tryBotCliFallback,
-} from "./bot-cli-fallback.js";
+import { botLadderInputs, tryBotCliFallback } from "./bot-cli-fallback.js";
 import { routePrompt, type PromptRoute } from "./route-prompt.js";
 import { sentAsStep } from "./sent-as.js";
 import { botSteps, botStepLabel, claudeAliasOf, type BotStep } from "./bot-steps.js";
@@ -115,7 +112,10 @@ export async function runBotTurn(opts: BotTurnOpts): Promise<BotTurnResult> {
 }
 
 /** Runs one bot turn: picks a model, tries candidates with failover, and falls back to Venice direct. */
-async function runBotTurnOnce(opts: BotTurnOpts, activity: BotActivityItem[]): Promise<BotTurnResult> {
+async function runBotTurnOnce(
+  opts: BotTurnOpts,
+  activity: BotActivityItem[],
+): Promise<BotTurnResult> {
   const { bot } = opts;
   const scheduled = Boolean(opts.scheduled);
   const peer = Boolean(opts.askedBy);

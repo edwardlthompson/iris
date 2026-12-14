@@ -1175,7 +1175,13 @@ export async function runPoolTurn(
       result = await runBrowserAction(bArgs);
       steps.push(`browser_action: ${bArgs.action}`);
     } else if (name === "device_action") {
-      const dArgs = args as unknown as { action: NodeActionKind; url?: string; text?: string };
+      const dArgs = args as unknown as {
+        action: NodeActionKind;
+        url?: string;
+        text?: string;
+        selector?: string;
+        target?: "android" | "desktop" | "any";
+      };
       opts?.onEvent?.({ kind: "tool", name: "device_action", detail: dArgs.action });
       const res = await requestNodeAction(dArgs);
       result = res.ok ? res.data || "Done" : `Device action failed: ${res.error || "unavailable"}`;

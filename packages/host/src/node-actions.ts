@@ -1,6 +1,19 @@
 import { randomUUID } from "node:crypto";
 
-export type NodeActionKind = "clipboard_read" | "open_url" | "notify";
+/** Device node kinds an agent can target. "any" broadcasts to the first responder. */
+export type NodePlatform = "android" | "desktop" | "any";
+
+export type NodeActionKind =
+  | "clipboard_read"
+  | "open_url"
+  | "notify"
+  | "focus_window"
+  | "active_window"
+  | "node_capabilities"
+  | "ui_click"
+  | "ui_fill"
+  | "ui_extract"
+  | "ui_snapshot";
 
 export interface NodeActionResult {
   ok: boolean;
@@ -17,7 +30,13 @@ export function setNodeActionBroadcaster(fn: (msg: Record<string, unknown>) => v
 
 /** Send a capability request to connected Desktop/Android nodes and await the first response. */
 export function requestNodeAction(
-  input: { action: NodeActionKind; url?: string; text?: string },
+  input: {
+    action: NodeActionKind;
+    url?: string;
+    text?: string;
+    selector?: string;
+    target?: NodePlatform;
+  },
   broadcastFn = broadcaster,
   timeoutMs = 6_000,
 ): Promise<NodeActionResult> {

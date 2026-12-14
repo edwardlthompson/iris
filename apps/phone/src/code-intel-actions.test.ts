@@ -14,17 +14,34 @@ describe("code actions in the code-intelligence model", () => {
   });
 
   it("asks for the list when no fix number is typed, and takes a whole fix number otherwise", () => {
-    expect(validateQuery({ action: "code_actions", path: "src/a.ts", line: 1, column: 20, fix: "" })).toEqual({
+    expect(
+      validateQuery({ action: "code_actions", path: "src/a.ts", line: 1, column: 20, fix: "" }),
+    ).toEqual({
       ok: true,
-      query: { action: "code_actions", path: "src/a.ts", line: 1, column: 20, newName: "", index: 0 },
+      query: {
+        action: "code_actions",
+        path: "src/a.ts",
+        line: 1,
+        column: 20,
+        newName: "",
+        index: 0,
+      },
     });
-    const pick = validateQuery({ action: "code_actions", path: "src/a.ts", line: 1, column: 20, fix: " 2 " });
+    const pick = validateQuery({
+      action: "code_actions",
+      path: "src/a.ts",
+      line: 1,
+      column: 20,
+      fix: " 2 ",
+    });
     expect(pick.ok && pick.query.index).toBe(2);
   });
 
   it("refuses a fix number that is zero, negative, a fraction or a word", () => {
     for (const fix of ["0", "-1", "1.5", "two"]) {
-      expect(validateQuery({ action: "code_actions", path: "a.ts", line: 1, column: 1, fix })).toEqual({
+      expect(
+        validateQuery({ action: "code_actions", path: "a.ts", line: 1, column: 1, fix }),
+      ).toEqual({
         ok: false,
         error: "Enter the fix number from the list.",
       });
@@ -32,7 +49,14 @@ describe("code actions in the code-intelligence model", () => {
   });
 
   it("builds the list request with index 0 and no title, and sends the title only with an apply", () => {
-    const list = { action: "code_actions", path: "a.ts", line: 3, column: 4, newName: "", index: 0 };
+    const list = {
+      action: "code_actions",
+      path: "a.ts",
+      line: 3,
+      column: 4,
+      newName: "",
+      index: 0,
+    };
     expect(buildQueryMessage(list)).toEqual({
       type: "lsp_query",
       action: "code_actions",

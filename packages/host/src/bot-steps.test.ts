@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import type { LadderModel } from "./model-ladder.js";
 import { botSteps, botStepLabel, claudeAliasOf } from "./bot-steps.js";
 
-function rung(index: number, model: Partial<LadderModel> & { id: string; leg: LadderModel["leg"]; label: string }) {
+function rung(
+  index: number,
+  model: Partial<LadderModel> & { id: string; leg: LadderModel["leg"]; label: string },
+) {
   return {
     index,
     label: model.label,
@@ -65,13 +68,22 @@ describe("bot turn steps", () => {
   });
 
   it("runs a scheduled cloud path as its one step", () => {
-    const steps = botSteps({ cloudPath: "pool:cloud/one", rungs, rungIndex: 0, localCands: [], otherCands: [], venice: VENICE });
+    const steps = botSteps({
+      cloudPath: "pool:cloud/one",
+      rungs,
+      rungIndex: 0,
+      localCands: [],
+      otherCands: [],
+      venice: VENICE,
+    });
     expect(steps.map(botStepLabel)).toEqual(["cloud/one"]);
   });
 
   it("names the Claude alias from the rung", () => {
     expect(claudeAliasOf({ id: "claude-opus-5-5", label: "Opus" } as LadderModel)).toBe("opus");
     expect(claudeAliasOf({ id: "claude-haiku-5-5", label: "Haiku" } as LadderModel)).toBe("haiku");
-    expect(claudeAliasOf({ id: "claude-sonnet-5-5", label: "Sonnet" } as LadderModel)).toBe("sonnet");
+    expect(claudeAliasOf({ id: "claude-sonnet-5-5", label: "Sonnet" } as LadderModel)).toBe(
+      "sonnet",
+    );
   });
 });

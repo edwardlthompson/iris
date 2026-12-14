@@ -25,14 +25,27 @@ describe("code intelligence query model", () => {
 
   it("requires a valid identifier for a rename, and keeps a name only for a rename", () => {
     expect(
-      validateQuery({ action: "rename_symbol", path: "a.ts", line: 1, column: 1, newName: "1 bad" }).ok,
+      validateQuery({ action: "rename_symbol", path: "a.ts", line: 1, column: 1, newName: "1 bad" })
+        .ok,
     ).toBe(false);
-    const ok = validateQuery({ action: "rename_symbol", path: "a.ts", line: 1, column: 1, newName: " helloUser " });
+    const ok = validateQuery({
+      action: "rename_symbol",
+      path: "a.ts",
+      line: 1,
+      column: 1,
+      newName: " helloUser ",
+    });
     expect(ok).toEqual({
       ok: true,
       query: { action: "rename_symbol", path: "a.ts", line: 1, column: 1, newName: "helloUser" },
     });
-    const hover = validateQuery({ action: "hover", path: "a.ts", line: 1, column: 1, newName: "x" });
+    const hover = validateQuery({
+      action: "hover",
+      path: "a.ts",
+      line: 1,
+      column: 1,
+      newName: "x",
+    });
     expect(hover.ok && hover.query.newName).toBe("");
   });
 
@@ -60,8 +73,12 @@ describe("code intelligence query model", () => {
   });
 
   it("recognises a rename preview and tells it apart from an applied rename", () => {
-    expect(isRenamePreview("Would rename to helloUser across 2 file(s) (3 occurrence(s)):\nsrc/a.ts ×2")).toBe(true);
-    expect(isRenamePreview("Renamed symbol to helloUser across 1 file(s) (1 occurrence(s)).")).toBe(false);
+    expect(
+      isRenamePreview("Would rename to helloUser across 2 file(s) (3 occurrence(s)):\nsrc/a.ts ×2"),
+    ).toBe(true);
+    expect(isRenamePreview("Renamed symbol to helloUser across 1 file(s) (1 occurrence(s)).")).toBe(
+      false,
+    );
     expect(isRenamePreview(undefined)).toBe(false);
   });
 });

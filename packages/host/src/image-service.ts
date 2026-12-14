@@ -319,7 +319,9 @@ export function createImageService(deps: ImageServiceDeps) {
     for (const e of registry.all()) {
       const info = await e.describe();
       // Only models the tuning table knows can be ruled out. An unrecognised one is never blocked.
-      const known = info.models.filter((m) => MODEL_NEEDS.families.some((f) => f.match.test(m)));
+      const known = info.models.filter((m: string) =>
+        MODEL_NEEDS.families.some((f) => f.match.test(m)),
+      );
       const judged =
         vramBudgetMb(report) !== null && known.length > 0 && known.length === info.models.length;
       // ComfyUI unloads its own cached weights when a run needs the room, so its fit counts the whole card.
@@ -356,7 +358,9 @@ export function createImageService(deps: ImageServiceDeps) {
    * refused rather than swapped, so a local picture is never shown as a cloud one.
    */
   const cloudEngineFor = (requested: string | undefined): { id: string } | { error: string } => {
-    const clouds = registry.all().filter((e) => e.kind === "cloud");
+    const clouds = registry
+      .all()
+      .filter((e: import("@iris/protocol").ImageEngine) => e.kind === "cloud");
     const first = clouds[0];
     if (!first) {
       return {
@@ -365,7 +369,8 @@ export function createImageService(deps: ImageServiceDeps) {
       };
     }
     if (requested === undefined || requested === "auto") return { id: first.id };
-    if (clouds.some((e) => e.id === requested)) return { id: requested };
+    if (clouds.some((e: import("@iris/protocol").ImageEngine) => e.id === requested))
+      return { id: requested };
     return {
       error: "Cloud mode uses cloud engines only. Pick a cloud engine, or switch to Local.",
     };
@@ -515,7 +520,7 @@ export function createImageService(deps: ImageServiceDeps) {
   const state = async (): Promise<Record<string, unknown>> => {
     const settings = await readSettings();
     const engines = await Promise.all(
-      registry.all().map(async (e) => {
+      registry.all().map(async (e: import("@iris/protocol").ImageEngine) => {
         const info = await e.describe();
         return {
           id: e.id,
@@ -790,7 +795,9 @@ export function createImageService(deps: ImageServiceDeps) {
       }
       if (msg.type === "image_measure") {
         await refresh();
-        const infos = await Promise.all(registry.all().map((e) => e.describe()));
+        const infos = await Promise.all(
+          registry.all().map((e: import("@iris/protocol").ImageEngine) => e.describe()),
+        );
         const plan = planMeasurement(infos);
         if (!msg.confirm) {
           send({ type: "image_measure_plan", plan });
@@ -983,8 +990,8 @@ export function createImageService(deps: ImageServiceDeps) {
             const cloudIds = new Set(
               registry
                 .all()
-                .filter((e) => e.kind === "cloud")
-                .map((e) => e.id),
+                .filter((e: import("@iris/protocol").ImageEngine) => e.kind === "cloud")
+                .map((e: import("@iris/protocol").ImageEngine) => e.id),
             );
             for (const r of out.receipts) {
               if (cloudIds.has(r.engineId) && r.costUsd > 0) {

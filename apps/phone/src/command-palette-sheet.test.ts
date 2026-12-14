@@ -43,7 +43,9 @@ describe("command palette opens on the sheet it just filled", () => {
   let api: ReturnType<typeof fakeSheet>;
   beforeEach(() => {
     api = fakeSheet();
-    vi.stubGlobal("document", { getElementById: (id: string) => (id === "sheet" ? api.sheet : null) });
+    vi.stubGlobal("document", {
+      getElementById: (id: string) => (id === "sheet" ? api.sheet : null),
+    });
     vi.mocked(openSheet).mockClear();
   });
   afterEach(() => {
@@ -53,7 +55,10 @@ describe("command palette opens on the sheet it just filled", () => {
   it("opens without throwing when openSheet returns nothing, and binds the palette input", () => {
     expect(() => openCommandPalette([{ label: "Settings", run: vi.fn() }])).not.toThrow();
     expect(openSheet).toHaveBeenCalledWith(expect.stringContaining("Command Palette"));
-    expect(api.get("#cmdPalIn").addEventListener).toHaveBeenCalledWith("input", expect.any(Function));
+    expect(api.get("#cmdPalIn").addEventListener).toHaveBeenCalledWith(
+      "input",
+      expect.any(Function),
+    );
   });
 
   it("keeps the option list out of the setGuide class, which css/remote-a.css hides inside #sheet", () => {

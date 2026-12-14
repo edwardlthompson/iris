@@ -14,7 +14,8 @@ import { lockedRepo } from "./workspace-lock.js";
 
 const ts = createRequire(import.meta.url)("typescript") as typeof tsTypes;
 
-export type LspAction = "hover" | "go_to_definition" | "rename_symbol" | "code_actions";
+export type LspAction =
+  "hover" | "go_to_definition" | "rename_symbol" | "code_actions" | "find_references";
 
 export interface LspInput {
   action: LspAction;
@@ -91,7 +92,11 @@ const SERVERS: Record<string, ServerSpec> = {
 };
 
 /** Builds a TypeScript service. `workspace` covers every TS/JS file under `root`, so a rename reaches other packages. */
-function makeTsService(root: string, targetAbs: string, workspace: boolean): tsTypes.LanguageService {
+function makeTsService(
+  root: string,
+  targetAbs: string,
+  workspace: boolean,
+): tsTypes.LanguageService {
   const cfgPath = ts.findConfigFile(dirname(targetAbs), ts.sys.fileExists, "tsconfig.json");
   let options = DEFAULT_TS_OPTIONS;
   let projectFiles: string[];
@@ -101,7 +106,11 @@ function makeTsService(root: string, targetAbs: string, workspace: boolean): tsT
     options = parsed.options;
     projectFiles = parsed.fileNames;
   } else {
-    projectFiles = ts.sys.readDirectory(root, [".ts", ".tsx", ".js", ".jsx"], ["node_modules", ".git", "dist"]);
+    projectFiles = ts.sys.readDirectory(
+      root,
+      [".ts", ".tsx", ".js", ".jsx"],
+      ["node_modules", ".git", "dist"],
+    );
   }
   if (workspace) projectFiles = ts.sys.readDirectory(root, TS_EXTS, SKIP_DIRS);
   const fileNames = [...new Set([...projectFiles, targetAbs].map((f) => resolve(f)))];
@@ -140,6 +149,68 @@ function formatLoc(root: string, fileName: string, span: tsTypes.TextSpan): stri
   const lc = sf.getLineAndCharacterOfPosition(span.start);
   const lineText = (text.split(/\r?\n/)[lc.line] || "").trim().slice(0, 140);
   return `${relPath(root, fileName)}:${lc.line + 1}:${lc.character + 1} ${lineText}`;
+}
+
+/** A reference list shows at most this many lines. The header still counts every reference. */
+const MAX_REFERENCES = 100;
+
+/** One use of a symbol: its file, and the 0-based line and character where it starts. */
+interface RefSite {
+  file: string;
+  line: number;
+  character: number;
+}
+
+function bySite(a: RefSite, b: RefSite): number {
+  if (a.file !== b.file) return a.file < b.file ? -1 : 1;
+  return a.line - b.line || a.character - b.character;
+}
+
+/** "References at <where> (n):" then one line per use, sorted by file and position, capped at MAX_REFERENCES. */
+function referenceList(root: string, where: string, sites: RefSite[]): string {
+  if (!sites.length) return `No references found at ${where}`;
+  const sorted = [...sites].sort(bySite);
+  const fileLines = new Map<string, string[]>();
+  const rows = sorted.slice(0, MAX_REFERENCES).map((s) => {
+    let lines = fileLines.get(s.file);
+    if (!lines) {
+      lines = existsSync(s.file) ? readFileSync(s.file, "utf8").split(/\r?\n/) : [];
+      fileLines.set(s.file, lines);
+    }
+    const lineText = (lines[s.line] || "").trim().slice(0, 140);
+    return `${relPath(root, s.file)}:${s.line + 1}:${s.character + 1} ${lineText}`;
+  });
+  const more = sorted.length - rows.length;
+  return [
+    `References at ${where} (${sorted.length}):`,
+    ...rows,
+    ...(more > 0 ? [`${more} more not shown`] : []),
+  ].join("\n");
+}
+
+/** Every use of the symbol at `pos` across the locked repo, from the TypeScript service. */
+function tsReferenceSites(root: string, abs: string, pos: number): RefSite[] {
+  const svc = makeTsService(root, abs, true);
+  const texts = new Map<string, string>();
+  const out: RefSite[] = [];
+  for (const group of svc.findReferences(abs, pos) ?? []) {
+    for (const ref of group.references) {
+      const file = resolve(ref.fileName);
+      if (!insideRoot(file, root) || !existsSync(file)) continue;
+      let text = texts.get(file);
+      if (text === undefined) {
+        text = readFileSync(file, "utf8");
+        texts.set(file, text);
+      }
+      const before = text.slice(0, ref.textSpan.start);
+      out.push({
+        file,
+        line: before.split("\n").length - 1,
+        character: ref.textSpan.start - (before.lastIndexOf("\n") + 1),
+      });
+    }
+  }
+  return out;
 }
 
 /** The TypeScript rename plan: every occurrence the service finds in the workspace, inside `root`. */
@@ -193,7 +264,11 @@ function lineStarts(text: string): number[] {
   return starts;
 }
 
-function offsetAt(text: string, starts: number[], pos: { line: number; character: number }): number {
+function offsetAt(
+  text: string,
+  starts: number[],
+  pos: { line: number; character: number },
+): number {
   const line = Math.min(Math.max(0, pos.line), starts.length - 1);
   const lineStart = starts[line] ?? 0;
   const lineEnd = starts[line + 1] ?? text.length;
@@ -233,7 +308,9 @@ function workspaceEditToEdits(root: string, edit: unknown): FileEdits {
 function insideRoot(file: string, root: string): boolean {
   const f = resolve(file);
   const r = resolve(root);
-  return process.platform === "win32" ? f.toLowerCase().startsWith(r.toLowerCase()) : f.startsWith(r);
+  return process.platform === "win32"
+    ? f.toLowerCase().startsWith(r.toLowerCase())
+    : f.startsWith(r);
 }
 
 function uriPath(uri: string): string | undefined {
@@ -280,7 +357,10 @@ function oneLine(text: string): string {
 }
 
 /** Turns TypeScript file changes into edits. Undefined for a fix that creates a file or reaches outside `root`. */
-function textChangesToEdits(root: string, changes: readonly tsTypes.FileTextChanges[]): FileEdits | undefined {
+function textChangesToEdits(
+  root: string,
+  changes: readonly tsTypes.FileTextChanges[],
+): FileEdits | undefined {
   const out: FileEdits = new Map();
   for (const change of changes) {
     const file = resolve(change.fileName);
@@ -307,7 +387,14 @@ function tsCodeFixes(root: string, abs: string, pos: number): CodeFix[] {
     const start = d.start ?? 0;
     let fixes: readonly tsTypes.CodeFixAction[] = [];
     try {
-      fixes = svc.getCodeFixesAtPosition(abs, start, start + (d.length ?? 0), [d.code], formatOptions, {});
+      fixes = svc.getCodeFixesAtPosition(
+        abs,
+        start,
+        start + (d.length ?? 0),
+        [d.code],
+        formatOptions,
+        {},
+      );
     } catch {
       continue; // TypeScript has no fix for this diagnostic at this position.
     }
@@ -343,7 +430,12 @@ interface EslintClass {
 }
 
 /** ESLint's fixable problems at `pos`, from the locked repo's own config. Empty when the repo has no config. */
-async function eslintFixes(root: string, abs: string, text: string, pos: number): Promise<CodeFix[]> {
+async function eslintFixes(
+  root: string,
+  abs: string,
+  text: string,
+  pos: number,
+): Promise<CodeFix[]> {
   let results: EslintResult[];
   try {
     const { ESLint } = createRequire(import.meta.url)("eslint") as { ESLint: EslintClass };
@@ -358,7 +450,9 @@ async function eslintFixes(root: string, abs: string, text: string, pos: number)
       const start = posFromLineCol(text, m.line ?? 1, m.column ?? 1);
       const end = posFromLineCol(text, m.endLine ?? m.line ?? 1, m.endColumn ?? m.column ?? 1);
       if (pos < start || pos > end) continue;
-      const edits: FileEdits = new Map([[abs, [{ start: m.fix.range[0], end: m.fix.range[1], text: m.fix.text }]]]);
+      const edits: FileEdits = new Map([
+        [abs, [{ start: m.fix.range[0], end: m.fix.range[1], text: m.fix.text }]],
+      ]);
       out.push({ title: oneLine(`Fix ${m.ruleId}: ${m.message}`), edits });
     }
   }
@@ -376,9 +470,15 @@ function editCount(edits: FileEdits): number {
 }
 
 /** Lists the fixes at the position (index 0), previews one (apply false), or writes one (apply not false). */
-async function runCodeActions(input: LspInput, root: string, abs: string, clean: string): Promise<string> {
+async function runCodeActions(
+  input: LspInput,
+  root: string,
+  abs: string,
+  clean: string,
+): Promise<string> {
   const index = Number(input.index ?? 0);
-  if (!Number.isInteger(index) || index < 0) return "Rejected: index must be a whole number; 0 lists the fixes.";
+  if (!Number.isInteger(index) || index < 0)
+    return "Rejected: index must be a whole number; 0 lists the fixes.";
   const text = readFileSync(abs, "utf8");
   const pos = posFromLineCol(text, Number(input.line || 1), Number(input.column || 1));
   const where = `${clean}:${input.line}:${input.column}`;
@@ -393,7 +493,8 @@ async function runCodeActions(input: LspInput, root: string, abs: string, clean:
   if (input.expect !== undefined && input.expect !== fix.title) {
     return `The fixes changed since the preview, so nothing was written. Preview fix ${index} again.`;
   }
-  if (input.apply === false) return `Would apply fix ${index}: ${fix.title}\n${fileRows(root, fix.edits)}`;
+  if (input.apply === false)
+    return `Would apply fix ${index}: ${fix.title}\n${fileRows(root, fix.edits)}`;
   writeEdits(fix.edits);
   return `Applied fix ${index}: ${fix.title} in ${fix.edits.size} file(s) (${editCount(fix.edits)} edit(s)).`;
 }
@@ -426,17 +527,37 @@ async function runServerTool(
   return withLspSession(spec, async (client, uri) => {
     const tdp = { textDocument: { uri }, position };
     if (input.action === "hover") {
-      const h = (await queryUntilReady(client, "textDocument/hover", tdp)) as { contents?: unknown } | null;
+      const h = (await queryUntilReady(client, "textDocument/hover", tdp)) as {
+        contents?: unknown;
+      } | null;
       return hoverText(h?.contents) || `No type/symbol info at ${where}`;
     }
     if (input.action === "go_to_definition") {
       const locs = toLocations(await queryUntilReady(client, "textDocument/definition", tdp));
       const shown = locs
         .map((l) => ({ file: uriPath(l.uri), at: l.range.start }))
-        .filter((l): l is { file: string; at: { line: number; character: number } } => Boolean(l.file))
+        .filter((l): l is { file: string; at: { line: number; character: number } } =>
+          Boolean(l.file),
+        )
         .slice(0, 12)
         .map((l) => `${relPath(root, l.file)}:${l.at.line + 1}:${l.at.character + 1}`);
       return shown.length ? shown.join("\n") : `No definition found at ${where}`;
+    }
+    if (input.action === "find_references") {
+      const locs = toLocations(
+        await queryUntilReady(client, "textDocument/references", {
+          ...tdp,
+          context: { includeDeclaration: true },
+        }),
+      );
+      const sites: RefSite[] = [];
+      for (const l of locs) {
+        const file = uriPath(l.uri);
+        if (file && insideRoot(file, root)) {
+          sites.push({ file, line: l.range.start.line, character: l.range.start.character });
+        }
+      }
+      return referenceList(root, where, sites);
     }
     const edit = await queryUntilReady(client, "textDocument/rename", { ...tdp, newName: next });
     const edits = workspaceEditToEdits(root, edit);
@@ -445,7 +566,13 @@ async function runServerTool(
   });
 }
 
-function runTsTool(input: LspInput, root: string, abs: string, clean: string, next: string): string {
+function runTsTool(
+  input: LspInput,
+  root: string,
+  abs: string,
+  clean: string,
+  next: string,
+): string {
   const text = readFileSync(abs, "utf8");
   const pos = posFromLineCol(text, Number(input.line || 1), Number(input.column || 1));
   const where = `${clean}:${input.line}:${input.column}`;
@@ -453,6 +580,9 @@ function runTsTool(input: LspInput, root: string, abs: string, clean: string, ne
     const edits = tsRenamePlan(root, abs, pos, next);
     if (!edits.size) return `No renameable symbol at ${where}`;
     return applyOrPreview(next, root, edits, input.apply !== false);
+  }
+  if (input.action === "find_references") {
+    return referenceList(root, where, tsReferenceSites(root, abs, pos));
   }
   const svc = makeTsService(root, abs, false);
   if (input.action === "hover") {
@@ -476,7 +606,13 @@ export async function runLspTool(input: LspInput, root = lockedRepo().path): Pro
   const loc = resolveLockedPath(input.path, absRoot);
   if (!loc) return "Rejected: path must stay inside the locked repo.";
   if (!existsSync(loc.abs)) return `File not found: ${loc.clean}`;
-  const actions: LspAction[] = ["hover", "go_to_definition", "rename_symbol", "code_actions"];
+  const actions: LspAction[] = [
+    "hover",
+    "go_to_definition",
+    "rename_symbol",
+    "code_actions",
+    "find_references",
+  ];
   if (!actions.includes(input.action)) return `Unknown LSP action: ${String(input.action)}`;
   const next = String(input.newName || "").trim();
   if (input.action === "rename_symbol" && !/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(next)) {
@@ -484,7 +620,8 @@ export async function runLspTool(input: LspInput, root = lockedRepo().path): Pro
   }
   const ext = extname(loc.abs).toLowerCase();
   if (input.action === "code_actions") {
-    if (!TS_EXTS.includes(ext)) return `Code actions work for TypeScript and JavaScript only: ${loc.clean}`;
+    if (!TS_EXTS.includes(ext))
+      return `Code actions work for TypeScript and JavaScript only: ${loc.clean}`;
     return runCodeActions(input, absRoot, loc.abs, loc.clean);
   }
   if (TS_EXTS.includes(ext)) return runTsTool(input, absRoot, loc.abs, loc.clean, next);

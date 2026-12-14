@@ -6,7 +6,9 @@ describe("LSP wire framing", () => {
     const body = { jsonrpc: "2.0", id: 1, method: "initialize", params: { name: "é" } };
     const text = encodeLspMessage(body).toString("utf8");
     const json = JSON.stringify(body);
-    expect(text.startsWith(`Content-Length: ${Buffer.byteLength(json, "utf8")}\r\n\r\n`)).toBe(true);
+    expect(text.startsWith(`Content-Length: ${Buffer.byteLength(json, "utf8")}\r\n\r\n`)).toBe(
+      true,
+    );
     expect(text.endsWith(json)).toBe(true);
   });
 

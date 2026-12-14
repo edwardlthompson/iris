@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ensureNativeLink, nativeUrls, pairedRungs, startNativeLink } from "../www/native-link.js";
+import {
+  activeDesktopWindow,
+  ensureNativeLink,
+  focusDesktopWindow,
+  isDesktopOperable,
+  nativeUrls,
+  pairedRungs,
+  startNativeLink,
+} from "../www/native-link.js";
 
 /** Installs a fake Android plugin, as the Capacitor bridge does in the Android app. */
 function fakePlugin(status: { running: boolean } = { running: false }) {
@@ -90,5 +98,53 @@ describe("nativeUrls (Sprint 26, row 19)", () => {
       { rung: "tunnel", ws: "wss://a.example/x" },
     ]);
     expect(urls).toEqual(["ws://10.0.0.7:7842", "wss://a.example/x", "ws://127.0.0.1:7842"]);
+  });
+});
+
+describe("desktop remote control (agent focus / active window)", () => {
+  afterEach(() => {
+    delete (globalThis as unknown as { Capacitor?: unknown }).Capacitor;
+  });
+
+  it("reports the desktop shell as remotely operable via isRemotelyOperable", async () => {
+    (globalThis as unknown as { Capacitor?: unknown }).Capacitor = {
+      isNativePlatform: () => true,
+      Plugins: {
+        IrisLink: {
+          isRemotelyOperable: vi.fn(async () => ({ operable: true, platform: "desktop" })),
+        },
+      },
+    };
+    expect(await isDesktopOperable()).toBe(true);
+  });
+
+  it("returns false when the plugin lacks isRemotelyOperable", async () => {
+    (globalThis as unknown as { Capacitor?: unknown }).Capacitor = {
+      isNativePlatform: () => true,
+      Plugins: { IrisLink: {} },
+    };
+    expect(await isDesktopOperable()).toBe(false);
+  });
+
+  it("calls focusWindow on the desktop shim and reports success", async () => {
+    const focusWindow = vi.fn(async () => undefined);
+    (globalThis as unknown as { Capacitor?: unknown }).Capacitor = {
+      isNativePlatform: () => true,
+      Plugins: { IrisLink: { focusWindow } },
+    };
+    expect(await focusDesktopWindow()).toBe(true);
+    expect(focusWindow).toHaveBeenCalled();
+  });
+
+  it("reads the active window title without a screenshot", async () => {
+    (globalThis as unknown as { Capacitor?: unknown }).Capacitor = {
+      isNativePlatform: () => true,
+      Plugins: { IrisLink: { activeWindow: vi.fn(async () => "Iris — app.phone") } },
+    };
+    expect(await activeDesktopWindow()).toBe("Iris — app.phone");
+  });
+
+  it("returns '' when no shell exposes an active window", async () => {
+    expect(await activeDesktopWindow()).toBe("");
   });
 });

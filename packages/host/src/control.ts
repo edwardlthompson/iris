@@ -2622,7 +2622,9 @@ export function createControlHandler(deps: ControlDeps) {
     }
 
     if (
-      await handleCodeIntelMessage(msg as { type: string } & Record<string, unknown>, (p) => send(ws, p))
+      await handleCodeIntelMessage(msg as { type: string } & Record<string, unknown>, (p) =>
+        send(ws, p),
+      )
     ) {
       return;
     }

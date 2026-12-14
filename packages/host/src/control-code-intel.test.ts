@@ -47,7 +47,14 @@ describe("control: lsp_query (phone and desktop code intelligence)", () => {
     const before = readFileSync(join(dir, "src", "app.ts"), "utf8");
     const replies: Reply[] = [];
     await handleCodeIntelMessage(
-      { type: "lsp_query", action: "rename_symbol", path: "src/lib.ts", line: 1, column: 17, newName: "helloUser" },
+      {
+        type: "lsp_query",
+        action: "rename_symbol",
+        path: "src/lib.ts",
+        line: 1,
+        column: 17,
+        newName: "helloUser",
+      },
       (p) => replies.push(p),
       dir,
     );
@@ -101,7 +108,11 @@ describe("control: lsp_query (phone and desktop code intelligence)", () => {
 
   it("ignores messages that are not lsp_query", async () => {
     const replies: Reply[] = [];
-    const handled = await handleCodeIntelMessage({ type: "tasks_list" }, (p) => replies.push(p), dir);
+    const handled = await handleCodeIntelMessage(
+      { type: "tasks_list" },
+      (p) => replies.push(p),
+      dir,
+    );
     expect(handled).toBe(false);
     expect(replies).toHaveLength(0);
   });

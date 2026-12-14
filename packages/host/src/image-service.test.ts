@@ -240,7 +240,7 @@ describe("image service", () => {
 
 describe("discoverLocalEngines", () => {
   it("lists only the engines that answer on their usual port", async () => {
-    const f: FetchLike = async (url) => {
+    const f: FetchLike = async (url: string) => {
       if (url.includes(":7860/")) return new Response("ok", { status: 200 });
       throw new Error("ECONNREFUSED");
     };

@@ -73,7 +73,11 @@ import {
   pairedRungs,
   startNativeLink,
   stopNativeLink,
+  activeDesktopWindow,
+  focusDesktopWindow,
 } from "./native-link.js";
+import { nodePlatformInfo, nodeActionMatches } from "./node-platform.js";
+import { NODE_UI_ACTIONS, runNodeUiAction } from "./node-actions-ui.js";
 import { REMOTE_REPLY_MS, remoteRowFor, vpnNotice } from "./onboarding-state.js";
 import { hapticKindFor, playHaptic } from "./haptics.js";
 import { walkFromLastGood } from "./rung-walk.js";
@@ -1788,24 +1792,54 @@ function bindSocket(socket) {
       if (!document.body.classList.contains("bots-only")) setBotsUnread(true);
       notifyShade(msg.title || `Iris · ${msg.name || "Bot"}`, msg.body || "Reply ready");
     } else if (msg.type === "node_action") {
-      void (async () => {
-        try {
-          if (msg.action === "clipboard_read") {
-            const clip = await navigator.clipboard.readText();
-            ws.send(JSON.stringify({ type: "node_action_result", id: msg.id, ok: true, data: clip }));
-          } else if (msg.action === "open_url" && msg.url) {
-            window.open(msg.url, "_blank", "noopener");
-            ws.send(JSON.stringify({ type: "node_action_result", id: msg.id, ok: true, data: `Opened ${msg.url}` }));
-          } else if (msg.action === "notify") {
-            notifyShade("Iris · Agent", String(msg.text || "Notification"));
-            ws.send(JSON.stringify({ type: "node_action_result", id: msg.id, ok: true, data: "Notified" }));
-          } else {
-            ws.send(JSON.stringify({ type: "node_action_result", id: msg.id, ok: false, error: "Unsupported action" }));
+      // A targeted action is answered only by the named shell, so an agent can
+      // drive the desktop and the phone independently instead of racing them.
+      const reply = (res) =>
+        ws.send(JSON.stringify({ type: "node_action_result", id: msg.id, ...res }));
+      const mine = nodeActionMatches(msg.target);
+      if (mine && NODE_UI_ACTIONS.includes(msg.action)) {
+        reply(runNodeUiAction(msg));
+      } else if (!mine) {
+        /* targeted at another connected node: stay silent, never return here */
+      } else {
+        void (async () => {
+          try {
+            if (msg.action === "node_capabilities") {
+              const info = await nodePlatformInfo();
+              reply({
+                ok: true,
+                data: JSON.stringify({
+                  ...info,
+                  actions: [...NODE_UI_ACTIONS, "focus_window", "active_window"],
+                }),
+              });
+            } else if (msg.action === "clipboard_read") {
+              const clip = await navigator.clipboard.readText();
+              reply({ ok: true, data: clip });
+            } else if (msg.action === "open_url" && msg.url) {
+              window.open(msg.url, "_blank", "noopener");
+              reply({ ok: true, data: `Opened ${msg.url}` });
+            } else if (msg.action === "notify") {
+              notifyShade("Iris · Agent", String(msg.text || "Notification"));
+              reply({ ok: true, data: "Notified" });
+            } else if (msg.action === "focus_window") {
+              const ok = await focusDesktopWindow();
+              reply(
+                ok
+                  ? { ok: true, data: "Focused" }
+                  : { ok: false, error: "focus unavailable on this shell" },
+              );
+            } else if (msg.action === "active_window") {
+              const title = await activeDesktopWindow();
+              reply({ ok: true, data: title });
+            } else {
+              reply({ ok: false, error: "Unsupported action" });
+            }
+          } catch (err) {
+            reply({ ok: false, error: String(err) });
           }
-        } catch (err) {
-          ws.send(JSON.stringify({ type: "node_action_result", id: msg.id, ok: false, error: String(err) }));
-        }
-      })();
+        })();
+      }
     } else if (msg.type === "budget_summary") {
       lastBudgetSummary = msg;
       renderCloudCapNotice();

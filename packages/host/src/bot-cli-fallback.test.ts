@@ -48,9 +48,14 @@ describe("the CLI fallback and quota notices", () => {
   });
 
   it("does not take an executor error as the answer, forgets that leg's session, and tries the next", async () => {
-    const err = "⚠ agent executor error: expected tool step at index 388, got CORTEX_STEP_TYPE_PLANNER_RESPONSE";
+    const err =
+      "⚠ agent executor error: expected tool step at index 388, got CORTEX_STEP_TYPE_PLANNER_RESPONSE";
     runCliPrompt.mockResolvedValueOnce({ stopReason: "end_turn", text: err, usage: {} });
-    runCliPrompt.mockResolvedValueOnce({ stopReason: "end_turn", text: "A real answer.", usage: {} });
+    runCliPrompt.mockResolvedValueOnce({
+      stopReason: "end_turn",
+      text: "A real answer.",
+      usage: {},
+    });
     const { tryBotCliFallback } = await import("./bot-cli-fallback.js");
     const attempts: Array<{ model: string; ok: boolean }> = [];
     const out = await tryBotCliFallback({
@@ -71,7 +76,11 @@ describe("the CLI fallback and quota notices", () => {
       text: "Add a payment method to continue.",
       usage: {},
     });
-    runCliPrompt.mockResolvedValueOnce({ stopReason: "end_turn", text: "Funded answer.", usage: {} });
+    runCliPrompt.mockResolvedValueOnce({
+      stopReason: "end_turn",
+      text: "Funded answer.",
+      usage: {},
+    });
     const { tryBotCliFallback } = await import("./bot-cli-fallback.js");
     const out = await tryBotCliFallback({
       botId: "b3",
@@ -85,7 +94,11 @@ describe("the CLI fallback and quota notices", () => {
   });
 
   it("answers from Claude first when Claude is ready, and does not fall to Ollama or the other legs", async () => {
-    claudeRun.mockResolvedValueOnce({ stopReason: "end_turn", texts: ["Claude answer."], usage: { inputTokens: 1, outputTokens: 2 } });
+    claudeRun.mockResolvedValueOnce({
+      stopReason: "end_turn",
+      texts: ["Claude answer."],
+      usage: { inputTokens: 1, outputTokens: 2 },
+    });
     const { tryBotCliFallback } = await import("./bot-cli-fallback.js");
     const out = await tryBotCliFallback({
       botId: "b4",

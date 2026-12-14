@@ -14,7 +14,10 @@ describe("lsp_query code actions from the phone and desktop", () => {
     mkdirSync(join(dir, "src"), { recursive: true });
     writeFileSync(
       join(dir, "tsconfig.json"),
-      JSON.stringify({ compilerOptions: { module: "commonjs", target: "ES2022", strict: true }, include: ["src"] }),
+      JSON.stringify({
+        compilerOptions: { module: "commonjs", target: "ES2022", strict: true },
+        include: ["src"],
+      }),
       "utf8",
     );
     writeFileSync(
@@ -44,7 +47,8 @@ describe("lsp_query code actions from the phone and desktop", () => {
     await handleCodeIntelMessage(query({ index: 0 }), send, dir);
     const text = String(send.mock.calls[0]?.[0]?.text ?? "");
     for (const m of text.matchAll(/^(\d+)\. (.+)$/gm)) {
-      if (/^Add import from/.test(m[2] ?? "")) return { index: Number(m[1] ?? 0), title: m[2] ?? "" };
+      if (/^Add import from/.test(m[2] ?? ""))
+        return { index: Number(m[1] ?? 0), title: m[2] ?? "" };
     }
     throw new Error(`no import fix in: ${text}`);
   }
@@ -107,12 +111,21 @@ describe("lsp_query code actions from the phone and desktop", () => {
   it("asks for a whole fix number when the one sent is not a number", async () => {
     const send = vi.fn();
     await handleCodeIntelMessage(query({ index: "two" }), send, dir);
-    expect(send).toHaveBeenLastCalledWith({ type: "lsp_query_result", text: "Enter a fix number from the list." });
+    expect(send).toHaveBeenLastCalledWith({
+      type: "lsp_query_result",
+      text: "Enter a fix number from the list.",
+    });
   }, 60_000);
 
   it("the agent's lsp_symbol tool offers code_actions and a fix number", () => {
-    const tool = POOL_TOOLS.find((t) => (t as { function?: { name?: string } }).function?.name === "lsp_symbol") as
-      | { function: { parameters: { properties: Record<string, { enum?: string[]; type?: string }> } } }
+    const tool = POOL_TOOLS.find(
+      (t) => (t as { function?: { name?: string } }).function?.name === "lsp_symbol",
+    ) as
+      | {
+          function: {
+            parameters: { properties: Record<string, { enum?: string[]; type?: string }> };
+          };
+        }
       | undefined;
     const props = tool?.function.parameters.properties ?? {};
     expect(props.action?.enum).toContain("code_actions");

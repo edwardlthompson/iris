@@ -175,6 +175,47 @@ export function nativePlugin() {
 }
 
 /**
+ * True when this shell is the remotely-operable desktop app (a Tauri webview). The
+ * desktop's IrisLink shim reports { operable: true, platform: "desktop" }, while the
+ * Android app and plain browsers never do, so this doubles as a desktop-shell probe.
+ */
+export async function isDesktopOperable() {
+  const p = plugin();
+  if (!p?.isRemotelyOperable) return false;
+  try {
+    const out = await p.isRemotelyOperable();
+    return out?.operable === true && out?.platform === "desktop";
+  } catch {
+    return false;
+  }
+}
+
+/** Brings the native shell to the front (Tauri window or Android activity). No-op in a browser. */
+export async function focusDesktopWindow() {
+  const p = plugin();
+  if (!p?.focusWindow) return false;
+  try {
+    await p.focusWindow();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The foreground window title ("" when unknown). Desktop returns a string; Android returns { title }. */
+export async function activeDesktopWindow() {
+  const p = plugin();
+  if (!p?.activeWindow) return "";
+  try {
+    const out = await p.activeWindow();
+    if (typeof out === "string") return out;
+    return typeof out?.title === "string" ? out.title : "";
+  } catch {
+    return "";
+  }
+}
+
+/**
  * Read-aloud through the phone's own text-to-speech engine (Android app only). Resolves when the speech ends, with
  * stopped true when it was stopped. Rejects when the engine is missing or fails.
  */

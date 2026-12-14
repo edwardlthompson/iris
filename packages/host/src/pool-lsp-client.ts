@@ -49,7 +49,9 @@ export class LspFrameReader {
       }
       const len = Number(m[1]);
       if (this.buf.length < bodyStart + len) break;
-      out.push(JSON.parse(this.buf.subarray(bodyStart, bodyStart + len).toString("utf8")) as LspMessage);
+      out.push(
+        JSON.parse(this.buf.subarray(bodyStart, bodyStart + len).toString("utf8")) as LspMessage,
+      );
       this.buf = this.buf.subarray(bodyStart + len);
     }
     return out;
@@ -78,7 +80,10 @@ function waitForExit(proc: ChildProcessWithoutNullStreams, ms: number): Promise<
 export class LspClient {
   private readonly proc: ChildProcessWithoutNullStreams;
   private readonly reader = new LspFrameReader();
-  private readonly pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
+  private readonly pending = new Map<
+    number,
+    { resolve: (v: unknown) => void; reject: (e: Error) => void }
+  >();
   private nextId = 1;
   private activeProgress = 0;
   private lastProgressAt = 0;
@@ -138,7 +143,8 @@ export class LspClient {
     } catch {
       // The server did not answer the shutdown. It is killed below.
     }
-    if (this.proc.exitCode === null && this.proc.signalCode === null) await waitForExit(this.proc, 3_000);
+    if (this.proc.exitCode === null && this.proc.signalCode === null)
+      await waitForExit(this.proc, 3_000);
     if (this.proc.exitCode === null && this.proc.signalCode === null) this.proc.kill();
     await waitForExit(this.proc, 3_000);
   }
@@ -172,7 +178,9 @@ export class LspClient {
     if (msg.id !== undefined && msg.method) {
       const items = (msg.params as { items?: unknown[] } | undefined)?.items;
       const result =
-        msg.method === "workspace/configuration" && Array.isArray(items) ? items.map(() => null) : null;
+        msg.method === "workspace/configuration" && Array.isArray(items)
+          ? items.map(() => null)
+          : null;
       this.write({ jsonrpc: "2.0", id: msg.id, result });
     }
   }
@@ -208,7 +216,11 @@ export async function withLspSession<T>(
         workspaceFolders: [{ uri: rootUri, name: "workspace" }],
         capabilities: {
           workspace: { configuration: true, workspaceEdit: { documentChanges: true } },
-          textDocument: { hover: { contentFormat: ["markdown", "plaintext"] }, definition: {}, rename: {} },
+          textDocument: {
+            hover: { contentFormat: ["markdown", "plaintext"] },
+            definition: {},
+            rename: {},
+          },
           window: { workDoneProgress: true },
         },
       },

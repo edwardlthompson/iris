@@ -1,6 +1,6 @@
 {
   "icon": "branding/assets/app-icon-1024.png",
-  "icon_sha256": "05e64ad9881ec9bfbed6d18aa516f8db1789a09b9d5120e50d3d98904294587e",
+  "icon_sha256": "68bc0f3a9f298887e0324344f62d03de9acee1ca0d659cd2e4c3ea6183ff4bac",
   "source": "owned",
   "brand_name": "Iris",
   "tokens": "config/tokens.json"

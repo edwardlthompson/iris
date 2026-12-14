@@ -1,5 +1,5 @@
 {
-  "savedAt": 1797223994290,
+  "savedAt": 1797276576497,
   "models": [
     "gemini-4-carbon",
     "gemini-4-argon",
@@ -65,6 +65,7 @@
     "claude-haiku-5-5",
     "claude-sonnet-4-6",
     "openai-gpt-oss-120b",
+    "obliteratus-kimi-k3-1-pro",
     "kimi-k3-1-pro",
     "kimi-k3-1-pro-highspeed",
     "kimi-k3",
@@ -77,6 +78,7 @@
     "deepseek-v4-flash-0731",
     "deepseek-v4-1-flash",
     "deepseek-v4-1-flash-1017",
+    "deepseek-v4-1-flash-1214",
     "deepseek-v4-1-flash-uncensored",
     "deepseek-v4-1-flash-1017-uncensored",
     "glm-5-3-flash-uncensored",
@@ -141,6 +143,9 @@
     "e2ee-qwen3-8-27b",
     "hy4"
   ],
-  "added": [],
+  "added": [
+    "obliteratus-kimi-k3-1-pro",
+    "deepseek-v4-1-flash-1214"
+  ],
   "retired": []
 }

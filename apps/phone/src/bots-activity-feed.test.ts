@@ -4,8 +4,17 @@ import { activityHtml } from "../www/bots-thread-html.js";
 describe("bot reply feed lines", () => {
   it("shows the route note, the sent text, the session start and the turn-complete line", () => {
     const html = activityHtml([
-      { kind: "note", text: "Auto: Stage 1 was unsure (opposing signs), so it uses Savings.", at: Date.UTC(2026, 11, 14, 3, 11, 5) },
-      { kind: "sent", text: "Done when…", labels: ["Done when", "Checks"], at: Date.UTC(2026, 11, 14, 3, 11, 5) },
+      {
+        kind: "note",
+        text: "Auto: Stage 1 was unsure (opposing signs), so it uses Savings.",
+        at: Date.UTC(2026, 11, 14, 3, 11, 5),
+      },
+      {
+        kind: "sent",
+        text: "Done when…",
+        labels: ["Done when", "Checks"],
+        at: Date.UTC(2026, 11, 14, 3, 11, 5),
+      },
       { kind: "start", model: "claude-haiku-5-5", at: Date.UTC(2026, 11, 14, 3, 11, 10) },
       {
         kind: "end",

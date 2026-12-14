@@ -11,7 +11,8 @@ const HOVER = '[data-ci="hover"]';
 const DEFINITION = '[data-ci="go_to_definition"]';
 const PREVIEW = '[data-ci="rename_preview"]';
 const APPLY = '[data-ci="rename_apply"]';
-const PREVIEW_TEXT = "Would rename to hello_user across 2 file(s) (3 occurrence(s)):\npkg-a/use.ts x2";
+const PREVIEW_TEXT =
+  "Would rename to hello_user across 2 file(s) (3 occurrence(s)):\npkg-a/use.ts x2";
 
 type FakeEl = {
   value: string;
@@ -54,7 +55,9 @@ describe("code-intelligence sheet", () => {
 
   beforeEach(() => {
     api = fakeSheet();
-    vi.stubGlobal("document", { getElementById: (id: string) => (id === "sheet" ? api.sheet : null) });
+    vi.stubGlobal("document", {
+      getElementById: (id: string) => (id === "sheet" ? api.sheet : null),
+    });
     vi.mocked(openSheet).mockClear();
     send = vi.fn();
   });
@@ -112,7 +115,9 @@ describe("code-intelligence sheet", () => {
     showCodeIntelSheet({ send });
     fill("packages/host/src/control-code-intel.ts", "1", "27");
     clickOf(DEFINITION);
-    expect(send).toHaveBeenCalledWith(expect.objectContaining({ action: "go_to_definition", line: 1, column: 27 }));
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "go_to_definition", line: 1, column: 27 }),
+    );
   });
 
   it("shows the validation message and sends nothing for a bad position", () => {
@@ -153,7 +158,9 @@ describe("code-intelligence sheet", () => {
     api.get("#ciName").value = "other_name";
     clickOf(APPLY);
     expect(send).not.toHaveBeenLastCalledWith(expect.objectContaining({ apply: true }));
-    expect(api.get("#ciOut").textContent).toBe("Preview this rename first. The file, position or name changed.");
+    expect(api.get("#ciOut").textContent).toBe(
+      "Preview this rename first. The file, position or name changed.",
+    );
   });
 
   it("editing a field turns Apply back off until the preview runs again", () => {

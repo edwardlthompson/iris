@@ -17,6 +17,15 @@
     "allow-open-chat-url",
     "allow-open-local-file",
     "allow-install-update",
-    "allow-save-file-dialog"
+    "allow-save-file-dialog",
+    "allow-iris-link-start",
+    "allow-iris-link-stop",
+    "allow-iris-link-status",
+    "allow-iris-link-consume-pending-unpair",
+    "allow-iris-link-request-unpair",
+    "allow-iris-link-focus-window",
+    "allow-iris-link-active-window",
+    "allow-capture-active-window",
+    "allow-iris-link-is-remotely-operable"
   ]
 }

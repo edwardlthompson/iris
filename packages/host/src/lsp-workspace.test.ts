@@ -18,7 +18,12 @@ describe("LSP workspace rename (TypeScript)", () => {
     writeFileSync(
       join(dir, "pkg-a", "tsconfig.json"),
       JSON.stringify({
-        compilerOptions: { module: "NodeNext", moduleResolution: "NodeNext", target: "ES2022", strict: true },
+        compilerOptions: {
+          module: "NodeNext",
+          moduleResolution: "NodeNext",
+          target: "ES2022",
+          strict: true,
+        },
         include: ["src"],
       }),
       "utf8",
@@ -41,7 +46,14 @@ describe("LSP workspace rename (TypeScript)", () => {
 
   it("renames a symbol in a sibling package that the nearest tsconfig does not include", async () => {
     const out = await runLspTool(
-      { action: "rename_symbol", path: "pkg-a/src/lib.ts", line: 1, column: 17, newName: "helloUser", apply: true },
+      {
+        action: "rename_symbol",
+        path: "pkg-a/src/lib.ts",
+        line: 1,
+        column: 17,
+        newName: "helloUser",
+        apply: true,
+      },
       dir,
     );
     expect(out).toContain("Renamed symbol to helloUser");
@@ -51,7 +63,14 @@ describe("LSP workspace rename (TypeScript)", () => {
   it("previews a rename, listing the files it would touch, without writing any file", async () => {
     const before = readFileSync(join(dir, "pkg-b", "src", "use.ts"), "utf8");
     const out = await runLspTool(
-      { action: "rename_symbol", path: "pkg-a/src/lib.ts", line: 1, column: 17, newName: "helloUser", apply: false },
+      {
+        action: "rename_symbol",
+        path: "pkg-a/src/lib.ts",
+        line: 1,
+        column: 17,
+        newName: "helloUser",
+        apply: false,
+      },
       dir,
     );
     expect(out).toContain("Would rename to helloUser");

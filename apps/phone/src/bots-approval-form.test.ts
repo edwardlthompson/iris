@@ -19,10 +19,10 @@ describe("bot form approval level and reply tier", () => {
     expect(html).toContain('value="auto" selected');
   });
 
-  it("shows a bot saved before these settings existed at Ask and Balanced", () => {
+  it("shows a bot saved before these settings existed at Ask and Auto", () => {
     const html = formFor({ id: "b2", name: "Old", systemPrompt: "Be brief.", mode: "repo" });
     expect(html).toContain('value="ask" selected');
-    expect(html).toContain('value="balanced" selected');
+    expect(html).toContain('value="auto" selected');
   });
 
   it("offers the three reply tiers, and selects the bot's own", () => {

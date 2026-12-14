@@ -141,9 +141,9 @@ export async function runImagePrompt(input: ImageRunInput): Promise<ImageRunOutp
       priceUsd: e.pricePerImageUsd,
     })),
   });
-  const order = ranked.order.map((o) => o.id);
+  const order = ranked.order.map((o: { id: string }) => o.id);
   if (input.engine === "auto" && order.length > 1) {
-    order.sort((a, b) => {
+    order.sort((a: string, b: string) => {
       if (input.mode === "unrestricted") {
         const aLocal = infos.get(a)?.kind === "local" ? 1 : 0;
         const bLocal = infos.get(b)?.kind === "local" ? 1 : 0;
@@ -153,7 +153,9 @@ export async function runImagePrompt(input: ImageRunInput): Promise<ImageRunOutp
     });
   }
   if (order.length === 0) {
-    const why = ranked.skipped.map((s) => `${s.id} ${s.reason}`).join("; ");
+    const why = ranked.skipped
+      .map((s: { id: string; reason: string }) => `${s.id} ${s.reason}`)
+      .join("; ");
     return { ok: false, kind: "no-engine", reason: `No engine can run this now: ${why}.` };
   }
 
@@ -220,7 +222,7 @@ export async function runImagePrompt(input: ImageRunInput): Promise<ImageRunOutp
       jobFor,
       ...(picture ? { input: picture } : {}),
       signal: input.signal,
-      onProgress: (p) => input.onProgress(p),
+      onProgress: (p: import("@iris/protocol").ImageProgress) => input.onProgress(p),
     });
   } catch (err) {
     return { ok: false, kind: "failed", reason: err instanceof Error ? err.message : String(err) };
@@ -261,7 +263,7 @@ export async function runImagePrompt(input: ImageRunInput): Promise<ImageRunOutp
     source: "use",
     preset: input.preset,
   });
-  const pick = ranked.order.find((o) => o.id === out.result.engineId);
+  const pick = ranked.order.find((o: { id: string }) => o.id === out.result.engineId);
   return {
     ok: true,
     receipts,

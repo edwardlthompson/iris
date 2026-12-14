@@ -74,4 +74,48 @@ describe("openclaw parity 1-6", () => {
     const badNav = await runBrowserAction({ action: "navigate", url: "file:///etc/passwd" });
     expect(badNav).toMatch(/Rejected|unavailable/);
   });
+
+  it("lets an agent focus the desktop window and read the active window without a screenshot", async () => {
+    const sent: Array<Record<string, unknown>> = [];
+    const focusP = requestNodeAction({ action: "focus_window" }, (m) => {
+      sent.push(m);
+      settleNodeAction(String(m.id), { ok: true, data: "Focused" });
+    });
+    const focusRes = await focusP;
+    expect(sent[0]?.action).toBe("focus_window");
+    expect(focusRes.ok).toBe(true);
+    expect(focusRes.data).toBe("Focused");
+
+    const activeP = requestNodeAction({ action: "active_window" }, (m) => {
+      settleNodeAction(String(m.id), { ok: true, data: "Iris — app.phone" });
+    });
+    const activeRes = await activeP;
+    expect(activeRes.data).toBe("Iris — app.phone");
+  });
+
+  it("lets an agent target the Android node and drive its UI by selector", async () => {
+    const sent: Array<Record<string, unknown>> = [];
+    const capP = requestNodeAction({ action: "node_capabilities", target: "android" }, (m) => {
+      sent.push(m);
+      settleNodeAction(String(m.id), {
+        ok: true,
+        data: JSON.stringify({ platform: "android", operable: true, actions: ["ui_click"] }),
+      });
+    });
+    const cap = await capP;
+    expect(sent[0]?.target).toBe("android");
+    expect(JSON.parse(String(cap.data)).platform).toBe("android");
+
+    const clickP = requestNodeAction(
+      { action: "ui_click", selector: "#send", target: "desktop" },
+      (m) => {
+        sent.push(m);
+        settleNodeAction(String(m.id), { ok: true, data: "Clicked #send" });
+      },
+    );
+    const click = await clickP;
+    expect(sent[1]?.selector).toBe("#send");
+    expect(click.ok).toBe(true);
+    expect(click.data).toBe("Clicked #send");
+  });
 });

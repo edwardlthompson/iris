@@ -1,6 +1,12 @@
 /** Pure model for the code-intelligence sheet: checks a query and builds the lsp_query message. No DOM here. */
 
-export const CODE_INTEL_ACTIONS = ["hover", "go_to_definition", "rename_symbol", "code_actions"];
+export const CODE_INTEL_ACTIONS = [
+  "hover",
+  "go_to_definition",
+  "rename_symbol",
+  "code_actions",
+  "find_references",
+];
 const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 
 function wholeNumber(value) {

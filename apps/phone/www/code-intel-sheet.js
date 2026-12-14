@@ -24,13 +24,13 @@ export function deliverCodeIntelResult(msg) {
 }
 
 /**
- * Opens the code-intelligence sheet. `send` posts a message to the host. Hover, definition and the code-action
+ * Opens the code-intelligence sheet. `send` posts a message to the host. Hover, definition, references and the code-action
  * list are read-only. A rename or a fix is previewed first, and Apply is enabled only for that same preview.
  */
 export function showCodeIntelSheet({ send } = {}) {
   openSheet(
     `<h3>Code intelligence</h3>` +
-      `<p class="hint">Hover, definition and rename inside the repo, for TypeScript, JavaScript and Python. ` +
+      `<p class="hint">Hover, definition, references and rename inside the repo, for TypeScript, JavaScript, Python, Rust and Go. ` +
       `Code actions lists the quick fixes and auto-imports at a position. A rename or a fix shows a preview first, ` +
       `and it writes files only after you apply that same preview.</p>` +
       `<input id="ciPath" class="uxInput" style="${FIELD}" inputmode="url" placeholder="packages/host/src/pool-lsp.ts" aria-label="File path" autocapitalize="off" spellcheck="false">` +
@@ -39,9 +39,10 @@ export function showCodeIntelSheet({ send } = {}) {
       `<input id="ciCol" class="uxInput" style="${HALF}" inputmode="numeric" placeholder="column" aria-label="Column">` +
       `</div>` +
       `<input id="ciName" class="uxInput" style="${FIELD}" placeholder="new name (rename only)" aria-label="New name" autocapitalize="off" spellcheck="false">` +
-      `<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px">` +
+      `<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-bottom:8px">` +
       `<button type="button" class="opt uxInlineBtn" style="margin:0" data-ci="hover">Hover</button>` +
       `<button type="button" class="opt uxInlineBtn" style="margin:0" data-ci="go_to_definition">Definition</button>` +
+      `<button type="button" class="opt uxInlineBtn" style="margin:0" data-ci="find_references">References</button>` +
       `<button type="button" class="opt uxInlineBtn" style="margin:0" data-ci="rename_preview">Preview rename</button>` +
       `<button type="button" class="opt uxInlineBtn" style="margin:0;opacity:.45" data-ci="rename_apply" disabled>Apply rename</button>` +
       `</div>` +
@@ -136,6 +137,7 @@ export function showCodeIntelSheet({ send } = {}) {
 
   body.querySelector('[data-ci="hover"]').addEventListener("click", () => run("hover"));
   body.querySelector('[data-ci="go_to_definition"]').addEventListener("click", () => run("go_to_definition"));
+  body.querySelector('[data-ci="find_references"]').addEventListener("click", () => run("find_references"));
   body.querySelector('[data-ci="rename_preview"]').addEventListener("click", () => run("rename_symbol", false));
   applyBtn.addEventListener("click", () => {
     const r = readQuery("rename_symbol");

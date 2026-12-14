@@ -73,7 +73,15 @@ describe("LSP code actions: TypeScript fixes and ESLint lint fixes", () => {
   it("applies the chosen fix and writes the import", async () => {
     const { index, title } = findFix(await list("src/main.ts", 1, 20), /^Add import from .*util/);
     const out = await runLspTool(
-      { action: "code_actions", path: "src/main.ts", line: 1, column: 20, index, apply: true, expect: title },
+      {
+        action: "code_actions",
+        path: "src/main.ts",
+        line: 1,
+        column: 20,
+        index,
+        apply: true,
+        expect: title,
+      },
       dir,
     );
     expect(out).toMatch(/^Applied fix \d+: Add import from/);
@@ -133,7 +141,15 @@ describe("LSP code actions: TypeScript fixes and ESLint lint fixes", () => {
   it("lists and applies an ESLint fix for a JavaScript file", async () => {
     const { index, title } = findFix(await list("src/lint.js", 1, 1), /^Fix no-var:/);
     const out = await runLspTool(
-      { action: "code_actions", path: "src/lint.js", line: 1, column: 1, index, apply: true, expect: title },
+      {
+        action: "code_actions",
+        path: "src/lint.js",
+        line: 1,
+        column: 1,
+        index,
+        apply: true,
+        expect: title,
+      },
       dir,
     );
     expect(out).toMatch(/^Applied fix \d+: Fix no-var:/);

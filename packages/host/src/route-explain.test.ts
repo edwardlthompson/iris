@@ -13,7 +13,15 @@ const base: RungExplainInput = {
   picked: { label: "Mid model", score: 61, price: 4, leg: "pool", index: 1 },
   pickLeg: "pool",
   suggestedFundedIndex: 1,
-  ideal: { label: "Mid model", score: 61, price: 4, index: 2, total: 6, funded: true, heldMinutes: null },
+  ideal: {
+    label: "Mid model",
+    score: 61,
+    price: 4,
+    index: 2,
+    total: 6,
+    funded: true,
+    heldMinutes: null,
+  },
 };
 
 describe("Stage 1 explanation lines", () => {
@@ -22,7 +30,9 @@ describe("Stage 1 explanation lines", () => {
     expect(lines).toHaveLength(4);
     expect(lines[0]).toBe(base.baseNote);
     expect(lines[1]).toContain("Rung limit: rung 4 of 4 (Dear model, $9.00/M)");
-    expect(lines[2]).toContain("Suggested rung: rung 3 of 6 (Mid model, AA terminal_bench 61%, $4.00/M), from difficulty 3");
+    expect(lines[2]).toContain(
+      "Suggested rung: rung 3 of 6 (Mid model, AA terminal_bench 61%, $4.00/M), from difficulty 3",
+    );
     expect(lines[3]).toContain("Picked rung: rung 2 of 4 funded (Mid model");
   });
 
@@ -50,13 +60,19 @@ describe("Stage 1 explanation lines", () => {
   });
 
   it("names the funded CLI when the same model is picked on its own leg", () => {
-    const lines = explainRungs({ ...base, pickLeg: "claude", picked: { ...base.picked, leg: "pool" } });
+    const lines = explainRungs({
+      ...base,
+      pickLeg: "claude",
+      picked: { ...base.picked, leg: "pool" },
+    });
     expect(lines[3]).toContain("the same model is funded on its own claude CLI");
   });
 
   it("says Auto has no price cap and tells when no suggestion exists", () => {
     const lines = explainRungs({ ...base, ideal: null });
     expect(lines[1]).toContain("Auto has no price cap.");
-    expect(lines[2]).toBe("Suggested rung: none. The AA ladder has no priced model for terminal_bench.");
+    expect(lines[2]).toBe(
+      "Suggested rung: none. The AA ladder has no priced model for terminal_bench.",
+    );
   });
 });

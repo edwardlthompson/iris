@@ -125,37 +125,37 @@ export type RungExplainInput = {
 export function explainRungs(x: RungExplainInput): string[] {
   const usd = (n: number) => `$${Number(n).toFixed(2)}/M`;
   const capWords =
-    x.named === 'savings'
-      ? 'Savings caps at $1.50/M.'
-      : x.named === 'balanced'
-        ? 'Balanced caps at $5/M.'
-        : x.named === 'expensive'
-          ? 'Expensive has no price cap.'
-          : 'Auto has no price cap.';
+    x.named === "savings"
+      ? "Savings caps at $1.50/M."
+      : x.named === "balanced"
+        ? "Balanced caps at $5/M."
+        : x.named === "expensive"
+          ? "Expensive has no price cap."
+          : "Auto has no price cap.";
   const lines = [x.baseNote];
   lines.push(
     x.limit
       ? `Rung limit: rung ${x.cap + 1} of ${x.fundedCount} (${x.limit.label}, ${usd(x.limit.price)}). ${capWords}`
-      : 'Rung limit: none. No funded rung fits the limit, so the cheapest is used.',
+      : "Rung limit: none. No funded rung fits the limit, so the cheapest is used.",
   );
   if (x.ideal) {
     const held = x.ideal.heldMinutes;
     const fund = x.ideal.funded
-      ? ''
+      ? ""
       : held != null
         ? ` — held for ${held} more min, so not funded now`
-        : ' — out of quota, so not funded now';
+        : " — out of quota, so not funded now";
     lines.push(
-      `Suggested rung: rung ${x.ideal.index + 1} of ${x.ideal.total} (${x.ideal.label}, AA ${x.category} ${x.ideal.score}%, ${usd(x.ideal.price)}), from difficulty ${x.difficulty}${x.deepest ? ' (deepest)' : ''}${fund}.`,
+      `Suggested rung: rung ${x.ideal.index + 1} of ${x.ideal.total} (${x.ideal.label}, AA ${x.category} ${x.ideal.score}%, ${usd(x.ideal.price)}), from difficulty ${x.difficulty}${x.deepest ? " (deepest)" : ""}${fund}.`,
     );
   } else {
     lines.push(`Suggested rung: none. The AA ladder has no priced model for ${x.category}.`);
   }
   let why: string;
   if (x.ideal && !x.ideal.funded) {
-    why = `the suggested rung is not funded (${x.ideal.heldMinutes != null ? 'held' : 'out of quota'}), so the nearest funded rung is used`;
+    why = `the suggested rung is not funded (${x.ideal.heldMinutes != null ? "held" : "out of quota"}), so the nearest funded rung is used`;
   } else if (x.suggestedFundedIndex > x.cap) {
-    why = 'the suggested rung is above the limit, so the limit caps it';
+    why = "the suggested rung is above the limit, so the limit caps it";
   } else if (x.pickLeg !== x.picked.leg) {
     why = `the same model is funded on its own ${x.pickLeg} CLI, so it runs there`;
   } else {
@@ -337,7 +337,13 @@ export function routePrompt(opts: {
       fundedCount: rungs.length,
       cap: limitIndex,
       limit: limitRung ? { label: limitRung.label, price: limitRung.price } : null,
-      picked: { label: picked.label, score: picked.score, price: picked.price, leg: picked.leg, index },
+      picked: {
+        label: picked.label,
+        score: picked.score,
+        price: picked.price,
+        leg: picked.leg,
+        index,
+      },
       pickLeg: pick.leg,
       suggestedFundedIndex: difficultyIndex(rungs, difficulty, depth),
       ideal: idealRung

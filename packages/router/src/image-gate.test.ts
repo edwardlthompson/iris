@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { EngineInfo } from "@iris/protocol";
-import { checkImagePrompt, engineAllowsMode, gateEngines, isAdultPrompt, resolveImageMode } from "./image-gate.js";
+import {
+  checkImagePrompt,
+  engineAllowsMode,
+  gateEngines,
+  isAdultPrompt,
+  resolveImageMode,
+} from "./image-gate.js";
 
 const engine = (over: Partial<EngineInfo> & { id: string }): EngineInfo => ({
   kind: "local",
@@ -108,16 +114,26 @@ describe("isAdultPrompt", () => {
 
 describe("resolveImageMode", () => {
   it("is always Safe while Unrestricted is off", () => {
-    expect(resolveImageMode({ unrestrictedOn: false, engine: "auto", prompt: "a nude portrait" })).toBe("safe");
-    expect(resolveImageMode({ unrestrictedOn: false, engine: "venice-lustify-v8", prompt: "x" })).toBe("safe");
+    expect(
+      resolveImageMode({ unrestrictedOn: false, engine: "auto", prompt: "a nude portrait" }),
+    ).toBe("safe");
+    expect(
+      resolveImageMode({ unrestrictedOn: false, engine: "venice-lustify-v8", prompt: "x" }),
+    ).toBe("safe");
   });
 
   it("auto sends an ordinary prompt to Safe and an adult prompt to Unrestricted", () => {
-    expect(resolveImageMode({ unrestrictedOn: true, engine: "auto", prompt: "a mountain at dawn" })).toBe("safe");
-    expect(resolveImageMode({ unrestrictedOn: true, engine: "auto", prompt: "a nude portrait" })).toBe("unrestricted");
+    expect(
+      resolveImageMode({ unrestrictedOn: true, engine: "auto", prompt: "a mountain at dawn" }),
+    ).toBe("safe");
+    expect(
+      resolveImageMode({ unrestrictedOn: true, engine: "auto", prompt: "a nude portrait" }),
+    ).toBe("unrestricted");
   });
 
   it("a named engine keeps Unrestricted when it is on", () => {
-    expect(resolveImageMode({ unrestrictedOn: true, engine: "venice-lustify-v8", prompt: "a mountain" })).toBe("unrestricted");
+    expect(
+      resolveImageMode({ unrestrictedOn: true, engine: "venice-lustify-v8", prompt: "a mountain" }),
+    ).toBe("unrestricted");
   });
 });

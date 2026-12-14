@@ -207,6 +207,54 @@
           "markdownDescription": "Enables the install_update command without any pre-configured scope."
         },
         {
+          "description": "Enables the active_window command for the IrisLink remote agent bridge.",
+          "type": "string",
+          "const": "allow-iris-link-active-window",
+          "markdownDescription": "Enables the active_window command for the IrisLink remote agent bridge."
+        },
+        {
+          "description": "Enables the consume_pending_unpair command for the IrisLink remote agent bridge.",
+          "type": "string",
+          "const": "allow-iris-link-consume-pending-unpair",
+          "markdownDescription": "Enables the consume_pending_unpair command for the IrisLink remote agent bridge."
+        },
+        {
+          "description": "Enables the focus_window command for the IrisLink remote agent bridge.",
+          "type": "string",
+          "const": "allow-iris-link-focus-window",
+          "markdownDescription": "Enables the focus_window command for the IrisLink remote agent bridge."
+        },
+        {
+          "description": "Enables the is_remotely_operable command for the IrisLink remote agent bridge.",
+          "type": "string",
+          "const": "allow-iris-link-is-remotely-operable",
+          "markdownDescription": "Enables the is_remotely_operable command for the IrisLink remote agent bridge."
+        },
+        {
+          "description": "Enables the request_unpair command for the IrisLink remote agent bridge.",
+          "type": "string",
+          "const": "allow-iris-link-request-unpair",
+          "markdownDescription": "Enables the request_unpair command for the IrisLink remote agent bridge."
+        },
+        {
+          "description": "Enables the start command for the IrisLink remote agent bridge.",
+          "type": "string",
+          "const": "allow-iris-link-start",
+          "markdownDescription": "Enables the start command for the IrisLink remote agent bridge."
+        },
+        {
+          "description": "Enables the status command for the IrisLink remote agent bridge.",
+          "type": "string",
+          "const": "allow-iris-link-status",
+          "markdownDescription": "Enables the status command for the IrisLink remote agent bridge."
+        },
+        {
+          "description": "Enables the stop command for the IrisLink remote agent bridge.",
+          "type": "string",
+          "const": "allow-iris-link-stop",
+          "markdownDescription": "Enables the stop command for the IrisLink remote agent bridge."
+        },
+        {
           "description": "Enables the launch_script command without any pre-configured scope.",
           "type": "string",
           "const": "allow-launch-script",
