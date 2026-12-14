@@ -107,11 +107,37 @@ Facts found while planning (2026-12-13):
 - `apps/phone/www/icon-iris.jpg` is not referenced by any tracked file.
 - Pillow 12.1.1 is available. The Tauri CLI is not installed.
 
+## Smoke scenario
+
+1. _Given_ four 1024×1024 icon options exist in `out/icon-options/` and the owner has chosen one as the final master
+2. _When_ the icon swap script runs
+3. _Then_ every icon file listed in the Replacement plan is replaced at the correct size, `branding/brand.json` has the new `icon_sha256`, and `validate-bootstrap --quick` passes
+
+## Container map
+
+| Layer | Path |
+|-------|------|
+| Final master (git-ignored) | `out/icon-options/logo-rainbow-iris-ring-20261214-final.png` |
+| Replacement plan | `docs/features/icon-factory.md` (Replacement plan table) |
+| Brand assets | `branding/assets/` |
+| Desktop icons | `apps/desktop/src-tauri/icons/` |
+| Android icons | `apps/phone/android/app/src/main/res/mipmap-*/` |
+| Phone web icons | `apps/phone/www/` |
+| Example web icons | `examples/web/public/` |
+| Asset tests (to write) | `tests/test_icon_assets.py` |
+| Feature doc | `docs/features/icon-factory.md` |
+
 ## Tests
 
-- The logo pick is a judgment, so it has no automated test.
-- Automated, to be written before the swap: `tests/test_icon_assets.py`. It checks that each file in the Replacement plan has the expected size and format, that the four corners of the master are dark (luminance under 20), that `icon_sha256` in `branding/brand.json` matches `branding/assets/app-icon-1024.png`, and that each PNG embedded in an SVG decodes at its size.
-- Fallback validation (run from the repo root): `python3 -c "import struct,glob;[print(p, struct.unpack('>II', open(p,'rb').read(24)[16:24])) for p in sorted(glob.glob('out/icon-options/*.png'))]"`. On 2026-12-12 all four printed `1024 1024`. On 2026-12-13 all nine top-level files printed `1024 1024`.
+- Automated: no. The logo pick is a judgment. The size/format checks will be automated in `tests/test_icon_assets.py` before the swap.
+
+## Fallback validation
+
+- Why tests are not feasible: The logo pick is a visual judgment call; size/format checks will be automated before the swap.
+- Commands, from the repo root:
+  - `python3 -c "import struct,glob;[print(p, struct.unpack('>II', open(p,'rb').read(24)[16:24])) for p in sorted(glob.glob('out/icon-options/*.png'))]"` — verifies all option PNGs are 1024×1024.
+  - `scripts/validate-bootstrap.sh --quick` — rewrites two `.cursor/rules/*-compliance.mdc` files; restore them before committing.
+  - `scripts/verify.sh` — full gate.
 
 ## Definition of Done
 

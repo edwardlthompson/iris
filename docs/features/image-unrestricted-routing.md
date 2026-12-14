@@ -3,6 +3,38 @@
 Status: shipped with the Auto content-mode change. Test-first: `packages/router/src/image-gate.test.ts`
 (`isAdultPrompt`, `resolveImageMode`) and `packages/host/src/image-service.test.ts`.
 
+## Acceptance criteria
+
+- ✅ Unrestricted off: every picture is Safe.
+- ✅ Unrestricted on, engine = Auto: adult prompts route to Unrestricted, ordinary prompts route to Safe.
+- ✅ Minors and real, identifiable people are hard-blocked in every mode (`checkImagePrompt`).
+- ✅ Post-refusal retry is not implemented; routing is by prompt content only.
+
+## Smoke scenario
+
+1. _Given_ Unrestricted mode is enabled and the engine is set to Auto
+2. _When_ a user submits an adult prompt
+3. _Then_ the prompt is routed to an Unrestricted engine (Venice uncensored model or local checkpoint), and an ordinary prompt routes to a Safe engine
+
+## Container map
+
+| Layer | Path |
+|-------|------|
+| Router image gate | `packages/router/src/image-gate.test.ts` (`isAdultPrompt`, `resolveImageMode`) |
+| Host image service | `packages/host/src/image-service.test.ts` |
+| Feature doc | `docs/features/image-unrestricted-routing.md` |
+
+## Tests
+
+- Automated: yes. `packages/router/src/image-gate.test.ts` covers `isAdultPrompt` and `resolveImageMode`. `packages/host/src/image-service.test.ts` covers the service layer.
+
+## Fallback validation
+
+- Why tests are not feasible: N/A, automated tests exist.
+- Commands, from the repo root:
+  - `npx vitest run packages/router/src/image-gate.test.ts packages/host/src/image-service.test.ts` — image gate and service tests.
+  - `scripts/verify.sh` — full gate.
+
 ## What Auto does now
 
 - Unrestricted off: every picture is Safe. Unchanged.

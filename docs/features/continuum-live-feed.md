@@ -124,6 +124,45 @@ Option 2 in Iris (CI-11) is not built.
 
 ---
 
+## Acceptance criteria
+
+- ✅ Iris reads a live `.ics` and sidecar written by Continuum, expanding recurrences within a 30 d back / 60 d forward window.
+- ✅ Bots see "Continuum last synced N min ago" and get a staleness warning after 2 hours.
+- ✅ Unknown recurrence rules fall back to the first occurrence without crashing.
+- 🔲 Continuum publishes the ICS snapshot after each sync and after local edits (debounced 2 s).
+
+## Smoke scenario
+
+1. _Given_ Continuum has synced Google Calendar events and the "Publish calendar for Iris" setting is on
+2. _When_ Continuum finishes a sync pass
+3. _Then_ `continuum.ics` and `continuum.ics.meta.json` are atomically written to the export folder, and Iris reads them with a fresh `lastSyncedAt`
+
+## Container map
+
+| Layer | Path |
+|-------|------|
+| Iris ICS reader (built) | `packages/host/src/connectors/ics.ts` |
+| Iris recurrence expander (built) | `packages/host/src/connectors/` |
+| Iris sidecar reader (built) | `packages/host/src/connectors/` |
+| Continuum ICS snapshot builder (to build) | `apps/desktop/src/services/icsSnapshot.ts` (new) |
+| Continuum Tauri publish command (to build) | `apps/desktop/src-tauri` |
+| Continuum sync hook (to build) | `apps/desktop/src/services/syncService.ts` |
+| Continuum settings (to build) | `apps/desktop/src` (settings UI) |
+| Feature doc | `docs/features/continuum-live-feed.md` |
+
+## Tests
+
+- Automated: yes. Iris side: `vitest` for `src/connectors` covers recurrence expansion (DAILY, WEEKLY with BYDAY, MONTHLY, YEARLY), INTERVAL/COUNT/UNTIL, month-31 skip, leap-year handling, and unknown-rule fallback. Sidecar freshness tests verify the "last synced N min ago" line and the 2-hour staleness warning.
+- Continuum side (to be written): snapshot builder tests for escaping, line folding across multi-byte characters, all-day/UTC/TZID events, EXDATE exception removal, and window edge cases.
+
+## Fallback validation
+
+- Why tests are not feasible: N/A, automated tests exist for the Iris side.
+- Commands, from the Iris repo root:
+  - `npx vitest run packages/host/src/connectors` — recurrence expansion and sidecar freshness tests.
+  - `npx tsc --noEmit -p packages/host/tsconfig.json` — type check.
+  - `scripts/verify.sh` — full gate.
+
 ## Continuum BUILD_PLAN rows (paste into Continuum's BUILD_PLAN.md)
 
 - 🔲 [AGENT] **CI-1** ICS snapshot builder for the bots: window 30 d back and 60 d forward, recurrences expanded in Continuum, escaping and folding per RFC 5545. Tests as in this file. Scope: apps/desktop/src/services/icsSnapshot.ts (new)

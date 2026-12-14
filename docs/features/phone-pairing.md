@@ -2,6 +2,46 @@
 
 **Status:** the host fixes are live since 21:34:26 (pid 26968). The phone fixes are installed on the test phone, 8bf09993, since 21:40:35, and on the tablet, R52T10C5SEP, since 21:43:31. The owner approved both installs. The timeout path has not been tested on the device.
 
+## Acceptance criteria
+
+- ✅ Pairing challenge latency under 100 ms on loopback and LAN (measured: 2–9 ms after fix, was 0.7–4.2 s).
+- ✅ Host CPU usage under 50% of one core during idle polling (measured: 33%, was ~100%).
+- ✅ Saved-token pairing succeeds within the phone's 8 s window (measured: 2–125 ms).
+- ✅ A closed socket immediately frees its pending slot instead of holding it for 10 s.
+- ✅ Pairing failures report a specific reason (busy, timeout, proof_mismatch) instead of a generic "Rejected".
+- 🔲 Main-thread stalls under 1 s for pairing (still 1.4–3.4 s during unified view rebuild; needs a worker thread decision).
+
+## Smoke scenario
+
+1. _Given_ the phone and tablet are connected to the host on the LAN, and the host is running on port 7842
+2. _When_ the phone app starts and attempts pairing with its saved token
+3. _Then_ the host answers the challenge within 100 ms, the token is verified, and the chat view appears without the user typing a code
+
+## Container map
+
+| Layer | Path |
+|-------|------|
+| Host auth handler | `packages/host/src/control-auth.ts` (`admitPendingSocket`) |
+| Host control loop | `packages/host/src/control.ts` (`openSocket`, `handlePair`) |
+| Host pair timing | `packages/host/src/pair-timing.ts` |
+| Host thread handoff | `packages/host/src/thread-handoff.ts` (`clearNewChat`) |
+| Phone pairing logic | `apps/phone/www/boot.js` (`tryPair`) |
+| Phone secure channel | `apps/phone/www/secure-channel.js` (`pairFailureMessage`) |
+| Pair timing records | `~/.iris/pair-timing.jsonl` |
+| Feature doc | `docs/features/phone-pairing.md` |
+
+## Tests
+
+- Automated: yes. `packages/host/src/control-auth.test.ts` (2 new tests for `admitPendingSocket`: a closed socket frees its slot; a refusal is reported). `apps/phone/src/secure-channel.test.ts` (16 tests, covers failure reasons and message wording). Host: `vitest run pair` and `control-auth` pass 27 tests; five `control-*` files pass with `--testTimeout=60000` (21 tests). Phone: full `vitest run` passes 153 files, 1425 tests. `npx tsc --noEmit -p packages/host/tsconfig.json` exits 0. Prettier is clean on the changed files.
+
+## Fallback validation
+
+- Why tests are not feasible: N/A, automated tests exist.
+- Commands, from the repo root:
+  - `npx vitest run packages/host/src/control-auth.test.ts` — slot management and refusal reporting.
+  - `npx vitest run apps/phone/src/secure-channel.test.ts` — failure messages and reasons.
+  - `scripts/verify.sh` — full gate.
+
 ## What happened (2026-12-13)
 
 - The OnePlus 13 (test phone 8bf09993) showed "Pairing rejected by host" from about 20:50 local. The last pairing the host recorded was at 20:53:52 local. Nothing has been recorded since.

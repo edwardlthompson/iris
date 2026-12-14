@@ -56,6 +56,9 @@
 - Commands, from `packages/host`:
   - `node node_modules/vitest/vitest.mjs run src/thread-handoff.test.ts src/chat-view-cache.test.ts src/unified-chat.test.ts`: 32 tests, including the New-chat guard (2), the cache tests (4) and the unified chat tests (6).
   - From the repository root, `npx tsc --noEmit -p packages/host/tsconfig.json`. Do not use `pnpm typecheck`: it writes into the host's bundled dist.
+- Commands, from the repo root:
+  - `scripts/verify.sh` — full gate (env schema, bootstrap gates, feature-gate).
+  - `scripts/watch-agent-gates.sh --once --autofix --scope auto` — watch and autofix agent gates.
 
 ## Stage timings (measured on this machine)
 
