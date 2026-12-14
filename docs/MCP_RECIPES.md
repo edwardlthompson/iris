@@ -6,6 +6,7 @@ Copy examples into gitignored `.cursor/mcp.json` only after you choose servers. 
 
 - Never use unpinned `npx -y <package>` — always `@exact.version` (malware lure: [GHSA-72xc-q3v8-7grp](https://github.com/advisories/GHSA-72xc-q3v8-7grp)).
 - Do **not** install `mcp-server-github` or `@modelcontextprotocol/server-github` (deprecated / malware advisories). Use the official Docker image `ghcr.io/github/github-mcp-server:<tag>`.
+- Do **not** install `zotero-mcp-server` (`0.18.1` / `0.18.2`, [MAL-2026-21771](https://www.stepsecurity.io/blog/)): those releases were compromised via a hijacked maintainer workflow and dropped macOS/Windows implants on startup, despite valid PyPI provenance.
 - Keep pins in [`.cursor/mcp-allowlist.json`](../.cursor/mcp-allowlist.json) (`packages`, `images`, `banned`) in sync with the example files. Gate: `scripts/check-mcp-allowlist.sh`.
 
 ## FOSS baseline

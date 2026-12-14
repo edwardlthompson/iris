@@ -119,8 +119,9 @@ export function formatCost(cost) {
   return `$${cost.toFixed(2)}`;
 }
 
-/** A token count in thousands. */
+/** A token count in thousands. A card with no count shows a dash, not NaN. */
 export function formatTokens(tokens) {
+  if (!Number.isFinite(tokens)) return "—";
   return `${(tokens / 1000).toFixed(1)}k`;
 }
 

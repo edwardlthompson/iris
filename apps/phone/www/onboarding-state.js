@@ -79,6 +79,19 @@ export function remoteAccessRow(status) {
   return { on: status.enabled === true, hint: detail ? `${base} ${detail}` : base };
 }
 
+/** How long a Remote access tap waits for the host before the row says there was no answer. */
+export const REMOTE_REPLY_MS = 8000;
+
+/**
+ * The Remote access row while a tap waits for the host. The state the tap asks for shows at once, so the switch never
+ * looks dead. `pending` is { enabled } from the tap, or null. A `notice` replaces the hint and keeps the host's state.
+ */
+export function remoteRowFor(status, pending, notice) {
+  if (pending) return { on: pending.enabled === true, hint: pending.enabled ? "Turning on…" : "Turning off…" };
+  const row = remoteAccessRow(status);
+  return notice ? { on: row.on, hint: notice } : row;
+}
+
 /** The Settings notice while a VPN is the active network. Null when none is. */
 export const VPN_NOTICE = "A VPN is on. Some apps stop sending notifications while one is on.";
 

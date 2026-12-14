@@ -462,8 +462,8 @@ body.bots-only #paneSplit {
   background: rgba(46, 168, 255, 0.06);
 }
 
-/* The mic, photo and Send buttons keep their width; only the text box gives way when the row is narrow. */
-.botsComposer > button {
+/* The mic, photo and Send buttons keep their width on the icon row; nothing on that row shrinks them. */
+.botsComposerActions > button {
   flex: none;
 }
 
@@ -702,25 +702,54 @@ body.bots-only #paneSplit {
   font-size: 12px;
 }
 
+/* The chat box is one frame that grows upward: the text on top, then a row under it with the icons on the left and Send on
+   the right. The box's own border is the only frame; the text area inside it has none. */
 .botsComposer {
-  padding: 10px 14px;
-  border-top: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+  margin: 8px 12px 10px;
+  padding: 6px 8px;
   display: flex;
-  gap: 8px;
+  flex-direction: column;
+  gap: 6px;
   box-sizing: border-box;
   max-width: 100%;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.14));
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+  transition: border-color 0.15s ease;
+}
+.botsComposer:focus-within {
+  border-color: var(--link, #9cc8ff);
 }
 
-/* The text box may shrink below its default width, so the buttons beside it stay on the screen. */
-.botsComposer input {
-  flex: 1 1 0;
+/* The text area may shrink below its default width, so it never pushes the row off the screen. */
+.botsComposer textarea {
+  display: block;
+  width: 100%;
   min-width: 0;
-  padding: 9px 12px;
-  border-radius: 8px;
-  border: 1px solid var(--border, rgba(255, 255, 255, 0.14));
-  background: rgba(255, 255, 255, 0.04);
+  min-height: 34px;
+  max-height: 42vh;
+  margin: 0;
+  padding: 6px 4px;
+  box-sizing: border-box;
+  border: 0;
+  outline: 0;
+  resize: none;
+  overflow-y: auto;
+  background: transparent;
   color: var(--text, #eef2ff);
+  font: inherit;
   font-size: 13px;
+  line-height: 1.3;
+}
+
+.botsComposerActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.botsComposerActions .botsPrimaryBtn {
+  margin-left: auto;
 }
 
 .botsForm {
@@ -1192,10 +1221,11 @@ body.bots-only #paneSplit {
     padding: 7px 10px;
   }
   .botsComposer {
-    padding: 6px 8px 8px;
+    margin: 6px 8px 8px;
+    padding: 6px 8px;
     gap: 8px;
   }
-  .botsComposer input,
+  .botsComposer textarea,
   .botsMicBtn,
   .botsComposer .botsPrimaryBtn {
     min-height: 44px;

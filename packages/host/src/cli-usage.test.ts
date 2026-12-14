@@ -84,3 +84,24 @@ describe("LIMIT_COOLDOWN_MS", () => {
     expect(LIMIT_COOLDOWN_MS.rate).toBe(2 * 60_000);
   });
 });
+
+describe("normalizeCliUsage context window", () => {
+  it("keeps the context used and the window size from an ACP usage_update", () => {
+    const usage = normalizeCliUsage({ sessionUpdate: "usage_update", used: 42_000, size: 200_000 });
+    expect(usage?.contextUsed).toBe(42_000);
+    expect(usage?.contextSize).toBe(200_000);
+  });
+
+  it("ignores used and size on anything that is not a usage_update", () => {
+    expect(normalizeCliUsage({ used: 5, size: 10 })).toBeNull();
+  });
+
+  it("drops a window size that is missing or zero", () => {
+    expect(
+      normalizeCliUsage({ sessionUpdate: "usage_update", used: 5, size: 0 })?.contextSize,
+    ).toBeUndefined();
+    expect(
+      normalizeCliUsage({ sessionUpdate: "usage_update", used: 5 })?.contextUsed,
+    ).toBeUndefined();
+  });
+});

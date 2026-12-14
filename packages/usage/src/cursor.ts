@@ -18,7 +18,11 @@ const PeriodSchema = z.object({
   displayMessage: z.string().optional(),
 });
 
-const TEN_MINUTES = 10 * 60_000;
+/**
+ * The reading is kept a minute. The host asks for it on that beat (see legs.ts), so the Grok Build dial is never more
+ * than a minute old. A longer cache left the dial ten minutes behind, past the phone's five-minute stale mark.
+ */
+export const CURSOR_QUOTA_TTL_MS = 60_000;
 let memCache: { at: number; value: UsageResult } | null = null;
 let inflight: Promise<UsageResult> | null = null;
 
@@ -173,10 +177,10 @@ async function fetchLive(fetchFn: CursorFetch): Promise<UsageResult> {
   return fetchSessionUsage(now, fetchFn);
 }
 
-/** Headless Cursor remaining. Cached ~10 minutes. Soft-fails with a clear reason. */
+/** Headless Cursor remaining. Cached a minute. Soft-fails with a clear reason. */
 export async function readCursorQuota(fetchFn: CursorFetch = fetch): Promise<UsageResult> {
   const now = Date.now();
-  if (memCache && now - memCache.at < TEN_MINUTES) return memCache.value;
+  if (memCache && now - memCache.at < CURSOR_QUOTA_TTL_MS) return memCache.value;
   if (!inflight) {
     inflight = fetchLive(fetchFn)
       .then((value) => {

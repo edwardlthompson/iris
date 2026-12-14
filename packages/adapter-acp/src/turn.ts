@@ -8,7 +8,13 @@ import {
 import type { PermissionDecision } from "./permission.js";
 import { MessageText } from "./message-text.js";
 import { killTree, spawnAcp, type AcpLaunch } from "./spawn.js";
-import { isQuotaExceeded, updateIsQuotaExceeded, type RouterQuotaView } from "./quota.js";
+import {
+  AcpRpcError,
+  isQuotaExceeded,
+  updateIsQuotaExceeded,
+  type RouterQuotaView,
+} from "./quota.js";
+import { mediaPromptBlocks, type AcpMedia } from "./media.js";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 
 export type TurnPermission = { title: string; kind: string | null; decision: PermissionDecision };
@@ -20,6 +26,8 @@ export type AcpTurnOptions = {
   resumeSessionId?: string | null;
   /** Branch this session with session/fork instead of replaying the thread. Ignored by agents that do not advertise fork. */
   forkFromSessionId?: string | null;
+  /** With a fork, stop the copied history after this step (session/fork messageId). */
+  forkAtMessageId?: string | null;
   mode?: string | null;
   /** Shorthand for a session/set_config_option with configId "model". */
   model?: string | null;
@@ -28,6 +36,8 @@ export type AcpTurnOptions = {
   /** Picks config options from what the new session offers, e.g. the model ids the agent lists. */
   configFor?: (session: SessionResult) => Array<{ configId: string; value: string }>;
   authMethodId?: string | null;
+  /** Files attached to this prompt. Sent only as the agent's initialize reply says it accepts them. */
+  media?: AcpMedia[];
   /** Ends a turn that has produced nothing for this long. Paused while a permission waits for the phone. */
   idleTimeoutMs: number;
   /** How long the agent has to honour a cancel before its process tree is killed. */
@@ -51,6 +61,12 @@ export type AcpTurnResult = {
   permissions: TurnPermission[];
   /** Remaining percents from the agent's quota snapshot, when it advertises quota. */
   quota: RouterQuotaView | null;
+  /** Names of attached files not sent because the agent does not accept that kind of file. */
+  mediaSkipped: string[];
+  /** The agent's own name and version from initialize. Null when the turn never got that far. */
+  agent: { name: string; version: string } | null;
+  /** The id of the newest message in this reply, for branching a chat from it. Null when the agent gave no ids. */
+  lastMessageId: string | null;
 };
 
 export type AcpTurnHandle = {
@@ -77,6 +93,8 @@ export function startAcpTurn(opts: AcpTurnOptions): AcpTurnHandle {
   let resumed = false;
   let forked = false;
   let canFork: boolean | null = null;
+  let mediaSkipped: string[] = [];
+  let mediaSent = 0;
   // session/load replays the earlier conversation as updates before it answers. Only updates after the
   // prompt is sent belong to this turn, so the replay is not counted as the reply or shown as live steps.
   let promptSent = false;
@@ -176,6 +194,9 @@ export function startAcpTurn(opts: AcpTurnOptions): AcpTurnHandle {
     configErrors: [...configErrors],
     permissions: [...permissions],
     quota: client.agentSupportsQuota ? client.quota : null,
+    mediaSkipped: [...mediaSkipped],
+    agent: client.agentIdentity,
+    lastMessageId: replyText.messageId(),
   });
 
   const run = async (): Promise<AcpTurnResult> => {
@@ -184,7 +205,11 @@ export function startAcpTurn(opts: AcpTurnOptions): AcpTurnHandle {
     if (opts.authMethodId) await client.authenticate(opts.authMethodId);
     if (opts.forkFromSessionId && client.agentSupportsFork) {
       try {
-        sessionId = await client.forkSession(opts.forkFromSessionId, opts.cwd);
+        sessionId = await client.forkSession(
+          opts.forkFromSessionId,
+          opts.cwd,
+          opts.forkAtMessageId,
+        );
         forked = true;
       } catch {
         /* the agent does not know this session: start a new one below */
@@ -216,13 +241,23 @@ export function startAcpTurn(opts: AcpTurnOptions): AcpTurnHandle {
     if (stopOverride) return result(stopOverride);
     armIdle();
     promptSent = true;
-    const reply = client.prompt(opts.prompt).then(
+    const media = mediaPromptBlocks(opts.media ?? [], client.agentPromptCapabilities);
+    mediaSkipped = media.skipped;
+    mediaSent = media.blocks.length;
+    const reply = client.prompt(opts.prompt, media.blocks).then(
       (r) => {
         const reported = r.usage ?? r._meta?.usage ?? null;
         if (reported) usage = reported;
         return r.stopReason;
       },
-      (err: unknown) => (isQuotaExceeded(err) ? "error:quota exceeded" : `error:${errorText(err)}`),
+      (err: unknown) => {
+        if (isQuotaExceeded(err)) return "error:quota exceeded";
+        // -32602 on a prompt that carried media means the agent refused the files, not the text.
+        if (mediaSent > 0 && err instanceof AcpRpcError && err.code === -32602) {
+          return `error:media rejected: ${err.message}`;
+        }
+        return `error:${errorText(err)}`;
+      },
     );
     const reason = await Promise.race([reply, stopped]);
     return result(stopOverride ?? reason);

@@ -131,21 +131,12 @@
   color: var(--text);
 }
 
-.uxFilterBar,
-#quickChips {
+.uxFilterBar {
   display: flex;
   gap: 8px;
   overflow-x: auto;
   padding: 4px 0 8px;
   scrollbar-width: none;
-}
-
-#quickChips {
-  padding: 4px 12px 2px;
-}
-
-#quickChips[hidden] {
-  display: none;
 }
 
 .uxFilterPill,
@@ -417,3 +408,49 @@
   transition: width 0.25s ease;
 }
 #sheet .voiceActions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
+
+/* Routing ladder: the rung bar and its type dropdown (ladder-plan-view.js). */
+.lpPick { display: block; width: 100%; min-height: 44px; margin: 4px 0 12px; padding: 0 10px; font: inherit; font-size: 14px; }
+.lpToggles { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 6px 0 12px; }
+.lpToggles label { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
+.lpBar { position: relative; display: flex; height: 56px; border-radius: 8px; overflow: hidden; margin-bottom: 8px; }
+.lpSeg {
+  position: relative; min-width: 0; display: flex; flex-direction: column; justify-content: center;
+  padding: 4px 6px; color: #fff; font-size: 11px; line-height: 1.2; overflow: hidden;
+}
+.lpSeg.lpDim { opacity: 0.35; }
+.lpSegName { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lpSegMeta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lpMark {
+  position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px;
+  background: currentColor; pointer-events: none;
+}
+
+/* Cloud mode (board #23, #24): header pill, persistent banner, and the host-unreachable prompt. */
+.cloudPill { font-size: 11px; font-weight: 700; letter-spacing: 0.04em; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.cloudPill[hidden] { display: none; }
+.cloudPill.ok { color: #0b3d1e; background: #7fdc9a; }
+.cloudPill.warn { color: #3d2a00; background: #ffc857; }
+.cloudBanner { font-size: 13px; padding: 6px 12px; text-align: center; color: #3d2a00; background: #ffe9a8; }
+.cloudBanner[hidden] { display: none; }
+.cloudCapBanner { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; }
+.cloudCapBanner[hidden] { display: none; }
+.unreachableBanner { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; padding: 8px 12px; font-size: 14px; color: #fff; background: #5a2a00; }
+.unreachableBanner[hidden] { display: none; }
+
+/* The -----New----- line above the first chat item the person has not seen yet. */
+.chatNewLine {
+  margin: 10px 0;
+  text-align: center;
+  font: 600 12px/1 ui-monospace, Menlo, Consolas, monospace;
+  color: var(--accent, #7dd3fc);
+  letter-spacing: 0.04em;
+  user-select: none;
+}
+
+/* Pinch to zoom and pan on the model chart. The stage moves; the axis labels stay where they are. */
+[data-zoom] { touch-action: pan-y; }
+[data-zoom][data-zoomed="1"] { cursor: grab; }
+/* No will-change here: a composited layer keeps its 1x bitmap and goes soft when zoomed. The chart is SVG and stays sharp. */
+.zoomStage { transform-origin: 0 0; }
+.lchart > .zoomStage { position: absolute; inset: 0; }

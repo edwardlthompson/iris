@@ -41,6 +41,7 @@ describe("saving a bot builds the bot_save_bundle the host expects", () => {
       prompt: "Give me the brief",
       notifyOn: "error",
       enabled: true,
+      runOnCloud: false,
     });
   });
 

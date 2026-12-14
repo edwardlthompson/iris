@@ -81,3 +81,19 @@ describe("MessageText", () => {
     expect(new MessageText().text()).toBe("");
   });
 });
+
+describe("MessageText message ids", () => {
+  it("reports the newest message id of the reply, so a branch can stop after it", () => {
+    const reply = new MessageText();
+    reply.add(text("First. ", "msg_1"));
+    reply.add(toolCall);
+    reply.add(text("Second.", "msg_2"));
+    expect(reply.messageId()).toBe("msg_2");
+  });
+
+  it("reports no id when the agent gave none", () => {
+    const reply = new MessageText();
+    reply.add(text("No ids here."));
+    expect(reply.messageId()).toBeNull();
+  });
+});

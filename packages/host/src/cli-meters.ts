@@ -1,4 +1,4 @@
-import type { UsageProduct, UsageSnapshot } from "@iris/adapter-cursor";
+import { stubUsage, type UsageProduct, type UsageSnapshot } from "@iris/adapter-cursor";
 import type { UsageResult } from "@iris/usage";
 import { officialAntigravityProducts } from "./antigravity-meters.js";
 import type { AgQuotaResult } from "./antigravity-quota.js";
@@ -8,6 +8,49 @@ import { describeCliMeter, type CliMeter } from "./usage-products.js";
 import type { LastSeen } from "./usage-snapshots.js";
 
 const HOUR = 60 * 60_000;
+
+/** The Cursor account's name for its dial. Its leg is Grok Build, so the dial keeps that name whether or not the read works. */
+export const CURSOR_ACCOUNT_LABEL = "Grok Build";
+
+/**
+ * The Cursor account's base usage, before the meters are applied: a live reading wins, then a good account read, and
+ * otherwise an empty meter. Every branch carries the Grok Build name. A failed read used to fall back to a product
+ * called "Cursor", so the dial changed its name whenever the read failed.
+ */
+export function cursorAccountBase(
+  live: UsageSnapshot | null,
+  quota: UsageResult | null,
+): UsageSnapshot {
+  if (live) return live;
+  if (quota?.ok && quota.d7Left !== null) {
+    return {
+      mode: "left",
+      source: "chip",
+      products: [
+        {
+          id: "cursor",
+          program: "cursor",
+          label: CURSOR_ACCOUNT_LABEL,
+          name: CURSOR_ACCOUNT_LABEL,
+          models: "From Cursor account",
+          h5Left: quota.h5Left,
+          d7Left: quota.d7Left,
+          reset7d: quota.reset7d ?? "period",
+          h5Disabled: true,
+        },
+      ],
+    };
+  }
+  const empty = stubUsage(0);
+  return {
+    ...empty,
+    products: empty.products.map((p) => ({
+      ...p,
+      label: CURSOR_ACCOUNT_LABEL,
+      name: CURSOR_ACCOUNT_LABEL,
+    })),
+  };
+}
 
 function meterFor(
   leg: CliLegId,
@@ -63,6 +106,10 @@ export function applyCliMeters(args: {
   antiProducts: UsageProduct[];
   /** Antigravity's own reading from its CLI, or null when it could not be taken. */
   agyQuota?: AgQuotaResult | null;
+  /** The installed Antigravity CLI's version, so the dial shows its indicators only from 1.5.28. */
+  antigravityVersion?: string | null;
+  /** Share of the Antigravity context window the last turn used, or null when no turn reported one. */
+  antigravityContextPct?: number | null;
   /** Headless Cursor Admin/session reading. */
   cursorQuota?: UsageResult | null;
   /** xAI Management prepaid reading for Grok Build. */
@@ -121,6 +168,8 @@ export function applyCliMeters(args: {
     usage.products.push(
       ...officialAntigravityProducts({
         quota: args.agyQuota.quota,
+        cliVersion: args.antigravityVersion ?? null,
+        contextPct: args.antigravityContextPct ?? null,
         iris5h: cliIrisUsage("antigravity", now - 5 * HOUR, now),
         iris7d: cliIrisUsage("antigravity", now - 7 * 24 * HOUR, now),
         parked: cliLimitNow("antigravity"),
@@ -165,7 +214,8 @@ export function applyCliMeters(args: {
   if (args.grokReady) {
     const gq = args.grokQuota;
     const meter = meterFor("grok", now, null, false);
-    const product = cliProduct("grok-cli", "grok", "Grok Build", "Grok Build CLI", meter);
+    // Its own dial name: the Grok Build account dial already uses "Grok Build", so the two would look like duplicates.
+    const product = cliProduct("grok-cli", "grok", "Grok CLI", "Grok Build CLI", meter);
     if (gq?.ok && gq.credits !== null) {
       product.models = `xAI prepaid $${gq.credits.toFixed(2)} (${gq.method}). ${meter.models}`;
     }

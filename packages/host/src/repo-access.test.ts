@@ -3,7 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { repoAccessFor, listBots, saveBot, type IrisBot } from "./bots-schedules.js";
-import { filterRepoAccess, repoAccessAllows, runWithRepoAccess } from "./repo-access.js";
+import {
+  editOtherReposAllowed,
+  filterRepoAccess,
+  repoAccessAllows,
+  runWithEditOtherRepos,
+  runWithRepoAccess,
+} from "./repo-access.js";
 
 let home = "";
 let savedHome: string | undefined;
@@ -114,5 +120,38 @@ describe("runWithRepoAccess", () => {
       expect(filterRepoAccess(rows)).toEqual([{ name: "Iris" }]);
     });
     expect(filterRepoAccess(rows)).toEqual(rows);
+  });
+});
+
+describe("runWithEditOtherRepos", () => {
+  it("is off outside a bot turn", () => {
+    expect(editOtherReposAllowed()).toBe(false);
+  });
+
+  it("is on only inside a turn that allows it", async () => {
+    await runWithEditOtherRepos(true, async () => {
+      expect(editOtherReposAllowed()).toBe(true);
+    });
+    await runWithEditOtherRepos(false, async () => {
+      expect(editOtherReposAllowed()).toBe(false);
+    });
+    expect(editOtherReposAllowed()).toBe(false);
+  });
+
+  it("reaches the awaited work inside the turn, and ends with the turn", async () => {
+    await runWithEditOtherRepos(true, async () => {
+      await new Promise((r) => setTimeout(r, 1));
+      expect(editOtherReposAllowed()).toBe(true);
+    });
+    expect(editOtherReposAllowed()).toBe(false);
+  });
+
+  it("leaves the repo list in force: a repo the list leaves out stays unreachable while editing is on", async () => {
+    await runWithRepoAccess(["Argus"], () =>
+      runWithEditOtherRepos(true, async () => {
+        expect(repoAccessAllows("Iris")).toBe(false);
+        expect(editOtherReposAllowed()).toBe(true);
+      }),
+    );
   });
 });

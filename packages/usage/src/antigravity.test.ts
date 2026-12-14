@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { agyVersionWarning, parseAgyUsage, readAntigravityQuotaCli } from "./antigravity.js";
+import {
+  agyAcpVersionWarning,
+  agyVersionWarning,
+  parseAgyUsage,
+  readAntigravityQuotaCli,
+} from "./antigravity.js";
 
 const now = Date.UTC(2026, 10, 29, 16, 0);
 
@@ -84,6 +89,22 @@ describe("readAntigravityQuotaCli", () => {
     });
     expect(r).toMatchObject({ ok: true, h5Left: 80, credits: 3 });
     expect(calls).toContainEqual(["-p", "/usage", "--output-format", "json"]);
+  });
+});
+
+describe("agyAcpVersionWarning", () => {
+  it("is silent for 1.5.28 and later", () => {
+    expect(agyAcpVersionWarning("1.5.28")).toBeNull();
+    expect(agyAcpVersionWarning("1.5.29\n")).toBeNull();
+  });
+
+  it("warns below 1.5.28 and names the version, even when the print-mode check is satisfied", () => {
+    expect(agyVersionWarning("1.5.27")).toBeNull();
+    expect(agyAcpVersionWarning("1.5.27")).toMatch(/1\.5\.27[\s\S]*1\.5\.28/);
+  });
+
+  it("is silent when the output holds no version", () => {
+    expect(agyAcpVersionWarning("not a version")).toBeNull();
   });
 });
 

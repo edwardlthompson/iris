@@ -33,10 +33,16 @@ import {
   drawRoutingPng,
   routingChartHtml,
   routingPngLayout,
+  tierLegendHtml,
 } from "./ladder-routing-chart.js";
+import { bindZoomCharts } from "./chart-zoom.js";
+import { dotPopupPlacement } from "./ladder-dot-popup.js";
 
 /** The category value for the routing chart: the host's routing order, not a benchmark feed. */
 export const ROUTING_CATEGORY = "routing";
+
+/** The popup's close icon: a cross in the text colour, so it shows on either theme. */
+const POP_CLOSE = `<button type="button" class="lpopClose" data-pop-close aria-label="Close details"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button>`;
 
 const STYLE = `
 .ladder{position:fixed;inset:0;z-index:9000;display:flex;flex-direction:column;box-sizing:border-box;
@@ -46,6 +52,19 @@ const STYLE = `
 .lhead h2{margin:0;font-size:17px;flex:1}
 .lswitch{display:flex;align-items:center;gap:6px;font-size:14px}
 .lclose{min-height:44px;padding:0 14px;border-radius:10px;border:1px solid currentColor;background:transparent;color:inherit}
+.ltoolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:2px 0 10px}
+.lcat{display:flex;align-items:center;gap:8px;flex:1 1 220px;min-width:0}
+.lcat select{flex:1 1 auto;min-width:0;min-height:40px}
+.ltog{position:relative;display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 14px;border-radius:999px;border:1px solid rgba(128,128,128,.55);font-size:14px;cursor:pointer;user-select:none}
+.ltog input{position:absolute;opacity:0;width:1px;height:1px;margin:0;pointer-events:none}
+.ltog:focus-within{outline:2px solid var(--accent,#2ea8ff);outline-offset:2px}
+.ltog.on{background:var(--accent,#2ea8ff);border-color:transparent;color:#04121f;font-weight:600}
+.lmenu{position:relative}
+.lmenu>summary{list-style:none;display:inline-flex;align-items:center;min-height:40px;padding:0 16px;border-radius:999px;border:1px solid rgba(128,128,128,.55);font-size:14px;cursor:pointer}
+.lmenu>summary::-webkit-details-marker{display:none}
+.lmenuBody{position:absolute;z-index:5;top:calc(100% + 6px);left:0;display:flex;flex-direction:column;align-items:flex-start;gap:10px;min-width:min(300px,88vw);padding:12px;border-radius:12px;background:var(--panel,#252526);border:1px solid rgba(128,128,128,.5);box-shadow:0 8px 24px rgba(0,0,0,.45)}
+.lmenu:not([open])>.lmenuBody{display:none}
+.ladder.no-legend .llegend,.ladder.no-legend .llegend-bands{display:none}
 .llegend{display:flex;flex-wrap:wrap;gap:10px;font-size:12px;opacity:.85;padding-bottom:8px}
 .lkey{display:inline-flex;align-items:center;gap:4px}
 .lkey i{width:10px;height:10px;border-radius:50%;display:inline-block}
@@ -64,7 +83,16 @@ const STYLE = `
 .lrow .lsc{font-variant-numeric:tabular-nums;font-weight:600;color:var(--band)}
 .llegend-bands{display:flex;flex-wrap:wrap;gap:10px;font-size:12px;opacity:.92;padding-bottom:6px}
 .llegend-bands .lkey i{width:12px;height:10px;border-radius:3px;display:inline-block;opacity:.75}
-@media (max-width: 720px){.lbody{flex-direction:column}.llist{flex:0 1 auto;max-width:none;max-height:28vh}}
+@media (max-width: 720px){
+  .ladder{overflow-y:auto;-webkit-overflow-scrolling:touch}
+  .ladder>*{flex-shrink:0}
+  .lhead{flex-wrap:wrap}
+  .lbody{flex:0 0 auto;flex-direction:column;min-height:0}
+  .lchart{flex:0 0 auto;height:min(58vh,460px);min-height:280px}
+  .llist{flex:0 0 auto;max-width:none;max-height:none;overflow:visible}
+  .lroute{flex:0 0 auto;min-height:0;overflow:visible}
+  .ldetail{max-height:none}
+}
 .lcard{position:absolute;transform:translate(-50%,-50%);display:flex;align-items:center;gap:3px;padding:7px;
   background:none;border:0;color:inherit;cursor:pointer}
 .ldot{width:10px;height:10px;border-radius:50%;background:var(--band);box-shadow:0 0 0 2px rgba(0,0,0,.45)}
@@ -96,6 +124,14 @@ const STYLE = `
 .ldetail dl{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;margin:6px 0 0}
 .ldetail dt{opacity:.7}
 .ldetail dd{margin:0}
+.lpop{position:absolute;z-index:3;width:min(260px,70%);max-height:60%;display:flex;flex-direction:column;overflow:hidden;border-radius:10px;background:rgba(11,15,20,.96);border:1px solid rgba(128,128,128,.5);box-shadow:0 6px 22px rgba(0,0,0,.45);font-size:13px;line-height:1.35}
+.lpop[hidden]{display:none}
+.lpopBody{flex:1 1 auto;min-height:0;overflow-y:auto;padding:12px 46px 12px 12px}
+.lpop dl{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:2px 10px;margin:6px 0 0}
+.lpop dt{opacity:.7;overflow-wrap:anywhere}
+.lpop dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.lpopClose{position:absolute;top:6px;right:6px;z-index:1;display:flex;align-items:center;justify-content:center;width:36px;height:36px;min-width:36px;min-height:36px;margin:0;padding:0;border:0;border-radius:50%;background:rgba(255,255,255,.14);color:inherit;cursor:pointer}
+.lpopClose:active{background:rgba(255,255,255,.28)}
 ${ROUTING_CSS}`;
 
 const esc = (s) =>
@@ -122,6 +158,8 @@ export function createLadder({
   let cards = [];
   let root = null;
   let served = [];
+  // The chart markup last drawn. A repaint with the same markup is skipped, so the zoom and an open popup survive a refresh.
+  let drawnHtml = "";
   const PREFS_KEY = "iris.ladder.prefs";
   function readJson(key) {
     try {
@@ -147,6 +185,13 @@ export function createLadder({
       : "aa_coding_agent";
   let showNames = savedPrefs.showNames === true;
   let showLines = savedPrefs.showLines !== false;
+  /** The legend starts hidden on a phone, where it crowds the chart. A saved choice wins. */
+  let showLegend =
+    typeof savedPrefs.showLegend === "boolean"
+      ? savedPrefs.showLegend
+      : win.matchMedia?.("(max-width: 720px)")?.matches !== true;
+  /** The routing list's Options dropdown: open or shut, kept across a redraw. */
+  let menuOpen = false;
   /** The routing list's "Hide untested" filter: models with no AA score are hidden from the list. */
   let hideUntested = savedPrefs.hideUntested === true;
   /**
@@ -180,7 +225,7 @@ export function createLadder({
   // Start the snapshot download as the page opens, so the first category is ready when the user taps it.
   void loadSnapshot();
   function savePrefs() {
-    writeJson(PREFS_KEY, { category, showNames, showLines, hideUntested });
+    writeJson(PREFS_KEY, { category, showNames, showLines, hideUntested, showLegend });
   }
 
   function styleOnce() {
@@ -226,7 +271,9 @@ export function createLadder({
     const isRouting = category === ROUTING_CATEGORY && routingList;
     return (
       `<div class="lhead"><h2>Model ladder</h2>` +
-      `<label class="lswitch">Category <select id="lCategory">` +
+      `<button type="button" class="lshare" id="lShare" aria-label="Save PNG">Save PNG</button>` +
+      `${closeButtonHtml({ cls: "lclose" })}</div>` +
+      `<div class="ltoolbar"><label class="lswitch lcat">Category <select id="lCategory">` +
       [
         [
           "Artificial Analysis (Primary)",
@@ -298,20 +345,22 @@ export function createLadder({
         )
         .join("") +
       `</select></label>` +
-      `<label class="lswitch"><input type="checkbox" id="lNames"${showNames ? " checked" : ""}> Names</label>` +
-      `<label class="lswitch"><input type="checkbox" id="lLines"${showLines ? " checked" : ""}> Lines</label>` +
+      (isRouting ? "" : `<label class="ltog${showLegend ? " on" : ""}"><input type="checkbox" id="lLegend"${showLegend ? " checked" : ""}> Legend</label>`) +
+      (isRouting ? "" : `<label class="ltog${showNames ? " on" : ""}"><input type="checkbox" id="lNames"${showNames ? " checked" : ""}> Names</label>`) +
+      (isRouting ? "" : `<label class="ltog${showLines ? " on" : ""}"><input type="checkbox" id="lLines"${showLines ? " checked" : ""}> Lines</label>`) +
       (isRouting
-        ? `<label class="lswitch"><input type="checkbox" id="lHideUntested"${hideUntested ? " checked" : ""}> Hide untested</label>`
+        ? `<details class="lmenu" id="lMenu"${menuOpen ? " open" : ""}><summary>Options</summary>` +
+          `<div class="lmenuBody"><label class="ltog${hideUntested ? " on" : ""}"><input type="checkbox" id="lHideUntested"${hideUntested ? " checked" : ""}> Hide untested</label>` +
+          `${tierLegendHtml()}</div></details>`
         : "") +
-      `<button type="button" class="lshare" id="lShare" aria-label="Save PNG">Save PNG</button>` +
-      `${closeButtonHtml({ cls: "lclose" })}</div>`
+      `</div>`
     );
   }
 
   /** The routing list: the host's plan as bars. It has no chart, so it never reads the chart's scales or points. */
   function routingMarkup() {
     const routingBody =
-      routingChartHtml(getRoutingPlan(), { bars: showLines, scoredOnly: hideUntested }) +
+      routingChartHtml(getRoutingPlan(), { scoredOnly: hideUntested, legend: false }) +
       `<div class="ldetail" id="lDetail" aria-live="polite">Routing order from your Iris host. Tiers are Savings → Expensive. Source: Artificial Analysis</div>`;
     return headerHtml() + routingBody;
   }
@@ -441,11 +490,11 @@ export function createLadder({
       `<div class="llegend-bands">${bandLegend}</div>` +
           `<div class="llegend">${companyLegend}<span class="lkey"><span class="lfront">◆</span> funded frontier</span>` +
           `<span class="lkey"><i class="lkey-full"></i>all-model frontier</span>${fundingKeys}</div>` +
-          `<div class="lbody"><div class="lchart">${grid}<svg class="lfrontLine" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">` +
-          `${modelLinesSvg}<polyline class="lfrontFull" points="${fullLine}"/><polyline class="lfrontPath" points="${line}"/></svg>` +
-          `<span class="laxis-y">Score</span><span class="laxis-x">Cost per task (log)</span>${dots}</div>` +
+          `<div class="lbody"><div class="lchart" data-zoom><div class="zoomStage">${grid}<svg class="lfrontLine" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">` +
+          `${modelLinesSvg}<polyline class="lfrontFull" points="${fullLine}"/><polyline class="lfrontPath" points="${line}"/></svg>${dots}</div>` +
+          `<span class="laxis-y">Score</span><span class="laxis-x">Cost per task (log)</span><div class="lpop" id="lPop" hidden></div></div>` +
           `<aside class="llist" aria-label="Top 4 providers per tier band">${ladderHtml}</aside></div>` +
-          `<div class="ldetail" id="lDetail" aria-live="polite">Tap a dot or row to see its details. · ${esc(category[0].toUpperCase() + category.slice(1))}${dataDate ? ` (${esc(dataDate)})` : ""} · Source: LLMBenchmark.ai (CC BY 4.0)</div>`
+          `<div class="ldetail" id="lDetail" aria-live="polite">Tap a dot for its details, or a row in the list. · ${esc(category[0].toUpperCase() + category.slice(1))}${dataDate ? ` (${esc(dataDate)})` : ""} · Source: LLMBenchmark.ai (CC BY 4.0)</div>`
     );
   }
 
@@ -454,9 +503,8 @@ export function createLadder({
     return category === ROUTING_CATEGORY && routingList ? routingMarkup() : benchmarkMarkup(mode);
   }
 
-  function show(card) {
-    const detail = root.querySelector("#lDetail");
-    if (!detail) return;
+  /** A card's details: its name and rows. The panel under the chart and a dot's popup both show them. */
+  function detailHtml(card) {
     // Once the host has reported, its funding replaces the vendor-level "Route" row.
     const hasFunding = card.funded === true || card.funded === false;
     const lines = detailLines(card, served).filter(([k]) => !(hasFunding && k === "Route"));
@@ -471,7 +519,13 @@ export function createLadder({
             )
             .join("")
         : "";
-    detail.innerHTML = `<strong>${esc(card.name)}</strong><dl>${rows}${provHtml}</dl>`;
+    return `<strong>${esc(card.name)}</strong><dl>${rows}${provHtml}</dl>`;
+  }
+
+  function show(card) {
+    const detail = root.querySelector("#lDetail");
+    if (!detail) return;
+    detail.innerHTML = detailHtml(card);
   }
 
   async function sharePng() {
@@ -824,11 +878,48 @@ export function createLadder({
     }, "image/png");
   }
 
+  /** A dot's information popup: its details over the chart, placed beside the dot. The panel below the chart is not touched. */
+  function showDot(dot, card) {
+    const pop = root.querySelector("#lPop");
+    const chart = root.querySelector(".lchart");
+    if (!pop || !chart || !card) return;
+    pop.innerHTML = `<div class="lpopBody">${detailHtml(card)}</div>${POP_CLOSE}`;
+    pop.hidden = false;
+    // Measure at the natural size: a cap left from an earlier dot would shorten the popup.
+    pop.style.maxHeight = "";
+    const box = chart.getBoundingClientRect();
+    const at = dot.getBoundingClientRect();
+    const spot = dotPopupPlacement(
+      { left: at.left - box.left, top: at.top - box.top, width: at.width, height: at.height },
+      { width: box.width, height: box.height },
+      { width: pop.offsetWidth, height: pop.offsetHeight },
+    );
+    pop.style.left = `${spot.left}px`;
+    pop.style.top = `${spot.top}px`;
+    pop.style.maxHeight = `${spot.maxHeight}px`;
+  }
+
+  /** Closes the dot popup. Also called when the chart moves, since the dots have moved under it. */
+  function hidePop() {
+    const pop = root?.querySelector("#lPop");
+    if (pop) pop.hidden = true;
+  }
+
   function onClick(ev) {
+    // A tap outside the Options dropdown closes it.
+    const menu = root.querySelector("#lMenu");
+    if (menu?.open && !ev.target.closest("#lMenu")) menu.open = false;
     if (ev.target.closest("[data-close]")) return close();
     if (ev.target.closest("#lShare")) return void sharePng();
-    const dot = ev.target.closest("[data-i]");
-    if (dot) show(fundedCards()[Number(dot.dataset.i)]);
+    if (ev.target.closest("[data-pop-close]")) return hidePop();
+    if (ev.target.closest("#lPop")) return;
+    // Only a dot opens the popup. A list row keeps its old behaviour: it fills the details panel.
+    const dot = ev.target.closest(".lcard[data-i]");
+    if (dot) return showDot(dot, fundedCards()[Number(dot.dataset.i)]);
+    // Any other tap, on an empty part of the chart or on a list row, closes the popup.
+    hidePop();
+    const row = ev.target.closest("[data-i]");
+    if (row) show(fundedCards()[Number(row.dataset.i)]);
   }
 
   function repaint() {
@@ -838,12 +929,20 @@ export function createLadder({
       const message = unavailable
         ? "The benchmark scores aren't available right now. Try again later."
         : "Loading the Artificial Analysis ladder…";
+      drawnHtml = "";
       root.innerHTML = `<div class="lhead"><h2>Model ladder</h2>${closeButtonHtml({ cls: "lclose" })}</div><div class="ldetail">${esc(message)}</div>`;
       return;
     }
-    root.innerHTML = markup(colourMode);
+    const html = markup(colourMode);
+    // A status refresh that changes nothing on the chart leaves it alone: a redraw would reset the zoom and close the popup.
+    if (html !== drawnHtml) {
+      drawnHtml = html;
+      root.innerHTML = html;
+      bindZoomCharts(root);
+    }
     root.classList.toggle("names", showNames);
     root.classList.toggle("no-lines", !showLines);
+    root.classList.toggle("no-legend", !showLegend);
   }
 
   /** Opens the chart. `opts.category` starts it on that category (the Routing ladder menu item uses ROUTING_CATEGORY). */
@@ -855,6 +954,7 @@ export function createLadder({
     routingList = opts.category === ROUTING_CATEGORY;
     served = servedVendors(getLegs(), getPoolModels());
     styleOnce();
+    drawnHtml = "";
     root = doc.createElement("div");
     root.className = "ladder";
     root.setAttribute("role", "dialog");
@@ -862,6 +962,15 @@ export function createLadder({
     root.setAttribute("aria-label", "Model ladder");
     doc.body.appendChild(root);
     root.addEventListener("click", onClick);
+    root.addEventListener("chartmove", hidePop);
+    // The Options dropdown keeps its open state through a redraw, so its own toggle is followed here.
+    root.addEventListener(
+      "toggle",
+      (ev) => {
+        if (ev.target?.id === "lMenu") menuOpen = ev.target.open === true;
+      },
+      true,
+    );
     // One delegated listener, so the colour switch can repaint the chart without losing the names toggle.
     // Loads one category. The bundled snapshot covers every category and carries its chart, so the normal path reads it
     // and makes no network call. The live export is only a fallback for a category the snapshot lacks, with a timeout.
@@ -906,6 +1015,7 @@ export function createLadder({
         return;
       }
       if (root) {
+        drawnHtml = "";
         root.innerHTML = `<div class="lhead"><h2>Model ladder</h2>${closeButtonHtml({ cls: "lclose" })}</div><div class="ldetail">Loading ${esc(source)} benchmarks…</div>`;
       }
       const ds = await fetchExport();
@@ -927,6 +1037,15 @@ export function createLadder({
     // Load the saved category, from the snapshot.
     void loadCategory(category);
     root.addEventListener("change", (ev) => {
+      // A switch's chip follows its box, so a redraw and a tap agree on what is on.
+      if (["lLegend", "lNames", "lLines"].includes(ev.target.id)) {
+        ev.target.closest?.("label")?.classList.toggle("on", ev.target.checked === true);
+      }
+      if (ev.target.id === "lLegend") {
+        showLegend = ev.target.checked === true;
+        savePrefs();
+        root.classList.toggle("no-legend", !showLegend);
+      }
       if (ev.target.id === "lNames") {
         showNames = ev.target.checked;
         savePrefs();
@@ -936,8 +1055,6 @@ export function createLadder({
         showLines = ev.target.checked;
         savePrefs();
         root.classList.toggle("no-lines", !showLines);
-        // The routing list draws its bars in markup, so it repaints to show or hide them.
-        if (category === ROUTING_CATEGORY && routingList) repaint();
       }
       if (ev.target.id === "lHideUntested") {
         hideUntested = ev.target.checked;
@@ -958,6 +1075,7 @@ export function createLadder({
     if (!root) return;
     root.remove();
     root = null;
+    menuOpen = false;
   }
 
   // Escape and Mouse Back button (button 3) close the overlay on the desktop app.

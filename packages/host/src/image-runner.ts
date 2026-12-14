@@ -19,6 +19,7 @@ import {
 } from "@iris/router";
 import { imageLadderScore, pickBestLocalCheckpoint } from "./image-ladder.js";
 import type { ImageReceipt, ImageStore } from "./image-store.js";
+import { applyLearnedCaps, type LearnedSettings } from "./image-tuning.js";
 
 /** The only text a notification or the lock screen may show for an image, in every mode. */
 export const IMAGE_NOTICE_TEXT = "Image ready";
@@ -36,12 +37,18 @@ export type ImageRunInput = {
   size?: { width: number; height: number };
   steps?: number;
   count?: number;
+  /** A seed the user set. Absent means an inline --seed in the prompt, or a random seed. */
+  seed?: number;
+  /** What the user does not want in the image. Only tag-dialect engines take it. */
+  negativePrompt?: string;
   /** A checkpoint name for an engine that holds several. Absent means the engine's own default. */
   model?: string;
-  /** generate (default) or upscale from a stored image. */
-  op?: "generate" | "upscale";
-  /** Required when op is upscale: id of an image already on the host. */
+  /** generate (default), img2img or style from a reference picture, or upscale from a stored image. */
+  op?: "generate" | "img2img" | "style" | "upscale";
+  /** Required when op is img2img, style or upscale: id of an image already on the host. */
   inputImageId?: string;
+  /** img2img only: how far the picture may change, from 0 (keep it) to 1 (replace it). Adapters default to 0.6. */
+  strength?: number;
   /** Upscale factor; adapters default to 2. */
   scale?: 2 | 4;
   signal: AbortSignal;
@@ -52,6 +59,8 @@ export type ImageRunInput = {
   fits?: (engineId: string) => boolean;
   /** Local checkpoint filenames disabled by the user in Image models. */
   disabledLocalModels?: string[];
+  /** Settings an out-of-memory step-down remembered, per model file. A job for that model stays inside them. */
+  learned?: Record<string, LearnedSettings>;
   now?: () => number;
 };
 
@@ -81,14 +90,23 @@ export async function runImagePrompt(input: ImageRunInput): Promise<ImageRunOutp
     infos.set(e.id, await e.describe());
     health.set(e.id, await e.health());
   }
-  const op = input.op === "upscale" ? "upscale" : "generate";
+  const op =
+    input.op === "upscale" || input.op === "img2img" || input.op === "style"
+      ? input.op
+      : "generate";
   if (op === "upscale" && !input.inputImageId) {
     return { ok: false, kind: "failed", reason: "Upscale needs an image from the gallery." };
+  }
+  if (op === "img2img" && !input.inputImageId) {
+    return { ok: false, kind: "failed", reason: "Image-to-image needs a reference image." };
+  }
+  if (op === "style" && !input.inputImageId) {
+    return { ok: false, kind: "failed", reason: "Style needs a reference image." };
   }
   const allowed = gateEngines([...infos.values()], {
     mode: input.mode,
     op,
-    ...(op === "upscale" ? { inputMode: input.mode } : {}),
+    ...(op !== "generate" ? { inputMode: input.mode } : {}),
   });
   const wanted = input.engine === "auto" ? allowed : allowed.filter((e) => e.id === input.engine);
   if (wanted.length === 0) {
@@ -98,7 +116,7 @@ export async function runImagePrompt(input: ImageRunInput): Promise<ImageRunOutp
       kind: "no-engine",
       reason:
         input.engine !== "auto" && infos.has(input.engine)
-          ? `${named} is not available${op === "upscale" ? " for upscale" : ""} in ${input.mode} mode.`
+          ? `${named} is not available${op === "generate" ? "" : ` for ${op}`} in ${input.mode} mode.`
           : `${named} is not available. Start an image engine on this computer or add a cloud key.`,
     };
   }
@@ -140,7 +158,7 @@ export async function runImagePrompt(input: ImageRunInput): Promise<ImageRunOutp
   }
 
   let picture: { image: Uint8Array } | undefined;
-  if (op === "upscale" && input.inputImageId) {
+  if (op !== "generate" && input.inputImageId) {
     const src = await input.store.read(input.inputImageId);
     if (!src.ok) return { ok: false, kind: "failed", reason: src.reason };
     picture = { image: src.bytes };
@@ -157,6 +175,7 @@ export async function runImagePrompt(input: ImageRunInput): Promise<ImageRunOutp
     contentMode: input.mode,
     ...(input.inputImageId ? { inputImageId: input.inputImageId } : {}),
     ...(input.scale ? { scale: input.scale } : {}),
+    ...(op === "img2img" && input.strength !== undefined ? { strength: input.strength } : {}),
   };
   const jobFor = (id: string, j: ImageJob): ImageJob => {
     const info = infos.get(id)!;
@@ -166,18 +185,29 @@ export async function runImagePrompt(input: ImageRunInput): Promise<ImageRunOutp
       sizes: info.sizes,
       requested: { width: j.width, height: j.height },
     });
-    notes.set(id, t.notes);
+    const wantedNegative = input.negativePrompt?.trim() || undefined;
+    const negativeOk = info.dialect === "tags";
+    const negative = wantedNegative && negativeOk ? wantedNegative : t.negativePrompt;
+    const seed = input.seed ?? t.seed;
+    notes.set(id, [
+      ...t.notes,
+      ...(wantedNegative && !negativeOk ? ["Negative prompt is not used by this engine."] : []),
+    ]);
     const chosenModel =
       !j.model && info.kind === "local" && info.models.length > 0
         ? pickBestLocalCheckpoint(info.models, disabledLocal)
         : j.model;
+    const capped = applyLearnedCaps(
+      { width: t.size.width, height: t.size.height, count: j.count },
+      chosenModel ? input.learned?.[chosenModel] : undefined,
+    );
     return {
       ...j,
       ...(chosenModel ? { model: chosenModel } : {}),
       prompt: t.prompt,
-      ...(t.negativePrompt ? { negativePrompt: t.negativePrompt } : {}),
-      ...t.size,
-      ...(t.seed !== undefined ? { seed: t.seed } : {}),
+      ...(negative ? { negativePrompt: negative } : {}),
+      ...capped,
+      ...(seed !== undefined ? { seed } : {}),
     };
   };
 

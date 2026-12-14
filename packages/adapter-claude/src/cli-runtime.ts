@@ -288,6 +288,22 @@ export function runToEnd(
   });
 }
 
+/**
+ * Claude Code 2.1.346 and later exit 1 when a skill or custom command cannot build its prompt. Such a run is a
+ * failure even when its stream still ends with a success result, so that result is marked as an error. A run that
+ * was stopped on purpose for a steer keeps its result.
+ */
+export function markExitOneFailure(
+  messages: ClaudeMessage[],
+  code: number | null,
+  interrupted: boolean,
+): ClaudeMessage[] {
+  if (code !== 1 || interrupted) return messages;
+  return messages.map((m) =>
+    m.type === "result" && m.stopReason === "submitted" ? { ...m, stopReason: "error:exit-1" } : m,
+  );
+}
+
 /** Headless `claude -p`. Uses the signed-in claude.ai account, not ANTHROPIC_API_KEY. */
 export function createCliClaudeRuntime(): ClaudeRuntime {
   return {
@@ -330,7 +346,7 @@ export function createCliClaudeRuntime(): ClaudeRuntime {
           `Claude Code exited ${code ?? "without a code"} before it finished${tail ? `: ${tail}` : ""}`,
         );
       }
-      for (const m of messages) yield m;
+      for (const m of markExitOneFailure(messages, code, interrupted)) yield m;
     },
   };
 }

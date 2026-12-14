@@ -12,11 +12,23 @@ const TIER_COLOUR = {
   expensive: "#e91e63",
 };
 
+/** The colour of a row with no tier, such as an image generator: a neutral grey. */
+const NEUTRAL_COLOUR = "#9aa0a6";
+
 const esc = (s) =>
   String(s ?? "").replace(
     /[&<>"']/g,
     (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
   );
+
+/**
+ * A bar's width as a share of the scale (the score that fills a whole bar), to one decimal and never past a full bar.
+ * No score, or no scale, is an empty bar.
+ */
+export function barPercent(value, scale) {
+  if (typeof value !== "number" || !(scale > 0)) return 0;
+  return Math.min(100, Math.round((value / scale) * 1000) / 10);
+}
 
 /**
  * The rows the chart draws, per tier, in router order. Each row carries its AA score and a bar width (0–100) scaled to
@@ -42,8 +54,7 @@ export function routingChartTiers(plan, { scoredOnly = false } = {}) {
       leg: LEG_NAMES[m.leg] ?? m.leg,
       aaScore: typeof m.aaScore === "number" ? m.aaScore : null,
       score: scoreText(m.aaScore),
-      barPct:
-        typeof m.aaScore === "number" && top > 0 ? Math.round((m.aaScore / top) * 1000) / 10 : 0,
+      barPct: barPercent(m.aaScore, top),
       first: i === 0,
     })),
   }));
@@ -70,61 +81,103 @@ export function routingFlatRows(plan, { scoredOnly = false } = {}) {
 }
 
 /**
- * The routing chart markup, or a waiting note until the host's plan arrives. `bars` turns the bar lines on or off (the
- * overlay's Lines toggle). `scoredOnly` hides the untested models (the overlay's "Hide untested" filter).
+ * One bar row per model, in the order given: rank, tier dot, name, leg, score, and the bar. Every row has its bar.
+ * `scale` is the score that fills a whole bar. `tried` adds "tried first" to the router's first choice (the settings
+ * page); the chart marks that row in bold alone.
  */
-export function routingChartHtml(plan, { bars = true, scoredOnly = false } = {}) {
-  if (!plan || !Array.isArray(plan.tiers)) {
-    return `<div class="ldetail">Waiting for the routing ladder from your Iris host. Open Settings → Routing ladder to request it.</div>`;
-  }
-  const hidden = routingChartTiers(plan, { scoredOnly }).reduce((n, t) => n + t.hidden, 0);
-  const base = plan.aaAvailable
-    ? "Highest Artificial Analysis coding score first, funded models only. The bold row is the first choice in its tier."
-    : "No live Artificial Analysis ladder yet, so models are in tier order and no bars are drawn.";
-  const note = scoredOnly && hidden > 0 ? `${base} ${hidden} untested hidden.` : base;
-  const legend =
+export function routingBarRowsHtml(rows, { scale = 0, tried = false } = {}) {
+  const body = rows.length
+    ? rows
+        .map((r, i) => {
+          const colour = TIER_COLOUR[r.tier] ?? NEUTRAL_COLOUR;
+          const title = TIER_TITLES[r.tier] ?? "";
+          const tag = tried && r.first ? `<span class="rtag">tried first</span>` : "";
+          return (
+            `<div class="rrow${r.first ? " first" : ""}">` +
+            `<span class="rrk">${i + 1}.</span>` +
+            `<i class="rdot" style="background:${colour}" title="${esc(title)}"></i>` +
+            `<span class="rnm">${esc(r.label)}${tag}</span>` +
+            `<span class="rleg">${esc(r.leg)}</span>` +
+            `<span class="rsc">${esc(r.score)}</span>` +
+            `<span class="rbar"><i style="width:${barPercent(r.value, scale)}%;background:${colour}"></i></span>` +
+            `</div>`
+          );
+        })
+        .join("")
+    : `<div class="rempty">No funded models to list.</div>`;
+  return `<div class="rlist">${body}</div>`;
+}
+
+/** The tier colour key: one dot per tier, from Savings to Expensive. */
+export function tierLegendHtml() {
+  return (
     `<div class="rlegend" role="list" aria-label="Tier colours">` +
     TIER_ORDER.map(
       (t) =>
         `<span class="rkey" role="listitem"><i class="rdot" style="background:${TIER_COLOUR[t]}"></i>${esc(TIER_TITLES[t])}</span>`,
     ).join("") +
-    `</div>`;
-  const rows = routingFlatRows(plan, { scoredOnly });
-  const list = rows.length
-    ? rows
-        .map(
-          (r) =>
-            `<div class="rrow${r.first ? " first" : ""}">` +
-            `<i class="rdot" style="background:${TIER_COLOUR[r.tier] ?? "#9aa0a6"}" title="${esc(r.tierTitle)}"></i>` +
-            `<span class="rrk">${r.position}.</span>` +
-            `<span class="rnm">${esc(r.label)} <small>${esc(r.leg)}</small></span>` +
-            (bars
-              ? `<span class="rbar"><i style="width:${r.barPct}%"></i></span>`
-              : `<span class="rbar" hidden></span>`) +
-            `<span class="rsc">${esc(r.score)}</span></div>`,
-        )
-        .join("")
-    : `<div class="rempty">No funded models to list.</div>`;
-  return `<div class="lroute"><p class="rnote">${esc(note)}</p>${legend}<div class="rlist">${list}</div></div>`;
+    `</div>`
+  );
 }
+
+/**
+ * The routing chart markup, or a waiting note until the host's plan arrives. Every row has its bar, scaled to the plan's
+ * top score. `scoredOnly` hides the untested models (the overlay's "Hide untested" filter). `legend: false` leaves the
+ * tier key out, for a caller that shows it elsewhere.
+ */
+export function routingChartHtml(plan, { scoredOnly = false, legend = true } = {}) {
+  if (!plan || !Array.isArray(plan.tiers)) {
+    return `<div class="ldetail">Waiting for the routing ladder from your Iris host. Open Settings → Routing ladder to request it.</div>`;
+  }
+  // With no scored model at all (no live AA ladder yet) "Hide untested" would empty the list, so it is ignored.
+  const anyScored = routingChartTiers(plan).some((t) => t.models.some((m) => typeof m.aaScore === "number"));
+  scoredOnly = scoredOnly && anyScored;
+  const hidden = routingChartTiers(plan, { scoredOnly }).reduce((n, t) => n + t.hidden, 0);
+  const base = plan.aaAvailable
+    ? "Highest Artificial Analysis coding score first, funded models only. The bold row is the first choice in its tier."
+    : "No live Artificial Analysis ladder yet, so models are in tier order, and the bars fill once the scores load.";
+  const note = scoredOnly && hidden > 0 ? `${base} ${hidden} untested hidden.` : base;
+  const key = legend ? tierLegendHtml() : "";
+  // The bars share one scale: the plan's top score, so a row's bar reads the same whichever list it is in.
+  const top = Math.max(0, ...routingFlatRows(plan).map((r) => r.aaScore ?? 0));
+  const rows = routingFlatRows(plan, { scoredOnly }).map((r) => ({ ...r, value: r.aaScore }));
+  return `<div class="lroute"><p class="rnote">${esc(note)}</p>${key}${routingBarRowsHtml(rows, { scale: top })}</div>`;
+}
+
+/** The row styles: one row per model, laid out like the saved PNG. The overlay and the settings page both use them. */
+export const ROUTING_ROW_CSS = `
+.rlist{display:flex;flex-direction:column;gap:6px}
+/* One row per model, laid out like the saved PNG: rank, tier dot, name, leg, tier-coloured bar, bold score. A phone
+   stacks the leg and the bar under the name; a wider window puts them on one line. */
+.rrow{display:grid;grid-template-columns:28px 10px minmax(0,1fr) auto;column-gap:8px;row-gap:4px;align-items:center;padding:8px 10px;border-radius:8px;background:rgba(255,255,255,.03)}
+.rrow.first{background:rgba(255,255,255,.1)}
+.rrk{grid-column:1;grid-row:1;opacity:.65;font-variant-numeric:tabular-nums}
+.rdot{display:inline-block;flex:0 0 auto;width:10px;height:10px;border-radius:50%}
+.rrow>.rdot{grid-column:2;grid-row:1}
+.rnm{grid-column:3;grid-row:1;min-width:0;overflow-wrap:anywhere}
+.rrow.first .rnm{font-weight:700}
+.rtag{margin-left:8px;font-size:11px;font-weight:400;opacity:.7;white-space:nowrap}
+.rsc{grid-column:4;grid-row:1;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+.rleg{grid-column:3;grid-row:2;font-size:12px;opacity:.65}
+.rbar{grid-column:1 / -1;grid-row:3;height:10px;border-radius:5px;background:rgba(128,128,128,.25);overflow:hidden}
+.rbar i{display:block;height:100%;border-radius:5px;opacity:.9}
+.rempty{opacity:.6;padding:4px 6px}
+@media (min-width:640px){
+.rrow{grid-template-columns:28px 10px minmax(0,2.2fr) minmax(0,1fr) minmax(0,2.4fr) 84px;row-gap:0}
+.rnm{grid-column:3;grid-row:1}
+.rleg{grid-column:4;grid-row:1}
+.rbar{grid-column:5;grid-row:1}
+.rsc{grid-column:6;grid-row:1;text-align:right}
+}
+`;
 
 /** CSS for the routing chart, added to the overlay's stylesheet. */
 export const ROUTING_CSS = `
-.lroute{flex:1 1 auto;overflow-y:auto;min-height:42vh;border:1px solid rgba(128,128,128,.35);border-radius:12px;padding:10px 14px;font-size:12px}
-.rnote{margin:0 0 8px;opacity:.75}
-.rlegend{display:flex;flex-wrap:wrap;gap:12px;margin:0 0 10px;font-size:12px}
+.lroute{flex:1 1 auto;overflow-y:auto;min-height:42vh;border:1px solid rgba(128,128,128,.35);border-radius:12px;padding:12px 14px;font-size:14px}
+.rnote{margin:0 0 8px;font-size:12px;line-height:1.4;opacity:.75}
+.rlegend{display:flex;flex-wrap:wrap;gap:12px;margin:0 0 12px;font-size:13px}
 .rkey{display:inline-flex;align-items:center;gap:6px}
-.rdot{display:inline-block;flex:0 0 auto;width:10px;height:10px;border-radius:50%}
-.rlist{display:flex;flex-direction:column;gap:4px}
-.rrow{display:flex;align-items:center;gap:8px;padding:4px 6px;border-radius:6px;background:rgba(255,255,255,.03)}
-.rrow.first{background:rgba(255,255,255,.1);font-weight:600}
-.rrk{min-width:18px;opacity:.65}
-.rnm{flex:0 1 38%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.rnm small{opacity:.6;font-weight:400}
-.rbar{flex:1 1 auto;height:8px;border-radius:4px;background:rgba(128,128,128,.25);overflow:hidden}
-.rbar i{display:block;height:100%;background:#4caf50;opacity:.85}
-.rsc{min-width:72px;text-align:right;font-variant-numeric:tabular-nums}
-.rempty{opacity:.6;padding:4px 6px}
+${ROUTING_ROW_CSS}
 `;
 
 /**

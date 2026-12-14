@@ -17,7 +17,13 @@ Iris maintains a **multi-source benchmark ladder** with full provenance (source,
 - Users can override the default ranking in the Model Ladder UI by switching to any category or AA component, and click any dot/row to inspect exact source links, effort levels, and run dates.
 
 ## Routing ladder chart
-- The router does not use the Pareto chart. It uses `packages/host/src/ladder-plan.ts`: per tier (Savings → Expensive), the funded models ordered by AA coding score, sent as `ladderPlan` in each status.
+- The settings page's bar is built by `packages/host/src/ladder-plan.ts`. Each category's rungs are the AA frontier over price, with weak steps collapsed (`frontierRungs`). Each status recomputes them from the live AA ladder, with no second cache.
+- **The rung rule:** sort by AA output price. Keep a model only when its AA score is strictly higher than every cheaper model. Collapse a step into the rung before it when it buys under 2 AA points per doubling of price, or costs under 1.25x that rung. The higher score wins the collapse. The dearest rung is never collapsed, because it is the failure step.
+- **Choosing a rung:** `difficultyIndex` maps a difficulty 1-5 onto the funded rungs. Presets clip with `presetCeiling`: Savings under $1.50, Balanced under $5, Expensive up to the difficulty-4 rung (the dearest only for a deepest prompt).
+- **Failover:** `rungFailoverOrder` tries the rungs above the pick first, then the rungs below.
+- **Mid-run:** `shiftRung` moves one rung. It escalates on failure or a large change, and steps down on a small one, never below the route's floor.
+- **Triage:** Stage 1 (`smartTriagePrompt`) returns the category, a difficulty 1-5 and a `deepest` flag. It does not name a model or a tier. `pickBenchmarkTriageModel` picks the cheapest triage model that scores at least 25 on AA coding.
+- The Routing ladder page (`apps/phone/www/ladder-plan-view.js`) shows the bar above "By performance tier": one chip per complication type (default Coding agent work), an equal-width segment per rung with its model, AA score and output price, and cap marks. Unfunded rungs are dimmed. Segment colours run violet (cheapest) to red (dearest).
 - The Model Ladder's **Routing ladder (what Iris routes to)** option draws the same line-fill chart as **AA Coding Agent**, using the AA Coding Agent scores the router orders by. Unfunded models dim, and the red frontier stops at the best funded model. `apps/phone/www/ladder-routing-chart.js` is no longer drawn by the chart.
 - The frontier only marks points that are not beaten on both cost and score, so a funded model can sit off the line. Use the dimmed/funded state to see what is routable.
 

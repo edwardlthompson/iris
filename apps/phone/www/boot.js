@@ -13,6 +13,7 @@ import {
   setComposerCollapsed,
   setStatusMsg,
   setUnread,
+  redrawMenu,
 } from "./shell.js";
 import {
   hostRestartFailureText,
@@ -24,7 +25,7 @@ import {
 import { notificationOptions, showDesktopPermissions } from "./desktop-permissions.js";
 import { imageNoticeBody, turnNoticeBody } from "./notify-text.js";
 import { paintSlashPreview, resolveClientSlash } from "./slash-preview.js";
-import { branchStatus, canBranch } from "./branch-chat.js";
+import { branchStatus, branchTargetOf, canBranch } from "./branch-chat.js";
 import { bindImagesTab } from "./images-tab.js";
 import { glossaryHtml } from "./glossary-sheet.js";
 import { setKeepAwakeEnabled, startKeepAwake } from "./wake-lock.js";
@@ -33,10 +34,11 @@ import { botApprovalSheetHtml } from "./bot-approval-sheet.js";
 import { showDiffReviewSheet } from "./diff-sheet.js";
 import { extractRenderableArtifact, openArtifactPane, triggerBase64Download } from "./artifact-pane.js";
 import { showTasksSheet } from "./tasks-sheet.js";
-import { showGlobalSearchSheet, startDuplexVoice } from "./chat-ux.js";
+import { showGlobalSearchSheet } from "./chat-ux.js";
 import { openCommandPalette } from "./command-palette.js";
 import { showScheduleBuilderSheet, showScheduleHistorySheet } from "./schedule-nl-ui.js";
 import { showArenaSheet, showWorkflowCanvasSheet } from "./arena-ui.js";
+import { deliverCodeIntelResult, showCodeIntelSheet } from "./code-intel-sheet.js";
 import { resetKept, showDiffDeck } from "./diff-deck.js";
 import { appendToDraft, createBotsTab } from "./bots-tab.js";
 import { EXIT_ARM_MS, nextExitArm } from "./back-nav.js";
@@ -46,10 +48,19 @@ import { saveBotDocument } from "./bot-documents.js";
 import { createChatModes } from "./plan-mode.js";
 import { showCostsSheet, costsSheetShown } from "./costs-sheet.js";
 import { showAutonomySheet } from "./autonomy-sheet.js";
-import { loadCloudMode, saveCloudMode } from "./cloud-mode-model.js";
+import {
+  UNREACHABLE_PROMPT,
+  cloudBannerText,
+  cloudImageFields,
+  cloudModeBadge,
+  cloudModeRowValue,
+  cloudPromptFields,
+  loadCloudMode,
+  saveCloudMode,
+  unreachableAction,
+} from "./cloud-mode-model.js";
+import { loadCloudDailyCap, saveCloudDailyCap, stopAndSwitchNotice } from "./cloud-budget-model.js";
 import { showImportSheet } from "./import-sheet.js";
-import { bindQuickChips } from "./quick-chips.js";
-import { bindQuickMenu, placeQuickChips } from "./quick-menu.js";
 import { renderBriefingCard, shouldAlertTurnEvent } from "./briefing-card.js";
 import { renderPreviewPane } from "./preview-ui.js";
 import { loadRepoPreset, saveRepoPreset } from "./repo-switcher.js";
@@ -63,7 +74,7 @@ import {
   startNativeLink,
   stopNativeLink,
 } from "./native-link.js";
-import { remoteAccessRow, vpnNotice } from "./onboarding-state.js";
+import { REMOTE_REPLY_MS, remoteRowFor, vpnNotice } from "./onboarding-state.js";
 import { hapticKindFor, playHaptic } from "./haptics.js";
 import { walkFromLastGood } from "./rung-walk.js";
 import { isTunnelRung, rungLabel, rungOrder } from "./rung-order.js";
@@ -79,7 +90,7 @@ import {
 } from "./onboarding.js";
 import { openGithubAuthWizard, receiveGithubAuthMessage } from "./github-auth.js";
 import { singleFlight } from "./single-flight.js";
-import { pairOver } from "./secure-channel.js";
+import { pairFailureMessage, pairOver } from "./secure-channel.js";
 import {
   addressRung,
   createGistPoller,
@@ -90,6 +101,8 @@ import {
 } from "./tunnel-address.js";
 import { escalatePayload } from "./escalate-ui.js";
 import { renderChat, setRunBusy, setRunStage } from "./chat-ui.js";
+import { markUnseenDivider } from "./chat-new-line.js";
+import { firstUnseenIndex, loadChatSeen, markChatSeen, saveChatSeen } from "./chat-unseen.js";
 import { bindVoice } from "./voice-ui.js";
 import {
   renderChangedFiles,
@@ -113,6 +126,7 @@ import {
   showApprovalSheet,
   showSendModeSheet,
   showSettingsSheet,
+  showCloudModeSheet,
 } from "./settings-sheet.js";
 import { DEFAULT_APPROVAL, parseApprovalLevel } from "./approval-model.js";
 import { cleanDisabledTiers } from "./routing-tiers-model.js";
@@ -132,9 +146,9 @@ import {
   showUsageSheet,
 } from "./tools-ui.js";
 import { createCelebrator } from "./celebrate.js";
-import { ROUTING_CATEGORY, createLadder } from "./ladder-view.js";
-import { repaintLadderPlanSheet } from "./ladder-plan-view.js";
-import { aboutLabel, showAboutSheet, startUpdates } from "./update-ui.js";
+import { createLadder } from "./ladder-view.js";
+import { openLadderPlanSheet, repaintLadderPlanSheet } from "./ladder-plan-view.js";
+import { aboutLabel, setAboutReleaseWatch, showAboutSheet, startUpdates } from "./update-ui.js";
 import { APP_VERSION, UI_VERSION } from "./app-version.js";
 import { installErrorCapture, pendingBannerEntry } from "./error-report.js";
 import { bindErrorBanner, openErrorReportSheet } from "./error-report-ui.js";
@@ -236,8 +250,75 @@ let lastTurnNotifiedAt = 0;
 let cloudMode = loadCloudMode(localStorage);
 function setCloudMode(next) {
   cloudMode = saveCloudMode(localStorage, next);
+  renderCloudMode();
+  renderCloudCapNotice();
   return cloudMode;
 }
+
+/** Paints the header pill and the persistent cloud banner from the saved mode. Local hides the banner. */
+function renderCloudMode() {
+  const badge = cloudModeBadge(cloudMode);
+  const pill = document.getElementById("cloudPill");
+  if (pill) {
+    pill.textContent = badge.text;
+    pill.className = `cloudPill ${badge.tone}`;
+    pill.hidden = cloudMode === "local";
+  }
+  const banner = document.getElementById("cloudBanner");
+  if (banner) {
+    const text = cloudBannerText(cloudMode);
+    banner.textContent = text;
+    banner.hidden = !text;
+  }
+}
+renderCloudMode();
+
+/**
+ * The near-cap notice for the daily cloud cap (BUILD_PLAN #30). It shows only in Cloud mode, once today's cloud spend
+ * is near or at the cap. The spend is the last budget summary, which is asked for again after each cloud turn.
+ */
+function renderCloudCapNotice() {
+  const banner = document.getElementById("cloudCapBanner");
+  const text = document.getElementById("cloudCapText");
+  if (!banner || !text) return;
+  const spentUsd = Number(lastBudgetSummary?.cloudToday?.spentUsd) || 0;
+  const notice =
+    cloudMode === "cloud" ? stopAndSwitchNotice({ spentUsd, capUsd: loadCloudDailyCap(localStorage) }) : { show: false };
+  text.textContent = notice.show ? notice.text : "";
+  banner.hidden = !notice.show;
+}
+document.getElementById("cloudCapSwitch")?.addEventListener("click", () => setCloudMode("local"));
+
+// Host unreachable: after two failed reconnects the phone asks (Local) or moves on its own (Auto).
+let unreachableFailures = 0;
+function showUnreachable(text, prompt) {
+  const el = document.getElementById("unreachableBanner");
+  if (!el) return;
+  document.getElementById("unreachableText").textContent = text;
+  document.getElementById("unreachableSwitch").hidden = !prompt;
+  document.getElementById("unreachableStay").hidden = !prompt;
+  el.hidden = false;
+}
+function hideUnreachable() {
+  unreachableFailures = 0;
+  const el = document.getElementById("unreachableBanner");
+  if (el) el.hidden = true;
+}
+function onHostUnreachable() {
+  const action = unreachableAction(cloudMode);
+  if (action === "none") return;
+  if (action === "wait") {
+    showUnreachable("Host unreachable. Auto has no cloud route yet, so sends wait until the PC host is back.", false);
+    return;
+  }
+  showUnreachable(UNREACHABLE_PROMPT, true);
+}
+document.getElementById("unreachableSwitch")?.addEventListener("click", () => {
+  // Cloud paths for chat and coding are not built yet (board #25). The mode changes now, and sends fail until the host returns.
+  setCloudMode("cloud");
+  showUnreachable("Cloud mode is on. Cloud agents are not built yet, so sends fail until the host returns.", false);
+});
+document.getElementById("unreachableStay")?.addEventListener("click", hideUnreachable);
 let liveEditOn = localStorage.getItem("iris.liveEdit") !== "off";
 let pinnedLiveFile = null;
 let lastLiveData = null;
@@ -410,6 +491,15 @@ function costsActions() {
     onSave: (patch) => ws?.send(JSON.stringify({ type: "budget_save", ...patch })),
     onFlushDigest: () => ws?.send(JSON.stringify({ type: "digest_flush" })),
     onCostReplay: () => ws?.send(JSON.stringify({ type: "cost_replay" })),
+    onCloudCap: (capUsd) => {
+      saveCloudDailyCap(localStorage, capUsd);
+      renderCloudCapNotice();
+      if (costsSheetVisible()) renderCostsSheet();
+    },
+    onCloudLocal: () => {
+      setCloudMode("local");
+      if (costsSheetVisible()) renderCostsSheet();
+    },
     onImport: () => {
       costsSheetOpen = false;
       openImportSheet();
@@ -431,6 +521,7 @@ function renderCostsSheet() {
     win: activeCostsWin,
     cat: activeCostsCat,
     actions: costsActions(),
+    cloud: { capUsd: loadCloudDailyCap(localStorage), modeOn: cloudMode === "cloud" },
     onRefresh: () => {
       ws?.send(JSON.stringify({ type: "budget_get" }));
       ws?.send(JSON.stringify({ type: "cost_leaderboard" }));
@@ -556,6 +647,17 @@ const voiceEngines = createVoiceEngines({
 window.addEventListener("iris:voices-open", () => voiceEngines.open());
 /** The host's remote-access status (RemoteStatus), from the paired, status and remote_access messages. */
 let remoteStatus = null;
+/** A Remote access tap that waits for the host, its reply timer, and the note the row shows when a tap cannot be sent. */
+let remotePending = null;
+let remoteReplyTimer = null;
+let remoteNotice = null;
+/** The host answered a Remote access tap: the row shows its state now, and an old note no longer applies. */
+function settleRemoteRow() {
+  clearTimeout(remoteReplyTimer);
+  remotePending = null;
+  remoteNotice = null;
+  redrawMenu("settings-system");
+}
 /** The repo's commands with their descriptions, from the host (slash_commands). Null until the first list arrives. */
 let slashCommands = null;
 /** Which agents can branch a chat, as the host last reported. Null until it answers. */
@@ -683,6 +785,40 @@ function rememberOpen(name) {
 }
 let editorPoll = null;
 let pendingHistory = false;
+// The -----New----- line in the open chat. Where it goes is fixed when the chat is first drawn, so later items do not move it.
+let chatSeen = loadChatSeen(localStorage);
+let newLineSession = { chat: null, at: -1 };
+/** Draws the chat, puts the New line above the first item the person has not seen, and marks every item seen. */
+function drawChat(items, itemsEl, emptyEl, opts) {
+  renderChat(items, itemsEl, emptyEl, opts);
+  const key = activeChatId || "unified";
+  if (newLineSession.chat !== key) {
+    newLineSession = { chat: key, at: firstUnseenIndex(chatSeen[key], items.length) };
+  }
+  const seen = markChatSeen(chatSeen, key, items.length);
+  if (seen !== chatSeen) {
+    chatSeen = seen;
+    saveChatSeen(localStorage, chatSeen);
+  }
+  markUnseenDivider(itemsEl, items, newLineSession.at, opts);
+}
+// Search asks the host for the chat list first. This flag marks that the next history reply belongs to Search.
+let pendingSearch = false;
+function openThreadSearch() {
+  if (ws?.readyState !== WebSocket.OPEN) {
+    setStatusMsg("Connect to host first.", true);
+    return;
+  }
+  pendingSearch = true;
+  ws.send(JSON.stringify({ type: "history" }));
+}
+/** A chat picked in Search opens the way a chat picked in History does. */
+function openChatFromSearch(id) {
+  activeChatId = id === "unified" ? null : id;
+  refreshChatUsagePill();
+  ws?.send(JSON.stringify({ type: "chat", id }));
+  setStatusMsg("Loading chat…");
+}
 let pendingRepos = false;
 let activeLeg = localStorage.getItem("iris.leg") || "cursor";
 /** Approval ladder for command-line legs: turbo, auto, ask (default) or ultra. The host keeps the copy that counts. */
@@ -912,7 +1048,9 @@ try {
 function chatRenderOptions(msg) {
   const activeLabel =
     msg.activeLabel || modelShortLabel(lastAutoModel || pickedModel || "Agent");
+  askBranchCapsOnce();
   return {
+    canBranchItem: (it) => Boolean(branchTargetOf(it, branchCaps)),
     // Up from the moment the prompt is sent until the final reply (turn_complete clears holdRun).
     busy: userStopped ? false : Boolean(msg.busy) || holdRun,
     busySince: msg.busySince || null,
@@ -970,7 +1108,7 @@ function toggleChatCondensed() {
   const condensedBtn = document.getElementById("chatCondensedBtn");
   if (condensedBtn) condensedBtn.textContent = `Condensed: ${chatCondensed ? "On" : "Off"}`;
   if (lastChatMsg) {
-    renderChat(lastChatMsg.items || [], itemsEl, emptyEl, chatRenderOptions(lastChatMsg));
+    drawChat(lastChatMsg.items || [], itemsEl, emptyEl, chatRenderOptions(lastChatMsg));
   }
 }
 
@@ -1078,6 +1216,8 @@ function sendPrompt(text, extra = {}) {
     mode: activeMode,
     planMode: usePlan,
     skills: activeCodingSkills,
+    // Cloud mode locks the prompt to a cloud path on the host, with the daily cap when one is set (BUILD_PLAN #29, #30).
+    ...cloudPromptFields(cloudMode, loadCloudDailyCap(localStorage)),
     ...extra,
   };
   if (pendingPhotos.length) {
@@ -1229,7 +1369,6 @@ function paintRepo(lock) {
   }
   localStorage.setItem("iris.repoKey", next);
   localStorage.setItem("iris.repoName", lockedRepo.name);
-  quickChipsCtl?.refresh();
   const saved = workspace();
   if (saved.mode) setMode(saved.mode, { side: saved.side });
   if (saved.composer) setComposerCollapsed(saved.composer === "collapsed");
@@ -1272,7 +1411,6 @@ function applyPaired(msg) {
   ws?.send(JSON.stringify({ type: "chat", id: activeChatId || undefined }));
   ws?.send(JSON.stringify({ type: "repos" }));
   ws?.send(JSON.stringify({ type: "file_index" }));
-  quickChipsCtl.refresh();
   refreshBotsTabData();
   applySnap(msg);
 }
@@ -1281,6 +1419,7 @@ function bindSocket(socket) {
   ws = socket;
   setCliSender((msg) => ws?.send(JSON.stringify(msg)));
   setConnOk(true);
+  hideUnreachable();
   ws.addEventListener("message", (ev) => {
     let msg;
     try {
@@ -1292,8 +1431,15 @@ function bindSocket(socket) {
     // paired and status carry the host's remote-access state; a remote_access message is the new state itself.
     if (msg.remoteAccess !== undefined) remoteStatus = msg.remoteAccess;
     if (msg.type === "remote_access") remoteStatus = msg;
+    if (msg.type === "remote_access") settleRemoteRow();
+    else if (msg.remoteAccess !== undefined) {
+      // A status snapshot is not an answer to a tap, so a waiting hint stays. It does clear an old note.
+      remoteNotice = null;
+      redrawMenu("settings-system");
+    }
     if (msg.releaseWatch !== undefined) releaseWatchStatus = msg.releaseWatch;
     if (msg.type === "release_watch") releaseWatchStatus = msg;
+    setAboutReleaseWatch(releaseWatchStatus?.on === true);
     if (msg.type === "release") celebrator.onRelease(msg);
     if (msg.type === "paired") {
       if (msg.chatUsage) hydrateChatUsage(msg.chatUsage);
@@ -1457,6 +1603,8 @@ function bindSocket(socket) {
       holdSince = 0;
       idlePollCount = 0;
       paintQueue();
+      // Cloud mode: this turn may have spent cloud money, so ask for today's total again (the near-cap notice reads it).
+      if (cloudMode === "cloud") ws?.send(JSON.stringify({ type: "budget_get" }));
       // After Stop, keep the latch until a chat poll shows the host idle, so a busy flap cannot
       // bounce the card or flush the kept queue into the still-draining cancelled turn.
       if (wasStopped) {
@@ -1660,6 +1808,7 @@ function bindSocket(socket) {
       })();
     } else if (msg.type === "budget_summary") {
       lastBudgetSummary = msg;
+      renderCloudCapNotice();
       // Repaint the unified Costs sheet only when it is on screen; never hijack another sheet.
       if (costsSheetVisible()) renderCostsSheet();
       else costsSheetOpen = costsSheetShown();
@@ -1804,6 +1953,9 @@ function bindSocket(socket) {
         closeSheet();
       });
       setStatusMsg(info.summary);
+    } else if (msg.type === "history" && pendingSearch) {
+      pendingSearch = false;
+      showGlobalSearchSheet(msg.conversations || [], openChatFromSearch);
     } else if (msg.type === "history") {
       if (!pendingHistory) return;
       pendingHistory = false;
@@ -1837,7 +1989,7 @@ function bindSocket(socket) {
         flushQueue();
       }
       lastChatMsg = { ...msg, activeLabel };
-      renderChat(msg.items || [], itemsEl, emptyEl, chatRenderOptions(lastChatMsg));
+      drawChat(msg.items || [], itemsEl, emptyEl, chatRenderOptions(lastChatMsg));
       activeRunners = Array.isArray(msg.runners) ? msg.runners : [];
       if (msg.runStage && !userStopped) setRunStage(msg.runStage);
       if (msg.busy && !userStopped) {
@@ -1970,6 +2122,8 @@ function bindSocket(socket) {
         refreshRevertTurnBtn();
         ws.send(JSON.stringify({ type: "changes" }));
       }
+    } else if (msg.type === "lsp_query_result") {
+      deliverCodeIntelResult(msg);
     } else if (msg.type === "tasks_list_result") {
       showTasksSheet(msg.tasks || [], {
         onKill: (id) => ws.send(JSON.stringify({ type: "task_kill", id })),
@@ -1992,6 +2146,12 @@ function bindSocket(socket) {
         ws.send(JSON.stringify({ type: "question", id: msg.id, ...part }));
         if (part.part === "submit" || part.part === "skip") renderQuestions(qnBar, null);
       });
+    } else if (msg.type === "error" && msg.reason === "remote_access_unavailable") {
+      // The host has no remote-access switch: say so in the row, and stop waiting for an answer.
+      clearTimeout(remoteReplyTimer);
+      remotePending = null;
+      remoteNotice = "This computer has no remote access switch yet. Update the host, then try again.";
+      redrawMenu("settings-system");
     } else if (msg.type === "error") {
       sending = false;
       holdRun = false;
@@ -2037,7 +2197,11 @@ function bindSocket(socket) {
     const again = () => {
       if (ws) return;
       void resumeWalk(token).then((ok) => {
-        if (!ok && !ws) setTimeout(again, 3000);
+        if (!ok && !ws) {
+          unreachableFailures += 1;
+          if (unreachableFailures === 2) onHostUnreachable();
+          setTimeout(again, 3000);
+        }
       });
     };
     setTimeout(again, 800);
@@ -2189,6 +2353,7 @@ function openHistory() {
     return;
   }
   pendingHistory = true;
+  pendingSearch = false;
   showHistorySheet([], activeChatId, { loading: true, repo: lockedRepo?.name || "" });
   ws.send(JSON.stringify({ type: "history", leg: activeLeg }));
 }
@@ -2231,11 +2396,13 @@ async function openSettings() {
   // The VPN notice needs the Android app's answer; elsewhere it is simply absent.
   const vpn = await nativeVpnActive();
   showSettingsSheet({
-    manual: isManual(preset),
-    modelName: modelShortLabel(pickedModel),
+    manual: () => isManual(preset),
+    cloudModeValue: () => cloudModeRowValue(cloudMode),
+    onCloudMode: () => showCloudModeSheet(cloudMode, (next) => setCloudMode(next), false),
+    modelName: () => modelShortLabel(pickedModel),
     onLegs: openLegs,
-    themeId: currentTheme(),
-    themeName: THEMES[currentTheme()]?.label || "Cyberpunk",
+    themeId: () => currentTheme(),
+    themeName: () => THEMES[currentTheme()]?.label || "Cyberpunk",
     onTheme: applyTheme,
     onLadder: () => {
       // Ask for a fresh status, so the chart marks the models the host can reach now, not the ones it knew at pairing.
@@ -2244,14 +2411,16 @@ async function openSettings() {
       ws?.send(JSON.stringify({ type: "github_auth_status" }));
     },
     onRoutingLadder: () => {
-      // Ask for a fresh status first, so the routing chart reflects the host's current plan. The chart draws the same
-      // line-fill as the model ladder, on the routing category.
+      // Settings → Routing ladder opens the routing ladder page: the rung bar, then the funded models per tier and per
+      // complication type. Ask for a fresh status first so it shows the host's current plan, and the page repaints on it.
+      // The chart stays reachable from the Model Ladder's category list (ROUTING_CATEGORY).
       ws?.send(JSON.stringify({ type: "status" }));
-      ladder.open({ category: ROUTING_CATEGORY });
+      openLadderPlanSheet(ladderPlan);
       ws?.send(JSON.stringify({ type: "github_auth_status" }));
     },
-    onCosts: openCostsSheet,
-    costsValue: budgetRowValue(lastBudgetSummary),
+    onBudget: () => openCostsSheet("budget"),
+    onLeaderboard: () => openCostsSheet("leaderboard"),
+    costsValue: () => budgetRowValue(lastBudgetSummary) || "Set a cap",
     onAutonomy: () => {
       if (ws?.readyState !== WebSocket.OPEN) {
         setStatusMsg("Connect to host first.", true);
@@ -2266,50 +2435,30 @@ async function openSettings() {
       }
       ws.send(JSON.stringify({ type: "tasks_list" }));
     },
-    onSearch: () => {
-      showGlobalSearchSheet(knownChats || [], (id) => {
-        activeChatId = id;
-        ws?.send(JSON.stringify({ type: "chat", id }));
-      });
-    },
-    onVoices: () => {
-      closeSheet();
-      voiceEngines.open();
-    },
-    onVoice: () => {
-      closeSheet();
-      startDuplexVoice({
-        onStatus: (s) => setStatusMsg(s),
-        onTranscript: (txt) => {
-          if (promptBox) {
-            promptBox.value = txt;
-            promptBox.dispatchEvent(new Event("input"));
-          }
-        },
-      });
-    },
+    onSearch: openThreadSearch,
+    // Voices opens over this menu, so Back returns here.
+    onVoices: () => voiceEngines.open(),
     onImport: openImportSheet,
-    importValue: importRowValue(lastWorkspaceScan),
-    onBriefing: () => {
-      briefingDismissed = false;
-      closeSheet();
-      ws?.send(JSON.stringify({ type: "morning_briefing" }));
-    },
+    importValue: () => importRowValue(lastWorkspaceScan) || "Scan this PC",
     onGlossary: () => openGlossary(),
-    remote: remoteAccessRow(remoteStatus),
-    releaseWatch: releaseWatchStatus,
-    onReleaseWatch: (enabled) => {
-      if (!ws || ws.readyState !== WebSocket.OPEN) {
-        setStatusMsg("Not connected to the computer yet.");
-        return;
-      }
-      ws.send(JSON.stringify({ type: "release_watch", enabled }));
-    },
+    remote: () => remoteRowFor(remoteStatus, remotePending, remoteNotice),
     onRemoteAccess: (enabled) => {
+      remoteNotice = null;
       if (!ws || ws.readyState !== WebSocket.OPEN) {
-        setStatusMsg("Not connected to the computer yet.");
+        remoteNotice = "Not connected to the computer yet. Connect, then try again.";
+        redrawMenu("settings-system");
         return;
       }
+      // The row shows the change at once. The host's answer settles it, and a silent host times out.
+      remotePending = { enabled };
+      clearTimeout(remoteReplyTimer);
+      remoteReplyTimer = setTimeout(() => {
+        if (!remotePending) return;
+        remotePending = null;
+        remoteNotice = "No answer from the computer. Try again.";
+        redrawMenu("settings-system");
+      }, REMOTE_REPLY_MS);
+      redrawMenu("settings-system");
       ws.send(JSON.stringify({ type: "remote_access", enabled }));
     },
     vpnNote: vpnNotice(vpn),
@@ -2322,7 +2471,11 @@ async function openSettings() {
       if (isManual(preset)) openModelSheet();
     },
     aboutValue: aboutLabel(),
-    onAbout: () => showAboutSheet(updates),
+    onAbout: () =>
+      showAboutSheet(updates, {
+        releaseWatchOn: releaseWatchStatus?.on === true,
+        onReleaseWatch: setReleaseWatch,
+      }),
   });
 }
 
@@ -2333,7 +2486,7 @@ function openImagesTab() {
   if (!root || ws?.readyState !== WebSocket.OPEN) return;
   imagesTab ??= bindImagesTab({
     root,
-    send: (m) => ws?.send(JSON.stringify(m)),
+    send: (m) => ws?.send(JSON.stringify(m.type === "image_generate" ? { ...m, ...cloudImageFields(cloudMode, loadCloudDailyCap(localStorage)) } : m)),
     threadId: activeChatId || "unified",
   });
   imagesTab.open();
@@ -2354,28 +2507,6 @@ bindShell({
 });
 syncChips();
 refreshUsage();
-
-const quickChipsCtl = bindQuickChips(document.getElementById("quickChips"), {
-  getRepo: () => lockedRepo?.name || localStorage.getItem("iris.repoName") || "default",
-  getDraft: () => promptEl?.value || "",
-  onPrompt: (text) => {
-    if (!ws || ws.readyState !== WebSocket.OPEN) {
-      if (promptEl) promptEl.value = text;
-      return;
-    }
-    sendPrompt(text);
-  },
-  onDiff: openDiffReview,
-});
-const quickMenuCtl = bindQuickMenu(
-  document.getElementById("quickActionsBtn"),
-  document.getElementById("quickMenu"),
-);
-placeQuickChips({
-  chips: document.getElementById("quickChips"),
-  menu: document.getElementById("quickMenu"),
-  btn: document.getElementById("quickActionsBtn"),
-});
 
 let sendMode = localStorage.getItem("iris.sendMode") === "steer" ? "steer" : "queue";
 function paintSendMode() {
@@ -2502,14 +2633,15 @@ async function tryPair(code, wsUrl, { silent = false, token = "", forceCode = fa
   if (!silent) setStatusMsg("Connecting…");
   try {
     let opened = await openPaired(wsUrl, code, savedToken, 8000);
-    // If a stale deviceToken was rejected and we have a 6-digit code, clear the stale token and pair by code.
-    if (!opened && savedToken && /^\d{6}$/.test(code)) {
+    // A saved token is forgotten only when the host refused it. A timeout or a dropped socket says nothing about the
+    // token: forgetting it on those sent the phone to the slower code path, and a paired reply that came late was lost.
+    if (!opened.socket && opened.failed === "proof_mismatch" && savedToken && /^\d{6}$/.test(code)) {
       localStorage.removeItem("iris.deviceToken");
       opened = await openPaired(wsUrl, code, "", 8000);
     }
-    if (!opened) {
+    if (!opened.socket) {
       if (!ws || ws.readyState !== WebSocket.OPEN) setConnOk(false);
-      if (!silent) setStatusMsg("Pairing rejected by host. Check the 6-digit code and host URL.", true);
+      if (!silent) setStatusMsg(pairFailureMessage(opened.failed), true);
       return false;
     }
     const old = ws;
@@ -2858,10 +2990,23 @@ document.getElementById("paneDiffReviewBtn")?.addEventListener("click", () => {
 });
 
 // Chat tab shortcuts: Repo, History, Routing, Approvals.
-document.getElementById("chatRepoBtn")?.addEventListener("click", openRepoPicker);
-document.getElementById("chatHistoryBtn")?.addEventListener("click", openHistory);
-document.getElementById("chatRoutingBtn")?.addEventListener("click", openPresetPicker);
-document.getElementById("chatApprovalsBtn")?.addEventListener("click", openApprovalSheet);
+// Coding Setup covers the whole screen, so it closes first; otherwise the sheet each shortcut opens sits under it.
+document.getElementById("chatRepoBtn")?.addEventListener("click", () => {
+  closeChatSettingsMenu();
+  openRepoPicker();
+});
+document.getElementById("chatHistoryBtn")?.addEventListener("click", () => {
+  closeChatSettingsMenu();
+  openHistory();
+});
+document.getElementById("chatRoutingBtn")?.addEventListener("click", () => {
+  closeChatSettingsMenu();
+  openPresetPicker();
+});
+document.getElementById("chatApprovalsBtn")?.addEventListener("click", () => {
+  closeChatSettingsMenu();
+  openApprovalSheet();
+});
 
 // Condensed chat view toggle
 const chatCondensedBtn = document.getElementById("chatCondensedBtn");
@@ -2967,6 +3112,37 @@ function toggleChatSettingsMenu(ev) {
   }
 }
 
+function closeChatSettingsMenu() {
+  chatSettingsMenu?.setAttribute("hidden", "");
+  chatSettingsBtn?.setAttribute("aria-expanded", "false");
+  chatTopSetupBtn?.setAttribute("aria-expanded", "false");
+}
+
+/** Turn the release watch on or off on the host. The About sheet shows the new switch when the host answers. */
+function setReleaseWatch(enabled) {
+  if (!ws || ws.readyState !== WebSocket.OPEN) {
+    setStatusMsg("Not connected to the computer yet.");
+    return;
+  }
+  ws.send(JSON.stringify({ type: "release_watch", enabled }));
+}
+
+/** Ask the host for the workspace briefing. Its card shows in the chat when it arrives. */
+function requestWorkspaceBriefing() {
+  if (ws?.readyState !== WebSocket.OPEN) {
+    setStatusMsg("Connect to host first.", true);
+    return;
+  }
+  briefingDismissed = false;
+  ws.send(JSON.stringify({ type: "morning_briefing" }));
+}
+
+// The workspace briefing lives in Coding Setup, with the rest of the coding controls.
+document.getElementById("codingBriefingBtn")?.addEventListener("click", () => {
+  closeChatSettingsMenu();
+  requestWorkspaceBriefing();
+});
+
 document.getElementById("addCodingSkillBtn")?.addEventListener("click", () => {
   const name = window.prompt?.("New skill slug (e.g. api-tester):");
   if (!name?.trim()) return;
@@ -2989,11 +3165,7 @@ perTurnBudgetSelect?.addEventListener("change", () => {
   localStorage.setItem("iris.perTurnBudget", perTurnBudgetSelect.value);
 });
 
-csmClose?.addEventListener("click", () => {
-  chatSettingsMenu?.setAttribute("hidden", "");
-  chatSettingsBtn?.setAttribute("aria-expanded", "false");
-  chatTopSetupBtn?.setAttribute("aria-expanded", "false");
-});
+csmClose?.addEventListener("click", closeChatSettingsMenu);
 
 // Close menu when clicking outside
 document.addEventListener("click", (ev) => {
@@ -3035,15 +3207,43 @@ document.addEventListener("keydown", (ev) => {
       { label: "Settings", run: openSettings },
       { label: "Costs & Leaderboard", run: () => openCostsSheet("leaderboard") },
       { label: "Background Tasks", run: () => ws?.send(JSON.stringify({ type: "tasks_list" })) },
-      { label: "Search All Threads", run: () => showGlobalSearchSheet(knownChats || [], (id) => { activeChatId = id; ws?.send(JSON.stringify({ type: "chat", id })); }) },
+      { label: "Search All Threads", run: openThreadSearch },
       { label: "Natural Schedule Builder", run: () => showScheduleBuilderSheet({ onParse: (phrase) => { ws?.send(JSON.stringify({ type: "schedule_parse", phrase })); return null; } }) },
       { label: "Export Audit Log (CSV)", run: () => ws?.send(JSON.stringify({ type: "audit_export", format: "csv" })) },
       { label: "Workflow Canvas", run: () => showWorkflowCanvasSheet([], { onSave: (graph) => ws?.send(JSON.stringify({ type: "workflow_save", graph })) }) },
+      { label: "Code intelligence", run: () => showCodeIntelSheet({ send: (m) => ws?.send(JSON.stringify(m)) }) },
       { label: "Multi-Model Arena", run: () => showArenaSheet({ onVote: (winnerModel, loserModel) => ws?.send(JSON.stringify({ type: "arena_vote", winnerModel, loserModel })) }) },
     ]);
   }
 });
+/** Asks the host which agents can branch a chat, once. The reply's branch button needs the answer when a chat renders. */
+let branchCapsAsked = false;
+function askBranchCapsOnce() {
+  if (branchCaps || branchCapsAsked || ws?.readyState !== WebSocket.OPEN) return;
+  branchCapsAsked = true;
+  ws.send(JSON.stringify({ type: "branch_caps" }));
+}
+
 document.addEventListener("click", (ev) => {
+  const branchFromBtn = ev.target?.closest?.("[data-branch-from]");
+  if (branchFromBtn) {
+    ev.stopPropagation();
+    const target = branchTargetOf(
+      {
+        branch: {
+          leg: branchFromBtn.getAttribute("data-branch-leg"),
+          atMessageId: branchFromBtn.getAttribute("data-branch-from"),
+        },
+      },
+      branchCaps,
+    );
+    if (target && ws?.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: "branch_chat", leg: target.leg, atMessageId: target.atMessageId }));
+    } else {
+      setStatusMsg(branchStatus(null));
+    }
+    return;
+  }
   const rewindBtn = ev.target?.closest?.("[data-rewind-turn]");
   if (rewindBtn) {
     ev.stopPropagation();
@@ -3208,7 +3408,8 @@ function handleIrisBackNavigation() {
 }
 
 window.addEventListener("popstate", () => {
-  handleIrisBackNavigation();
+  // The sheet's own listener (shell.js) has already stepped a menu back while one is open, so do not step it twice.
+  if (!document.querySelector("#sheet.open")) handleIrisBackNavigation();
   try {
     history.pushState({ irisNav: true }, "");
   } catch {

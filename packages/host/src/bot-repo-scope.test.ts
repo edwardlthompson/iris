@@ -4,7 +4,10 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { READ_ONLY_OMIT, parseBotProfile } from "./bot-profiles.js";
 import {
+  ALL_REPOS_EDIT_OTHER_NOTE,
+  ALL_REPOS_EDIT_OTHER_TURBO_NOTE,
   ALL_REPOS_NOTE,
+  botMayEditOtherRepos,
   botNeedsLockedRepo,
   botPrompt,
   botReadsEveryRepo,
@@ -247,6 +250,62 @@ describe("a read-only run has no write tool", () => {
     for (const name of ["list_repos", "read_file", "list_files", "grep_search", "git_diff"]) {
       expect(READ_ONLY_OMIT).not.toContain(name);
     }
+  });
+});
+
+describe("a Repo Agent may edit other repos only when its setting is on", () => {
+  const coder = { name: "Coder", systemPrompt: "Fix.", mode: "repo" as const };
+
+  it("is off for a new bot, and a chat bot never edits", () => {
+    const bot = saveBot(coder);
+    expect(bot.editOtherRepos).toBe(false);
+    expect(botMayEditOtherRepos(bot)).toBe(false);
+    expect(botMayEditOtherRepos({ mode: "chat", editOtherRepos: true })).toBe(false);
+  });
+
+  it("stores the owner's choice, keeps it when a save leaves it out, and turns it off", () => {
+    const first = saveBot({ ...coder, editOtherRepos: true });
+    expect(listBots().find((b) => b.id === first.id)?.editOtherRepos).toBe(true);
+    const kept = saveBot({ id: first.id, ...coder });
+    expect(botMayEditOtherRepos(kept)).toBe(true);
+    const off = saveBot({ id: first.id, ...coder, editOtherRepos: false });
+    expect(botMayEditOtherRepos(off)).toBe(false);
+  });
+
+  it("ignores a value that is not a boolean and keeps the saved one", () => {
+    const first = saveBot({ ...coder, editOtherRepos: true });
+    const again = saveBot({
+      id: first.id,
+      ...coder,
+      editOtherRepos: "no" as unknown as boolean,
+    });
+    expect(botMayEditOtherRepos(again)).toBe(true);
+  });
+
+  it("tells the bot it may edit another repo by naming it, and keeps the lock otherwise", () => {
+    const base = { ...coder, id: "c1", webSearch: true, createdAt: 0 } as IrisBot;
+    const on = botPrompt({ ...base, editOtherRepos: true }, "Fix Argus");
+    expect(on).toContain(ALL_REPOS_EDIT_OTHER_NOTE);
+    expect(on).toContain("pass its name as the repo argument");
+    expect(on).not.toContain("Only the locked repo can be edited");
+    const off = botPrompt(base, "Fix Argus");
+    expect(off).toContain(ALL_REPOS_NOTE);
+    expect(off).not.toContain("pass its name as the repo argument");
+  });
+
+  it("gives a Repo Agent in Turbo the turbo edit-other note", () => {
+    const base = { ...coder, id: "c2", webSearch: true, createdAt: 0 } as IrisBot;
+    const text = botPrompt({ ...base, editOtherRepos: true }, "Fix it", undefined, [], true);
+    expect(text).toContain(ALL_REPOS_EDIT_OTHER_TURBO_NOTE);
+  });
+
+  it("lists the repos with the edit-other wording when the bot has a list", () => {
+    const base = { ...coder, id: "c3", webSearch: true, createdAt: 0 } as IrisBot;
+    const repos = [{ name: "Argus", path: "C:/repos/Argus", branch: "main" }];
+    const text = botPrompt({ ...base, editOtherRepos: true }, "Fix it", undefined, repos);
+    expect(text).toContain("C:/repos/Argus");
+    expect(text).toContain("pass its name as the repo argument");
+    expect(text).not.toContain("Only the locked repo can be edited");
   });
 });
 

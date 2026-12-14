@@ -1,6 +1,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import type { BotActivityItem } from "./bot-run-types.js";
 
 /** A document a bot made. The file stays on this host until the user saves it from the phone. */
 export type BotAttachment = { id: string; filename: string; mime: string; bytes: number };
@@ -52,6 +53,8 @@ export type BotThreadEntry = {
   timing?: BotTiming | undefined;
   /** The model's reasoning for a bot's reply, shown collapsed under it. */
   thinking?: string | undefined;
+  /** The turn's feed lines (route note, sent text, sessions, turn complete), shown above the reply. */
+  activity?: BotActivityItem[] | undefined;
   at: number;
 };
 

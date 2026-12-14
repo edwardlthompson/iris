@@ -113,3 +113,63 @@ export function insertAfter<T extends { id: string }>(order: T[], stopped: T, ex
   order.splice(at + 1, 0, ...fresh);
   return order;
 }
+
+export type RungShiftInput = {
+  /** The rung index the route started on. A mid-run step down never goes below it. */
+  floor: number;
+  /** The rung the run is on now. */
+  current: number;
+  /** The dearest rung's index, -1 when the ladder is empty. */
+  top: number;
+  /** Failures seen on the current rung. */
+  failuresOnTier: number;
+  /** The repo's pending change, re-read at the moment of the shift. */
+  repo: RepoSignals;
+};
+
+export type RungShift = {
+  index: number;
+  move: "up" | "down" | "hold";
+  reason: string;
+};
+
+/**
+ * Mid-run move on the rung ladder: one rung, not one band. Escalate one rung when the work is failing or the change is
+ * big; step down one rung when the change is small, nothing failed, and the run sits above its floor. The same
+ * thresholds as shiftTier.
+ */
+export function shiftRung(input: RungShiftInput): RungShift {
+  const { current, top } = input;
+  if (top < 0) return { index: current, move: "hold", reason: "the ladder is empty" };
+  const lines = input.repo.diffLines ?? 0;
+  const files = input.repo.diffFileCount ?? input.repo.files?.length ?? 0;
+  const failing = input.failuresOnTier > 0;
+  const big = lines > BIG_DIFF_LINES || files > BIG_DIFF_FILES;
+  if (failing || big) {
+    if (current >= top) return { index: current, move: "hold", reason: "already at the top rung" };
+    const why = failing ? "a model failed mid-run" : "the change is large";
+    return { index: current + 1, move: "up", reason: `escalated: ${why}` };
+  }
+  const small = lines <= SMALL_DIFF_LINES && files <= SMALL_DIFF_FILES;
+  if (small && current > input.floor) {
+    return { index: current - 1, move: "down", reason: "stepped down: the change is small" };
+  }
+  return { index: current, move: "hold", reason: "kept the current rung" };
+}
+
+/**
+ * The tier a difficulty 1-5 stands for, for the callers that still speak tiers (bot replies, logs, and routes with no
+ * AA ladder): 1 is Savings, 2 and 3 are Balanced, 4 and 5 are Expensive.
+ */
+export function tierForDifficulty(difficulty: number): Tier {
+  if (difficulty <= 1) return "savings";
+  if (difficulty <= 3) return "balanced";
+  return "expensive";
+}
+
+/** The difficulty a tier starts at, for a tier named by a preset or an old triage result. */
+export const DIFFICULTY_FOR_TIER: Readonly<Record<Tier, number>> = {
+  savings: 1,
+  balanced: 3,
+  expensive: 4,
+};

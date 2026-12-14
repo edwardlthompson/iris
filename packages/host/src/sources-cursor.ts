@@ -20,6 +20,8 @@ export type UnifiedEvent = {
   project?: string | undefined;
   ts: number;
   seq: number;
+  /** A reply the chat can branch from: the leg that wrote it and the message to fork at. */
+  branch?: { leg: string; atMessageId: string } | undefined;
 };
 
 type TermEntry = { cmd: string; ts: number; status: string; tail: string };

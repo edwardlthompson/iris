@@ -22,6 +22,36 @@ describe("parseStreamOutput (claude -p --output-format stream-json)", () => {
     ]);
   });
 
+  it("drops the other actions planned in the same reply when Claude asks a question", () => {
+    const line = JSON.stringify({
+      type: "assistant",
+      message: {
+        content: [
+          { type: "text", text: "Which database?" },
+          { type: "tool_use", id: "q1", name: "AskUserQuestion", input: { question: "Which?" } },
+          { type: "tool_use", id: "t2", name: "Bash", input: { command: "rm -rf build" } },
+        ],
+      },
+    });
+    expect(parseStreamLine(line)).toEqual([
+      { type: "assistant", text: "Which database?" },
+      { type: "tool_use", toolUseID: "q1", name: "AskUserQuestion", input: { question: "Which?" } },
+    ]);
+  });
+
+  it("keeps the planned actions of a reply that asks no question", () => {
+    const line = JSON.stringify({
+      type: "assistant",
+      message: {
+        content: [
+          { type: "tool_use", id: "t1", name: "Edit", input: {} },
+          { type: "tool_use", id: "t2", name: "Bash", input: {} },
+        ],
+      },
+    });
+    expect(parseStreamLine(line).map((m) => m.type)).toEqual(["tool_use", "tool_use"]);
+  });
+
   it("reports an error result instead of a silent success", () => {
     const line = JSON.stringify({
       type: "result",

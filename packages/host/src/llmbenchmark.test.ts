@@ -87,12 +87,13 @@ describe("llmbenchmark", () => {
   });
 
   it("orders routePrompt picks by AA category scores, not LLMBenchmark scores", () => {
-    // Named Max keeps the Performance-tier Opus inside the tier cap; the cap itself is covered elsewhere.
+    // A deepest prompt (a proof, as Stage 1 marks it) is the one that reaches the dearest rung, Opus here.
     // The same AA ladder answers for every category, so the prompt's classifier cannot change the pick.
     const aa = { "claude haiku 5 5": 60, "claude opus 5 5": 94 };
     const route = routePrompt({
       text: "Prove this calculus theorem",
       preset: "expensive",
+      triage: { category: "aa_math", difficulty: 5, deepest: true },
       aaLadders: {
         aa_coding_agent: aa,
         aa_terminal_bench: aa,

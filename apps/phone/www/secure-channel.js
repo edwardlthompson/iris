@@ -130,12 +130,18 @@ function parseJson(text) {
  * Resolves { socket, msg }, with the socket wrapped for sealed traffic. Resolves null when the host refuses, the
  * socket closes, or nothing arrives within timeoutMs; the socket is closed in that case.
  */
+/**
+ * Runs the handshake on an open socket: a challenge, then a proof or a code, then the host's paired reply. Resolves with
+ * the sealed socket and the reply, or with { failed: reason } when the phone is not paired. The reason is the host's own
+ * word for a refusal ("too_many_pending", "proof_mismatch"), or the phone's word for what went wrong: "timeout",
+ * "closed", "bad_frame", "bad_challenge" or "bad_reply".
+ */
 export function pairOver(socket, creds, timeoutMs) {
   return new Promise((resolve) => {
     let nonce = null;
     let key = null;
     let settled = false;
-    const finish = (paired) => {
+    const finish = (paired, reason = "closed") => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
@@ -144,27 +150,32 @@ export function pairOver(socket, creds, timeoutMs) {
       socket.removeEventListener("close", onClose);
       if (!paired) {
         socket.close();
-        resolve(null);
+        resolve({ failed: reason });
         return;
       }
       resolve({ socket: secureSocket(socket, paired.key), msg: paired.msg });
     };
-    const onClose = () => finish(null);
+    // A host refusal carries its reason; any other message is the phone's own word for the failure.
+    const refusal = (msg, fallback) =>
+      msg?.type === "error" && typeof msg.reason === "string" && msg.reason ? msg.reason : fallback;
+    const onClose = () => finish(null, "closed");
     const onMessage = (ev) => {
       if (typeof ev.data !== "string") {
         // A sealed frame is only the paired reply to a proof. Before the proof there is no key to open it with.
-        if (!key || !creds.token) return finish(null);
+        if (!key || !creds.token) return finish(null, "bad_frame");
         let msg;
         try {
           msg = JSON.parse(openText(key, new Uint8Array(ev.data)));
         } catch {
-          return finish(null);
+          return finish(null, "bad_frame");
         }
-        return msg.type === "paired" ? finish({ key, msg }) : finish(null);
+        return msg.type === "paired" ? finish({ key, msg }) : finish(null, refusal(msg, "bad_reply"));
       }
       const msg = parseJson(ev.data);
       if (!nonce) {
-        if (msg?.type !== "challenge" || !HEX32.test(String(msg.nonce))) return finish(null);
+        if (msg?.type !== "challenge" || !HEX32.test(String(msg.nonce))) {
+          return finish(null, refusal(msg, "bad_challenge"));
+        }
         nonce = msg.nonce;
         if (creds.token) key = sessionKeyFor(creds.token, nonce);
         socket.send(JSON.stringify(pairReply({ type: "challenge", nonce }, creds)));
@@ -173,10 +184,20 @@ export function pairOver(socket, creds, timeoutMs) {
       // After the challenge, plain text is only a code pairing's reply, with the new token in it.
       const codePaired =
         msg?.type === "paired" && !creds.token && typeof msg.token === "string" && HEX32.test(msg.token);
-      return codePaired ? finish({ key: sessionKeyFor(msg.token, nonce), msg }) : finish(null);
+      return codePaired
+        ? finish({ key: sessionKeyFor(msg.token, nonce), msg })
+        : finish(null, refusal(msg, "bad_reply"));
     };
-    const timer = setTimeout(() => finish(null), timeoutMs);
+    const timer = setTimeout(() => finish(null, "timeout"), timeoutMs);
     socket.addEventListener("message", onMessage);
     socket.addEventListener("close", onClose);
   });
+}
+
+/** The words to show when pairing fails. A busy or slow host and a rejected pairing need different fixes. */
+export function pairFailureMessage(reason) {
+  if (reason === "too_many_pending") return "The host is busy with other connections. Try again in a few seconds.";
+  if (reason === "timeout") return "The host did not answer in time. It may be busy. Try again in a few seconds.";
+  if (reason === "code_needs_lan") return "A pairing code works only on the home network, not through the tunnel.";
+  return "Pairing rejected by host. Check the 6-digit code and host URL.";
 }

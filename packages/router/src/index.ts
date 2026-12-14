@@ -30,6 +30,8 @@ export {
   gateEngines,
   type PromptCheck,
   type GateNeeds,
+  isAdultPrompt,
+  resolveImageMode,
 } from "./image-gate.js";
 export {
   parseImagePrompt,

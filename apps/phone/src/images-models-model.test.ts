@@ -102,3 +102,17 @@ describe("Image models sheet rules", () => {
     expect(downloadPercent(null)).toBe(0);
   });
 });
+
+describe("model default steps and CFG (#39)", () => {
+  it("shows the default steps and CFG the host will use, and nothing when unknown", async () => {
+    const { modelRowView } = await import("../www/images-models-model.js");
+    const base = { id: "m", label: "M", state: "installed", fileName: "m.safetensors" };
+    expect(modelRowView({ ...base, preset: { steps: 20, cfg: 1 } }, null, []).presetText).toBe(
+      "Default: 20 steps · CFG 1",
+    );
+    expect(modelRowView({ ...base, preset: { steps: 4, cfg: 1.5 } }, null, []).presetText).toBe(
+      "Default: 4 steps · CFG 1.5",
+    );
+    expect(modelRowView(base, null, []).presetText).toBe("");
+  });
+});

@@ -72,6 +72,23 @@ export function killShellSession(id: string): string {
   return `Killed shell session ${id}.`;
 }
 
+/** One row per shell session, for the phone's Tasks sheet (tasks_list_result). listShellSessions is the agent's text view. */
+export type ShellSessionRow = {
+  id: string;
+  command: string;
+  running: boolean;
+  exitCode: number | null;
+};
+
+export function listShellSessionRows(): ShellSessionRow[] {
+  return [...sessions.values()].map((s) => ({
+    id: s.id,
+    command: s.command.slice(0, 80),
+    running: s.exitCode === null,
+    exitCode: s.exitCode,
+  }));
+}
+
 export function listShellSessions(): string {
   if (!sessions.size) return "(no active shell sessions)";
   return [...sessions.values()]

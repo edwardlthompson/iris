@@ -1,6 +1,7 @@
 import { escHtml as esc, fmtTime } from "./bots-tab-form.js";
 import { formatBytes } from "./bot-documents.js";
 import { renderRichMarkdown } from "./rich-markdown.js";
+import { renderStreamItem } from "./agent-stream.js";
 
 const FENCE_HTML_RE = /```(?:html|htm|svg)\s*\r?\n([\s\S]*?)```/gi;
 const RAW_MEDIA_RE =
@@ -128,12 +129,22 @@ export function messageHtml(e, idx, bot, imageCache = null) {
     `<div class="botMsg ${cls}">` +
     `<div class="bmMeta"><span>${who}${e.scheduled ? " · ⏰" : ""}${model}${when ? ` · ${when}` : ""}</span>${actions}</div>` +
     asked +
+    activityHtml(e.activity) +
     thinkingHtml(e.thinking, { label: "Thought process" }) +
     renderRichBody(e.text, isUser) +
     details +
     docsHtml(e.attachments, bot.id, imageCache) +
     `</div>`
   );
+}
+
+/**
+ * The turn's feed lines above the reply: the route note, the text sent, each session started, and the turn-complete
+ * line. Drawn by the same renderer the coding chat feed uses, so the two read alike.
+ */
+export function activityHtml(items) {
+  if (!Array.isArray(items) || !items.length) return "";
+  return `<div class="bmFeed">${items.map((it, i) => renderStreamItem({ ...it, id: `a${i}` })).join("")}</div>`;
 }
 
 /** Reply model, routing reason, and cost shown under the reply text. */

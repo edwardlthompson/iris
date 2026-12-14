@@ -3,6 +3,7 @@ import {
   antigravityModelValue,
   antigravitySpec,
   cliConfigFor,
+  codexSpec,
   cursorModelId,
   cursorSpec,
   grokSpec,
@@ -36,8 +37,9 @@ describe("Antigravity leg spec", () => {
     const spec = antigravitySpec("agy");
     expect(spec.args).toEqual(["acp"]);
     expect(spec.authMethodId).toBeNull();
-    expect(spec.modeFor("turbo")).toBe("default");
-    expect(spec.modeFor("auto")).toBe("default");
+    // Turbo runs in "auto" and Auto in "accept-edits". "default" is Antigravity's Ask mode and must never be sent for them.
+    expect(spec.modeFor("turbo")).toBe("auto");
+    expect(spec.modeFor("auto")).toBe("accept-edits");
     expect(spec.modeFor("ask")).toBe("plan");
     expect(spec.modeFor("ultra")).toBe("plan");
   });
@@ -148,5 +150,44 @@ describe("cliConfigFor", () => {
   it("sets nothing for a model the leg does not list", () => {
     expect(cliConfigFor("cursor", { pickerLabel: "Unknown", effort: "high" })(session)).toEqual([]);
     expect(cliConfigFor("grok", { pickerLabel: "Grok 4.7" })(session)).toEqual([]);
+  });
+});
+
+describe("Antigravity leg over ACP and Remote Control (1.5.29)", () => {
+  it("never sends sign-in or sign-out over ACP, so the leg cannot change the account remotely", () => {
+    const spec = antigravitySpec("agy");
+    expect(spec.authMethodId).toBeNull();
+  });
+
+  it("uses plan mode for Ask and Ultra, which is a mode and not a subscription plan change", () => {
+    const spec = antigravitySpec("agy");
+    expect(spec.modeFor("ask")).toBe("plan");
+    expect(spec.modeFor("ultra")).toBe("plan");
+    expect(spec.modeFor("turbo")).toBe("auto");
+  });
+});
+
+describe("Codex leg spec (0.177.3)", () => {
+  const codexSession = {
+    configOptions: [
+      {
+        id: "model",
+        options: [{ value: "gpt-6.3-astra" }, { value: "gpt-6.2-sol" }],
+      },
+    ],
+  };
+
+  it("starts Codex's ACP server", () => {
+    expect(codexSpec("codex").args).toEqual(["acp"]);
+  });
+
+  it("sends no model unless the person picks one, so the CLI's own default applies (GPT-6.3 Astra on 0.177.3+)", () => {
+    expect(cliConfigFor("codex", {})(codexSession)).toEqual([]);
+  });
+
+  it("sends the picked model when the session offers it", () => {
+    expect(cliConfigFor("codex", { pickerLabel: "GPT-6.2 Sol" })(codexSession)).toEqual([
+      { configId: "model", value: "gpt-6.2-sol" },
+    ]);
   });
 });

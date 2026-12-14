@@ -118,3 +118,27 @@ export function createPendingGate(opts: { max?: number; idleMs?: number } = {}):
     },
   };
 }
+
+/** The part of a socket the gate needs: it hears when the socket closes. */
+export interface PendingSocket {
+  once(event: "close", listener: () => void): unknown;
+}
+
+/**
+ * Admits a new, unpaired socket to the gate. The gate counts live unpaired sockets: a socket that closes before it pairs
+ * gives its slot back at once. Otherwise each abandoned attempt holds a slot for the whole idle window, and a few quick
+ * retries lock every other phone out for ten seconds.
+ */
+export function admitPendingSocket(
+  gate: PendingGate,
+  sock: PendingSocket,
+  onIdle: () => void,
+  onRefused?: () => void,
+): boolean {
+  if (!gate.admit(sock, onIdle)) {
+    onRefused?.();
+    return false;
+  }
+  sock.once("close", () => gate.release(sock));
+  return true;
+}

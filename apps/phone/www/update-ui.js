@@ -93,11 +93,18 @@ export function showDonateNote(storage = globalThis.localStorage) {
   });
 }
 
-export function aboutHtml() {
+/** The About sheet. `watchOn` is the release watch switch when this sheet offers it (null hides the row). */
+export function aboutHtml({ watchOn = null } = {}) {
   const line = (k, v) => `<div class="setLine"><b>${esc(k)}</b> ${esc(v)}</div>`;
+  // The release watch sits with the release numbers: it asks GitHub about this PC's repos, so the owner turns it on.
+  const watch =
+    watchOn === null
+      ? ""
+      : `<button type="button" class="opt setRow" data-upd="release-watch"><span class="lbl">Release watch</span><span class="val">${watchOn ? "On · tap to turn off" : "Off · tap to turn on"}</span></button>`;
   return (
     `<h3>About</h3>` +
     `<div class="setGuide">${line("Version", APP_VERSION)}${line("UI", String(UI_VERSION))}</div>` +
+    watch +
     `<button type="button" class="opt setRow" data-upd="changelog"><span class="lbl">Changelog</span><span class="val">GitHub releases</span></button>` +
     `<button type="button" class="opt setRow" data-upd="check"><span class="lbl">Check for updates</span></button>` +
     `<button type="button" class="opt setRow" data-upd="donate"><span class="lbl">Donate</span><span class="val">Venmo</span></button>` +
@@ -115,9 +122,21 @@ export function showUpToDateDialog() {
   bindButtons({});
 }
 
-export function showAboutSheet(checker) {
-  openSheet(aboutHtml());
+// The About sheet's latest state. Back redraws it from here, so it never shows a switch from an older draw.
+let aboutState = { checker: null, watchOn: null, onReleaseWatch: null };
+
+export function showAboutSheet(checker, { releaseWatchOn = null, onReleaseWatch = null } = {}) {
+  aboutState = { checker, watchOn: onReleaseWatch ? releaseWatchOn === true : null, onReleaseWatch };
+  openSheet(aboutHtml({ watchOn: aboutState.watchOn }), {
+    key: "about",
+    redraw: () =>
+      showAboutSheet(aboutState.checker, {
+        releaseWatchOn: aboutState.watchOn === true,
+        onReleaseWatch: aboutState.onReleaseWatch,
+      }),
+  });
   bindButtons({
+    "release-watch": () => aboutState.onReleaseWatch?.(aboutState.watchOn !== true),
     changelog: () => void openExternal(RELEASES_URL),
     donate: () => void openExternal(VENMO_URL),
     check: async () => {
@@ -127,6 +146,19 @@ export function showAboutSheet(checker) {
       setStatusMsg("");
       showUpToDateDialog();
     },
+  });
+}
+
+/** The release watch changed on the host: show the new switch if the About sheet is on screen. */
+export function setAboutReleaseWatch(on) {
+  if (!aboutState.onReleaseWatch) return;
+  // The host sends its status often: redraw only when the switch changed, so an open About keeps its own text.
+  if (aboutState.watchOn === (on === true)) return;
+  aboutState.watchOn = on === true;
+  if (!document.querySelector('#sheet [data-upd="release-watch"]')) return;
+  showAboutSheet(aboutState.checker, {
+    releaseWatchOn: aboutState.watchOn,
+    onReleaseWatch: aboutState.onReleaseWatch,
   });
 }
 

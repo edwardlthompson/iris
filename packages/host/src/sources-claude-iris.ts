@@ -236,6 +236,7 @@ export function readIrisLogEvents(): UnifiedEvent[] {
           ts?: number;
           model?: string;
           effort?: string;
+          messageId?: string;
         };
         if (!d.text || noise(d.text)) continue;
         const ts = typeof d.ts === "number" ? d.ts : mtimeMs - (slice.length - i) * 1000;
@@ -247,6 +248,10 @@ export function readIrisLogEvents(): UnifiedEvent[] {
           effort: d.effort,
           ts,
           seq: 200_000 + i,
+          // A reply the chat can branch from carries the message to fork at.
+          ...(d.role !== "user" && d.leg && d.messageId
+            ? { branch: { leg: d.leg, atMessageId: d.messageId } }
+            : {}),
         });
       } catch {
         /* skip */

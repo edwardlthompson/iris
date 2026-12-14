@@ -283,7 +283,7 @@ export const POOL_TOOLS = [
     function: {
       name: "list_repos",
       description:
-        "List the git repos available for read-only inspection: local checkouts (name, path, branch, and which repo is locked for editing) and GitHub repos not cloned here (remote: true, path null). Pass a repo name to read_file or git_diff to read one; a GitHub repo is cloned read-only on first use. Only the locked repo can be edited.",
+        "List the git repos available for read-only inspection: local checkouts (name, path, branch, and which repo is locked for editing) and GitHub repos not cloned here (remote: true, path null). Pass a repo name to read_file or git_diff to read one; a GitHub repo is cloned read-only on first use. The locked repo is edited by default; another local repo is edited only when the owner allows it for this bot.",
       parameters: { type: "object", properties: {} },
     },
   },
@@ -355,7 +355,8 @@ export const POOL_TOOLS = [
           path: { type: "string" },
           repo: {
             type: "string",
-            description: "Optional external repo (requires explicit user permission)",
+            description:
+              "Optional other local repo to edit. Refused unless the owner allows edits to other repos for this bot.",
           },
           target: { type: "string" },
           replacement: { type: "string" },
@@ -387,7 +388,8 @@ export const POOL_TOOLS = [
           path: { type: "string" },
           repo: {
             type: "string",
-            description: "Optional external repo (requires explicit user permission)",
+            description:
+              "Optional other local repo to write. Refused unless the owner allows edits to other repos for this bot.",
           },
           content: { type: "string" },
           mode: {
@@ -412,7 +414,8 @@ export const POOL_TOOLS = [
           path: { type: "string" },
           repo: {
             type: "string",
-            description: "Optional external repo (requires explicit user permission)",
+            description:
+              "Optional other local repo to delete from. Refused unless the owner allows edits to other repos for this bot.",
           },
         },
         required: ["path"],
@@ -473,15 +476,16 @@ export const POOL_TOOLS = [
     function: {
       name: "lsp_symbol",
       description:
-        "TypeScript/JS Language Server queries: hover type/signature, go_to_definition, or rename_symbol across the locked repo.",
+        "TypeScript/JS Language Server queries: hover type/signature, go_to_definition, rename_symbol across the locked repo, or code_actions (quick fixes and auto-imports at a position; index 0 lists them, and a number from the list applies that fix).",
       parameters: {
         type: "object",
         properties: {
-          action: { type: "string", enum: ["hover", "go_to_definition", "rename_symbol"] },
+          action: { type: "string", enum: ["hover", "go_to_definition", "rename_symbol", "code_actions"] },
           path: { type: "string" },
           line: { type: "number" },
           column: { type: "number" },
           newName: { type: "string" },
+          index: { type: "number" },
         },
         required: ["action", "path", "line", "column"],
       },

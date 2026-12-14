@@ -75,6 +75,11 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!-- The link's watchdog alarm: set by IrisLinkService while paired, cancelled on Disconnect. -->
+        <receiver
+            android:name=".LinkWatchdogReceiver"
+            android:exported="false" />
     </application>
 
     <!-- Permissions -->

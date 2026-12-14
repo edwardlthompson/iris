@@ -25,6 +25,8 @@ export class FakeImageEngine implements ImageEngine {
   maxConcurrent = 0;
   /** The picture and mask the last run was given, so tests can check what reached the engine. */
   lastInput: ImageRunInput | undefined = undefined;
+  /** The job the last run was given, so tests can check the op and strength that reached the engine. */
+  lastJob: ImageJob | undefined = undefined;
   private active = 0;
 
   constructor(private readonly opts: FakeImageEngineOptions) {
@@ -59,6 +61,7 @@ export class FakeImageEngine implements ImageEngine {
   ): Promise<ImageResult> {
     this.runs += 1;
     this.lastInput = input;
+    this.lastJob = job;
     this.active += 1;
     this.maxConcurrent = Math.max(this.maxConcurrent, this.active);
     try {

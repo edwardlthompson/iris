@@ -3,7 +3,6 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { appendToDraft, sharedText } from "../www/bots-tab.js";
-import { placeQuickChips } from "../www/quick-menu.js";
 
 const www = join(dirname(fileURLToPath(import.meta.url)), "..", "www");
 const read = (name: string) => readFileSync(join(www, name), "utf8");
@@ -169,7 +168,7 @@ describe("dual pane icon", () => {
     const html = read("index.html");
     const header = html.slice(html.indexOf("<header>"), html.indexOf("</header>"));
     expect(header).not.toContain('id="tabPane"');
-    const chatTop = html.slice(html.indexOf('id="chatTop"'), html.indexOf('id="quickMenu"'));
+    const chatTop = html.slice(html.indexOf('id="chatTop"'), html.indexOf('id="chatSettingsMenu"'));
     expect(chatTop).toContain('id="tabPane"');
     expect(chatTop).toContain('id="chatTopSetupBtn"');
     expect(chatTop).not.toContain("onclick=");
@@ -217,43 +216,6 @@ describe("Share to chat", () => {
     const boot = read("boot.js");
     expect(boot).toMatch(/onShareToChat: \(text\) =>/);
     expect(boot).toMatch(/promptEl\.value = appendToDraft\(promptEl\.value, text\)/);
-  });
-});
-
-describe("pinned chips placement", () => {
-  function node(name: string) {
-    const n: {
-      name: string;
-      hidden: boolean;
-      parentNode: unknown;
-      appendChild: (c: { parentNode: unknown }) => void;
-    } = {
-      name,
-      hidden: false,
-      parentNode: null,
-      appendChild(c) {
-        c.parentNode = n;
-      },
-    };
-    return n;
-  }
-
-  it("keeps every chip in the pin menu, and the pin button visible, in every orientation", () => {
-    const menu = node("menu");
-    const btn = node("btn");
-    const chips = node("chips");
-    btn.hidden = true;
-    placeQuickChips({ chips, menu, btn } as never);
-    expect(chips.parentNode).toBe(menu);
-    expect(btn.hidden).toBe(false);
-  });
-
-  it("never passes a composer row or a landscape switch, so no chips land in the message box", () => {
-    const boot = read("boot.js");
-    const start = boot.indexOf("placeQuickChips({");
-    const call = boot.slice(start, boot.indexOf("});", start));
-    expect(call).not.toMatch(/\brow:|\blandscape:|\bclose:/);
-    expect(read("index.html")).not.toContain('id="composerChips"');
   });
 });
 

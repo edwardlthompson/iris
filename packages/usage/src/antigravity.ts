@@ -146,19 +146,38 @@ function parseCredits(stdout: string): number | null {
 /** The first Antigravity CLI whose print-mode launches stop resuming unrelated interrupted conversations (its 1.5.24 release). */
 export const AGY_MIN_VERSION = "1.5.24";
 
+/** The first Antigravity CLI whose `agy acp` no longer resumes unrelated conversations at startup (its 1.5.28 release). */
+export const AGY_ACP_MIN_VERSION = "1.5.28";
+
+/** The CLI version in `agy --version` output when it is older than `min`, else null. No version in the output means null. */
+function olderVersion(versionOutput: string, min: string): string | null {
+  const found = /(\d+)\.(\d+)\.(\d+)/.exec(versionOutput);
+  if (!found) return null;
+  const have = [Number(found[1]), Number(found[2]), Number(found[3])];
+  const need = min.split(".").map(Number);
+  const at = have.findIndex((n, i) => n !== (need[i] ?? 0));
+  const older = at !== -1 && (have[at] ?? 0) < (need[at] ?? 0);
+  return older ? have.join(".") : null;
+}
+
 /**
  * A warning when the Antigravity CLI is older than AGY_MIN_VERSION, from the output of `agy --version`. Null when the CLI is
  * new enough, and when the output holds no version, since the caller already reports a CLI that cannot run.
  */
 export function agyVersionWarning(versionOutput: string): string | null {
-  const found = /(\d+)\.(\d+)\.(\d+)/.exec(versionOutput);
-  if (!found) return null;
-  const have = [Number(found[1]), Number(found[2]), Number(found[3])];
-  const need = AGY_MIN_VERSION.split(".").map(Number);
-  const at = have.findIndex((n, i) => n !== (need[i] ?? 0));
-  const older = at !== -1 && (have[at] ?? 0) < (need[at] ?? 0);
-  if (!older) return null;
-  return `Antigravity CLI ${have.join(".")} is older than ${AGY_MIN_VERSION}. Before ${AGY_MIN_VERSION}, a print-mode launch could resume unrelated interrupted conversations in the background. Update the CLI.`;
+  const have = olderVersion(versionOutput, AGY_MIN_VERSION);
+  if (!have) return null;
+  return `Antigravity CLI ${have} is older than ${AGY_MIN_VERSION}. Before ${AGY_MIN_VERSION}, a print-mode launch could resume unrelated interrupted conversations in the background. Update the CLI.`;
+}
+
+/**
+ * A warning when the CLI is older than AGY_ACP_MIN_VERSION: its `agy acp`, which Iris starts for each prompt, can resume
+ * unrelated interrupted conversations at startup and race the session Iris asks to resume.
+ */
+export function agyAcpVersionWarning(versionOutput: string): string | null {
+  const have = olderVersion(versionOutput, AGY_ACP_MIN_VERSION);
+  if (!have) return null;
+  return `Antigravity CLI ${have} is older than ${AGY_ACP_MIN_VERSION}. Before ${AGY_ACP_MIN_VERSION}, agy acp can resume unrelated conversations at startup. Update the CLI before using the Antigravity leg.`;
 }
 
 /**

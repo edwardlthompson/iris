@@ -33,7 +33,7 @@ This repository is **Iris** — a self-hosted phone remote for coding agents wit
 |------|------|
 | Python 3.11+ | Init, gates, adapters (`scripts/lib/resolve-python.sh`) |
 | Git | Required — preflight fails if missing |
-| Node 24.22.3+ + npm | Web / Node stacks |
+| Node 24.24.0+ + npm | Web / Node stacks |
 | uv | Python stack |
 | JDK 17+ | Android stack |
 | Local deps | `python3 scripts/agent-run.py update-deps` (dry-run default; `--apply` / `--audit`). Pin `upd-cli==0.6.2`. Prefer `depsonar_*` MCP when enabled. GitHub Dependabot is weekly backup. |

@@ -1,6 +1,7 @@
 import { legPriority, type LadderModel } from "./model-ladder.js";
 import type { AaCategoryLadders, AaRoutingCategory } from "./benchmark-ladder.js";
-import { aaScoreOf, aaScoresFor } from "./aa-order.js";
+import { aaScoreOf, aaScoresFor, type AaScores } from "./aa-order.js";
+import { aaPriceOf } from "./aa-tier.js";
 import { TIERS, type Tier } from "./tier-shift.js";
 
 export type LadderPlanModel = {
@@ -12,11 +13,30 @@ export type LadderPlanModel = {
   aaScore: number | null;
 };
 
+/** One rung of a category's ladder, as the settings bar shows it. It holds no model id. */
+export type LadderPlanRung = {
+  /** Position on the ladder, 0 = cheapest. */
+  index: number;
+  label: string;
+  leg: LadderModel["leg"];
+  /** The AA score on the category. */
+  score: number;
+  /** The AA output price, USD per million tokens. */
+  price: number;
+  /** True when the model has quota left. Unfunded rungs are shown dimmed. */
+  funded: boolean;
+};
+
+/** Where each preset's ceiling sits on a category's rungs, as a rung index. -1 when no rung is under the cap. */
+export type LadderPlanCaps = { savings: number; balanced: number; expensive: number };
+
 export type LadderPlanTier = { tier: Tier; models: LadderPlanModel[] };
 export type LadderPlanComplication = {
   category: AaRoutingCategory;
   title: string;
   models: LadderPlanModel[];
+  rungs: LadderPlanRung[];
+  caps: LadderPlanCaps;
 };
 
 export type LadderPlan = {
@@ -56,9 +76,184 @@ function byPlan(aa: Record<string, number> | undefined) {
     b.remainingPct - a.remainingPct;
 }
 
+/* ---------------------------------------------------------------- rungs */
+
+/** What the rung rule reads from a model: its label and leg for the bar, its AA score and AA output price. */
+export type RungCandidate = {
+  label: string;
+  leg: LadderModel["leg"];
+  score: number;
+  price: number;
+  funded: boolean;
+};
+
+/** A rung keeps the candidate it was built from, so the router can reach its model. */
+export type Rung<T extends RungCandidate = RungCandidate> = T & { index: number };
+
 /**
- * The model ladder as the settings page shows it: the funded models at each tier, and the funded
- * models for each complication type. Both lists are ordered by AA score only.
+ * The rung rule, pure. Sort by price, keep a candidate only when its score is strictly higher than every cheaper one
+ * (the frontier, as in `markFrontier` in apps/phone/www/ladder-build.js). Then collapse a step into the rung before it
+ * when it buys under 2 AA points per doubling of price, or costs under 1.25x the rung before it. The higher score wins
+ * the collapse. The dearest step is never collapsed: it is the failure step, so it must stay reachable.
+ */
+export function frontierRungs<T extends RungCandidate>(items: T[]): Rung<T>[] {
+  const sorted = [...items]
+    .filter((c) => c.price > 0 && Number.isFinite(c.score))
+    .sort((a, b) => a.price - b.price || b.score - a.score);
+  const frontier: T[] = [];
+  let best = -Infinity;
+  for (const c of sorted) {
+    if (c.score > best) {
+      frontier.push(c);
+      best = c.score;
+    }
+  }
+  const rungs: T[] = [];
+  frontier.forEach((step, i) => {
+    const prev = rungs.at(-1);
+    if (!prev) {
+      rungs.push(step);
+      return;
+    }
+    const gain = step.score - prev.score;
+    const doublings = Math.log2(step.price / prev.price);
+    const weak = gain < 2 * doublings || step.price < 1.25 * prev.price;
+    const dearest = i === frontier.length - 1;
+    if (weak && !dearest) rungs[rungs.length - 1] = step;
+    else rungs.push(step);
+  });
+  return rungs.map((r, index) => ({ ...r, index }));
+}
+
+/**
+ * The rung candidates for a category: every model that has both an AA score on the ladder and an AA output price.
+ * A model AA does not price or score is left out, so it never sits on a rung.
+ */
+export function rungCandidates(
+  models: LadderModel[],
+  aa: AaScores | undefined,
+): Array<RungCandidate & { model: LadderModel }> {
+  const out: Array<RungCandidate & { model: LadderModel }> = [];
+  for (const m of models) {
+    const price = aaPriceOf(m);
+    const score = aaScoreOf(m, aa);
+    if (price === undefined || score === null) continue;
+    out.push({ label: m.label, leg: m.leg, score, price, funded: m.remainingPct > 0, model: m });
+  }
+  return out;
+}
+
+/** The depth signals a route can carry: the prompt asks for depth, or Stage 1 marked it as the deepest kind of work. */
+export type DepthSignals = { deepest: boolean; asksForDepth: boolean };
+
+const NO_DEPTH: DepthSignals = { deepest: false, asksForDepth: false };
+
+/**
+ * Index of the rung for a difficulty 1-5 (pure):
+ * 1 = cheapest; 2 = best `score - 8*log2(1+price)` at or under $5; 3 = best `score - 4*log2(1+price)`;
+ * 4 = best `score - 2*log2(1+price)`, never the dearest rung; 5 = the difficulty-4 rung, or the dearest rung when the
+ * prompt is deepest or asks for depth. -1 for an empty ladder.
+ */
+export function difficultyIndex<T extends RungCandidate>(
+  rungs: Rung<T>[],
+  difficulty: number,
+  depth: DepthSignals = NO_DEPTH,
+): number {
+  const n = rungs.length;
+  if (n === 0) return -1;
+  if (n === 1) return 0;
+  const d = Math.min(5, Math.max(1, Math.round(Number.isFinite(difficulty) ? difficulty : 3)));
+  if (d === 1) return 0;
+  // The index with the best `score - k*log2(1+price)`, the earlier (cheaper) one on a tie. -1 when none is given.
+  const bestOf = (indexes: number[], k: number): number =>
+    indexes.reduce((b, i) => {
+      if (b < 0) return i;
+      const s = rungs[i]!.score - k * Math.log2(1 + rungs[i]!.price);
+      const bs = rungs[b]!.score - k * Math.log2(1 + rungs[b]!.price);
+      return s > bs ? i : b;
+    }, -1);
+  const all = rungs.map((_, i) => i);
+  if (d === 2) {
+    const at = bestOf(
+      all.filter((i) => rungs[i]!.price <= 5),
+      8,
+    );
+    return at < 0 ? 0 : at;
+  }
+  if (d === 3) return bestOf(all, 4);
+  const four = bestOf(all.slice(0, n - 1), 2);
+  if (d === 4) return four;
+  return depth.deepest || depth.asksForDepth ? n - 1 : four;
+}
+
+/**
+ * The highest rung index a preset allows (pure). Savings stays under $1.50 and Balanced under $5. Expensive may start
+ * as high as the difficulty-4 rung, and the dearest rung only when the prompt is deepest or asks for depth. Auto has no
+ * ceiling. -1 when no rung is under a price cap.
+ */
+export function presetCeiling<T extends RungCandidate>(
+  rungs: Rung<T>[],
+  preset: "savings" | "balanced" | "expensive" | "auto",
+  depth: DepthSignals = NO_DEPTH,
+): number {
+  const n = rungs.length;
+  if (n === 0) return -1;
+  const highestUnder = (cap: number) => {
+    let at = -1;
+    rungs.forEach((r, i) => {
+      if (r.price < cap) at = i;
+    });
+    return at;
+  };
+  if (preset === "savings") return highestUnder(1.5);
+  if (preset === "balanced") return highestUnder(5);
+  if (preset === "expensive") {
+    return depth.deepest || depth.asksForDepth ? n - 1 : difficultyIndex(rungs, 4, depth);
+  }
+  return n - 1;
+}
+
+/**
+ * The order a failed route tries the rungs in: the picked rung, then the rungs above it, cheapest first, then the rungs
+ * below it, nearest first. So a failure on Neon goes to Astra next (the failure step), not to a cheaper rung.
+ */
+export function rungFailoverOrder<T extends RungCandidate>(
+  rungs: Rung<T>[],
+  index: number,
+): Rung<T>[] {
+  if (index < 0 || index >= rungs.length) return [];
+  return [rungs[index]!, ...rungs.slice(index + 1), ...rungs.slice(0, index).reverse()];
+}
+
+/** The rung list the settings bar draws for one category: the AA-priced models, with unfunded ones flagged. */
+function planRungs(
+  models: LadderModel[],
+  aa: AaScores | undefined,
+): {
+  rungs: LadderPlanRung[];
+  caps: LadderPlanCaps;
+} {
+  const rungs = frontierRungs(rungCandidates(models, aa));
+  return {
+    rungs: rungs.map((r) => ({
+      index: r.index,
+      label: r.label,
+      leg: r.leg,
+      score: r.score,
+      price: r.price,
+      funded: r.funded,
+    })),
+    caps: {
+      savings: presetCeiling(rungs, "savings"),
+      balanced: presetCeiling(rungs, "balanced"),
+      expensive: presetCeiling(rungs, "expensive"),
+    },
+  };
+}
+
+/**
+ * The model ladder as the settings page shows it: the funded models at each tier, and for each complication type the
+ * funded models ordered by AA score, plus that category's rungs for the bar. Both lists are ordered by AA score only.
  */
 export function buildLadderPlan(
   models: LadderModel[],
@@ -77,7 +272,14 @@ export function buildLadderPlan(
   const complications = COMPLICATION_TITLES.map(([category, title]) => {
     const aa = aaScoresFor(category, ladders);
     const ranked = [...funded].sort(byPlan(aa));
-    return { category, title, models: ranked.map((m) => toPlanModel(m, aa)) };
+    const bar = planRungs(models, aa);
+    return {
+      category,
+      title,
+      models: ranked.map((m) => toPlanModel(m, aa)),
+      rungs: bar.rungs,
+      caps: bar.caps,
+    };
   });
   return { aaAvailable: Boolean(ladders), tiers, complications };
 }

@@ -67,11 +67,15 @@ export const APPROVAL_OPTIONS = [
   { value: "ultra", label: "Ultra safe" },
 ];
 
-/** The reply tiers: the benchmark band a bot's replies come from. */
+/**
+ * A bot's highest tier. Auto (the default) lets Stage 1 pick by how hard the prompt is, using any tier switched on in
+ * the checklist below. A named tier is a limit: a harder prompt still gets the best model in that tier, no higher.
+ */
 export const REPLY_TIER_OPTIONS = [
-  { value: "savings", label: "Savings" },
-  { value: "balanced", label: "Balanced" },
-  { value: "expensive", label: "Expensive" },
+  { value: "auto", label: "Auto — pick by difficulty (any tier checked below)" },
+  { value: "savings", label: "Savings only — cheapest models, even for hard prompts" },
+  { value: "balanced", label: "Up to Balanced — never Expensive" },
+  { value: "expensive", label: "Expensive — always start with the top models" },
 ];
 
 export const BOT_TEMPLATES = [
@@ -113,10 +117,19 @@ export const BOT_TEMPLATES = [
  * The bot_save_bundle message for the create/edit form. `schedule` is null for a manual bot. `deleteScheduleId`
  * names the schedule to remove when the schedule was switched off. The host needs a name on every schedule.
  */
-export function botSaveBundle({ id, form, sched, cron, taskPrompt, notifyOn }) {
+export function botSaveBundle({ id, form, sched, cron, taskPrompt, notifyOn, runOnCloud }) {
   const bot = { ...(id ? { id } : {}), ...form };
   const schedule = cron
-    ? { ...(sched?.id ? { id: sched.id } : {}), name: form.name, cron, prompt: taskPrompt, notifyOn, enabled: true }
+    ? {
+        ...(sched?.id ? { id: sched.id } : {}),
+        name: form.name,
+        cron,
+        prompt: taskPrompt,
+        notifyOn,
+        enabled: true,
+        // Run on cloud rides with the schedule (BUILD_PLAN #27). Off unless the box is ticked.
+        runOnCloud: runOnCloud === true,
+      }
     : null;
   return { bot, schedule, deleteScheduleId: sched?.id && !cron ? sched.id : null };
 }
@@ -242,6 +255,32 @@ export function repoPickOptionsHtml(repoNames = [], pinned = "") {
   );
 }
 
+/**
+ * The Edit other repos switch of a Repo Agent. Off keeps every edit in the repo chosen above. On lets the bot edit any
+ * other repo on this PC, still under its approval level. Hidden for a chat bot, which never edits.
+ */
+function editOtherReposFieldHtml(bot) {
+  return (
+    `<div class="btEditOtherField" id="btEditOtherWrap"${bot.mode === "repo" ? "" : " hidden"}>` +
+    `<label class="btSkillChip"><input type="checkbox" id="btEditOther"${bot.editOtherRepos === true ? " checked" : ""}> Edit other repos too</label>` +
+    `<p class="botsFormHint">Off, this Repo Agent edits only the repo chosen above. On, it can also edit any other repo on this PC, under its approval level.</p>` +
+    `</div>`
+  );
+}
+
+/**
+ * The Run on cloud switch of a schedule (BUILD_PLAN #27). On, a scheduled run takes a Cloud-mode path: the same route,
+ * lock and daily cap as a Cloud prompt. Off, it runs as it always has. Only a scheduled bot uses it.
+ */
+function runOnCloudFieldHtml(sched) {
+  return (
+    `<div class="btRunOnCloudField">` +
+    `<label class="btSkillChip"><input type="checkbox" id="btRunOnCloud"${sched?.runOnCloud === true ? " checked" : ""}> Run on cloud</label>` +
+    `<p class="botsFormHint">Scheduled runs only. On, this run takes a Cloud mode path, under the same daily cap as a Cloud prompt. Off, it runs on this PC as before.</p>` +
+    `</div>`
+  );
+}
+
 export function renderBotForm(editing, ladderModels, availableSkills = [], disabledTiers = [], repoNames = []) {
   const b = editing.bot;
   const s = editing.sched;
@@ -263,7 +302,7 @@ export function renderBotForm(editing, ladderModels, availableSkills = [], disab
   ).join("");
   const tierOpts = REPLY_TIER_OPTIONS.map(
     (o) =>
-      `<option value="${o.value}"${(b.replyTier || "balanced") === o.value ? " selected" : ""}>${escHtml(o.label)}</option>`,
+      `<option value="${o.value}"${(b.replyTier || "auto") === o.value ? " selected" : ""}>${escHtml(o.label)}</option>`,
   ).join("");
   return (
     `<div class="botsForm">` +
@@ -280,11 +319,13 @@ export function renderBotForm(editing, ladderModels, availableSkills = [], disab
     `<label id="btRepoWrap"${b.mode === "repo" ? "" : " hidden"}>Which repo (a Repo Agent works only here)<select id="btRepo">` +
     repoPickOptionsHtml(repoNames, b.repoName) +
     `</select></label>` +
+    editOtherReposFieldHtml(b) +
     `<p class="botsFormHint">Chat and scheduled bots reach only the repos ticked here. A Repo Agent in chat stays on its one repo.</p>` +
     botRepoAccessFieldHtml(repoNames, b.repoAccess) +
     `<label>Approval (Chat tab wins when set)<select id="btApproval">${approvalOpts}</select></label>` +
     `<p class="botsFormHint">Bots follow Chat's Turbo/Ask and Routing. Where Chat sets a value, it wins over this bot's.</p>` +
-    `<label>Reply tier (used when Chat is Auto)<select id="btTier">${tierOpts}</select></label>` +
+    `<label>Highest tier this bot may use<select id="btTier">${tierOpts}</select></label>` +
+    `<p class="botsFormHint">Iris rates each prompt's difficulty, then picks the best-scoring model that fits. This setting is the most it may spend: a hard prompt on "Savings only" still gets a Savings model. Each reply says which model ran and why.</p>` +
     botTierChecklistHtml(disabledTiers) +
     `<label>Web search<select id="btWeb"><option value="on"${b.webSearch === false ? "" : " selected"}>On</option><option value="off"${b.webSearch === false ? " selected" : ""}>Off</option></select></label>` +
     botSkillsFieldHtml(availableSkills, b.skills) +
@@ -303,6 +344,7 @@ export function renderBotForm(editing, ladderModels, availableSkills = [], disab
     }) +
     `<label id="btCustomWrap" ${isCustom ? "" : "hidden"}>Advanced cron code (only for patterns the picker can't show)<input id="btCron" value="${escHtml(isCustom ? currentCron : "")}" placeholder="0 7 * * *"></label>` +
     `<label>Scheduled task prompt (if scheduled)<input id="btTask" value="${escHtml(s?.prompt || "")}" placeholder="What should it run on schedule?"></label>` +
+    runOnCloudFieldHtml(s) +
     `<label>Notify<select id="btNotify">` +
     `<option value="always"${!s?.notifyOn || s?.notifyOn === "always" ? " selected" : ""}>Always notify when done</option>` +
     `<option value="change"${s?.notifyOn === "change" ? " selected" : ""}>Only notify if output changed</option>` +

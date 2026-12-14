@@ -1,40 +1,118 @@
 # Feature: icon-factory
 
-> Manifest-driven Cycles batch for photoreal app icons. Plan-only apply; Sacred SVG branding stays.
+> Icon options from the Iris image generator. Re-scoped on 2026-12-12: Blender is not used.
+
+## Scope
+
+The owner does not need Blender icons. Iris's image generator makes a few icon options, and the owner picks one. The row closes when the pick is recorded and the chosen icon is applied. Until the owner approves the swap in the Replacement plan, nothing in `branding/` or the app folders changes.
 
 ## Acceptance criteria
 
-- ✅ Sample manifest validates against `schemas/golden-path/icon-render-manifest.schema.json`
-- ✅ QA gate checks PNG size, RGBA, alpha coverage without a human review of 4000 frames
-- ✅ CI / feature-gate uses Cycles CPU `--limit 1` or skips if Blender is missing
-- ✅ OptiX is `BLENDER_CYCLES_DEVICE=OPTIX` on This Computer only
-- ✅ Live `branding/assets/*.svg` is never overwritten
+- ✅ Four 1024×1024 options exist in `out/icon-options/` (gitignored), made by the local ComfyUI engine on 2026-12-12. Option c was regenerated on 2026-12-13 as a rainbow refraction; see the table.
+- ✅ No file in `branding/assets/` has been changed by this feature so far.
+- ✅ Logo pick: on 2026-12-13 the owner chose the full-circle iris ring, `logo-rainbow-iris-ring-20261214.png`, with its white corners filled. The final master is `out/icon-options/logo-rainbow-iris-ring-20261214-final.png` (1024×1024). Checked: the four corners are dark, no edge halo remains, and the ring and centre are unchanged.
+- ⬜ Icon swap: replace every icon with the final master (see Replacement plan). Waits for the owner's OK. The BUILD_PLAN #4 row sits in an auto-synced block, so it is not hand-edited.
 
-## Smoke scenario
+## Options
 
-1. _Given_ `examples/blender/fixtures/icon-manifest.sample.json`
-2. _When_ `python3 scripts/agent-run.py blender-icons -- --limit 1` (or unit tests if Blender is absent)
-3. _Then_ QA JSON lists pass for the sample job
+| File | Direction |
+|---|---|
+| `a-iris-lens.png` | Photoreal iris close-up in coral and navy |
+| `b-glass-prism.png` | Faceted glass prism splitting light into a coral spectrum. First logo pick; superseded for the logo on 2026-12-13. |
+| `c-rainbow-refraction-3.png` | Option c, regenerated 2026-12-13: a lens splitting white light into a rainbow fan. Chosen for c. |
+| `c-rainbow-refraction-2.png` | Alternate c: a rainbow arch over navy, the bridge reading. Base for the logo direction. |
+| `c-rainbow-refraction-1.png` | Alternate c, not recommended: a prism whose beam and spectrum layout closely echoes a well-known album cover. |
+| `d-aperture-orb.png` | Glowing coral orb with a camera-aperture ring |
+| `logo-rainbow-iris-ring-20261214.png` | Option 2 redrawn as a full circle, like an iris. Same seed as option 2. Chosen by the owner; its white corners are filled in the final master below. |
+| `logo-rainbow-iris-ring-20261214-final.png` | Chosen logo, 2026-12-13: the 20261214 render with the white corners filled from the sky around them. Master for the icon swap. |
+| `logo-rainbow-iris-ring-20261216.png` | Alternate logo render: a clean spectral ring, easier to read at small sizes. |
+| `logo-rainbow-iris-ring-20261217.png` | Alternate logo render, not recommended: soft and blurry, with only part of the spectrum visible. |
 
-## Container map
+Palette from the brand: navy `#1A1A2E` and coral `#E94560` (`branding/assets/app-icon-512.svg`). The render's own sky is darker, about `#010319`.
 
-| Layer | Path |
-|-------|------|
-| Logic | `examples/blender/*.py` |
-| View | gitignored `examples/blender/out/` |
-| Tests | `tests/test_blender_icon_factory.py` |
-| Wiring | `scripts/blender-icons.sh`, `feature-gate.sh --stack blender` |
+## Decision (2026-12-13)
+
+- Logo, first pick: `b-glass-prism.png`, picked by the owner. Superseded the same day by the next line.
+- Logo, chosen by the owner: the 20261214 full-circle iris ring, with its white corners filled from the render's own sky. The owner said it was perfect apart from the corners. The fill is a harmonic interpolation from the surrounding sky, so no seam shows and the approved art is unchanged. The final master is `out/icon-options/logo-rainbow-iris-ring-20261214-final.png`.
+- Option c: `c-rainbow-refraction-3.png`, chosen by judgment, so the owner can swap it. It is the closest match to a rainbow refraction, and a lens also reads as the iris. `c-rainbow-refraction-2.png` is the alternate if the bridge story should lead. `c-rainbow-refraction-1.png` is not recommended.
+- The earlier `c-glass-i.png` is kept in `out/icon-options/superseded/`.
+
+## Engine
+
+- Local ComfyUI at `127.0.0.1:8188`, checkpoint `CyberRealistic_Flux_V2.1_AIO.safetensors`. No cloud calls.
+- Graph: `txt2imgGraph` in `packages/pool/src/image/comfyui.ts`, the same builder the image generator uses.
+- Seeds 20261201 to 20261204 for the first four prompts. The regenerated option c used seeds 20261213 to 20261215. The full-circle logo renders used seeds 20261214, 20261216 and 20261217.
+- Generated by a one-off script that calls ComfyUI's API with that graph. The script is not kept in the repo. The corner fill is a separate one-off script that reads the render and writes the final master; it is not kept in the repo either.
+
+## Prompts
+
+1. `a-iris-lens`: Photoreal app icon of a human iris close-up in coral and deep navy, soft glossy highlight, centered, square app icon on a dark navy background, studio lighting, sharp detail, no text, no border.
+2. `b-glass-prism`: Photoreal app icon of a faceted glass prism splitting light into a soft coral to off-white spectrum, centered, dark navy background, studio lighting, subtle reflections, no text, no border.
+3. `c-rainbow-refraction-3` (regenerated 2026-12-13, seed 20261215): Photoreal app icon of a glass lens splitting white light into a sharp rainbow spectrum, the bands fanning out in a clean arc, dark navy background, studio lighting, centered square composition, no text, no border. The earlier glass-I prompt is superseded. The alternates used seeds 20261213 (`c-rainbow-refraction-1`) and 20261214 (`c-rainbow-refraction-2`); their prompts were in the same one-off script.
+4. `d-aperture-orb`: Photoreal app icon of a glowing coral orb with a thin off-white ring and a camera-aperture pattern, centered on a dark navy background, soft volumetric light, no text, no border.
+5. `logo-rainbow-iris-ring-*` (2026-12-13, seeds 20261214, 20261216 and 20261217): Photoreal app icon of a complete circular rainbow ring, a closed loop of light refracting through a clear glass ring, spectral colors red to violet with a coral accent, shaped like the colored iris of an eye around a dark navy center, perfectly round, centered, square, soft volumetric light, dark navy night sky, no text, no border. Negative prompt: semicircle, half circle, arch, bridge, text, border, frame.
+
+## Replacement plan (waits for the owner's OK)
+
+Nothing in this section has been changed. The file list comes from `git ls-files`.
+
+Default: every icon in the table below is replaced. Items under "Left alone" stay as they are unless the owner says otherwise.
+
+| Group | Files | Count | How | Notes |
+|---|---|---|---|---|
+| Brand master | `branding/assets/app-icon-1024.png` | 1 | Copy the final master over it | Now 512×512 under a 1024 name. Update `icon_sha256` in `branding/brand.json` after the copy. |
+| Brand master | `branding/assets/app-icon-512.png` | 1 | Resize the master to 512 | |
+| Brand SVGs | `app-icon-512.svg`, `logo-mark.svg`, `logo-lockup.svg`, `logo-wordmark.svg`, `readme-hero.svg`, `social-preview.svg` | 6 | Replace the mark with the master embedded as PNG (256 px for marks, 512 px for `app-icon-512.svg`). Keep the text. | `validate-bootstrap.sh` needs `logo-mark.svg`. `generate-project-readme.py` uses `readme-hero.svg` and `logo-lockup.svg`. |
+| Brand favicon | `branding/assets/favicon.svg` | 1 | Embed the master at 64 px | Check at 16 px and 32 px first. |
+| Brand mono | `branding/assets/logo-mark-mono.svg` | 1 | Draw a one-colour ring as new vector | A rainbow can't be mono. |
+| Desktop | `apps/desktop/src-tauri/icons/icon.png` | 1 | Resize to 512 | |
+| Desktop | `apps/desktop/src-tauri/icons/icon.ico` | 1 | Multi-size ICO: 16, 24, 32, 48, 64, 128, 256 | Pillow writes it. |
+| Android legacy | `res/mipmap-*/ic_launcher.png` and `ic_launcher_round.png` | 10 | Sizes 48, 72, 96, 144, 192. The round one is circle-masked. | |
+| Android adaptive | `res/mipmap-*/ic_launcher_foreground.png` | 5 | Master at 72% on a transparent canvas, at 108, 162, 216, 324, 432 px | The ring must sit inside the 66 dp safe circle. |
+| Android background | `res/values/ic_launcher_background.xml` | 1 | Colour `#FFFFFF` becomes `#010319` | Matches the master's sky. |
+| Phone web | `apps/phone/www/icon-512.png` | 1 | Resize to 512 | The manifest uses it. |
+| Phone web | `apps/phone/www/icon-iris.jpg` | 1 | Master as JPG at 1024 | Not referenced by any tracked file. Deleting it is the other option. |
+| Examples web | `examples/web/public/{favicon,icon,logo,readme-hero,social-preview}.svg` | 5 | Copy from `branding/assets` | Copy only. Do not run `sync-design-tokens.py`, which also rewrites CSS, Kotlin and HTML. |
+
+Total: 35 files, plus `branding/brand.json`, which needs the new hash.
+
+Left alone (default):
+
+- Splash screens: 11 PNG under `apps/phone/android/app/src/main/res/drawable*/splash.png`. Not icons. They show a blue X mark on white.
+- Template: `branding/template/` (15 files). These are the defaults for new projects.
+- `examples/android/app/src/main/res/drawable/ic_brand_mark.xml`. A vector cannot hold the bitmap; a new vector needs a design step.
+- The name text. 202 tracked files say "Golden Path", while `branding/brand.json` says "Iris". Renaming is a separate task.
+
+Decisions for the owner:
+
+1. Apply to the app folders too (desktop, phone, examples), or only to `branding/`? Default: the app folders too. This widens the scope above, which says nothing outside `branding/` changes.
+2. Should the SVG marks embed the PNG for now, or wait for a redrawn vector? Default: embed now.
+3. Mono mark: a fresh one-colour ring, or keep the old triangle? Default: a fresh one-colour ring, for review.
+
+How the swap will run, after the OK:
+
+1. Write `tests/test_icon_assets.py` first and watch it fail.
+2. Work on a new branch from `main` in its own worktree. The main checkout has 257 uncommitted entries from other sessions, and they stay out of the commit.
+3. Make every size with Pillow from the final master. No ComfyUI calls, no app builds, and no `sync:apps`.
+4. After copying the master to `branding/assets/app-icon-1024.png`, update `icon_sha256` in `branding/brand.json`. `scripts/lib/brand_icon.py` checks that hash.
+5. Check the favicon at 16 px and 32 px before it is committed.
+6. Run the tests. `validate-bootstrap --quick` rewrites two `.cursor/rules/*-compliance.mdc` files, so restore them before committing.
+7. Commit only the icon files, `branding/brand.json`, and the Android background colour. Push and open a PR only with the owner's OK.
+
+Facts found while planning (2026-12-13):
+
+- `branding/assets/app-icon-1024.png` is 512×512, not 1024.
+- The adaptive foreground PNGs are 48–192 px. Adaptive layers need 108 dp, which is 108–432 px.
+- The adaptive background is white (`#FFFFFF`).
+- `apps/phone/www/icon-iris.jpg` is not referenced by any tracked file.
+- Pillow 12.1.1 is available. The Tauri CLI is not installed.
 
 ## Tests
 
-- Automated: yes — schema, QA stub PNG, device env, cap/resume
-- Coverage: missing id/seed; OptiX env ignored when blender missing
-
-## Fallback validation
-
-- Why tests are not feasible: N/A
-- Command: `python3 scripts/agent-run.py feature-gate --stack blender`
+- The logo pick is a judgment, so it has no automated test.
+- Automated, to be written before the swap: `tests/test_icon_assets.py`. It checks that each file in the Replacement plan has the expected size and format, that the four corners of the master are dark (luminance under 20), that `icon_sha256` in `branding/brand.json` matches `branding/assets/app-icon-1024.png`, and that each PNG embedded in an SVG decodes at its size.
+- Fallback validation (run from the repo root): `python3 -c "import struct,glob;[print(p, struct.unpack('>II', open(p,'rb').read(24)[16:24])) for p in sorted(glob.glob('out/icon-options/*.png'))]"`. On 2026-12-12 all four printed `1024 1024`. On 2026-12-13 all nine top-level files printed `1024 1024`.
 
 ## Definition of Done
 
-See `docs/FEATURE_MODULES.md`.
+Open. The logo is chosen and the final master exists. Done when the icon swap is applied, `tests/test_icon_assets.py` passes, the gates are green, and the owner accepts the result. Applying the swap needs the owner's OK. Checking on a phone needs a build, which also needs an OK. See `docs/FEATURE_MODULES.md`.

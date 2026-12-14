@@ -5,6 +5,8 @@
 //   "ask"          sends an unsupported agent request (cursor/ask_question) and reports the error reply
 //   "hang"         never answers the prompt (only session/cancel ends it)
 //   "pid"          reports its own process id
+//   "media"        reports the non-text blocks of the prompt (type and MIME type). FAKE_REJECT_MEDIA=1 answers -32602.
+// Env: FAKE_AGENT_NAME / FAKE_AGENT_VERSION set agentInfo; FAKE_PROMPT_AUDIO=1 advertises promptCapabilities.audio.
 import { createInterface } from "node:readline";
 
 const out = (msg) => process.stdout.write(`${JSON.stringify(msg)}\n`);
@@ -35,6 +37,20 @@ async function prompt(id, params) {
   const text = params.prompt.find((p) => p.type === "text")?.text ?? "";
   pendingPrompt = id;
   if (text === "hang") return;
+  if (text === "media") {
+    const extra = params.prompt.filter((p) => p.type !== "text");
+    if (extra.length && process.env.FAKE_REJECT_MEDIA === "1") {
+      pendingPrompt = null;
+      return fail(id, -32602, "unsupported media in prompt");
+    }
+    update(params.sessionId, {
+      sessionUpdate: "agent_message_chunk",
+      content: {
+        type: "text",
+        text: `media:${extra.map((p) => `${p.type}:${p.mimeType ?? p.resource?.mimeType ?? ""}`).join(",") || "none"}`,
+      },
+    });
+  }
   if (text === "config") {
     update(params.sessionId, {
       sessionUpdate: "agent_message_chunk",
@@ -159,10 +175,17 @@ function handle(msg) {
     case "initialize":
       return reply(id, {
         protocolVersion: 1,
-        agentInfo: { name: "fake-acp-agent", version: "0.0.0" },
-        agentCapabilities: NO_FORK
-          ? { loadSession: true }
-          : { loadSession: true, sessionCapabilities: { fork: {} } },
+        agentInfo: {
+          name: process.env.FAKE_AGENT_NAME ?? "fake-acp-agent",
+          version: process.env.FAKE_AGENT_VERSION ?? "0.0.0",
+        },
+        agentCapabilities: {
+          loadSession: true,
+          ...(NO_FORK ? {} : { sessionCapabilities: { fork: {} } }),
+          ...(process.env.FAKE_PROMPT_AUDIO === "1"
+            ? { promptCapabilities: { audio: true, embeddedContext: true } }
+            : {}),
+        },
         authMethods: [{ id: "test_login", name: "Test login" }],
       });
     case "authenticate":

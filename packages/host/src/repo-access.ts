@@ -32,3 +32,19 @@ export function repoAccessAllows(name: string): boolean {
 export function filterRepoAccess<T extends { name: string }>(rows: T[]): T[] {
   return rows.filter((r) => repoAccessAllows(r.name));
 }
+
+/**
+ * Whether the running bot may edit files in a local repo other than the one it is locked to. The owner turns this on for a
+ * Repo Agent, in the bot's settings. Outside a bot turn it is off, so chat and the phone's own actions keep the lock.
+ */
+const editStore = new AsyncLocalStorage<boolean>();
+
+/** Runs `fn` with the bot's "edit other repos" setting. Off unless `allowed` is true. */
+export function runWithEditOtherRepos<T>(allowed: boolean, fn: () => Promise<T>): Promise<T> {
+  return editStore.run(allowed === true, fn);
+}
+
+/** True when the running bot may edit a local repo other than the locked one. Off outside a bot turn. */
+export function editOtherReposAllowed(): boolean {
+  return editStore.getStore() === true;
+}

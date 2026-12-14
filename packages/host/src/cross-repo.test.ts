@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { resolveCatalogRepo } from "./cross-repo.js";
+import { externalWriteBlock, resolveCatalogRepo, type ResolvedRepo } from "./cross-repo.js";
 import { remoteCacheDir } from "./repo-catalog.js";
 import { setLockedRepo } from "./workspace-lock.js";
 
@@ -74,5 +74,61 @@ describe("Cross-repo read-only browsing", () => {
     expect(dir.split("\\").join("/")).toBe(
       "C:/iris-home/remote-repos/someone__Continuum__Calendar",
     );
+  });
+
+  it("resolves the locked repo's name to its own folder when the bot works in another repo", async () => {
+    const base = realpathSync(mkdtempSync(join(tmpdir(), "iris-pinned-")));
+    const irisHome = join(base, ".iris");
+    const mainRepo = join(base, "Iris");
+    const pinnedRepo = join(base, "Pinned");
+    const prevHome = process.env.IRIS_HOME;
+    process.env.IRIS_HOME = irisHome;
+    try {
+      mkdirSync(irisHome, { recursive: true });
+      mkdirSync(mainRepo, { recursive: true });
+      mkdirSync(pinnedRepo, { recursive: true });
+      execFileSync("git", ["init"], { cwd: mainRepo, windowsHide: true });
+      execFileSync("git", ["init"], { cwd: pinnedRepo, windowsHide: true });
+      setLockedRepo(mainRepo);
+      // A bot pinned to Pinned asks for the locked repo by name: that is Iris's folder, and it is another repo here.
+      const toLock = await resolveCatalogRepo("Iris", pinnedRepo);
+      expect(resolve(toLock.root).toLowerCase()).toBe(resolve(mainRepo).toLowerCase());
+      expect(toLock.external).toBe(true);
+      // Its own pinned folder is still its own repo, not an external one.
+      const own = await resolveCatalogRepo(pinnedRepo, pinnedRepo);
+      expect(resolve(own.root).toLowerCase()).toBe(resolve(pinnedRepo).toLowerCase());
+      expect(own.external).toBe(false);
+    } finally {
+      if (prevHome === undefined) delete process.env.IRIS_HOME;
+      else process.env.IRIS_HOME = prevHome;
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("externalWriteBlock: which edits to another repo are refused", () => {
+  const other = (over: Partial<ResolvedRepo> = {}): ResolvedRepo => ({
+    root: "C:/repos/Argus",
+    name: "Argus",
+    external: true,
+    ...over,
+  });
+
+  it("never blocks an edit to the folder the turn works in", () => {
+    const own: ResolvedRepo = { root: "C:/repos/Iris", name: "Iris", external: false };
+    expect(externalWriteBlock(own, "editing", "a.ts", false)).toBeNull();
+  });
+
+  it("refuses an edit to another local checkout unless the bot may edit other repos", () => {
+    const refused = externalWriteBlock(other(), "editing", "app.ts", false);
+    expect(refused).toContain('Permission denied: editing "app.ts" in repo "Argus"');
+    expect(refused).toContain("unless the owner allows edits to them for this bot");
+    expect(externalWriteBlock(other(), "writing", "app.ts", true)).toBeNull();
+  });
+
+  it("refuses a GitHub copy made for reading, even when the bot may edit other repos", () => {
+    const copy = externalWriteBlock(other({ remote: true }), "deleting", "app.ts", true);
+    expect(copy).toContain('Permission denied: deleting "app.ts" in repo "Argus"');
+    expect(copy).toContain("read-only GitHub copy");
   });
 });

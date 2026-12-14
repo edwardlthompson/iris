@@ -5,6 +5,10 @@ import { describeOfficialMeter, type OfficialMeterInput } from "./usage-products
 
 export type OfficialAgyInput = {
   quota: AgQuota;
+  /** The installed Antigravity CLI's version, from `agy --version`. Null when it is not known. */
+  cliVersion?: string | null;
+  /** Share of the context window the last Antigravity turn left in use. Null when no turn has reported one. */
+  contextPct?: number | null;
   iris5h: WindowTotals;
   iris7d: WindowTotals;
   parked: OfficialMeterInput["parked"];
@@ -32,6 +36,8 @@ export function officialAntigravityProducts(input: OfficialAgyInput): UsageProdu
     h5Disabled: g.h5Left === null,
     stale: false,
     asOf: quota.at,
+    cliVersion: input.cliVersion ?? null,
+    contextPct: input.contextPct ?? null,
   }));
 }
 

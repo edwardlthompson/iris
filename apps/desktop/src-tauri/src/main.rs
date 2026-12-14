@@ -10,6 +10,96 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use tauri::{Emitter, Manager};
 use tauri::webview::PageLoadEvent;
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
+use tauri_plugin_notification::NotificationExt;
+
+/// The tray icon's art at its native size, kept so the red-dot badge can be drawn from it.
+#[derive(Clone)]
+struct TrayBase {
+    rgba: Vec<u8>,
+    w: u32,
+    h: u32,
+}
+
+impl TrayBase {
+    fn image(&self) -> tauri::image::Image<'static> {
+        tauri::image::Image::new_owned(self.rgba.clone(), self.w, self.h)
+    }
+
+    /// The same icon with a red dot in the top-right corner. It shows when a reply finishes and clears on a click.
+    fn badged(&self) -> tauri::image::Image<'static> {
+        let mut px = self.rgba.clone();
+        let (w, h) = (self.w as i64, self.h as i64);
+        let r = (w as f64 * 0.19).round() as i64;
+        let (cx, cy) = (w - r - 1, r + 1);
+        for y in 0..h {
+            for x in 0..w {
+                let (dx, dy) = (x - cx, y - cy);
+                if dx * dx + dy * dy <= r * r {
+                    let i = ((y * w + x) * 4) as usize;
+                    px[i] = 255;
+                    px[i + 1] = 42;
+                    px[i + 2] = 42;
+                    px[i + 3] = 255;
+                }
+            }
+        }
+        tauri::image::Image::new_owned(px, self.w, self.h)
+    }
+}
+
+/// The pairing code the phone uses, from ~/.iris/pair-code.json.
+fn pair_code() -> String {
+    fs::read_to_string(iris_home().join("pair-code.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .and_then(|v| v["code"].as_str().map(|s| s.to_string()))
+        .unwrap_or_else(|| "------".to_string())
+}
+
+/// The latest turn notice from ~/.iris/notify.json: (written-at ms, title, body).
+fn read_notice() -> Option<(f64, String, String)> {
+    let text = fs::read_to_string(iris_home().join("notify.json")).ok()?;
+    let v: serde_json::Value = serde_json::from_str(&text).ok()?;
+    Some((
+        v["at"].as_f64().unwrap_or(0.0),
+        v["title"].as_str().unwrap_or("Iris").to_string(),
+        v["body"].as_str().unwrap_or("").to_string(),
+    ))
+}
+
+/// Keeps the one tray icon current: the pairing code and host state in its tooltip, a balloon and a red dot
+/// when a turn finishes. A notice already on disk at startup stays quiet.
+fn spawn_tray_status(app: tauri::AppHandle, base: Option<TrayBase>) {
+    std::thread::spawn(move || {
+        let mut seen = read_notice().map(|n| n.0).unwrap_or(0.0);
+        let mut last_tip = String::new();
+        loop {
+            std::thread::sleep(Duration::from_millis(1500));
+            let Some(tray) = app.tray_by_id("iris-tray") else {
+                continue;
+            };
+            let tip = format!(
+                "Iris {} · host {}",
+                pair_code(),
+                if host_running() { "running" } else { "stopped" }
+            );
+            if tip != last_tip {
+                let _ = tray.set_tooltip(Some(tip.clone()));
+                last_tip = tip;
+            }
+            if let Some((at, title, body)) = read_notice() {
+                if at > seen {
+                    seen = at;
+                    if let Some(b) = &base {
+                        let _ = tray.set_icon(Some(b.badged()));
+                    }
+                    let _ = app.notification().builder().title(title).body(body).show();
+                }
+            }
+        }
+    });
+}
 
 /// True when `dir` holds an Iris checkout with a built host.
 fn has_host(dir: &PathBuf) -> bool {
@@ -634,6 +724,7 @@ fn main() {
                 let _ = w.set_focus();
             }
         }))
+        .plugin(tauri_plugin_notification::init())
         .on_page_load(|webview, payload| {
             if payload.event() != PageLoadEvent::Finished {
                 return;
@@ -656,7 +747,12 @@ fn main() {
             let host = MenuItem::with_id(app, "host", "Start host", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show, &cursor, &anti, &host, &quit])?;
-            let mut tray = TrayIconBuilder::new()
+            let base = app.default_window_icon().map(|i| TrayBase {
+                rgba: i.rgba().to_vec(),
+                w: i.width(),
+                h: i.height(),
+            });
+            let mut tray = TrayIconBuilder::with_id("iris-tray")
                 .menu(&menu)
                 .tooltip("Iris")
                 .on_menu_event(|app, event| {
@@ -676,26 +772,31 @@ fn main() {
                         app.exit(0);
                     }
                 });
-            if let Some(icon) = app.default_window_icon() {
-                tray = tray.icon(icon.clone());
+            if let Some(b) = &base {
+                tray = tray.icon(b.image());
             }
+            let click_base = base.clone();
+            tray = tray.on_tray_icon_event(move |tray, event| {
+                if let TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    ..
+                } = event
+                {
+                    if let Some(b) = &click_base {
+                        let _ = tray.set_icon(Some(b.image()));
+                    }
+                }
+            });
             let _ = tray.build(app);
             // Auto-start the Iris host silently in the background (no console window) if :7842 is not up,
             // and keep it alive via a lightweight background watchdog.
             spawn_host_silent();
             spawn_host_watchdog();
-            // Turn-finished balloons come from the Windows tray notifier. It exits at once if one is already running.
+            // The pairing code, host state, turn balloons and red dot all live on this one tray icon.
+            spawn_tray_status(app.handle().clone(), base);
             #[cfg(windows)]
             {
-                use std::os::windows::process::CommandExt;
-                let notifier = script("iris-tray.ps1");
-                if notifier.exists() {
-                    let _ = Command::new("powershell")
-                        .args(["-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File"])
-                        .arg(notifier.display().to_string())
-                        .creation_flags(0x0800_0000)
-                        .spawn();
-                }
                 spawn_alt_space_hotkey(app.handle().clone());
             }
             Ok(())
@@ -763,6 +864,16 @@ mod tests {
             &format!("{BASE}a b-setup.exe"),
             "a b-setup.exe"
         ));
+    }
+
+    #[test]
+    fn badge_marks_only_the_top_right_corner() {
+        let base = super::TrayBase { rgba: vec![0; 16 * 16 * 4], w: 16, h: 16 };
+        let px = base.badged().rgba().to_vec();
+        let at = |x: usize, y: usize| (y * 16 + x) * 4;
+        assert_eq!(&px[at(13, 3)..at(13, 3) + 4], &[255, 42, 42, 255]);
+        assert_eq!(&px[at(0, 0)..at(0, 0) + 4], &[0, 0, 0, 0]);
+        assert_eq!(&px[at(13, 15)..at(13, 15) + 4], &[0, 0, 0, 0]);
     }
 
     #[test]

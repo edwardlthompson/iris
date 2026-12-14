@@ -11,6 +11,23 @@ export type CliToolStatus = {
   warning: string | null;
 };
 
+/**
+ * True when the first x.y.z number in a version line is at least `min`. A missing or unreadable
+ * version is not at least anything, so the caller can tell the person to update.
+ */
+export function versionAtLeast(line: string | null, min: string): boolean {
+  const found = /(\d+)\.(\d+)\.(\d+)/.exec(line ?? "");
+  if (!found) return false;
+  const have = [Number(found[1]), Number(found[2]), Number(found[3])];
+  const need = min.split(".").map(Number);
+  for (let i = 0; i < 3; i++) {
+    const h = have[i] ?? 0;
+    const n = need[i] ?? 0;
+    if (h !== n) return h > n;
+  }
+  return true;
+}
+
 export type CliStatusReply = {
   type: "cli_status_result";
   platform: string;

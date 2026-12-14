@@ -1,6 +1,7 @@
 import {
   startAcpTurn,
   minimalEnv,
+  type AcpMedia,
   type AcpTurnHandle,
   type AcpTurnOptions,
   type PermissionRequest,
@@ -24,8 +25,12 @@ export type CliLegRunInput = {
   cwd: string;
   resumeSessionId?: string | null;
   forkFromSessionId?: string | null;
+  /** With a fork, stop the copied chat after this message (Antigravity 1.5.28 and newer). */
+  forkAtMessageId?: string | null;
   configOptions?: Array<{ configId: string; value: string }>;
   configFor?: CliConfigFor;
+  /** Audio, video and PDF files for a leg that takes them inline. Other legs never receive any. */
+  media?: AcpMedia[];
   idleTimeoutMs?: number;
   /** Asks the phone about one permission. True means allow. A timeout or a throw means deny. */
   askPhone: (summary: string, request: PermissionRequest) => Promise<boolean>;
@@ -55,10 +60,12 @@ export function runCliLegTurn(input: CliLegRunInput): AcpTurnHandle {
     cwd: input.cwd,
     resumeSessionId: input.resumeSessionId ?? null,
     forkFromSessionId: input.forkFromSessionId ?? null,
+    forkAtMessageId: input.forkAtMessageId ?? null,
     mode: spec.modeFor(level),
     configOptions: input.configOptions ?? [],
     ...(input.configFor ? { configFor: input.configFor } : {}),
     authMethodId: spec.authMethodId,
+    media: input.media ?? [],
     idleTimeoutMs: input.idleTimeoutMs ?? CLI_IDLE_TIMEOUT_MS,
     decide: async (request: PermissionRequest) => {
       const current = input.levelNow ? await input.levelNow() : level;

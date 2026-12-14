@@ -1,4 +1,4 @@
-import type { AcpTurnResult, PermissionRequest } from "@iris/adapter-acp";
+import type { AcpMedia, AcpTurnResult, PermissionRequest } from "@iris/adapter-acp";
 import type { ApprovalLevel } from "./approval-ladder.js";
 import type { CliSessionStore } from "./cli-sessions.js";
 import type { CliLegSpec } from "./cli-leg-specs.js";
@@ -21,9 +21,13 @@ export type CliPromptInput = {
   newChat: boolean;
   /** Branch this chat from another chat's session (session/fork) instead of resuming or replaying. */
   branchFromChatKey?: string | null;
+  /** With a branch, stop the copied chat after this reply's last message. Null copies the whole chat. */
+  branchAtMessageId?: string | null;
   sessions: CliSessionStore;
   configOptions?: Array<{ configId: string; value: string }>;
   configFor?: CliConfigFor;
+  /** Audio, video and PDF files for this prompt. Sent only to a leg that accepts them. */
+  media?: AcpMedia[];
   askPhone: (summary: string, request: PermissionRequest) => Promise<boolean>;
   /** Receives the live-feed events of this turn, as they happen. */
   stream: (event: CliStreamEvent) => void;
@@ -53,8 +57,10 @@ export async function runCliPrompt(input: CliPromptInput): Promise<AcpTurnResult
     cwd: input.cwd,
     resumeSessionId: resume,
     forkFromSessionId: forkFrom,
+    forkAtMessageId: input.branchAtMessageId ?? null,
     configOptions: input.configOptions ?? [],
     ...(input.configFor ? { configFor: input.configFor } : {}),
+    ...(input.media?.length ? { media: input.media } : {}),
     askPhone: input.askPhone,
     onUpdate: (update) => {
       for (const event of eventsFromUpdate(update.update, now())) input.stream(event);

@@ -7,16 +7,21 @@ import {
   grokCreditInventory,
   pickForPreset,
   scrapeCursorUsageChip,
-  stubUsage,
   type CreditProbe,
 } from "@iris/adapter-cursor";
-import { claudeCliStatus, hasClaudeCredentials, pingClaudeUsage } from "@iris/adapter-claude";
+import {
+  cachedClaudeUsage,
+  claudeCliStatus,
+  claudeOauthUsage,
+  hasClaudeCredentials,
+} from "@iris/adapter-claude";
 import { claudeHasRoom } from "./leg-room.js";
 import { readAntigravityActiveModel, scrapeAntigravityUsage } from "@iris/adapter-antigravity";
 import { readCursorQuota, readGrokQuota, type UsageResult } from "@iris/usage";
+import { CLAUDE_USAGE_EVERY_MS, createUsageRefresher } from "./usage-refresher.js";
 import { antigravityGroups } from "./antigravity-meters.js";
 import { readAntigravityQuota, type AgQuotaResult } from "./antigravity-quota.js";
-import { applyCliMeters } from "./cli-meters.js";
+import { applyCliMeters, cursorAccountBase } from "./cli-meters.js";
 import { cliLegReadiness } from "./cli-leg-shared.js";
 import { ladderInventory, ladderLabel } from "./model-ladder.js";
 import { creditHolds } from "./credit-memory.js";
@@ -24,9 +29,15 @@ import { applyUsageHolds, familyOf } from "./quota-holds.js";
 import { readActionsMinutes } from "./actions-minutes.js";
 import { probeGithubAuth } from "./github-auth.js";
 import { claudeUsageRow } from "./claude-usage-row.js";
-import { fetchVeniceLiveInventory, veniceMeterFromBalance } from "./venice-featured.js";
+import {
+  dropRetiredVeniceModels,
+  fetchVeniceLiveInventory,
+  veniceMeterFromBalance,
+} from "./venice-featured.js";
+import { opencodeLegState, veniceLegState } from "./leg-auth-state.js";
 import { probePoolStatus } from "./pool-runtime.js";
 import { readVeniceKey } from "./venice-key.js";
+import { legContextPct } from "./cli-leg-context.js";
 import {
   chooseVeniceModels,
   recallVeniceModels,
@@ -153,14 +164,55 @@ async function antigravityReachable(): Promise<boolean> {
   }
 }
 
-let usageCache: {
-  at: number;
+type UsageReading = {
   live: Awaited<ReturnType<typeof scrapeCursorUsageChip>>;
   anti: Awaited<ReturnType<typeof scrapeAntigravityUsage>>;
   agy: AgQuotaResult | null;
   cursorQuota: UsageResult | null;
   grokQuota: UsageResult | null;
-} | null = null;
+};
+
+const USAGE_PROBE_EVERY_MS = 60_000;
+const EMPTY_USAGE_READING: UsageReading = {
+  live: null,
+  anti: [],
+  agy: null,
+  cursorQuota: null,
+  grokQuota: null,
+};
+
+/** Which tools the probes may ask, as the last status found them. The probes read this; a status reply sets it. */
+let usageInputs: { antiUp: boolean; agyPath: string | null; grokReady: boolean } = {
+  antiUp: false,
+  agyPath: null,
+  grokReady: false,
+};
+
+/** The usage readings, refreshed on the host's timer (startLegUsageRefresh) and never awaited by a status reply. */
+const usageReadings = createUsageRefresher<UsageReading>({
+  everyMs: USAGE_PROBE_EVERY_MS,
+  probe: async () => {
+    const { antiUp, agyPath, grokReady } = usageInputs;
+    // Independent reads, so they run together rather than one after another.
+    const [cursorQuota, anti, agy, grokQuota] = await Promise.all([
+      readCursorQuota().catch(() => null),
+      antiUp ? scrapeAntigravityUsage().catch(() => []) : Promise.resolve([]),
+      agyPath ? readAntigravityQuota(agyPath).catch(() => null) : Promise.resolve(null),
+      grokReady ? readGrokQuota().catch(() => null) : Promise.resolve(null),
+    ]);
+    // Headless Cursor account only: no open-window scraping, so there is no live chip.
+    return { ...EMPTY_USAGE_READING, anti, agy, cursorQuota, grokQuota };
+  },
+});
+
+/**
+ * Start the usage readings for as long as the host runs: the probes every minute, and the Claude reading on the same
+ * beat, so the dials stay current whether or not a window is polling. Called once by the host.
+ */
+export function startLegUsageRefresh(): void {
+  usageReadings.start();
+  setInterval(() => void claudeOauthUsage().catch(() => null), CLAUDE_USAGE_EVERY_MS).unref();
+}
 
 async function commandExists(bin: string): Promise<boolean> {
   try {
@@ -183,15 +235,27 @@ async function probeLiteLlm(): Promise<boolean> {
 
 export async function snapshotLegs() {
   const ide = processNameProbe(listProcessNames);
-  const antiUp = await antigravityReachable();
-  const antiModel = antiUp ? await readAntigravityActiveModel().catch(() => null) : null;
-  const claude = await claudeCliStatus().catch(() => ({
-    installed: hasClaudeCredentials(),
-    loggedIn: hasClaudeCredentials(),
+  // Actions minutes and GitHub login do not depend on the rest, so they start now and are awaited where used.
+  const actionsP = readActionsMinutes().catch(() => null);
+  const githubP = probeGithubAuth().catch(() => ({
+    authenticated: false,
+    authLost: false,
+    ghInstalled: false,
   }));
-  // Usage ping: re-read the installed Claude Code version (so an updated CLI is used) and force
-  // one live usage request, rather than a stale reading from the last host start.
-  const claudeUse = await pingClaudeUsage().catch(() => null);
+  // Antigravity and the Claude CLI read do not depend on each other, so they run together.
+  const antiUpCheck = antigravityReachable();
+  const [antiUp, antiModel, claude] = await Promise.all([
+    antiUpCheck,
+    antiUpCheck.then((up) => (up ? readAntigravityActiveModel().catch(() => null) : null)),
+    claudeCliStatus().catch(() => ({
+      installed: hasClaudeCredentials(),
+      loggedIn: hasClaudeCredentials(),
+    })),
+  ]);
+  // Claude usage: answer with the last reading at once, and refresh behind this reply. The refresh is throttled to
+  // one live request a minute, so a slow Anthropic usage endpoint never holds up a status reply.
+  const claudeUse = cachedClaudeUsage();
+  void claudeOauthUsage().catch(() => null);
   const claudeAuthed = Boolean(claude.loggedIn || hasClaudeCredentials() || claudeUse);
   const cursor = await probeCursorLeg(ide, cursorCredits());
   const flags = candidacyFlags(cursor);
@@ -221,7 +285,10 @@ export async function snapshotLegs() {
   ]);
   const veniceHasBalance =
     veniceLive == null || (veniceLive.usdBalance ?? 0) > 0 || (veniceLive.diemBalance ?? 0) > 0;
-  const veniceHealthy = Boolean(veniceKey) && liteLlmUp && veniceHasBalance;
+  const veniceHealthy = veniceLegState(
+    { configured: Boolean(veniceKey), live: veniceLive, liteLlmUp },
+    "",
+  ).on;
   const legs = LEG_CATALOG.map((meta) => {
     if (meta.id === "cursor") {
       return {
@@ -283,26 +350,20 @@ export async function snapshotLegs() {
     }
     if (meta.id === "venice") {
       const configured = Boolean(veniceKey);
-      const on = veniceHealthy;
-      const authLost = configured && !on;
-      const reason = !configured ? "not_configured" : !liteLlmUp ? "proxy_down" : "no_credits";
+      const state = veniceLegState({ configured, live: veniceLive, liteLlmUp }, meta.setup);
       return {
         id: meta.id,
         label: meta.label,
-        setup: !configured
-          ? meta.setup
-          : !liteLlmUp
-            ? "LiteLLM proxy (:4000) is offline · tap Reconnect"
-            : "Venice balance depleted · recharge to reconnect",
+        setup: state.setup,
         hasCredentials: configured,
         quotaOk: veniceHasBalance,
-        available: on,
-        disabledReason: on ? undefined : reason,
-        authLost,
-        model: on ? "Venice Pool (LiteLLM)" : null,
-        rank: on ? 40 : 0,
-        enabled: on,
-        connected: on,
+        available: state.on,
+        disabledReason: state.on ? undefined : (state.reason ?? undefined),
+        authLost: state.authLost,
+        model: state.on ? "Venice Pool (LiteLLM)" : null,
+        rank: state.on ? 40 : 0,
+        enabled: state.on,
+        connected: state.on,
       };
     }
     if (meta.id === "codex") {
@@ -326,20 +387,20 @@ export async function snapshotLegs() {
       const hasBin =
         meta.id === "opencode" ? opencodeBin : meta.id === "aider" ? aiderBin : clineBin;
       const hasApi = Boolean(process.env.DEEPSEEK_API_KEY?.trim() || veniceHealthy);
-      const on = hasBin && hasApi;
+      const state = opencodeLegState({ binInstalled: hasBin, hasApi }, meta.setup);
       return {
         id: meta.id,
         label: meta.label,
-        setup: !hasBin ? meta.setup : "DeepSeek / Venice not active · tap Reconnect",
+        setup: state.setup,
         hasCredentials: hasApi,
         quotaOk: hasApi,
-        available: on,
-        disabledReason: on ? undefined : !hasBin ? "not_installed" : "not_configured",
-        authLost: hasBin && !hasApi,
-        model: on ? "DeepSeek / Venice" : null,
-        rank: on ? 18 : 0,
-        enabled: on,
-        connected: on,
+        available: state.on,
+        disabledReason: state.on ? undefined : (state.reason ?? undefined),
+        authLost: state.authLost,
+        model: state.on ? "DeepSeek / Venice" : null,
+        rank: state.on ? 18 : 0,
+        enabled: state.on,
+        connected: state.on,
       };
     }
     if (meta.id === "grok") {
@@ -394,50 +455,22 @@ export async function snapshotLegs() {
   const ranked = legs.filter((l) => l.enabled);
   const best = pickBestAvailable(ranked);
   const now = Date.now();
-  if (!usageCache || now - usageCache.at > 30_000) {
-    // Headless Cursor account only — no open-window CDP scraping when no window is open.
-    const cursorQuota = await readCursorQuota().catch(() => null);
-    const liveChip = null;
-    const antiProducts = antiUp ? await scrapeAntigravityUsage().catch(() => []) : [];
-    // Antigravity's own usage command. The reader keeps its answer for ten minutes.
-    const agyPath = antigravityCli.tool?.installed ? antigravityCli.tool?.path : null;
-    const agy = agyPath ? await readAntigravityQuota(agyPath).catch(() => null) : null;
-    const grokQuota = grokCli.ready ? await readGrokQuota().catch(() => null) : null;
-    usageCache = {
-      at: now,
-      live: liveChip,
-      anti: antiProducts,
-      agy,
-      cursorQuota,
-      grokQuota,
-    };
-  }
-  const live = usageCache.live;
-  const agyQuota = usageCache.agy;
-  const cursorQuota = usageCache.cursorQuota;
-  const base =
-    live ??
-    (cursorQuota?.ok && cursorQuota.d7Left !== null
-      ? {
-          mode: "left" as const,
-          source: "chip" as const,
-          products: [
-            {
-              id: "cursor",
-              program: "cursor",
-              label: "Grok Build",
-              name: "Grok Build",
-              models: "From Cursor account",
-              h5Left: cursorQuota.h5Left,
-              d7Left: cursorQuota.d7Left,
-              reset7d: cursorQuota.reset7d ?? "period",
-              h5Disabled: true,
-            },
-          ],
-        }
-      : stubUsage(0));
+  // The probes run on the host's timer. This reply takes the last reading at once and never waits for one.
+  usageInputs = {
+    antiUp: Boolean(antiUp),
+    agyPath: antigravityCli.tool?.installed ? (antigravityCli.tool?.path ?? null) : null,
+    grokReady: Boolean(grokCli.ready),
+  };
+  const usageLast = usageReadings.last();
+  // A reading that has gone two beats without a refresh means the timer stalled, so this reply starts one too.
+  if (!usageLast || now - usageLast.at > USAGE_PROBE_EVERY_MS * 2) void usageReadings.refresh();
+  const usageNow = usageLast?.value ?? EMPTY_USAGE_READING;
+  const live = usageNow.live;
+  const agyQuota = usageNow.agy;
+  const cursorQuota = usageNow.cursorQuota;
+  const base = cursorAccountBase(live, cursorQuota);
   const usage = { ...base, products: base.products.map((p) => ({ ...p })) };
-  const antiProducts = usageCache.anti;
+  const antiProducts = usageNow.anti;
   for (const product of antiProducts) usage.products.push(product);
   // A model that Claude Code refused for lack of credits is held for a while; say so in its row.
   const claudeRow = claudeUsageRow({
@@ -449,7 +482,7 @@ export async function snapshotLegs() {
     now: Date.now(),
   });
   if (claudeRow) usage.products.push(claudeRow);
-  const actions = await readActionsMinutes();
+  const actions = await actionsP;
   if (actions) {
     const left = Math.max(0, actions.included - actions.used);
     usage.products.push({
@@ -468,9 +501,8 @@ export async function snapshotLegs() {
   // pool would fall back to a short list with no Anthropic, OpenAI or Google models.
   const veniceLiveIds = veniceLive?.models ?? [];
   if (veniceKey) rememberVeniceModels(veniceHome(), veniceLiveIds);
-  const veniceIds = chooseVeniceModels(
-    veniceLiveIds,
-    veniceKey ? recallVeniceModels(veniceHome()) : [],
+  const veniceIds = dropRetiredVeniceModels(
+    chooseVeniceModels(veniceLiveIds, veniceKey ? recallVeniceModels(veniceHome()) : []),
   );
   if (veniceKey) {
     const meter = veniceMeterFromBalance(veniceLive?.usdBalance ?? null);
@@ -497,15 +529,16 @@ export async function snapshotLegs() {
     live,
     cursorReady: cursorCli.ready,
     antigravityReady: antigravityCli.ready,
-    grokReady: false,
+    antigravityVersion: antigravityCli.tool?.version ?? null,
+    antigravityContextPct: legContextPct("antigravity"),
+    // The Grok Build meter shows only when Grok Build is ready, so an unused CLI adds no dial.
+    grokReady: grokCli.ready,
     antiProducts,
     agyQuota,
     cursorQuota,
-    grokQuota: null,
+    grokQuota: usageNow.grokQuota,
     now: Date.now(),
   });
-  // Hide Grok Build dial when the user does not use Grok Build.
-  usage.products = usage.products.filter((p) => p.id !== "grok" && p.program !== "grok");
   usage.source = usage.products.length > 1 ? "chip" : usage.source;
   // A family whose 5-hour or weekly window is empty is held until that window resets. The note goes on its meter.
   const holds = applyUsageHolds(usage.products, now);
@@ -540,9 +573,7 @@ export async function snapshotLegs() {
     poolModels: veniceIds.map((id) => `venice/${id}`),
     creditsOut: creditHolds(Date.now()),
   });
-  const [githubAuth] = await Promise.all([
-    probeGithubAuth().catch(() => ({ authenticated: false, authLost: false, ghInstalled: false })),
-  ]);
+  const githubAuth = await githubP;
   return {
     legs,
     bestLeg: best,

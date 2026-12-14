@@ -85,6 +85,90 @@ describe("runImagePrompt", () => {
     expect(seen).toEqual(["sd_xl_turbo_1.0_fp16.safetensors"]);
   });
 
+  it("passes the seed and negative prompt the user set on to the engine's job", async () => {
+    const seen: Array<{ seed: number | undefined; negativePrompt: string | undefined }> = [];
+    const eng: ImageEngine = {
+      id: "local",
+      kind: "local",
+      describe: async () => ({
+        id: "local",
+        kind: "local",
+        models: [],
+        ops: ["generate"],
+        contentModes: ["safe"],
+        dialect: "tags",
+        sizes: [{ width: 512, height: 512 }],
+        pricePerImageUsd: 0,
+        userMarkedUnrestricted: false,
+      }),
+      health: async () => "healthy",
+      run: async (job) => {
+        seen.push({ seed: job.seed, negativePrompt: job.negativePrompt });
+        return {
+          engineId: "local",
+          model: null,
+          seed: job.seed ?? null,
+          width: job.width,
+          height: job.height,
+          steps: 4,
+          seconds: 0.1,
+          costUsd: 0,
+          sentPrompt: job.prompt,
+          images: [{ id: "img-1", bytes: new Uint8Array([137]) }],
+        };
+      },
+    };
+    const { base } = await setup([]);
+    base.registry.add(eng);
+    const out = await runImagePrompt({
+      ...base,
+      engine: "local",
+      seed: 42,
+      negativePrompt: "blurry, extra fingers",
+    });
+    expect(out.ok).toBe(true);
+    expect(seen).toEqual([{ seed: 42, negativePrompt: "blurry, extra fingers" }]);
+  });
+
+  it("keeps an inline --seed in the prompt when no seed control value is sent", async () => {
+    const seen: Array<number | undefined> = [];
+    const eng: ImageEngine = {
+      id: "local",
+      kind: "local",
+      describe: async () => ({
+        id: "local",
+        kind: "local",
+        models: [],
+        ops: ["generate"],
+        contentModes: ["safe"],
+        dialect: "tags",
+        sizes: [{ width: 512, height: 512 }],
+        pricePerImageUsd: 0,
+        userMarkedUnrestricted: false,
+      }),
+      health: async () => "healthy",
+      run: async (job) => {
+        seen.push(job.seed);
+        return {
+          engineId: "local",
+          model: null,
+          seed: job.seed ?? null,
+          width: job.width,
+          height: job.height,
+          steps: 4,
+          seconds: 0.1,
+          costUsd: 0,
+          sentPrompt: job.prompt,
+          images: [{ id: "img-1", bytes: new Uint8Array([137]) }],
+        };
+      },
+    };
+    const { base } = await setup([]);
+    base.registry.add(eng);
+    await runImagePrompt({ ...base, engine: "local", prompt: "a fox --seed 7" });
+    expect(seen).toEqual([7]);
+  });
+
   it("makes no engine call at all for a hard-blocked prompt, in either mode", async () => {
     const eng = new FakeImageEngine({ id: "local" });
     const { base } = await setup([eng]);

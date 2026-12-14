@@ -66,7 +66,8 @@ import { readBotThread } from "./bot-threads.js";
 import { appendRepoMemory } from "./repo-memory.js";
 import { findSymbolInRepo, prefetchRelevantContext } from "./symbol-index.js";
 import { lockedRepo } from "./workspace-lock.js";
-import { externalWriteRefusal } from "./cross-repo.js";
+import { externalWriteBlock } from "./cross-repo.js";
+import { editOtherReposAllowed } from "./repo-access.js";
 import { BOT_TOOLS, BOT_TOOL_NOTE } from "./bot-tool-defs.js";
 import { botToolKind, needsPhoneApproval, type ApprovalLevel } from "./approval-ladder.js";
 import { BOT_TOOL_NAMES, runBotToolCall, type BotToolContext } from "./bot-peer-tools.js";
@@ -75,6 +76,14 @@ import { fetchVeniceLiveInventory, veniceMeterFromBalance } from "./venice-featu
 import { readVeniceKey } from "./venice-key.js";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import {
+  addPoolSpend,
+  emptyPoolSpend,
+  normalizePoolSpend,
+  poolDaySpendUsd,
+  poolPathSpend,
+  type PoolSpendRecord,
+} from "./pool-spend-day.js";
 
 export type PoolConfigFile = {
   enabled?: boolean;
@@ -130,21 +139,14 @@ export function readPoolMasterKey(): string {
   return process.env.LITELLM_MASTER_KEY?.trim() || "";
 }
 
-function currentMonth(): string {
-  return new Date().toISOString().slice(0, 7);
-}
-
-function readSpend(): { month: string; spentUsd: number } {
+/** The stored pool spend for `now`. A new month or day starts from zero (pool-spend-day.ts, BUILD_PLAN #30). */
+function readSpend(now: Date = new Date()): PoolSpendRecord {
   const file = join(irisDir(), "pool-spend.json");
-  const month = currentMonth();
-  if (!existsSync(file)) return { month, spentUsd: 0 };
+  if (!existsSync(file)) return emptyPoolSpend(now);
   try {
-    const raw = JSON.parse(readFileSync(file, "utf8")) as { month?: string; spentUsd?: number };
-    return raw.month === month && typeof raw.spentUsd === "number"
-      ? { month, spentUsd: raw.spentUsd }
-      : { month, spentUsd: 0 };
+    return normalizePoolSpend(JSON.parse(readFileSync(file, "utf8")), now);
   } catch {
-    return { month, spentUsd: 0 };
+    return emptyPoolSpend(now);
   }
 }
 
@@ -153,13 +155,20 @@ export function getCurrentPoolSpendUsd(): number {
   return readSpend().spentUsd;
 }
 
-function recordSpend(deltaUsd: number): void {
-  if (!Number.isFinite(deltaUsd) || deltaUsd <= 0) return;
-  const cur = readSpend();
-  const next = {
-    month: cur.month,
-    spentUsd: Math.round((cur.spentUsd + deltaUsd) * 1_000_000) / 1_000_000,
-  };
+/** Today's Venice/LiteLLM spend in USD, on the host's local day. The daily cloud cap is read against it. */
+export function getCurrentPoolDaySpendUsd(): number {
+  return poolDaySpendUsd(readSpend(), new Date());
+}
+
+/** Today's spend per cloud model, for the phone's per-path meters. */
+export function getCurrentPoolDayPaths(): { id: string; usd: number; tokens: number }[] {
+  return poolPathSpend(readSpend(), new Date());
+}
+
+export function recordSpend(spend: { usd: number; tokens: number; model: string }): void {
+  if (!Number.isFinite(spend.usd) || spend.usd <= 0) return;
+  const now = new Date();
+  const next = addPoolSpend(readSpend(now), spend, now);
   mkdirSync(irisDir(), { recursive: true });
   writeFileSync(join(irisDir(), "pool-spend.json"), JSON.stringify(next, null, 2));
 }
@@ -364,6 +373,13 @@ function saveSessionTurn(
   persistPoolSessions(s);
 }
 
+/** The verb a write tool's refusal names, for the tools that change a repo's files. */
+const WRITE_VERBS: Record<string, string> = {
+  edit_file: "editing",
+  write_file: "writing",
+  delete_file: "deleting",
+};
+
 /** One line for the phone, saying what a tool request would do. */
 function describeToolCall(name: string, args: Record<string, string>): string {
   // A bot's question and a file's title are what the owner needs to see before allowing them.
@@ -385,7 +401,12 @@ function describeToolCall(name: string, args: Record<string, string>): string {
   if (name === "calendar_add_event")
     return `Add calendar event: ${args.title || "untitled"} (${args.start || "?"})`.slice(0, 160);
   const detail = toolDetail(args);
-  return detail ? `${name}: ${detail.slice(0, 160)}` : name;
+  // An edit, write or delete names the repo it goes to, so the owner sees an edit to another repo before allowing it.
+  const repo =
+    args.repo && ["edit_file", "write_file", "delete_file"].includes(name)
+      ? ` in ${args.repo}`
+      : "";
+  return detail ? `${name}${repo}: ${detail.slice(0, 160)}` : `${name}${repo}`;
 }
 
 /** The whole text of a tool request, for the phone's sheet: the full question, command, path or link. */
@@ -676,6 +697,8 @@ export async function runPoolTurn(
   ];
   const steps: string[] = [];
   const modifiedPaths = new Set<string>();
+  // Edits to another local repo, as `repo:path`. Kept apart from modifiedPaths, which the locked repo's checks read.
+  const otherRepoEdits = new Set<string>();
   let ranVerifyCmd = false;
   let autoVerified = false;
   let imageNote = "";
@@ -740,6 +763,27 @@ export async function runPoolTurn(
     opts?.onEvent?.({ kind: "thought", part: kind === "thought" ? "thinking" : "text", text });
   };
 
+  /**
+   * The folder an edit, write or delete goes to: the folder this turn works in by default. Another local checkout only when
+   * the bot may edit other repos. A GitHub copy made for reading is never edited. `repo` is set when that repo is not the
+   * folder this turn works in.
+   */
+  const writeTargetFor = async (
+    repoArg: string | undefined,
+    verb: string,
+    target: string,
+  ): Promise<{ root: string; repo: string } | { refusal: string }> => {
+    if (!repoArg) return { root: workRoot, repo: "" };
+    const { resolveCatalogRepo } = await import("./cross-repo.js");
+    const resolved = await resolveCatalogRepo(repoArg, workRoot);
+    if (resolved.error) return { refusal: resolved.error };
+    const refusal = externalWriteBlock(resolved, verb, target, editOtherReposAllowed());
+    if (refusal) return { refusal };
+    return resolved.external
+      ? { root: resolved.root, repo: resolved.name }
+      : { root: workRoot, repo: "" };
+  };
+
   const runOneTool = async (
     call: ToolCall,
   ): Promise<{ id: string; result: string; failed: boolean }> => {
@@ -771,6 +815,12 @@ export async function runPoolTurn(
         "delete_file",
         "propose_command",
       ].includes(name);
+    // An edit, write or delete to another repo is refused before anything asks the phone, when the bot may not edit it.
+    const writeVerb = WRITE_VERBS[name];
+    if (writeVerb && args.repo) {
+      const pre = await writeTargetFor(args.repo, writeVerb, String(args.path || ""));
+      if ("refusal" in pre) return { id: call.id, result: pre.refusal, failed: true };
+    }
     if (
       !chatWorkspaceTool &&
       opts?.approval !== undefined &&
@@ -817,19 +867,10 @@ export async function runPoolTurn(
       steps.push(`get_outline: ${target.slice(0, 120)}`);
     } else if (name === "edit_file") {
       const target = String(args.path || "");
-      const writeRoot = workRoot;
-      if (args.repo) {
-        const { resolveCatalogRepo } = await import("./cross-repo.js");
-        const resolved = await resolveCatalogRepo(String(args.repo), workRoot);
-        if (resolved.error) return { id: call.id, result: resolved.error, failed: true };
-        if (resolved.external) {
-          return {
-            id: call.id,
-            result: externalWriteRefusal("editing", target, resolved.name),
-            failed: true,
-          };
-        }
-      }
+      const write = await writeTargetFor(args.repo, "editing", target);
+      if ("refusal" in write) return { id: call.id, result: write.refusal, failed: true };
+      const { root: writeRoot, repo: writeRepo } = write;
+      const shownFile = writeRepo ? `${writeRepo}/${target}` : target;
       const staleErr =
         writeRoot === workRoot
           ? checkFileGuard(resolve(workRoot, target), { root: workRoot })
@@ -858,7 +899,7 @@ export async function runPoolTurn(
         opts?.onEvent?.({
           kind: "edit",
           name: "edit_file",
-          file: target,
+          file: shownFile,
           mode: "rewrite",
           removed: pairs.flatMap((p) => clipLines(p.target)).slice(0, 24),
           added: pairs.flatMap((p) => clipLines(p.replacement)).slice(0, 24),
@@ -872,7 +913,7 @@ export async function runPoolTurn(
         opts?.onEvent?.({
           kind: "edit",
           name: "edit_file",
-          file: target,
+          file: shownFile,
           mode: "rewrite",
           removed: [],
           added: clipLines(args.replacement),
@@ -889,7 +930,7 @@ export async function runPoolTurn(
         opts?.onEvent?.({
           kind: "edit",
           name: "edit_file",
-          file: target,
+          file: shownFile,
           mode: "rewrite",
           removed: clipLines(args.target),
           added: clipLines(args.replacement),
@@ -904,11 +945,13 @@ export async function runPoolTurn(
       }
       failed = result.startsWith("Edit failed:") || result.startsWith("Rejected:");
       if (!failed && target) {
-        modifiedPaths.add(target);
+        if (writeRepo) otherRepoEdits.add(`${writeRepo}:${target}`);
+        else modifiedPaths.add(target);
         for (const k of seenReads) {
           if (k.startsWith(`${target}|`)) seenReads.delete(k);
         }
-        void captureStepSnapshot(workRoot, steps.length, "edit_file");
+        // A step snapshot writes into the repo's git store, so it is taken only in the folder this turn works in.
+        if (!writeRepo) void captureStepSnapshot(workRoot, steps.length, "edit_file");
       }
       opts?.onEvent?.({ kind: "result", name: "edit_file", text: result.slice(0, 300) });
       steps.push(`${name}: ${result.split("\n")[0]}`);
@@ -949,23 +992,13 @@ export async function runPoolTurn(
       const target = String(args.path || "");
       const contentStr = String(args.content ?? "");
       const writeMode = String(args.mode || "") === "append" ? "append" : "overwrite";
-      const writeRoot = workRoot;
-      if (args.repo) {
-        const { resolveCatalogRepo } = await import("./cross-repo.js");
-        const resolved = await resolveCatalogRepo(String(args.repo), workRoot);
-        if (resolved.error) return { id: call.id, result: resolved.error, failed: true };
-        if (resolved.external) {
-          return {
-            id: call.id,
-            result: externalWriteRefusal("writing", target, resolved.name),
-            failed: true,
-          };
-        }
-      }
+      const write = await writeTargetFor(args.repo, "writing", target);
+      if ("refusal" in write) return { id: call.id, result: write.refusal, failed: true };
+      const { root: writeRoot, repo: writeRepo } = write;
       opts?.onEvent?.({
         kind: "edit",
         name: "write_file",
-        file: target,
+        file: writeRepo ? `${writeRepo}/${target}` : target,
         mode: writeMode,
         removed: [],
         added: contentStr.split(/\r?\n/).slice(0, 24),
@@ -974,33 +1007,24 @@ export async function runPoolTurn(
       result = await writeLockedFile(target, contentStr, writeRoot, writeMode);
       failed = result.startsWith("Write failed:") || result.startsWith("Rejected:");
       if (!failed && target) {
-        modifiedPaths.add(target);
+        if (writeRepo) otherRepoEdits.add(`${writeRepo}:${target}`);
+        else modifiedPaths.add(target);
         for (const k of seenReads) {
           if (k.startsWith(`${target}|`)) seenReads.delete(k);
         }
-        void captureStepSnapshot(writeRoot, steps.length, "edit_file");
+        if (!writeRepo) void captureStepSnapshot(writeRoot, steps.length, "edit_file");
       }
       opts?.onEvent?.({ kind: "result", name: "write_file", text: result.slice(0, 300) });
       steps.push(`${name}: ${result.split("\n")[0]}`);
     } else if (name === "delete_file") {
       const target = String(args.path || "");
-      const writeRoot = workRoot;
-      if (args.repo) {
-        const { resolveCatalogRepo } = await import("./cross-repo.js");
-        const resolved = await resolveCatalogRepo(String(args.repo), workRoot);
-        if (resolved.error) return { id: call.id, result: resolved.error, failed: true };
-        if (resolved.external) {
-          return {
-            id: call.id,
-            result: externalWriteRefusal("deleting", target, resolved.name),
-            failed: true,
-          };
-        }
-      }
+      const write = await writeTargetFor(args.repo, "deleting", target);
+      if ("refusal" in write) return { id: call.id, result: write.refusal, failed: true };
+      const { root: writeRoot, repo: writeRepo } = write;
       opts?.onEvent?.({
         kind: "edit",
         name: "delete_file",
-        file: target,
+        file: writeRepo ? `${writeRepo}/${target}` : target,
         mode: "purge",
         removed: target ? [target] : [],
         added: [],
@@ -1433,7 +1457,11 @@ export async function runPoolTurn(
       }
       const est = res.costUsd > 0 ? res.costUsd : (res.inputTokens + res.outputTokens) * 0.000002;
       const stepCost = est > 0 ? est : 0.0005;
-      recordSpend(stepCost);
+      recordSpend({
+        usd: stepCost,
+        tokens: res.inputTokens + res.outputTokens,
+        model: res.model || model,
+      });
       usage.inputTokens += res.inputTokens;
       usage.outputTokens += res.outputTokens;
       usage.costUsd = Math.round((usage.costUsd + stepCost) * 10000) / 10000;
@@ -1504,6 +1532,7 @@ export async function runPoolTurn(
           !opts?.chatOnly &&
           !turboBailoutNudged &&
           modifiedPaths.size === 0 &&
+          otherRepoEdits.size === 0 &&
           steps.length > 0 &&
           /(?:remaining recommendations|recommended next steps|files changed:\s*none|next steps:|would you like me to|want me to apply|not reached)/i.test(
             res.content,
@@ -1527,7 +1556,7 @@ export async function runPoolTurn(
           continuationNudges < 2 &&
           step < maxSteps - 4 &&
           (pendingPlan.length > 0 ||
-            (modifiedPaths.size > 0 &&
+            ((modifiedPaths.size > 0 || otherRepoEdits.size > 0) &&
               /(?:remaining issues|remaining work|not yet fixed|left to do|next steps)/i.test(
                 res.content,
               )))
@@ -1624,7 +1653,7 @@ export async function runPoolTurn(
           heldFor,
         };
       }
-      if (opts?.chatOnly && step >= 3 && modifiedPaths.size === 0) {
+      if (opts?.chatOnly && step >= 3 && modifiedPaths.size === 0 && otherRepoEdits.size === 0) {
         messages.push(
           ...outcomes.map((o, idx) => ({
             role: "tool" as const,

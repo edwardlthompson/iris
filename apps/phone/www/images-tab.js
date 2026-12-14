@@ -3,32 +3,62 @@ import {
   canGenerate,
   canRunRecipe,
   emptyStateText,
+  comfyHealthLine,
   engineChoices,
   errorLine,
   isBlurred,
   measurePlanText,
   modeBadge,
   phoneStepOps,
+  progressDetail,
   progressPercent,
   receiptLines,
   RECIPE_STEP_LIMIT,
+  batchCountFromInput,
+  isGenerateShortcut,
+  isReferenceFile,
+  referenceRequest,
   recipeChoices,
+  styleAvailable,
+  usesStrength,
   recipeDoneNote,
   recipeProblem,
   recipeStepNote,
+  renderedSizeNote,
+  requestedSize,
+  sizeChoiceFor,
   stepLabel,
   stepName,
+  ASPECT_CHOICES,
+  SIZE_MAX,
+  SIZE_MIN,
+  SIZE_STEP,
 } from "./images-tab-model.js";
 import { engineStatusText, folderText, modelRowView, TEST_PROMPT } from "./images-models-model.js";
 import {
   base64FromDataUrl,
+  bulkSavable,
+  bulkDeleteHtml,
+  neighbourWithPicture,
+  filterReceipts,
   galleryFileName,
   galleryMenuHtml,
+  referenceFromReceipt,
+  upscaleRequest,
+  varyRequest,
 } from "./images-gallery-menu.js";
 import { saveGalleryImage } from "./images-save.js";
+import {
+  EXAMPLE_PROMPTS,
+  addPromptHistory,
+  improvePrompt,
+  loadPromptHistory,
+  savePromptHistory,
+} from "./images-prompt-tools.js";
 import { openImagePreview } from "./image-preview.js";
 import { closeSheet, openSheet } from "./shell.js";
-import { openInpaintMaskSheet, readStudioState, studioDrawerHtml } from "./image-studio-ui.js";
+import { closeButtonHtml } from "./close-button.js";
+import { readStudioRequest, studioDrawerHtml } from "./image-studio-ui.js";
 
 function imageMime(b64) {
   if (typeof b64 === "string") {
@@ -48,6 +78,7 @@ const SIZES = [
   ["1024x1024", "Square"],
   ["1536x1024", "Wide"],
   ["1024x1536", "Tall"],
+  ["custom", "Custom…"],
 ];
 
 /** Binds the tab. send(msg) goes to the host; the returned handle() takes the host's image_* replies. */
@@ -55,6 +86,17 @@ export function bindImagesTab({ root, send, threadId }) {
   let state = null;
   let busy = false;
   let progress = null;
+  let progressSince = null;
+  let promptHistory = loadPromptHistory(globalThis.localStorage);
+  /** Fills the Recent and Examples selects. Each starts on its placeholder, so picking a prompt is one tap. */
+  function renderPromptTools() {
+    $("imgHistory").innerHTML = `<option value="">Recent prompts</option>${promptHistory
+      .map((p) => `<option value="${esc(p)}">${esc(p.length > 48 ? `${p.slice(0, 48)}…` : p)}</option>`)
+      .join("")}`;
+    $("imgExamples").innerHTML = `<option value="">Examples</option>${EXAMPLE_PROMPTS.map(
+      (p) => `<option value="${esc(p)}">${esc(p.length > 48 ? `${p.slice(0, 48)}…` : p)}</option>`,
+    ).join("")}`;
+  }
   let note = "";
   let error = "";
   let receipts = [];
@@ -71,40 +113,128 @@ export function bindImagesTab({ root, send, threadId }) {
   /** When Save needs bytes that are not loaded yet, finish after the next image_data for this id. */
   let pendingSaveId = null;
   let menuOpened = false;
+  // Gallery search, and multi-select for bulk download. Selection only changes on tap while selecting.
+  let galleryQuery = "";
+  /** The size the latest run asked for, to compare with the size the host rendered. */
+  let lastAsked = null;
+  let selecting = false;
+  const selected = new Set();
+  // The gallery as it is drawn now (after search), so a flip and Delete all act on what the person sees.
+  let lastShown = [];
+  /** The reference picture for img2img: the host's stored id and a name to show. Null when no reference is set. */
+  let reference = null;
+  let referenceNote = "";
 
   root.innerHTML = `
     <div class="imgWrap">
-      <div class="imgTop"><b>Images</b><span id="imgBadge" class="imgBadge" hidden></span>
-        <button type="button" id="imgSetupLocal" class="imgBtn">Setup Local</button>
-        <button type="button" id="imgSettings" class="imgBtn">Settings</button></div>
+      <header class="imgHead">
+        <div class="imgTitle"><b>Images</b><span id="imgBadge" class="imgBadge" hidden></span></div>
+        <div class="imgHeadActions">
+          <button type="button" id="imgSetupLocal" class="imgBtn imgGhost">Setup Local</button>
+          <button type="button" id="imgSettings" class="imgBtn imgGhost">Settings</button>
+        </div>
+      </header>
       <p id="imgEmpty" class="imgEmpty"></p>
-      <textarea id="imgPrompt" rows="3" placeholder="Describe the image"></textarea>
-      <div class="imgRow">
-        <select id="imgEngine" aria-label="Engine"></select>
-        <select id="imgSize" aria-label="Size">${SIZES.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select>
-        <input id="imgSteps" type="number" min="1" max="150" inputmode="numeric" placeholder="Steps" aria-label="Steps" />
-        <button type="button" id="imgGo" class="imgBtn imgPrimary">Generate</button>
-      </div>
-      <div class="imgRow">
-        <select id="imgRecipe" aria-label="Recipe"></select>
-        <button type="button" id="imgRecipeGo" class="imgBtn">Run recipe</button>
-        <button type="button" id="imgRecipes" class="imgBtn">Recipes</button>
-      </div>
-      ${studioDrawerHtml()}
+      <section class="imgCard" aria-label="Prompt">
+        <textarea id="imgPrompt" rows="3" placeholder="Describe the image" aria-label="Prompt"></textarea>
+        <div class="imgTools">
+          <select id="imgHistory" aria-label="Recent prompts"></select>
+          <select id="imgExamples" aria-label="Example prompts"></select>
+          <button type="button" id="imgImprove" class="imgBtn imgGhost">Improve prompt</button>
+        </div>
+      </section>
+      <section class="imgCard" aria-label="Generate">
+        <label class="imgField imgWide"><span class="imgLabel">Engine</span>
+          <select id="imgEngine"></select></label>
+        <div class="imgFields">
+          <label class="imgField"><span class="imgLabel">Size</span>
+            <select id="imgSize">${SIZES.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select></label>
+          <label class="imgField"><span class="imgLabel">Images</span>
+            <select id="imgCount" aria-label="Images per run">${[1, 2, 3, 4].map((n) => `<option value="${n}">${n} ${n === 1 ? "image" : "images"}</option>`).join("")}</select></label>
+          <label class="imgField"><span class="imgLabel">Steps</span>
+            <input id="imgSteps" type="number" min="1" max="150" inputmode="numeric" placeholder="Default" aria-label="Steps" /></label>
+        </div>
+        <div class="imgFields" id="imgCustomRow" hidden>
+          <input id="imgCustomW" type="number" min="${SIZE_MIN}" max="${SIZE_MAX}" step="${SIZE_STEP}" inputmode="numeric" placeholder="Width" aria-label="Custom width" />
+          <input id="imgCustomH" type="number" min="${SIZE_MIN}" max="${SIZE_MAX}" step="${SIZE_STEP}" inputmode="numeric" placeholder="Height" aria-label="Custom height" />
+          <select id="imgAspect" aria-label="Aspect">${ASPECT_CHOICES.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select>
+        </div>
+        <p id="imgSizeRule" class="imgEmpty imgWide" hidden>An aspect other than Size as chosen wins over the size: it keeps the longer side.</p>
+        <button type="button" id="imgGo" class="imgBtn imgPrimary imgWide">Generate</button>
+      </section>
+      <details class="imgCard imgMore" id="imgMore">
+        <summary>Reference picture, recipes and Studio</summary>
+        <div class="imgRow">
+          <label class="imgBtn imgGhost" for="imgRefFile">Reference picture</label>
+          <input id="imgRefFile" type="file" accept="image/png,image/jpeg" hidden />
+          <span id="imgRefName" class="imgNote"></span>
+          <select id="imgRefMode" aria-label="How to use the reference picture"><option value="img2img">Change it</option><option value="style">Match its style</option></select>
+          <label class="imgNote" id="imgRefStrengthLabel" for="imgRefStrength">Change</label>
+          <input id="imgRefStrength" type="range" min="0.05" max="1" step="0.05" value="0.6" aria-label="How much to change the reference" />
+          <button type="button" id="imgRefClear" class="imgBtn imgGhost" hidden>Remove</button>
+        </div>
+        <p id="imgRefNote" class="imgNote" role="status"></p>
+        <div class="imgRow">
+          <select id="imgRecipe" aria-label="Recipe"></select>
+          <button type="button" id="imgRecipeGo" class="imgBtn">Run recipe</button>
+          <button type="button" id="imgRecipes" class="imgBtn imgGhost">Recipes</button>
+        </div>
+        ${studioDrawerHtml()}
+      </details>
       <div id="imgRun" class="imgRun" hidden><div class="imgBar"><i id="imgFill"></i></div>
         <button type="button" id="imgStop" class="imgBtn">Stop</button></div>
+      <p id="imgEta" class="imgNote"></p>
+      <p id="imgHealth" class="imgNote"></p>
       <p id="imgWhy" class="imgNote"></p><p id="imgErr" class="imgErr" role="alert"></p>
+      <div class="imgGalleryBar">
+        <input id="imgGallerySearch" type="search" placeholder="Search prompts" aria-label="Search gallery prompts" />
+        <button type="button" id="imgGallerySelect" class="imgBtn">Select</button>
+      </div>
+      <div id="imgGallerySelectBar" class="imgGalleryBar" hidden>
+        <button type="button" id="imgGalleryAll" class="imgBtn">Select all shown</button>
+        <button type="button" id="imgGalleryDelete" class="imgBtn">Delete selected (0)</button>
+        <button type="button" id="imgGalleryDeleteAll" class="imgBtn">Delete all shown</button>
+        <button type="button" id="imgGalleryDownload" class="imgBtn imgPrimary">Download (0)</button>
+        <button type="button" id="imgGalleryDone" class="imgBtn">Done</button>
+      </div>
       <div id="imgGallery" class="imgGallery"></div>
     </div>`;
   const $ = (id) => root.querySelector(`#${id}`);
+  /** Shows the custom width and height only for "Custom…", and the rule line only when an aspect is set. */
+  function syncCustomRow() {
+    const custom = $("imgSize").value === "custom";
+    $("imgCustomRow").hidden = !custom;
+    $("imgSizeRule").hidden = !$("imgAspect").value;
+  }
+  /** The width and height the Generate button asks for, from the Size select, the custom fields and the aspect. */
+  function currentRequestedSize() {
+    return requestedSize({
+      size: $("imgSize").value,
+      customWidth: $("imgCustomW").value,
+      customHeight: $("imgCustomH").value,
+      aspect: $("imgAspect").value,
+    });
+  }
 
   function paint() {
+    $("imgRefName").textContent = reference ? `Reference: ${reference.name}` : "No reference picture";
+    $("imgRefClear").hidden = !reference;
+    $("imgRefNote").textContent = referenceNote;
+    // Match its style needs a healthy engine with the style files. Without one the choice is greyed out, and a
+    // style choice already made falls back to Change it.
+    const styleOption = $("imgRefMode").querySelector('option[value="style"]');
+    styleOption.disabled = !styleAvailable(state);
+    if (styleOption.disabled && $("imgRefMode").value === "style") $("imgRefMode").value = "img2img";
+    // A style pass matches the picture's look and takes no strength, so the strength control is hidden for it.
+    const strengthShown = usesStrength($("imgRefMode").value);
+    $("imgRefStrengthLabel").hidden = !strengthShown;
+    $("imgRefStrength").hidden = !strengthShown;
     const badge = modeBadge(state);
     $("imgBadge").hidden = !badge;
     $("imgBadge").textContent = badge || "";
     $("imgEmpty").textContent = emptyStateText(state);
     const keep = $("imgEngine").value || "auto";
-    $("imgEngine").innerHTML = engineChoices(state)
+    $("imgEngine").innerHTML = engineChoices(state, receipts)
       .map((c) => `<option value="${esc(c.id)}">${esc(c.label)} — ${esc(c.detail)}</option>`)
       .join("");
     $("imgEngine").value = keep;
@@ -119,19 +249,122 @@ export function bindImagesTab({ root, send, threadId }) {
     $("imgRecipeGo").disabled = !canRunRecipe($("imgRecipe").value, $("imgPrompt").value, busy, state);
     $("imgRun").hidden = !busy;
     $("imgFill").style.width = `${progressPercent(progress)}%`;
+    $("imgEta").textContent = progressDetail(progress, progressSince, Date.now());
+    $("imgHealth").textContent = comfyHealthLine(state, receipts);
     $("imgWhy").textContent = note;
     $("imgErr").textContent = error;
-    $("imgGallery").innerHTML = receipts
-      .map((r) => {
-        const src = pictures.get(r.id);
-        const blur = isBlurred(r, revealed) ? " imgBlur" : "";
-        const failReason = failed.get(r.id);
-        return src
-          ? `<button type="button" class="imgThumb${blur}" data-id="${esc(r.id)}"><img alt="${esc(r.prompt)}" src="${src}" /></button>`
-          : `<button type="button" class="imgThumb${blur}" data-id="${esc(r.id)}" data-load="1">${failReason ? esc(failReason) : "Load image"}</button>`;
-      })
-      .join("");
+    const shown = filterReceipts(receipts, galleryQuery);
+    lastShown = shown;
+    $("imgGalleryDelete").textContent = `Delete selected (${selected.size})`;
+    $("imgGallerySelect").textContent = selecting ? "Cancel selection" : "Select";
+    $("imgGallerySelectBar").hidden = !selecting;
+    $("imgGalleryDownload").textContent = `Download (${bulkSavable(receipts, selected).savable.length})`;
+    $("imgGallery").innerHTML = shown.length || !galleryQuery
+      ? shown
+          .map((r) => {
+            const src = pictures.get(r.id);
+            const blur = isBlurred(r, revealed) ? " imgBlur" : "";
+            const pick = selecting && selected.has(r.id) ? " imgSelected" : "";
+            const failReason = failed.get(r.id);
+            return src
+              ? `<button type="button" class="imgThumb${blur}${pick}" data-id="${esc(r.id)}"><img alt="${esc(r.prompt)}" src="${src}" /></button>`
+              : `<button type="button" class="imgThumb${blur}${pick}" data-id="${esc(r.id)}" data-load="1">${failReason ? esc(failReason) : "Load image"}</button>`;
+          })
+          .join("")
+      : `<p class="imgNote">No images match "${esc(galleryQuery)}".</p>`;
   }
+
+  $("imgGallerySearch").addEventListener("input", (ev) => {
+    galleryQuery = ev.target.value;
+    paint();
+  });
+  $("imgGallerySelect").addEventListener("click", () => {
+    selecting = !selecting;
+    if (!selecting) selected.clear();
+    paint();
+  });
+  $("imgGalleryAll").addEventListener("click", () => {
+    for (const r of filterReceipts(receipts, galleryQuery)) selected.add(r.id);
+    paint();
+  });
+  $("imgGalleryDone").addEventListener("click", () => {
+    selecting = false;
+    selected.clear();
+    paint();
+  });
+  $("imgGalleryDelete").addEventListener("click", () => confirmBulkDelete([...selected]));
+  $("imgGalleryDeleteAll").addEventListener("click", () =>
+    confirmBulkDelete(filterReceipts(receipts, galleryQuery).map((r) => r.id)),
+  );
+  /** Asks once, then removes each id on the host. Nothing is removed until the sheet's Delete button is tapped. */
+  function confirmBulkDelete(ids) {
+    if (!ids.length) {
+      note = "Select at least one image to delete.";
+      return paint();
+    }
+    openSheet(bulkDeleteHtml(ids.length, esc, closeButtonHtml()), { key: "img-bulk-delete" });
+    document.querySelector("#sheet [data-bulk-delete]")?.addEventListener("click", () => {
+      closeSheet();
+      for (const id of ids) send({ type: "image_delete", id });
+      selecting = false;
+      selected.clear();
+      note = `Deleting ${ids.length} image${ids.length === 1 ? "" : "s"}…`;
+      paint();
+    });
+  }
+
+  /** Opens a loaded image full screen. Arrows and swipes step to the previous or next loaded image, in the order shown. */
+  function openReceiptPreview(r) {
+    const src = pictures.get(r.id);
+    if (!src) return;
+    openImagePreview({
+      src,
+      alt: r.prompt,
+      caption: r.contentMode === "unrestricted" ? `${r.prompt} (Encrypted · Private)` : r.prompt,
+      onSave: r.contentMode === "unrestricted" ? null : () => saveReceiptImage(r),
+      onEditPrompt: () => loadPromptFromReceipt(r),
+      onReceipt: () => openReceiptSheet(r),
+      onStep: (dir) => {
+        const at = neighbourWithPicture(lastShown, lastShown.findIndex((x) => x.id === r.id), dir, (x) => pictures.has(x.id));
+        if (at < 0) return false;
+        openReceiptPreview(lastShown[at]);
+        return true;
+      },
+    });
+  }
+
+  /** Saves each selected image in turn. Stops if the user cancels a save dialog. Unloaded images are requested, so a second tap saves them. */
+  $("imgGalleryDownload").addEventListener("click", async () => {
+    const { savable, skipped } = bulkSavable(receipts, selected);
+    if (!savable.length) {
+      note = "Select at least one image that can be saved.";
+      return paint();
+    }
+    let saved = 0;
+    let notLoaded = 0;
+    let cancelled = false;
+    for (const r of savable) {
+      const base64 = base64FromDataUrl(pictures.get(r.id));
+      if (!base64) {
+        notLoaded++;
+        send({ type: "image_get", id: r.id });
+        continue;
+      }
+      const result = await saveGalleryImage({ filename: galleryFileName(r), base64 }, window, {
+        onHostSave: (doc) => send({ type: "document_save_desktop", ...doc }),
+      });
+      if (result === "saved" || result === "downloaded") saved++;
+      else {
+        cancelled = true;
+        break;
+      }
+    }
+    const parts = [cancelled ? `Save cancelled after ${saved} of ${savable.length}.` : `Saved ${saved} of ${savable.length}.`];
+    if (skipped) parts.push(`${skipped} unrestricted kept in Iris.`);
+    if (notLoaded) parts.push(`${notLoaded} still loading; tap Download again to save them.`);
+    note = parts.join(" ");
+    paint();
+  });
 
   let setupModal = null;
   function openProgressDialog(title, initialStep, stopType = null) {
@@ -180,46 +413,86 @@ export function bindImagesTab({ root, send, threadId }) {
     send({ type: "image_setup_local" });
   });
 
-  let pendingMaskDataUrl = "";
-  root.querySelectorAll("[data-st-aspect]").forEach((b) =>
-    b.addEventListener("click", () => {
-      root.querySelectorAll("[data-st-aspect]").forEach((x) => x.classList.remove("active"));
-      b.classList.add("active");
-    }),
-  );
-  $("stMaskBtn")?.addEventListener("click", () => {
-    openInpaintMaskSheet((url) => {
-      pendingMaskDataUrl = url;
-      note = "Mask attached for next generation.";
-      paint();
-    });
-  });
   $("imgPrompt").addEventListener("input", paint);
+  $("imgHistory").addEventListener("change", (ev) => {
+    if (ev.target.value) $("imgPrompt").value = ev.target.value;
+    ev.target.value = "";
+    paint();
+  });
+  $("imgExamples").addEventListener("change", (ev) => {
+    if (ev.target.value) $("imgPrompt").value = ev.target.value;
+    ev.target.value = "";
+    paint();
+  });
+  $("imgImprove").addEventListener("click", () => {
+    $("imgPrompt").value = improvePrompt($("imgPrompt").value);
+    paint();
+  });
+  renderPromptTools();
+  $("imgPrompt").addEventListener("keydown", (event) => {
+    if (!isGenerateShortcut(event) || $("imgGo").disabled) return;
+    event.preventDefault();
+    $("imgGo").click();
+  });
   $("imgGo").addEventListener("click", () => {
-    const [width, height] = $("imgSize").value.split("x").map(Number);
+    const { width, height } = currentRequestedSize();
+    lastAsked = { width, height };
     busy = true;
     progress = null;
+    progressSince = null;
     error = "";
     note = "";
     const steps = Number($("imgSteps").value) || undefined;
-    const studio = { ...readStudioState(root), ...(pendingMaskDataUrl ? { maskDataUrl: pendingMaskDataUrl } : {}) };
+    const count = batchCountFromInput($("imgCount").value);
+    promptHistory = addPromptHistory(promptHistory, $("imgPrompt").value);
+    savePromptHistory(globalThis.localStorage, promptHistory);
+    renderPromptTools();
     send({
       type: "image_generate",
       steps,
+      count,
       threadId,
       prompt: $("imgPrompt").value,
       engine: $("imgEngine").value,
       width,
       height,
-      studio,
+      ...readStudioRequest(root),
+      ...referenceRequest(reference, $("imgRefStrength").value, $("imgRefMode").value),
     });
     paint();
   });
   $("imgStop").addEventListener("click", () => send({ type: "image_stop" }));
+  $("imgRefFile").addEventListener("change", () => {
+    const file = $("imgRefFile").files?.[0];
+    $("imgRefFile").value = "";
+    if (!isReferenceFile(file)) {
+      referenceNote = "Pick a PNG or JPEG of 8 MB or less.";
+      return paint();
+    }
+    referenceNote = "Uploading the reference picture…";
+    const reader = new FileReader();
+    reader.addEventListener("load", () => {
+      // readAsDataURL gives "data:<type>;base64,<data>"; only the data goes to the host.
+      const data = String(reader.result).split(",")[1] ?? "";
+      send({ type: "image_reference", threadId, name: file.name, data });
+    });
+    reader.readAsDataURL(file);
+    paint();
+  });
+  $("imgRefMode").addEventListener("change", paint);
+  $("imgRefClear").addEventListener("click", () => {
+    reference = null;
+    referenceNote = "";
+    paint();
+  });
+  $("imgSize").addEventListener("change", syncCustomRow);
+  $("imgAspect").addEventListener("change", syncCustomRow);
+  syncCustomRow();
   $("imgRecipe").addEventListener("change", paint);
   $("imgRecipeGo").addEventListener("click", () => {
     busy = true;
     progress = null;
+    progressSince = null;
     error = "";
     note = "";
     send({
@@ -286,8 +559,13 @@ export function bindImagesTab({ root, send, threadId }) {
     if (promptEl) {
       promptEl.value = r.prompt || "";
       if (r.width && r.height) {
-        const sizeVal = `${r.width}x${r.height}`;
-        if ([...$("imgSize").options].some((o) => o.value === sizeVal)) $("imgSize").value = sizeVal;
+        const choice = sizeChoiceFor(r.width, r.height);
+        $("imgSize").value = choice.size;
+        if (choice.size === "custom") {
+          $("imgCustomW").value = String(choice.customWidth);
+          $("imgCustomH").value = String(choice.customHeight);
+        }
+        syncCustomRow();
       }
       if (r.steps) $("imgSteps").value = String(r.steps);
       promptEl.focus();
@@ -333,6 +611,7 @@ export function bindImagesTab({ root, send, threadId }) {
         if (action === "retry") {
           busy = true;
           progress = null;
+          progressSince = null;
           error = "";
           note = "Retrying…";
           send({
@@ -347,22 +626,30 @@ export function bindImagesTab({ root, send, threadId }) {
           });
           return paint();
         }
-        if (action === "upscale") {
+        if (action === "vary") {
           busy = true;
           progress = null;
+          progressSince = null;
           error = "";
-          note = "Upscaling…";
-          send({
-            type: "image_generate",
-            threadId,
-            prompt: r.prompt || "upscale",
-            engine: "auto",
-            op: "upscale",
-            inputImageId: r.id,
-            scale: 2,
-            width: Math.min(8192, (r.width || 1024) * 2),
-            height: Math.min(8192, (r.height || 1024) * 2),
-          });
+          note = "Making a variation…";
+          send({ type: "image_generate", threadId, ...varyRequest(r) });
+          return paint();
+        }
+        if (action === "reference") {
+          const next = referenceFromReceipt(r);
+          if (next) {
+            reference = next;
+            referenceNote = `${next.name} is set as the reference. Generate to change it.`;
+          }
+          return paint();
+        }
+        if (action === "upscale" || action === "upscale4") {
+          busy = true;
+          progress = null;
+          progressSince = null;
+          error = "";
+          note = action === "upscale4" ? "Upscaling ×4…" : "Upscaling…";
+          send({ type: "image_generate", threadId, ...upscaleRequest(r, action === "upscale4" ? 4 : 2) });
           return paint();
         }
       }),
@@ -373,7 +660,7 @@ export function bindImagesTab({ root, send, threadId }) {
   let pressMoved = false;
   $("imgGallery").addEventListener("pointerdown", (ev) => {
     const btn = ev.target.closest("[data-id]");
-    if (!btn || btn.dataset.load) return;
+    if (!btn || btn.dataset.load || selecting) return;
     pressMoved = false;
     clearTimeout(pressTimer);
     pressTimer = setTimeout(() => {
@@ -399,7 +686,7 @@ export function bindImagesTab({ root, send, threadId }) {
   });
   $("imgGallery").addEventListener("contextmenu", (ev) => {
     const btn = ev.target.closest("[data-id]");
-    if (!btn || btn.dataset.load) return;
+    if (!btn || btn.dataset.load || selecting) return;
     ev.preventDefault();
     const r = receipts.find((x) => x.id === btn.dataset.id);
     if (!r || isBlurred(r, revealed)) return;
@@ -414,6 +701,11 @@ export function bindImagesTab({ root, send, threadId }) {
     if (!btn) return;
     const r = receipts.find((x) => x.id === btn.dataset.id);
     if (!r) return;
+    if (selecting && !btn.dataset.load) {
+      if (selected.has(r.id)) selected.delete(r.id);
+      else selected.add(r.id);
+      return paint();
+    }
     if (btn.dataset.load) {
       failed.delete(r.id);
       paint();
@@ -425,14 +717,7 @@ export function bindImagesTab({ root, send, threadId }) {
     }
     const src = pictures.get(r.id);
     if (!src) return openReceiptSheet(r);
-    openImagePreview({
-      src,
-      alt: r.prompt,
-      caption: r.contentMode === "unrestricted" ? `${r.prompt} (Encrypted · Private)` : r.prompt,
-      onSave: r.contentMode === "unrestricted" ? null : () => saveReceiptImage(r),
-      onEditPrompt: () => loadPromptFromReceipt(r),
-      onReceipt: () => openReceiptSheet(r),
-    });
+    openReceiptPreview(r);
   });
 
   /** The Models sheet: the folder, the local engines, and each catalogue model with the one button it offers. */
@@ -541,7 +826,7 @@ export function bindImagesTab({ root, send, threadId }) {
         const sample = v.sampleImage
           ? `<img src="${esc(v.sampleImage)}" alt="${esc(row.label)} sample" loading="lazy" style="width:128px;height:84px;object-fit:cover;border-radius:8px;margin:4px 0;border:1px solid var(--line,#333);" onerror="this.style.display='none'" />`
           : "";
-        return `<div class="mdlRow"><b>${esc(row.label)}</b>${rank}${censorBadge}${sample}<span class="imgNote">${esc(v.detail)}</span>${styleNote}${notes}${bar}${reason}<div class="imgRow">${button}${toggleBtn}${deleteBtn}</div></div>`;
+        return `<div class="mdlRow"><b>${esc(row.label)}</b>${rank}${censorBadge}${sample}<span class="imgNote">${esc(v.detail)}</span>${v.presetText ? `<span class="imgNote">${esc(v.presetText)}</span>` : ""}${styleNote}${notes}${bar}${reason}<div class="imgRow">${button}${toggleBtn}${deleteBtn}</div></div>`;
       })
       .join("");
   }
@@ -657,8 +942,13 @@ export function bindImagesTab({ root, send, threadId }) {
       send({ type: "image_recipe_list" });
     },
     handle(msg) {
-      if (msg.type === "image_state") state = msg;
-      else if (msg.type === "image_progress") progress = msg;
+      if (msg.type === "image_state") {
+        state = msg;
+        paint();
+      } else if (msg.type === "image_progress") {
+        if (!progress) progressSince = Date.now();
+        progress = msg;
+      }
       else if (msg.type === "image_list") {
         receipts = msg.receipts;
         // Request all images that aren't loaded or failed
@@ -716,6 +1006,8 @@ export function bindImagesTab({ root, send, threadId }) {
       } else if (msg.type === "image_done") {
         busy = false;
         note = `${msg.why}${msg.notes?.length ? ` ${msg.notes.join(" ")}` : ""}`;
+        const sized = renderedSizeNote(lastAsked, msg.receipts?.[0]);
+        if (sized) note = `${note} ${sized}`.trim();
         receipts = [...msg.receipts, ...receipts];
         for (const r of msg.receipts) send({ type: "image_get", id: r.id });
       } else if (msg.type === "image_measure_plan") {
@@ -749,6 +1041,11 @@ export function bindImagesTab({ root, send, threadId }) {
         note = recipeDoneNote(msg);
         receipts = [...msg.receipts, ...receipts];
         for (const r of msg.receipts) send({ type: "image_get", id: r.id });
+      } else if (msg.type === "image_reference_saved") {
+        reference = { id: msg.id, name: msg.name };
+        referenceNote = `${msg.name} is set as the reference (${msg.width}×${msg.height}).`;
+      } else if (msg.type === "image_error" && msg.kind === "reference") {
+        referenceNote = msg.reason || "The reference picture could not be used.";
       } else if (msg.type === "image_error" && msg.kind === "models") {
         modelNote = msg.reason;
       } else if (msg.type === "image_error" && msg.id) {

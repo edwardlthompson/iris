@@ -18,6 +18,7 @@ import {
   recordScheduleRun,
   type IrisSchedule,
 } from "./bots-schedules.js";
+import { chooseScheduledCloudRun, releaseScheduledCloudPath } from "./cloud-schedule.js";
 import { createScheduleKeepAwake, type KeepAwake } from "./keep-awake.js";
 import { runPoolTurn } from "./pool-runtime.js";
 import { explicitLockPath } from "./workspace-lock.js";
@@ -62,6 +63,8 @@ type RunOutcome = {
   heldFor?: string | undefined;
   /** Documents the run made. They stay in the thread with the run. */
   documents?: BotAttachment[] | undefined;
+  /** The turn's feed lines. Kept with the thread entry. */
+  activity?: import("./bot-run-types.js").BotActivityItem[] | undefined;
   /** How the bot reached the reply. Kept with the thread entry. */
   timing?: BotTiming | undefined;
 };
@@ -83,6 +86,7 @@ function recordOutcome(
       ok: true,
       attachments: out.documents?.length ? out.documents : undefined,
       timing: out.timing,
+      activity: out.activity,
     });
     if (shouldNotifySchedule(undefined, text, true, sched.notifyOn)) {
       callbacks?.onResult?.(sched, text, true);
@@ -125,6 +129,23 @@ export async function executeSchedule(
   let failedTiming: BotTiming | undefined;
   const deltaPrompt = buildDeltaPrompt(threadId, sched.prompt);
   try {
+    // "Run on cloud" (BUILD_PLAN #27): the run takes the Cloud-mode path the choice makes, with its cap and lock. Off, no
+    // cloud input is read. Off also releases the thread's lock from an earlier on run, so turning it on picks afresh.
+    if (sched.runOnCloud !== true) releaseScheduledCloudPath(threadId);
+    const cloud =
+      sched.runOnCloud === true
+        ? await chooseScheduledCloudRun({
+            threadId,
+            text: deltaPrompt,
+            manualId: sched.model || bot?.model,
+            localOnly: bot?.localOnly === true,
+          })
+        : undefined;
+    if (cloud && !cloud.ok) throw new Error(cloud.note);
+    const cloudPath =
+      cloud && cloud.ok
+        ? { id: cloud.model.id, reason: `Cloud mode · ${cloud.reason} · scheduled run` }
+        : undefined;
     if (bot) {
       const result = await runBotTurn({
         bot: { ...bot, model: sched.model || bot.model },
@@ -135,6 +156,7 @@ export async function executeSchedule(
         onPeer: (p) => recordPeerAnswer(bot.id, p),
         holdForApproval: true,
         scheduled: true,
+        cloudPath,
       });
       if (!result.ok) {
         failedTiming = result.timing;
@@ -159,11 +181,13 @@ export async function executeSchedule(
     const repoPath = explicitLockPath();
     if (sched.mode === "repo" && !repoPath) throw new Error(NO_REPO_REASON);
     const approval = botApproval(undefined);
-    const picked = await selectBestBotModel({
-      prompt: deltaPrompt,
-      pinnedModel: sched.model,
-      tier: botReplyTier(undefined),
-    });
+    const picked = cloudPath
+      ? { modelId: cloudPath.id, reason: cloudPath.reason }
+      : await selectBestBotModel({
+          prompt: deltaPrompt,
+          pinnedModel: sched.model,
+          tier: botReplyTier(undefined),
+        });
     if (sched.mode === "repo" && repoPath) {
       const wt = await runScheduledRepoWorktree({
         prompt: deltaPrompt,

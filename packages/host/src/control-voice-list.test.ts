@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { WebSocket } from "ws";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openText, proofFor, sealText, sessionKeyFor } from "@iris/relay-core";
 import { createControlHandler, VOICE_STATUS_MS, withinMs } from "./control.js";
 import { issueDeviceToken } from "./devices.js";
@@ -76,6 +76,20 @@ async function voiceReply(ws: FakeSocket, before: number, key: Uint8Array, timeo
 }
 
 describe("voice_engines_list", () => {
+  // Pairings append to pair-timing.jsonl under IRIS_HOME. Keep those writes out of the live Iris folder.
+  let savedHome: string | undefined;
+  let homeDir: string;
+  beforeEach(() => {
+    homeDir = mkdtempSync(join(tmpdir(), "iris-voice-home-"));
+    savedHome = process.env.IRIS_HOME;
+    process.env.IRIS_HOME = homeDir;
+  });
+  afterEach(() => {
+    if (savedHome === undefined) delete process.env.IRIS_HOME;
+    else process.env.IRIS_HOME = savedHome;
+    rmSync(homeDir, { recursive: true, force: true });
+  });
+
   it("answers with the engines and their state", async () => {
     probe.hang = false;
     const root = mkdtempSync(join(tmpdir(), "iris-voice-list-"));

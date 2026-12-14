@@ -300,3 +300,35 @@ describe("unified chat after New chat", () => {
     invalidateChatView();
   });
 });
+
+describe("unified chat branch points", () => {
+  it("marks a reply that has a message id with the leg and the id to branch from", () => {
+    const root = mkdtempSync(join(tmpdir(), "iris-unified-branch-"));
+    dirs.push(root);
+    process.env.IRIS_HOME = root;
+    process.env.CURSOR_PROJECTS_DIR = join(root, "none-cursor");
+    process.env.ANTIGRAVITY_BRAIN_DIR = join(root, "none-brain");
+    process.env.CLAUDE_PROJECTS_DIR = join(root, "none-claude");
+    mkdirSync(join(root, "chats", "default"), { recursive: true });
+    const ts = Date.parse("2026-12-05T18:00:00Z");
+    writeFileSync(
+      join(root, "chats", "default", "turns.jsonl"),
+      [
+        JSON.stringify({ leg: "antigravity", role: "user", text: "Plan it", ts }),
+        JSON.stringify({
+          leg: "antigravity",
+          role: "assistant",
+          text: "Plan ready",
+          ts: ts + 1,
+          messageId: "m-9",
+        }),
+        JSON.stringify({ leg: "claude", role: "assistant", text: "Other reply", ts: ts + 2 }),
+      ].join("\n") + "\n",
+    );
+    const items = buildUnifiedChat().items;
+    const reply = items.find((i) => i.body === "Plan ready")!;
+    expect(reply.branch).toEqual({ leg: "antigravity", atMessageId: "m-9" });
+    expect(items.find((i) => i.body === "Other reply")!.branch).toBeUndefined();
+    expect(items.find((i) => i.k === "human")!.branch).toBeUndefined();
+  });
+});

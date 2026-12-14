@@ -26,10 +26,12 @@ describe("Settings no longer carries what has a home elsewhere", () => {
     expect(settings).not.toMatch(/onBots|onDiff|onNew/);
   });
 
-  it("keeps Costs and Import, each with a plain guide line and a current value", () => {
-    expect(settings).toContain('["Costs", "leaderboard, cap, savings"');
+  it("keeps Budget, Leaderboard and Import, each with a plain guide line and a current value", () => {
+    expect(settings).toContain('["Budget", "monthly cap, cloud cap, quiet hours"');
+    expect(settings).toContain('["Leaderboard", "spend and usage by repo, chat and bot"');
     expect(settings).toContain('["Import", "pull CLIs, rules, MCP into Iris"');
-    expect(settings).toMatch(/row\("costs", "Costs", costsValue/);
+    expect(settings).toMatch(/row\("budget", "Budget", costsValue/);
+    expect(settings).toMatch(/row\("leaderboard", "Leaderboard"\)/);
     expect(settings).toMatch(/row\("import", "Import", importValue/);
   });
 });
@@ -91,10 +93,18 @@ describe("Chat tab shortcut strip", () => {
   });
 
   it("wires each button to the sheet it names", () => {
-    expect(boot).toMatch(/"chatRepoBtn"\)\?\.addEventListener\("click", openRepoPicker\)/);
-    expect(boot).toMatch(/"chatHistoryBtn"\)\?\.addEventListener\("click", openHistory\)/);
-    expect(boot).toMatch(/"chatRoutingBtn"\)\?\.addEventListener\("click", openPresetPicker\)/);
-    expect(boot).toMatch(/"chatApprovalsBtn"\)\?\.addEventListener\("click", openApprovalSheet\)/);
+    expect(boot).toMatch(
+      /"chatRepoBtn"\)\?\.addEventListener\("click", \(\) => \{\s*closeChatSettingsMenu\(\);\s*openRepoPicker\(\);/,
+    );
+    expect(boot).toMatch(
+      /"chatHistoryBtn"\)\?\.addEventListener\("click", \(\) => \{\s*closeChatSettingsMenu\(\);\s*openHistory\(\);/,
+    );
+    expect(boot).toMatch(
+      /"chatRoutingBtn"\)\?\.addEventListener\("click", \(\) => \{\s*closeChatSettingsMenu\(\);\s*openPresetPicker\(\);/,
+    );
+    expect(boot).toMatch(
+      /"chatApprovalsBtn"\)\?\.addEventListener\("click", \(\) => \{\s*closeChatSettingsMenu\(\);\s*openApprovalSheet\(\);/,
+    );
   });
 
   it("styles the strip like the Files strip and keeps it from growing", () => {

@@ -1,3 +1,4 @@
+import os from "node:os";
 import path from "node:path";
 import { defineConfig } from "vitest/config";
 
@@ -33,5 +34,9 @@ export default defineConfig({
     environment: "node",
     // Tests that spawn git or a CLI fake can pass the 5 s default while every core runs the full suite (Windows).
     testTimeout: 15_000,
+    // Left at the default (one worker per core less one), the full run starves its own socket tests on a wide
+    // machine: 31 workers on 32 cores made the pairing tests miss their 15 s limit. Half the cores, capped at 12,
+    // keeps the run as fast (about 84 s either way) and the pairing tests stable.
+    maxWorkers: Math.min(12, Math.max(2, Math.floor(os.availableParallelism() / 2))),
   },
 });

@@ -319,8 +319,12 @@ export function renderChat(items, itemsEl, emptyEl, opts = {}) {
         ? `<button type="button" class="rewindTurnBtn" data-open-artifact title="Open artifact preview & export">◫ Preview / Export</button>`
         : "";
       const regenBtn = `<button type="button" class="rewindTurnBtn" data-regen-msg title="Regenerate response">↻ Regen</button>`;
+      // A reply the host says this chat can branch from: a new chat starts from it.
+      const branchBtn = opts.canBranchItem?.(it)
+        ? `<button type="button" class="rewindTurnBtn" data-branch-from="${esc(it.branch.atMessageId)}" data-branch-leg="${esc(it.branch.leg)}" title="Branch this chat into a new one that starts from this reply">⑂ Branch</button>`
+        : "";
       const chips = !busy && at === renderItems.length - 1 ? followUpChipsHtml() : "";
-      row.innerHTML = `${renderMetaBar({ ...meta, onToggleCondensed: opts.onToggleCondensed, condensed: opts.condensed })}<div class="assistant assistantBody">${renderAgentMarkdown(meta.body)}</div><div class="msgActions">${regenBtn}${artBtn}</div>${chips}${at === escalateAt ? escalateButtonHtml() : ""}`;
+      row.innerHTML = `${renderMetaBar({ ...meta, onToggleCondensed: opts.onToggleCondensed, condensed: opts.condensed })}<div class="assistant assistantBody">${renderAgentMarkdown(meta.body)}</div><div class="msgActions">${regenBtn}${branchBtn}${artBtn}</div>${chips}${at === escalateAt ? escalateButtonHtml() : ""}`;
       row.dataset.rawBody = meta.body || "";
     }
     if (it.k !== "tool") bindMessageCopy(row, meta.body);

@@ -2,7 +2,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { agyVersionWarning } from "@iris/usage";
+import { agyAcpVersionWarning, agyVersionWarning } from "@iris/usage";
 
 const ROOT = join(import.meta.dirname, "..", "..", "..");
 
@@ -41,7 +41,8 @@ export function setupLeg(id: string): string {
     if (!existsSync(script)) return "start-antigravity.ps1 is missing";
     launch(script, []);
     const status = "Restarting Antigravity on port 9000";
-    const warning = agyVersionWarning(agyVersionText());
+    const version = agyVersionText();
+    const warning = agyVersionWarning(version) ?? agyAcpVersionWarning(version);
     return warning ? `${status}. ${warning}` : status;
   }
   if (id === "claude") {

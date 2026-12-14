@@ -63,6 +63,27 @@ describe("connector tool offers", () => {
     expect(needsPhoneApproval("ask", botToolKind("calendar_add_event"))).toBe(true);
     expect(needsPhoneApproval("auto", botToolKind("calendar_add_event"))).toBe(true);
   });
+
+  // BUILD_PLAN #34 (decided 2026-12-12): a write that reaches another person or service asks at Auto
+  // and Ask. An unsent local draft is an edit, so it asks at Ask only. A write tool not yet in the
+  // map (GitHub comments and PRs, Slack and Teams posts, Notion and Linear edits) counts as other.
+  it("asks at Auto for an outgoing write, and leaves an unsent draft to Ask", () => {
+    expect(needsPhoneApproval("auto", botToolKind("mail_draft"))).toBe(false);
+    expect(needsPhoneApproval("auto", botToolKind("calendar_add_event"))).toBe(true);
+    for (const name of [
+      "github_comment",
+      "github_pr_create",
+      "slack_post",
+      "teams_post",
+      "notion_edit",
+      "linear_edit",
+    ]) {
+      expect(botToolKind(name), name).toBe("other");
+      expect(needsPhoneApproval("auto", botToolKind(name)), name).toBe(true);
+      expect(needsPhoneApproval("ask", botToolKind(name)), name).toBe(true);
+      expect(needsPhoneApproval("turbo", botToolKind(name)), name).toBe(false);
+    }
+  });
 });
 
 describe("runConnectorTool", () => {
@@ -93,6 +114,57 @@ describe("runConnectorTool", () => {
     );
     expect(out).toContain("Team sync");
     expect(out).toContain("continuum");
+  });
+
+  it("shows each occurrence of a recurring Continuum event and how old the sync is", async () => {
+    const icsPath = join(home, "continuum.ics");
+    writeFileSync(
+      icsPath,
+      [
+        "BEGIN:VCALENDAR",
+        "BEGIN:VEVENT",
+        "SUMMARY:Standup",
+        "DTSTART:20261208T090000",
+        "DTEND:20261208T093000",
+        "RRULE:FREQ=DAILY;COUNT=5",
+        "END:VEVENT",
+        "END:VCALENDAR",
+      ].join("\r\n"),
+    );
+    writeFileSync(`${icsPath}.meta.json`, JSON.stringify({ lastSyncedAt: "2026-12-10T11:30:00" }));
+    writeConnectors({ continuum: { icsPath } });
+    const now = new Date("2026-12-10T12:00:00");
+    const out = await runConnectorTool(
+      "calendar_events",
+      { source: "continuum", days: 7 },
+      { fetch: noFetch, now },
+    );
+    expect(out.match(/Standup/g)).toHaveLength(2);
+    expect(out).toContain("Continuum last synced 30 min ago.");
+  });
+
+  it("warns that Continuum events may be stale when the sync is old", async () => {
+    const icsPath = join(home, "continuum.ics");
+    writeFileSync(
+      icsPath,
+      [
+        "BEGIN:VCALENDAR",
+        "BEGIN:VEVENT",
+        "SUMMARY:Review",
+        "DTSTART:20261211T140000",
+        "END:VEVENT",
+        "END:VCALENDAR",
+      ].join("\r\n"),
+    );
+    writeFileSync(`${icsPath}.meta.json`, JSON.stringify({ lastSyncedAt: "2026-12-09T12:00:00" }));
+    writeConnectors({ continuum: { icsPath } });
+    const out = await runConnectorTool(
+      "calendar_events",
+      { source: "continuum", days: 7 },
+      { fetch: noFetch, now: new Date("2026-12-10T12:00:00") },
+    );
+    expect(out).toContain("Review");
+    expect(out).toMatch(/so events may be out of date/);
   });
 
   it("reads Google Calendar with the stored token", async () => {
@@ -191,5 +263,117 @@ describe("runConnectorTool", () => {
     const out = await runConnectorTool("gmail_search", { query: "x" }, { fetch: f });
     expect(out).toMatch(/403/);
     expect(out).not.toContain("tok-leak-check");
+  });
+});
+
+// BUILD_PLAN #7 (write approvals decided 2026-12-12). The bot run asks the owner before a GitHub write
+// at Ask and Auto (pool-runtime); at Turbo it runs without asking. The connector's own hold is cleared
+// in the same call, so the owner is asked once, not twice.
+describe("GitHub writes for bots", () => {
+  it("offers the comment and pull request tools, and counts them as outgoing writes", () => {
+    const offered = new Set(BOT_TOOLS.map((t) => t.function.name));
+    expect(offered.has("github_comment")).toBe(true);
+    expect(offered.has("github_pr_create")).toBe(true);
+    expect(botToolKind("github_comment")).toBe("other");
+    expect(botToolKind("github_pr_create")).toBe("other");
+    expect(needsPhoneApproval("ask", botToolKind("github_comment"))).toBe(true);
+    expect(needsPhoneApproval("auto", botToolKind("github_pr_create"))).toBe(true);
+    expect(needsPhoneApproval("turbo", botToolKind("github_pr_create"))).toBe(false);
+  });
+
+  it("posts a comment on a pull request through gh", async () => {
+    const calls: string[][] = [];
+    const out = await runConnectorTool(
+      "github_comment",
+      { kind: "pr", repo: "o/r", number: 7, body: "Looks good" },
+      {
+        githubRunner: async (args) => {
+          calls.push([...args]);
+          return "https://github.com/o/r/pull/7#issuecomment-1\n";
+        },
+      },
+    );
+    expect(out).toBe("Comment posted: https://github.com/o/r/pull/7#issuecomment-1");
+    expect(calls).toEqual([["pr", "comment", "7", "--repo", "o/r", "--body", "Looks good"]]);
+  });
+
+  it("opens a pull request through gh from the named branches", async () => {
+    const calls: string[][] = [];
+    const out = await runConnectorTool(
+      "github_pr_create",
+      { repo: "o/r", base: "main", head: "feature/x", title: "Add X", body: "Why" },
+      {
+        githubRunner: async (args) => {
+          calls.push([...args]);
+          return "https://github.com/o/r/pull/9\n";
+        },
+      },
+    );
+    expect(out).toBe("Pull request opened: https://github.com/o/r/pull/9");
+    expect(calls).toEqual([
+      [
+        "pr",
+        "create",
+        "--repo",
+        "o/r",
+        "--base",
+        "main",
+        "--head",
+        "feature/x",
+        "--title",
+        "Add X",
+        "--body",
+        "Why",
+      ],
+    ]);
+  });
+
+  it("refuses a bad kind, repo, number or branch before gh runs", async () => {
+    const runner = async (): Promise<string> => {
+      throw new Error("gh should not run");
+    };
+    const deps = { githubRunner: runner };
+    expect(
+      await runConnectorTool(
+        "github_comment",
+        { kind: "gist", repo: "o/r", number: 3, body: "x" },
+        deps,
+      ),
+    ).toMatch(/kind must be pr or issue/);
+    expect(
+      await runConnectorTool(
+        "github_comment",
+        { kind: "issue", repo: "not a repo", number: 3, body: "x" },
+        deps,
+      ),
+    ).toMatch(/invalid repo name/);
+    expect(
+      await runConnectorTool(
+        "github_comment",
+        { kind: "issue", repo: "o/r", number: 0, body: "x" },
+        deps,
+      ),
+    ).toMatch(/invalid number/);
+    expect(
+      await runConnectorTool(
+        "github_pr_create",
+        { repo: "o/r", base: "-x", head: "y", title: "t", body: "b" },
+        deps,
+      ),
+    ).toMatch(/invalid base branch/);
+  });
+
+  it("reports a gh failure without echoing the comment body", async () => {
+    const out = await runConnectorTool(
+      "github_comment",
+      { kind: "issue", repo: "o/r", number: 3, body: "secret-body-text" },
+      {
+        githubRunner: async () => {
+          throw new Error("gh: HTTP 403");
+        },
+      },
+    );
+    expect(out).toMatch(/HTTP 403/);
+    expect(out).not.toContain("secret-body-text");
   });
 });

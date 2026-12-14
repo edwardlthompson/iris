@@ -159,14 +159,14 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: "24.22.3"
+          node-version: "24.24.0"
           cache: npm
           cache-dependency-path: |
             examples/web/package-lock.json
             examples/node/package-lock.json
       - uses: astral-sh/setup-uv@v7
         with:
-          version: "0.13.10"
+          version: "0.13.15"
           enable-cache: true
       - uses: actions/setup-java@v6
         with:
@@ -260,7 +260,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: "24.22.3"
+          node-version: "24.24.0"
           cache: npm
           cache-dependency-path: examples/web/package-lock.json
       - run: npm ci --ignore-scripts
@@ -307,7 +307,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
         with:
-          version: "0.13.10"
+          version: "0.13.15"
           enable-cache: true
       - run: uv sync --locked --all-extras
       - run: uv run ruff check .
@@ -336,7 +336,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: "24.22.3"
+          node-version: "24.24.0"
           cache: npm
           cache-dependency-path: examples/node/package-lock.json
       - run: npm ci --ignore-scripts
@@ -360,11 +360,11 @@ jobs:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
         with:
-          version: 12.28.0
+          version: 12.29.0
       - uses: actions/setup-node@v7
         with:
           # Template pin (see tests/test_node_pin.py). Product engines remain >=22.
-          node-version: "24.22.3"
+          node-version: "24.24.0"
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint

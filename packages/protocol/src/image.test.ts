@@ -63,3 +63,24 @@ describe("image protocol", () => {
     expect(() => ImageJobSchema.parse({ ...base, model: "D:\\models\\x.safetensors" })).toThrow();
   });
 });
+
+describe("style reference op", () => {
+  it("is an op an engine can declare", () => {
+    const engine = {
+      id: "comfy",
+      kind: "local",
+      models: [],
+      ops: ["generate", "style"],
+      contentModes: ["safe"],
+      dialect: "tags",
+      sizes: [{ width: 1024, height: 1024 }],
+    };
+    expect(EngineInfoSchema.parse(engine).ops).toEqual(["generate", "style"]);
+  });
+
+  it("needs a reference picture, as img2img does", () => {
+    const base = { prompt: "a fox", width: 512, height: 512 };
+    expect(() => ImageJobSchema.parse({ ...base, op: "style" })).toThrow();
+    expect(ImageJobSchema.parse({ ...base, op: "style", inputImageId: "img1" }).op).toBe("style");
+  });
+});

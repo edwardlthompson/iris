@@ -20,6 +20,8 @@ export type ChatItem = {
   project?: string;
   time?: string;
   ts?: number;
+  /** A reply the chat can branch from: the leg that wrote it and the message to fork at. */
+  branch?: { leg: string; atMessageId: string };
 };
 export type ConversationRef = {
   id: string;

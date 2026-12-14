@@ -14,7 +14,8 @@ describe("smart-triage (2-step routing)", () => {
               message: {
                 content: JSON.stringify({
                   category: "aa_terminal_bench",
-                  tier: "savings",
+                  difficulty: 1,
+                  deepest: false,
                   rewrittenPrompt:
                     "Stage modified files, commit with a conventional message, push to main, and create the release.",
                   reason: "Routine git commit/push/release task fits Savings + Terminal-Bench.",
@@ -33,6 +34,8 @@ describe("smart-triage (2-step routing)", () => {
     });
     expect(triage.usedLlm).toBe(true);
     expect(triage.category).toBe("aa_terminal_bench");
+    expect(triage.difficulty).toBe(1);
+    expect(triage.deepest).toBe(false);
     expect(triage.tier).toBe("savings");
     expect(triage.rewrittenPrompt).toContain("conventional message");
   });
@@ -92,7 +95,7 @@ describe("smart-triage (2-step routing)", () => {
               message: {
                 content: JSON.stringify({
                   category: "aa_coding_agent",
-                  tier: "balanced",
+                  difficulty: 3,
                   rewrittenPrompt: "Locate and fix the gallery image loader bug and run checks.",
                   reason: "Bug fix in coding agent.",
                 }),
@@ -111,6 +114,85 @@ describe("smart-triage (2-step routing)", () => {
     });
     expect(triage.usedLlm).toBe(true);
     expect(seenSystem).toContain("Turbo (YOLO)");
+  });
+
+  it("asks for a difficulty 1-5 and a deepest flag, not a tier", async () => {
+    let seenSystem = "";
+    const mockFetch = async (_url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body || "{}")) as {
+        messages?: Array<{ content?: string }>;
+      };
+      seenSystem = body.messages?.[0]?.content || "";
+      return new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  category: "aa_math",
+                  difficulty: 5,
+                  deepest: true,
+                  rewrittenPrompt: "Prove the bound.",
+                }),
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    };
+    const triage = await smartTriagePrompt({
+      text: "Prove this bound for the sequence of partial sums.",
+      apiKey: "vn_test",
+      fetchImpl: mockFetch as unknown as typeof fetch,
+    });
+    expect(seenSystem).toContain('"difficulty"');
+    expect(seenSystem).not.toContain('one of ["savings"');
+    expect(triage).toMatchObject({ difficulty: 5, deepest: true, tier: "expensive" });
+  });
+
+  it("maps a difficulty of 4 to Expensive without making it the dearest rung", async () => {
+    const mockFetch = async () =>
+      new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  category: "aa_reasoning",
+                  difficulty: 4,
+                  deepest: false,
+                  rewrittenPrompt: "Explain the design.",
+                }),
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    const triage = await smartTriagePrompt({
+      text: "Explain the trade-offs of this distributed design.",
+      apiKey: "vn_test",
+      fetchImpl: mockFetch as unknown as typeof fetch,
+    });
+    expect(triage).toMatchObject({ difficulty: 4, deepest: false, tier: "expensive" });
+  });
+
+  it("picks the cheapest flash triage model that scores at least 25", () => {
+    const ladder = {
+      aa_coding_agent: {
+        [canonicalModelKey("venice/gemini-3-8-flash")]: 42,
+        [canonicalModelKey("venice/deepseek-v4-1-flash")]: 20,
+        [canonicalModelKey("venice/openai-gpt-4o-mini-2024-07-18")]: 25,
+      },
+    };
+    const model = pickBenchmarkTriageModel(ladder, [
+      "venice/gemini-3-8-flash",
+      "venice/deepseek-v4-1-flash",
+      "venice/openai-gpt-4o-mini-2024-07-18",
+    ]);
+    // Deepseek is the cheapest but scores under 25, so the next cheapest that qualifies is picked.
+    expect(model).toBe("gemini-3-8-flash");
   });
 
   it("picks the highest AA-benchmarked triage model and floors coding tasks to balanced", async () => {
@@ -138,7 +220,7 @@ describe("smart-triage (2-step routing)", () => {
               message: {
                 content: JSON.stringify({
                   category: "aa_coding_agent",
-                  tier: "savings",
+                  difficulty: 1,
                   rewrittenPrompt: "Fix the gallery image loader bug across phone and host.",
                   reason: "Bug fix.",
                 }),
@@ -153,6 +235,7 @@ describe("smart-triage (2-step routing)", () => {
       apiKey: "vn_test",
       fetchImpl: mockFetch as unknown as typeof fetch,
     });
-    expect(triage.tier).toBe("balanced");
+    // A coding task of 30+ characters is floored to difficulty 2, which is Balanced.
+    expect(triage).toMatchObject({ difficulty: 2, tier: "balanced" });
   });
 });

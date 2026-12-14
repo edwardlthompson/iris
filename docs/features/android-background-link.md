@@ -39,6 +39,7 @@
 - It tries the host rungs in order (tunnel, LAN, adb loopback), rotates on failure, backs off after a full cycle, reconnects on network change, and sends a ping every 20 s.
 - The ongoing “Host connection” notice includes a **Disconnect** action; `LinkBootReceiver` restarts from saved prefs after `BOOT_COMPLETED` / `MY_PACKAGE_REPLACED`.
 - It reconnects only when its configuration changes; a start with the same configuration leaves a live socket alone.
+- A watchdog alarm (`LinkWatchdogReceiver`) is set every 10 minutes while paired, and cancelled on Disconnect. When the service is not running it restarts the link from saved pairing. It re-arms before it starts, so one refused start does not end the chain. Device-tested on 2026-12-13: the link stayed up through 11 minutes of screen-off on both test phones, and the phone's watchdog fired and re-armed during the sleep (inferred from the alarm schedule). The isolated restart path is not tested (board row 72).
 - The host sends its current rungs with `paired`. The phone and the service save them, so a changed tunnel URL (a quick tunnel changes on every cloudflared restart) reaches the phone the next time it connects on any rung.
 - The Android bundle's `pair-code.json` is never read as live: it is a build-time snapshot and can hold a dead tunnel URL.
 - `onboarding.js` asks for notification permission and the battery "Unrestricted" exemption after the first pairing, and from Settings → Permissions.

@@ -63,6 +63,7 @@ function formatItem(ev: UnifiedEvent): ChatItem {
     ...(ev.project ? { project: ev.project } : {}),
     ...(time ? { time } : {}),
     ts: ev.ts,
+    ...(ev.branch ? { branch: ev.branch } : {}),
   };
 }
 
@@ -110,6 +111,7 @@ export function buildUnifiedChat(since = 0): { id: string; title: string; items:
     if (!hit) continue;
     if (hit.model) ev.model = hit.model;
     if (hit.effort) ev.effort = hit.effort;
+    if (hit.branch) ev.branch = hit.branch;
   }
   const seen = new Set(ideEvents.map((e) => normKey(e.k, e.t)));
   const extra = irisEvents.filter((e) => !seen.has(normKey(e.k, e.t)));

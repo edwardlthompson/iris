@@ -1,5 +1,7 @@
+import { EventEmitter } from "node:events";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  admitPendingSocket,
   clientAddress,
   createFailureLimiter,
   createPendingGate,
@@ -110,5 +112,42 @@ describe("control gate: unauthenticated sockets", () => {
     vi.advanceTimersByTime(20_000);
     expect(closed).toEqual([]);
     expect(gate.size()).toBe(0);
+  });
+});
+
+describe("control gate: a socket that closes before it pairs", () => {
+  it("gives its slot back at once, so a phone that retries cannot lock the others out", () => {
+    const gate = createPendingGate({ max: 5, idleMs: 10_000 });
+    const socks = Array.from({ length: 6 }, () => new EventEmitter());
+    for (let i = 0; i < 5; i++) {
+      expect(admitPendingSocket(gate, socks[i]!, () => {})).toBe(true);
+    }
+    socks[0]!.emit("close");
+    expect(admitPendingSocket(gate, socks[5]!, () => {})).toBe(true);
+    expect(gate.size()).toBe(5);
+  });
+
+  it("still refuses while five sockets are open, and reports each refusal", () => {
+    const gate = createPendingGate({ max: 5, idleMs: 10_000 });
+    const socks = Array.from({ length: 6 }, () => new EventEmitter());
+    const refusals: number[] = [];
+    for (let i = 0; i < 5; i++) {
+      admitPendingSocket(
+        gate,
+        socks[i]!,
+        () => {},
+        () => refusals.push(i),
+      );
+    }
+    expect(
+      admitPendingSocket(
+        gate,
+        socks[5]!,
+        () => {},
+        () => refusals.push(5),
+      ),
+    ).toBe(false);
+    expect(refusals).toEqual([5]);
+    expect(gate.size()).toBe(5);
   });
 });

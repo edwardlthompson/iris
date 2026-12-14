@@ -92,6 +92,8 @@ See [`docs/help/LOCAL_AGENT.md`](help/LOCAL_AGENT.md): Provider = Ollama, model 
 
 Same GUI steps with base URL `http://127.0.0.1:1234/v1` and the same GUI dummy string.
 
+Use **LM Studio >= 0.4.16**. Earlier builds are affected by [CVE-2026-133995](https://nvd.nist.gov/vuln/detail/CVE-2026-133995) (CVSS 9.8): an unvalidated MCP tool schema can lead to remote code execution. Keep the server on loopback only.
+
 ## Never
 
 - GitHub Actions secrets for this path

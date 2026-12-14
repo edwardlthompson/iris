@@ -50,7 +50,8 @@ describe("Settings → About", () => {
   it("has an About row with the version, opening the About sheet", () => {
     expect(sheet).toContain('row("about", "About", aboutValue)');
     expect(sheet).toContain("about: onAbout,");
-    expect(boot).toContain("onAbout: () => showAboutSheet(updates)");
+    expect(boot).toContain("showAboutSheet(updates, {");
+    expect(boot).toContain("onReleaseWatch: setReleaseWatch");
     expect(ui).toContain("`v${APP_VERSION} · UI ${UI_VERSION}`");
   });
 

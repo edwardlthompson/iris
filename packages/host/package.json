@@ -24,6 +24,7 @@
     "@iris/adapter-acp": "workspace:*",
     "@iris/adapter-antigravity": "workspace:*",
     "@iris/adapter-claude": "workspace:*",
+    "@iris/adapter-cloud": "workspace:*",
     "@iris/adapter-cursor": "workspace:*",
     "@iris/ledger": "workspace:*",
     "@iris/pool": "workspace:*",

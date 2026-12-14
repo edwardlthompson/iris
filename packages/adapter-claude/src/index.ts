@@ -27,6 +27,7 @@ export {
   usageUserAgent,
   refreshUsageUserAgent,
   pingClaudeUsage,
+  cachedClaudeUsage,
   type ClaudeUsageReading,
   type ClaudeUsageSnapshot,
 } from "./oauth-usage.js";

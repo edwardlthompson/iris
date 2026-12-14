@@ -84,6 +84,9 @@ const BOT_TOOL_KINDS = new Map<string, ToolKind>([
   ["github_items", "read"],
   ["mail_draft", "edit"],
   ["calendar_add_event", "other"],
+  // A GitHub comment or a new PR is visible to others, so it asks at Ask and Auto (BUILD_PLAN #7).
+  ["github_comment", "other"],
+  ["github_pr_create", "other"],
 ]);
 
 /** The tool kind of one bot tool, by name. A name the map does not know counts as other. */

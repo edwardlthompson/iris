@@ -119,6 +119,7 @@ def check_repo(root: Path) -> list[str]:
         if name not in allowed:
             errors.append(f"allowlist must include {name}")
     data = load_allowlist(root)
+    banned = {str(x).lower() for x in data.get("banned") or []}
     if "depsonar" not in (data.get("packages") or {}):
         errors.append("allowlist packages must pin depsonar")
     if "ghcr.io/github/github-mcp-server" not in (data.get("images") or {}):
@@ -127,6 +128,8 @@ def check_repo(root: Path) -> list[str]:
     for pkg in ("@modelcontextprotocol/server-filesystem", "mcp-server-git", "mcp-server-fetch"):
         if pkg not in optional:
             errors.append(f"optional_min_pins must include {pkg}")
+    if "zotero-mcp-server" not in banned:
+        errors.append("banned must include compromised zotero-mcp-server (MAL-2026-21771)")
     if "decide" not in (root / ".cursor" / "hooks" / "mcp_audit.py").read_text(encoding="utf-8"):
         errors.append("mcp_audit.py must enforce the allowlist")
     errors.extend(check_examples(root))

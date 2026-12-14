@@ -14,6 +14,8 @@ export type SignInCheck =
       signedInText: string;
       notSignedInText: string | null;
     }
+  /** Runs `<tool> <args>` and reads the exit code: 0 means signed in. */
+  | { kind: "exit"; args: readonly string[] }
   /** A session can be created over the tool's ACP server. */
   | { kind: "acp" }
   /** A credentials file exists under the home folder. */
@@ -35,6 +37,8 @@ export type CliCatalogEntry = {
   /** Arguments that open the tool's sign-in, or null when the tool has no sign-in step. */
   signInArgs: readonly string[] | null;
   signInCheck: SignInCheck | null;
+  /** The oldest version Iris supports for sign-in, or null when any version works. */
+  minVersion?: string;
   /** The tool's ACP server, which Iris talks to, or null when there is none. */
   acp: { args: readonly string[]; authMethod: string | null } | null;
   signInCommand: string | null;
@@ -79,10 +83,11 @@ export const CLI_CATALOG: readonly CliCatalogEntry[] = [
     },
     installSource: "antigravity.google",
     versionArgs: ["--version"],
-    signInArgs: [],
-    signInCheck: { kind: "acp" },
+    signInArgs: ["login"],
+    signInCheck: { kind: "exit", args: ["login", "--status"] },
+    minVersion: "1.5.28",
     acp: { args: ["acp"], authMethod: null },
-    signInCommand: "agy",
+    signInCommand: "agy login",
     signInNote: "Answer the setup questions. Then sign in with Google in the browser.",
     note: "",
     guide: "antigravity.google/docs/getting-started?tab=cli",

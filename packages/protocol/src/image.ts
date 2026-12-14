@@ -4,7 +4,7 @@ import { z } from "zod";
 export const ImageContentModeSchema = z.enum(["safe", "unrestricted"]);
 export type ImageContentMode = z.infer<typeof ImageContentModeSchema>;
 
-export const ImageOpSchema = z.enum(["generate", "img2img", "inpaint", "upscale"]);
+export const ImageOpSchema = z.enum(["generate", "img2img", "inpaint", "upscale", "style"]);
 export type ImageOp = z.infer<typeof ImageOpSchema>;
 
 /** How an engine wants its prompt written (see the dialect translator). */
@@ -57,7 +57,7 @@ export const ImageJobSchema = z
     count: z.number().int().min(1).max(8).default(1),
     op: ImageOpSchema.default("generate"),
     contentMode: ImageContentModeSchema.default("safe"),
-    /** Id of an image already stored on the host. Required for img2img, inpaint and upscale. */
+    /** Id of an image already stored on the host. Required for img2img, style, inpaint and upscale. */
     inputImageId: z.string().min(1).optional(),
     /** img2img: how far the picture may change, from 0 (keep the input) to 1 (replace it). The adapter defaults to 0.6. */
     strength: z.number().min(0).max(1).optional(),

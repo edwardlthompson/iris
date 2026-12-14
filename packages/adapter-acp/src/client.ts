@@ -8,6 +8,7 @@ import {
   type PermissionOption,
 } from "./permission.js";
 import type { Capabilities } from "@iris/protocol";
+import type { PromptBlock, PromptCapabilities } from "./media.js";
 import {
   advertisesQuota,
   isQuotaExceeded,
@@ -40,6 +41,7 @@ export type InitResult = {
   agentCapabilities?: {
     loadSession?: boolean;
     sessionCapabilities?: { fork?: unknown; [key: string]: unknown };
+    promptCapabilities?: PromptCapabilities;
     [key: string]: unknown;
   };
   authMethods?: Array<{ id: string; name?: string }>;
@@ -123,6 +125,17 @@ export class AcpClient extends EventEmitter {
     return view;
   }
 
+  /** What the agent accepts in a prompt beyond text (audio, embedded resources). Null until initialize. */
+  get agentPromptCapabilities(): PromptCapabilities | null {
+    return this.init?.agentCapabilities?.promptCapabilities ?? null;
+  }
+
+  /** The agent's self-reported name and version from initialize, for telling agent releases apart. */
+  get agentIdentity(): { name: string; version: string } | null {
+    const info = this.init?.agentInfo;
+    return info ? { name: info.name, version: info.version } : null;
+  }
+
   get agentSupportsLoad(): boolean {
     return this.init?.agentCapabilities?.loadSession === true;
   }
@@ -161,13 +174,17 @@ export class AcpClient extends EventEmitter {
     this.session = result ?? {};
   }
 
-  /** Branches an existing session: the agent copies its history into a new session and returns that id. */
-  async forkSession(sessionId: string, cwd: string): Promise<string> {
+  /**
+   * Branches an existing session: the agent copies its history into a new session and returns that id.
+   * With `messageId`, the copy stops after that step (Antigravity 1.5.28 and newer).
+   */
+  async forkSession(sessionId: string, cwd: string, messageId?: string | null): Promise<string> {
     this.requireInit();
     const result = (await this.rpc.request("session/fork", {
       sessionId,
       cwd,
       mcpServers: [],
+      ...(messageId ? { messageId } : {}),
     })) as SessionResult;
     if (!result?.sessionId) throw new Error("session/fork returned no sessionId");
     this.sessionId = result.sessionId;
@@ -194,11 +211,12 @@ export class AcpClient extends EventEmitter {
     });
   }
 
-  async prompt(text: string): Promise<PromptResult> {
+  /** Sends one prompt: the text block, then any extra blocks (media the agent advertised). */
+  async prompt(text: string, extra: PromptBlock[] = []): Promise<PromptResult> {
     this.requireSession();
     return (await this.rpc.request("session/prompt", {
       sessionId: this.sessionId,
-      prompt: [{ type: "text", text }],
+      prompt: [{ type: "text", text }, ...extra],
     })) as PromptResult;
   }
 

@@ -174,6 +174,27 @@ export function stepDown(t: Tuning): Tuning {
     : { ...t, fits: false, note: "Out of memory at the lowest settings." };
 }
 
+/**
+ * A job's size and count, held inside what a step-down remembered for its model. The longer side is capped to the
+ * remembered resolution (rounded to multiples of 64, as the engines do), and the count to the remembered batch size.
+ */
+export function applyLearnedCaps(
+  job: { width: number; height: number; count: number },
+  learned: LearnedSettings | undefined,
+): { width: number; height: number; count: number } {
+  if (!learned) return job;
+  const cap = learned.resolutionCap;
+  const top = Math.max(job.width, job.height);
+  let { width, height } = job;
+  if (cap && top > cap) {
+    const scale = cap / top;
+    const round64 = (n: number) => Math.max(64, Math.round((n * scale) / 64) * 64);
+    width = round64(job.width);
+    height = round64(job.height);
+  }
+  return { width, height, count: Math.max(1, Math.min(job.count, learned.batchSize)) };
+}
+
 /** The settings to remember after a step-down: where the next start should begin. */
 export function learnedFrom(stepped: Tuning): LearnedSettings {
   return {

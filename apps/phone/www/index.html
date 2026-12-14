@@ -24,8 +24,8 @@
       })();
     </script>
     <link rel="stylesheet" href="./css/themes.css?v=84" />
-    <link rel="stylesheet" href="./css/remote-a.css?v=86" />
-    <link rel="stylesheet" href="./css/remote-b.css?v=88" />
+    <link rel="stylesheet" href="./css/remote-a.css?v=87" />
+    <link rel="stylesheet" href="./css/remote-b.css?v=89" />
     <link rel="stylesheet" href="./css/live-feed.css?v=84" />
     <link rel="stylesheet" href="./css/iris-gate.css" />
     <link rel="stylesheet" href="./css/bots-tab.css" />
@@ -38,6 +38,7 @@
         <span class="connCore" aria-hidden="true"></span>
       </button>
       <span id="titleText" hidden>Connecting…</span>
+      <span id="cloudPill" class="cloudPill" hidden></span>
       <div class="seg" role="tablist" aria-label="Workspace views">
         <button type="button" id="tabChat" class="on" role="tab" aria-selected="true">Code</button>
         <button type="button" id="tabFiles" role="tab" aria-selected="false">Files</button>
@@ -51,6 +52,17 @@
         </svg>
       </button>
     </header>
+
+    <div id="unreachableBanner" class="unreachableBanner" role="alert" hidden>
+      <span id="unreachableText"></span>
+      <button type="button" id="unreachableSwitch" class="uxInlineBtn">Switch to Cloud</button>
+      <button type="button" id="unreachableStay" class="uxInlineBtn">Stay Local</button>
+    </div>
+    <div id="cloudBanner" class="cloudBanner" role="status" hidden></div>
+    <div id="cloudCapBanner" class="cloudBanner cloudCapBanner" role="status" hidden>
+      <span id="cloudCapText"></span>
+      <button type="button" id="cloudCapSwitch" class="uxInlineBtn">Switch to Local</button>
+    </div>
 
     <main>
       <section id="chatView" class="view active" aria-label="Code">
@@ -280,20 +292,22 @@
         <div class="csmHead">Coding Setup &amp; Controls</div>
         <div class="csmSection">
           <div class="csmLabel">Workspace &amp; Chat Controls</div>
-          <div id="chatTabStrip" role="toolbar" aria-label="Chat shortcuts" style="display:flex;flex-wrap:wrap;gap:6px">
+          <div id="chatTabStrip" role="toolbar" aria-label="Chat shortcuts">
             <button type="button" id="chatRepoBtn" class="iconTitleBtn" aria-label="Repo" title="Pick the repo Iris is locked to"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 7h5l2 2h11v10H3z"/></svg><span class="itLabel">Repo</span></button>
             <button type="button" id="chatHistoryBtn" class="iconTitleBtn" aria-label="History" title="Older chats in this repo"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span class="itLabel">History</span></button>
             <button type="button" id="chatRoutingBtn" class="iconTitleBtn" aria-label="Routing" title="Which leg a prompt goes to"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="8" r="2"/><path d="M6 7v10M18 10c0 4-6 3-12 7"/></svg><span class="itLabel">Routing</span></button>
             <button type="button" id="chatApprovalsBtn" class="iconTitleBtn" aria-label="Approvals" title="When a tool waits for your Allow"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg><span class="itLabel">Approvals</span></button>
-            <button type="button" id="quickActionsBtn" class="iconTitleBtn" aria-label="Pinned quick actions" aria-controls="quickMenu" aria-expanded="false">Pinned</button>
             <button type="button" id="revertTurnBtn" class="iconTitleBtn" hidden aria-label="Revert last turn" title="Revert last turn's file edits">Revert</button>
             <button type="button" id="chatCondensedBtn" class="iconTitleBtn" title="Toggle condensed view (prompt + final response only)">Condensed: Off</button>
             <span id="chatUsagePill" class="chatUsagePill" role="button" tabindex="0" title="Usage for this chat (tap for Costs)">0 turns</span>
           </div>
-            <div id="quickMenu" class="quickMenu" role="dialog" aria-label="Pinned quick actions" hidden>
-              <div class="qmHead">Pinned quick actions</div>
-              <div id="quickChips" aria-label="Saved quick actions"></div>
-            </div>
+        </div>
+        <div class="csmSection">
+          <div class="csmLabel">Workspace briefing</div>
+          <div class="csmRow">
+            <button type="button" id="codingBriefingBtn" class="iconTitleBtn">Show briefing</button>
+          </div>
+          <p class="csmHint">A summary of this workspace: what changed, the diffs and the checks. It appears in the chat.</p>
         </div>
         <div class="csmSection">
           <div class="csmLabel">Turn cap per chat</div>
@@ -375,6 +389,6 @@
     </div>
 
     <script type="module" src="./shell.js?v=85"></script>
-    <script type="module" src="./boot.js?v=92"></script>
+    <script type="module" src="./boot.js?v=93"></script>
   </body>
 </html>

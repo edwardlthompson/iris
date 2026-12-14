@@ -80,7 +80,6 @@
   .iconTitleBtn .itLabel { display: none; }
   #chatTabStrip .iconTitleBtn { padding: 5px 8px; min-width: 44px; justify-content: center; }
 }
-#quickActionsBtn.on { color: var(--link, #9cc8ff); }
 /* Error banner: shown above the footer when Iris catches an error. Report opens the issue sheet; × dismisses. */
 .errorBanner { position: fixed; left: 10px; right: 10px; top: calc(env(safe-area-inset-top, 0px) + 64px); z-index: 60; display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 12px; background: var(--panel, #252526); border: 1px solid var(--bad, #c33); color: var(--text, #eee); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); }
 .errorBanner[hidden] { display: none; }
@@ -93,33 +92,19 @@
 /* The dual pane toggle sits at the far right of the shortcut strip. */
 #chatTabStrip #tabPane { margin-left: auto; }
 
-/* The pinned quick actions menu: a card under the chat shortcut strip, opened from the pin button. */
-/* The strip and the menu share this block, so the menu hangs just below the strip. */
+/* The chat top bar holds the shortcut strip. */
 .chatTop {
   position: relative;
   flex: none;
   min-width: 0;
 }
-.quickMenu {
-  position: absolute;
-  left: 8px;
-  right: 8px;
-  top: 100%;
-  margin-top: 4px;
-  z-index: 20;
-  max-height: 45vh;
-  overflow-y: auto;
-  padding: 8px 10px;
-  border-radius: 10px;
-  background: var(--panel, #252526);
-  border: 1px solid var(--line, #3c3c40);
-  box-shadow: 0 8px 24px #0008;
-}
-.quickMenu[hidden] { display: none; }
-/* Inside the Coding Setup popup the menu opens in the flow, under the chat shortcut strip. */
-.chatSettingsMenu .quickMenu { position: static; max-height: none; margin: 8px 0 0; box-shadow: none; }
-.quickMenu .qmHead { font-size: 12px; color: var(--muted, #999); margin-bottom: 6px; }
-.quickMenu #quickChips { flex-wrap: wrap; overflow: visible; padding: 0; }
+/* Full-screen Coding Setup: the shortcut strip wraps onto as many rows as it needs instead of a clipped 48px scroll row, and every button shows its title. */
+.chatSettingsMenu #chatTabStrip { height: auto; flex-wrap: wrap; overflow: visible; gap: 8px; padding: 0; background: none; border: 0; align-items: stretch; }
+.chatSettingsMenu #chatTabStrip button { min-height: 44px; }
+.chatSettingsMenu #chatTabStrip .iconTitleBtn { padding: 8px 12px; justify-content: flex-start; }
+.chatSettingsMenu #chatTabStrip .iconTitleBtn .itLabel { display: inline; }
+.chatSettingsMenu #chatTabStrip .chatUsagePill { align-self: center; }
+.chatSettingsMenu #chatSkillsList { max-height: none !important; overflow: visible !important; }
   #chatTabStrip .val { margin-left: 6px; color: var(--muted, #aaa); max-width: 110px; overflow: hidden; text-overflow: ellipsis; display: inline-block; vertical-align: bottom; }
   #paneLiveBtn.on { background: #143d2b; border-color: #2ea043; color: var(--ok, #7ee787); font-weight: 650; }
   #paneLiveView { display: none; flex: 1; flex-direction: column; min-height: 0; background: #16181c; }

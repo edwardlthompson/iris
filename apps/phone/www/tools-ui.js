@@ -1,5 +1,5 @@
 /** Composer tool sheets: Legs, History, Preset, Model, Usage. */
-import { agDialLabel } from "./ag-dial.js";
+import { agDialIndicators, agDialLabel } from "./ag-dial.js";
 import { closeButtonHtml } from "./close-button.js";
 import { manualModels } from "./model-picker.js";
 import { cleanDisabledTiers, tierChecklist, toggleTier } from "./routing-tiers-model.js";
@@ -525,12 +525,10 @@ export function showRepoSheet(repos, currentPath, { onPick } = {}) {
 export function showPresetSheet(current, { onPick, disabledTiers = [], onTiers } = {}) {
   let off = cleanDisabledTiers(disabledTiers);
   const paint = () => {
-    const modes = PRESETS.filter((p) => p.id === "auto" || p.id === "manual")
-      .map((p) => {
-        const cur = p.id === current ? " cur" : "";
-        return `<button type="button" class="opt${cur}" data-preset="${p.id}"><span class="lbl">${p.label}<span class="sub">${p.hint}</span></span></button>`;
-      })
-      .join("");
+    const modes = PRESETS.map((p) => {
+      const cur = p.id === current ? " cur" : "";
+      return `<button type="button" class="opt${cur}" data-preset="${p.id}"><span class="lbl">${p.label}<span class="sub">${p.hint}</span></span></button>`;
+    }).join("");
     const tiers = tierChecklist(off)
       .map((t) => {
         const note = t.last ? `${t.hint} · keep at least one on` : t.hint;
@@ -763,6 +761,7 @@ export function renderUsageBar(el, usage, { onOpen } = {}) {
         : n7 == null
           ? `${p.name || p.label}: no meter`
           : `${p.name || p.label}: ${n7}% left`;
+      const tip = [title, ...agDialIndicators(p)].join("\n");
       const nums = kept
         ? esc(staleLabel(p.asOf, Date.now()))
         : usd != null
@@ -774,7 +773,7 @@ export function renderUsageBar(el, usage, { onOpen } = {}) {
           ? `<span class="uSep">—</span><span class="uSep">/</span><span class="${c7.cls}">${n7}</span>`
           : `<span class="${c5.cls}">${n5}</span><span class="uSep">/</span><span class="${c7.cls}">${n7}</span>`
         : `<span class="${c7.cls}">${n7}%</span>`;
-      return `<button type="button" class="uChip${p.stale ? " uStale ringStale" : ""}" data-usage-chip="${esc(g.key)}" title="${esc(title)}" aria-label="${esc(title)}">${appMark(g.mark)}${quotaRingSvg(n5, n7, h5Dis)}<span class="uMeta"><span class="uName">${esc(g.label)}</span><span class="uNums">${nums}</span></span></button>`;
+      return `<button type="button" class="uChip${p.stale ? " uStale ringStale" : ""}" data-usage-chip="${esc(g.key)}" title="${esc(tip)}" aria-label="${esc(tip)}">${appMark(g.mark)}${quotaRingSvg(n5, n7, h5Dis)}<span class="uMeta"><span class="uName">${esc(g.label)}</span><span class="uNums">${nums}</span></span></button>`;
     })
     .join("");
   el.onclick = (ev) => {

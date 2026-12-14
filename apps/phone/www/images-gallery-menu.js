@@ -3,9 +3,49 @@ export const GALLERY_MENU_ACTIONS = [
   { id: "save", label: "Save…" },
   { id: "prompt", label: "Edit prompt" },
   { id: "retry", label: "Retry" },
+  { id: "vary", label: "Vary (same seed)" },
+  { id: "reference", label: "Use as reference" },
   { id: "upscale", label: "Upscale ×2" },
+  { id: "upscale4", label: "Upscale ×4" },
   { id: "delete", label: "Delete" },
 ];
+
+/** The upscale request for a gallery image at 2 or 4. Size doubles or quadruples, capped at 8192. */
+export function upscaleRequest(receipt, scale) {
+  const cap = (n) => Math.min(8192, n);
+  return {
+    prompt: receipt?.prompt || "upscale",
+    engine: "auto",
+    op: "upscale",
+    inputImageId: receipt?.id,
+    scale,
+    width: cap((receipt?.width || 1024) * scale),
+    height: cap((receipt?.height || 1024) * scale),
+  };
+}
+
+/**
+ * The reference for img2img taken from a gallery image. The image is already stored on the host, so only its id is
+ * needed. Null when the row has no id. The name is the prompt, cut to the host's 120-character limit.
+ */
+export function referenceFromReceipt(receipt) {
+  if (!receipt?.id) return null;
+  const name = String(receipt.prompt || receipt.id).slice(0, 120);
+  return { id: receipt.id, name };
+}
+
+/** A new image from the same prompt, engine and seed, so the user can compare variations. Only known fields are sent. */
+export function varyRequest(receipt) {
+  return {
+    prompt: receipt?.prompt || "",
+    engine: receipt?.engineId || "auto",
+    width: receipt?.width,
+    height: receipt?.height,
+    ...(receipt?.steps ? { steps: receipt.steps } : {}),
+    ...(receipt?.model ? { model: receipt.model } : {}),
+    ...(Number.isFinite(receipt?.seed) ? { seed: receipt.seed } : {}),
+  };
+}
 
 /** A safe download name from the receipt prompt and id. */
 export function galleryFileName(receipt) {
@@ -32,4 +72,54 @@ export function base64FromDataUrl(src) {
   if (!src || typeof src !== "string") return null;
   const i = src.indexOf(",");
   return i >= 0 ? src.slice(i + 1) : null;
+}
+
+/** Gallery rows whose prompt contains the query, ignoring case and surrounding spaces. An empty query keeps every row. */
+export function filterReceipts(receipts, query) {
+  const list = Array.isArray(receipts) ? receipts : [];
+  const q = String(query ?? "")
+    .trim()
+    .toLowerCase();
+  if (!q) return list;
+  return list.filter((r) => String(r?.prompt || "").toLowerCase().includes(q));
+}
+
+/**
+ * The selected rows that can be saved to the gallery folder. Unrestricted images stay encrypted inside Iris,
+ * so they are counted as skipped. Ids with no matching row are ignored.
+ */
+export function bulkSavable(receipts, selectedIds) {
+  const list = Array.isArray(receipts) ? receipts : [];
+  const picked = list.filter((r) => selectedIds?.has?.(r?.id));
+  const savable = picked.filter((r) => r.contentMode !== "unrestricted");
+  return { savable, skipped: picked.length - savable.length };
+}
+
+/**
+ * The index of the next image one step `dir` (-1 or 1) from `at` that has its picture loaded, or -1 when there is none.
+ * The preview flips only between images it can show.
+ */
+export function neighbourWithPicture(list, at, dir, hasPicture) {
+  if (!Array.isArray(list) || at < 0 || (dir !== 1 && dir !== -1)) return -1;
+  for (let i = at + dir; i >= 0 && i < list.length; i += dir) {
+    if (hasPicture(list[i])) return i;
+  }
+  return -1;
+}
+
+/** The step a sideways swipe of `dx` pixels makes: 1 for a swipe left (next), -1 for right (previous), 0 for a short drag. */
+export function swipeStep(dx, threshold = 50) {
+  if (!Number.isFinite(dx) || Math.abs(dx) < threshold) return 0;
+  return dx < 0 ? 1 : -1;
+}
+
+/** The sheet that asks before a bulk delete. Nothing is removed until its Delete button is tapped. */
+export function bulkDeleteHtml(count, esc, closeHtml = "") {
+  const what = `${count} image${count === 1 ? "" : "s"}`;
+  return (
+    `<h3>Delete ${esc(what)}?</h3>` +
+    `<p class="imgNote">They are removed from this PC. This cannot be undone.</p>` +
+    `<button type="button" class="imgBtn imgPrimary" data-bulk-delete>Delete ${esc(what)}</button>` +
+    closeHtml
+  );
 }

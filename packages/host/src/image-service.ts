@@ -1,6 +1,8 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, stat, unlink, writeFile } from "node:fs/promises";
+import { cloudRemainingUsd } from "./pool-spend-day.js";
+import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import path from "node:path";
 import { ImageBenchLog } from "@iris/ledger";
@@ -10,6 +12,7 @@ import {
   createImageRegistry,
   createOpenAiImagesEngine,
   createVeniceImagesEngine,
+  samplerPresetFor,
   type FetchLike,
   type ImageRegistry,
 } from "@iris/pool";
@@ -18,7 +21,7 @@ import { FREE_IMAGE_MODELS } from "./image-models.js";
 import { readVeniceKey } from "./venice-key.js";
 import { recordCostEntry } from "./cost-ledger.js";
 import type { ImageEngine, PresetId } from "@iris/protocol";
-import { classifyImagePrompt } from "@iris/router";
+import { classifyImagePrompt, resolveImageMode } from "@iris/router";
 import {
   defaultRunner,
   probeHardware,
@@ -28,6 +31,8 @@ import {
 import { createHardwareCache, refreshHardwareCache } from "./image-hardware-cache.js";
 import { measureEngines, planMeasurement } from "./image-measure.js";
 import { IMAGE_NOTICE_TEXT, runImagePrompt } from "./image-runner.js";
+import { referenceFromPhone } from "./image-reference.js";
+import { sizeFromPhone } from "./image-size.js";
 import { MODEL_NEEDS, stepDown, tierOf, tuneFor, vramBudgetMb } from "./image-tuning.js";
 import { ImageStore, type ImageReceipt } from "./image-store.js";
 import { createRecipeStore, parseSteps, runRecipe } from "./image-pipeline.js";
@@ -110,6 +115,11 @@ export type ImageServiceDeps = {
   discover?: () => Promise<ImageEngine[]>;
   /** Cloud engines come from the pool config. */
   cloudEngines?: () => ImageEngine[];
+  /** Cloud pictures are paid spend: today's cloud total for the cap, and where each picture's cost goes. */
+  cloudSpend?: {
+    spentTodayUsd: () => number;
+    record: (spend: { usd: number; model: string }) => void;
+  };
   preset?: () => Promise<PresetId>;
   /** Reads the host hardware. Defaults to the real probe. */
   probe?: () => Promise<HardwareReport>;
@@ -128,18 +138,30 @@ export type ImageMessage =
       threadId: string;
       prompt: string;
       engine?: string;
+      /** Cloud mode (BUILD_PLAN #28): the picture runs on a cloud engine only. */
+      cloudMode?: string;
+      /** Today's daily cloud cap in dollars, when one is set on the phone. */
+      cloudDailyCapUsd?: number;
       width?: number;
       height?: number;
       steps?: number;
       count?: number;
+      /** A seed the user set. Absent keeps an inline --seed or a random seed. */
+      seed?: number;
+      /** What the user does not want in the image. */
+      negativePrompt?: string;
       /** The checkpoint file to use on an engine that holds several. */
       model?: string;
-      /** generate (default) or upscale from a gallery image. */
-      op?: "generate" | "upscale";
-      /** Gallery id when op is upscale. */
+      /** generate (default), img2img or style from a reference picture, or upscale from a gallery image. */
+      op?: "generate" | "img2img" | "style" | "upscale";
+      /** Gallery id when op is img2img, style or upscale. */
       inputImageId?: string;
+      /** img2img: how far the picture may change, 0 to 1. */
+      strength?: number;
       scale?: 2 | 4;
     }
+  /** A reference picture the user picked on the phone. data is base64 PNG or JPEG. */
+  | { type: "image_reference"; threadId: string; name: string; data: string }
   | { type: "image_list"; threadId: string }
   | { type: "image_get"; id: string }
   | { type: "image_delete"; id: string }
@@ -329,6 +351,26 @@ export function createImageService(deps: ImageServiceDeps) {
     }
   };
 
+  /**
+   * Cloud mode (BUILD_PLAN #28): the cloud engine a picture runs on, or the reason none can. A named local engine is
+   * refused rather than swapped, so a local picture is never shown as a cloud one.
+   */
+  const cloudEngineFor = (requested: string | undefined): { id: string } | { error: string } => {
+    const clouds = registry.all().filter((e) => e.kind === "cloud");
+    const first = clouds[0];
+    if (!first) {
+      return {
+        error:
+          "Cloud mode needs a cloud image engine: add a Venice or OpenAI key on this computer, or switch to Local.",
+      };
+    }
+    if (requested === undefined || requested === "auto") return { id: first.id };
+    if (clouds.some((e) => e.id === requested)) return { id: requested };
+    return {
+      error: "Cloud mode uses cloud engines only. Pick a cloud engine, or switch to Local.",
+    };
+  };
+
   const refresh = async (): Promise<void> => {
     registry = createImageRegistry();
     for (const e of [
@@ -446,6 +488,7 @@ export function createImageService(deps: ImageServiceDeps) {
           score,
           compatible,
           compatReason,
+          preset: samplerPresetFor(row.fileName),
           disabled: disabled.has(row.fileName),
           seenByEngine: engines.some((e) => e.health !== "down" && e.models.includes(row.fileName)),
         };
@@ -477,6 +520,7 @@ export function createImageService(deps: ImageServiceDeps) {
         return {
           id: e.id,
           kind: e.kind,
+          ops: info.ops,
           health: await e.health(),
           priceUsd: info.pricePerImageUsd,
           unrestricted: info.contentModes.includes("unrestricted"),
@@ -680,6 +724,35 @@ export function createImageService(deps: ImageServiceDeps) {
         });
         return;
       }
+      if (msg.type === "image_reference") {
+        // The picture is checked and stored like any gallery image, so the run can read it back by id.
+        const checked = referenceFromPhone(msg.data);
+        if (!checked.ok) {
+          send({ type: "image_error", kind: "reference", reason: checked.reason });
+          return;
+        }
+        const { bytes, width, height } = checked.reference;
+        const id = `img-${randomUUID().slice(0, 12)}`;
+        const name = String(msg.name || "Reference picture").slice(0, 120);
+        await store.save(bytes, {
+          id,
+          threadId: msg.threadId,
+          engineId: "upload",
+          model: null,
+          seed: null,
+          width,
+          height,
+          steps: null,
+          seconds: 0,
+          costUsd: 0,
+          prompt: name,
+          sentPrompt: name,
+          contentMode: "safe",
+          createdAt: (deps.now ?? Date.now)(),
+        });
+        send({ type: "image_reference_saved", id, name, width, height });
+        return;
+      }
       if (msg.type === "image_get") {
         const r = await store.read(msg.id);
         send(
@@ -798,11 +871,35 @@ export function createImageService(deps: ImageServiceDeps) {
       if (
         !deps.discover &&
         settings.unrestricted &&
+        msg.cloudMode !== "cloud" &&
         (msg.engine === "auto" || !msg.engine || msg.engine === "comfyui")
       ) {
         await ensureLocalComfyRunning(settings.comfyModels);
       }
       await refresh();
+      // Cloud mode (BUILD_PLAN #28): a picture made in Cloud mode runs on a cloud engine, or the phone is told why not.
+      const pick =
+        msg.cloudMode === "cloud" ? cloudEngineFor(msg.engine) : { id: msg.engine ?? "auto" };
+      if ("error" in pick) {
+        send({ type: "image_error", reason: pick.error });
+        return;
+      }
+      // Cloud mode (BUILD_PLAN #30): once today's cloud spend has used up the cap, a cloud picture stops.
+      const capLeft =
+        msg.cloudMode === "cloud" && deps.cloudSpend
+          ? cloudRemainingUsd(
+              typeof msg.cloudDailyCapUsd === "number" ? msg.cloudDailyCapUsd : null,
+              deps.cloudSpend.spentTodayUsd(),
+            )
+          : null;
+      if (capLeft !== null && capLeft <= 0) {
+        send({
+          type: "image_error",
+          reason:
+            "Today's cloud cap is spent. Cloud pictures stop until the day resets at midnight, or switch to Local.",
+        });
+        return;
+      }
       running = new AbortController();
       try {
         const fits = await fitMap();
@@ -830,24 +927,40 @@ export function createImageService(deps: ImageServiceDeps) {
               sample.pending = null;
             });
         };
+        const phoneSize = sizeFromPhone(msg.width, msg.height);
         const out = await runImagePrompt({
           registry,
           store,
           bench,
           threadId: msg.threadId,
           prompt: msg.prompt,
-          engine: msg.engine ?? "auto",
-          mode: settings.unrestricted ? "unrestricted" : "safe",
+          engine: pick.id,
+          // Auto picks the content mode per prompt: an adult prompt goes to an Unrestricted engine, the rest stay Safe.
+          mode: resolveImageMode({
+            unrestrictedOn: settings.unrestricted,
+            engine: pick.id,
+            prompt: msg.prompt,
+          }),
           preset: (await deps.preset?.()) ?? "balanced",
-          ...(msg.width && msg.height ? { size: { width: msg.width, height: msg.height } } : {}),
+          ...(phoneSize ? { size: phoneSize } : {}),
           ...(msg.steps ? { steps: msg.steps } : {}),
           ...(msg.count ? { count: msg.count } : {}),
+          ...(msg.seed !== undefined ? { seed: msg.seed } : {}),
+          ...(msg.negativePrompt ? { negativePrompt: msg.negativePrompt } : {}),
           ...(msg.model ? { model: msg.model } : {}),
-          ...(msg.op === "upscale" ? { op: "upscale" as const } : {}),
+          ...(msg.op === "upscale" || msg.op === "img2img" || msg.op === "style"
+            ? { op: msg.op }
+            : {}),
           ...(msg.inputImageId ? { inputImageId: msg.inputImageId } : {}),
+          ...(msg.op === "img2img" &&
+          typeof msg.strength === "number" &&
+          Number.isFinite(msg.strength)
+            ? { strength: Math.min(1, Math.max(0, msg.strength)) }
+            : {}),
           ...(msg.scale === 2 || msg.scale === 4 ? { scale: msg.scale } : {}),
           fits: (id) => fits.get(id) ?? true,
           disabledLocalModels: settings.disabledModels ?? [],
+          learned: (await cache.load()).memory.learned,
           signal: running.signal,
           onProgress: (p) => {
             send({ type: "image_progress", step: p.step, of: p.of });
@@ -865,6 +978,20 @@ export function createImageService(deps: ImageServiceDeps) {
           }
         }
         if (out.ok) {
+          // Cloud pictures are paid spend: each one counts in Cloud today and the monthly total (BUILD_PLAN #28, #30).
+          if (deps.cloudSpend) {
+            const cloudIds = new Set(
+              registry
+                .all()
+                .filter((e) => e.kind === "cloud")
+                .map((e) => e.id),
+            );
+            for (const r of out.receipts) {
+              if (cloudIds.has(r.engineId) && r.costUsd > 0) {
+                deps.cloudSpend.record({ usd: r.costUsd, model: r.engineId });
+              }
+            }
+          }
           for (const r of out.receipts) {
             const eng = String((r as { engine?: string }).engine || msg.engine || "image");
             const mdl = String((r as { model?: string }).model || msg.model || "default");

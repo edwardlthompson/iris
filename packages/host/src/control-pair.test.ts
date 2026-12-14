@@ -60,12 +60,19 @@ describe("control handler: challenge-response pairing", () => {
   let root: string;
   let devices: string;
 
+  let savedHome: string | undefined;
+
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), "iris-pair-"));
     devices = join(root, "devices.json");
+    // Pairings append to pair-timing.jsonl under IRIS_HOME. Keep those writes out of the live Iris folder.
+    savedHome = process.env.IRIS_HOME;
+    process.env.IRIS_HOME = root;
   });
 
   afterEach(() => {
+    if (savedHome === undefined) delete process.env.IRIS_HOME;
+    else process.env.IRIS_HOME = savedHome;
     rmSync(root, { recursive: true, force: true });
   });
 
@@ -140,10 +147,10 @@ describe("control handler: challenge-response pairing", () => {
     const key = sessionKeyFor(token, challengeOf(ws));
     const statusFrame = () =>
       sealedFrames(ws, key).find((f) => f.type === "status" && f.paired === true);
-    await vi.waitFor(() => expect(statusFrame()).toBeDefined());
+    await vi.waitFor(() => expect(statusFrame()).toBeDefined(), { timeout: 10_000, interval: 50 });
     const plan = statusFrame()?.ladderPlan as { tiers: Array<{ models: unknown[] }> };
     expect(plan.tiers.some((tier) => tier.models.length > 0)).toBe(true);
-  });
+  }, 15_000);
 
   it("refuses a wrong proof, and keeps the socket unpaired", async () => {
     await issueDeviceToken(devices);

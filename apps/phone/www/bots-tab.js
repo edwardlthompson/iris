@@ -4,6 +4,7 @@
  * with 1-thumb bot switcher pills, compact header + overflow sheet, and Voice Call overlay.
  */
 import { speakText, stopSpeaking, toggleBotMic } from "./bot-voice.js";
+import { joinDictation } from "./voice.js";
 import {
   BOT_TEMPLATES,
   botSaveBundle,
@@ -24,6 +25,7 @@ import { botsDensitySwitchHtml, densityStorage, readBotsDensity, saveBotsDensity
 import { botsBackStep } from "./back-nav.js";
 import { botTierRowsHtml } from "./bots-tier-checklist.js";
 import { syncSchedulePicker } from "./schedule-picker.js";
+import { composerKeyAction } from "./composer-keys.js";
 import { cleanDisabledTiers, toggleTier } from "./routing-tiers-model.js";
 import {
   dragWidth,
@@ -250,10 +252,12 @@ export function createBotsTab(rootEl, actions) {
       `<div class="botsThread" id="botsThreadBody">${msgs}${thinking}</div>` +
       `<div class="botsPhotoStrip" id="botsPhotoStrip">${pictureStripHtml()}</div>` +
       `<form class="botsComposer" id="botsCompForm">` +
+      `<textarea id="botsCompInput" rows="1" enterkeyhint="enter" placeholder="Message ${esc(bot.name)}…" autocomplete="off"></textarea>` +
+      `<div class="botsComposerActions">` +
       `<button type="button" class="botsMicBtn${micListening ? " live" : ""}" data-bt="mic" title="Voice input" aria-label="Voice input">🎤</button>` +
       `<button type="button" class="botsPhotoBtn" data-bt="photo" title="Add picture" aria-label="Add picture">📷</button>` +
-      `<input id="botsCompInput" placeholder="Message ${esc(bot.name)}…" autocomplete="off">` +
       `<button type="submit" class="botsPrimaryBtn">Send</button>` +
+      `</div>` +
       `</form>` +
       `<input type="file" id="botsImgFile" accept="image/*" hidden>` +
       renderMoreSheet(bot, sched, info)
@@ -274,6 +278,20 @@ export function createBotsTab(rootEl, actions) {
   function paintPictures() {
     const strip = rootEl.querySelector("#botsPhotoStrip");
     if (strip) strip.innerHTML = pictureStripHtml();
+  }
+
+  /**
+   * Sizes the text box to what is typed: one line to start, then it grows upward to 42% of the screen and scrolls. If the
+   * thread was at its newest line, it stays there while the box grows and the thread gets shorter.
+   */
+  function fitBotsComposer(ta) {
+    if (!ta) return;
+    const thread = rootEl.querySelector("#botsThreadBody");
+    const atEnd = thread ? thread.scrollHeight - thread.scrollTop - thread.clientHeight < 80 : false;
+    ta.style.height = "0px";
+    const room = Math.round(window.innerHeight * 0.42);
+    ta.style.height = `${Math.min(Math.max(ta.scrollHeight, 34), room)}px`;
+    if (atEnd && thread) thread.scrollTop = thread.scrollHeight;
   }
 
   /** Shrinks a picture the file picker returned, and adds it to the next message. */
@@ -562,12 +580,26 @@ export function createBotsTab(rootEl, actions) {
     const text = inp?.value.trim();
     if ((!text && !pendingPictures.length) || !selectedId) return;
     inp.value = "";
+    fitBotsComposer(inp);
     const images = pendingPictures.map(({ data, name, type }) => ({ data, name, type }));
     pendingPictures = [];
     paintPictures();
     if (text) maybeAutoNameBot(selectedId, text);
     markSeen(selectedId, Date.now());
     actions.onRunBot(selectedId, text, images);
+  });
+
+  // Enter sends. Shift+Enter starts a new line, and so does Enter on a touch screen, where Send is the button.
+  rootEl.addEventListener("keydown", (ev) => {
+    if (ev.target.id !== "botsCompInput") return;
+    const touch = window.matchMedia?.("(pointer: coarse)").matches === true;
+    if (composerKeyAction(ev, { touch }) !== "send") return;
+    ev.preventDefault();
+    ev.target.form?.requestSubmit();
+  });
+
+  rootEl.addEventListener("input", (ev) => {
+    if (ev.target.id === "botsCompInput") fitBotsComposer(ev.target);
   });
 
   rootEl.addEventListener("click", (ev) => {
@@ -735,6 +767,10 @@ export function createBotsTab(rootEl, actions) {
       const repoAccess = readRepoAccess(rootEl, editing.bot?.repoAccess);
       // A Repo Agent with every repo ticked and none pinned reaches every repo. Any other Repo Agent is locked to the repo chosen in Iris.
       const repoScope = repoScopeForSave({ mode, repoName, repoAccess });
+      // Only a Repo Agent can edit other repos, and only when the owner turned the switch on.
+      const editOtherRepos = mode === "repo" && Boolean(rootEl.querySelector("#btEditOther")?.checked);
+      // A scheduled run on cloud (BUILD_PLAN #27): the switch rides with the schedule. Off unless ticked.
+      const runOnCloud = Boolean(rootEl.querySelector("#btRunOnCloud")?.checked);
       const bundle = botSaveBundle({
         id: editing.isNew ? undefined : editing.bot.id,
         form: {
@@ -750,11 +786,13 @@ export function createBotsTab(rootEl, actions) {
           repoScope,
           repoName,
           repoAccess,
+          editOtherRepos,
         },
         sched: editing.sched,
         cron,
         taskPrompt,
         notifyOn,
+        runOnCloud,
       });
       editing = null;
       actions.onSaveBotWithSchedule(bundle);
@@ -882,19 +920,19 @@ export function createBotsTab(rootEl, actions) {
       const entry = (threads.get(selectedId) || [])[Number(el.dataset.idx)];
       if (entry?.text) speakText(entry.text);
     } else if (act === "mic") {
+      // Like the coding chat's Dictate: the words fill the box, and the owner sends them.
+      const inp0 = rootEl.querySelector("#botsCompInput");
+      const base = inp0?.value || "";
       const ok = toggleBotMic({
         onState: (on) => {
           micListening = on;
           render();
         },
-        onTranscript: (text, isFinal) => {
+        onTranscript: (text) => {
           const inp = rootEl.querySelector("#botsCompInput");
-          if (inp) inp.value = text;
-          if (isFinal && text.trim() && selectedId) {
-            if (inp) inp.value = "";
-            maybeAutoNameBot(selectedId, text.trim());
-            markSeen(selectedId, Date.now());
-            actions.onRunBot(selectedId, text.trim());
+          if (inp) {
+            inp.value = joinDictation(base, text);
+            fitBotsComposer(inp);
           }
         },
       });
@@ -1172,9 +1210,14 @@ export function createBotsTab(rootEl, actions) {
   };
 }
 
-/** Shows the repo picker only for a repo bot. A codebot is locked to the one repo it is given. */
+/**
+ * Shows the repo picker, and the Edit other repos switch, only for a repo bot. A codebot is locked to the one repo it is
+ * given.
+ */
 function syncRepoPickWrap(rootEl) {
+  const repoBot = rootEl.querySelector("#btMode")?.value === "repo";
   const wrap = rootEl.querySelector("#btRepoWrap");
-  if (!wrap) return;
-  wrap.hidden = rootEl.querySelector("#btMode")?.value !== "repo";
+  if (wrap) wrap.hidden = !repoBot;
+  const editOther = rootEl.querySelector("#btEditOtherWrap");
+  if (editOther) editOther.hidden = !repoBot;
 }

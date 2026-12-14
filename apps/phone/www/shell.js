@@ -1,6 +1,7 @@
 import { UI_VERSION } from "./app-version.js";
 import { fetchUiText, newerLiveOrigin, uiPage } from "./live-ui.js";
 import { closeButtonHtml } from "./close-button.js";
+import { createSheetLevels } from "./sheet-levels.js";
 /** Shell chrome: mode tabs, sheets, composer (no Screen). UI matches cursor-remote-lite. */
 /** The UI build shown in the chrome. Always app-version.js's UI_VERSION, so it can't fall behind. */
 export const UI_BUILD = UI_VERSION;
@@ -285,15 +286,30 @@ function saveRepoState(patch) {
   localStorage.setItem("iris.workspace", JSON.stringify(all));
 }
 
-// The open sheet owns one history entry. The Android back button and desktop back navigation then close
-// the sheet, the same as its close button, instead of leaving the app.
+// The open sheet owns one history entry, kept for as long as any of its menu levels is open. The Android back
+// button and desktop back navigation step down one level, the same as its Close button, instead of leaving the app.
 let sheetOpen = false;
 let entryOnStack = false;
+// The menu levels: the one on screen and the ones it was opened from (sheet-levels.js).
+const levels = createSheetLevels();
+// True while Back draws the level underneath again, so that drawing it does not stack it a second time.
+let restoringLevel = false;
 
-export function openSheet(html) {
+/**
+ * Open a sheet. `key` names the menu: a sheet opened over a different menu keeps that menu for Back, and a redraw of
+ * the same menu replaces it. `redraw` draws this menu again, which is how Back returns to it.
+ */
+export function openSheet(html, { key = null, redraw = null } = {}) {
   const sheet = $("sheet");
   const shade = $("shade");
   if (!sheet || !shade) return;
+  levels.show(
+    { key, redraw },
+    {
+      restoring: restoringLevel,
+      snapshot: () => ({ html: sheet.innerHTML, onclick: sheet.onclick }),
+    },
+  );
   sheet.classList.remove("top", "full");
   sheet.innerHTML = html;
   // Every popup fills the available window and scrolls inside itself.
@@ -316,7 +332,9 @@ function hideSheet() {
   $("shade")?.classList.remove("open");
 }
 
+/** Close the sheet and every menu under it. An action that finishes the menu uses this. */
 export function closeSheet() {
+  levels.dismiss();
   hideSheet();
   sheetOpen = false;
   if (!entryOnStack) return;
@@ -332,26 +350,73 @@ export function closeSheet() {
   }, 0);
 }
 
+/**
+ * Back, and Close on a menu: step down one level, to the menu the sheet was opened from. At the top level this closes
+ * the sheet, which drops its history entry.
+ */
+export function backSheet() {
+  if (!sheetOpen) return;
+  const parent = levels.back();
+  if (!parent) {
+    closeSheet();
+    return;
+  }
+  if (parent.redraw) {
+    restoringLevel = true;
+    try {
+      parent.redraw();
+    } finally {
+      restoringLevel = false;
+    }
+    return;
+  }
+  // A level that gave no redraw: put back the page it drew and the handler it had.
+  const sheet = $("sheet");
+  if (sheet) {
+    sheet.innerHTML = parent.html;
+    sheet.onclick = parent.onclick;
+    sheet.scrollTop = 0;
+  }
+}
+
+/** Draws the menu on screen again when it is the one named by `key` (a Settings group, say), so a changed value shows. */
+export function redrawMenu(key) {
+  const top = levels.current();
+  if (top?.key === key && top.redraw) top.redraw();
+}
+
 if (typeof window !== "undefined") {
-  // Back on Android, or back navigation on the desktop app, pops the sheet's entry: that closes the sheet.
+  // Back on Android, or back navigation on the desktop app, pops the sheet's entry: that steps down one level,
+  // and at the top level closes the sheet.
   window.addEventListener("popstate", () => {
     // Our own history.back() lands here after its entry is already cleared, so it is ignored.
     if (!entryOnStack) return;
+    if (levels.depth() > 0) {
+      // The back step took the entry, so keep one for the menu it returns to.
+      try {
+        history.pushState({ irisSheet: true }, "");
+      } catch {
+        /* no history API: the menus still step down */
+      }
+      backSheet();
+      return;
+    }
     entryOnStack = false;
     sheetOpen = false;
+    levels.dismiss();
     hideSheet();
   });
 
-  // Escape closes an open sheet on the desktop app.
+  // Escape steps back on the desktop app: one menu level, or closes the sheet at the top.
   document.addEventListener("keydown", (ev) => {
-    if (ev.key === "Escape" && sheetOpen) closeSheet();
+    if (ev.key === "Escape" && sheetOpen) backSheet();
   });
 
-  // The Android back button asks the page first (MainActivity). An open sheet closes and this answers true.
+  // The Android back button asks the page first (MainActivity). An open sheet steps back and this answers true.
   // With no sheet open it answers false, and the app leaves as it did before.
   window.irisBack = () => {
     if (!sheetOpen) return false;
-    closeSheet();
+    backSheet();
     return true;
   };
 }
@@ -474,10 +539,18 @@ export function bindShell({
     setMode("images");
     onImagesTab?.();
   });
-  $("shade")?.addEventListener("click", closeSheet);
-  $("sheet")?.addEventListener("click", (ev) => {
-    if (ev.target.closest("[data-close]")) closeSheet();
-  });
+  $("shade")?.addEventListener("click", backSheet);
+  // Close and Back on any menu step down one level. The click stops here, so the menu's own close handler
+  // does not step down a second time.
+  $("sheet")?.addEventListener(
+    "click",
+    (ev) => {
+      if (!ev.target.closest("[data-close]")) return;
+      ev.stopPropagation();
+      backSheet();
+    },
+    true,
+  );
   const overflow = () => getOverflow?.() || { connected: getConn?.() ?? false, host: "", legs: [] };
   $("settingsBtn")?.addEventListener("click", () => onSettings?.());
   $("connDot")?.addEventListener("click", () => {

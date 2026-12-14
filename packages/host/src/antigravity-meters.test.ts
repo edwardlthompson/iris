@@ -137,3 +137,50 @@ describe("officialAntigravityProducts", () => {
     expect(gemini?.models).toMatch(/Parked after a rate limit; tries again at /);
   });
 });
+
+describe("officialAntigravityProducts CLI version", () => {
+  it("carries the Antigravity CLI version on each product for the dial's indicators", () => {
+    const products = officialAntigravityProducts({
+      quota,
+      iris5h: NONE,
+      iris7d: NONE,
+      parked: null,
+      cliVersion: "1.5.28",
+    } as OfficialInput);
+    expect(products.map((p) => p.cliVersion)).toEqual(["1.5.28", "1.5.28"]);
+  });
+
+  it("leaves the version empty when the CLI did not report one", () => {
+    const products = officialAntigravityProducts({
+      quota,
+      iris5h: NONE,
+      iris7d: NONE,
+      parked: null,
+    } as OfficialInput);
+    expect(products.map((p) => p.cliVersion)).toEqual([null, null]);
+  });
+});
+
+describe("officialAntigravityProducts context window", () => {
+  it("carries the context-window share on each product for the dial", () => {
+    const products = officialAntigravityProducts({
+      quota,
+      iris5h: NONE,
+      iris7d: NONE,
+      parked: null,
+      cliVersion: "1.5.28",
+      contextPct: 21,
+    } as OfficialInput);
+    expect(products.map((p) => p.contextPct)).toEqual([21, 21]);
+  });
+
+  it("leaves the context share empty when no turn has reported one", () => {
+    const products = officialAntigravityProducts({
+      quota,
+      iris5h: NONE,
+      iris7d: NONE,
+      parked: null,
+    } as OfficialInput);
+    expect(products.map((p) => p.contextPct)).toEqual([null, null]);
+  });
+});

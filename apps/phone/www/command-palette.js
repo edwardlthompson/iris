@@ -14,12 +14,16 @@ export function openCommandPalette(commands = []) {
       .map((c, i) => `<button type="button" class="opt" data-cmd-idx="${i}">${esc(c.label)}</button>`)
       .join("");
   };
-  const body = openSheet(
+  openSheet(
     `<h3>Command Palette</h3>` +
       `<input id="cmdPalIn" class="uxInput" placeholder="Type a command (Ctrl+K)…" aria-label="Command palette">` +
-      `<div id="cmdPalList" class="setGuide" style="margin-top:8px">${render("")}</div>` +
+      // Not class setGuide: css/remote-a.css hides .setGuide inside #sheet, which would hide every option.
+      `<div id="cmdPalList" style="margin-top:8px">${render("")}</div>` +
       closeButtonHtml(),
   );
+  // openSheet fills #sheet and returns nothing, so the palette reads its own sheet back from the DOM.
+  const body = document.getElementById("sheet");
+  if (!body) return;
   const input = body.querySelector("#cmdPalIn");
   const list = body.querySelector("#cmdPalList");
   const bind = () => {

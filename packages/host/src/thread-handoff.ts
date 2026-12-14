@@ -82,8 +82,13 @@ export function markNewChat(now = Date.now()): void {
   invalidateChatView();
 }
 
-/** Clears the New chat cutoff, so the full history shows again (an explicit "All sources" pick). */
+/**
+ * Clears the New chat cutoff, so the full history shows again (an explicit "All sources" pick).
+ * The phone's poll also sends the unified id every two seconds, so with no cut set this does nothing: a poll must
+ * not drop the cached unified view, or every poll rebuilds it.
+ */
 export function clearNewChat(): void {
+  if (!existsSync(newChatFile())) return;
   rmSync(newChatFile(), { force: true });
   invalidateChatView();
 }
@@ -284,7 +289,13 @@ export function rememberTurn(
   leg: string,
   text: string,
   detail = "",
-  meta?: { model?: string; effort?: string; startedAt?: number; chatId?: string | undefined },
+  meta?: {
+    model?: string;
+    effort?: string;
+    startedAt?: number;
+    chatId?: string | undefined;
+    messageId?: string | null;
+  },
 ): void {
   const saidRaw = tidyReply(text);
   const replyRaw = clean(detail) === "submitted" ? "" : tidyReply(detail);
@@ -312,9 +323,10 @@ export function rememberTurn(
       );
     }
     if (replyRaw) {
+      const messageId = meta?.messageId ?? undefined;
       appendFileSync(
         logFile(),
-        `${JSON.stringify({ leg, role: "assistant", text: replyRaw.slice(0, 8000), ts, model, effort })}\n`,
+        `${JSON.stringify({ leg, role: "assistant", text: replyRaw.slice(0, 8000), ts, model, effort, ...(messageId ? { messageId } : {}) })}\n`,
       );
     }
     rotateChatLog();
@@ -324,7 +336,15 @@ export function rememberTurn(
   if (saidRaw && !alreadyLocked)
     recordChat(meta?.chatId, { leg, role: "user", text: saidRaw, ts: promptTs, model, effort });
   if (replyRaw)
-    recordChat(meta?.chatId, { leg, role: "assistant", text: replyRaw, ts, model, effort });
+    recordChat(meta?.chatId, {
+      leg,
+      role: "assistant",
+      text: replyRaw,
+      ts,
+      model,
+      effort,
+      ...(meta?.messageId ? { messageId: meta.messageId } : {}),
+    });
   invalidateChatView();
 }
 

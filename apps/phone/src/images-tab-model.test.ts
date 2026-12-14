@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
+  batchCountFromInput,
   canGenerate,
   emptyStateText,
   engineChoices,
   errorLine,
+  errorHint,
   isBlurred,
+  isGenerateShortcut,
   modeBadge,
   measurePlanText,
+  progressDetail,
   progressPercent,
   receiptLines,
   canRunRecipe,
@@ -16,6 +20,7 @@ import {
   recipeProblem,
   recipeStepNote,
   stepLabel,
+  studioRequestFields,
 } from "../www/images-tab-model.js";
 import { imageNoticeBody } from "../www/notify-text.js";
 
@@ -98,6 +103,16 @@ describe("images tab model", () => {
     expect(errorLine({ kind: "blocked", reason: "Never made." })).toBe("Not made: Never made.");
     expect(errorLine({ reason: "comfyui answered 500" })).toBe("comfyui answered 500");
     expect(errorLine(null)).toBe("The image could not be made.");
+    expect(errorLine({ reason: "CUDA out of memory. Tried to allocate 2.00 GiB" })).toBe(
+      "Not enough video memory for this image. Close other apps that use the graphics card or raise the pagefile, then try again.",
+    );
+  });
+
+  it("maps memory failures to a fix hint, and leaves other errors alone", () => {
+    expect(errorHint("torch.OutOfMemoryError: CUDA out of memory")).toMatch(/video memory/);
+    expect(errorHint("Not enough memory to load the model")).toMatch(/video memory/);
+    expect(errorHint("comfyui answered 500")).toBeNull();
+    expect(errorHint("")).toBeNull();
   });
 
   it("says what measuring costs before it runs", () => {
@@ -118,6 +133,13 @@ describe("images tab model", () => {
 
   it("computes progress safely", () => {
     expect(progressPercent({ step: 5, of: 20 })).toBe(25);
+    expect(progressDetail({ step: 5, of: 20 }, 10000, 22000)).toBe(
+      "Step 5 of 20 · 12s elapsed · about 36s left",
+    );
+    expect(progressDetail({ step: 0, of: 20 }, 10000, 12000)).toBe("Step 0 of 20");
+    expect(progressDetail({ step: 5, of: 20 }, null, 22000)).toBe("Step 5 of 20");
+    expect(progressDetail({ step: 20, of: 20 }, 0, 90000)).toBe("Step 20 of 20 · 1m 30s elapsed");
+    expect(progressDetail(null, 0, 1000)).toBe("");
     expect(progressPercent({ step: 0, of: 0 })).toBe(0);
     expect(progressPercent(null)).toBe(0);
   });
@@ -189,5 +211,114 @@ describe("recipes in the images tab model", () => {
   it("says how many images a recipe made", () => {
     expect(recipeDoneNote({ receipts: [{}] })).toBe("Recipe finished: 1 image.");
     expect(recipeDoneNote({ receipts: [{}, {}] })).toBe("Recipe finished: 2 images.");
+  });
+});
+
+describe("batchCountFromInput", () => {
+  it("reads the batch count the user picked, one to four", () => {
+    expect(batchCountFromInput("1")).toBe(1);
+    expect(batchCountFromInput("3")).toBe(3);
+    expect(batchCountFromInput("4")).toBe(4);
+  });
+
+  it("keeps the count in range and falls back to one for anything else", () => {
+    expect(batchCountFromInput("9")).toBe(4);
+    expect(batchCountFromInput("0")).toBe(1);
+    expect(batchCountFromInput("-2")).toBe(1);
+    expect(batchCountFromInput("")).toBe(1);
+    expect(batchCountFromInput(undefined)).toBe(1);
+    expect(batchCountFromInput("many")).toBe(1);
+  });
+});
+
+describe("isGenerateShortcut", () => {
+  const key = (extra: Record<string, boolean | string>) => ({
+    key: "Enter",
+    ctrlKey: false,
+    metaKey: false,
+    shiftKey: false,
+    altKey: false,
+    ...extra,
+  });
+  it("fires on Ctrl+Enter and on Cmd+Enter", () => {
+    expect(isGenerateShortcut(key({ ctrlKey: true }))).toBe(true);
+    expect(isGenerateShortcut(key({ metaKey: true }))).toBe(true);
+  });
+  it("ignores a plain Enter, which keeps its new-line job, and other chords", () => {
+    expect(isGenerateShortcut(key({}))).toBe(false);
+    expect(isGenerateShortcut(key({ ctrlKey: true, shiftKey: true }))).toBe(false);
+    expect(isGenerateShortcut(key({ ctrlKey: true, altKey: true }))).toBe(false);
+    expect(isGenerateShortcut(key({ ctrlKey: true, key: "a" }))).toBe(false);
+  });
+});
+
+describe("studioRequestFields", () => {
+  it("sends a seed and a negative prompt the user set", () => {
+    expect(studioRequestFields("42", "blurry, extra fingers")).toEqual({
+      seed: 42,
+      negativePrompt: "blurry, extra fingers",
+    });
+  });
+
+  it("leaves both out when the seed is random or blank and the prompt is empty", () => {
+    expect(studioRequestFields("-1", "")).toEqual({});
+    expect(studioRequestFields("", "   ")).toEqual({});
+    expect(studioRequestFields(undefined, undefined)).toEqual({});
+  });
+
+  it("keeps seed zero and drops a seed that is not a whole number", () => {
+    expect(studioRequestFields("0", "")).toEqual({ seed: 0 });
+    expect(studioRequestFields("many", "")).toEqual({});
+  });
+});
+
+describe("engine speed and cost in the picker (#46)", () => {
+  const eng = {
+    engines: [
+      { id: "comfyui", kind: "local", health: "healthy", priceUsd: 0 },
+      { id: "cloud-x", kind: "cloud", health: "healthy", priceUsd: 0.04 },
+    ],
+  };
+  const runs = [
+    { engineId: "comfyui", seconds: 10 },
+    { engineId: "comfyui", seconds: 14 },
+    { engineId: "cloud-x", seconds: 3.2 },
+  ];
+
+  it("adds measured speed from this phone's runs and keeps cost", async () => {
+    const { engineChoices, averageSeconds, speedText } = await import("../www/images-tab-model.js");
+    expect(averageSeconds("comfyui", runs)).toBe(12);
+    expect(averageSeconds("nobody", runs)).toBeNull();
+    expect(speedText("comfyui", runs)).toBe("about 12 s an image (2 runs)");
+    expect(speedText("cloud-x", runs)).toBe("about 3.2 s an image (1 run)");
+    expect(speedText("cloud-y", runs)).toBe("speed not measured yet");
+    const choices = engineChoices(eng, runs);
+    expect(choices[1]?.detail).toBe("This computer · free · about 12 s an image (2 runs)");
+    expect(choices[2]?.detail).toBe("Cloud · $0.04 an image · about 3.2 s an image (1 run)");
+  });
+
+  it("leaves the picker text as before when no run history is passed", async () => {
+    const { engineChoices } = await import("../www/images-tab-model.js");
+    expect(engineChoices(eng)[1]?.detail).toBe("This computer · free");
+  });
+});
+
+describe("ComfyUI health line (#41)", () => {
+  it("shows connection state and the latest ComfyUI run time, and says when ComfyUI is not running", async () => {
+    const { comfyHealthLine } = await import("../www/images-tab-model.js");
+    const up = { engines: [{ id: "comfyui", kind: "local", health: "healthy", priceUsd: 0 }] };
+    const receipts = [
+      { engineId: "cloud-x", seconds: 2 },
+      { engineId: "comfyui", seconds: 12.34 },
+      { engineId: "comfyui", seconds: 30 },
+    ];
+    expect(comfyHealthLine(up, receipts)).toBe("ComfyUI: connected · last run 12.3 s");
+    expect(comfyHealthLine(up, [])).toBe("ComfyUI: connected · no run yet on this phone");
+    expect(
+      comfyHealthLine({ engines: [{ id: "comfyui", kind: "local", health: "down" }] }, []),
+    ).toBe("ComfyUI: not answering");
+    expect(comfyHealthLine({ engines: [] }, receipts)).toBe(
+      "ComfyUI: not running on this computer",
+    );
   });
 });

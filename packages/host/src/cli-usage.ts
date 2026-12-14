@@ -4,6 +4,10 @@ export type CliTurnUsage = {
   outputTokens?: number;
   totalTokens?: number;
   costUsd?: number;
+  /** Tokens in the context window after the turn, from an ACP usage_update. */
+  contextUsed?: number;
+  /** The size of the context window, from an ACP usage_update. */
+  contextSize?: number;
 };
 
 /** "exhausted" is a spent plan. "rate" is a short pause that clears on its own. */
@@ -52,7 +56,13 @@ export function normalizeCliUsage(raw: unknown): CliTurnUsage | null {
   const totalTokens = count(u.totalTokens);
   const ticks = count(u.costUsdTicks);
   const costUsd = count(u.costUsd) ?? (ticks === undefined ? undefined : ticks / TICKS_PER_USD);
+  // ACP's usage_update reports the context window: `used` tokens of a `size` window. Other usage objects have no such fields.
+  const isContext = u.sessionUpdate === "usage_update";
+  const contextUsed = isContext ? count(u.used) : undefined;
+  const contextSize = isContext ? count(u.size) : undefined;
   const out: CliTurnUsage = {
+    ...(contextUsed === undefined || !contextSize ? {} : { contextUsed }),
+    ...(contextSize ? { contextSize } : {}),
     ...(inputTokens === undefined ? {} : { inputTokens }),
     ...(outputTokens === undefined ? {} : { outputTokens }),
     ...(totalTokens === undefined ? {} : { totalTokens }),

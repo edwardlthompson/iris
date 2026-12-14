@@ -1,13 +1,19 @@
 /**
- * The connector tools bots can call: mail (Thunderbird and Gmail), calendars (Google and Continuum)
- * and GitHub reads. Each runs headless and returns short text for the model. Reads run at any
- * approval level that allows reads. Writes (a draft, a new event) ask under the usual rules.
+ * The connector tools bots can call: mail (Thunderbird and Gmail), calendars (Google and Continuum),
+ * and GitHub reads and writes. Each runs headless and returns short text for the model. Reads run at
+ * any approval level that allows reads. Writes (a draft, a new event, a GitHub comment or PR) ask
+ * under the usual rules before they run.
  */
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { GithubConnector, type GithubItemKind, type GithubRunner } from "../github-connector.js";
+import {
+  GithubConnector,
+  type GithubItemKind,
+  type GithubOutcome,
+  type GithubRunner,
+} from "../github-connector.js";
 import { redactDiagnostic } from "../error-redact.js";
-import { eventsBetween, parseIcs, type IcsEvent } from "./ics.js";
+import { eventsBetween, expandIcsEvents, parseIcs, syncNote, type IcsEvent } from "./ics.js";
 import { calendarInsertEvent, calendarListEvents, gmailSearch, type FetchFn } from "./google.js";
 import {
   irisHomeDir,
@@ -103,6 +109,29 @@ export const CONNECTOR_TOOLS = [
     { kind: { type: "string", enum: [...GITHUB_KINDS] } },
     ["kind"],
   ),
+  fn(
+    "github_comment",
+    "Post a comment on a GitHub issue or pull request. The owner is asked first at Ask and Auto.",
+    {
+      kind: { type: "string", enum: ["pr", "issue"] },
+      repo: { type: "string", description: "owner/name, such as octo/app" },
+      number: { type: "number", description: "The issue or pull request number" },
+      body: { type: "string", description: "The comment text" },
+    },
+    ["kind", "repo", "number", "body"],
+  ),
+  fn(
+    "github_pr_create",
+    "Open a new GitHub pull request from a branch that already exists on GitHub. The owner is asked first at Ask and Auto.",
+    {
+      repo: { type: "string", description: "owner/name, such as octo/app" },
+      base: { type: "string", description: "Branch to merge into, such as main" },
+      head: { type: "string", description: "Branch that holds the change" },
+      title: { type: "string" },
+      body: { type: "string", description: "Pull request description" },
+    },
+    ["repo", "base", "head", "title", "body"],
+  ),
 ];
 
 export const CONNECTOR_TOOL_NAMES: ReadonlySet<string> = new Set(
@@ -162,6 +191,10 @@ async function dispatch(
       return calendarAdd(args, deps, settings);
     case "github_items":
       return githubItems(args, deps);
+    case "github_comment":
+      return githubComment(args, deps);
+    case "github_pr_create":
+      return githubPrCreate(args, deps);
     default:
       return "Unknown connector tool.";
   }
@@ -195,6 +228,17 @@ async function gmailTool(
   return hits.map((h) => `- ${h.date} · ${h.from} · ${h.subject}\n  ${h.snippet}`).join("\n");
 }
 
+/** The sync sidecar Continuum writes next to its export: "<file>.ics.meta.json". Undefined when missing. */
+function readContinuumMeta(icsPath: string): string | undefined {
+  const file = `${icsPath}.meta.json`;
+  try {
+    if (statSync(file).size > 4096) return undefined;
+    return readFileSync(file, "utf8");
+  } catch {
+    return undefined;
+  }
+}
+
 function readContinuum(icsPath: string): IcsEvent[] {
   const size = statSync(icsPath).size;
   if (size > CONTINUUM_MAX_BYTES) throw new Error("the Continuum calendar file is too large");
@@ -224,10 +268,13 @@ async function calendarEvents(
     );
     for (const e of evs) rows.push(eventRow(e, "google"));
   }
+  let note: string | undefined;
   if (want !== "google" && icsPath) {
-    for (const e of eventsBetween(readContinuum(icsPath), from, to))
-      rows.push(eventRow(e, "continuum"));
+    const evs = eventsBetween(expandIcsEvents(readContinuum(icsPath), from, to), from, to);
+    for (const e of evs) rows.push(eventRow(e, "continuum"));
+    note = syncNote(readContinuumMeta(icsPath), now);
   }
+  const tail = note ? `\n${note}` : "";
   if (rows.length === 0) {
     if (want === "google" && !googleToken)
       return "Google Calendar is not connected. Add calendar.accessToken to connectors.json.";
@@ -236,9 +283,9 @@ async function calendarEvents(
     if (!googleToken && !icsPath) {
       return "No calendar is connected. Add calendar.accessToken (Google) or continuum.icsPath to connectors.json.";
     }
-    return `No events in the next ${days} day(s).`;
+    return `No events in the next ${days} day(s).${tail}`;
   }
-  return rows.join("\n");
+  return rows.join("\n") + tail;
 }
 
 function eventRow(e: IcsEvent, source: string): string {
@@ -280,4 +327,53 @@ async function githubItems(args: Record<string, unknown>, deps: ConnectorDeps): 
   if (out.status !== "done") return out.status === "error" ? out.message : "Held for approval.";
   if (out.value.length === 0) return "Nothing here.";
   return out.value.map((i) => `- #${i.number} ${i.title} (${i.repo}) ${i.url}`).join("\n");
+}
+
+/**
+ * Runs one GitHub write the owner has already approved. pool-runtime asks at Ask and Auto before the tool
+ * runs, and Turbo runs without asking, so the connector's own hold is cleared here in the same call.
+ */
+async function githubWrite(
+  deps: ConnectorDeps,
+  start: (gh: GithubConnector) => Promise<GithubOutcome<string>>,
+  done: (url: string) => string,
+): Promise<string> {
+  const gh = new GithubConnector(deps.githubRunner ? { runner: deps.githubRunner } : {});
+  const held = await start(gh);
+  if (held.status !== "held") return held.status === "error" ? held.message : "Not run.";
+  const out = await gh.approve(held.id);
+  if (out.status === "error") return out.message;
+  if (out.status !== "done") return "Held for approval.";
+  return done(typeof out.value === "string" ? out.value.trim() : "");
+}
+
+async function githubComment(args: Record<string, unknown>, deps: ConnectorDeps): Promise<string> {
+  const kind = text(args, "kind");
+  if (kind !== "pr" && kind !== "issue") return "kind must be pr or issue.";
+  return githubWrite(
+    deps,
+    (gh) =>
+      gh.comment({
+        kind,
+        repo: text(args, "repo"),
+        number: Number(args.number),
+        body: String(args.body ?? ""),
+      }),
+    (url) => (url ? `Comment posted: ${url}` : "Comment posted."),
+  );
+}
+
+async function githubPrCreate(args: Record<string, unknown>, deps: ConnectorDeps): Promise<string> {
+  return githubWrite(
+    deps,
+    (gh) =>
+      gh.openPr({
+        repo: text(args, "repo"),
+        base: text(args, "base"),
+        head: text(args, "head"),
+        title: text(args, "title"),
+        body: String(args.body ?? ""),
+      }),
+    (url) => (url ? `Pull request opened: ${url}` : "Pull request opened."),
+  );
 }

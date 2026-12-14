@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EngineInfo } from "@iris/protocol";
-import { checkImagePrompt, engineAllowsMode, gateEngines } from "./image-gate.js";
+import { checkImagePrompt, engineAllowsMode, gateEngines, isAdultPrompt, resolveImageMode } from "./image-gate.js";
 
 const engine = (over: Partial<EngineInfo> & { id: string }): EngineInfo => ({
   kind: "local",
@@ -96,5 +96,28 @@ describe("gateEngines", () => {
   it("filters by the op the job needs", () => {
     const ids = gateEngines(list, { mode: "safe", op: "upscale" }).map((e) => e.id);
     expect(ids).toEqual(["local-up"]);
+  });
+});
+
+describe("isAdultPrompt", () => {
+  it("flags adult sexual wording and leaves ordinary prompts alone", () => {
+    expect(isAdultPrompt("a nude portrait in soft light")).toBe(true);
+    expect(isAdultPrompt("a cat on a windowsill")).toBe(false);
+  });
+});
+
+describe("resolveImageMode", () => {
+  it("is always Safe while Unrestricted is off", () => {
+    expect(resolveImageMode({ unrestrictedOn: false, engine: "auto", prompt: "a nude portrait" })).toBe("safe");
+    expect(resolveImageMode({ unrestrictedOn: false, engine: "venice-lustify-v8", prompt: "x" })).toBe("safe");
+  });
+
+  it("auto sends an ordinary prompt to Safe and an adult prompt to Unrestricted", () => {
+    expect(resolveImageMode({ unrestrictedOn: true, engine: "auto", prompt: "a mountain at dawn" })).toBe("safe");
+    expect(resolveImageMode({ unrestrictedOn: true, engine: "auto", prompt: "a nude portrait" })).toBe("unrestricted");
+  });
+
+  it("a named engine keeps Unrestricted when it is on", () => {
+    expect(resolveImageMode({ unrestrictedOn: true, engine: "venice-lustify-v8", prompt: "a mountain" })).toBe("unrestricted");
   });
 });
