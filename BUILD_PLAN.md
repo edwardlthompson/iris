@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 27 · LOCAL 27 · CLOUD 0 · AUTO 1 · HUMAN 2 · ADB 0 · **30 open**
+**Remaining:** AGENT 27 · LOCAL 27 · CLOUD 0 · AUTO 0 · HUMAN 2 · ADB 0 · **29 open**
 <!-- /remaining-tally -->
 
 
@@ -52,7 +52,7 @@ Inbox empty (`feedback-inbox`: no `fixes` / `features` / `blocked` / `security_s
 
 
 <!-- open-prs-sync:begin -->
-- 🔲 [AUTO] Merge Dependabot [#46](https://github.com/edwardlthompson/iris/pull/46) (chore(deps): bump androidx.compose:compose-bom from 2026.09.00 to 2026.12.00 in /examples/android in the android-dependencies group)
+_No open Dependabot or Release Please PRs._
 <!-- open-prs-sync:end -->
 
 
