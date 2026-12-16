@@ -15,9 +15,14 @@ import { createRemoteAccess, type RemoteAccess } from "./remote-access.js";
 import { createGistPublisher } from "./tunnel-publish.js";
 import { startUiOtaServer } from "./ui-ota.js";
 
+function isVirtualInterface(name: string): boolean {
+  return /vethernet|wsl|hyper-v|docker|vmware|virtualbox|vbox/i.test(name);
+}
+
 export function lanIpv4(): string {
   const nets = networkInterfaces();
-  for (const entries of Object.values(nets)) {
+  for (const [iface, entries] of Object.entries(nets)) {
+    if (isVirtualInterface(iface)) continue;
     for (const e of entries ?? []) {
       if (e.family === "IPv4" && !e.internal && isLanCandidate(e.address)) return e.address;
     }
@@ -65,7 +70,8 @@ export function listTransportRungs(
   opts: RungOpts = {},
 ): TransportRung[] {
   const rungs: TransportRung[] = [{ rung: "loopback", ws: `ws://127.0.0.1:${port}` }];
-  for (const entries of Object.values(opts.interfaces ?? networkInterfaces())) {
+  for (const [iface, entries] of Object.entries(opts.interfaces ?? networkInterfaces())) {
+    if (isVirtualInterface(iface)) continue;
     for (const e of entries ?? []) {
       if (e.family !== "IPv4" || e.internal || !isLanCandidate(e.address)) continue;
       const ws = `ws://${e.address}:${port}`;
