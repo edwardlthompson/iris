@@ -54,8 +54,15 @@ function parseModelSetting(content: string): { model: string; effort?: string } 
   return effort ? { model, effort } : { model };
 }
 
+let brainCache: { dir: string; at: number; rows: BrainConv[] } | null = null;
+const BRAIN_CACHE_TTL_MS = 5_000;
+
 function listBrainFiles(): BrainConv[] {
   const base = brainDir();
+  const now = Date.now();
+  if (!process.env.VITEST && brainCache && brainCache.dir === base && now - brainCache.at < BRAIN_CACHE_TTL_MS) {
+    return brainCache.rows;
+  }
   if (!existsSync(base)) return [];
   const out: BrainConv[] = [];
   for (const ent of readdirSync(base, { withFileTypes: true })) {
@@ -77,7 +84,9 @@ function listBrainFiles(): BrainConv[] {
       /* skip */
     }
   }
-  return out.sort((a, b) => b.mtimeMs - a.mtimeMs);
+  const sorted = out.sort((a, b) => b.mtimeMs - a.mtimeMs);
+  if (!process.env.VITEST) brainCache = { dir: base, at: now, rows: sorted };
+  return sorted;
 }
 
 export function listAntigravityBrainConversations(limit = 12): Omit<BrainConv, "file">[] {
