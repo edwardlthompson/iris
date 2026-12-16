@@ -62,11 +62,48 @@ function newChatFile(): string {
   return join(irisDir(), "new-chat.json");
 }
 
+function repoChatStateFile(): string {
+  return join(irisDir(), "repo-chat-state.json");
+}
+
+function repoStateKey(repoPath: string): string {
+  return repoPath.replace(/\\/g, "/").toLowerCase();
+}
+
+export type RepoChatState = { activeChatId?: string | null; since?: number };
+
+export function readRepoChatState(repoPath: string): RepoChatState | null {
+  try {
+    const all = JSON.parse(readFileSync(repoChatStateFile(), "utf8")) as Record<string, RepoChatState>;
+    return all?.[repoStateKey(repoPath)] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveRepoChatState(repoPath: string, patch: RepoChatState): void {
+  mkdirSync(irisDir(), { recursive: true });
+  let all: Record<string, RepoChatState> = {};
+  try {
+    all = JSON.parse(readFileSync(repoChatStateFile(), "utf8")) as Record<string, RepoChatState>;
+  } catch {
+    all = {};
+  }
+  const key = repoStateKey(repoPath);
+  all[key] = { ...(all[key] || {}), ...patch };
+  writeFileSync(repoChatStateFile(), JSON.stringify(all, null, 2));
+  invalidateChatView();
+}
+
 /**
  * The New chat cutoff (epoch ms), or 0 when none. It is kept on disk, not in memory, so a reload or a
  * host restart does not bring the old chat back into view or into the prompt.
  */
-export function readNewChatSince(): number {
+export function readNewChatSince(repoPath?: string): number {
+  if (repoPath) {
+    const st = readRepoChatState(repoPath);
+    if (st && typeof st.since === "number" && Number.isFinite(st.since)) return st.since;
+  }
   try {
     const row = JSON.parse(readFileSync(newChatFile(), "utf8")) as { since?: unknown };
     return typeof row.since === "number" && Number.isFinite(row.since) ? row.since : 0;
@@ -76,10 +113,11 @@ export function readNewChatSince(): number {
 }
 
 /** Starts a fresh chat at `now`. Turns before this moment are hidden from the view and the prompt. */
-export function markNewChat(now = Date.now()): void {
+export function markNewChat(now = Date.now(), repoPath?: string): void {
   mkdirSync(irisDir(), { recursive: true });
   writeFileSync(newChatFile(), JSON.stringify({ since: now }));
-  invalidateChatView();
+  if (repoPath) saveRepoChatState(repoPath, { activeChatId: null, since: now });
+  else invalidateChatView();
 }
 
 /**

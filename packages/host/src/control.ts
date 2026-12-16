@@ -173,8 +173,10 @@ import {
   clearNewChat,
   markNewChat,
   readNewChatSince,
+  readRepoChatState,
   rememberTurn,
   rememberUserPrompt,
+  saveRepoChatState,
   withHandoff,
 } from "./thread-handoff.js";
 import { replyHitTokenLimit, type TokenHandoff } from "./token-handoff.js";
@@ -778,7 +780,7 @@ const chatLog = createLogger();
 
 /** The cutoff for a socket's view: only the unified view is cut, and only after New chat (stored on disk). */
 function unifiedSince(_ws: WebSocket, id?: string): number {
-  return !id || id === "unified" ? readNewChatSince() : 0;
+  return !id || id === "unified" ? readNewChatSince(lockedRepo().path) : 0;
 }
 
 // Chat refreshes run fire-and-forget from many call sites. A failure is logged here instead of
@@ -794,6 +796,10 @@ async function pushChat(ws: WebSocket, id?: string): Promise<void> {
 }
 
 async function pushChatUnguarded(ws: WebSocket, id?: string): Promise<void> {
+  if (!id) {
+    const savedId = readRepoChatState(lockedRepo().path)?.activeChatId;
+    if (savedId) id = savedId;
+  }
   const agBusy = antigravityBrainBusy() || (await cdpAgentBusy(9000));
   const windows = await cdpBusyWindows(9222);
   const curBusy = windows.some((w) => w.busy);
@@ -1695,9 +1701,10 @@ export function createControlHandler(deps: ControlDeps) {
       pendingBranchAt = null;
       pendingNewChat = true;
       activeChat.delete(ws);
-      markNewChat();
       const lock = lockedRepo();
+      markNewChat(Date.now(), lock.path);
       send(ws, { type: "new_chat_ack", repo: lock.name });
+      await pushChat(ws);
       return;
     }
 
@@ -1770,8 +1777,22 @@ export function createControlHandler(deps: ControlDeps) {
         const prev = lockedRepo().path;
         const lock = setLockedRepo(msg.path);
         if (prev !== lock.path) {
-          pendingNewChat = true;
-          activeChat.delete(ws);
+          const saved = readRepoChatState(lock.path);
+          if (saved?.activeChatId) {
+            activeChat.set(ws, saved.activeChatId);
+          } else if (saved && typeof saved.since === "number") {
+            activeChat.delete(ws);
+          } else {
+            const threads = (await listAllHistory()).filter((r) => r.id !== "unified");
+            if (threads.length > 0) {
+              activeChat.set(ws, threads[0]!.id);
+              saveRepoChatState(lock.path, { activeChatId: threads[0]!.id, since: 0 });
+            } else {
+              pendingNewChat = true;
+              activeChat.delete(ws);
+              saveRepoChatState(lock.path, { activeChatId: null, since: Date.now() });
+            }
+          }
           void (async () => {
             if (!(await cdpAgentBusy(9222))) {
               await openCursorRepoNewChat({ repoPath: lock.path, repoName: lock.name }).catch(
@@ -1790,6 +1811,7 @@ export function createControlHandler(deps: ControlDeps) {
           busy: Boolean(r.path && repoTurnBusy(r.path)),
         }));
         send(ws, { type: "repos", lock, repos: rows });
+        await pushChat(ws, activeChat.get(ws));
       } catch (err) {
         send(ws, {
           type: "error",
@@ -1805,11 +1827,13 @@ export function createControlHandler(deps: ControlDeps) {
         const lock = await cloneGithubRepo(msg.slug);
         pendingNewChat = true;
         activeChat.delete(ws);
+        saveRepoChatState(lock.path, { activeChatId: null, since: Date.now() });
         const rows = (await listRepoCatalog(lock)).map((r) => ({
           ...r,
           busy: Boolean(r.path && repoTurnBusy(r.path)),
         }));
         send(ws, { type: "repos", lock, repos: rows });
+        await pushChat(ws);
       } catch (err) {
         send(ws, {
           type: "error",
@@ -1829,11 +1853,13 @@ export function createControlHandler(deps: ControlDeps) {
         });
         pendingNewChat = true;
         activeChat.delete(ws);
+        saveRepoChatState(lock.path, { activeChatId: null, since: Date.now() });
         const rows = (await listRepoCatalog(lock)).map((r) => ({
           ...r,
           busy: Boolean(r.path && repoTurnBusy(r.path)),
         }));
         send(ws, { type: "repos", lock, repos: rows });
+        await pushChat(ws);
       } catch (err) {
         send(ws, {
           type: "error",
@@ -1872,6 +1898,11 @@ export function createControlHandler(deps: ControlDeps) {
       if (msg.id === "unified") clearNewChat();
       if (!msg.id || msg.id === "unified") activeChat.delete(ws);
       else activeChat.set(ws, msg.id);
+      if (msg.id) {
+        saveRepoChatState(lockedRepo().path, {
+          activeChatId: msg.id === "unified" ? null : msg.id,
+        });
+      }
       await pushChat(ws, activeChat.get(ws));
       return;
     }
