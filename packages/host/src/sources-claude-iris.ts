@@ -76,8 +76,15 @@ function isDesktopTranscript(file: string, mtimeMs: number): boolean {
   return desktop;
 }
 
+let claudeFileCache: { dir: string; at: number; rows: { id: string; proj: string; file: string; mtimeMs: number }[] } | null = null;
+const CLAUDE_CACHE_TTL_MS = 5_000;
+
 function listClaudeFiles(): { id: string; proj: string; file: string; mtimeMs: number }[] {
   const base = claudeDir();
+  const now = Date.now();
+  if (!process.env.VITEST && claudeFileCache && claudeFileCache.dir === base && now - claudeFileCache.at < CLAUDE_CACHE_TTL_MS) {
+    return claudeFileCache.rows;
+  }
   if (!existsSync(base)) return [];
   const out: { id: string; proj: string; file: string; mtimeMs: number }[] = [];
   for (const proj of readdirSync(base, { withFileTypes: true })) {
@@ -100,9 +107,11 @@ function listClaudeFiles(): { id: string; proj: string; file: string; mtimeMs: n
     }
   }
   // Filter before the callers take the newest few, or desktop sessions would push Iris's runs out.
-  return out
+  const sorted = out
     .filter((f) => !isDesktopTranscript(f.file, f.mtimeMs))
     .sort((a, b) => b.mtimeMs - a.mtimeMs);
+  if (!process.env.VITEST) claudeFileCache = { dir: base, at: now, rows: sorted };
+  return sorted;
 }
 
 function noise(text: string): boolean {

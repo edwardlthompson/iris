@@ -232,8 +232,15 @@ function parseFileSafe(file: string, proj: string, seqBase: number): UnifiedEven
   }
 }
 
+let cursorFileCache: { dir: string; at: number; rows: { proj: string; file: string; mtimeMs: number }[] } | null = null;
+const CURSOR_CACHE_TTL_MS = 5_000;
+
 function listFiles(): { proj: string; file: string; mtimeMs: number }[] {
   const base = cursorDir();
+  const now = Date.now();
+  if (!process.env.VITEST && cursorFileCache && cursorFileCache.dir === base && now - cursorFileCache.at < CURSOR_CACHE_TTL_MS) {
+    return cursorFileCache.rows;
+  }
   if (!existsSync(base)) return [];
   const out: { proj: string; file: string; mtimeMs: number }[] = [];
   for (const proj of listDirents(base)) {
@@ -256,7 +263,9 @@ function listFiles(): { proj: string; file: string; mtimeMs: number }[] {
       }
     }
   }
-  return out.sort((a, b) => b.mtimeMs - a.mtimeMs);
+  const sorted = out.sort((a, b) => b.mtimeMs - a.mtimeMs);
+  if (!process.env.VITEST) cursorFileCache = { dir: base, at: now, rows: sorted };
+  return sorted;
 }
 
 export function readCursorUnifiedEvents(maxFiles = 3): UnifiedEvent[] {
