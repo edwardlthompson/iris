@@ -648,13 +648,22 @@ public class IrisLinkService extends Service {
         break;
       }
       case "turn_complete": {
-        // Always notify when backgrounded or screen is off/locked.
+        // Always notify on Android (even when the app is open), because WebView cannot post shade popups.
         pulseWakeLock();
         String leg = msg.optString("leg", "");
         // Lock-screen rule: the reply text never leaves the host notice; show only "<model> replied".
         String model = msg.optString("model", "");
         String who = model.isEmpty() ? legLabel(leg) : model;
         notifyTurn("Iris · " + legLabel(leg) + " replied", who + " replied", "schedule".equals(leg));
+        break;
+      }
+      case "bot_unread": {
+        // Failed bot runs emit bot_unread without turn_complete; notify for failures too.
+        String title = msg.optString("title", "");
+        if (title.contains("(failed)")) {
+          pulseWakeLock();
+          notifyTurn(title, "Bot run failed — tap to inspect", false);
+        }
         break;
       }
       case "tool_approval":
@@ -898,11 +907,6 @@ public class IrisLinkService extends Service {
   }
 
   private void notifyTurn(String title, String body, boolean isSchedule) {
-    // Only skip when the app is visibly open AND the screen is awake and unlocked.
-    if (appForeground && isScreenInteractiveAndUnlocked()) {
-      Log.i(TAG, "turn notice skipped: app in foreground and unlocked");
-      return;
-    }
     NotificationManagerCompat nm = NotificationManagerCompat.from(this);
     Log.i(TAG, "notify " + title + " enabled=" + nm.areNotificationsEnabled());
     if (!nm.areNotificationsEnabled()) return;

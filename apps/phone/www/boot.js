@@ -3350,8 +3350,8 @@ window.addEventListener("online", reconnectNow);
 /** Turn-finished notification. Android WebView cannot construct Notification, so use the service worker when there is one. */
 function notifyShade(title, body) {
   markUnread();
-  // Backgrounded with the native link up: IrisLinkService posts this notification itself.
-  if (isNativeLinkRunning() && document.hidden) return;
+  // Native Android link up: IrisLinkService posts every turn notification itself (even in foreground).
+  if (isNativeLinkRunning()) return;
   if (typeof Notification === "undefined") return;
   const opts = notificationOptions({
     body,
