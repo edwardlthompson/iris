@@ -96,9 +96,13 @@ export type Rung<T extends RungCandidate = RungCandidate> = T & { index: number 
  * when it buys under 2 AA points per doubling of price, or costs under 1.25x the rung before it. The higher score wins
  * the collapse. The dearest step is never collapsed: it is the failure step, so it must stay reachable.
  */
-export function frontierRungs<T extends RungCandidate>(items: T[]): Rung<T>[] {
+export function frontierRungs<T extends RungCandidate>(
+  items: T[],
+  opts: { collapse?: boolean; includeFree?: boolean } = {},
+): Rung<T>[] {
+  const minPrice = opts.includeFree ? 0 : Number.MIN_VALUE;
   const sorted = [...items]
-    .filter((c) => c.price > 0 && Number.isFinite(c.score))
+    .filter((c) => (opts.includeFree ? c.price >= 0 : c.price > 0) && Number.isFinite(c.score) && c.price >= minPrice)
     .sort((a, b) => a.price - b.price || b.score - a.score);
   const frontier: T[] = [];
   let best = -Infinity;
@@ -107,6 +111,9 @@ export function frontierRungs<T extends RungCandidate>(items: T[]): Rung<T>[] {
       frontier.push(c);
       best = c.score;
     }
+  }
+  if (opts.collapse === false) {
+    return frontier.map((r, index) => ({ ...r, index }));
   }
   const rungs: T[] = [];
   frontier.forEach((step, i) => {
@@ -154,6 +161,21 @@ const NO_DEPTH: DepthSignals = { deepest: false, asksForDepth: false };
  * 4 = best `score - 2*log2(1+price)`, never the dearest rung; 5 = the difficulty-4 rung, or the dearest rung when the
  * prompt is deepest or asks for depth. -1 for an empty ladder.
  */
+export function complexityIndex<T extends RungCandidate>(
+  rungs: Rung<T>[],
+  complexity: number,
+  depth: DepthSignals = NO_DEPTH,
+): number {
+  const n = rungs.length;
+  if (n === 0) return -1;
+  if (n === 1) return 0;
+  const c = Math.min(100, Math.max(0, Number.isFinite(complexity) ? complexity : 50));
+  if (c <= 15) return 0;
+  if (depth.deepest || depth.asksForDepth || c >= 92) return n - 1;
+  const scaled = Math.round(((c - 10) / 85) * (n - 1));
+  return Math.max(0, Math.min(n - 2, scaled));
+}
+
 export function difficultyIndex<T extends RungCandidate>(
   rungs: Rung<T>[],
   difficulty: number,
@@ -162,6 +184,9 @@ export function difficultyIndex<T extends RungCandidate>(
   const n = rungs.length;
   if (n === 0) return -1;
   if (n === 1) return 0;
+  if (Number.isFinite(difficulty) && difficulty > 5) {
+    return complexityIndex(rungs, difficulty, depth);
+  }
   const d = Math.min(5, Math.max(1, Math.round(Number.isFinite(difficulty) ? difficulty : 3)));
   if (d === 1) return 0;
   // The index with the best `score - k*log2(1+price)`, the earlier (cheaper) one on a tie. -1 when none is given.

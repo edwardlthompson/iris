@@ -1,6 +1,7 @@
 import {
   canonicalModelKey,
   classifyPromptForAA,
+  computePromptComplexity,
   type AaCategoryLadders,
   type AaRoutingCategory,
 } from "./benchmark-ladder.js";
@@ -13,6 +14,8 @@ export type SmartTriageResult = {
   category: AaRoutingCategory;
   /** How hard the work is, 1 (cheapest rung) to 5 (the failure step, when the prompt is deepest). */
   difficulty: number;
+  /** Continuous 0-100 complexity score addressing all N Pareto frontier rungs. */
+  complexity?: number;
   /** True when the prompt is the deepest kind of work. Only then may difficulty 5 reach the dearest rung. */
   deepest: boolean;
   /** The tier the difficulty stands for, for callers that still speak tiers (see tierForDifficulty). */
@@ -91,6 +94,7 @@ function fastPathTriage(text: string): SmartTriageResult | null {
       return {
         category: rule.category,
         difficulty: DIFFICULTY_FOR_TIER[rule.tier],
+        complexity: rule.tier === "savings" ? 10 : computePromptComplexity(text),
         deepest: false,
         tier: rule.tier,
         rewrittenPrompt: text,

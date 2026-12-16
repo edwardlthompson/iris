@@ -92,3 +92,14 @@ export function applySelfBenchToLadders<
   }
   return out as T;
 }
+
+/** Complexity adjustment (-5..+10) from Iris's own pass/fail history for a model. */
+export function complexityBiasForModel(modelId: string, filePath = DEFAULT_PATH): number {
+  const cleanId = String(modelId || "").replace(/^pool:/, "");
+  const all = filePath === DEFAULT_PATH && process.env.VITEST ? {} : readHarnessScores(filePath);
+  const stat = all[cleanId];
+  if (!stat || stat.runs < 3) return 0;
+  if (stat.passRate < 0.5) return 10;
+  if (stat.runs >= 5 && stat.passRate >= 0.9) return -5;
+  return 0;
+}

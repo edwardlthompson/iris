@@ -164,6 +164,7 @@ _None open._
 
 Not a checklist. Monday cron and Dependabot own hygiene. Product sprints are in [docs/PRODUCT_WORK_ORDER.md](docs/PRODUCT_WORK_ORDER.md).
 
+
 ## Archive
 
 Sprints 0–20 and Phone UI absorb: see [COMPLETED_TASKS.md](COMPLETED_TASKS.md) (@ `d1c692b`).
@@ -208,3 +209,11 @@ Product work order: [docs/PRODUCT_WORK_ORDER.md](docs/PRODUCT_WORK_ORDER.md).
 - [ ] Evaluate Thunderbird 162's Microsoft Graph / delegated mailbox support for `prism-mail` enterprise connector planning. — Label: [HUMAN] · Priority: P3 · https://www.thunderbird.net/en-US/thunderbird/162.0/releasenotes/
 - [ ] Plan Android 18 lock-screen shortcut expansion and Camera1 turndown impact for `QRaft` and `Lineage Lens`. — Label: [AGENT][LOCAL] · Priority: P3 · https://developer.android.com/about/versions/18/release-notes (external repos: `QRaft` / `Lineage Lens`)
 - [x] Upgrade Node.js runtime and CI images to 26.15.0 / 24.24.0 / 22.24.0 (Dec 9 security release, incl. CVE-2026-143941 HTTP/2 UAF) — Label: [AGENT][LOCAL] · Priority: P1 · https://nodejs.org/blog/vulnerability/december-2026-security-releases (done 2026-12-15: all Iris CI workflows pin `24.24.0` / `22.24.0`)
+
+## Frontier Rung & Specialty Routing
+
+- [x] Keep every Pareto-optimal model on the frontier as its own rung (`frontierRungs(..., { collapse: false, includeFree: true })` so 10 frontier models = 10 rungs, including $0 local models at Rung 0). — Label: [AGENT][LOCAL] · Priority: P1
+- [x] Add continuous `0–100` prompt complexity scoring (`computePromptComplexity` + `complexityIndex`) so trivial tasks route to the lowest/cheapest rungs and every frontier rung is addressable. — Label: [AGENT][LOCAL] · Priority: P1
+- [x] Wire `aa_tau2` into `aa_agentic` specialty routing and maintain per-specialty Pareto frontiers across all 8 AA categories. — Label: [AGENT][LOCAL] · Priority: P2
+- [x] Support speculative cheap-start + fast mid-turn escalation (`StuckLoopTracker`) when lower rungs hit errors. — Label: [AGENT][LOCAL] · Priority: P2
+- [x] Add empirical pass-rate feedback adjustment (`complexityBiasForModel` in `self-bench.ts`) to nudge complexity based on observed model reliability. — Label: [AGENT][LOCAL] · Priority: P2

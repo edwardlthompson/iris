@@ -13,11 +13,13 @@ import {
   classifyPromptForAA,
   type AaCategoryLadders,
   type AaRoutingCategory,
+  computePromptComplexity,
 } from "./benchmark-ladder.js";
 import { aaScoreOf, aaScoresFor } from "./aa-order.js";
 import { routeNote } from "./route-note.js";
 import { DIFFICULTY_FOR_TIER, snapTier, type Tier } from "./tier-shift.js";
 import {
+  complexityIndex,
   difficultyIndex,
   frontierRungs,
   presetCeiling,
@@ -237,6 +239,7 @@ export function routePrompt(opts: {
     | {
         category?: AaRoutingCategory;
         difficulty?: number;
+        complexity?: number;
         deepest?: boolean;
         tier?: "savings" | "balanced" | "expensive";
         reason?: string;
@@ -293,10 +296,13 @@ export function routePrompt(opts: {
     asksForDepth: opts.asksForDepth === true,
   };
   const fundedOnRungs = ladderInventory(quota).filter((m) => m.remainingPct > 0 && tierOn(m));
-  const rungs = aaScores ? frontierRungs(rungCandidates(fundedOnRungs, aaScores)) : [];
+  const rungs = aaScores
+    ? frontierRungs(rungCandidates(fundedOnRungs, aaScores), { collapse: false, includeFree: true })
+    : [];
   if (rungs.length) {
     const difficulty =
       opts.triage?.difficulty ?? DIFFICULTY_FOR_TIER[(opts.triage?.tier ?? start) as Tier];
+    const complexity = opts.triage?.complexity ?? computePromptComplexity(opts.text);
     // A tier-only triage (no difficulty, from an older triage or a bot) still caps the route at its tier.
     const tierOnly = opts.triage?.difficulty === undefined ? opts.triage?.tier : undefined;
     const cap = Math.min(
@@ -307,7 +313,11 @@ export function routePrompt(opts: {
       ),
       tierOnly ? presetCeiling(rungs, tierOnly, depth) : Number.POSITIVE_INFINITY,
     );
-    const index = Math.max(0, Math.min(difficultyIndex(rungs, difficulty, depth), cap));
+    const rawIdx =
+      opts.triage?.complexity !== undefined || opts.triage?.difficulty === undefined
+        ? complexityIndex(rungs, complexity, depth)
+        : difficultyIndex(rungs, difficulty, depth);
+    const index = Math.max(0, Math.min(rawIdx, cap));
     const picked = rungs[index]!;
     const pick = preferNativeCli(picked.model, fundedOnRungs);
     const rungNote = `difficulty ${difficulty}, rung ${index + 1} of ${rungs.length}`;
@@ -323,6 +333,7 @@ export function routePrompt(opts: {
     // The full ladder, funded or not, so a suggested rung that is held or out of quota can be named.
     const everyRung = frontierRungs(
       rungCandidates(ladderInventory({ ...quota, creditsOut: {} }).filter(tierOn), aaScores),
+      { collapse: false, includeFree: true },
     );
     const ideal = everyRung.length ? difficultyIndex(everyRung, difficulty, depth) : -1;
     const idealRung = ideal >= 0 ? everyRung[ideal] : undefined;

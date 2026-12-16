@@ -209,7 +209,7 @@ const AA_CATEGORY_METRICS: Record<AaRoutingCategory, Set<string>> = {
   ]),
   aa_math: new Set(["aa_aime_2025", "matharena_expected_performance"]),
   aa_knowledge: new Set(["aa_gpqa", "aa_mmlu_pro", "aa_ifbench"]),
-  aa_agentic: new Set(["aa_terminal_bench_4", "toolathlon_verified_pass1"]),
+  aa_agentic: new Set(["aa_terminal_bench_4", "toolathlon_verified_pass1", "aa_tau2"]),
   design: new Set(["design_code_overall_elo", "webdev_elo"]),
 };
 
@@ -305,6 +305,30 @@ const SIGNAL_RULES: Array<{ cat: AaRoutingCategory; weight: number; re: RegExp; 
     tag: "design-ui",
   },
 ];
+
+/** Continuous 0-100 complexity score so every rung on an N-model frontier is addressable. */
+export function computePromptComplexity(text: string): number {
+  const t = String(text || "").trim();
+  if (!t) return 10;
+  const words = t.split(/\s+/).length;
+  let score = 20;
+  if (words <= 6 && !/\b(fix|debug|refactor|implement|build|architect|security|migrate)\b/i.test(t)) {
+    return 8;
+  }
+  if (/\b(say ok|hello|hi|thanks|status|what is|who is|define|typo|rename)\b/i.test(t) && words <= 18) {
+    return 12;
+  }
+  if (/\b(architect|cryptograph|security|race condition|deadlock|prove|theorem|novel|distributed|multi-repo)\b/i.test(t)) {
+    score = 84;
+  } else if (/\b(refactor|debug|failing test|multi-file|pipeline|workflow|orchestrat|end-to-end|implement)\b/i.test(t)) {
+    score = 56;
+  } else if (/\b(fix|update|add|edit|css|docs|readme|button|style|summarize)\b/i.test(t)) {
+    score = 32;
+  }
+  if (words > 80) score += 12;
+  else if (words > 35) score += 6;
+  return Math.max(0, Math.min(100, score));
+}
 
 /** Weighted multi-signal prompt classifier targeting Artificial Analysis benchmark categories. */
 export function classifyPromptForAA(text: string): PromptClassification {
