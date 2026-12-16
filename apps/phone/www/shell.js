@@ -61,26 +61,41 @@ function isLandscape() {
 export function applyViews() {
   const chat = $("chatView");
   const pane = $("paneView");
+  const livePane = $("paneLiveView");
+  const mainEl = document.querySelector("main");
   const bots = $("botsView");
   const images = $("imagesView");
   const audio = $("audioView");
-  const dual = mode === "pane";
-  const filesOn = mode === "files" || dual;
+  const triple = mode === "triple" && isLandscape();
+  const dual = mode === "pane" || (mode === "triple" && !triple);
+  const filesOn = mode === "files" || dual || triple;
   const botsOn = mode === "bots";
   document.body.classList.toggle("tablet-dash", true);
   document.body.classList.toggle("dual-pane", dual);
+  document.body.classList.toggle("triple-pane", triple);
   document.body.classList.toggle("dual-bots", false);
   document.body.classList.toggle("files-only", mode === "files");
   document.body.classList.toggle("bots-only", mode === "bots");
   document.body.classList.toggle("images-only", mode === "images");
   document.body.classList.toggle("audio-only", mode === "audio");
-  chat?.classList.toggle("active", mode === "chat" || dual);
+  if (livePane && mainEl && pane) {
+    if (triple) {
+      if (livePane.parentElement !== mainEl) mainEl.insertBefore(livePane, pane);
+      pane.classList.remove("live-mode");
+      window.dispatchEvent(new CustomEvent("iris-triple-enter"));
+    } else if (livePane.parentElement !== pane) {
+      const strip = $("paneTabStrip");
+      if (strip && strip.nextSibling) pane.insertBefore(livePane, strip.nextSibling);
+      else pane.appendChild(livePane);
+    }
+  }
+  chat?.classList.toggle("active", mode === "chat" || dual || triple);
   pane?.classList.toggle("active", filesOn);
   bots?.classList.toggle("active", botsOn);
   images?.classList.toggle("active", mode === "images");
   audio?.classList.toggle("active", mode === "audio");
   for (const [id, on] of [
-    ["tabChat", mode === "chat" || dual],
+    ["tabChat", mode === "chat" || dual || triple],
     ["tabFiles", filesOn],
     ["tabBots", botsOn],
     ["tabImages", mode === "images"],
@@ -93,12 +108,18 @@ export function applyViews() {
   }
   const toggle = $("tabPane");
   if (toggle) {
-    toggle.classList.toggle("on", dual);
-    toggle.setAttribute("aria-pressed", dual ? "true" : "false");
-    const label = dual ? "Single pane" : "Dual pane";
+    toggle.classList.toggle("on", dual || triple);
+    toggle.setAttribute("aria-pressed", dual || triple ? "true" : "false");
+    const label = triple ? "Triple pane" : dual ? "Dual pane" : "Single pane";
     toggle.setAttribute(
       "aria-label",
-      dual ? "Dual pane on. Tap for single pane" : "Dual pane off. Tap for dual pane",
+      triple
+        ? "Triple pane on. Tap for single pane"
+        : dual
+          ? isLandscape()
+            ? "Dual pane on. Tap for triple pane"
+            : "Dual pane on. Tap for single pane"
+          : "Dual pane off. Tap for dual pane",
     );
     toggle.title = label;
   }
@@ -227,10 +248,15 @@ function bindComposerGrow() {
  */
 export function setMode(next, _opts = {}) {
   mode =
-    next === "pane" || next === "files" || next === "bots" || next === "images" || next === "audio"
+    next === "pane" ||
+    next === "triple" ||
+    next === "files" ||
+    next === "bots" ||
+    next === "images" ||
+    next === "audio"
       ? next
       : "chat";
-  if (mode === "pane") side = "files";
+  if (mode === "pane" || mode === "triple") side = "files";
   else single = mode;
   store.set("mode", mode);
   store.set("side", side);
@@ -240,12 +266,24 @@ export function setMode(next, _opts = {}) {
 }
 
 export function getMode() {
-  return { mode, side, dual: mode === "pane" };
+  return { mode, side, dual: mode === "pane", triple: mode === "triple" };
 }
 
-/** The dual pane icon: split the chat with Files, or go back to the single view. */
+/** The pane icon: cycles Single -> Dual -> (Triple on landscape) -> Single. */
 export function toggleDual() {
   if (mode === "pane") {
+    if (isLandscape()) {
+      codeDual = "2";
+      store.set("codeDual", "2");
+      setMode("triple", { side: "files" });
+      return;
+    }
+    codeDual = false;
+    store.set("codeDual", "0");
+    setMode(single);
+    return;
+  }
+  if (mode === "triple") {
     codeDual = false;
     store.set("codeDual", "0");
     setMode(single);
@@ -256,21 +294,22 @@ export function toggleDual() {
   setMode("pane", { side: "files" });
 }
 
-/** The Code tab: comes back in dual pane if the user last had it on, otherwise the single chat. */
+/** The Code tab: comes back in dual/triple pane if the user last had it on, otherwise the single chat. */
 export function openCode() {
-  if (codeDual) setMode("pane", { side: "files" });
+  if (store.get("codeDual") === "2" && isLandscape()) setMode("triple", { side: "files" });
+  else if (codeDual) setMode("pane", { side: "files" });
   else setMode("chat");
 }
 
-/** Make sure the Files view is on screen: keeps dual pane or opens it. */
+/** Make sure the Files view is on screen: keeps dual/triple pane or opens dual pane. */
 export function showFiles() {
-  if (mode === "files" || mode === "pane") return;
+  if (mode === "files" || mode === "pane" || mode === "triple") return;
   setMode("pane", { side: "files" });
 }
 
-/** A side tab (Files or Bots): dual pane is strictly Coding Chat + Files, so Bots always opens full screen. */
+/** A side tab (Files or Bots): dual/triple pane is strictly Coding Chat + (Live) + Files, so Bots always opens full screen. */
 function pickSide(next) {
-  if (mode === "pane" && next === "files") setMode("pane", { side: "files" });
+  if ((mode === "pane" || mode === "triple") && next === "files") setMode(mode, { side: "files" });
   else setMode(next);
 }
 

@@ -296,6 +296,31 @@
       background: var(--bg, #1e1e1e);
     }
     body.tablet-dash.dual-pane #chatView { border-right: 0; }
+
+    /* Triple pane (landscape only): Coding Chat (left) | Live view (center) | Files (right) */
+    body.tablet-dash.triple-pane main {
+      display: grid;
+      width: 100%;
+      max-width: none;
+      grid-template-columns: minmax(260px, 1.15fr) minmax(240px, 0.95fr) minmax(260px, 1.1fr);
+      grid-template-rows: minmax(0, 1fr);
+      gap: 0;
+    }
+    body.tablet-dash.triple-pane #chatView,
+    body.tablet-dash.triple-pane #paneLiveView,
+    body.tablet-dash.triple-pane #paneView {
+      position: relative; inset: auto; display: flex !important;
+      flex-direction: column; min-width: 0; min-height: 0; height: 100%;
+    }
+    body.tablet-dash.triple-pane #paneSplit { display: none; }
+    body.tablet-dash.triple-pane #paneLiveView {
+      background: #16181c;
+      border-left: 1px solid var(--line, #333);
+      border-right: 1px solid var(--line, #333);
+    }
+    body.tablet-dash.triple-pane #paneView {
+      background: var(--bg, #1e1e1e);
+    }
   }
 
 /* Sort control for the programs sheet. */

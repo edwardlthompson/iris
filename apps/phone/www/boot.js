@@ -1611,6 +1611,63 @@ function paintRepo(lock) {
   }
 }
 
+const SYNCED_UI_KEYS = new Set([
+  "iris.theme",
+  "iris.preset",
+  "iris.model",
+  "iris.textSize",
+  "iris.sounds",
+  "iris.keepAwake",
+  "iris.mode",
+  "iris.codeDual",
+  "iris.favoriteRepos",
+  "iris.repoPresets",
+  "iris.cloudMode",
+  "iris.vimMode",
+  "iris.autoCommit",
+  "iris.fastMode",
+  "iris.keepGoing",
+]);
+let applyingRemoteSettings = false;
+const rawSetItem = Storage.prototype.setItem;
+Storage.prototype.setItem = function (key, value) {
+  rawSetItem.call(this, key, value);
+  if (!applyingRemoteSettings && this === localStorage && SYNCED_UI_KEYS.has(String(key))) {
+    if (ws && ws.readyState === 1) {
+      ws.send(JSON.stringify({ type: "ui_settings_save", patch: { [String(key)]: String(value) } }));
+    }
+  }
+};
+
+function applySyncedUiSettings(settings) {
+  if (!settings || typeof settings !== "object") return;
+  applyingRemoteSettings = true;
+  try {
+    let changed = false;
+    for (const [k, v] of Object.entries(settings)) {
+      if (!SYNCED_UI_KEYS.has(k) || typeof v !== "string") continue;
+      if (localStorage.getItem(k) !== v) {
+        rawSetItem.call(localStorage, k, v);
+        changed = true;
+      }
+    }
+    if (!changed) return;
+    const t = settings["iris.theme"];
+    if (t && THEMES[t]) document.documentElement.dataset.theme = t;
+    const p = settings["iris.preset"];
+    if (p && typeof preset !== "undefined") {
+      preset = p;
+      syncChips?.();
+    }
+    const ts = settings["iris.textSize"];
+    if (ts) document.documentElement.style.setProperty("--iris-font-scale", ts);
+    const m = settings["iris.mode"];
+    if (m && getMode().mode !== m) setMode(m);
+  } finally {
+    applyingRemoteSettings = false;
+  }
+}
+
 function applyPaired(msg) {
   if (msg.token) localStorage.setItem("iris.deviceToken", msg.token);
   // The host's current rungs (a tunnel URL changes when cloudflared restarts): remember them for the next walk.
@@ -1674,6 +1731,18 @@ function bindSocket(socket) {
     setAboutReleaseWatch(releaseWatchStatus?.on === true);
     if (msg.type === "release") celebrator.onRelease(msg);
     if (msg.type === "paired") {
+      if (msg.uiSettings && Object.keys(msg.uiSettings).length > 0) {
+        applySyncedUiSettings(msg.uiSettings);
+      } else if (msg.uiSettings) {
+        const seed = {};
+        for (const k of SYNCED_UI_KEYS) {
+          const v = localStorage.getItem(k);
+          if (v !== null) seed[k] = v;
+        }
+        if (Object.keys(seed).length > 0) {
+          ws?.send(JSON.stringify({ type: "ui_settings_save", patch: seed }));
+        }
+      }
       if (msg.chatUsage) hydrateChatUsage(msg.chatUsage);
       refreshChatUsagePill();
       applyPaired(msg);
@@ -2495,6 +2564,8 @@ showAppLockGate();
       } else {
         redrawMenu("user-profile");
       }
+    } else if (msg.type === "ui_settings") {
+      applySyncedUiSettings(msg.settings);
     } else if (msg.type === "connection_doctor_result") {
       const body = openSheet(
         `<h3>🩺 Connection Doctor</h3>` +
@@ -3361,6 +3432,12 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden) reconnectNow();
 });
 window.addEventListener("online", reconnectNow);
+window.addEventListener("iris-triple-enter", () => {
+  if (ws && ws.readyState === 1) {
+    ws.send(JSON.stringify({ type: "stream_history", limit: 2 }));
+    ws.send(liveRequest());
+  }
+});
 setInterval(() => {
   if (!ws || ws.readyState > 1) reconnectNow();
 }, 10_000);
@@ -4110,6 +4187,11 @@ async function toggleStartWithWindows() {
 }
 
 function openSavedHostsSheet() {
+  const esc = (s) =>
+    String(s ?? "").replace(
+      /[&<>"']/g,
+      (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
+    );
   const renderHosts = () => {
     const list = listSavedHosts();
     const rows = list

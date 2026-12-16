@@ -144,7 +144,8 @@ import {
 import { rungFailoverOrder } from "./ladder-plan.js";
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import {
   PHONE_APPROVAL_TIMEOUT_MS,
   requestPhoneApproval,
@@ -588,6 +589,8 @@ type InMsg =
   | { type: "digest_flush" }
   | { type: "cloud_keys_sync" }
   | { type: "cloud_offline_sync"; turns?: OfflineCloudTurn[] }
+  | { type: "ui_settings_get" }
+  | { type: "ui_settings_save"; patch: Record<string, string> }
   | { type: "repo_clone"; slug: string }
   | { type: "repo_create"; name: string; description?: string; private?: boolean }
   | { type: "user_profile_get"; userId?: string }
@@ -930,6 +933,29 @@ export function createControlHandler(deps: ControlDeps) {
   let pendingBranchFrom: string | null = null;
   /** Set by branch_chat with a reply id: the branch stops after that reply instead of copying the whole chat. */
   let pendingBranchAt: string | null = null;
+  const uiSettingsPath = () => join(deps.stateDir || join(homedir(), ".iris"), "ui-settings.json");
+  const readUiSettings = (): Record<string, string> => {
+    try {
+      const raw = JSON.parse(readFileSync(uiSettingsPath(), "utf8")) as Record<string, unknown>;
+      const out: Record<string, string> = {};
+      for (const [k, v] of Object.entries(raw || {})) {
+        if (typeof v === "string") out[k] = v;
+      }
+      return out;
+    } catch {
+      return {};
+    }
+  };
+  const saveUiSettings = (patch: Record<string, unknown>): Record<string, string> => {
+    const cur = readUiSettings();
+    for (const [k, v] of Object.entries(patch || {})) {
+      if (typeof v === "string") cur[k] = v;
+    }
+    const p = uiSettingsPath();
+    mkdirSync(dirname(p), { recursive: true });
+    writeFileSync(p, JSON.stringify(cur, null, 2));
+    return cur;
+  };
   const broadcast = (obj: unknown) => {
     for (const sock of sockets) send(sock, obj);
   };
@@ -1221,6 +1247,7 @@ export function createControlHandler(deps: ControlDeps) {
       usage: snap?.usage ?? null,
       pickedModel: snap?.pickedModel ?? null,
       chatUsage: queryCostLeaderboard().chatUsage,
+      uiSettings: readUiSettings(),
     });
     if (opts.sealWith && opts.token) setSessionKey(ws, opts.sealWith);
     deps.onPhonePaired?.(ws);
@@ -2929,6 +2956,17 @@ export function createControlHandler(deps: ControlDeps) {
         });
       }
       send(ws, { type: "cloud_offline_synced", ids: accepted });
+      return;
+    }
+
+    if (msg.type === "ui_settings_get") {
+      send(ws, { type: "ui_settings", settings: readUiSettings() });
+      return;
+    }
+
+    if (msg.type === "ui_settings_save") {
+      const settings = saveUiSettings(msg.patch || {});
+      broadcast({ type: "ui_settings", settings });
       return;
     }
 
