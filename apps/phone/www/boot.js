@@ -1890,6 +1890,19 @@ function bindSocket(socket) {
       if (glossaryWaiting) openGlossary();
     } else if (msg.type === "live_edit") {
       lastLiveData = msg;
+      const openV = workspaceFileView();
+      if (openV.view === "file" && openV.name && ws && ws.readyState === 1) {
+        const openBase = openV.name.split(/[/\\]/).pop()?.toLowerCase() || "";
+        const evs = Array.isArray(msg.events) ? msg.events : [];
+        const touched =
+          (msg.file && String(msg.file).toLowerCase().endsWith(openBase)) ||
+          evs.some((ev) => String(ev?.file || ev?.target || "").toLowerCase().includes(openBase));
+        if (touched && Date.now() - lastLiveFileRefreshAt > 1200) {
+          lastLiveFileRefreshAt = Date.now();
+          refreshingFile = openV.name;
+          ws.send(JSON.stringify({ type: "file", name: openV.name }));
+        }
+      }
       renderLiveEditPane(document.getElementById("paneLiveView"), msg, {
         pinnedFile: pinnedLiveFile,
         onPinFile: (next) => {
@@ -2000,6 +2013,12 @@ showAppLockGate();
           onCreate: ({ name, description, private: isPrivate }) => {
             setStatusMsg(`Creating repo ${name}…`);
             ws?.send(JSON.stringify({ type: "repo_create", name, description, private: isPrivate }));
+          },
+          onRepoAction: (act) => {
+            if (act === "code-intel") showCodeIntelSheet({ send: (m) => ws?.send(JSON.stringify(m)) });
+            else if (act === "tools") showToolsSheet({ send: (m) => ws?.send(JSON.stringify(m)) });
+            else if (act === "rules") showRulesSheet({ send: (m) => ws?.send(JSON.stringify(m)) });
+            else if (act === "pr-review") ws?.send(JSON.stringify(prReviewMessage()));
           },
         });
       }
@@ -4362,38 +4381,118 @@ function openUserProfileSheet() {
   ws?.send(JSON.stringify({ type: "user_profile_get" }));
 }
 
+let lastLiveFileRefreshAt = 0;
+
 function openPalette() {
   openCommandPalette([
-    { label: "Planner / Executor models", run: openPlannerExecutorSheet },
-    { label: "Custom Modes", run: () => ws?.send(JSON.stringify({ type: "custom_modes_list" })) },
-    { label: "Step Checkpoints", run: () => ws?.send(JSON.stringify({ type: "step_checkpoints_list" })) },
-    { label: "Resume Interrupted Run", run: () => ws?.send(JSON.stringify({ type: "inflight_runs_list" })) },
-    { label: "Team Task Board", run: () => ws?.send(JSON.stringify({ type: "team_board_list" })) },
-    { label: "Code intelligence", run: () => showCodeIntelSheet({ send: (m) => ws?.send(JSON.stringify(m)) }) },
-    { label: "Repo tools", run: () => showToolsSheet({ send: (m) => ws?.send(JSON.stringify(m)) }) },
-    { label: "Repo rules", run: () => showRulesSheet({ send: (m) => ws?.send(JSON.stringify(m)) }) },
-    { label: "PR review comments", run: () => ws?.send(JSON.stringify(prReviewMessage())) },
-    { label: "Search All Threads", run: openThreadSearch },
-    { label: "Side question (no interrupt)", run: openSideQuestionSheet },
-    { label: "Share live read-only link", run: () => {
-      const url = `${window.location.href.split("#")[0]}#watch=${encodeURIComponent(activeChatId || "main")}`;
-      void navigator.clipboard?.writeText(url);
-      setStatusMsg("Live read-only session link copied ✓");
-    } },
-    { label: "Export chat transcript (.md)", run: exportCodingTranscript },
-    { label: "Toggle Vim input mode", run: () => {
-      const on = vimController?.toggle();
-      setStatusMsg(on ? "Vim input mode enabled ✓ (Esc for NORMAL)" : "Vim input mode disabled");
-    } },
-    { label: keepGoingLabel(keepGoingOn), run: () => ws?.send(JSON.stringify(keepGoingMessage(keepGoingOn))) },
-    { label: autoCommitLabel(autoCommitOn), run: () => ws?.send(JSON.stringify(autoCommitMessage(autoCommitOn))) },
-    { label: fastModeLabel(fastOn), run: () => ws?.send(JSON.stringify(fastModeMessage(fastOn))) },
-    { label: "Multi-Model Arena", run: () => {
-      const run = arenaRunMessage(promptEl.value);
-      if (!run) { setStatusMsg("Type a prompt first, then open the arena."); return; }
-      setStatusMsg("Asking two models…");
-      ws?.send(JSON.stringify(run));
-    } },
+    {
+      group: "Execution & Performance",
+      label: "Planner / Executor models",
+      desc: "Split planning and code-editing across separate models.",
+      run: openPlannerExecutorSheet,
+    },
+    {
+      group: "Execution & Performance",
+      label: keepGoingLabel(keepGoingOn),
+      desc: "Keep pushing through multi-step plans automatically. Can increase token spend.",
+      run: () => ws?.send(JSON.stringify(keepGoingMessage(keepGoingOn))),
+    },
+    {
+      group: "Execution & Performance",
+      label: fastModeLabel(fastOn),
+      desc: "Prefer faster, lower-latency responses over deeper reasoning.",
+      run: () => ws?.send(JSON.stringify(fastModeMessage(fastOn))),
+    },
+    {
+      group: "Execution & Performance",
+      label: autoCommitLabel(autoCommitOn),
+      desc: "Automatically commit verified edits after passing checks.",
+      run: () => ws?.send(JSON.stringify(autoCommitMessage(autoCommitOn))),
+    },
+    {
+      group: "Execution & Performance",
+      label: "Custom Modes",
+      desc: "Create or switch specialized system-prompt personas for coding.",
+      run: () => ws?.send(JSON.stringify({ type: "custom_modes_list" })),
+    },
+    {
+      group: "Execution & Performance",
+      label: "Multi-Model Arena",
+      desc: "Run your current prompt on two models side-by-side (uses 2x credits).",
+      run: () => {
+        const run = arenaRunMessage(promptEl.value);
+        if (!run) { setStatusMsg("Type a prompt first, then open the arena."); return; }
+        setStatusMsg("Asking two models…");
+        ws?.send(JSON.stringify(run));
+      },
+    },
+    {
+      group: "Execution & Performance",
+      label: "Reset Coding Tools to Defaults",
+      desc: "Turn off Fast mode, Keep-going, Auto-commit, and Vim mode to restore balanced defaults.",
+      run: () => {
+        if (keepGoingOn) ws?.send(JSON.stringify(keepGoingMessage(true)));
+        if (fastOn) ws?.send(JSON.stringify(fastModeMessage(true)));
+        if (autoCommitOn) ws?.send(JSON.stringify(autoCommitMessage(true)));
+        if (vimController?.isEnabled?.()) vimController.toggle();
+        setStatusMsg("Coding tools reset to defaults ✓");
+      },
+    },
+    {
+      group: "Sessions & Recovery",
+      label: "Step Checkpoints",
+      desc: "Inspect or roll back to snapshots saved before file edits.",
+      run: () => ws?.send(JSON.stringify({ type: "step_checkpoints_list" })),
+    },
+    {
+      group: "Sessions & Recovery",
+      label: "Resume Interrupted Run",
+      desc: "Pick up an unfinished agent turn after a crash or disconnect.",
+      run: () => ws?.send(JSON.stringify({ type: "inflight_runs_list" })),
+    },
+    {
+      group: "Sessions & Recovery",
+      label: "Team Task Board",
+      desc: "View shared tasks across parallel coding subagents.",
+      run: () => ws?.send(JSON.stringify({ type: "team_board_list" })),
+    },
+    {
+      group: "Sessions & Recovery",
+      label: "Search All Threads",
+      desc: "Find earlier prompts and replies across coding sessions.",
+      run: openThreadSearch,
+    },
+    {
+      group: "Sessions & Recovery",
+      label: "Side question (no interrupt)",
+      desc: "Ask a quick side question without stopping the active coding run.",
+      run: openSideQuestionSheet,
+    },
+    {
+      group: "Workspace & Sharing",
+      label: "Toggle Vim input mode",
+      desc: "Enable Vim keybindings in the prompt box (Esc for NORMAL mode).",
+      run: () => {
+        const on = vimController?.toggle();
+        setStatusMsg(on ? "Vim input mode enabled ✓ (Esc for NORMAL)" : "Vim input mode disabled");
+      },
+    },
+    {
+      group: "Workspace & Sharing",
+      label: "Share live read-only link",
+      desc: "Copy a read-only URL to watch this coding session live.",
+      run: () => {
+        const url = `${window.location.href.split("#")[0]}#watch=${encodeURIComponent(activeChatId || "main")}`;
+        void navigator.clipboard?.writeText(url);
+        setStatusMsg("Live read-only session link copied ✓");
+      },
+    },
+    {
+      group: "Workspace & Sharing",
+      label: "Export chat transcript (.md)",
+      desc: "Download the current coding conversation as a Markdown file.",
+      run: exportCodingTranscript,
+    },
   ]);
 }
 document.getElementById("paletteBtn")?.addEventListener("click", openPalette);

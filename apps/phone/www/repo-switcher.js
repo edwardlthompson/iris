@@ -120,5 +120,13 @@ export function repoSwitcherHtml(repos = [], currentPath = "", { storage } = {})
     `<label style="display:flex;align-items:center;gap:6px;font-size:12px;margin-bottom:8px"><input type="checkbox" id="repoCreatePrivate" checked> Private repository</label>` +
     `<div class="uxRow" style="gap:8px"><button type="button" class="opt" id="repoCreateSubmit" style="flex:1">Create &amp; Switch</button><button type="button" class="opt" id="repoCreateCancel" style="flex:none">Cancel</button></div>` +
     `</div>`;
-  return `<h3>Switch repository</h3>${toolbar}${rows || "<p class='hint'>No local repos.</p>"}${closeButtonHtml()}`;
+  const repoActions =
+    `<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border,#2a3245)">` +
+    `<div class="hint" style="margin-bottom:6px;font-weight:600;text-transform:uppercase;font-size:11px">Current Repo Tools &amp; Rules</div>` +
+    `<button type="button" class="opt" data-repo-act="code-intel" style="flex-direction:column;align-items:flex-start;text-align:left"><span class="lbl">Code intelligence</span><span class="hint" style="font-size:11px">Search symbols, references, and diagnostics across this repo.</span></button>` +
+    `<button type="button" class="opt" data-repo-act="tools" style="flex-direction:column;align-items:flex-start;text-align:left"><span class="lbl">Repo tools</span><span class="hint" style="font-size:11px">Enable or configure custom tools and MCP servers for this repo.</span></button>` +
+    `<button type="button" class="opt" data-repo-act="rules" style="flex-direction:column;align-items:flex-start;text-align:left"><span class="lbl">Repo rules</span><span class="hint" style="font-size:11px">Inspect or edit project-specific coding instructions and rules.</span></button>` +
+    `<button type="button" class="opt" data-repo-act="pr-review" style="flex-direction:column;align-items:flex-start;text-align:left"><span class="lbl">PR review comments</span><span class="hint" style="font-size:11px">Pull open pull-request review threads for this repository.</span></button>` +
+    `</div>`;
+  return `<h3>Switch repository</h3>${toolbar}${rows || "<p class='hint'>No local repos.</p>"}${repoActions}${closeButtonHtml()}`;
 }

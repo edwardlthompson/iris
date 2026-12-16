@@ -6,17 +6,38 @@ const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 export function openCommandPalette(commands = []) {
-  const render = (q) => {
+  const filterVisible = (q) => {
     const needle = String(q || "").trim().toLowerCase();
-    return commands
-      .filter((c) => !needle || c.label.toLowerCase().includes(needle))
-      .slice(0, 16)
-      .map((c, i) => `<button type="button" class="opt" data-cmd-idx="${i}">${esc(c.label)}</button>`)
+    return commands.filter(
+      (c) =>
+        !needle ||
+        c.label.toLowerCase().includes(needle) ||
+        (c.desc && c.desc.toLowerCase().includes(needle)) ||
+        (c.group && c.group.toLowerCase().includes(needle)),
+    );
+  };
+  const render = (q) => {
+    const visible = filterVisible(q);
+    let lastGroup = "";
+    return visible
+      .map((c, i) => {
+        const grp = c.group || "";
+        const header =
+          grp && grp !== lastGroup
+            ? `<div class="hint" style="margin:10px 0 4px;font-weight:600;text-transform:uppercase;font-size:11px;letter-spacing:.04em">${esc(grp)}</div>`
+            : "";
+        lastGroup = grp;
+        const desc = c.desc ? `<span class="hint" style="display:block;margin-top:2px;font-size:11px;white-space:normal">${esc(c.desc)}</span>` : "";
+        return (
+          header +
+          `<button type="button" class="opt" data-cmd-idx="${i}" style="flex-direction:column;align-items:flex-start;text-align:left"><span class="lbl">${esc(c.label)}</span>${desc}</button>`
+        );
+      })
       .join("");
   };
   openSheet(
-    `<h3>Command Palette</h3>` +
-      `<input id="cmdPalIn" class="uxInput" placeholder="Type a command (Ctrl+K)…" aria-label="Command palette">` +
+    `<h3>Coding Tools</h3>` +
+      `<input id="cmdPalIn" class="uxInput" placeholder="Filter tools &amp; settings (Ctrl+K)…" aria-label="Coding Tools filter">` +
       // Not class setGuide: css/remote-a.css hides .setGuide inside #sheet, which would hide every option.
       `<div id="cmdPalList" style="margin-top:8px">${render("")}</div>` +
       closeButtonHtml(),
@@ -27,8 +48,7 @@ export function openCommandPalette(commands = []) {
   const input = body.querySelector("#cmdPalIn");
   const list = body.querySelector("#cmdPalList");
   const bind = () => {
-    const needle = (input?.value || "").trim().toLowerCase();
-    const visible = commands.filter((c) => !needle || c.label.toLowerCase().includes(needle)).slice(0, 16);
+    const visible = filterVisible(input?.value || "");
     list?.querySelectorAll("[data-cmd-idx]").forEach((b) =>
       b.addEventListener("click", () => {
         const idx = Number(b.getAttribute("data-cmd-idx"));

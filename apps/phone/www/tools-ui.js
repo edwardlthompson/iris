@@ -479,6 +479,14 @@ export function showHistorySheet(conversations, activeId, { onPick, loading = fa
         return;
       }
       if (ev.target.closest("[data-close]")) return closeSheet();
+      const repoAct = ev.target.closest("[data-repo-act]");
+      if (repoAct) {
+        const act = repoAct.getAttribute("data-repo-act");
+        sheet.removeEventListener("click", h);
+        closeSheet();
+        if (act) onRepoAction?.(act);
+        return;
+      }
       const row = ev.target.closest("[data-id]");
       if (!row || row.disabled) return;
       sheet.removeEventListener("click", h);
@@ -491,7 +499,7 @@ export function showHistorySheet(conversations, activeId, { onPick, loading = fa
   paint();
 }
 
-export function showRepoSheet(repos, currentPath, { onPick, onClone, onCreate } = {}) {
+export function showRepoSheet(repos, currentPath, { onPick, onClone, onCreate, onRepoAction } = {}) {
   const paint = () => {
     openSheet(repoSwitcherHtml(repos, currentPath));
     const sheet = document.getElementById("sheet");
@@ -537,6 +545,14 @@ export function showRepoSheet(repos, currentPath, { onPick, onClone, onCreate } 
         return;
       }
       if (ev.target.closest("[data-close]")) return closeSheet();
+      const repoAct = ev.target.closest("[data-repo-act]");
+      if (repoAct) {
+        const act = repoAct.getAttribute("data-repo-act");
+        sheet.removeEventListener("click", h);
+        closeSheet();
+        if (act) onRepoAction?.(act);
+        return;
+      }
       const cloneBtn = ev.target.closest("[data-clone-slug]");
       if (cloneBtn) {
         const slug = cloneBtn.getAttribute("data-clone-slug");

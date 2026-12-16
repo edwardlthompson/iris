@@ -246,9 +246,14 @@ export function messageHtml(e, idx, bot, imageCache = null, opts = {}) {
  * The turn's feed lines above the reply: the route note, the text sent, each session started, and the turn-complete
  * line. Drawn by the same renderer the coding chat feed uses, so the two read alike.
  */
-export function activityHtml(items) {
+export function activityHtml(items, { open = false } = {}) {
   if (!Array.isArray(items) || !items.length) return "";
-  return `<div class="bmFeed">${items.map((it, i) => renderStreamItem({ ...it, id: `a${i}` })).join("")}</div>`;
+  return (
+    `<details class="botThink"${open ? " open" : ""}>` +
+    `<summary>Live output (${items.length} step${items.length === 1 ? "" : "s"})</summary>` +
+    `<div class="bmFeed">${items.map((it, i) => renderStreamItem({ ...it, id: `a${i}` })).join("")}</div>` +
+    `</details>`
+  );
 }
 
 /** Reply model, routing reason, and cost shown under the reply text. */
@@ -298,6 +303,7 @@ export function liveHtml(live, bot, nowMs) {
     `<div class="botMsg bot live">` +
     `<div class="bmMeta"><span>${esc(bot.name)}${model}</span><button type="button" class="botsStopBtn" data-bt="stop" aria-label="Stop reply">Stop</button></div>` +
     `<div class="hint botLiveStatus">${esc(liveLabel(live, nowMs))}</div>` +
+    activityHtml(live.activity, { open: true }) +
     thinkingHtml(live.thinking, { open: true, label: "Thinking" }) +
     text +
     `</div>`
