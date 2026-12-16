@@ -1885,7 +1885,14 @@ function bindSocket(socket) {
       fileInventory = msg.files || [];
       paintPicker();
     } else if (msg.type === "repos") {
+      const prevRepoPath = lockedRepo?.path || "";
       paintRepo(msg.lock);
+      if (prevRepoPath && msg.lock?.path && prevRepoPath !== msg.lock.path) {
+        showStreamHistory([]);
+        lastLiveData = null;
+        ws?.send(JSON.stringify({ type: "stream_history", limit: 2 }));
+        ws?.send(liveRequest());
+      }
       if (Array.isArray(msg.repos)) {
         botsTab.setRepos(msg.repos.filter((r) => r.cloned && r.path).map((r) => r.name));
       }
@@ -3354,6 +3361,9 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden) reconnectNow();
 });
 window.addEventListener("online", reconnectNow);
+setInterval(() => {
+  if (!ws || ws.readyState > 1) reconnectNow();
+}, 10_000);
 
 /** Turn-finished notification. Android WebView cannot construct Notification, so use the service worker when there is one. */
 function notifyShade(title, body) {

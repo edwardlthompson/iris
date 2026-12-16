@@ -6,7 +6,7 @@
  * window. An Iris turn clears the cache at once (invalidateChatView), so the longer window only delays changes made
  * outside Iris.
  */
-export const CHAT_VIEW_TTL_MS = 4000;
+export const CHAT_VIEW_TTL_MS = 15_000;
 export const CHAT_VIEW_BUILD_MULTIPLE = 4;
 
 type Entry<T> = { at: number; ttlMs: number; value: T };

@@ -1644,7 +1644,8 @@ export function createControlHandler(deps: ControlDeps) {
 
     if (msg.type === "live_edit") {
       const snap = await readLiveEditSnapshot(msg.file);
-      const events = liveFeedSince(Number(msg.since) || 0);
+      const repoSince = readNewChatSince(lockedRepo().path);
+      const events = liveFeedSince(Math.max(Number(msg.since) || 0, repoSince));
       const view = loadChatView(activeChat.get(ws), unifiedSince(ws, activeChat.get(ws)));
       const busyNow = await isAnyIdeBusy();
       // The live stream gets every step of the turn in progress; the chat only gets prompts and replies.
@@ -1889,7 +1890,11 @@ export function createControlHandler(deps: ControlDeps) {
     }
 
     if (msg.type === "stream_history") {
-      send(ws, { type: "stream_history", turns: recentStreamTurns(Number(msg.limit) || 5) });
+      const repoSince = readNewChatSince(lockedRepo().path);
+      const turns = recentStreamTurns(Number(msg.limit) || 5).filter(
+        (t) => !repoSince || t.at >= repoSince,
+      );
+      send(ws, { type: "stream_history", turns });
       return;
     }
 
