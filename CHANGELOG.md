@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+* The phone's shell files (`app-version.js`, `boot.js` and the rest) are fetched past the browser's HTTP cache. An installed phone shows the new version after an app update, not the old one. The shell cache is now v218.
+* After a new build, the phone reads the tunnel address from the gist in full, instead of trusting a cached "unchanged" answer that could leave a stale tunnel route in place.
+* CI: the feature spec for bot connectors and cloud mode has the required sections, the template index lists the daily benchmarks workflow, the template-gaps block in `BUILD_PLAN.md` is in sync, and the repo-catalog test no longer depends on the OS path separator.
+
+### Docs
+
+* README refreshed for bots, bot connectors, routines, browser tools, Cloud Mode, desktop dictation, app updates and crash reports, with a Status row for each.
+
 ## [1.2.0](https://github.com/edwardlthompson/iris/compare/v1.1.1...v1.2.0) (2026-12-16)
 
 
@@ -20,18 +32,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 * **brand:** replace leftover Golden Path name in brand SVGs ([f0cb171](https://github.com/edwardlthompson/iris/commit/f0cb171a4d4e16ff5987f0c0c7ecd3b0d217c2c1))
 * **brand:** replace leftover Golden Path name in brand SVGs ([7d1a263](https://github.com/edwardlthompson/iris/commit/7d1a2631f9beaf72b6c982caf5e91edd46445e87))
-
-## [Unreleased]
-
-### Fixed
-
-* The phone's shell files (`app-version.js`, `boot.js` and the rest) are fetched past the browser's HTTP cache. An installed phone shows the new version after an app update, not the old one. The shell cache is now v218.
-* After a new build, the phone reads the tunnel address from the gist in full, instead of trusting a cached "unchanged" answer that could leave a stale tunnel route in place.
-* CI: the feature spec for bot connectors and cloud mode has the required sections, the template index lists the daily benchmarks workflow, the template-gaps block in `BUILD_PLAN.md` is in sync, and the repo-catalog test no longer depends on the OS path separator.
-
-### Docs
-
-* README refreshed for bots, bot connectors, routines, browser tools, Cloud Mode, desktop dictation, app updates and crash reports, with a Status row for each.
 
 ## [1.1.1](https://github.com/edwardlthompson/iris/compare/v1.1.0...v1.1.1) (2026-12-11)
 
