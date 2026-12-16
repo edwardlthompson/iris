@@ -55,7 +55,10 @@ if (store.get("composer") === "collapsed" && typeof document !== "undefined") {
 }
 
 function isLandscape() {
-  return window.matchMedia("(orientation: landscape)").matches;
+  return (
+    window.matchMedia("(orientation: landscape)").matches &&
+    (typeof window.innerWidth !== "number" || window.innerWidth >= 700)
+  );
 }
 
 export function applyViews() {
@@ -110,16 +113,16 @@ export function applyViews() {
   if (toggle) {
     toggle.classList.toggle("on", dual || triple);
     toggle.setAttribute("aria-pressed", dual || triple ? "true" : "false");
-    const label = triple ? "Triple pane" : dual ? "Dual pane" : "Single pane";
+    const label = triple ? "View: Triple pane" : dual ? "View: Dual pane" : "View: Single pane";
     toggle.setAttribute(
       "aria-label",
       triple
-        ? "Triple pane on. Tap for single pane"
+        ? "View: Triple pane. Tap for single pane"
         : dual
           ? isLandscape()
-            ? "Dual pane on. Tap for triple pane"
-            : "Dual pane on. Tap for single pane"
-          : "Dual pane off. Tap for dual pane",
+            ? "View: Dual pane. Tap for triple pane"
+            : "View: Dual pane. Tap for single pane"
+          : "View: Single pane. Tap for dual pane",
     );
     toggle.title = label;
   }
@@ -631,4 +634,6 @@ export function bindShell({
   }
 }
 
+window.addEventListener("resize", () => applyViews());
+window.addEventListener("orientationchange", () => applyViews());
 globalThis.__IRIS_SHELL__ = { setMode, toggleDual, openCode, showFiles, getMode, applyViews, UI_BUILD };

@@ -3439,7 +3439,8 @@ window.addEventListener("iris-triple-enter", () => {
   }
 });
 setInterval(() => {
-  if (!ws || ws.readyState > 1) reconnectNow();
+  if (ws && ws.readyState === WebSocket.OPEN) setConnOk(true);
+  else reconnectNow();
 }, 10_000);
 
 /** Turn-finished notification. Android WebView cannot construct Notification, so use the service worker when there is one. */
@@ -3520,7 +3521,7 @@ async function tryPair(code, wsUrl, { silent = false, token = "", forceCode = fa
     if (!silent) {
       setStatusMsg(`Could not reach host: ${e instanceof Error ? e.message : e}`, true);
     }
-    setConnOk(false);
+    if (!ws || ws.readyState !== WebSocket.OPEN) setConnOk(false);
     return false;
   }
 }
