@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0](https://github.com/edwardlthompson/iris/compare/v1.1.1...v1.2.0) (2026-12-16)
+
+
+### Added
+
+* **brand:** Iris social preview at the top of the README ([4f869c1](https://github.com/edwardlthompson/iris/commit/4f869c1a0a72e8c2d17392f0e8c3f6acd623ea2b))
+* **icons:** Iris ring app icons and social preview ([e34f17e](https://github.com/edwardlthompson/iris/commit/e34f17ea3dd69f88c988137b5c03d0292a5b5ac0))
+* **icons:** swap every app icon to the approved Iris ring ([23f6145](https://github.com/edwardlthompson/iris/commit/23f6145b3906e68686a87e84cfc29822391064f6))
+
+
+### Fixed
+
+* **brand:** replace leftover Golden Path name in brand SVGs ([f0cb171](https://github.com/edwardlthompson/iris/commit/f0cb171a4d4e16ff5987f0c0c7ecd3b0d217c2c1))
+* **brand:** replace leftover Golden Path name in brand SVGs ([7d1a263](https://github.com/edwardlthompson/iris/commit/7d1a2631f9beaf72b6c982caf5e91edd46445e87))
+
 ## [Unreleased]
 
 ### Fixed
