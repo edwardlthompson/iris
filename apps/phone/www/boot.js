@@ -1917,6 +1917,14 @@ showAppLockGate();
             }
             ws?.send(JSON.stringify({ type: "repo_lock", path }));
           },
+          onClone: (slug) => {
+            setStatusMsg(`Cloning ${slug}…`);
+            ws?.send(JSON.stringify({ type: "repo_clone", slug }));
+          },
+          onCreate: ({ name, description, private: isPrivate }) => {
+            setStatusMsg(`Creating repo ${name}…`);
+            ws?.send(JSON.stringify({ type: "repo_create", name, description, private: isPrivate }));
+          },
         });
       }
     } else if (msg.type === "repo_alert") {

@@ -197,7 +197,12 @@ import { ensureStarterSkills } from "./starter-skills.js";
 import { readPrefs, savePrefs } from "./prefs.js";
 import { lockedRepo, setLockedRepo } from "./workspace-lock.js";
 import { resolveCatalogRepo } from "./cross-repo.js";
-import { listLocalRepoRows, listRepoCatalog } from "./repo-catalog.js";
+import {
+  cloneGithubRepo,
+  createAndCloneRepo,
+  listLocalRepoRows,
+  listRepoCatalog,
+} from "./repo-catalog.js";
 import { formatSweepReply, sweepRepos } from "./repo-sweep.js";
 import {
   listChanges,
@@ -581,6 +586,8 @@ type InMsg =
   | { type: "digest_flush" }
   | { type: "cloud_keys_sync" }
   | { type: "cloud_offline_sync"; turns?: OfflineCloudTurn[] }
+  | { type: "repo_clone"; slug: string }
+  | { type: "repo_create"; name: string; description?: string; private?: boolean }
   | { type: "user_profile_get"; userId?: string }
   | {
       type: "user_profile_save";
@@ -1787,6 +1794,50 @@ export function createControlHandler(deps: ControlDeps) {
         send(ws, {
           type: "error",
           reason: "repo_lock",
+          detail: err instanceof Error ? err.message : String(err),
+        });
+      }
+      return;
+    }
+
+    if (msg.type === "repo_clone") {
+      try {
+        const lock = await cloneGithubRepo(msg.slug);
+        pendingNewChat = true;
+        activeChat.delete(ws);
+        const rows = (await listRepoCatalog(lock)).map((r) => ({
+          ...r,
+          busy: Boolean(r.path && repoTurnBusy(r.path)),
+        }));
+        send(ws, { type: "repos", lock, repos: rows });
+      } catch (err) {
+        send(ws, {
+          type: "error",
+          reason: "repo_clone",
+          detail: err instanceof Error ? err.message : String(err),
+        });
+      }
+      return;
+    }
+
+    if (msg.type === "repo_create") {
+      try {
+        const lock = await createAndCloneRepo({
+          name: msg.name,
+          ...(msg.description ? { description: msg.description } : {}),
+          ...(typeof msg.private === "boolean" ? { isPrivate: msg.private } : {}),
+        });
+        pendingNewChat = true;
+        activeChat.delete(ws);
+        const rows = (await listRepoCatalog(lock)).map((r) => ({
+          ...r,
+          busy: Boolean(r.path && repoTurnBusy(r.path)),
+        }));
+        send(ws, { type: "repos", lock, repos: rows });
+      } catch (err) {
+        send(ws, {
+          type: "error",
+          reason: "repo_create",
           detail: err instanceof Error ? err.message : String(err),
         });
       }

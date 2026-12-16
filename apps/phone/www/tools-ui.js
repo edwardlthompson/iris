@@ -491,12 +491,20 @@ export function showHistorySheet(conversations, activeId, { onPick, loading = fa
   paint();
 }
 
-export function showRepoSheet(repos, currentPath, { onPick } = {}) {
+export function showRepoSheet(repos, currentPath, { onPick, onClone, onCreate } = {}) {
   const paint = () => {
     openSheet(repoSwitcherHtml(repos, currentPath));
     const sheet = document.getElementById("sheet");
     if (!sheet) return;
     if (sheet._irisPick) sheet.removeEventListener("click", sheet._irisPick);
+    const filterInput = sheet.querySelector("#repoFilterInput");
+    filterInput?.addEventListener("input", () => {
+      const q = filterInput.value.trim().toLowerCase();
+      sheet.querySelectorAll(".uxRepoRow").forEach((el) => {
+        const name = el.getAttribute("data-repo-name") || "";
+        el.hidden = Boolean(q && !name.includes(q));
+      });
+    });
     const h = (ev) => {
       const fav = ev.target.closest("[data-fav-repo]");
       if (fav) {
@@ -505,7 +513,38 @@ export function showRepoSheet(repos, currentPath, { onPick } = {}) {
         paint();
         return;
       }
+      if (ev.target.closest("#repoNewBtn")) {
+        const form = sheet.querySelector("#repoCreateForm");
+        if (form) {
+          form.hidden = !form.hidden;
+          if (!form.hidden) sheet.querySelector("#repoCreateName")?.focus();
+        }
+        return;
+      }
+      if (ev.target.closest("#repoCreateCancel")) {
+        const form = sheet.querySelector("#repoCreateForm");
+        if (form) form.hidden = true;
+        return;
+      }
+      if (ev.target.closest("#repoCreateSubmit")) {
+        const name = sheet.querySelector("#repoCreateName")?.value?.trim();
+        if (!name) return;
+        const description = sheet.querySelector("#repoCreateDesc")?.value?.trim() || "";
+        const isPrivate = sheet.querySelector("#repoCreatePrivate")?.checked !== false;
+        sheet.removeEventListener("click", h);
+        closeSheet();
+        onCreate?.({ name, description, private: isPrivate });
+        return;
+      }
       if (ev.target.closest("[data-close]")) return closeSheet();
+      const cloneBtn = ev.target.closest("[data-clone-slug]");
+      if (cloneBtn) {
+        const slug = cloneBtn.getAttribute("data-clone-slug");
+        sheet.removeEventListener("click", h);
+        closeSheet();
+        if (slug) onClone?.(slug);
+        return;
+      }
       const row = ev.target.closest("[data-path]");
       if (!row || row.disabled) return;
       sheet.removeEventListener("click", h);
