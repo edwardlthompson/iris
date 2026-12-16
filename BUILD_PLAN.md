@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 1 · LOCAL 1 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 0 · **1 open**
+**Remaining:** AGENT 2 · LOCAL 2 · CLOUD 0 · AUTO 0 · HUMAN 4 · ADB 0 · **6 open**
 <!-- /remaining-tally -->
 
 **Sprint state:** [`docs/STATE.md`](docs/STATE.md) · **Decisions:** [`docs/DECISIONS.md`](docs/DECISIONS.md)
@@ -135,6 +135,30 @@ _No cloud agent items._
 
 ---
 
+
+<!-- open-items-sync:begin -->
+## Open items (GitHub sync 2026-12-16)
+
+Source: `edwardlthompson/iris` open issues, open PRs and open Dependabot alerts, read live with `gh api`. Counts: **0** issues · **4** PRs · **1** Dependabot alerts. Re-running the sync replaces this block. Finished rows move to `COMPLETED_TASKS.md`.
+
+Legend: 🔲 todo · ✅ done · ❌ blocked. `[AGENT][LOCAL]` = the agent can fix it in this repo. `[HUMAN]` = needs your decision, a merge, or a GitHub setting.
+
+### Open GitHub issues
+
+_None open._
+
+### Open pull requests
+
+- 🔲 [HUMAN] Review, then merge or close PR #58 (`release-please--branches--main`): chore(main): release 1.2.0 — scope: PR #58
+- 🔲 [HUMAN] Review, then merge or close PR #57 (`chore/benchmarks-refresh`): chore(benchmarks): refresh CursorBench — scope: PR #57
+- 🔲 [HUMAN] Review, then merge or close PR #54 (`fix/android-ci-maven-429`): fix(ci): cache Gradle and retry Android builds once on rate limits — scope: PR #54
+- 🔲 [HUMAN] Review, then merge or close PR #53 (`chore/ladder-snapshot-daily`): chore(benchmarks): refresh the ladder snapshot — scope: PR #53
+
+### Open Dependabot alerts
+
+- 🔲 [AGENT][LOCAL] Clear 1 Dependabot alert(s) for `unzipper` (worst high) in `pnpm-lock.yaml` — scope: .
+
+<!-- open-items-sync:end -->
 
 ## Ongoing Maintenance
 
