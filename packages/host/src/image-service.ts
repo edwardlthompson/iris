@@ -255,11 +255,13 @@ async function ensureLocalComfyRunning(
     const root = detectComfyRoot(comfyModels);
     if (!root) return false;
     onProgress?.(`Starting ComfyUI in ${root}…`);
-    const py =
+    const basePy =
       [
         path.join(root, ".venv", "Scripts", "python.exe"),
         path.join(root, "venv", "Scripts", "python.exe"),
       ].find((p) => existsSync(p)) || "python";
+    const pyw = basePy.replace(/python\.exe$/i, "pythonw.exe");
+    const py = process.platform === "win32" && pyw !== basePy && existsSync(pyw) ? pyw : basePy;
     const child = spawn(
       py,
       [
@@ -273,7 +275,7 @@ async function ensureLocalComfyRunning(
         "--disable-mmap",
         "--lowvram",
       ],
-      { cwd: root, detached: true, windowsHide: true, stdio: "ignore" },
+      { cwd: root, detached: process.platform !== "win32", windowsHide: true, stdio: "ignore" },
     );
     child.unref();
     for (let i = 0; i < 24; i += 1) {
