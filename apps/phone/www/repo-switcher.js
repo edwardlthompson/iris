@@ -65,15 +65,47 @@ export function loadRepoPreset(repoPath, storage) {
   }
 }
 
-export function sortReposWithFavorites(repos = [], favs = new Set()) {
-  const alpha = sortAlpha(repos || [], (r) => r.name || "");
-  return [
-    ...alpha.filter((r) => r.path && favs.has(r.path)),
-    ...alpha.filter((r) => !r.path || !favs.has(r.path)),
-  ];
+export function repoFavKey(repo) {
+  return String(repo?.path || (repo?.slug ? `github:${repo.slug}` : repo?.name || "")).trim();
 }
 
-export function repoSwitcherHtml(repos = [], currentPath = "", { storage } = {}) {
+export function sortReposWithFavorites(repos = [], favs = new Set()) {
+  const alpha = sortAlpha(repos || [], (r) => r.name || "");
+  const isFav = (r) => {
+    const key = repoFavKey(r);
+    return Boolean((r.path && favs.has(r.path)) || (key && favs.has(key)));
+  };
+  return [...alpha.filter(isFav), ...alpha.filter((r) => !isFav(r))];
+}
+
+export function repoMenuHtml(repos = [], currentPath = "", { storage } = {}) {
+  const favs = loadFavoriteRepos(storage);
+  const current = (repos || []).find((r) => r.path && currentPath && r.path === currentPath);
+  const currentLabel = current?.name || (currentPath ? currentPath.split(/[\\/]/).pop() : "None selected");
+  const starCount = (repos || []).filter((r) => {
+    const k = repoFavKey(r);
+    return (r.path && favs.has(r.path)) || (k && favs.has(k));
+  }).length;
+  const subParts = [`Current: ${currentLabel}`, `${(repos || []).length} repos`];
+  if (starCount > 0) subParts.push(`${starCount} ★`);
+  return (
+    `<h3>Repository</h3>` +
+    `<button type="button" class="opt" id="repoOpenListBtn" style="flex-direction:column;align-items:flex-start;text-align:left;margin-bottom:10px">` +
+    `<span class="lbl">Switch repository ›</span>` +
+    `<span class="hint" style="font-size:11px">${esc(subParts.join(" · "))}</span>` +
+    `</button>` +
+    `<div style="padding-top:10px;border-top:1px solid var(--border,#2a3245)">` +
+    `<div class="hint" style="margin-bottom:6px;font-weight:600;text-transform:uppercase;font-size:11px">Current Repo Tools &amp; Rules</div>` +
+    `<button type="button" class="opt" data-repo-act="code-intel" style="flex-direction:column;align-items:flex-start;text-align:left"><span class="lbl">Code intelligence</span><span class="hint" style="font-size:11px">Search symbols, references, and diagnostics across this repo.</span></button>` +
+    `<button type="button" class="opt" data-repo-act="tools" style="flex-direction:column;align-items:flex-start;text-align:left"><span class="lbl">Repo tools</span><span class="hint" style="font-size:11px">Enable or configure custom tools and MCP servers for this repo.</span></button>` +
+    `<button type="button" class="opt" data-repo-act="rules" style="flex-direction:column;align-items:flex-start;text-align:left"><span class="lbl">Repo rules</span><span class="hint" style="font-size:11px">Inspect or edit project-specific coding instructions and rules.</span></button>` +
+    `<button type="button" class="opt" data-repo-act="pr-review" style="flex-direction:column;align-items:flex-start;text-align:left"><span class="lbl">PR review comments</span><span class="hint" style="font-size:11px">Pull open pull-request review threads for this repository.</span></button>` +
+    `</div>` +
+    `${closeButtonHtml()}`
+  );
+}
+
+export function repoSwitcherHtml(repos = [], currentPath = "", { storage, showBack = false } = {}) {
   const favs = loadFavoriteRepos(storage);
   const sorted = sortReposWithFavorites(repos, favs);
   const rows = sorted
@@ -93,10 +125,11 @@ export function repoSwitcherHtml(repos = [], currentPath = "", { storage } = {})
       const dataAttr = canClone
         ? `data-clone-slug="${esc(r.slug)}"`
         : `data-path="${esc(r.path || "")}"`;
-      const fav = r.path && favs.has(r.path);
+      const favKey = repoFavKey(r);
+      const fav = Boolean((r.path && favs.has(r.path)) || (favKey && favs.has(favKey)));
       const runBadge = r.busy ? `<span class="uxBadge ok">● Running</span>` : "";
-      const starBtn = r.cloned && r.path
-        ? `<button type="button" class="uxStarBtn${fav ? " on" : ""}" data-fav-repo="${esc(r.path)}" aria-label="${fav ? "Unpin" : "Pin"} ${esc(r.name)}">${fav ? "★" : "☆"}</button>`
+      const starBtn = favKey
+        ? `<button type="button" class="uxStarBtn${fav ? " on" : ""}" data-fav-repo="${esc(favKey)}" aria-label="${fav ? "Unpin" : "Pin"} ${esc(r.name)}">${fav ? "★" : "☆"}</button>`
         : "";
       return (
         `<div class="uxRepoRow" data-repo-name="${esc((r.name || "").toLowerCase())}">` +
@@ -108,6 +141,9 @@ export function repoSwitcherHtml(repos = [], currentPath = "", { storage } = {})
       );
     })
     .join("");
+  const backBtn = showBack
+    ? `<button type="button" class="opt uxInlineBtn" id="repoBackBtn" style="flex:none;margin-bottom:6px">← Repo menu</button>`
+    : "";
   const toolbar =
     `<div class="uxRow" style="gap:8px;margin:8px 0">` +
     `<input id="repoFilterInput" class="uxInput" placeholder="Filter repos…" aria-label="Filter repos">` +
@@ -120,13 +156,5 @@ export function repoSwitcherHtml(repos = [], currentPath = "", { storage } = {})
     `<label style="display:flex;align-items:center;gap:6px;font-size:12px;margin-bottom:8px"><input type="checkbox" id="repoCreatePrivate" checked> Private repository</label>` +
     `<div class="uxRow" style="gap:8px"><button type="button" class="opt" id="repoCreateSubmit" style="flex:1">Create &amp; Switch</button><button type="button" class="opt" id="repoCreateCancel" style="flex:none">Cancel</button></div>` +
     `</div>`;
-  const repoActions =
-    `<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border,#2a3245)">` +
-    `<div class="hint" style="margin-bottom:6px;font-weight:600;text-transform:uppercase;font-size:11px">Current Repo Tools &amp; Rules</div>` +
-    `<button type="button" class="opt" data-repo-act="code-intel" style="flex-direction:column;align-items:flex-start;text-align:left"><span class="lbl">Code intelligence</span><span class="hint" style="font-size:11px">Search symbols, references, and diagnostics across this repo.</span></button>` +
-    `<button type="button" class="opt" data-repo-act="tools" style="flex-direction:column;align-items:flex-start;text-align:left"><span class="lbl">Repo tools</span><span class="hint" style="font-size:11px">Enable or configure custom tools and MCP servers for this repo.</span></button>` +
-    `<button type="button" class="opt" data-repo-act="rules" style="flex-direction:column;align-items:flex-start;text-align:left"><span class="lbl">Repo rules</span><span class="hint" style="font-size:11px">Inspect or edit project-specific coding instructions and rules.</span></button>` +
-    `<button type="button" class="opt" data-repo-act="pr-review" style="flex-direction:column;align-items:flex-start;text-align:left"><span class="lbl">PR review comments</span><span class="hint" style="font-size:11px">Pull open pull-request review threads for this repository.</span></button>` +
-    `</div>`;
-  return `<h3>Switch repository</h3>${toolbar}${rows || "<p class='hint'>No local repos.</p>"}${repoActions}${closeButtonHtml()}`;
+  return `${backBtn}<h3>Switch repository</h3>${toolbar}${rows || "<p class='hint'>No local repos.</p>"}${closeButtonHtml()}`;
 }

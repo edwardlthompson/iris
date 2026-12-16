@@ -116,11 +116,16 @@ function rungSectionHtml(bars) {
         `<option value="${esc(b.key)}"${b.key === chosen.key ? " selected" : ""}>${esc(b.title)}</option>`,
     )
     .join("");
+  const fundedCount = chosen.segments.filter((s) => s.funded).length;
+  const totalCount = chosen.segments.length;
+  const summary = totalCount
+    ? `<p class="hint" style="margin:4px 0 6px">1:1 Pareto frontier · <strong>${fundedCount}</strong> funded of ${totalCount} rungs ($0 local included)</p>`
+    : "";
   return (
     `<section class="lpRungs"><h4>Rungs by type</h4>` +
     `<select id="lpRungType" class="lpPick" aria-label="Rungs by type">${options}</select>` +
-    `${rungBarHtml(chosen)}` +
-    `<p class="hint">The bar is rebuilt from the latest Artificial Analysis scores, so a benchmark refresh moves both the models and the colors' assignments. Marks show where the Savings, Balanced and Expensive caps clip the bar.</p></section>`
+    `${summary}${rungBarHtml(chosen)}` +
+    `<p class="hint">The bar is rebuilt from the latest Artificial Analysis scores across all Pareto-optimal frontier models, so a benchmark refresh moves both the models and the colors' assignments. Marks show where the Savings, Balanced and Expensive caps clip the bar.</p></section>`
   );
 }
 

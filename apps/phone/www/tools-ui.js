@@ -6,7 +6,7 @@ import { cleanDisabledTiers, tierChecklist, toggleTier } from "./routing-tiers-m
 import { closeSheet, openSheet } from "./shell.js";
 import { staleLabel, staleTooltip } from "./usage-stale.js";
 import { historySheetHtml } from "./history-handoff.js";
-import { repoSwitcherHtml, toggleFavoriteRepo } from "./repo-switcher.js";
+import { repoMenuHtml, repoSwitcherHtml, toggleFavoriteRepo } from "./repo-switcher.js";
 import {
   PROGRAM_SORT_OPTIONS,
   loadProgramSort,
@@ -500,8 +500,13 @@ export function showHistorySheet(conversations, activeId, { onPick, loading = fa
 }
 
 export function showRepoSheet(repos, currentPath, { onPick, onClone, onCreate, onRepoAction } = {}) {
+  let view = "menu";
   const paint = () => {
-    openSheet(repoSwitcherHtml(repos, currentPath));
+    openSheet(
+      view === "list"
+        ? repoSwitcherHtml(repos, currentPath, { showBack: true })
+        : repoMenuHtml(repos, currentPath),
+    );
     const sheet = document.getElementById("sheet");
     if (!sheet) return;
     if (sheet._irisPick) sheet.removeEventListener("click", sheet._irisPick);
@@ -514,6 +519,17 @@ export function showRepoSheet(repos, currentPath, { onPick, onClone, onCreate, o
       });
     });
     const h = (ev) => {
+      if (ev.target.closest("#repoOpenListBtn")) {
+        view = "list";
+        paint();
+        sheet.querySelector("#repoFilterInput")?.focus();
+        return;
+      }
+      if (ev.target.closest("#repoBackBtn")) {
+        view = "menu";
+        paint();
+        return;
+      }
       const fav = ev.target.closest("[data-fav-repo]");
       if (fav) {
         ev.stopPropagation();

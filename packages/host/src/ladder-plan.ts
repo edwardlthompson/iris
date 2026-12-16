@@ -258,7 +258,7 @@ function planRungs(
   rungs: LadderPlanRung[];
   caps: LadderPlanCaps;
 } {
-  const rungs = frontierRungs(rungCandidates(models, aa));
+  const rungs = frontierRungs(rungCandidates(models, aa), { collapse: false, includeFree: true });
   return {
     rungs: rungs.map((r) => ({
       index: r.index,

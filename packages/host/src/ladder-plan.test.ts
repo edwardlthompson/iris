@@ -255,7 +255,7 @@ describe("buildLadderPlan rungs for the bar", () => {
     const neon = coding.rungs.find((r) => r.label === "Gemini 4 Neon")!;
     expect(neon.funded).toBe(false);
     expect(coding.rungs.find((r) => r.label === "Gemma 4 31B")!.funded).toBe(true);
-    expect(coding.caps).toEqual({ savings: 0, balanced: 1, expensive: 4 });
+    expect(coding.caps).toEqual({ savings: 1, balanced: 2, expensive: 5 });
     expect(coding.rungs[0]).not.toHaveProperty("model");
   });
 });
