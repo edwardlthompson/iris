@@ -836,7 +836,13 @@ async function pushChatUnguarded(ws: WebSocket, id?: string): Promise<void> {
       since: s.since,
     })),
   });
-  const split = splitTurns(view.items, irisBusy);
+  const splitBusy =
+    view.source === "antigravity"
+      ? agBusy
+      : view.source === "cursor"
+        ? curBusy
+        : turnsInFlight > 0;
+  const split = splitTurns(view.items, splitBusy);
   send(ws, {
     type: "chat",
     source: view.source,

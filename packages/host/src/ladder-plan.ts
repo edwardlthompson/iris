@@ -11,6 +11,8 @@ export type LadderPlanModel = {
   tier: Tier;
   /** The model's Artificial Analysis score on the category, or null when AA does not list it. */
   aaScore: number | null;
+  /** True when the model sits on the 1:1 Pareto frontier for this category. */
+  frontier?: boolean;
 };
 
 /** One rung of a category's ladder, as the settings bar shows it. It holds no model id. */
@@ -58,13 +60,18 @@ export const COMPLICATION_TITLES: ReadonlyArray<[AaRoutingCategory, string]> = [
   ["design", "Design and UI"],
 ];
 
-function toPlanModel(m: LadderModel, aa: Record<string, number> | undefined): LadderPlanModel {
+function toPlanModel(
+  m: LadderModel,
+  aa: Record<string, number> | undefined,
+  frontierIds?: Set<string>,
+): LadderPlanModel {
   return {
     id: m.id,
     label: m.label,
     leg: m.leg,
     tier: m.level,
     aaScore: aaScoreOf(m, aa),
+    ...(frontierIds?.has(m.id) ? { frontier: true } : {}),
   };
 }
 
@@ -286,22 +293,32 @@ export function buildLadderPlan(
 ): LadderPlan {
   const funded = models.filter((m) => m.remainingPct > 0);
   const codingAa = aaScoresFor("aa_coding_agent", ladders);
+  const codingFrontierIds = new Set(
+    frontierRungs(rungCandidates(funded, codingAa), { collapse: false, includeFree: true }).map(
+      (r) => r.model.id,
+    ),
+  );
   // Every funded model is listed in its own tier. A cheaper tier scoring higher does not hide a pricier model.
   const tiers = TIERS.map((tier) => ({
     tier,
     models: funded
       .filter((m) => m.level === tier)
       .sort(byPlan(codingAa))
-      .map((m) => toPlanModel(m, codingAa)),
+      .map((m) => toPlanModel(m, codingAa, codingFrontierIds)),
   }));
   const complications = COMPLICATION_TITLES.map(([category, title]) => {
     const aa = aaScoresFor(category, ladders);
+    const catFrontierIds = new Set(
+      frontierRungs(rungCandidates(funded, aa), { collapse: false, includeFree: true }).map(
+        (r) => r.model.id,
+      ),
+    );
     const ranked = [...funded].sort(byPlan(aa));
     const bar = planRungs(models, aa);
     return {
       category,
       title,
-      models: ranked.map((m) => toPlanModel(m, aa)),
+      models: ranked.map((m) => toPlanModel(m, aa, catFrontierIds)),
       rungs: bar.rungs,
       caps: bar.caps,
     };

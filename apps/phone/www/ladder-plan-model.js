@@ -33,6 +33,7 @@ function rowOf(model) {
     score: scoreText(model.aaScore),
     value: typeof model.aaScore === "number" ? model.aaScore : null,
     tier: model.tier ?? null,
+    ...(model.frontier ? { frontier: true } : {}),
   };
 }
 

@@ -56,6 +56,7 @@ export function routingChartTiers(plan, { scoredOnly = false } = {}) {
       score: scoreText(m.aaScore),
       barPct: barPercent(m.aaScore, top),
       first: i === 0,
+      frontier: m.frontier === true,
     })),
   }));
 }
@@ -91,12 +92,15 @@ export function routingBarRowsHtml(rows, { scale = 0, tried = false } = {}) {
         .map((r, i) => {
           const colour = TIER_COLOUR[r.tier] ?? NEUTRAL_COLOUR;
           const title = TIER_TITLES[r.tier] ?? "";
+          const onFrontier = Boolean(r.frontier);
+          const highlight = onFrontier || r.first;
+          const frontierTag = onFrontier ? `<span class="rtag rfront">◆ Frontier</span>` : "";
           const tag = tried && r.first ? `<span class="rtag">tried first</span>` : "";
           return (
-            `<div class="rrow${r.first ? " first" : ""}">` +
+            `<div class="rrow${r.first ? " first" : ""}${onFrontier ? " frontier" : ""}">` +
             `<span class="rrk">${i + 1}.</span>` +
             `<i class="rdot" style="background:${colour}" title="${esc(title)}"></i>` +
-            `<span class="rnm">${esc(r.label)}${tag}</span>` +
+            `<span class="rnm">${esc(r.label)}${frontierTag}${tag}</span>` +
             `<span class="rleg">${esc(r.leg)}</span>` +
             `<span class="rsc">${esc(r.score)}</span>` +
             `<span class="rbar"><i style="width:${barPercent(r.value, scale)}%;background:${colour}"></i></span>` +
@@ -116,6 +120,7 @@ export function tierLegendHtml() {
       (t) =>
         `<span class="rkey" role="listitem"><i class="rdot" style="background:${TIER_COLOUR[t]}"></i>${esc(TIER_TITLES[t])}</span>`,
     ).join("") +
+    `<span class="rkey" role="listitem"><i style="color:#ffd54f;font-style:normal">◆</i>Frontier</span>` +
     `</div>`
   );
 }
@@ -146,17 +151,21 @@ export function routingChartHtml(plan, { scoredOnly = false, legend = true } = {
 
 /** The row styles: one row per model, laid out like the saved PNG. The overlay and the settings page both use them. */
 export const ROUTING_ROW_CSS = `
+.rlegend{display:flex;flex-wrap:wrap;gap:12px 18px;margin:0 0 12px;font-size:13px}
+.rkey{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
 .rlist{display:flex;flex-direction:column;gap:6px}
 /* One row per model, laid out like the saved PNG: rank, tier dot, name, leg, tier-coloured bar, bold score. A phone
    stacks the leg and the bar under the name; a wider window puts them on one line. */
 .rrow{display:grid;grid-template-columns:28px 10px minmax(0,1fr) auto;column-gap:8px;row-gap:4px;align-items:center;padding:8px 10px;border-radius:8px;background:rgba(255,255,255,.03)}
-.rrow.first{background:rgba(255,255,255,.1)}
+.rrow.first,.rrow.frontier{background:rgba(255,255,255,.1)}
+.rrow.frontier{border-left:2px solid rgba(255,213,79,.65)}
 .rrk{grid-column:1;grid-row:1;opacity:.65;font-variant-numeric:tabular-nums}
 .rdot{display:inline-block;flex:0 0 auto;width:10px;height:10px;border-radius:50%}
 .rrow>.rdot{grid-column:2;grid-row:1}
 .rnm{grid-column:3;grid-row:1;min-width:0;overflow-wrap:anywhere}
-.rrow.first .rnm{font-weight:700}
+.rrow.first .rnm,.rrow.frontier .rnm{font-weight:700}
 .rtag{margin-left:8px;font-size:11px;font-weight:400;opacity:.7;white-space:nowrap}
+.rtag.rfront{color:#ffd54f;opacity:.95;font-weight:600}
 .rsc{grid-column:4;grid-row:1;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
 .rleg{grid-column:3;grid-row:2;font-size:12px;opacity:.65}
 .rbar{grid-column:1 / -1;grid-row:3;height:10px;border-radius:5px;background:rgba(128,128,128,.25);overflow:hidden}
@@ -175,8 +184,6 @@ export const ROUTING_ROW_CSS = `
 export const ROUTING_CSS = `
 .lroute{flex:1 1 auto;overflow-y:auto;min-height:42vh;border:1px solid rgba(128,128,128,.35);border-radius:12px;padding:12px 14px;font-size:14px}
 .rnote{margin:0 0 8px;font-size:12px;line-height:1.4;opacity:.75}
-.rlegend{display:flex;flex-wrap:wrap;gap:12px;margin:0 0 12px;font-size:13px}
-.rkey{display:inline-flex;align-items:center;gap:6px}
 ${ROUTING_ROW_CSS}
 `;
 
@@ -233,7 +240,7 @@ export function drawRoutingPng(ctx, layout) {
     return;
   }
   for (const r of rows) {
-    ctx.fillStyle = r.first ? "rgba(255,255,255,0.10)" : "rgba(255,255,255,0.03)";
+    ctx.fillStyle = r.first || r.frontier ? "rgba(255,255,255,0.10)" : "rgba(255,255,255,0.03)";
     ctx.fillRect(32, y, W - 64, 28);
     ctx.fillStyle = TIER_COLOUR[r.tier] ?? "#9aa0a6";
     ctx.beginPath();
@@ -243,7 +250,7 @@ export function drawRoutingPng(ctx, layout) {
     ctx.font = `13px ${FONT}`;
     ctx.fillText(`${r.position}.`, 60, y + 19);
     ctx.fillStyle = "#e6edf3";
-    ctx.font = `${r.first ? "bold " : ""}14px ${FONT}`;
+    ctx.font = `${r.first || r.frontier ? "bold " : ""}14px ${FONT}`;
     ctx.fillText(String(r.label).slice(0, 46), 90, y + 19);
     ctx.fillStyle = "#9aa0a6";
     ctx.font = `12px ${FONT}`;
