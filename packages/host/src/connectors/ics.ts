@@ -90,6 +90,34 @@ export function eventMs(text: string, allDay: boolean): number {
   return Date.parse(text);
 }
 
+/** Fetches a live ICS feed (`https://`, `webcal://`, or local `.ics` file) and returns upcoming events within `windowMinutes`. */
+export async function fetchLiveIcsEvents(
+  source: string,
+  windowMinutes = 60,
+  nowMs = Date.now(),
+  fetchFn: typeof fetch = fetch,
+): Promise<IcsEvent[]> {
+  const src = source.trim();
+  if (!src) return [];
+  let text = "";
+  if (/^(?:https?|webcal):\/\//i.test(src)) {
+    const url = src.replace(/^webcal:\/\//i, "https://");
+    const res = await fetchFn(url, { signal: AbortSignal.timeout(10_000) });
+    if (!res.ok) throw new Error(`ICS feed HTTP ${res.status}`);
+    text = await res.text();
+  } else {
+    const { existsSync, readFileSync } = await import("node:fs");
+    if (!existsSync(src)) return [];
+    text = readFileSync(src, "utf8");
+  }
+  const all = parseIcs(text);
+  const horizon = nowMs + Math.max(1, windowMinutes) * 60_000;
+  return all.filter((ev) => {
+    const t = eventMs(ev.start, ev.allDay);
+    return Number.isFinite(t) && t >= nowMs - 60_000 && t <= horizon;
+  });
+}
+
 /** Events that overlap [from, to], soonest first. */
 export function eventsBetween(events: readonly IcsEvent[], from: number, to: number): IcsEvent[] {
   return events

@@ -1,4 +1,4 @@
-import { CHAT_ONLY_TOOLS, POOL_TOOLS } from "./pool-tools.js";
+import { CHAT_ONLY_TOOLS, POOL_TOOLS, selectScopedTools } from "./pool-tools.js";
 
 export type StreamToolCall = {
   id: string;
@@ -78,6 +78,8 @@ export async function postPoolStream(opts: {
   messages: unknown[];
   tools: boolean;
   chatOnly?: boolean | undefined;
+  /** Original user prompt for task-scoped tool selection (#58). */
+  scopedPrompt?: string | undefined;
   /** Tools added for this call only, such as the bot tools for a bot turn. */
   extraTools?: readonly unknown[] | undefined;
   /** Tool names left out of this call, such as the web tools when a bot's web search is off. */
@@ -87,8 +89,13 @@ export async function postPoolStream(opts: {
   onDelta?: ((text: string, kind: "thought" | "text") => void) | undefined;
 }): Promise<PoolStepResult> {
   const omit = new Set(opts.omitTools ?? []);
+  const baseTools = opts.chatOnly
+    ? CHAT_ONLY_TOOLS
+    : opts.scopedPrompt
+      ? selectScopedTools(POOL_TOOLS, { prompt: opts.scopedPrompt })
+      : POOL_TOOLS;
   const activeTools = [
-    ...(opts.chatOnly ? CHAT_ONLY_TOOLS : POOL_TOOLS),
+    ...baseTools,
     ...(opts.extraTools ?? []),
   ].filter((tool) => !omit.has(toolName(tool)));
   let res!: Response;

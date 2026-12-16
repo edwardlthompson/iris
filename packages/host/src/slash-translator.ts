@@ -20,12 +20,17 @@ export type TranslatedSlash =
       note: string;
     };
 
+/** What /security-review asks the reviewer to check, in read-only Review mode (A-034). */
+const SECURITY_REVIEW_PROMPT =
+  "Security review of the uncommitted git diff. Look for injection, path traversal, secrets or keys in code, weak authentication or authorization, unsafe shell or network calls, and new dependencies. Report each finding with its file and line, and say how certain each finding is.";
+
 export const BUILTIN_SLASH_ALIASES: readonly { name: string; description: string }[] = [
   {
     name: "compact",
     description: "Save session state checkpoint (alias for /save-state across all legs)",
   },
   { name: "review", description: "Audit the current git diff in read-only Review mode" },
+  { name: "security-review", description: "Audit the current git diff for security risks in read-only Review mode" },
   { name: "model", description: "Switch model or open the Model picker (/model <name>)" },
   { name: "clear", description: "Start a fresh chat in the locked repository" },
   { name: "diff", description: "Open the swipeable Diff Deck & Checkpoint sheet" },
@@ -57,6 +62,15 @@ export function translateSlashHabit(raw: string): TranslatedSlash | null {
       prompt:
         args || "Review the uncommitted git diff for bugs, security risks, and missing tests.",
       note: "Switched to read-only Review mode",
+    };
+  }
+  if (cmd === "security-review") {
+    return {
+      kind: "mode",
+      from: "security-review",
+      mode: "review",
+      prompt: `${SECURITY_REVIEW_PROMPT}${args ? ` Focus on: ${args}` : ""}`,
+      note: "Switched to read-only Review mode for a security review",
     };
   }
   if (cmd === "model") {

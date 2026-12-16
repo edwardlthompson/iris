@@ -1,11 +1,13 @@
 import { closeSheet, openSheet } from "./shell.js";
 import { closeButtonHtml } from "./close-button.js";
 import {
+  buildDiagnosticsMessage,
   buildQueryMessage,
   fixTitleFromPreview,
   isFixPreview,
   isRenamePreview,
   previewKey,
+  validateDiagnostics,
   validateQuery,
 } from "./code-intel-model.js";
 
@@ -31,6 +33,7 @@ export function showCodeIntelSheet({ send } = {}) {
   openSheet(
     `<h3>Code intelligence</h3>` +
       `<p class="hint">Hover, definition, references and rename inside the repo, for TypeScript, JavaScript, Python, Rust and Go. ` +
+      `Check file runs the syntax and type checks that run after an edit, for the one file in the path. ` +
       `Code actions lists the quick fixes and auto-imports at a position. A rename or a fix shows a preview first, ` +
       `and it writes files only after you apply that same preview.</p>` +
       `<input id="ciPath" class="uxInput" style="${FIELD}" inputmode="url" placeholder="packages/host/src/pool-lsp.ts" aria-label="File path" autocapitalize="off" spellcheck="false">` +
@@ -39,6 +42,7 @@ export function showCodeIntelSheet({ send } = {}) {
       `<input id="ciCol" class="uxInput" style="${HALF}" inputmode="numeric" placeholder="column" aria-label="Column">` +
       `</div>` +
       `<input id="ciName" class="uxInput" style="${FIELD}" placeholder="new name (rename only)" aria-label="New name" autocapitalize="off" spellcheck="false">` +
+      `<button type="button" class="opt uxInlineBtn" style="margin:0 0 8px" data-ci="diagnostics">Check file</button>` +
       `<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-bottom:8px">` +
       `<button type="button" class="opt uxInlineBtn" style="margin:0" data-ci="hover">Hover</button>` +
       `<button type="button" class="opt uxInlineBtn" style="margin:0" data-ci="go_to_definition">Definition</button>` +
@@ -135,6 +139,15 @@ export function showCodeIntelSheet({ send } = {}) {
     setFixApply(title ? { key: lastFixKey, title } : null);
   };
 
+  body.querySelector('[data-ci="diagnostics"]').addEventListener("click", () => {
+    const r = validateDiagnostics({ path: body.querySelector("#ciPath").value });
+    if (!r.ok) {
+      out.textContent = r.error;
+      return;
+    }
+    out.textContent = "Checking the file…";
+    send?.(buildDiagnosticsMessage(r.query));
+  });
   body.querySelector('[data-ci="hover"]').addEventListener("click", () => run("hover"));
   body.querySelector('[data-ci="go_to_definition"]').addEventListener("click", () => run("go_to_definition"));
   body.querySelector('[data-ci="find_references"]').addEventListener("click", () => run("find_references"));

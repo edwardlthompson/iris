@@ -12,6 +12,8 @@ import {
   createImageRegistry,
   createOpenAiImagesEngine,
   createVeniceImagesEngine,
+  createHostedImageEngine,
+  HOSTED_IMAGE_SPECS,
   samplerPresetFor,
   type FetchLike,
   type ImageRegistry,
@@ -107,6 +109,11 @@ export function defaultCloudImageEngines(stateDir?: string): ImageEngine[] {
       }),
     );
   }
+  for (const spec of HOSTED_IMAGE_SPECS) {
+    if (process.env[spec.envKey]?.trim()) {
+      engines.push(createHostedImageEngine(spec));
+    }
+  }
   return engines;
 }
 
@@ -178,7 +185,8 @@ export type ImageMessage =
   | { type: "image_install_stop" }
   | { type: "image_model_toggle"; id: string; active: boolean }
   | { type: "image_model_delete"; id: string }
-  | { type: "image_setup_local" };
+  | { type: "image_setup_local" }
+  | { type: "image_comfy_reconnect" };
 
 type Send = (reply: Record<string, unknown>) => void;
 
@@ -553,8 +561,61 @@ export function createImageService(deps: ImageServiceDeps) {
     };
   };
 
+  let watchdogTimer: ReturnType<typeof setInterval> | null = null;
+  let lastComfyConnected: boolean | null = null;
+
+  const probeComfyPort = async (): Promise<boolean> => {
+    try {
+      const r = await fetch("http://127.0.0.1:8188/system_stats", {
+        signal: AbortSignal.timeout(1500),
+      });
+      return r.ok;
+    } catch {
+      return false;
+    }
+  };
+
   return {
+    /** Auto-connects local ComfyUI on host start and runs a watchdog to reconnect if it drops. */
+    startComfyWatchdog(
+      onState?: (payload: Record<string, unknown>) => void,
+      intervalMs = 15_000,
+    ): () => void {
+      if (watchdogTimer) return () => {};
+      const checkAndReconnect = async () => {
+        const settings = await readSettings();
+        if (!detectComfyRoot(settings.comfyModels)) return;
+        let up = await probeComfyPort();
+        if (!up) {
+          up = await ensureLocalComfyRunning(settings.comfyModels);
+        }
+        if (lastComfyConnected !== up) {
+          lastComfyConnected = up;
+          await refresh();
+          if (onState) onState(await state());
+        }
+      };
+      void checkAndReconnect();
+      watchdogTimer = setInterval(() => {
+        void checkAndReconnect();
+      }, intervalMs);
+      watchdogTimer.unref?.();
+      return () => {
+        if (watchdogTimer) {
+          clearInterval(watchdogTimer);
+          watchdogTimer = null;
+        }
+      };
+    },
     async handle(msg: ImageMessage, send: Send): Promise<void> {
+      if (msg.type === "image_comfy_reconnect") {
+        const settings = await readSettings();
+        await ensureLocalComfyRunning(settings.comfyModels);
+        await refresh();
+        lastComfyConnected = await probeComfyPort();
+        send(await state());
+        return;
+      }
       if (msg.type === "image_state") {
         await refresh();
         send(await state());

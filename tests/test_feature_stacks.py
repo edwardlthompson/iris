@@ -52,9 +52,11 @@ class DispatcherTests(unittest.TestCase):
     def test_strips_json_flag(self) -> None:
         seen: list[list[str]] = []
 
-        def fake_child(stack: str, extra: list[str], env: dict[str, str]) -> tuple[str, int, str]:
+        def fake_child(
+            stack: str, extra: list[str], env: dict[str, str], skips_path: object = None
+        ) -> tuple[str, int, str, list[str]]:
             seen.append(extra)
-            return stack, 0, "ok\n"
+            return stack, 0, "ok\n", []
 
         with patch("run_feature_stacks.discover_stacks", return_value=["web"]):
             with patch("run_feature_stacks.recommended_stack_slots", return_value=1):

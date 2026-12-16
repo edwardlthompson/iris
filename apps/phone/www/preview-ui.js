@@ -18,12 +18,20 @@ export function previewToolbarHtml(ports = [], activePort = 5173, currentPath = 
     `<input id="uxPrevPath" value="${esc(currentPath)}" placeholder="/" aria-label="Preview URL path">` +
     `<button type="button" class="opt uxInlineBtn" data-prev-go>Load</button>` +
     `<button type="button" class="opt uxInlineBtn" data-prev-probe title="Scan active ports">Scan</button>` +
+    `<button type="button" class="opt uxInlineBtn" data-prev-pick title="Design mode: pick element">🎯 Pick</button>` +
     `</div>` +
     `</div>`
   );
 }
 
-export function renderPreviewPane(el, state = {}, { onSelectPort, onLoadPath, onProbe } = {}) {
+export function injectDesignPicker(html) {
+  const script = `<script>document.addEventListener("click",function(e){if(!window.__irisPick)return;e.preventDefault();e.stopPropagation();var t=e.target;var sel=t.id?"#"+t.id:(t.tagName.toLowerCase()+(t.className&&typeof t.className==="string"?"."+t.className.trim().split(/\\s+/).slice(0,2).join("."):""));parent.postMessage({type:"iris_pick_el",selector:sel,text:(t.textContent||"").trim().slice(0,60)},"*");},true);window.addEventListener("message",function(ev){if(ev.data&&ev.data.type==="iris_pick_mode")window.__irisPick=!!ev.data.on;});</script>`;
+  return String(html || "").includes("</body>")
+    ? String(html).replace("</body>", `${script}</body>`)
+    : `${html}${script}`;
+}
+
+export function renderPreviewPane(el, state = {}, { onSelectPort, onLoadPath, onProbe, onPickElement } = {}) {
   if (!el) return;
   const port = state.port || 5173;
   const path = state.path || "/";
@@ -40,12 +48,25 @@ export function renderPreviewPane(el, state = {}, { onSelectPort, onLoadPath, on
   }
   el.innerHTML = `${head}<div class="uxPrevBody">${body}</div>`;
   const frame = el.querySelector("iframe.uxPrevFrame");
-  if (frame && state.html) frame.srcdoc = state.html;
+  if (frame && state.html) frame.srcdoc = injectDesignPicker(state.html);
+  let pickOn = false;
+  if (onPickElement && !window.__irisPickBound) {
+    window.__irisPickBound = true;
+    window.addEventListener("message", (ev) => {
+      if (ev.data?.type === "iris_pick_el") onPickElement(ev.data);
+    });
+  }
 
   el.onclick = (ev) => {
     const portBtn = ev.target.closest("[data-prev-port]");
     if (portBtn) return onSelectPort?.(Number(portBtn.getAttribute("data-prev-port")));
     if (ev.target.closest("[data-prev-probe]")) return onProbe?.();
+    if (ev.target.closest("[data-prev-pick]")) {
+      pickOn = !pickOn;
+      ev.target.closest("[data-prev-pick]").classList.toggle("on", pickOn);
+      frame?.contentWindow?.postMessage({ type: "iris_pick_mode", on: pickOn }, "*");
+      return;
+    }
     if (ev.target.closest("[data-prev-go]")) {
       const nextPath = el.querySelector("#uxPrevPath")?.value || "/";
       onLoadPath?.(port, nextPath);

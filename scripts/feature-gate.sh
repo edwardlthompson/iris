@@ -212,6 +212,9 @@ skip_or_block() {
   # (--strict only enables design-cohesion + about-feature-gate for multi).
   log "$msg"
   SKIPPED_GATES+=("$msg")
+  if [ -n "${FEATURE_GATE_SKIP_FILE:-}" ]; then
+    printf '%s\n' "$msg" >> "$FEATURE_GATE_SKIP_FILE"
+  fi
   if [ "$SKIP_HINT_SHOWN" = false ]; then
     SKIP_HINT_SHOWN=true
     log "HINT: install missing tools once (Node 24.24.0+npm, uv, JDK17, Android SDK) — see docs/LINUX_DEV.md; agent-run also prepends ~/.local/bin"
@@ -306,7 +309,14 @@ if [ "$STACK" = "docs" ]; then
   GATES_PASSED+=("docs-scope")
 elif [ "$STACK" = "multi" ]; then
   stack_rc=0
-  "$PY" "$ROOT/scripts/lib/run_feature_stacks.py" || stack_rc=$?
+  MULTI_SKIP_FILE="$(mktemp)"
+  FEATURE_GATE_PARENT_SKIP_FILE="$MULTI_SKIP_FILE" "$PY" "$ROOT/scripts/lib/run_feature_stacks.py" || stack_rc=$?
+  if [ -f "$MULTI_SKIP_FILE" ]; then
+    while IFS= read -r skip_line; do
+      [ -n "$skip_line" ] && SKIPPED_GATES+=("$skip_line")
+    done < "$MULTI_SKIP_FILE"
+    rm -f "$MULTI_SKIP_FILE"
+  fi
   if [ "$stack_rc" -eq 2 ]; then
     block_env "invalid FEATURE_GATE_JOBS"
   fi

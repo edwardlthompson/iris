@@ -4,9 +4,11 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { promisify } from "node:util";
 import { runPostEditDiagnostics } from "./pool-diagnostics.js";
+import { formatCommandDiagnostic } from "./pool-tool-repair.js";
 import { lockedRepo } from "./workspace-lock.js";
 import { listReadableRepos, resolveCatalogRepo } from "./cross-repo.js";
 import { readDiff, readNamedFile } from "./workspace-file.js";
+import { runOsSandboxedCommand } from "./os-sandbox.js";
 
 function killPidTree(pid: number): void {
   if (process.platform === "win32") {
@@ -92,13 +94,24 @@ function runChildWithAbort(
       if (out.length < 16_000) out += s;
       opts.onOutputChunk?.(s);
     };
+    const startedAt = Date.now();
     child.stdout?.on("data", append);
     child.stderr?.on("data", append);
     child.on("error", (err) => finish(`Command failed: ${err.message}`.slice(0, 4000)));
     child.on("close", (code) => {
       const clean = out.trim();
       if (code === 0) finish(clean.slice(0, 8000) || "(no output)");
-      else finish(`Command failed: ${clean || `exit ${code ?? "null"}`}`.slice(0, 4000));
+      else {
+        const diag = formatCommandDiagnostic({
+          cmd: command,
+          cwd: opts.cwd,
+          exitCode: code ?? 1,
+          durationMs: Date.now() - startedAt,
+          stdout: clean,
+          stderr: "",
+        });
+        finish(`Command failed: ${diag}`.slice(0, 6000));
+      }
     });
   });
 }
@@ -173,12 +186,24 @@ export async function runLockedCommand(
   opts?: {
     turbo?: boolean | undefined;
     allowWorktree?: boolean | undefined;
+    sandbox?: boolean | undefined;
+    maxMemoryMb?: number | undefined;
     signal?: AbortSignal | undefined;
     onOutputChunk?: ((chunk: string) => void) | undefined;
   },
 ): Promise<string> {
   if (!opts?.allowWorktree && resolve(root) !== resolve(lockedRepo().path))
     return "Rejected: command root is not the lock.";
+  if (opts?.sandbox) {
+    const trimmed = cmd.trim();
+    if (!trimmed) return "Rejected: empty command.";
+    if (!opts?.turbo && !matchCommand(cmd)) return "Rejected: command is not allowlisted.";
+    return runOsSandboxedCommand(trimmed, root, {
+      maxMemoryMb: opts.maxMemoryMb,
+      signal: opts.signal,
+      onOutputChunk: opts.onOutputChunk,
+    });
+  }
   if (opts?.turbo) {
     const trimmed = cmd.trim();
     if (!trimmed) return "Rejected: empty command.";
@@ -541,16 +566,35 @@ export const POOL_TOOLS = [
   {
     type: "function",
     function: {
-      name: "git_helper",
+      name: "ast_rewrite",
       description:
-        "Git commit, create GitHub PR (`create_pr`), or list merge conflicts (`conflicts`).",
+        "Structural TypeScript or JavaScript rewrite: renames the callee of every call to `callee` in one file, by syntax tree, so strings, comments and other names are untouched. Previews unless apply is true.",
       parameters: {
         type: "object",
         properties: {
-          action: { type: "string", enum: ["commit", "create_pr", "conflicts"] },
+          path: { type: "string" },
+          callee: { type: "string", description: "The call to rename, e.g. console.log" },
+          replacement: { type: "string", description: "The new callee, e.g. logger.info" },
+          apply: { type: "boolean", description: "Write the rewrite. Omit or false to preview." },
+        },
+        required: ["path", "callee", "replacement"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "git_helper",
+      description:
+        "Git commit, create GitHub PR (`create_pr`) or GitLab MR (`create_mr`), list merge conflicts (`conflicts`), or read the review comments on the branch's pull request (`review_comments`, read only).",
+      parameters: {
+        type: "object",
+        properties: {
+          action: { type: "string", enum: ["commit", "create_pr", "create_mr", "conflicts", "review_comments"] },
           message: { type: "string" },
           title: { type: "string" },
           body: { type: "string" },
+          targetBranch: { type: "string" },
           files: { type: "array", items: { type: "string" } },
         },
         required: ["action"],
@@ -579,11 +623,11 @@ export const POOL_TOOLS = [
     function: {
       name: "notebook_edit",
       description:
-        "Read, edit, add, or delete cells in a `.ipynb` Jupyter Notebook inside the locked repo.",
+        "Read, edit, add, delete, or execute cells in a `.ipynb` Jupyter Notebook inside the locked repo.",
       parameters: {
         type: "object",
         properties: {
-          action: { type: "string", enum: ["read", "edit_cell", "add_cell", "delete_cell"] },
+          action: { type: "string", enum: ["read", "edit_cell", "add_cell", "delete_cell", "execute"] },
           path: { type: "string" },
           cellIndex: { type: "number" },
           cellType: { type: "string", enum: ["code", "markdown"] },
@@ -626,11 +670,12 @@ export const POOL_TOOLS = [
     function: {
       name: "spawn_subagents",
       description:
-        "Run up to 4 independent subagents in parallel to inspect, audit, edit, or verify different areas of the repo concurrently. Set worktree=true to isolate each worker in its own temporary git worktree.",
+        "Run up to 4 independent subagents in parallel to inspect, audit, edit, or verify different areas of the repo concurrently. Set worktree=true to isolate each worker in its own temporary git worktree. A role of explore or plan makes the worker read-only: it cannot change files or run commands. Any other role keeps every tool.",
       parameters: {
         type: "object",
         properties: {
           worktree: { type: "boolean" },
+          background: { type: "boolean" },
           tasks: {
             type: "array",
             items: {
@@ -646,6 +691,19 @@ export const POOL_TOOLS = [
           },
         },
         required: ["tasks"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "subagent_status",
+      description:
+        "Check a background subagent started by spawn_subagents with background=true, by its id (for example bg-3). Returns that it is still running, or its answer once it has finished.",
+      parameters: {
+        type: "object",
+        properties: { id: { type: "string" } },
+        required: ["id"],
       },
     },
   },
@@ -839,16 +897,50 @@ export const POOL_TOOLS = [
   {
     type: "function",
     function: {
-      name: "shell_session",
+      name: "ask_owner",
       description:
-        "Manage persistent background shell sessions (start, read, send_input, kill, list) for dev servers, watchers, or interactive commands.",
+        "Ask the owner a question and wait for the answer, when a choice is theirs to make. Give two to four short choices. The last choice is used if the owner does not answer within two minutes, so make it the safe one. In Turbo mode nothing is asked: decide and say what you chose.",
       parameters: {
         type: "object",
         properties: {
-          action: { type: "string", enum: ["start", "read", "send_input", "kill", "list"] },
+          question: { type: "string" },
+          choices: { type: "array", items: { type: "string" } },
+        },
+        required: ["question", "choices"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "shell_session",
+      description:
+        "Manage persistent background shell sessions (start, read, send_input, kill, list, watch) for dev servers, watchers, or interactive commands. watch sends the owner's phone a notice for each new output line that holds the pattern (case-insensitive), and one when the session ends.",
+      parameters: {
+        type: "object",
+        properties: {
+          action: { type: "string", enum: ["start", "read", "send_input", "kill", "list", "watch"] },
           command: { type: "string" },
           sessionId: { type: "string" },
           input: { type: "string" },
+          pattern: { type: "string" },
+        },
+        required: ["action"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "subagent_message",
+      description:
+        "Send a message to another parallel coding subagent in this batch (`send`) or read messages sent to you (`read`).",
+      parameters: {
+        type: "object",
+        properties: {
+          action: { type: "string", enum: ["send", "read"] },
+          to: { type: "string", description: "Target subagent role label (e.g. 'Worker 2' or 'all')." },
+          text: { type: "string" },
         },
         required: ["action"],
       },
@@ -876,3 +968,57 @@ export const CHAT_ONLY_TOOLS = POOL_TOOLS.filter((t) =>
     "propose_command",
   ].includes(t.function.name),
 );
+
+const CORE_CODING_TOOL_NAMES = new Set([
+  "read_file",
+  "edit_file",
+  "write_file",
+  "list_files",
+  "grep_search",
+  "propose_command",
+  "web_search",
+  "web_fetch",
+  "update_plan",
+]);
+
+/**
+ * Task-scoped core toolset (#58): keeps a lean ~9 core toolset by default so mid-tier API models
+ * don't misfire on 25+ overlapping tools, attaching specialized tools only when relevant.
+ */
+export function selectScopedTools<T extends { function: { name: string } }>(
+  tools: readonly T[],
+  opts: { prompt?: string; chatOnly?: boolean } = {},
+): T[] {
+  if (opts.chatOnly) return [...tools];
+  const p = String(opts.prompt || "");
+  const extra = new Set<string>();
+  if (/\b(image|logo|diagram|illustration|art|picture|png|svg)\b/i.test(p)) extra.add("generate_image");
+  if (/\b(pdf|docx|xlsx|pptx|spreadsheet|document|notebook|ipynb)\b/i.test(p)) {
+    extra.add("inspect_document");
+    extra.add("notebook_edit");
+  }
+  if (/\b(symbol|definition|references|rename|lsp|refactor|ast)\b/i.test(p)) {
+    extra.add("lsp_symbol");
+    extra.add("find_references");
+    extra.add("ast_rewrite");
+  }
+  if (/\b(parallel|subagent|worker|worktree|fan.?out)\b/i.test(p)) {
+    extra.add("spawn_subagents");
+    extra.add("subagent_status");
+    extra.add("subagent_message");
+  }
+  if (/\b(git|diff|commit|branch|other repo|cross-repo)\b/i.test(p)) {
+    extra.add("git_diff");
+    extra.add("git_helper");
+    extra.add("list_repos");
+  }
+  if (/\b(memory|remember|skill|browser|screenshot|ui)\b/i.test(p)) {
+    extra.add("save_memory");
+    extra.add("load_skill");
+    extra.add("save_skill");
+    extra.add("browser_action");
+  }
+  return tools.filter(
+    (t) => CORE_CODING_TOOL_NAMES.has(t.function.name) || extra.has(t.function.name),
+  );
+}

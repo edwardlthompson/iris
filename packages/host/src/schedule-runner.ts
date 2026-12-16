@@ -260,6 +260,7 @@ export function startScheduleLoop(
     const minuteStamp = Math.floor(now.getTime() / 60_000);
     for (const sched of listSchedules()) {
       if (!sched.enabled) continue;
+      if (sched.snoozedUntil && sched.snoozedUntil > now.getTime()) continue;
       if (firedMinute.get(sched.id) === minuteStamp) continue;
       if (!cronMatchesDate(sched.cron, now)) continue;
       firedMinute.set(sched.id, minuteStamp);

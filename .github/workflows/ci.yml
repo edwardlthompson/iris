@@ -430,7 +430,7 @@ jobs:
         run: bash scripts/sync-exemplar-config.sh
       - name: assembleDebug
         working-directory: examples/android
-        run: chmod +x gradlew && ./gradlew assembleDebug --no-daemon
+        run: chmod +x gradlew && (./gradlew assembleDebug --no-daemon || (./gradlew assembleDebug --no-daemon --info --stacktrace; exit 1))
       - name: unit tests
         working-directory: examples/android
         run: ./gradlew test --parallel --no-daemon
@@ -646,7 +646,7 @@ jobs:
         working-directory: examples/android
         env:
           SOURCE_DATE_EPOCH: "1700000000"
-        run: chmod +x gradlew && ./gradlew assembleRelease --no-daemon
+        run: chmod +x gradlew && (./gradlew assembleRelease --no-daemon || (./gradlew assembleRelease --no-daemon --info --stacktrace; exit 1))
       - name: Compare APK hashes (flake tolerance)
         working-directory: examples/android
         env:

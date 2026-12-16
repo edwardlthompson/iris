@@ -88,6 +88,8 @@ describe("connector tool offers", () => {
 
 describe("runConnectorTool", () => {
   it("says so when no calendar is connected", async () => {
+    // An empty Thunderbird profile, so the test never reads this PC's real calendar.
+    writeConnectors({ thunderbird: { profileDir: join(home, "empty-profile") } });
     const out = await runConnectorTool("calendar_events", {}, { fetch: noFetch });
     expect(out).toMatch(/No calendar is connected/);
   });

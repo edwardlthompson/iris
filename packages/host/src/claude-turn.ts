@@ -1,3 +1,5 @@
+import { evaluateTurnCompletion } from "./pool-agent-intel.js";
+
 /**
  * One Claude Code turn that can be steered. Steering stops the run in progress, then resumes the
  * same Claude session with the new message, so the agent keeps its context and the files it
@@ -49,6 +51,7 @@ export async function runClaudeTurn(
   // The tokens of every run in the turn, so a steered turn counts all of them.
   const usage = { inputTokens: 0, outputTokens: 0 };
   let sawUsage = false;
+  let nudgesUsed = 0;
   try {
     for (let i = 0; i <= MAX_STEERS_PER_TURN; i += 1) {
       const out = await runOnce(next, resume);
@@ -59,7 +62,27 @@ export async function runClaudeTurn(
         sawUsage = true;
       }
       if (out.sessionId) resume = out.sessionId;
-      const follow = state.pending.shift();
+      let follow = state.pending.shift();
+      if (
+        follow === undefined &&
+        resume &&
+        out.stopReason !== "interrupted" &&
+        out.stopReason !== "cancelled"
+      ) {
+        const replyText = out.texts[out.texts.length - 1] || out.texts[0] || "";
+        const decision = evaluateTurnCompletion({
+          replyText,
+          modifiedCount: 0,
+          ranVerifyCmd: true,
+          hasCommandTool: true,
+          nudgesUsed,
+          maxNudges: 8,
+        });
+        if (decision.action === "nudge") {
+          nudgesUsed += 1;
+          follow = decision.message;
+        }
+      }
       if (follow === undefined) break;
       next = follow;
     }

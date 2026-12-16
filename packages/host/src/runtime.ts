@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { homedir, networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { LanDiscovery, RelayServer } from "@iris/relay-core";
@@ -175,7 +176,11 @@ export async function startHostRuntime(
   void startUiOtaServer(8787).catch(() => null);
   // The relay is listening now, so a tunnel that is saved as on can forward to it.
   remoteAccess.resume();
-  releaseWatch.resume();
+  if (!existsSync(join(home, "release-watch.json"))) {
+    void releaseWatch.set(true);
+  } else {
+    releaseWatch.resume();
+  }
   // The video memory probe is refreshed in the background, so the Images tab reads this start's card. Never waited on.
   void refreshHardwareCache(imageHostDir(undefined), () =>
     probeHardware({ run: defaultRunner }),

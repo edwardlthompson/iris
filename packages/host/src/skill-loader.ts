@@ -25,7 +25,7 @@ function parseFrontmatter(raw: string): {
   return { name, description };
 }
 
-/** Discover SKILL.md packages across ~/.iris/skills, <repo>/.agents/skills, and .cursor/skills. */
+/** Discover SKILL.md packages across ~/.iris/skills, <repo>/.agents/skills, .cursor/skills and .claude/skills (A-071). */
 export function discoverSkills(repoRoot: string, irisHome?: string): DiscoveredSkill[] {
   const home = irisHome || process.env.IRIS_HOME || join(homedir(), ".iris");
   const absRepo = resolve(repoRoot);
@@ -33,6 +33,7 @@ export function discoverSkills(repoRoot: string, irisHome?: string): DiscoveredS
     join(home, "skills"),
     join(absRepo, ".agents", "skills"),
     join(absRepo, ".cursor", "skills"),
+    join(absRepo, ".claude", "skills"),
   ];
   const seen = new Map<string, DiscoveredSkill>();
   for (const dir of dirs) {

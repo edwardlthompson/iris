@@ -146,6 +146,7 @@ export function sortBotsList(bots, { sortBy = "recent", getUsage } = {}) {
   const list = [...(bots || [])];
   const usageOf = (b) => (getUsage ? getUsage(b) : b?.usage) || { runs: 0, costUsd: 0, lastAt: 0 };
   list.sort((a, b) => {
+    if (Boolean(a?.pinned) !== Boolean(b?.pinned)) return a?.pinned ? -1 : 1;
     const ua = usageOf(a);
     const ub = usageOf(b);
     if (sortBy === "name") return String(a?.name || "").localeCompare(String(b?.name || ""));

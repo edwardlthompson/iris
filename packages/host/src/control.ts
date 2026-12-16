@@ -107,6 +107,16 @@ import { withHostErrorReply } from "./host-error.js";
 import { fallbackOrder, ladderInventory, type LadderModel, type Quota } from "./model-ladder.js";
 import { CloudChatPaths, isCodingCategory, lockCloudRoute } from "./cloud-route.js";
 import { rememberCloudCap, setScheduledCloudSource } from "./cloud-schedule.js";
+import { applyOfflineCloudTurns, readSyncedCloudKeys, type OfflineCloudTurn } from "./cloud-sync.js";
+import {
+  applyUserProfileUpdate,
+  emptyUserProfile,
+  formatUserProfilePrompt,
+  learnFromUserMessage,
+  listUserProfiles,
+  readEncryptedUserProfile,
+  saveEncryptedUserProfile,
+} from "./user-profile.js";
 import {
   CLOUD_CODING_LABEL,
   buildCloudCodingAdapter,
@@ -569,6 +579,22 @@ type InMsg =
       quietHours?: { enabled: boolean; startHour: number; endHour: number };
     }
   | { type: "digest_flush" }
+  | { type: "cloud_keys_sync" }
+  | { type: "cloud_offline_sync"; turns?: OfflineCloudTurn[] }
+  | { type: "user_profile_get"; userId?: string }
+  | {
+      type: "user_profile_save";
+      userId?: string;
+      displayName?: string;
+      mirrorMode?: string;
+      profanityAllowed?: boolean;
+      lifeNote?: string;
+      styleNote?: string;
+      codingGoal?: string;
+      note?: string;
+    }
+  | { type: "user_profile_forget"; userId?: string; section: string; index: number }
+  | { type: "user_profile_reset"; userId?: string }
   | { type: "cli_install"; confirmed?: boolean; tools?: string[] }
   | { type: "cli_signin"; confirmed?: boolean; tool: string }
   | { type: "file"; name: string; repo?: string }
@@ -894,6 +920,11 @@ export function createControlHandler(deps: ControlDeps) {
   const broadcast = (obj: unknown) => {
     for (const sock of sockets) send(sock, obj);
   };
+  if (!process.env.VITEST && process.env.IRIS_NO_AUTO_COMFY !== "1") {
+    setImmediate(() => {
+      imageServiceFor().startComfyWatchdog((payload) => broadcast(payload));
+    });
+  }
   /**
    * A bot's step waits for the phone's Allow. The prompt goes to every open paired phone, so the one showing the Bots tab
    * sees it, not only the phone that sent the message. With no open phone there is nobody to answer, so the step is
@@ -2790,6 +2821,86 @@ export function createControlHandler(deps: ControlDeps) {
       return;
     }
 
+    if (msg.type === "cloud_keys_sync") {
+      send(ws, { type: "cloud_keys_synced", keys: readSyncedCloudKeys() });
+      return;
+    }
+
+    if (msg.type === "cloud_offline_sync") {
+      const turns = Array.isArray(msg.turns) ? msg.turns : [];
+      const accepted = applyOfflineCloudTurns(turns, {
+        rememberTurn,
+        recordSpend,
+      });
+      if (accepted.length > 0) {
+        pushChat(ws);
+        broadcast({
+          type: "budget_summary",
+          ...getBudgetSummary(getCurrentPoolSpendUsd()),
+          cloudToday: { spentUsd: getCurrentPoolDaySpendUsd(), paths: getCurrentPoolDayPaths() },
+          digestPending: readDigestQueue().length,
+        });
+      }
+      send(ws, { type: "cloud_offline_synced", ids: accepted });
+      return;
+    }
+
+    if (msg.type === "user_profile_get") {
+      const uid = msg.userId || "default";
+      send(ws, {
+        type: "user_profile",
+        profile: readEncryptedUserProfile(uid),
+        profiles: listUserProfiles(),
+      });
+      return;
+    }
+
+    if (msg.type === "user_profile_save") {
+      const uid = msg.userId || "default";
+      const res = applyUserProfileUpdate(msg as unknown as Record<string, unknown>, uid);
+      broadcast({
+        type: "user_profile",
+        profile: res.profile,
+        profiles: listUserProfiles(),
+      });
+      return;
+    }
+
+    if (msg.type === "user_profile_forget") {
+      const uid = msg.userId || "default";
+      const profile = readEncryptedUserProfile(uid);
+      const sec = msg.section;
+      const idx = Number(msg.index);
+      if (
+        (sec === "roleAndLife" ||
+          sec === "interactionStyle" ||
+          sec === "codingGoals" ||
+          sec === "notes") &&
+        Number.isInteger(idx) &&
+        idx >= 0
+      ) {
+        profile[sec].splice(idx, 1);
+        saveEncryptedUserProfile(profile);
+      }
+      broadcast({
+        type: "user_profile",
+        profile,
+        profiles: listUserProfiles(),
+      });
+      return;
+    }
+
+    if (msg.type === "user_profile_reset") {
+      const uid = msg.userId || "default";
+      const fresh = saveEncryptedUserProfile(emptyUserProfile(uid));
+      broadcast({
+        type: "user_profile",
+        profile: fresh,
+        profiles: listUserProfiles(),
+      });
+      return;
+    }
+
     if (msg.type === "plan_save") {
       try {
         const saved = appendStepsToBuildPlan(
@@ -3487,7 +3598,11 @@ export function createControlHandler(deps: ControlDeps) {
                 saved: attachedPaths.length,
                 skipped: saved.skipped,
               });
-              const claudePrompt = `${prompt}${attachedImagesNote(attachedPaths)}${skippedImagesNote(saved.skipped)}`;
+              if (msg.text) learnFromUserMessage(msg.text);
+              const profileNote = formatUserProfilePrompt();
+              const autoDirective =
+                "\n\n[Relentless Execution Policy: Never stop early, never ask for confirmation on steps the user already requested, and never bounce back with 'Next steps' or 'needs your decision'. Push through every blocker, side task, failing test, build issue, and config mismatch by making the most logical engineering choice from the codebase, fixing it, verifying it, and finishing the entire task end-to-end unless blocked by an external OAuth/2FA/CAPTCHA/payment gate.]";
+              const claudePrompt = `${prompt}${attachedImagesNote(attachedPaths)}${skippedImagesNote(saved.skipped)}${profileNote ? `\n\n${profileNote}` : ""}${autoDirective}`;
               const runClaudeIn = (cwdPath: string) =>
                 runClaudeTurn(
                   claudePrompt,

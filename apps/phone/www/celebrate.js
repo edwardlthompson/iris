@@ -45,9 +45,9 @@ export function createCelebrator(parts = {}) {
     }
   }
 
-  /** Confetti over the whole app for CELEBRATE_MS. Skipped when the person asks for less motion. */
-  function burst() {
-    if (win.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) return;
+  /** Confetti over the whole app for CELEBRATE_MS. Skipped when the person asks for less motion unless forced. */
+  function burst(force = false) {
+    if (!force && win.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) return;
     const canvas = doc.createElement("canvas");
     canvas.setAttribute("aria-hidden", "true");
     Object.assign(canvas.style, {
@@ -125,7 +125,7 @@ export function createCelebrator(parts = {}) {
     tags = rememberTag(tags, event);
     writeTags(tags);
     status(finishedNote(event));
-    burst();
+    burst(Boolean(event?.force));
     cheer();
   }
 

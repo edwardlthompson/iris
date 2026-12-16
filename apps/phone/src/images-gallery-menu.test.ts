@@ -16,12 +16,18 @@ describe("gallery menu", () => {
   it("offers Save, Edit prompt, Retry, Vary, Use as reference, Upscale ×2 and ×4, and Delete", () => {
     expect(GALLERY_MENU_ACTIONS.map((a) => a.id)).toEqual([
       "save",
+      "fav",
       "prompt",
+      "copySettings",
       "retry",
       "vary",
+      "compare",
       "reference",
       "upscale",
       "upscale4",
+      "removeBg",
+      "exportSvg",
+      "metadata",
       "delete",
     ]);
   });

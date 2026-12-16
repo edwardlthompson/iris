@@ -10,28 +10,17 @@ export const MOVE_TOLERANCE_PX = 10;
  * Copies text to the clipboard: the async clipboard API first, then a hidden text area with the copy command. Resolves
  * true when the text is on the clipboard. Empty text is never copied.
  */
-export async function copyText(
-  text,
-  { clipboard = globalThis.navigator?.clipboard, doc = globalThis.document } = {},
-) {
-  const value = String(text ?? "");
-  if (!value) return false;
-  if (clipboard?.writeText) {
-    try {
-      await clipboard.writeText(value);
-      return true;
-    } catch {
-      /* A refused write falls through to the copy command. */
-    }
-  }
+function execCopy(value, doc) {
   if (!doc?.body || typeof doc.execCommand !== "function") return false;
   const area = doc.createElement("textarea");
   area.value = value;
-  area.setAttribute("readonly", "");
   area.style.position = "fixed";
-  area.style.opacity = "0";
+  area.style.left = "-9999px";
+  area.style.top = "0";
   doc.body.appendChild(area);
+  area.focus?.({ preventScroll: true });
   area.select();
+  area.setSelectionRange?.(0, value.length);
   let ok = false;
   try {
     ok = doc.execCommand("copy") === true;
@@ -40,6 +29,26 @@ export async function copyText(
   }
   area.remove();
   return ok;
+}
+
+export async function copyText(
+  text,
+  { clipboard = globalThis.navigator?.clipboard, doc = globalThis.document } = {},
+) {
+  const value = String(text ?? "");
+  if (!value) return false;
+  // On HTTP LAN origins (e.g. phone -> PC), navigator.clipboard rejects asynchronously and drops the tap gesture;
+  // try synchronous execCommand first when not in a secure context so Android WebView keeps the gesture.
+  if (globalThis.isSecureContext === false && execCopy(value, doc)) return true;
+  if (clipboard?.writeText) {
+    try {
+      await clipboard.writeText(value);
+      return true;
+    } catch {
+      /* A refused write falls through to the copy command. */
+    }
+  }
+  return execCopy(value, doc);
 }
 
 /**

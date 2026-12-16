@@ -43,7 +43,8 @@
         <button type="button" id="tabChat" class="on" role="tab" aria-selected="true">Code</button>
         <button type="button" id="tabFiles" role="tab" aria-selected="false">Files</button>
         <button type="button" id="tabBots" role="tab" aria-selected="false">Bots<span id="botsBadge" class="botsBadge" hidden></span></button>
-        <button type="button" id="tabImages" role="tab" aria-selected="false">Images</button>
+        <button type="button" id="tabImages" role="tab" aria-selected="false">Media</button>
+        <button type="button" id="tabAudio" role="tab" aria-selected="false">Audio</button>
       </div>
       <button type="button" id="settingsBtn" class="iconBtn" aria-label="Settings" title="Settings">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -67,6 +68,10 @@
     <main>
       <section id="chatView" class="view active" aria-label="Code">
         <div id="chatTop" class="chatTop" style="display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:4px 8px">
+          <span id="chatContextMeter" class="hint" hidden style="font-size:12px;padding:2px 6px;border:1px solid var(--border,#334);border-radius:10px;margin-right:auto" title="Context window usage"></span>
+          <button type="button" id="paletteBtn" class="iconTitleBtn" title="Command palette &amp; Repo tools (Ctrl+K)" aria-label="Command palette">
+            <span class="itLabel">⌘ Tools</span>
+          </button>
           <button type="button" id="chatTopSetupBtn" class="iconTitleBtn" title="Open Coding Setup menu" aria-label="Coding Setup" aria-controls="chatSettingsMenu" aria-expanded="false">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
             <span class="itLabel">Coding Setup</span>
@@ -159,7 +164,8 @@
       </section>
 
       <section id="botsView" class="view" aria-label="Bots"></section>
-      <section id="imagesView" class="view" aria-label="Images"></section>
+      <section id="imagesView" class="view" aria-label="Media"></section>
+      <section id="audioView" class="view" aria-label="Audio"></section>
     </main>
 
     <p id="exitHint" class="exitHint" role="status" hidden>Press Back again to exit</p>
@@ -179,6 +185,7 @@
         <div class="row composer">
           <div id="photoStrip"></div>
           <div class="textWrap">
+            <div id="vimStatus" class="vimStatus" style="font-size:11px;font-family:monospace;padding:2px 6px;border-radius:4px;background:rgba(100,120,255,.16);color:#9db4ff;display:inline-block;margin-bottom:4px" hidden></div>
             <textarea
               id="text"
               rows="1"

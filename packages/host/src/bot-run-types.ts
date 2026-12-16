@@ -118,6 +118,8 @@ export type BotTurnOpts = {
   onPeer: (record: PeerRecord) => void;
   approve?: ((request: BotApprovalRequest) => Promise<boolean>) | undefined;
   holdForApproval?: boolean | undefined;
+  /** Optional abort signal so the user can stop an in-flight bot reply. */
+  signal?: AbortSignal | undefined;
   /** Set for a scheduled run. A scheduled bot runs free, like a chat bot, whatever its mode. */
   scheduled?: boolean | undefined;
   /**

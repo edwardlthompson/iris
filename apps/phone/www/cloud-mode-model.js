@@ -4,7 +4,7 @@
 export const CLOUD_MODES = [
   { id: "local", label: "Local", hint: "PC host only. Never uses cloud agents or cloud APIs." },
   { id: "cloud", label: "Cloud", hint: "Always cloud paths. Costs more than the PC host and bills your cloud accounts." },
-  { id: "auto", label: "Auto", hint: "Runs like Local for now. The switch to cloud when the PC host is unreachable is not built yet, so sends wait for the host. Entering Auto is the confirmation." },
+  { id: "auto", label: "Auto", hint: "Uses the PC host when connected, and automatically falls back to Cloud when unreachable." },
 ];
 
 export const DEFAULT_CLOUD_MODE = "local";
@@ -79,33 +79,36 @@ export const UNREACHABLE_PROMPT = "Host unreachable. Switch to Cloud?";
  */
 export function unreachableAction(value) {
   const mode = cleanCloudMode(value);
-  if (mode === "auto") return "wait";
+  if (mode === "auto") return "cloud";
   if (mode === "cloud") return "none";
   return "prompt";
 }
 
 /** The persistent line under the header while a cloud mode is on. Local shows nothing. */
-export function cloudBannerText(value) {
+export function cloudBannerText(value, hostUnreachable = false) {
   const mode = cleanCloudMode(value);
   if (mode === "cloud") return "Cloud mode: work runs on cloud agents and bills your cloud accounts.";
-  if (mode === "auto") return "Auto: runs like Local. The switch to cloud when the PC host is unreachable is not built yet.";
+  if (mode === "auto") {
+    return hostUnreachable
+      ? "Auto mode: PC host unreachable — routing via Cloud."
+      : "Auto mode: using PC host (Cloud fallback ready if unreachable).";
+  }
   return "";
 }
 
 /**
- * The prompt fields Cloud mode adds. Cloud asks the host to lock the prompt to one cloud path (BUILD_PLAN #29), and a
- * positive daily cap goes with it (BUILD_PLAN #30). Local and Auto add nothing, so the host routes as it does today.
+ * The prompt fields Cloud mode adds. Cloud (or Auto when PC host is unreachable) routes via cloud (BUILD_PLAN #70).
  */
-export function cloudPromptFields(mode, dailyCapUsd = null) {
-  if (cleanCloudMode(mode) !== "cloud") return {};
+export function cloudPromptFields(mode, dailyCapUsd = null, hostUnreachable = false) {
+  const clean = cleanCloudMode(mode);
+  if (clean !== "cloud" && !(clean === "auto" && hostUnreachable)) return {};
   const cap = Number(dailyCapUsd);
   return Number.isFinite(cap) && cap > 0 ? { cloudMode: "cloud", cloudDailyCapUsd: cap } : { cloudMode: "cloud" };
 }
 
 /**
- * The fields Cloud mode adds to an image_generate request (BUILD_PLAN #28): the picture runs on a cloud engine
- * and counts against the same daily cap as a prompt. Local and Auto add nothing.
+ * The fields Cloud mode adds to an image_generate request (BUILD_PLAN #28, #70).
  */
-export function cloudImageFields(mode, dailyCapUsd = null) {
-  return cloudPromptFields(mode, dailyCapUsd);
+export function cloudImageFields(mode, dailyCapUsd = null, hostUnreachable = false) {
+  return cloudPromptFields(mode, dailyCapUsd, hostUnreachable);
 }

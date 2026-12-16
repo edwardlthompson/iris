@@ -146,9 +146,16 @@ export function applyAgentEvents(events, onApplied) {
         });
         break;
       }
-      case "result":
-        push({ kind: "result", ok: ev.ok !== false, text: String(ev.text || ""), at });
+      case "result": {
+        const text = String(ev.text || "");
+        const last = items[items.length - 1];
+        if (ev.append && last && last.kind === "result" && last.stream && last.ok === (ev.ok !== false)) {
+          last.text = (last.text ? `${last.text}\n${text}` : text).slice(-16000);
+        } else {
+          push({ kind: "result", ok: ev.ok !== false, text, stream: Boolean(ev.append), at });
+        }
         break;
+      }
       case "end": {
         turnOpen = false;
         const began = ev.turn ? turnStart.get(String(ev.turn)) : lastPromptAt();
@@ -363,7 +370,8 @@ export function renderStreamItem(it) {
     }
     case "result": {
       const shown = it.text.split("\n").filter((l) => l !== "").join("\n");
-      return `<div class="as as-res ${it.ok ? "ok" : "err"}" data-id="${it.id}">${ts}<span class="as-txt">└ ${esc(shown || (it.ok ? "done" : "failed"))}</span></div>`;
+      const cls = it.stream ? "as-txt as-cmd-out" : "as-txt";
+      return `<div class="as as-res ${it.ok ? "ok" : "err"}" data-id="${it.id}">${ts}<span class="${cls}">└ ${esc(shown || (it.ok ? "done" : "failed"))}</span></div>`;
     }
     case "end": {
       const took = durationText(it.elapsedMs);
@@ -389,6 +397,7 @@ export function renderStreamItem(it) {
 
 /** A short signature per item: a thought changes as its text types out, when it closes and when its caret comes or goes. */
 function signature(it) {
+  if (it.kind === "result") return `${it.ok ? 1 : 0}:${String(it.text ?? "").length}`;
   if (it.kind !== "thought") return "static";
   const total = String(it.text ?? "").length;
   const shown = Math.min(it.shown ?? total, total);

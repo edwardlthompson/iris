@@ -11,6 +11,37 @@ export function createVoiceOverlay(rootEl, { onSend }) {
   let lastUser = "";
   let lastBot = "";
   let interim = "";
+  let camStream = null;
+  let camOn = false;
+
+  async function toggleCamera() {
+    if (camOn) {
+      camStream?.getTracks().forEach((t) => t.stop());
+      camStream = null;
+      camOn = false;
+      paint();
+      return;
+    }
+    try {
+      camStream = await navigator.mediaDevices?.getUserMedia?.({ video: { facingMode: "user" }, audio: false });
+      camOn = Boolean(camStream);
+    } catch {
+      camOn = false;
+    }
+    paint();
+    const vid = rootEl.querySelector(".bvCam");
+    if (vid && camStream) vid.srcObject = camStream;
+  }
+
+  function captureCamFrame() {
+    const vid = rootEl.querySelector(".bvCam");
+    if (!vid || !camOn || !vid.videoWidth) return null;
+    const c = document.createElement("canvas");
+    c.width = Math.min(640, vid.videoWidth);
+    c.height = Math.round((c.width / vid.videoWidth) * vid.videoHeight);
+    c.getContext("2d")?.drawImage(vid, 0, 0, c.width, c.height);
+    return c.toDataURL("image/jpeg", 0.72);
+  }
 
   function el() {
     let node = rootEl.querySelector(".botsVoiceOverlay");
@@ -36,7 +67,8 @@ export function createVoiceOverlay(rootEl, { onSend }) {
             ? "Speaking… tap orb to interrupt"
             : "Tap orb to speak";
     node.innerHTML =
-      `<div class="bvTop"><span class="bvName">${escHtml(botName || "Bot")}</span><button type="button" class="botsBtn" data-bv="close">✕ End</button></div>` +
+      `<div class="bvTop"><span class="bvName">${escHtml(botName || "Bot")}</span><div style="display:flex;gap:6px"><button type="button" class="botsBtn" data-bv="cam">${camOn ? "📷 Cam On" : "📷 Cam"}</button><button type="button" class="botsBtn" data-bv="close">✕ End</button></div></div>` +
+      (camOn ? `<video class="bvCam" autoplay muted playsinline style="width:140px;height:105px;object-fit:cover;border-radius:10px;margin:8px auto 0;border:1px solid rgba(255,255,255,.2)"></video>` : "") +
       `<div class="bvCenter">` +
       `<button type="button" class="bvOrb ${state}" data-bv="orb" aria-label="${escHtml(label)}">` +
       `<span class="bvOrbCore">${state === "listening" ? "🎙" : state === "thinking" ? "⋯" : state === "speaking" ? "🔊" : "🎤"}</span>` +
@@ -69,7 +101,8 @@ export function createVoiceOverlay(rootEl, { onSend }) {
           interim = "";
           state = "thinking";
           paint();
-          onSend(lastUser);
+          const frame = captureCamFrame();
+          onSend(lastUser, frame ? { imageDataUrl: frame } : undefined);
         }
       },
       onError: () => {
@@ -87,7 +120,14 @@ export function createVoiceOverlay(rootEl, { onSend }) {
   rootEl.addEventListener("click", (ev) => {
     const btn = ev.target.closest("[data-bv]");
     if (!btn) return;
+    if (btn.dataset.bv === "cam") {
+      void toggleCamera();
+      return;
+    }
     if (btn.dataset.bv === "close") {
+      camStream?.getTracks().forEach((t) => t.stop());
+      camStream = null;
+      camOn = false;
       close();
     } else if (btn.dataset.bv === "orb") {
       if (state === "speaking") {

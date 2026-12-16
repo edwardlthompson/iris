@@ -1,8 +1,21 @@
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { searchThunderbirdMail, thunderbirdMailRoots, writeMailDraft } from "./thunderbird.js";
+import {
+  listMboxFiles,
+  searchThunderbirdMail,
+  thunderbirdMailRoots,
+  writeMailDraft,
+} from "./thunderbird.js";
 
 let dir: string;
 
@@ -70,6 +83,41 @@ describe("searchThunderbirdMail", () => {
     const roots = thunderbirdMailRoots({ profileDir: profile });
     expect(searchThunderbirdMail(roots, "invoice", 1)).toHaveLength(1);
     expect(searchThunderbirdMail(roots, "msf", 10)).toEqual([]);
+  });
+
+  it("reads the tail of large mbox files without returning truncated leading messages", () => {
+    const profile = join(dir, "tail.default");
+    const inboxDir = join(profile, "ImapMail", "imap.example.com");
+    mkdirSync(inboxDir, { recursive: true });
+    const oldBody = "x".repeat(500);
+    const oldMsg = `From old Mon\nFrom: Old <old@example.com>\nSubject: Old Alert\nDate: Mon, 1 Jan 2024 09:00:00 +0000\n\n${oldBody}\n`;
+    const newMsg =
+      "From new Tue\nFrom: New <new@example.com>\nSubject: Recent Alert\nDate: Tue, 15 Dec 2026 09:00:00 +0000\n\nAction needed today.\n";
+    writeFileSync(join(inboxDir, "INBOX"), oldMsg + newMsg);
+
+    const roots = thunderbirdMailRoots({ profileDir: profile });
+    const hits = searchThunderbirdMail(roots, "alert", 10, { maxTailBytes: newMsg.length + 32 });
+    expect(hits.map((h) => h.subject)).toEqual(["Recent Alert"]);
+  });
+
+  it("orders mbox files by most recently modified and deduplicates identical copies", () => {
+    const profile = join(dir, "dedup.default");
+    const inboxDir = join(profile, "ImapMail", "imap.example.com");
+    mkdirSync(inboxDir, { recursive: true });
+    const msg =
+      "From a Tue\nFrom: Bank <alerts@bank.example>\nSubject: Statement ready\nDate: Tue, 15 Dec 2026 08:00:00 +0000\n\nYour statement is ready.\n";
+    const older = join(inboxDir, "Archive");
+    const newer = join(inboxDir, "INBOX");
+    writeFileSync(older, msg);
+    writeFileSync(newer, msg);
+    utimesSync(older, new Date("2025-01-01T00:00:00Z"), new Date("2025-01-01T00:00:00Z"));
+    utimesSync(newer, new Date("2026-12-15T10:00:00Z"), new Date("2026-12-15T10:00:00Z"));
+
+    const roots = thunderbirdMailRoots({ profileDir: profile });
+    expect(listMboxFiles(roots)).toEqual([newer, older]);
+    const hits = searchThunderbirdMail(roots, "statement", 10);
+    expect(hits).toHaveLength(1);
+    expect(hits[0]!.subject).toBe("Statement ready");
   });
 });
 

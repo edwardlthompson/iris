@@ -1,4 +1,6 @@
-import type { IrisBot } from "./bots-schedules.js";
+import { applySelfConfigureTool } from "./bot-self-permit.js";
+import { applyUserProfileUpdate } from "./user-profile.js";
+import { saveBot, type IrisBot } from "./bots-schedules.js";
 import { botPeers, lookupPeer, type BotCallBudget } from "./bot-peers.js";
 import type { BotAttachment } from "./bot-threads.js";
 import { runCreateDocument } from "./documents/create-tool.js";
@@ -27,6 +29,8 @@ export const BOT_TOOL_NAMES = new Set([
   "ask_bot",
   "create_document",
   "generate_image",
+  "bot_configure_self",
+  "update_user_profile",
   ...CONNECTOR_TOOL_NAMES,
 ]);
 
@@ -45,6 +49,14 @@ export async function runBotToolCall(
   }
   if (name === "generate_image") {
     return runGenerateImageTool(args, { ownerId: ctx.ownerId, documents: ctx.documents });
+  }
+  if (name === "bot_configure_self") {
+    const cur = ctx.listBots().find((b) => b.id === ctx.ownerId);
+    if (!cur) return "Bot record not found.";
+    return applySelfConfigureTool(cur, args, (updated) => saveBot(updated)).summary;
+  }
+  if (name === "update_user_profile") {
+    return applyUserProfileUpdate(args).summary;
   }
   if (name === "list_bots") {
     const roster = botPeers(ctx.listBots(), ctx.chain);

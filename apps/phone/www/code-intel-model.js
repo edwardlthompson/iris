@@ -67,6 +67,18 @@ export function buildQueryMessage(query, { apply = false, expect } = {}) {
   return msg;
 }
 
+/** Check file needs only a path: the host runs the same syntax and type checks it runs after an edit. */
+export function validateDiagnostics({ path } = {}) {
+  const file = String(path ?? "").trim();
+  if (!file) return { ok: false, error: "Enter a file path inside the repo." };
+  return { ok: true, query: { action: "diagnostics", path: file } };
+}
+
+/** The lsp_query that asks the host for one file's diagnostics. */
+export function buildDiagnosticsMessage(query) {
+  return { type: "lsp_query", action: "diagnostics", path: query.path };
+}
+
 /** Identifies a query, so Apply is allowed only for the exact rename or fix that was previewed. */
 export function previewKey(query) {
   return [query.action, query.path, query.line, query.column, query.newName ?? "", query.index ?? ""].join("|");

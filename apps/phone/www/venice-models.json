@@ -1,5 +1,5 @@
 {
-  "savedAt": 1797276576497,
+  "savedAt": 1797392016746,
   "models": [
     "gemini-4-carbon",
     "gemini-4-argon",
@@ -143,9 +143,6 @@
     "e2ee-qwen3-8-27b",
     "hy4"
   ],
-  "added": [
-    "obliteratus-kimi-k3-1-pro",
-    "deepseek-v4-1-flash-1214"
-  ],
+  "added": [],
   "retired": []
 }

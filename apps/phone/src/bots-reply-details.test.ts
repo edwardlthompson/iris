@@ -57,8 +57,9 @@ describe("a bot reply shows the model that answered, the reason and the cost und
       BOT,
     );
     expect(chartHtml).toContain('<div class="botRichMedia">');
-    expect(chartHtml).toContain('<canvas id="c"></canvas><script>window.__ok=1;</script>');
-    expect(chartHtml).not.toContain("<iframe");
+    expect(chartHtml).toContain('<iframe class="botHtmlSandbox" sandbox="allow-scripts"');
+    expect(chartHtml).toContain("srcdoc=");
+    expect(chartHtml).not.toContain("<script>window.__ok=1;</script>");
 
     const userHtml = messageHtml(
       { role: "user", text: "<script>alert(1)</script>", at: 0 },

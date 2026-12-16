@@ -134,7 +134,7 @@ describe("cloud mode persistence", () => {
 describe("host unreachable action (#24)", () => {
   it("prompts Switch to Cloud in Local, switches on its own only in Auto, and does nothing in Cloud", () => {
     expect(unreachableAction("local")).toBe("prompt");
-    expect(unreachableAction("auto")).toBe("wait");
+    expect(unreachableAction("auto")).toBe("cloud");
     expect(unreachableAction("cloud")).toBe("none");
   });
 

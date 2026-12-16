@@ -59,8 +59,20 @@ function renderTextWithImages(text) {
   return out.join("");
 }
 
+/** Wrap active HTML blocks (<script, <iframe, <style, <form) in a sandboxed iframe so bot HTML cannot access the host webview. */
+export function sandboxBotHtml(html) {
+  return String(html ?? "").replace(
+    /<div class="botRichMedia">([\s\S]*?)<\/div>/g,
+    (full, inner) => {
+      if (!/<(script|iframe|form|style)\b|\bon[a-z]+\s*=/i.test(inner)) return full;
+      const doc = `<!doctype html><html><head><meta charset="utf-8"><style>body{margin:8px;font-family:system-ui,sans-serif;color:#111}</style></head><body>${inner}</body></html>`;
+      return `<div class="botRichMedia"><iframe class="botHtmlSandbox" sandbox="allow-scripts" referrerpolicy="no-referrer" style="width:100%;min-height:220px;border:1px solid var(--border,#334);border-radius:8px;background:#fff" srcdoc="${esc(doc)}"></iframe></div>`;
+    },
+  );
+}
+
 /**
- * Renders bot prose as rich Markdown + unsandboxed inline HTML, SVG charts, Canvas graphs, and interactive media.
+ * Renders bot prose as rich Markdown + sandboxed HTML frames, SVG charts, and interactive media.
  * User messages stay strictly escaped.
  */
 export function renderRichBody(text, isUser = false) {
@@ -68,22 +80,20 @@ export function renderRichBody(text, isUser = false) {
   if (isUser) return `<div>${esc(src)}</div>`;
   // Bot links carry botLink, so the desktop app opens them outside the webview (see bots-tab.js).
   const html = renderRichMarkdown(src, { allowExoticHtml: true });
-  return html ? html.replace(/class="mdLink"/g, 'class="botLink"') : `<div></div>`;
+  if (!html) return `<div></div>`;
+  return sandboxBotHtml(html).replace(/class="mdLink"/g, 'class="botLink"');
 }
 
-/** Executes inline <script> tags inside unsandboxed .botRichMedia blocks after DOM mount. */
+/** No-op: bot HTML blocks are sandboxed in <iframe sandbox="allow-scripts"> rather than executed inline. */
 export function hydrateRichMedia(rootEl) {
   if (!rootEl?.querySelectorAll) return;
-  for (const oldScript of rootEl.querySelectorAll(".botRichMedia script")) {
-    if (oldScript.dataset.irisRan) continue;
-    oldScript.dataset.irisRan = "1";
-    const fresh = rootEl.ownerDocument.createElement("script");
-    for (const attr of oldScript.attributes) {
-      if (attr.name !== "data-iris-ran") fresh.setAttribute(attr.name, attr.value);
-    }
-    fresh.dataset.irisRan = "1";
-    fresh.textContent = oldScript.textContent || "";
-    oldScript.replaceWith(fresh);
+  for (const media of rootEl.querySelectorAll(".botRichMedia")) {
+    if (media.querySelector("iframe.botHtmlSandbox")) continue;
+    const hasActive = media.querySelector("script, iframe, form");
+    if (!hasActive) continue;
+    const inner = media.innerHTML;
+    const doc = `<!doctype html><html><head><meta charset="utf-8"></head><body>${inner}</body></html>`;
+    media.innerHTML = `<iframe class="botHtmlSandbox" sandbox="allow-scripts" referrerpolicy="no-referrer" style="width:100%;min-height:220px;border:1px solid var(--border,#334);border-radius:8px;background:#fff" srcdoc="${esc(doc)}"></iframe>`;
   }
 }
 
@@ -109,24 +119,117 @@ export function docsHtml(attachments, botId, imageCache = null) {
   return `<div class="botsDocs">${chips}</div>`;
 }
 
+/** Finds the user prompt right before reply `idx` so Regenerate can re-run it cleanly. */
+export function precedingUserPrompt(entries, idx) {
+  if (!Array.isArray(entries)) return "";
+  for (let i = Math.min(idx - 1, entries.length - 1); i >= 0; i -= 1) {
+    if (entries[i]?.role === "user" && typeof entries[i].text === "string") {
+      return entries[i].text.replace(/\n\[\d+ images? attached\]$/, "").trim();
+    }
+  }
+  return "";
+}
+
+export const BOT_FOLLOW_UP_CHIPS = [
+  { label: "Simplify", prompt: "Simplify that explanation into concise bullet points." },
+  { label: "Deeper", prompt: "Go deeper into the edge cases, trade-offs, and details." },
+  { label: "Verify", prompt: "Double-check every claim and verify the facts." },
+];
+
+export function botFollowUpChipsHtml() {
+  return (
+    `<div class="followUpRow">` +
+    BOT_FOLLOW_UP_CHIPS.map(
+      (c) =>
+        `<button type="button" class="followChip" data-bt="followup" data-prompt="${esc(c.prompt)}">${esc(c.label)}</button>`,
+    ).join("") +
+    `</div>`
+  );
+}
+
+export function firstUnseenIndex(entries, seenAt) {
+  const cutoff = Number(seenAt || 0);
+  if (!cutoff || !Array.isArray(entries)) return -1;
+  return entries.findIndex((e) => Number(e?.ts ?? e?.at ?? 0) > cutoff);
+}
+
+export function unseenDividerHtml() {
+  return `<div class="botUnseenDivider" role="separator"><span>New since last read</span></div>`;
+}
+
+export function extractTemplateVars(text) {
+  const seen = new Set();
+  for (const m of String(text ?? "").matchAll(/\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g)) {
+    seen.add(m[1]);
+  }
+  return [...seen];
+}
+
+export function fillTemplateVars(text, values = {}) {
+  return String(text ?? "").replace(/\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g, (_, k) =>
+    values[k] !== undefined ? String(values[k]) : `{{${k}}}`,
+  );
+}
+
+export function formatBotThreadMarkdown(bot, entries) {
+  const title = String(bot?.name || "Bot").trim() || "Bot";
+  const lines = [`# ${title}`, ""];
+  for (const e of entries || []) {
+    const who =
+      e.role === "user"
+        ? "You"
+        : e.role === "peer"
+          ? `From ${e.from || "another bot"}`
+          : title;
+    const when = fmtTime(e.ts ?? e.at);
+    const model = e.model ? ` · ${String(e.model).replace(/^pool:/, "")}` : "";
+    lines.push(`## ${who}${model}${when ? ` (${when})` : ""}`, "", String(e.text ?? ""), "");
+  }
+  return lines.join("\n");
+}
+
 /** One thread entry: user message, bot reply (with inline rich media), peer answer, or scheduled briefing. */
-export function messageHtml(e, idx, bot, imageCache = null) {
+export function messageHtml(e, idx, bot, imageCache = null, opts = {}) {
   const isUser = e.role === "user";
   const isPeer = e.role === "peer";
   const who = isUser ? "You" : isPeer ? `From ${esc(e.from || "another bot")}` : esc(bot.name);
   const details = replyDetails(e);
   const model = e.model && !details ? ` · ${esc(String(e.model).replace(/^pool:/, ""))}` : "";
   const when = fmtTime(e.ts ?? e.at);
+  const regenBtn =
+    e.role === "bot"
+      ? `<button type="button" class="botsRegenMsg" data-bt="regen" data-idx="${idx}" title="Regenerate this reply" aria-label="Regenerate reply">↻</button>`
+      : "";
+  const thumbBtns =
+    e.role === "bot"
+      ? `<button type="button" class="botsThumbMsg${e.vote === "up" ? " on" : ""}" data-bt="thumb" data-vote="up" data-idx="${idx}" aria-pressed="${e.vote === "up" ? "true" : "false"}" title="Thumbs up" aria-label="Thumbs up">👍</button>` +
+        `<button type="button" class="botsThumbMsg${e.vote === "down" ? " on" : ""}" data-bt="thumb" data-vote="down" data-idx="${idx}" aria-pressed="${e.vote === "down" ? "true" : "false"}" title="Thumbs down" aria-label="Thumbs down">👎</button>`
+      : "";
+  const retryModelBtn =
+    e.role === "bot"
+      ? `<button type="button" class="botsRetryModelMsg" data-bt="retryModel" data-idx="${idx}" title="Retry with another model" aria-label="Retry with another model">⇄</button>`
+      : "";
+  const branchBtn =
+    e.role === "bot"
+      ? `<button type="button" class="botsBranchMsg" data-bt="branchBot" data-idx="${idx}" title="Branch thread from here" aria-label="Branch from here">🌿</button>`
+      : "";
   const actions = isUser
-    ? ""
+    ? `<span class="bmAct"><button type="button" class="botsEditMsg" data-bt="editMsg" data-idx="${idx}" title="Edit and resend" aria-label="Edit message">✎</button></span>`
     : `<span class="bmAct">` +
+      regenBtn +
+      retryModelBtn +
+      branchBtn +
+      thumbBtns +
+      `<button type="button" class="botsCopyMsg" data-bt="copy" data-idx="${idx}" title="Copy reply" aria-label="Copy reply">📋</button>` +
+      `<button type="button" class="botsExportMsg" data-bt="exportReply" data-idx="${idx}" title="Export reply (PDF, DOCX, XLSX, CSV)" aria-label="Export reply">⤓</button>` +
       `<button type="button" class="botsShareMsg" data-bt="share" data-idx="${idx}" title="Share to the coding chat (only the selected text, if any)" aria-label="Share to chat">↪ Chat</button>` +
       `<button type="button" class="botsSpeakMsg" data-bt="speak" data-idx="${idx}" title="Read aloud" aria-label="Read aloud">🔊</button>` +
       `</span>`;
   const asked = isPeer && e.question ? `<div class="bmAsk">Asked: ${esc(e.question)}</div>` : "";
   const cls = isUser ? "user" : isPeer ? "peer" : e.role === "schedule" ? "schedule" : "bot";
+  const followUps = opts?.isLatestBot && e.role === "bot" && e.ok !== false ? botFollowUpChipsHtml() : "";
   return (
-    `<div class="botMsg ${cls}">` +
+    `<div class="botMsg ${cls}" data-idx="${idx}">` +
     `<div class="bmMeta"><span>${who}${e.scheduled ? " · ⏰" : ""}${model}${when ? ` · ${when}` : ""}</span>${actions}</div>` +
     asked +
     activityHtml(e.activity) +
@@ -134,6 +237,7 @@ export function messageHtml(e, idx, bot, imageCache = null) {
     renderRichBody(e.text, isUser) +
     details +
     docsHtml(e.attachments, bot.id, imageCache) +
+    followUps +
     `</div>`
   );
 }
@@ -189,10 +293,10 @@ export function thinkingHtml(thinking, { open = false, label = "Thinking" } = {}
 /** A reply the bot is still writing, shown under the thread until saved. */
 export function liveHtml(live, bot, nowMs) {
   const model = live.model ? ` · ${esc(String(live.model).replace(/^pool:/, ""))}` : "";
-  const text = live.phase === "writing" ? `<div class="botLiveText">${esc(live.text)}▍</div>` : "";
+  const text = live.phase === "writing" ? `<div class="botLiveText">${renderRichBody(live.text, false)}<span class="botCursor">▍</span></div>` : "";
   return (
     `<div class="botMsg bot live">` +
-    `<div class="bmMeta"><span>${esc(bot.name)}${model}</span></div>` +
+    `<div class="bmMeta"><span>${esc(bot.name)}${model}</span><button type="button" class="botsStopBtn" data-bt="stop" aria-label="Stop reply">Stop</button></div>` +
     `<div class="hint botLiveStatus">${esc(liveLabel(live, nowMs))}</div>` +
     thinkingHtml(live.thinking, { open: true, label: "Thinking" }) +
     text +

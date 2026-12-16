@@ -19,6 +19,7 @@ import android.speech.SpeechRecognizer;
 import android.speech.tts.Voice;
 import android.util.Base64;
 import android.view.HapticFeedbackConstants;
+import android.view.WindowManager;
 import androidx.activity.result.ActivityResult;
 import androidx.core.app.ActivityCompat;
 import androidx.core.app.NotificationManagerCompat;
@@ -696,6 +697,21 @@ public class IrisLinkPlugin extends Plugin {
     } catch (Exception e) {
       call.reject("Failed to apply OTA UI: " + e.getMessage());
     }
+  }
+
+  @PluginMethod
+  public void setSecureScreen(PluginCall call) {
+    boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", true));
+    Activity act = getActivity();
+    if (act == null) {
+      call.resolve(new JSObject().put("secure", false));
+      return;
+    }
+    act.runOnUiThread(() -> {
+      if (enabled) act.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+      else act.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+      call.resolve(new JSObject().put("secure", enabled));
+    });
   }
 
   private boolean batteryUnrestricted() {

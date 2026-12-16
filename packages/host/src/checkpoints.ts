@@ -127,3 +127,46 @@ export async function rewindToCheckpoint(
     };
   }
 }
+
+export type StepCheckpoint = {
+  id: string;
+  root: string;
+  tool: string;
+  target: string;
+  at: number;
+};
+
+function stepCheckpointsPath(): string {
+  const dir = join(process.env.IRIS_HOME || join(homedir(), ".iris"));
+  mkdirSync(dir, { recursive: true });
+  return join(dir, "step-checkpoints.json");
+}
+
+export function listStepCheckpoints(root?: string): StepCheckpoint[] {
+  const file = stepCheckpointsPath();
+  if (!existsSync(file)) return [];
+  try {
+    const rows = JSON.parse(readFileSync(file, "utf8")) as StepCheckpoint[];
+    if (!Array.isArray(rows)) return [];
+    if (!root) return rows;
+    const abs = resolve(root);
+    return rows.filter((r) => r.root === abs);
+  } catch {
+    return [];
+  }
+}
+
+export function recordStepCheckpoint(root: string, tool: string, target: string): StepCheckpoint {
+  const abs = resolve(root);
+  const all = listStepCheckpoints();
+  const entry: StepCheckpoint = {
+    id: `step-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+    root: abs,
+    tool: String(tool || "edit"),
+    target: String(target || ""),
+    at: Date.now(),
+  };
+  const next = [entry, ...all].slice(0, 50);
+  writeFileSync(stepCheckpointsPath(), JSON.stringify(next, null, 2), "utf8");
+  return entry;
+}

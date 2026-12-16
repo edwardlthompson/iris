@@ -214,6 +214,95 @@ fn spawn_alt_space_hotkey(app: tauri::AppHandle) {
     });
 }
 
+#[cfg(not(windows))]
+fn spawn_alt_space_hotkey(app: tauri::AppHandle) {
+    // D-015: Cross-platform hotkey hook ready for macOS/Linux global shortcut registration.
+    let _ = app;
+}
+
+#[tauri::command]
+fn get_autostart() -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        if let Ok(out) = std::process::Command::new("reg")
+            .args(["query", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "Iris"])
+            .creation_flags(0x0800_0000)
+            .output()
+        {
+            return out.status.success();
+        }
+    }
+    false
+}
+
+#[tauri::command]
+fn set_autostart(enabled: bool) -> Result<bool, String> {
+    #[cfg(windows)]
+    {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let args: Vec<String> = if enabled {
+            vec![
+                "add".into(),
+                r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run".into(),
+                "/v".into(),
+                "Iris".into(),
+                "/t".into(),
+                "REG_SZ".into(),
+                "/d".into(),
+                format!("\"{}\"", exe.display()),
+                "/f".into(),
+            ]
+        } else {
+            vec![
+                "delete".into(),
+                r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run".into(),
+                "/v".into(),
+                "Iris".into(),
+                "/f".into(),
+            ]
+        };
+        use std::os::windows::process::CommandExt;
+        let out = std::process::Command::new("reg")
+            .args(&args)
+            .creation_flags(0x0800_0000)
+            .output()
+            .map_err(|e| e.to_string())?;
+        if enabled && !out.status.success() {
+            return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+        }
+        return Ok(enabled);
+    }
+    #[cfg(not(windows))]
+    Ok(false)
+}
+
+fn ensure_deep_link_protocol() {
+    #[cfg(windows)]
+    if let Ok(exe) = std::env::current_exe() {
+        use std::os::windows::process::CommandExt;
+        let _ = std::process::Command::new("reg")
+            .args(["add", r"HKCU\Software\Classes\iris", "/ve", "/d", "URL:Iris Protocol", "/f"])
+            .creation_flags(0x0800_0000)
+            .output();
+        let _ = std::process::Command::new("reg")
+            .args(["add", r"HKCU\Software\Classes\iris", "/v", "URL Protocol", "/d", "", "/f"])
+            .creation_flags(0x0800_0000)
+            .output();
+        let _ = std::process::Command::new("reg")
+            .args([
+                "add",
+                r"HKCU\Software\Classes\iris\shell\open\command",
+                "/ve",
+                "/d",
+                &format!("\"{}\" \"%1\"", exe.display()),
+                "/f",
+            ])
+            .creation_flags(0x0800_0000)
+            .output();
+    }
+}
+
 #[tauri::command]
 fn launch_script(name: String) -> Result<String, String> {
     if !LAUNCHABLE_SCRIPTS.contains(&name.as_str()) {
@@ -225,14 +314,18 @@ fn launch_script(name: String) -> Result<String, String> {
     }
     #[cfg(windows)]
     {
+        use std::os::windows::process::CommandExt;
         Command::new("powershell")
             .args([
                 "-NoProfile",
+                "-WindowStyle",
+                "Hidden",
                 "-ExecutionPolicy",
                 "Bypass",
                 "-File",
                 &path.display().to_string(),
             ])
+            .creation_flags(0x0800_0000)
             .spawn()
             .map_err(|e| e.to_string())?;
     }
@@ -290,7 +383,11 @@ fn open_external(url: String) -> Result<(), String> {
     #[cfg(windows)]
     let mut cmd = Command::new("rundll32");
     #[cfg(windows)]
-    cmd.args(["url.dll,FileProtocolHandler", &url]);
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.args(["url.dll,FileProtocolHandler", &url])
+            .creation_flags(0x0800_0000);
+    }
     #[cfg(not(windows))]
     let mut cmd = Command::new("xdg-open");
     #[cfg(not(windows))]
@@ -312,7 +409,11 @@ fn open_chat_url(url: String) -> Result<(), String> {
     #[cfg(windows)]
     let mut cmd = Command::new("rundll32");
     #[cfg(windows)]
-    cmd.args(["url.dll,FileProtocolHandler", &url]);
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.args(["url.dll,FileProtocolHandler", &url])
+            .creation_flags(0x0800_0000);
+    }
     #[cfg(target_os = "macos")]
     let mut cmd = {
         let mut c = Command::new("open");
@@ -531,6 +632,47 @@ fn decode_base64(input: &str) -> Result<Vec<u8>, String> {
 }
 
 #[tauri::command]
+fn notify_with_actions(title: String, body: String) -> Result<bool, String> {
+    #[cfg(target_os = "windows")]
+    {
+        let esc = |s: &str| {
+            s.replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;")
+                .replace('\'', "&apos;")
+                .replace('"', "&quot;")
+        };
+        let xml = format!(
+            "<toast><visual><binding template='ToastGeneric'><text>{}</text><text>{}</text></binding></visual><actions><action content='Open' activationType='protocol' arguments='iris://open'/><action content='Run now' activationType='protocol' arguments='iris://run-now'/><action content='Snooze 1h' activationType='protocol' arguments='iris://snooze'/></actions></toast>",
+            esc(&title),
+            esc(&body)
+        );
+        let script = format!(
+            "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null; \
+             [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null; \
+             $x = New-Object Windows.Data.Xml.Dom.XmlDocument; $x.LoadXml(@'\n{}\n'@); \
+             $t = [Windows.UI.Notifications.ToastNotification]::new($x); \
+             [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('Iris').Show($t)",
+            xml
+        );
+        let mut cmd = std::process::Command::new("powershell.exe");
+        cmd.args(["-NoProfile", "-NonInteractive", "-Command", &script]);
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x08000000);
+        }
+        let _ = cmd.spawn().map_err(|e| e.to_string())?;
+        return Ok(true);
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (title, body);
+        Ok(false)
+    }
+}
+
+#[tauri::command]
 async fn save_file_dialog(filename: String, base64: String) -> Result<String, String> {
     let bytes = decode_base64(&base64)?;
     let safe_name: String = std::path::Path::new(&filename)
@@ -708,12 +850,15 @@ fn live_ui_reachable() -> bool {
 
 fn main() {
     tauri::Builder::default()
-        // One desktop app at a time: a second launch focuses the window that is already open and exits.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        // One desktop app at a time: a second launch focuses the window that is already open and forwards deep links.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.show();
                 let _ = w.unminimize();
                 let _ = w.set_focus();
+            }
+            if let Some(url) = args.iter().find(|a| a.starts_with("iris://")) {
+                let _ = app.emit("iris-deep-link", url.clone());
             }
         }))
         .plugin(tauri_plugin_notification::init())
@@ -788,9 +933,10 @@ fn main() {
             spawn_host_watchdog();
             // The pairing code, host state, turn balloons and red dot all live on this one tray icon.
             spawn_tray_status(app.handle().clone(), base);
-            #[cfg(windows)]
-            {
-                spawn_alt_space_hotkey(app.handle().clone());
+            ensure_deep_link_protocol();
+            spawn_alt_space_hotkey(app.handle().clone());
+            if let Some(url) = std::env::args().find(|a| a.starts_with("iris://")) {
+                let _ = app.emit("iris-deep-link", url);
             }
             Ok(())
         })
@@ -806,6 +952,9 @@ fn main() {
             open_chat_url,
             open_local_file,
             install_update,
+            get_autostart,
+            set_autostart,
+            notify_with_actions,
             save_file_dialog,
             iris_link::start,
             iris_link::status,

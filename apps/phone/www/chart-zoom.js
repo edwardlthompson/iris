@@ -49,6 +49,7 @@ export function bindChartZoom(viewport) {
   };
 
   viewport.addEventListener("pointerdown", (ev) => {
+    if (ev.target?.closest?.("#lPop")) return;
     const now = Date.now();
     if (pointers.size === 0 && now - lastDown < DOUBLE_TAP_MS) {
       view = { ...RESET_VIEW };
@@ -56,7 +57,6 @@ export function bindChartZoom(viewport) {
     }
     lastDown = pointers.size === 0 ? now : 0;
     pointers.set(ev.pointerId, local(ev));
-    viewport.setPointerCapture?.(ev.pointerId);
     dragged = false;
     restart();
   });
@@ -67,15 +67,22 @@ export function bindChartZoom(viewport) {
     const { w, h } = box();
     if (pointers.size >= 2) {
       dragged = true;
+      viewport.setPointerCapture?.(ev.pointerId);
       view = pinchFrame(gesture.view, gesture.dist, gesture.mid, spread(), midpoint(), w, h);
+      paint();
     } else {
       const p = points()[0];
       const dx = p.x - gesture.mid.x;
       const dy = p.y - gesture.mid.y;
-      if (Math.hypot(dx, dy) > DRAG_SLOP_PX) dragged = true;
-      if (view.scale > 1) view = panBy(gesture.view, dx, dy, w, h);
+      if (Math.hypot(dx, dy) > DRAG_SLOP_PX) {
+        dragged = true;
+        if (view.scale > 1) {
+          viewport.setPointerCapture?.(ev.pointerId);
+          view = panBy(gesture.view, dx, dy, w, h);
+          paint();
+        }
+      }
     }
-    paint();
   });
 
   const release = (ev) => {

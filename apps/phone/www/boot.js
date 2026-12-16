@@ -36,9 +36,45 @@ import { extractRenderableArtifact, openArtifactPane, triggerBase64Download } fr
 import { showTasksSheet } from "./tasks-sheet.js";
 import { showGlobalSearchSheet } from "./chat-ux.js";
 import { openCommandPalette } from "./command-palette.js";
+import { showMobileShellSheet } from "./mobile-shell.js";
 import { showScheduleBuilderSheet, showScheduleHistorySheet } from "./schedule-nl-ui.js";
 import { showArenaSheet, showWorkflowCanvasSheet } from "./arena-ui.js";
 import { deliverCodeIntelResult, showCodeIntelSheet } from "./code-intel-sheet.js";
+import { deliverToolResult, showToolsSheet } from "./tools-sheet.js";
+import { deliverRulesResult, showRulesSheet } from "./rules-sheet.js";
+import {
+  autoCommitLabel,
+  autoCommitMessage,
+  fastModeLabel,
+  fastModeMessage,
+  keepGoingLabel,
+  keepGoingMessage,
+} from "./goal-model.js";
+import { monitorNotice, subagentNotice } from "./monitor-model.js";
+import { ownerAnswerMessage, ownerQuestionChoices, ownerQuestionSheetHtml } from "./owner-question-model.js";
+import { workflowResultSheetHtml, workflowRunMessage } from "./workflow-model.js";
+import { prReviewMessage, prReviewSheetHtml } from "./pr-review-model.js";
+import {
+  botMemoryChooserHtml,
+  botMemoryDeleteMessage,
+  botMemoryListMessage,
+  botMemorySheetHtml,
+} from "./bot-memory-model.js";
+import {
+  botSecretDeleteMessage,
+  botSecretSaveMessage,
+  botSecretsChooserHtml,
+  botSecretsListMessage,
+  botSecretsSheetHtml,
+} from "./bot-secrets-model.js";
+import { arenaResultView, arenaRunMessage } from "./arena-model.js";
+
+// Goal mode (A-028): the host's last word on whether a coding turn keeps going until its check passes.
+let keepGoingOn = false;
+let autoCommitOn = false; // auto-commit of verified edits (A-055), off unless the owner turns it on
+let fastOn = false; // fast model where the list has one (A-098), off unless the owner turns it on
+// True while the owner has asked for the workflow canvas and its list has not come back yet (A-042).
+let wantWorkflowSheet = false;
 import { resetKept, showDiffDeck } from "./diff-deck.js";
 import { appendToDraft, createBotsTab } from "./bots-tab.js";
 import { EXIT_ARM_MS, nextExitArm } from "./back-nav.js";
@@ -60,7 +96,22 @@ import {
   unreachableAction,
 } from "./cloud-mode-model.js";
 import { loadCloudDailyCap, saveCloudDailyCap, stopAndSwitchNotice } from "./cloud-budget-model.js";
+import {
+  appendOfflineCloudTurn,
+  clearSyncedOfflineTurns,
+  isCloudKeySyncEnabled,
+  loadOfflineCloudQueue,
+  loadSyncedCloudKeys,
+  saveSyncedCloudKeys,
+  sendDirectCloudChatClient,
+  setCloudKeySyncEnabled,
+} from "./cloud-direct-chat.js";
 import { showImportSheet } from "./import-sheet.js";
+import { bindAudioTab } from "./audio-tab.js";
+import { isAppLockEnabled, setAppLockPin, showAppLockGate } from "./app-lock.js";
+import { listSavedHosts, removeHostProfile, saveHostProfile } from "./hosts-store.js";
+import { startQrScanner } from "./qr-pair.js";
+import { attachVimMode } from "./vim-mode.js";
 import { renderBriefingCard, shouldAlertTurnEvent } from "./briefing-card.js";
 import { renderPreviewPane } from "./preview-ui.js";
 import { loadRepoPreset, saveRepoPreset } from "./repo-switcher.js";
@@ -150,6 +201,7 @@ import {
   showUsageSheet,
 } from "./tools-ui.js";
 import { createCelebrator } from "./celebrate.js";
+import { showUserProfileSheet } from "./profile-sheet.js";
 import { createLadder } from "./ladder-view.js";
 import { openLadderPlanSheet, repaintLadderPlanSheet } from "./ladder-plan-view.js";
 import { aboutLabel, setAboutReleaseWatch, showAboutSheet, startUpdates } from "./update-ui.js";
@@ -219,6 +271,9 @@ const emptyEl = document.getElementById("empty");
 const itemsEl = document.getElementById("items");
 const usageBar = document.getElementById("usageBar");
 const promptEl = document.getElementById("text");
+const vimController = attachVimMode(promptEl, document.getElementById("vimStatus"), {
+  onSend: () => document.getElementById("send")?.click(),
+});
 const queueBar = document.getElementById("queueBar");
 const actionBar = document.getElementById("actionBar");
 // A bot's approval sheet answers the host with the request id and the label the owner tapped.
@@ -311,16 +366,21 @@ function hideUnreachable() {
 function onHostUnreachable() {
   const action = unreachableAction(cloudMode);
   if (action === "none") return;
-  if (action === "wait") {
-    showUnreachable("Host unreachable. Auto has no cloud route yet, so sends wait until the PC host is back.", false);
+  if (action === "cloud") {
+    showUnreachable("PC host unreachable. Auto mode is routing chat directly via synced cloud keys.", false);
     return;
   }
   showUnreachable(UNREACHABLE_PROMPT, true);
 }
 document.getElementById("unreachableSwitch")?.addEventListener("click", () => {
-  // Cloud paths for chat and coding are not built yet (board #25). The mode changes now, and sends fail until the host returns.
   setCloudMode("cloud");
-  showUnreachable("Cloud mode is on. Cloud agents are not built yet, so sends fail until the host returns.", false);
+  const keyCount = Object.keys(loadSyncedCloudKeys(localStorage)).length;
+  showUnreachable(
+    keyCount > 0
+      ? "Cloud mode is on. Chat uses synced cloud keys directly until the PC host returns."
+      : "Cloud mode is on, but no synced keys are stored yet. Reconnect once with key sync enabled.",
+    false,
+  );
 });
 document.getElementById("unreachableStay")?.addEventListener("click", hideUnreachable);
 let liveEditOn = localStorage.getItem("iris.liveEdit") !== "off";
@@ -403,6 +463,46 @@ let planSteps = [];
 let planDismissedSig = localStorage.getItem("iris.planDismissedSig") || "";
 let lastCheckpoint = null;
 let cachedBots = [];
+
+/**
+ * Opens a bot's saved origins with their field names, a Delete per origin, and the add form (A-085). The host never sends
+ * a value back, so none is shown; the add form is the only place a value is typed.
+ */
+function showBotSecretsSheet(msg) {
+  const botId = String(msg?.botId ?? "");
+  const origins = Array.isArray(msg?.origins) ? msg.origins : [];
+  const bot = cachedBots.find((b) => b?.id === botId);
+  const body = openSheet(botSecretsSheetHtml({ botId, botName: bot?.name, origins }), { key: "bot-secrets" });
+  body?.querySelectorAll("[data-bs-del]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      const entry = origins[Number(btn.dataset.bsDel)];
+      const m = entry ? botSecretDeleteMessage(botId, entry.origin) : null;
+      if (m) ws?.send(JSON.stringify(m));
+    }),
+  );
+  body?.querySelector("[data-bs-save]")?.addEventListener("click", () => {
+    const typed = (sel) => body.querySelector(sel)?.value ?? "";
+    const m = botSecretSaveMessage(botId, typed("[data-bs-origin]"), {
+      username: typed("[data-bs-user]"),
+      password: typed("[data-bs-pass]"),
+      token: typed("[data-bs-token]"),
+    });
+    if (m) ws?.send(JSON.stringify(m));
+  });
+}
+
+/** Opens a bot's memory lines, each with a Delete control (A-065). The host answers a delete with the list again. */
+function showBotMemorySheet(msg) {
+  const botId = String(msg?.botId ?? "");
+  const bot = cachedBots.find((b) => b?.id === botId);
+  const body = openSheet(botMemorySheetHtml({ botId, botName: bot?.name, lines: msg?.lines }), { key: "bot-memory" });
+  body?.querySelectorAll("[data-bm-del]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      const m = botMemoryDeleteMessage(botId, Number(btn.dataset.bmDel));
+      if (m) ws?.send(JSON.stringify(m));
+    }),
+  );
+}
 let cachedSchedules = [];
 
 const botsTab = createBotsTab(document.getElementById("botsView"), {
@@ -410,6 +510,28 @@ const botsTab = createBotsTab(document.getElementById("botsView"), {
   // Picking a bot asks the host for its conversation, so the thread is ready when the bot opens.
   onSelectBot: (id) => ws?.send(JSON.stringify({ type: "bot_thread", id })),
   onClearThread: (id) => ws?.send(JSON.stringify({ type: "bot_thread_clear", id })),
+  onStopBot: (id) => ws?.send(JSON.stringify({ type: "bot_stop", id })),
+  onVoteBot: (id, idx, vote) => ws?.send(JSON.stringify({ type: "bot_feedback", id, idx, vote })),
+  onOpenMemory: (botId) => ws?.send(JSON.stringify({ type: "bot_memory_list", botId })),
+  onOpenSecrets: (botId) => ws?.send(JSON.stringify({ type: "bot_secrets_list", botId })),
+  onOpenKb: (botId) => ws?.send(JSON.stringify({ type: "bot_kb_list", botId })),
+  onBranchBot: (id, idx) => ws?.send(JSON.stringify({ type: "bot_branch", id, idx })),
+  onExportReply: (bot, entry) => {
+    const rawText = String(entry?.text || "");
+    const art = extractRenderableArtifact(rawText) || { lang: "markdown", code: rawText };
+    openArtifactPane({
+      key: bot.id,
+      title: `${bot.name} · Export`,
+      lang: art.lang,
+      code: art.code,
+      rawText,
+      onExport: (format, title, content) => {
+        ws?.send(JSON.stringify({ type: "export_reply", format, title, content }));
+        setStatusMsg(`Exporting ${format.toUpperCase()}…`);
+      },
+    });
+  },
+  onSearchThreads: () => openThreadSearch(),
   // A document chip asks the host for the file's bytes; the reply opens the save dialog (see document_data below).
   onSaveDocument: ({ botId, id }) => ws?.send(JSON.stringify({ type: "document_get", botId, id })),
   onSaveLocalDocument: (doc) => ws?.send(JSON.stringify({ type: "document_save_desktop", ...doc })),
@@ -436,9 +558,21 @@ const botsTab = createBotsTab(document.getElementById("botsView"), {
       }),
     );
   },
-  onRunBot: (id, text, images = []) => {
-    ws?.send(JSON.stringify({ type: "bot_run", id, text, images }));
-    setStatusMsg("Bot is thinking…");
+  onRunBot: (id, text, images = [], model = undefined, temporary = false, opts = {}) => {
+    ws?.send(
+      JSON.stringify({
+        type: "bot_run",
+        id,
+        text,
+        images,
+        ...(model ? { model } : {}),
+        ...(temporary ? { temporary: true } : {}),
+        ...(opts?.files?.length ? { files: opts.files } : {}),
+        ...(opts?.sourcesOnly ? { sourcesOnly: true } : {}),
+        ...(opts?.deepResearch ? { deepResearch: true } : {}),
+      }),
+    );
+    setStatusMsg(temporary ? "Bot is thinking (temporary)…" : "Bot is thinking…");
   },
   onDeleteBot: (id) => ws?.send(JSON.stringify({ type: "bot_delete", id })),
   onSaveSchedule: (s) => ws?.send(JSON.stringify({ type: "schedule_save", ...s })),
@@ -457,6 +591,7 @@ const botsTab = createBotsTab(document.getElementById("botsView"), {
     setStatusMsg("Running routine…");
   },
   onNotice: (text, err) => setStatusMsg(text, err),
+  onMcpInspect: () => ws?.send(JSON.stringify({ type: "mcp_tools_inspect" })),
   // The routing tiers a bot form shows are the coding chat's own list, so a switch in either place is one switch.
   onTiers: (off) => {
     disabledTiers = cleanDisabledTiers(off);
@@ -568,6 +703,17 @@ function paintImportSheet(scan, extra = {}) {
       paintImportSheet(null, { loading: true });
       ws.send(JSON.stringify({ type: "workspace_scan" }));
     },
+    onImportSession: (raw) => {
+      if (!hostOpen()) return;
+      if (!raw.trim()) return setStatusMsg("Paste a .jsonl or JSON chat session first.", true);
+      ws.send(JSON.stringify({ type: "session_import", raw }));
+      setStatusMsg("Importing chat session…");
+    },
+    onScanSessions: () => {
+      if (!hostOpen()) return;
+      ws.send(JSON.stringify({ type: "session_scan_external" }));
+      setStatusMsg("Scanning local chat sessions…");
+    },
   });
 }
 
@@ -620,6 +766,10 @@ function paintQueue() {
       }
       if (act.action === "diff") {
         ws?.send(JSON.stringify({ type: "diff_review" }));
+        return;
+      }
+      if (act.action === "checkpoints") {
+        ws?.send(JSON.stringify({ type: "step_checkpoints_list" }));
         return;
       }
       if (act.action === "rewind") {
@@ -808,16 +958,32 @@ function drawChat(items, itemsEl, emptyEl, opts) {
 }
 // Search asks the host for the chat list first. This flag marks that the next history reply belongs to Search.
 let pendingSearch = false;
+let lastSearchHistory = [];
+let pendingBotSearchHits = [];
 function openThreadSearch() {
   if (ws?.readyState !== WebSocket.OPEN) {
     setStatusMsg("Connect to host first.", true);
     return;
   }
   pendingSearch = true;
+  pendingBotSearchHits = cachedBots.map((b) => ({
+    id: `bot:${b.id}`,
+    botId: b.id,
+    title: `🤖 ${b.name}`,
+    project: b.folder || "Bot",
+    snippet: "",
+  }));
   ws.send(JSON.stringify({ type: "history" }));
+  ws.send(JSON.stringify({ type: "bot_search", query: "" }));
 }
 /** A chat picked in Search opens the way a chat picked in History does. */
 function openChatFromSearch(id) {
+  if (typeof id === "string" && id.startsWith("bot:")) {
+    const botId = id.slice(4);
+    document.getElementById("tabBots")?.click();
+    botsTab.selectBot(botId);
+    return;
+  }
   activeChatId = id === "unified" ? null : id;
   refreshChatUsagePill();
   ws?.send(JSON.stringify({ type: "chat", id }));
@@ -864,6 +1030,7 @@ function applyShared(prefs) {
     pushTiers();
   }
   syncChips();
+showAppLockGate();
   botsTab.setTiers(disabledTiers);
 }
 
@@ -988,6 +1155,16 @@ function syncLegAuthBanner() {
 
 function applySnap(payload) {
   legs = payload.legs || [];
+  const ctxEl = document.getElementById("chatContextMeter");
+  if (ctxEl) {
+    const agPct = Number(payload.antigravityContextPct ?? payload.quota?.antigravity?.contextPct ?? legs.find((l) => l.id === activeLeg)?.contextPct);
+    if (Number.isFinite(agPct) && agPct >= 0) {
+      ctxEl.textContent = `Ctx ${Math.round(agPct)}%`;
+      ctxEl.hidden = false;
+    } else {
+      ctxEl.hidden = true;
+    }
+  }
   if (payload.githubAuth) {
     githubAuth = payload.githubAuth;
     setOnboardingGithubAuth(githubAuth);
@@ -1004,6 +1181,7 @@ function applySnap(payload) {
   // Do not let host credit-best overwrite the tier→model mapping.
   if (payload.pickedModel && isManual(preset)) pickedModel = payload.pickedModel;
   syncChips();
+showAppLockGate();
   refreshUsage();
 }
 
@@ -1182,6 +1360,7 @@ function sendPrompt(text, extra = {}) {
           localStorage.setItem("iris.preset", preset);
           localStorage.setItem("iris.model", pickedModel);
           syncChips();
+showAppLockGate();
           setStatusMsg(`Model set to ${modelShortLabel(pickedModel)}`);
           return;
         }
@@ -1230,6 +1409,53 @@ function sendPrompt(text, extra = {}) {
     paintPhotos();
   }
   if (isManual(preset)) payload.model = pickedModel;
+  const wsOpen = Boolean(ws && ws.readyState === 1);
+  if (!wsOpen && (cloudMode === "cloud" || cloudMode === "auto")) {
+    void (async () => {
+      const chatItems = Array.isArray(lastChatMsg?.items) ? [...lastChatMsg.items] : [];
+      chatItems.push({ role: "user", text, ts: Date.now() });
+      lastChatMsg = { ...(lastChatMsg || { id: activeChatId || "unified", activeLabel: "Cloud Direct" }), items: chatItems };
+      drawChat(chatItems, itemsEl, emptyEl, chatRenderOptions(lastChatMsg));
+      setRunStage("Calling cloud API directly…");
+      try {
+        const res = await sendDirectCloudChatClient({
+          keys: loadSyncedCloudKeys(localStorage),
+          items: chatItems.slice(0, -1),
+          prompt: text,
+          preferredModel: isManual(preset) ? pickedModel : "",
+        });
+        const turn = {
+          id: `offline_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+          prompt: text,
+          reply: res.text,
+          provider: res.provider,
+          model: res.model,
+          tokens: res.tokens,
+          costUsd: res.costUsd,
+          ts: Date.now(),
+          chatId: activeChatId || "unified",
+        };
+        appendOfflineCloudTurn(localStorage, turn);
+        chatItems.push({ role: "assistant", text: res.text, model: `${res.provider}/${res.model}`, ts: turn.ts });
+        lastChatMsg = { ...lastChatMsg, activeLabel: `${res.provider}/${res.model}`, items: chatItems };
+        drawChat(chatItems, itemsEl, emptyEl, chatRenderOptions(lastChatMsg));
+        setStatusMsg(`Offline Cloud · ${res.provider}/${res.model}`);
+      } catch (err) {
+        const errMsg = err instanceof Error ? err.message : String(err);
+        chatItems.push({ role: "assistant", text: `⚠️ Offline Cloud error: ${errMsg}`, ts: Date.now() });
+        lastChatMsg = { ...lastChatMsg, items: chatItems };
+        drawChat(chatItems, itemsEl, emptyEl, chatRenderOptions(lastChatMsg));
+        setStatusMsg(`Offline Cloud failed`);
+      } finally {
+        holdRun = false;
+        sending = false;
+        setRunStage("");
+        paintQueue();
+      }
+    })();
+    void playHaptic("send");
+    return;
+  }
   ws.send(JSON.stringify(payload));
   void playHaptic("send");
   const photoCount = payload.images?.length ?? 0;
@@ -1342,12 +1568,14 @@ function openModelSheet() {
         localStorage.setItem("iris.leg", activeLeg);
       }
       syncChips();
+showAppLockGate();
       pushPrefs();
     },
     onUnlockManual: () => {
       preset = "manual";
       localStorage.setItem("iris.preset", "manual");
       syncChips();
+showAppLockGate();
       pushPrefs();
       openModelSheet();
     },
@@ -1450,6 +1678,19 @@ function bindSocket(socket) {
       refreshChatUsagePill();
       applyPaired(msg);
       refreshBotsTabData();
+      if (isCloudKeySyncEnabled(localStorage)) {
+        ws?.send(JSON.stringify({ type: "cloud_keys_sync" }));
+      }
+      const pendingOffline = loadOfflineCloudQueue(localStorage);
+      if (pendingOffline.length > 0) {
+        ws?.send(JSON.stringify({ type: "cloud_offline_sync", turns: pendingOffline }));
+      }
+    } else if (msg.type === "cloud_keys_synced") {
+      if (isCloudKeySyncEnabled(localStorage) && msg.keys) {
+        saveSyncedCloudKeys(localStorage, msg.keys);
+      }
+    } else if (msg.type === "cloud_offline_synced") {
+      clearSyncedOfflineTurns(localStorage, msg.ids || []);
     } else if (msg.type === "setup_result") {
       setStatusMsg(msg.detail || "Setting up leg");
     } else if (msg.type === "cli_status_result") {
@@ -1475,6 +1716,9 @@ function bindSocket(socket) {
       receiveGithubAuthMessage(msg);
     } else if (msg.type === "prefs") {
       applyShared(msg);
+      if (typeof msg.goal === "boolean") keepGoingOn = msg.goal;
+      if (typeof msg.autoCommit === "boolean") autoCommitOn = msg.autoCommit;
+      if (typeof msg.fast === "boolean") fastOn = msg.fast;
     } else if (msg.type === "skills_result" || msg.type === "skill_saved" || msg.type === "skill_deleted") {
       if (Array.isArray(msg.skills)) {
         botsTab.setSkills(msg.skills);
@@ -1669,6 +1913,7 @@ function bindSocket(socket) {
               preset = savedRepoPreset;
               localStorage.setItem("iris.preset", preset);
               syncChips();
+showAppLockGate();
             }
             ws?.send(JSON.stringify({ type: "repo_lock", path }));
           },
@@ -1697,7 +1942,29 @@ function bindSocket(socket) {
       paintQueue();
     } else if (msg.type === "checkpoint_ready") {
       lastCheckpoint = msg.checkpoint || null;
+      if (lastCheckpoint?.id && feedEl) {
+        const users = feedEl.querySelectorAll(".msg.user");
+        const lastUser = users[users.length - 1];
+        if (lastUser && !lastUser.querySelector("[data-rewind-cp]")) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "smBtn ghost";
+          btn.setAttribute("data-rewind-cp", lastCheckpoint.id);
+          btn.title = "Rewind files & mark chat from this message";
+          btn.textContent = "↺ Rewind";
+          lastUser.appendChild(btn);
+        }
+      }
       paintQueue();
+    } else if (msg.type === "side_question_result") {
+      const outEl = document.getElementById("sideQOut");
+      if (outEl) {
+        outEl.innerHTML = msg.ok
+          ? `<div class="hint" style="margin-bottom:4px">Answered by ${String(msg.model || "").replace(/^pool:/, "")}</div><div style="white-space:pre-wrap">${String(msg.answer || "")}</div>`
+          : `<div class="hint">${String(msg.error || "Failed")}</div>`;
+      } else {
+        setStatusMsg(msg.answer ? `Side Q: ${msg.answer.slice(0, 90)}` : "Side Q complete.");
+      }
     } else if (msg.type === "diff_review") {
       showDiffReviewSheet(msg, {
         onRevert: (path) => ws?.send(JSON.stringify({ type: "diff_revert_file", path })),
@@ -1737,6 +2004,8 @@ function bindSocket(socket) {
       botsTab.setThread(msg.id, msg.entries, Boolean(msg.speak));
       // A thread from a request carries the reply still being written. A broadcast without it leaves that reply alone.
       if ("live" in msg) botsTab.setLive(msg.id, msg.live ?? null);
+    } else if (msg.type === "bot_temp_entry") {
+      botsTab.appendTempEntry?.(msg.id, msg.entry);
     } else if (msg.type === "bot_live") {
       // A reply being written. It is shown in its thread and never notifies: only a finished turn does.
       botsTab.setLive(msg.id, msg.live ?? null);
@@ -1969,6 +2238,16 @@ function bindSocket(socket) {
           `<h3>Morning Digest</h3><div class="setGuide" style="white-space:pre-wrap">${msg.text.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c])}</div><button type="button" class="opt" data-close><span class="lbl">OK</span></button>`,
         );
       }
+    } else if (ownerQuestionChoices(msg)) {
+      // The host asks a question with ask_owner (A-036). The choices are the buttons, and the answer goes back as an approval.
+      const choices = ownerQuestionChoices(msg);
+      openSheet(ownerQuestionSheetHtml(msg, choices));
+      renderActionBar(actionBar, choices, (label) => {
+        ws.send(JSON.stringify(ownerAnswerMessage(msg, label)));
+        renderActionBar(actionBar, []);
+        closeSheet();
+      });
+      setStatusMsg(String(msg.question).trim().slice(0, 300));
     } else if (msg.type === "tool_approval" && msg.bot) {
       // A bot's step opens as a sheet, because the chat's action bar is out of sight on the Bots tab.
       openSheet(botApprovalSheetHtml(msg));
@@ -1989,7 +2268,13 @@ function bindSocket(socket) {
       setStatusMsg(info.summary);
     } else if (msg.type === "history" && pendingSearch) {
       pendingSearch = false;
-      showGlobalSearchSheet(msg.conversations || [], openChatFromSearch);
+      lastSearchHistory = msg.conversations || [];
+      showGlobalSearchSheet([...pendingBotSearchHits, ...lastSearchHistory], openChatFromSearch);
+    } else if (msg.type === "bot_search_result") {
+      pendingBotSearchHits = Array.isArray(msg.hits) ? msg.hits : [];
+      if (document.getElementById("globalSearchIn")) {
+        showGlobalSearchSheet([...pendingBotSearchHits, ...lastSearchHistory], openChatFromSearch);
+      }
     } else if (msg.type === "history") {
       if (!pendingHistory) return;
       pendingHistory = false;
@@ -2078,6 +2363,7 @@ function bindSocket(socket) {
           lastAutoModel = mid;
         }
         syncChips();
+showAppLockGate();
       }
       if (msg.usage) {
         usage = msg.usage;
@@ -2158,6 +2444,391 @@ function bindSocket(socket) {
       }
     } else if (msg.type === "lsp_query_result") {
       deliverCodeIntelResult(msg);
+    } else if (msg.type === "tool_query_result") {
+      deliverToolResult(msg);
+    } else if (msg.type === "workflow_list_result") {
+      // The canvas opens when the owner asks for it, and again after a save so the new flow shows (A-042).
+      if (wantWorkflowSheet) {
+        wantWorkflowSheet = false;
+        showWorkflowCanvasSheet(Array.isArray(msg.workflows) ? msg.workflows : [], {
+          onSave: (graph) => {
+            wantWorkflowSheet = true;
+            ws?.send(JSON.stringify({ type: "workflow_save", graph }));
+          },
+          onRun: (id) => {
+            const run = workflowRunMessage(id);
+            if (!run) return;
+            setStatusMsg("Running workflow…");
+            ws?.send(JSON.stringify(run));
+          },
+        });
+      }
+    } else if (msg.type === "workflow_run_result") {
+      const html = workflowResultSheetHtml(msg);
+      if (html) openSheet(html);
+    } else if (msg.type === "pr_review_comments_result") {
+      openSheet(prReviewSheetHtml(msg));
+    } else if (msg.type === "bot_memory") {
+      showBotMemorySheet(msg);
+    } else if (msg.type === "bot_secrets") {
+      showBotSecretsSheet(msg);
+    } else if (msg.type === "user_profile") {
+      lastUserProfile = msg.profile || null;
+      if (wantUserProfileSheet) {
+        wantUserProfileSheet = false;
+        renderUserProfileSheet(lastUserProfile);
+      } else {
+        redrawMenu("user-profile");
+      }
+    } else if (msg.type === "connection_doctor_result") {
+      const body = openSheet(
+        `<h3>🩺 Connection Doctor</h3>` +
+          `<pre class="artifactCode" style="max-height:50vh">${JSON.stringify(msg, null, 2)}</pre>` +
+          `<button type="button" class="opt" id="cdClose">Close</button>`,
+      );
+      body?.querySelector("#cdClose")?.addEventListener("click", () => closeSheet());
+    } else if (msg.type === "mesh_status_result") {
+      const body = openSheet(
+        `<h3>🕸 Mesh / Tailscale Status</h3>` +
+          `<pre class="artifactCode" style="max-height:50vh">${JSON.stringify(msg, null, 2)}</pre>` +
+          `<button type="button" class="opt" id="msClose">Close</button>`,
+      );
+      body?.querySelector("#msClose")?.addEventListener("click", () => closeSheet());
+    } else if (msg.type === "wake_on_lan_result") {
+      setStatusMsg(msg.ok ? "Wake-on-LAN packet sent ✓" : msg.error || "Wake-on-LAN failed", !msg.ok);
+    } else if (msg.type === "studio_pro_result") {
+      if (msg.action === "enhance" && msg.prompt) {
+        const p = document.getElementById("imgPrompt");
+        if (p) p.value = msg.prompt;
+        setStatusMsg(msg.recommendedModel ? `Enhanced prompt ✓ (recommended: ${msg.recommendedModel})` : "Enhanced prompt ✓");
+      } else if (msg.action === "civitai_search") {
+        const items = Array.isArray(msg.items) ? msg.items : [];
+        const rows = items
+          .map(
+            (m) =>
+              `<div class="setGuide" style="margin:6px 0"><b>${m.name || m.id}</b> <small>${m.type || ""}</small>` +
+              `<button type="button" class="smBtn" data-civ-lora="&lt;lora:${m.name || m.id}:0.8&gt;" style="margin-left:8px">+ Use LoRA</button></div>`,
+          )
+          .join("");
+        const body = openSheet(
+          `<h3>🔎 Civitai Results</h3>` +
+            `<div>${rows || `<p class="hint">No matching models returned.</p>`}</div>` +
+            `<button type="button" class="opt" id="civResClose">Close</button>`,
+        );
+        body?.querySelector("#civResClose")?.addEventListener("click", () => closeSheet());
+        body?.querySelectorAll("[data-civ-lora]").forEach((b) =>
+          b.addEventListener("click", () => {
+            const inp = document.getElementById("stLora");
+            if (inp) inp.value = b.getAttribute("data-civ-lora") || "";
+            closeSheet();
+          }),
+        );
+      } else if (msg.action === "upscale_creative") {
+        setStatusMsg("Creative upscale spec ready ✓");
+      }
+    } else if (msg.type === "workflow_import_comfy_result") {
+      const body = openSheet(
+        `<h3>📥 ComfyUI Workflow Import</h3>` +
+          `<pre class="artifactCode">${JSON.stringify(msg, null, 2)}</pre>` +
+          `<button type="button" class="opt" id="comfyResClose">Close</button>`,
+      );
+      body?.querySelector("#comfyResClose")?.addEventListener("click", () => closeSheet());
+    } else if (msg.type === "team_board_result") {
+      const tasks = Array.isArray(msg.tasks) ? msg.tasks : [];
+      const rows = tasks
+        .map(
+          (t) =>
+            `<div style="border:1px solid var(--border,#334);border-radius:8px;padding:8px;margin:6px 0;display:flex;justify-content:space-between;align-items:center;gap:8px">` +
+            `<div><strong>${t.title}</strong><div class="hint">${t.status}${t.owner ? ` · ${t.owner}` : ""}</div></div>` +
+            `<div style="display:flex;gap:4px">` +
+            (t.status === "open" ? `<button type="button" class="smBtn" data-tb-claim="${t.id}">Claim</button>` : "") +
+            (t.status !== "done" ? `<button type="button" class="smBtn" data-tb-done="${t.id}">Done</button>` : "✅") +
+            `</div></div>`,
+        )
+        .join("");
+      const body = openSheet(
+        `<h3>📋 Team Task Board</h3>` +
+          `<div style="display:flex;gap:6px;margin:8px 0"><input id="tbNewIn" class="uxInput" placeholder="Add shared task…">` +
+          `<button type="button" class="opt" id="tbAddBtn">Add</button></div>` +
+          `<div>${rows || `<p class="hint">No shared tasks yet.</p>`}</div>` +
+          `<button type="button" class="opt" id="tbCloseBtn" style="margin-top:8px">Close</button>`,
+      );
+      body?.querySelector("#tbCloseBtn")?.addEventListener("click", () => closeSheet());
+      body?.querySelector("#tbAddBtn")?.addEventListener("click", () => {
+        const title = body.querySelector("#tbNewIn")?.value?.trim();
+        if (title) ws?.send(JSON.stringify({ type: "team_board_add", title }));
+      });
+      body?.querySelectorAll("[data-tb-claim]").forEach((b) =>
+        b.addEventListener("click", () => ws?.send(JSON.stringify({ type: "team_board_claim", id: b.dataset.tbClaim, owner: "owner" }))),
+      );
+      body?.querySelectorAll("[data-tb-done]").forEach((b) =>
+        b.addEventListener("click", () => ws?.send(JSON.stringify({ type: "team_board_done", id: b.dataset.tbDone }))),
+      );
+    } else if (msg.type === "plugin_list_result") {
+      const plugins = Array.isArray(msg.plugins) ? msg.plugins : [];
+      const rows = plugins
+        .map(
+          (p) =>
+            `<div style="border:1px solid var(--border,#334);border-radius:8px;padding:8px;margin:6px 0;display:flex;justify-content:space-between;align-items:center">` +
+            `<div><strong>${p.name}</strong> <span class="hint">v${p.version}</span></div>` +
+            `<button type="button" class="smBtn" data-pl-toggle="${p.name}" data-pl-next="${p.enabled ? "0" : "1"}">${p.enabled ? "Enabled ✓" : "Disabled"}</button>` +
+            `</div>`,
+        )
+        .join("");
+      const body = openSheet(
+        `<h3>🔌 Plugins</h3>` +
+          `<div>${rows || `<p class="hint">No plugins installed in ~/.iris/plugins yet.</p>`}</div>` +
+          `<button type="button" class="opt" id="plCloseBtn" style="margin-top:8px">Close</button>`,
+      );
+      body?.querySelector("#plCloseBtn")?.addEventListener("click", () => closeSheet());
+      body?.querySelectorAll("[data-pl-toggle]").forEach((b) =>
+        b.addEventListener("click", () =>
+          ws?.send(JSON.stringify({ type: "plugin_toggle", name: b.dataset.plToggle, enabled: b.dataset.plNext === "1" })),
+        ),
+      );
+    } else if (msg.type === "custom_modes_result") {
+      const modes = Array.isArray(msg.modes) ? msg.modes : [];
+      const rows = modes
+        .map(
+          (m) =>
+            `<div style="border:1px solid var(--border,#334);border-radius:8px;padding:8px;margin:6px 0;display:flex;justify-content:space-between;align-items:center">` +
+            `<div><strong>${m.name}</strong><div class="hint">${(m.allowedTools || []).join(", ") || "All tools"}</div></div>` +
+            `<button type="button" class="smBtn" data-cm-del="${m.id}">🗑</button></div>`,
+        )
+        .join("");
+      const body = openSheet(
+        `<h3>🧩 Custom Modes</h3>` +
+          `<input id="cmName" class="uxInput" placeholder="Mode name (e.g. Strict Auditor)" style="margin:6px 0">` +
+          `<input id="cmTools" class="uxInput" placeholder="Allowed tools (comma-sep, e.g. read_file,grep_search)" style="margin:6px 0">` +
+          `<textarea id="cmPrompt" class="uxInput" rows="2" placeholder="System prompt…"></textarea>` +
+          `<div style="display:flex;gap:8px;margin:8px 0"><button type="button" class="opt" id="cmSave">+ Save mode</button>` +
+          `<button type="button" class="opt" id="cmClose">Close</button></div>` +
+          `<div>${rows || `<p class="hint">No custom modes yet.</p>`}</div>`,
+      );
+      body?.querySelector("#cmClose")?.addEventListener("click", () => closeSheet());
+      body?.querySelector("#cmSave")?.addEventListener("click", () => {
+        const name = body.querySelector("#cmName")?.value?.trim();
+        if (!name) return;
+        const allowedTools = (body.querySelector("#cmTools")?.value || "")
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean);
+        const systemPrompt = body.querySelector("#cmPrompt")?.value || "";
+        ws?.send(JSON.stringify({ type: "custom_modes_save", name, systemPrompt, allowedTools }));
+      });
+      body?.querySelectorAll("[data-cm-del]").forEach((b) =>
+        b.addEventListener("click", () => ws?.send(JSON.stringify({ type: "custom_modes_delete", id: b.dataset.cmDel }))),
+      );
+    } else if (msg.type === "step_checkpoints_result") {
+      const steps = Array.isArray(msg.steps) ? msg.steps : [];
+      const turnCps = Array.isArray(msg.turnCheckpoints) ? msg.turnCheckpoints : [];
+      const turnSnaps = Array.isArray(msg.turnSnapshots) ? msg.turnSnapshots : [];
+      const turnRows = [...turnSnaps.map((s) => ({ id: s.id, label: s.label || s.id, kind: "snapshot" })), ...turnCps.map((c) => ({ id: c.id, label: c.message || c.id, kind: "git" }))]
+        .map(
+          (t) =>
+            `<div class="uxSplitRow" style="border:1px solid var(--border,#334);border-radius:8px;padding:8px;margin:6px 0">` +
+            `<div><strong>${esc(t.label)}</strong><div class="hint">${esc(t.id)} · ${esc(t.kind)}</div></div>` +
+            `<button type="button" class="opt" data-cp-rewind="${esc(t.id)}">↺ Revert</button></div>`,
+        )
+        .join("");
+      const rows = steps
+        .map(
+          (s) =>
+            `<div style="border:1px solid var(--border,#334);border-radius:8px;padding:8px;margin:6px 0">` +
+            `<strong>${esc(s.tool)}</strong> <span class="hint">${esc(s.target)}</span></div>`,
+        )
+        .join("");
+      const body = openSheet(
+        `<h3>⏱ Turn & Step Checkpoints</h3>` +
+          `<h4>Turn Checkpoints</h4>` +
+          `<div>${turnRows || `<p class="hint">No turn checkpoints recorded yet.</p>`}</div>` +
+          `<h4>Step Checkpoints</h4>` +
+          `<div>${rows || `<p class="hint">No tool-step checkpoints recorded yet.</p>`}</div>` +
+          `<button type="button" class="opt" id="scClose" style="margin-top:8px">Close</button>`,
+      );
+      body?.querySelectorAll("[data-cp-rewind]").forEach((btn) =>
+        btn.addEventListener("click", () => {
+          const id = btn.getAttribute("data-cp-rewind");
+          if (!id) return;
+          ws?.send(JSON.stringify({ type: "rewind", id }));
+          closeSheet();
+          setStatusMsg(`Rewinding to ${id}…`);
+        }),
+      );
+      body?.querySelector("#scClose")?.addEventListener("click", () => closeSheet());
+    } else if (msg.type === "session_scan_external_result") {
+      const box = document.getElementById("importSessionList");
+      const list = Array.isArray(msg.sessions) ? msg.sessions : [];
+      if (box) {
+        box.innerHTML = list.length
+          ? list
+              .map(
+                (s) =>
+                  `<div class="uxSplitRow" style="margin:4px 0">` +
+                  `<span><b>${esc(s.title)}</b> <small>(${esc(s.source)})</small></span>` +
+                  `<button type="button" class="opt" data-import-file="${esc(s.path)}" data-import-title="${esc(s.title)}">Import</button>` +
+                  `</div>`,
+              )
+              .join("")
+          : `<p class="hint">No ~/.claude/projects/*.jsonl sessions found.</p>`;
+        box.querySelectorAll("[data-import-file]").forEach((b) =>
+          b.addEventListener("click", () => {
+            ws?.send(
+              JSON.stringify({
+                type: "session_import",
+                filePath: b.getAttribute("data-import-file"),
+                title: b.getAttribute("data-import-title"),
+              }),
+            );
+          }),
+        );
+      }
+    } else if (msg.type === "session_import_result") {
+      if (msg.ok) {
+        const count = (msg.imported || []).reduce((n, s) => n + (s.messageCount || 0), 0);
+        setStatusMsg(`Imported ${(msg.imported || []).length} session(s) (${count} messages) ✓`);
+      } else {
+        setStatusMsg(msg.error || "Import failed", true);
+      }
+    } else if (msg.type === "audio_generated" || msg.type === "voice_list_result") {
+      audioTab?.onMessage(msg);
+    } else if (msg.type === "mcp_tools_result") {
+      const body = openSheet(
+        `<h3>🔌 MCP Tools (Lazy-Loaded)</h3>` +
+          `<p class="hint">MCP server tools stay unloaded until inspected or called by an agent.</p>` +
+          `<pre style="white-space:pre-wrap;font-size:12px;max-height:220px;overflow:auto;border:1px solid var(--border,#334);padding:8px;border-radius:8px">${esc(msg.text || "No MCP servers configured.")}</pre>` +
+          `<h4>OAuth PKCE Exchange (HTTP MCP)</h4>` +
+          `<div style="display:grid;gap:6px">` +
+          `<select id="mcpOAuthConn"><option value="gmail">Gmail</option><option value="calendar">Calendar</option><option value="drive">Drive</option><option value="slack">Slack</option><option value="notion">Notion</option><option value="linear">Linear</option></select>` +
+          `<input id="mcpOAuthClient" placeholder="Client ID" />` +
+          `<input id="mcpOAuthCode" placeholder="Authorization code (after authorize)" />` +
+          `<div style="display:flex;gap:6px"><button type="button" class="opt" id="mcpOAuthStart">1. Authorize</button><button type="button" class="opt" id="mcpOAuthEx">2. Exchange Token</button></div>` +
+          `</div>` +
+          `<button type="button" class="opt" id="mcpClose" style="margin-top:8px">Close</button>`,
+      );
+      let lastVerifier = "";
+      body?.querySelector("#mcpOAuthStart")?.addEventListener("click", () => {
+        const id = body.querySelector("#mcpOAuthConn")?.value || "gmail";
+        const clientId = body.querySelector("#mcpOAuthClient")?.value || "iris-client";
+        ws?.send(JSON.stringify({ type: "connector_auth_url", id, clientId, redirectUri: "http://127.0.0.1:7842/oauth/cb" }));
+      });
+      body?.querySelector("#mcpOAuthEx")?.addEventListener("click", () => {
+        const id = body.querySelector("#mcpOAuthConn")?.value || "gmail";
+        const clientId = body.querySelector("#mcpOAuthClient")?.value || "iris-client";
+        const code = body.querySelector("#mcpOAuthCode")?.value || "";
+        if (!code.trim()) return setStatusMsg("Paste the authorization code first.", true);
+        ws?.send(JSON.stringify({ type: "connector_auth_exchange", id, code, codeVerifier: lastVerifier || "pkce", clientId, redirectUri: "http://127.0.0.1:7842/oauth/cb" }));
+      });
+      body?.querySelector("#mcpClose")?.addEventListener("click", () => closeSheet());
+    } else if (msg.type === "connector_auth_done") {
+      setStatusMsg(msg.ok ? `OAuth connected: ${msg.connectorId} ✓` : msg.error || "OAuth failed", !msg.ok);
+    } else if (msg.type === "inflight_runs_result") {
+      const runs = Array.isArray(msg.runs) ? msg.runs : [];
+      const rows = runs
+        .map(
+          (r) =>
+            `<div style="border:1px solid var(--border,#334);border-radius:8px;padding:8px;margin:6px 0">` +
+            `<div><strong>${esc(String(r.prompt || "").slice(0, 120))}</strong></div>` +
+            `<div class="hint">${(r.stepsCompleted || []).length} steps completed · ${esc(r.updatedAt || "")}</div>` +
+            `<div style="display:flex;gap:6px;margin-top:6px">` +
+            `<button type="button" class="opt" data-ir-resume="${esc(r.id)}">▶ Resume</button>` +
+            `<button type="button" class="opt" data-ir-dismiss="${esc(r.id)}">Dismiss</button>` +
+            `</div></div>`,
+        )
+        .join("");
+      const body = openSheet(
+        `<h3>⏯ Interrupted Runs</h3>` +
+          `<div>${rows || `<p class="hint">No interrupted runs saved.</p>`}</div>` +
+          `<button type="button" class="opt" id="irClose" style="margin-top:8px">Close</button>`,
+      );
+      body?.querySelectorAll("[data-ir-resume]").forEach((b) =>
+        b.addEventListener("click", () => {
+          const id = b.getAttribute("data-ir-resume");
+          const run = runs.find((x) => x.id === id);
+          if (!run) return;
+          ws?.send(JSON.stringify({ type: "inflight_run_dismiss", id }));
+          closeSheet();
+          const done = (run.stepsCompleted || []).slice(-6).join("; ");
+          sendPrompt(`Resume interrupted task:\n${run.prompt}${done ? `\n\nAlready completed steps: ${done}` : ""}`);
+        }),
+      );
+      body?.querySelectorAll("[data-ir-dismiss]").forEach((b) =>
+        b.addEventListener("click", () => {
+          ws?.send(JSON.stringify({ type: "inflight_run_dismiss", id: b.getAttribute("data-ir-dismiss") }));
+        }),
+      );
+      body?.querySelector("#irClose")?.addEventListener("click", () => closeSheet());
+    } else if (msg.type === "schedule_history_result") {
+      showScheduleHistorySheet(msg.entries || [], {
+        schedules: cachedSchedules,
+        onRunNow: (botId) => {
+          const sched = cachedSchedules.find((s) => s.botId === botId || s.id === botId);
+          if (sched) ws?.send(JSON.stringify({ type: "schedule_run_now", id: sched.id }));
+          setStatusMsg("Running scheduled bot…");
+        },
+        onSnooze: (botId) => {
+          ws?.send(JSON.stringify({ type: "schedule_snooze", id: botId, minutes: 60 }));
+          setStatusMsg("Snoozed schedule for 1h ✓");
+        },
+        onToggleMute: (schedId, muted) => {
+          ws?.send(JSON.stringify({ type: "schedule_mute", id: schedId, muted }));
+          setStatusMsg(muted ? "Muted schedule 🔇" : "Unmuted schedule 🔔");
+        },
+      });
+    } else if (msg.type === "bot_kb_result") {
+      const botId = msg.botId;
+      const botName = cachedBots.find((b) => b.id === botId)?.name || botId;
+      const rows = (msg.items || [])
+        .map(
+          (it) =>
+            `<div style="border:1px solid var(--border,#334);border-radius:8px;padding:8px;margin:6px 0">` +
+            `<div style="display:flex;justify-content:space-between;align-items:center"><strong>${it.title}</strong>` +
+            `<button type="button" class="botsBtn" data-kb-del="${it.id}">🗑</button></div>` +
+            `<div class="hint">${String(it.text || "").slice(0, 140)}</div></div>`,
+        )
+        .join("");
+      const body = openSheet(
+        `<h3>📚 Knowledge Base: ${botName}</h3>` +
+          `<input id="kbTitleIn" class="uxInput" placeholder="Title (e.g. Q4 Report)" style="margin:6px 0">` +
+          `<textarea id="kbTextIn" class="uxInput" rows="3" placeholder="Paste knowledge text or notes…"></textarea>` +
+          `<div style="display:flex;gap:8px;margin:8px 0"><button type="button" class="opt" id="kbAddBtn">+ Add to KB</button>` +
+          `<button type="button" class="opt" id="kbCloseBtn">Close</button></div>` +
+          `<div id="kbList">${rows || `<p class="hint">No knowledge chunks indexed yet. Attach files in chat or add notes above.</p>`}</div>`,
+      );
+      body?.querySelector("#kbCloseBtn")?.addEventListener("click", () => closeSheet());
+      body?.querySelector("#kbAddBtn")?.addEventListener("click", () => {
+        const title = body.querySelector("#kbTitleIn")?.value?.trim() || "Note";
+        const text = body.querySelector("#kbTextIn")?.value?.trim() || "";
+        if (!text) return;
+        ws?.send(JSON.stringify({ type: "bot_kb_add", botId, title, text, source: "manual" }));
+      });
+      body?.querySelectorAll("[data-kb-del]").forEach((b) =>
+        b.addEventListener("click", () => {
+          ws?.send(JSON.stringify({ type: "bot_kb_delete", botId, id: b.dataset.kbDel }));
+        }),
+      );
+    } else if (msg.type === "arena_result") {
+      const view = arenaResultView(msg);
+      if (view?.error) setStatusMsg(view.error);
+      else if (view) {
+        showArenaSheet({
+          prompt: view.prompt,
+          a: view.a,
+          b: view.b,
+          onVote: (winnerModel, loserModel) =>
+            ws?.send(JSON.stringify({ type: "arena_vote", winnerModel, loserModel })),
+        });
+      }
+    } else if (msg.type === "subagent_done") {
+      // A background subagent ended (A-043). Its answer is read later with subagent_status.
+      const notice = subagentNotice(msg);
+      if (notice) notifyShade(notice.title, notice.body);
+    } else if (msg.type === "shell_monitor") {
+      // A shell monitor (A-029) reports a matching output line or a session's end. The shade notice carries the words.
+      const notice = monitorNotice(msg);
+      if (notice) notifyShade(notice.title, notice.body);
+    } else if (msg.type === "repo_rules_result" || msg.type === "repo_rules_saved") {
+      deliverRulesResult(msg);
     } else if (msg.type === "tasks_list_result") {
       showTasksSheet(msg.tasks || [], {
         onKill: (id) => ws.send(JSON.stringify({ type: "task_kill", id })),
@@ -2269,6 +2940,7 @@ function paintLegs() {
       activeLeg = id || "cursor";
       localStorage.setItem("iris.leg", activeLeg);
       syncChips();
+showAppLockGate();
       pushPrefs();
       const leg = legs.find((l) => l.id === id);
       if (leg?.authLost) {
@@ -2374,6 +3046,7 @@ function openPresetPicker() {
       pushPrefs();
       if (!isManual(id)) lastAutoModel = null;
       syncChips();
+showAppLockGate();
       if (isManual(id)) openModelSheet();
     },
   });
@@ -2432,7 +3105,21 @@ async function openSettings() {
   showSettingsSheet({
     manual: () => isManual(preset),
     cloudModeValue: () => cloudModeRowValue(cloudMode),
-    onCloudMode: () => showCloudModeSheet(cloudMode, (next) => setCloudMode(next), false),
+    onCloudMode: () =>
+      showCloudModeSheet(cloudMode, (next) => setCloudMode(next), false, {
+        enabled: isCloudKeySyncEnabled(localStorage),
+        keyCount: Object.keys(loadSyncedCloudKeys(localStorage)).length,
+        onToggle: () => {
+          const nextEnabled = setCloudKeySyncEnabled(localStorage, !isCloudKeySyncEnabled(localStorage));
+          if (nextEnabled && ws && ws.readyState === 1) {
+            ws.send(JSON.stringify({ type: "cloud_keys_sync" }));
+          }
+          return {
+            enabled: nextEnabled,
+            keyCount: Object.keys(loadSyncedCloudKeys(localStorage)).length,
+          };
+        },
+      }),
     modelName: () => modelShortLabel(pickedModel),
     onLegs: openLegs,
     themeId: () => currentTheme(),
@@ -2510,6 +3197,39 @@ async function openSettings() {
         releaseWatchOn: releaseWatchStatus?.on === true,
         onReleaseWatch: setReleaseWatch,
       }),
+    onTextSize: openTextSizeSheet,
+    onPlugins: () => ws?.send(JSON.stringify({ type: "plugin_list" })),
+    onMcpOAuth: () => ws?.send(JSON.stringify({ type: "mcp_tools_inspect" })),
+    onBotSecrets: openBotSecretsSheet,
+    onBotMemory: openBotMemorySheet,
+    onUserProfile: openUserProfileSheet,
+    onScheduleBuilder: () =>
+      showScheduleBuilderSheet({
+        onParse: (phrase) => {
+          ws?.send(JSON.stringify({ type: "schedule_parse", phrase }));
+          return null;
+        },
+      }),
+    onScheduleHistory: () => ws?.send(JSON.stringify({ type: "schedule_history" })),
+    onWorkflowCanvas: () => {
+      wantWorkflowSheet = true;
+      ws?.send(JSON.stringify({ type: "workflow_list" }));
+    },
+    onMobileShell: () =>
+      showMobileShellSheet({
+        output: "Connected to Iris host.",
+        onSend: (cmd) => ws?.send(JSON.stringify({ type: "shell_exec", command: cmd })),
+        onRefresh: () => ws?.send(JSON.stringify({ type: "tasks_list" })),
+      }),
+    onQuickCapture: () => openQuickCaptureSheet(),
+    onConnectionDoctor: () => ws?.send(JSON.stringify({ type: "connection_doctor" })),
+    onMeshStatus: () => ws?.send(JSON.stringify({ type: "mesh_status" })),
+    onWakeOnLan: openWakeOnLanSheet,
+    onSavedHosts: openSavedHostsSheet,
+    onScanQr: openQrPairSheet,
+    onStartWithWindows: toggleStartWithWindows,
+    onAppLock: openAppLockSheet,
+    onAuditExport: () => ws?.send(JSON.stringify({ type: "audit_export", format: "csv" })),
   });
 }
 
@@ -2526,6 +3246,18 @@ function openImagesTab() {
   imagesTab.open();
 }
 
+/** The Audio tab is built on first open. */
+let audioTab = null;
+function openAudioTab() {
+  const root = document.getElementById("audioView");
+  if (!root || ws?.readyState !== WebSocket.OPEN) return;
+  audioTab ??= bindAudioTab({
+    root,
+    send: (m) => ws?.send(JSON.stringify(m)),
+  });
+  audioTab.open();
+}
+
 bindShell({
   onUnpair: unpair,
   onRestartHost: () => sendHostRestart(false),
@@ -2533,6 +3265,7 @@ bindShell({
   onSettings: openSettings,
   onBotsTab: refreshBotsTabData,
   onImagesTab: openImagesTab,
+  onAudioTab: openAudioTab,
   getOverflow: () => ({
     connected: !!ws && ws.readyState === WebSocket.OPEN,
     host: hostEl?.value || "",
@@ -2540,6 +3273,7 @@ bindShell({
   }),
 });
 syncChips();
+showAppLockGate();
 refreshUsage();
 
 let sendMode = localStorage.getItem("iris.sendMode") === "steer" ? "steer" : "queue";
@@ -3234,20 +3968,338 @@ document.addEventListener("click", (ev) => {
     }, 1200);
   });
 });
+function exportCodingTranscript() {
+  const msgs = Array.from(document.querySelectorAll("#feed .msg"));
+  if (!msgs.length) {
+    setStatusMsg("No chat messages to export yet.", true);
+    return;
+  }
+  const lines = [`# Iris Coding Chat Transcript`, ""];
+  for (const el of msgs) {
+    const who = el.classList.contains("user") ? "You" : el.classList.contains("sys") ? "System" : "Iris";
+    const body = el.dataset?.rawBody || el.innerText || "";
+    lines.push(`## ${who}`, "", body.trim(), "");
+  }
+  const content = lines.join("\n");
+  const filename = `iris-chat-${activeChatId || "main"}.md`;
+  if (ws?.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({ type: "document_save_desktop", filename, content }));
+    setStatusMsg(`Saved ${filename} ✓`);
+    return;
+  }
+  const blob = new Blob([content], { type: "text/markdown" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+  setStatusMsg(`Exported ${filename} ✓`);
+}
+
+function openSideQuestionSheet() {
+  const body = openSheet(
+    `<h3>💬 Side Question</h3>` +
+      `<p class="hint">Ask a quick question without interrupting the active coding run.</p>` +
+      `<input id="sideQIn" class="uxInput" placeholder="Ask anything…" aria-label="Side question">` +
+      `<div style="display:flex;gap:8px;margin:8px 0">` +
+      `<button type="button" class="opt" id="sideQAsk">Ask</button>` +
+      `<button type="button" class="opt" id="sideQClose">Close</button></div>` +
+      `<div id="sideQOut" style="max-height:45vh;overflow:auto"></div>`,
+  );
+  body?.querySelector("#sideQClose")?.addEventListener("click", () => closeSheet());
+  body?.querySelector("#sideQAsk")?.addEventListener("click", () => {
+    const q = body.querySelector("#sideQIn")?.value?.trim();
+    if (!q) return;
+    const out = body.querySelector("#sideQOut");
+    if (out) out.innerHTML = `<p class="hint">Asking…</p>`;
+    ws?.send(JSON.stringify({ type: "side_question", prompt: q }));
+  });
+}
+
+function openPlannerExecutorSheet() {
+  const curPlanner = localStorage.getItem("iris.plannerModel") || "";
+  const curExecutor = localStorage.getItem("iris.executorModel") || "";
+  const opts = (sel) =>
+    `<option value="">Auto (ladder)</option>` +
+    (poolModels || [])
+      .map(
+        (m) =>
+          `<option value="${m.id}"${sel === m.id ? " selected" : ""}>${m.name || m.id}</option>`,
+      )
+      .join("");
+  const body = openSheet(
+    `<h3>🧭 Planner & Executor Models</h3>` +
+      `<label style="display:block;margin:8px 0">Planner model<select id="pePlanner" class="uxInput">${opts(curPlanner)}</select></label>` +
+      `<label style="display:block;margin:8px 0">Executor model<select id="peExecutor" class="uxInput">${opts(curExecutor)}</select></label>` +
+      `<div style="display:flex;gap:8px;margin-top:10px">` +
+      `<button type="button" class="opt" id="peSave">Save pair</button>` +
+      `<button type="button" class="opt" id="peClose">Close</button></div>`,
+  );
+  body?.querySelector("#peClose")?.addEventListener("click", () => closeSheet());
+  body?.querySelector("#peSave")?.addEventListener("click", () => {
+    localStorage.setItem("iris.plannerModel", body.querySelector("#pePlanner")?.value || "");
+    localStorage.setItem("iris.executorModel", body.querySelector("#peExecutor")?.value || "");
+    closeSheet();
+    setStatusMsg("Saved planner/executor model pair ✓");
+  });
+}
+
+function openWakeOnLanSheet() {
+  const body = openSheet(
+    `<h3>⚡ Wake-on-LAN</h3>` +
+      `<input id="wolMacIn" class="uxInput" placeholder="MAC address (e.g. AA:BB:CC:DD:EE:FF)">` +
+      `<div style="display:flex;gap:8px;margin-top:8px"><button type="button" class="opt" id="wolSend">Send Magic Packet</button>` +
+      `<button type="button" class="opt" id="wolClose">Close</button></div>`,
+  );
+  body?.querySelector("#wolClose")?.addEventListener("click", () => closeSheet());
+  body?.querySelector("#wolSend")?.addEventListener("click", () => {
+    const mac = body.querySelector("#wolMacIn")?.value?.trim();
+    if (mac) ws?.send(JSON.stringify({ type: "wake_on_lan", mac }));
+    closeSheet();
+  });
+}
+
+function openTextSizeSheet() {
+  const body = openSheet(
+    `<h3>🔤 Text Size</h3>` +
+      `<div style="display:flex;flex-wrap:wrap;gap:8px;margin:10px 0">` +
+      `<button type="button" class="opt" data-ts="13px">Small</button>` +
+      `<button type="button" class="opt" data-ts="15px">Normal</button>` +
+      `<button type="button" class="opt" data-ts="18px">Large</button>` +
+      `<button type="button" class="opt" data-ts="21px">XL</button></div>` +
+      `<button type="button" class="opt" id="tsClose">Close</button>`,
+  );
+  body?.querySelector("#tsClose")?.addEventListener("click", () => closeSheet());
+  body?.querySelectorAll("[data-ts]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const sz = b.getAttribute("data-ts") || "15px";
+      document.documentElement.style.fontSize = sz;
+      localStorage.setItem("iris.textSize", sz);
+      setStatusMsg(`Text size: ${sz} ✓`);
+      closeSheet();
+    }),
+  );
+}
+
+async function toggleStartWithWindows() {
+  const inv = window.__TAURI_INTERNALS__?.invoke;
+  if (typeof inv !== "function") {
+    setStatusMsg("Autostart is available in the Iris Desktop app.", true);
+    return;
+  }
+  const cur = await inv("get_autostart").catch(() => false);
+  await inv("set_autostart", { enabled: !cur }).catch(() => {});
+  setStatusMsg(!cur ? "Start with Windows enabled ✓" : "Start with Windows disabled");
+}
+
+function openSavedHostsSheet() {
+  const renderHosts = () => {
+    const list = listSavedHosts();
+    const rows = list
+      .map(
+        (h) =>
+          `<div class="uxSplitRow" style="margin:6px 0">` +
+          `<span><b>${esc(h.name)}</b> <small class="hint">${esc(h.host)}</small></span>` +
+          `<span style="display:flex;gap:6px"><button type="button" class="opt" data-h-use="${esc(h.host)}" data-h-code="${esc(h.code || "")}">Connect</button><button type="button" class="opt" data-h-del="${esc(h.host)}">✕</button></span>` +
+          `</div>`,
+      )
+      .join("");
+    const body = openSheet(
+      `<h3>🖥 Saved Hosts</h3>` +
+        `<div style="display:grid;gap:6px;margin-bottom:8px">` +
+        `<input id="shName" placeholder="Label (e.g. Home PC)" />` +
+        `<input id="shHost" placeholder="ws://10.0.0.x:7842 or host:7842" value="${esc(hostEl?.value || "")}" />` +
+        `<input id="shCode" placeholder="Pairing code" value="${esc(codeEl?.value || "")}" />` +
+        `<button type="button" class="opt" id="shAdd">Save Current / New Host</button>` +
+        `</div>` +
+        `<div>${rows || `<p class="hint">No saved hosts yet.</p>`}</div>` +
+        `<button type="button" class="opt" id="shClose" style="margin-top:8px">Close</button>`,
+    );
+    body?.querySelector("#shAdd")?.addEventListener("click", () => {
+      saveHostProfile({
+        name: body.querySelector("#shName")?.value || "",
+        host: body.querySelector("#shHost")?.value || "",
+        code: body.querySelector("#shCode")?.value || "",
+      });
+      renderHosts();
+    });
+    body?.querySelectorAll("[data-h-use]").forEach((b) =>
+      b.addEventListener("click", () => {
+        if (hostEl) hostEl.value = b.getAttribute("data-h-use") || "";
+        if (codeEl && b.getAttribute("data-h-code")) codeEl.value = b.getAttribute("data-h-code") || "";
+        closeSheet();
+        connect?.();
+      }),
+    );
+    body?.querySelectorAll("[data-h-del]").forEach((b) =>
+      b.addEventListener("click", () => {
+        removeHostProfile(b.getAttribute("data-h-del") || "");
+        renderHosts();
+      }),
+    );
+    body?.querySelector("#shClose")?.addEventListener("click", () => closeSheet());
+  };
+  renderHosts();
+}
+
+function openQrPairSheet() {
+  const body = openSheet(
+    `<h3>📷 Scan Pairing QR</h3>` +
+      `<video id="qrVideo" autoplay muted playsinline style="width:100%;max-height:260px;border-radius:10px;background:#000"></video>` +
+      `<p id="qrStatus" class="hint">Point camera at the Iris host QR code…</p>` +
+      `<button type="button" class="opt" id="qrClose">Close</button>`,
+  );
+  let stopScan = () => {};
+  const vid = body?.querySelector("#qrVideo");
+  const st = body?.querySelector("#qrStatus");
+  void startQrScanner(vid, {
+    onDetected: ({ host, code }) => {
+      if (hostEl && host) hostEl.value = host;
+      if (codeEl && code) codeEl.value = code;
+      closeSheet();
+      setStatusMsg("QR paired ✓ Connecting…");
+      connect?.();
+    },
+    onError: (msg) => {
+      if (st) st.textContent = msg;
+    },
+  }).then((fn) => {
+    stopScan = fn;
+  });
+  body?.querySelector("#qrClose")?.addEventListener("click", () => {
+    stopScan();
+    closeSheet();
+  });
+}
+
+function openAppLockSheet() {
+  const enabled = isAppLockEnabled();
+  const body = openSheet(
+    `<h3>🔒 App Lock &amp; Screen Privacy</h3>` +
+      `<p class="hint">Current PIN lock: ${enabled ? "Enabled" : "Off"}</p>` +
+      `<input id="alPin" type="password" inputmode="numeric" placeholder="Enter new PIN (empty to disable)" style="width:100%;margin:6px 0;box-sizing:border-box" />` +
+      `<div style="display:flex;gap:6px;flex-wrap:wrap">` +
+      `<button type="button" class="opt" id="alSave">Save PIN</button>` +
+      `<button type="button" class="opt" id="alLockNow">Lock Now</button>` +
+      `<button type="button" class="opt" id="alSecureOn">Enable FLAG_SECURE</button>` +
+      `<button type="button" class="opt" id="alSecureOff">Disable FLAG_SECURE</button>` +
+      `</div>` +
+      `<button type="button" class="opt" id="alClose" style="margin-top:8px">Close</button>`,
+  );
+  body?.querySelector("#alSave")?.addEventListener("click", async () => {
+    const pin = body.querySelector("#alPin")?.value || "";
+    const on = await setAppLockPin(pin);
+    setStatusMsg(on ? "App Lock PIN saved ✓" : "App Lock disabled");
+    closeSheet();
+  });
+  body?.querySelector("#alLockNow")?.addEventListener("click", () => {
+    closeSheet();
+    showAppLockGate();
+  });
+  body?.querySelector("#alSecureOn")?.addEventListener("click", () => {
+    void nativePlugin()?.setSecureScreen?.({ enabled: true });
+    setStatusMsg("Screen privacy (FLAG_SECURE) enabled ✓");
+  });
+  body?.querySelector("#alSecureOff")?.addEventListener("click", () => {
+    void nativePlugin()?.setSecureScreen?.({ enabled: false });
+    setStatusMsg("Screen privacy disabled");
+  });
+  body?.querySelector("#alClose")?.addEventListener("click", () => closeSheet());
+}
+
+function openBotSecretsSheet() {
+  const body = openSheet(botSecretsChooserHtml(cachedBots));
+  body?.querySelectorAll("[data-bs-bot]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      const m = botSecretsListMessage(btn.dataset.bsBot);
+      if (m) ws?.send(JSON.stringify(m));
+    }),
+  );
+}
+
+function openBotMemorySheet() {
+  const body = openSheet(botMemoryChooserHtml(cachedBots));
+  body?.querySelectorAll("[data-bm-bot]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      const m = botMemoryListMessage(btn.dataset.bmBot);
+      if (m) ws?.send(JSON.stringify(m));
+    }),
+  );
+}
+
+let lastUserProfile = null;
+let wantUserProfileSheet = false;
+
+function renderUserProfileSheet(profile) {
+  showUserProfileSheet({
+    profile,
+    onSave: (patch) => {
+      wantUserProfileSheet = true;
+      ws?.send(JSON.stringify({ type: "user_profile_save", ...patch }));
+    },
+    onForget: (section, index) => {
+      wantUserProfileSheet = true;
+      ws?.send(JSON.stringify({ type: "user_profile_forget", section, index }));
+    },
+    onReset: () => {
+      wantUserProfileSheet = true;
+      ws?.send(JSON.stringify({ type: "user_profile_reset" }));
+    },
+    onCelebrateTest: () => {
+      celebrator.onRelease({
+        repo: "edwardlthompson/iris",
+        tag: `test-${Date.now()}`,
+        outcome: "finished",
+        force: true,
+      });
+    },
+  });
+}
+
+function openUserProfileSheet() {
+  wantUserProfileSheet = true;
+  if (lastUserProfile) renderUserProfileSheet(lastUserProfile);
+  ws?.send(JSON.stringify({ type: "user_profile_get" }));
+}
+
+function openPalette() {
+  openCommandPalette([
+    { label: "Planner / Executor models", run: openPlannerExecutorSheet },
+    { label: "Custom Modes", run: () => ws?.send(JSON.stringify({ type: "custom_modes_list" })) },
+    { label: "Step Checkpoints", run: () => ws?.send(JSON.stringify({ type: "step_checkpoints_list" })) },
+    { label: "Resume Interrupted Run", run: () => ws?.send(JSON.stringify({ type: "inflight_runs_list" })) },
+    { label: "Team Task Board", run: () => ws?.send(JSON.stringify({ type: "team_board_list" })) },
+    { label: "Code intelligence", run: () => showCodeIntelSheet({ send: (m) => ws?.send(JSON.stringify(m)) }) },
+    { label: "Repo tools", run: () => showToolsSheet({ send: (m) => ws?.send(JSON.stringify(m)) }) },
+    { label: "Repo rules", run: () => showRulesSheet({ send: (m) => ws?.send(JSON.stringify(m)) }) },
+    { label: "PR review comments", run: () => ws?.send(JSON.stringify(prReviewMessage())) },
+    { label: "Search All Threads", run: openThreadSearch },
+    { label: "Side question (no interrupt)", run: openSideQuestionSheet },
+    { label: "Share live read-only link", run: () => {
+      const url = `${window.location.href.split("#")[0]}#watch=${encodeURIComponent(activeChatId || "main")}`;
+      void navigator.clipboard?.writeText(url);
+      setStatusMsg("Live read-only session link copied ✓");
+    } },
+    { label: "Export chat transcript (.md)", run: exportCodingTranscript },
+    { label: "Toggle Vim input mode", run: () => {
+      const on = vimController?.toggle();
+      setStatusMsg(on ? "Vim input mode enabled ✓ (Esc for NORMAL)" : "Vim input mode disabled");
+    } },
+    { label: keepGoingLabel(keepGoingOn), run: () => ws?.send(JSON.stringify(keepGoingMessage(keepGoingOn))) },
+    { label: autoCommitLabel(autoCommitOn), run: () => ws?.send(JSON.stringify(autoCommitMessage(autoCommitOn))) },
+    { label: fastModeLabel(fastOn), run: () => ws?.send(JSON.stringify(fastModeMessage(fastOn))) },
+    { label: "Multi-Model Arena", run: () => {
+      const run = arenaRunMessage(promptEl.value);
+      if (!run) { setStatusMsg("Type a prompt first, then open the arena."); return; }
+      setStatusMsg("Asking two models…");
+      ws?.send(JSON.stringify(run));
+    } },
+  ]);
+}
+document.getElementById("paletteBtn")?.addEventListener("click", openPalette);
 document.addEventListener("keydown", (ev) => {
   if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "k") {
     ev.preventDefault();
-    openCommandPalette([
-      { label: "Settings", run: openSettings },
-      { label: "Costs & Leaderboard", run: () => openCostsSheet("leaderboard") },
-      { label: "Background Tasks", run: () => ws?.send(JSON.stringify({ type: "tasks_list" })) },
-      { label: "Search All Threads", run: openThreadSearch },
-      { label: "Natural Schedule Builder", run: () => showScheduleBuilderSheet({ onParse: (phrase) => { ws?.send(JSON.stringify({ type: "schedule_parse", phrase })); return null; } }) },
-      { label: "Export Audit Log (CSV)", run: () => ws?.send(JSON.stringify({ type: "audit_export", format: "csv" })) },
-      { label: "Workflow Canvas", run: () => showWorkflowCanvasSheet([], { onSave: (graph) => ws?.send(JSON.stringify({ type: "workflow_save", graph })) }) },
-      { label: "Code intelligence", run: () => showCodeIntelSheet({ send: (m) => ws?.send(JSON.stringify(m)) }) },
-      { label: "Multi-Model Arena", run: () => showArenaSheet({ onVote: (winnerModel, loserModel) => ws?.send(JSON.stringify({ type: "arena_vote", winnerModel, loserModel })) }) },
-    ]);
+    openPalette();
   }
 });
 /** Asks the host which agents can branch a chat, once. The reply's branch button needs the answer when a chat renders. */
@@ -3275,6 +4327,23 @@ document.addEventListener("click", (ev) => {
       ws.send(JSON.stringify({ type: "branch_chat", leg: target.leg, atMessageId: target.atMessageId }));
     } else {
       setStatusMsg(branchStatus(null));
+    }
+    return;
+  }
+  const rewindCpBtn = ev.target?.closest?.("[data-rewind-cp]");
+  if (rewindCpBtn) {
+    ev.stopPropagation();
+    const id = rewindCpBtn.getAttribute("data-rewind-cp");
+    if (id && ws?.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: "rewind", id }));
+      const msgEl = rewindCpBtn.closest(".msg");
+      let cur = msgEl?.nextElementSibling;
+      while (cur) {
+        if (cur.classList?.contains("msg")) cur.style.opacity = "0.5";
+        cur = cur.nextElementSibling;
+      }
+      rewindCpBtn.textContent = "↺ Rewound";
+      setStatusMsg("Rewound files & marked chat from here ✓");
     }
     return;
   }
@@ -3460,4 +4529,104 @@ try {
   history.pushState({ irisNav: true }, "");
 } catch {
   /* ignore */
+}
+if (/[#?&]bot=/.test(window.location.href)) {
+  if (botsTab.importSharedLink(window.location.href)) {
+    document.getElementById("tabBots")?.click();
+  }
+}
+
+// A-115: @file mentions autocomplete in the coding composer
+(() => {
+  if (!promptEl) return;
+  let pop = null;
+  const hide = () => {
+    if (pop) {
+      pop.remove();
+      pop = null;
+    }
+  };
+  promptEl.addEventListener("input", () => {
+    const pos = promptEl.selectionStart ?? promptEl.value.length;
+    const before = promptEl.value.slice(0, pos);
+    const m = before.match(/(?:^|\s)@([^\s@]*)$/);
+    if (!m || !Array.isArray(fileInventory) || !fileInventory.length) {
+      hide();
+      return;
+    }
+    const q = m[1].toLowerCase();
+    const hits = fileInventory
+      .filter((f) => !q || String(f).toLowerCase().includes(q))
+      .slice(0, 8);
+    if (!hits.length) {
+      hide();
+      return;
+    }
+    if (!pop) {
+      pop = document.createElement("div");
+      pop.id = "atFilePop";
+      pop.style.cssText =
+        "position:relative;margin-bottom:6px;padding:6px;border:1px solid var(--border,#334);border-radius:8px;background:var(--card,#141820);display:flex;flex-wrap:wrap;gap:4px";
+      promptEl.parentElement?.insertBefore(pop, promptEl);
+    }
+    pop.innerHTML = hits
+      .map(
+        (f) =>
+          `<button type="button" class="smBtn ghost" data-at-file="${String(f).replace(/"/g, "&quot;")}">@${f}</button>`,
+      )
+      .join("");
+    pop.querySelectorAll("[data-at-file]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const chosen = btn.getAttribute("data-at-file");
+        const start = pos - m[1].length - 1;
+        promptEl.value = `${promptEl.value.slice(0, start)}@${chosen} ${promptEl.value.slice(pos)}`;
+        hide();
+        promptEl.focus();
+      }),
+    );
+  });
+  promptEl.addEventListener("blur", () => setTimeout(hide, 180));
+})();
+
+function openQuickCaptureSheet() {
+  const body = openSheet(
+    `<h3>⚡ Quick Capture</h3>` +
+      `<textarea id="qcText" class="uxInput" rows="4" placeholder="Paste clipboard text, prompt, or note…"></textarea>` +
+      `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">` +
+      `<button type="button" class="opt" id="qcClip">📋 Read Clipboard</button>` +
+      `<button type="button" class="opt" id="qcToCode">→ Insert in Code Chat</button>` +
+      `<button type="button" class="opt" id="qcClose">Close</button></div>`,
+  );
+  body?.querySelector("#qcClose")?.addEventListener("click", () => closeSheet());
+  body?.querySelector("#qcClip")?.addEventListener("click", async () => {
+    const txt = await navigator.clipboard?.readText?.().catch(() => "");
+    const ta = body.querySelector("#qcText");
+    if (ta && txt) ta.value = txt;
+  });
+  body?.querySelector("#qcToCode")?.addEventListener("click", () => {
+    const txt = body.querySelector("#qcText")?.value?.trim();
+    if (txt && promptEl) {
+      promptEl.value = txt;
+      document.getElementById("tabChat")?.click();
+      promptEl.focus();
+    }
+    closeSheet();
+  });
+}
+
+if (typeof window.__TAURI__?.event?.listen === "function") {
+  void window.__TAURI__.event.listen("iris-quick-capture", () => openQuickCaptureSheet());
+  void window.__TAURI__.event.listen("iris-deep-link", (ev) => {
+    const url = String(ev?.payload || "");
+    if (url.includes("bot")) {
+      if (!botsTab.importSharedLink(url)) {
+        const m = url.match(/iris:\/\/bot\/([a-zA-Z0-9_-]+)/);
+        if (m) botsTab.selectBot(m[1]);
+      }
+      document.getElementById("tabBots")?.click();
+    } else {
+      const m = url.match(/iris:\/\/chat\/([a-zA-Z0-9_-]+)/);
+      if (m) openChatFromSearch(m[1]);
+    }
+  });
 }

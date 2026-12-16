@@ -1,8 +1,13 @@
+import { execFile } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+import { promisify } from "node:util";
 import { resolveLockedPath } from "./pool-agent-tools.js";
 import { lockedRepo } from "./workspace-lock.js";
 
-export type NotebookAction = "read" | "edit_cell" | "add_cell" | "delete_cell";
+const execFileAsync = promisify(execFile);
+
+export type NotebookAction = "read" | "edit_cell" | "add_cell" | "delete_cell" | "execute";
 
 export interface NotebookInput {
   action: NotebookAction;
@@ -85,5 +90,97 @@ export function runNotebookTool(input: NotebookInput, root = lockedRepo().path):
     writeFileSync(loc.abs, JSON.stringify(nb, null, 2) + "\n", "utf8");
     return `Deleted cell ${idx} from ${loc.clean}.`;
   }
+  if (input.action === "execute") {
+    return "Use runNotebookToolAsync for notebook execution.";
+  }
   return `Unknown notebook action: ${String(input.action)}`;
+}
+
+const JUPYTER_EXEC_PY = `
+import json, sys, queue
+from jupyter_client import KernelManager
+
+nb_path = sys.argv[1]
+target_idx = int(sys.argv[2]) if len(sys.argv) > 2 and sys.argv[2] != "-1" else -1
+with open(nb_path, "r", encoding="utf-8") as f:
+    nb = json.load(f)
+
+km = KernelManager(kernel_name="python3")
+km.start_kernel()
+kc = km.client()
+kc.start_channels()
+kc.wait_for_ready(timeout=20)
+
+summaries = []
+try:
+    for idx, cell in enumerate(nb.get("cells", [])):
+        if cell.get("cell_type") != "code":
+            continue
+        if target_idx >= 0 and idx != target_idx:
+            continue
+        src = "".join(cell.get("source", [])) if isinstance(cell.get("source"), list) else str(cell.get("source", ""))
+        msg_id = kc.execute(src)
+        outputs = []
+        exec_count = None
+        while True:
+            msg = kc.get_iopub_msg(timeout=30)
+            if msg.get("parent_header", {}).get("msg_id") != msg_id:
+                continue
+            mtype = msg.get("msg_type")
+            content = msg.get("content", {})
+            if mtype == "execute_input":
+                exec_count = content.get("execution_count")
+            elif mtype == "stream":
+                outputs.append({"output_type": "stream", "name": content.get("name", "stdout"), "text": content.get("text", "")})
+            elif mtype in ("execute_result", "display_data"):
+                outputs.append({"output_type": mtype, "data": content.get("data", {}), "metadata": content.get("metadata", {})})
+            elif mtype == "error":
+                outputs.append({"output_type": "error", "ename": content.get("ename", "Error"), "evalue": content.get("evalue", ""), "traceback": content.get("traceback", [])})
+            elif mtype == "status" and content.get("execution_state") == "idle":
+                break
+        cell["outputs"] = outputs
+        if exec_count is not None:
+            cell["execution_count"] = exec_count
+        rendered = []
+        for o in outputs:
+            if o["output_type"] == "stream":
+                rendered.append(o["text"].rstrip())
+            elif o["output_type"] in ("execute_result", "display_data"):
+                rendered.append(str(o.get("data", {}).get("text/plain", "[rich output]")))
+            elif o["output_type"] == "error":
+                rendered.append(f"{o['ename']}: {o['evalue']}")
+        summaries.append(f"[Cell {idx}]\\n" + ("\\n".join(rendered) if rendered else "(no output)"))
+finally:
+    kc.stop_channels()
+    km.shutdown_kernel(now=True)
+
+with open(nb_path, "w", encoding="utf-8") as f:
+    json.dump(nb, f, indent=2)
+    f.write("\\n")
+
+print("\\n---\\n".join(summaries) if summaries else "No code cells executed.")
+`;
+
+/** Async notebook tool that also supports live Jupyter kernel execution (`action: "execute"`). */
+export async function runNotebookToolAsync(
+  input: NotebookInput,
+  root = lockedRepo().path,
+): Promise<string> {
+  if (input.action !== "execute") return runNotebookTool(input, root);
+  const loc = resolveLockedPath(input.path, root);
+  if (!loc) return "Rejected: path must stay inside the locked repo.";
+  if (!loc.clean.endsWith(".ipynb")) return "Rejected: target file must end with .ipynb.";
+  if (!existsSync(loc.abs)) return `Notebook not found: ${loc.clean}`;
+  const idx = input.cellIndex != null ? Math.floor(Number(input.cellIndex)) : -1;
+  const pythonBin = process.platform === "win32" ? "python" : "python3";
+  try {
+    const { stdout, stderr } = await execFileAsync(
+      pythonBin,
+      ["-c", JUPYTER_EXEC_PY, loc.abs, String(idx)],
+      { cwd: dirname(loc.abs), timeout: 45_000, windowsHide: true },
+    );
+    return (stdout || stderr || "Executed.").trim().slice(0, 12_000);
+  } catch (err) {
+    return `Notebook execution failed: ${err instanceof Error ? err.message : String(err)}`;
+  }
 }

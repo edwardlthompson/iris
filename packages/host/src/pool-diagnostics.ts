@@ -1,13 +1,14 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
 
-function binPath(root: string, name: string): string | null {
-  const ext = process.platform === "win32" ? ".cmd" : "";
-  const candidate = join(resolve(root), "node_modules", ".bin", `${name}${ext}`);
+// Windows refuses to start .cmd shims through execFile (spawn EINVAL), so the
+// JavaScript entry point of each package is run with this Node binary instead.
+function jsEntry(root: string, pkg: string, bin: string): string | null {
+  const candidate = join(resolve(root), "node_modules", pkg, "bin", bin);
   return existsSync(candidate) ? candidate : null;
 }
 
@@ -23,13 +24,75 @@ function findNearestTsconfig(absPath: string, absRoot: string): string | null {
   return null;
 }
 
-/** Fast post-edit syntax / bundle / typecheck diagnostics for JS and TS files. */
+// Parses the file without running it and without writing __pycache__.
+const PY_PARSE = "import ast,sys; ast.parse(open(sys.argv[1], encoding='utf-8').read(), sys.argv[1])";
+
+/** True for the file types that runPostEditDiagnostics can check. */
+export function hasDiagnosticsCheck(absPath: string): boolean {
+  return /\.(?:m?js|tsx?|mts|cts|py)$/i.test(absPath);
+}
+
+/** The first Python on PATH runs the parse. No Python installed means no check, not an error. */
+async function pythonSyntax(absPath: string): Promise<string> {
+  for (const exe of ["python", "python3"]) {
+    try {
+      await execFileAsync(exe, ["-c", PY_PARSE, absPath], {
+        windowsHide: true,
+        timeout: 3_000,
+      });
+      return "";
+    } catch (err) {
+      const e = err as { stderr?: string; message?: string; code?: string | number };
+      // ENOENT, or the Windows Store stub's exit code 9009: try the next name.
+      if (e.code === "ENOENT" || e.code === 9009) continue;
+      return `\n⚠ Python syntax check failed:\n${(e.stderr || e.message || String(err)).trim().slice(0, 500)}`;
+    }
+  }
+  return "";
+}
+
+/** Runs tsc over one project. `finished` is false when the run was cut short or never started. */
+async function runTsc(
+  tsc: string,
+  cfg: string,
+  cwd: string,
+): Promise<{ finished: boolean; listing: string; output: string }> {
+  try {
+    const { stdout, stderr } = await execFileAsync(
+      process.execPath,
+      [tsc, "--noEmit", "-p", cfg, "--pretty", "false", "--listFiles"],
+      { cwd, windowsHide: true, timeout: 12_000, maxBuffer: 4_000_000 },
+    );
+    return { finished: true, listing: stdout, output: `${stdout}\n${stderr}` };
+  } catch (err) {
+    const e = err as {
+      stdout?: string;
+      stderr?: string;
+      killed?: boolean;
+      signal?: string | null;
+      code?: unknown;
+    };
+    // A run stopped by the timeout, or one that never started (a string code such as ENOENT), proves nothing.
+    if (e.killed || e.signal || typeof e.code === "string") return { finished: false, listing: "", output: "" };
+    const stdout = e.stdout || "";
+    return { finished: true, listing: stdout, output: `${stdout}\n${e.stderr || ""}` };
+  }
+}
+
+/** True when tsc's --listFiles output names the file, which means a project type-checks it. */
+function listsFile(listing: string, absPath: string): boolean {
+  const want = resolve(absPath).replace(/\\/g, "/").toLowerCase();
+  return listing.split(/\r?\n/).some((line) => line.trim().replace(/\\/g, "/").toLowerCase() === want);
+}
+
+/** Fast post-edit syntax / bundle / typecheck diagnostics for JS, TS and Python files. */
 export async function runPostEditDiagnostics(
   relPath: string,
   absPath: string,
   root: string,
 ): Promise<string> {
   const absRoot = resolve(root);
+  if (/\.py$/i.test(absPath)) return pythonSyntax(absPath);
   if (/\.(?:m?js)$/i.test(absPath)) {
     try {
       await execFileAsync(process.execPath, ["--check", absPath], {
@@ -41,13 +104,13 @@ export async function runPostEditDiagnostics(
       return `\n⚠ Syntax check failed:\n${(e.stderr || e.message || String(err)).trim().slice(0, 500)}`;
     }
     if (relPath.replace(/\\/g, "/").startsWith("apps/phone/www/")) {
-      const esbuild = binPath(absRoot, "esbuild");
+      const esbuild = jsEntry(absRoot, "esbuild", "esbuild");
       const bootEntry = join(absRoot, "apps/phone/www/boot.js");
       if (esbuild && existsSync(bootEntry)) {
         try {
           await execFileAsync(
-            esbuild,
-            [bootEntry, "--bundle", "--format=esm", "--platform=browser", "--log-level=error"],
+            process.execPath,
+            [esbuild, bootEntry, "--bundle", "--format=esm", "--platform=browser", "--log-level=error"],
             { cwd: absRoot, windowsHide: true, timeout: 8_000, maxBuffer: 4_000_000 },
           );
         } catch (err) {
@@ -60,27 +123,22 @@ export async function runPostEditDiagnostics(
   }
 
   if (/\.(?:ts|tsx|mts|cts)$/i.test(absPath) && !/\.test\.ts$/i.test(absPath)) {
-    const tsc = binPath(absRoot, "tsc");
+    const tsc = jsEntry(absRoot, "typescript", "tsc");
     const cfg = findNearestTsconfig(absPath, absRoot);
-    if (tsc && cfg) {
-      try {
-        await execFileAsync(tsc, ["--noEmit", "-p", cfg, "--pretty", "false"], {
-          cwd: absRoot,
-          windowsHide: true,
-          timeout: 12_000,
-          maxBuffer: 1_000_000,
-        });
-      } catch (err) {
-        const e = err as { stdout?: string; stderr?: string };
-        const allLines = `${e.stdout || ""}\n${e.stderr || ""}`
-          .split(/\r?\n/)
-          .filter((l) => l.includes("error TS"));
-        const normRel = relPath.replace(/\\/g, "/");
-        const relevant = allLines.filter((l) => l.replace(/\\/g, "/").includes(normRel));
-        const shown = (relevant.length ? relevant : allLines).slice(0, 12);
-        if (shown.length) return `\n⚠ TypeScript diagnostics:\n${shown.join("\n")}`;
-      }
+    const normRel = relPath.replace(/\\/g, "/");
+    // Each skip says so, so a clean result is never mistaken for a checked file.
+    if (!tsc) return "\n⚠ TypeScript check skipped: TypeScript is not installed in this repo.";
+    if (!cfg) return `\n⚠ TypeScript check skipped: no tsconfig.json above ${normRel}.`;
+    const run = await runTsc(tsc, cfg, absRoot);
+    if (!run.finished) return `\n⚠ TypeScript check did not finish for ${normRel}.`;
+    if (!listsFile(run.listing, absPath)) {
+      const nearest = relative(absRoot, cfg).replace(/\\/g, "/");
+      return `\n⚠ TypeScript check skipped: no tsconfig project lists ${normRel} (nearest: ${nearest}).`;
     }
+    const lines = run.output.split(/\r?\n/).filter((l) => l.includes("error TS"));
+    const relevant = lines.filter((l) => l.replace(/\\/g, "/").includes(normRel));
+    const shown = (relevant.length ? relevant : lines).slice(0, 12);
+    if (shown.length) return `\n⚠ TypeScript diagnostics:\n${shown.join("\n")}`;
   }
   return "";
 }

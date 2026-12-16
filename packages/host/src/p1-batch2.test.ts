@@ -38,7 +38,8 @@ describe("P1 remaining 6 items", () => {
       expect(listTurnSnapshots()[0]?.toolName).toBe("edit_file");
 
       writeFileSync(join(dir, "a.txt"), "two\n", "utf8");
-      const commit = await autoCommitVerifiedEdit(dir, "feat: update a.txt");
+      // A commit takes only the files the turn changed (A-055); the owner's other changes stay uncommitted.
+      const commit = await autoCommitVerifiedEdit(dir, "feat: update a.txt", ["a.txt"]);
       expect(commit.ok).toBe(true);
       const undo = await undoLastIrisCommit(dir);
       expect(undo.ok).toBe(true);

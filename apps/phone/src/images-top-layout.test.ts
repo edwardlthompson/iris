@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 const www = join(dirname(fileURLToPath(import.meta.url)), "..", "www");
 const tab = readFileSync(join(www, "images-tab.js"), "utf8");
+const studioUi = readFileSync(join(www, "image-studio-ui.js"), "utf8");
 const css = readFileSync(join(www, "css", "images-tab.css"), "utf8");
 
 // The static markup the tab draws into its root: from the template's start to its closing backtick.
@@ -31,7 +32,7 @@ describe("the Images tab's upper part", () => {
 
   it("keeps every element id the tab reads, so no control goes missing", () => {
     const read = [...tab.matchAll(/\$\("([A-Za-z0-9_-]+)"\)/g)].map((m) => m[1]);
-    const missing = [...new Set(read)].filter((id) => !template.includes(`id="${id}"`));
+    const missing = [...new Set(read)].filter((id) => !template.includes(`id="${id}"`) && !studioUi.includes(`id="${id}"`));
     expect(missing).toEqual([]);
   });
 

@@ -55,6 +55,8 @@ export type BotThreadEntry = {
   thinking?: string | undefined;
   /** The turn's feed lines (route note, sent text, sessions, turn complete), shown above the reply. */
   activity?: BotActivityItem[] | undefined;
+  /** User thumbs feedback on a bot reply. */
+  vote?: "up" | "down" | undefined;
   at: number;
 };
 
@@ -156,4 +158,87 @@ export function clearBotThread(botId: string): void {
   } catch {
     /* ignore */
   }
+}
+
+/** Set or clear a thumbs up/down vote on a bot thread entry by index (within the last 1000 entries). */
+export function setBotThreadVote(
+  botId: string,
+  idx: number,
+  vote: "up" | "down" | null,
+): BotThreadEntry[] {
+  const file = threadFile(botId);
+  if (!existsSync(file)) return [];
+  try {
+    const raw = readFileSync(file, "utf8").split(/\r?\n/).filter(Boolean);
+    const start = Math.max(0, raw.length - 1000);
+    const entries = raw
+      .slice(start)
+      .map((l) => {
+        try {
+          return JSON.parse(l) as BotThreadEntry;
+        } catch {
+          return null;
+        }
+      })
+      .filter((x): x is BotThreadEntry => x !== null);
+    if (idx < 0 || idx >= entries.length) return entries;
+    const entry = { ...entries[idx]! };
+    if (vote === "up" || vote === "down") entry.vote = vote;
+    else delete entry.vote;
+    entries[idx] = entry;
+    const preserved = raw.slice(0, start);
+    const nextLines = [...preserved, ...entries.map((e) => JSON.stringify(e))];
+    writeFileSync(file, nextLines.length ? `${nextLines.join("\n")}\n` : "", "utf8");
+    return entries;
+  } catch {
+    return readBotThread(botId, 1000);
+  }
+}
+
+export type BotThreadSearchHit = {
+  id: string;
+  botId: string;
+  title: string;
+  project: string;
+  snippet: string;
+  ts: number;
+};
+
+/**
+ * Search across all saved bot threads for matching bot names, folders, or message text.
+ * Returns one hit per matching bot (with the most recent matching snippet).
+ */
+export function searchBotThreads(
+  bots: Array<{ id: string; name: string; folder?: string }>,
+  query: string,
+  maxHits = 30,
+): BotThreadSearchHit[] {
+  const q = String(query ?? "").trim().toLowerCase();
+  const hits: BotThreadSearchHit[] = [];
+  for (const bot of bots) {
+    const entries = readBotThread(bot.id, 500);
+    const metaMatch = !q || bot.name.toLowerCase().includes(q) || (bot.folder ?? "").toLowerCase().includes(q);
+    let matchedEntry: BotThreadEntry | undefined;
+    for (let i = entries.length - 1; i >= 0; i -= 1) {
+      const e = entries[i]!;
+      if (q && String(e.text ?? "").toLowerCase().includes(q)) {
+        matchedEntry = e;
+        break;
+      }
+    }
+    if (!metaMatch && !matchedEntry) continue;
+    const sample = matchedEntry ?? entries[entries.length - 1];
+    const rawText = String(sample?.text ?? "").replace(/\s+/g, " ").trim();
+    const snippet = rawText.length > 120 ? `${rawText.slice(0, 117)}...` : rawText;
+    hits.push({
+      id: `bot:${bot.id}`,
+      botId: bot.id,
+      title: `🤖 ${bot.name}`,
+      project: bot.folder || "Bot",
+      snippet,
+      ts: sample?.at ?? 0,
+    });
+    if (hits.length >= maxHits) break;
+  }
+  return hits;
 }

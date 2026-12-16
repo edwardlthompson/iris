@@ -24,7 +24,7 @@ export function showGlobalSearchSheet(threads = [], onSelect) {
     const hits = threads
       .filter((t) => {
         if (!needle) return true;
-        const hay = `${t.title || ""} ${t.name || ""} ${(t.messages || []).map((m) => m.text || m.t || "").join(" ")}`.toLowerCase();
+        const hay = `${t.title || ""} ${t.name || ""} ${t.snippet || ""} ${t.searchText || ""} ${(t.messages || []).map((m) => m.text || m.t || "").join(" ")}`.toLowerCase();
         return hay.includes(needle);
       })
       .slice(0, 20);
@@ -32,7 +32,7 @@ export function showGlobalSearchSheet(threads = [], onSelect) {
       ? hits
           .map(
             (t) =>
-              `<button type="button" class="opt" data-pick-thread="${esc(t.id)}">${esc(t.title || t.name || t.id)}</button>`,
+              `<button type="button" class="opt" data-pick-thread="${esc(t.id)}">${esc(t.title || t.name || t.id)}${t.snippet ? `<br><span class="hint">${esc(t.snippet)}</span>` : ""}</button>`,
           )
           .join("")
       : `<p class="hint">No matching threads.</p>`;

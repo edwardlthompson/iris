@@ -1,11 +1,20 @@
 import { homedir } from "node:os";
 import { newTurnClock } from "./turn-clock.js";
 import type { BotAttachment, BotAttempt, BotTiming } from "./bot-threads.js";
-import { botFilesDir } from "./bot-memory.js";
+import {
+  botFilesDir,
+  formatBotConversationHistory,
+  readBotMemory,
+  recordBotTurnMemory,
+} from "./bot-memory.js";
+import { readBotThread } from "./bot-threads.js";
 import { saveBotReplyFiles } from "./bot-file-saves.js";
 import { createLogger } from "./logger.js";
 import { resolveBotChatPolicy } from "./bot-chat-prefs.js";
-import { botApproval } from "./bots-schedules.js";
+import { botApproval, saveBot } from "./bots-schedules.js";
+import { autoPermitBotForTurn } from "./bot-self-permit.js";
+import { runConnectorTool } from "./connectors/tools.js";
+import { formatUserProfilePrompt, learnFromUserMessage } from "./user-profile.js";
 import { smartTriagePrompt } from "./smart-triage.js";
 import { classifyStage1 } from "@iris/router";
 import { botRouteTier } from "./bot-route.js";
@@ -70,14 +79,26 @@ export const NO_REPO_REASON =
  * route that answers (the pool, Venice, the subscription legs and Ollama) gets it the same way.
  */
 export async function runBotTurn(opts: BotTurnOpts): Promise<BotTurnResult> {
+  const effectiveBot = opts.askedBy
+    ? opts.bot
+    : autoPermitBotForTurn(opts.bot, opts.text, (updated) => {
+        try {
+          saveBot(updated);
+        } catch {
+          // ignore persistence errors during unit tests with synthetic bot ids
+        }
+      });
+  const effectiveOpts: BotTurnOpts = { ...opts, bot: effectiveBot };
   // A free bot reaches only the repos ticked in its settings (all of them when none were saved). A codebot is not filtered
   // here: it is already locked to its one repo.
-  const repoList = botRunsFree(opts.bot, Boolean(opts.scheduled)) ? opts.bot.repoAccess : undefined;
+  const repoList = botRunsFree(effectiveBot, Boolean(opts.scheduled))
+    ? effectiveBot.repoAccess
+    : undefined;
   // A Repo Agent edits another local repo only when its "Edit other repos" setting is on. Every other turn keeps the lock.
-  const editOther = botMayEditOtherRepos(opts.bot);
+  const editOther = botMayEditOtherRepos(effectiveBot);
   const activity: BotActivityItem[] = [];
   const raw = await runWithRepoAccess(repoList, () =>
-    runWithEditOtherRepos(editOther, () => runBotTurnOnce(opts, activity)),
+    runWithEditOtherRepos(editOther, () => runBotTurnOnce(effectiveOpts, activity)),
   );
   if (!raw.ok) return raw;
   // The feed ends with the same turn-complete line the coding chat shows.
@@ -142,7 +163,13 @@ async function runBotTurnOnce(
   // A free bot runs at its own saved level, never Chat's: Chat's Turbo must not unlock a bot saved as Ask.
   // A bot that answers another bot only ever asks, so it never writes. A codebot keeps Chat's level as before.
   const { approval, named, disabledTiers } = resolveBotChatPolicy(bot);
-  const botLevel = free ? (peer ? "ask" : botApproval(bot)) : approval;
+  const botLevel = free
+    ? peer
+      ? "ask"
+      : botApproval(bot)
+    : !peer && bot.approval === "turbo"
+      ? "turbo"
+      : approval;
   // The folder a CLI leg runs in. A free bot runs where every repo it reaches can be reached, or the home folder.
   const cliCwd = free
     ? (repoRootFor(readRepos.map((r) => r.path)) ?? homedir())
@@ -170,13 +197,41 @@ async function runBotTurnOnce(
         disabledTiers,
       })
     : null;
-  const promptText = botPrompt(
+  let promptText = botPrompt(
     bot,
     coding ? coding.sentText : opts.text,
     opts.askedBy,
     readRepos,
     botLevel === "turbo",
   );
+  if (!opts.askedBy && !process.env.VITEST) {
+    if (!opts.scheduled) {
+      try {
+        learnFromUserMessage(opts.text);
+      } catch {
+        // ignore profile write errors
+      }
+    }
+    const profileBlock = formatUserProfilePrompt();
+    const historyBlock = formatBotConversationHistory(readBotThread(bot.id, 40), opts.text);
+    const memoryBlock = readBotMemory(bot.id);
+    const ctxParts: string[] = [profileBlock];
+    if (memoryBlock) ctxParts.push(`[Persistent Bot Memory (${bot.id})]\n${memoryBlock}`);
+    if (historyBlock) ctxParts.push(`[Recent Conversation & Schedule History]\n${historyBlock}`);
+    if (ctxParts.length > 0) {
+      promptText = `${ctxParts.join("\n\n")}\n\n[Current Request]\n${promptText}`;
+    }
+  }
+  if (
+    /\b(thunderbird|mail_search|calendar_events)\b/i.test(`${bot.systemPrompt || ""}\n${opts.text}`) &&
+    !process.env.VITEST
+  ) {
+    const [tbCal, tbMail] = await Promise.all([
+      runConnectorTool("calendar_events", { source: "thunderbird", days: 7 }).catch(() => ""),
+      runConnectorTool("mail_search", { query: "", limit: 10 }).catch(() => ""),
+    ]);
+    promptText += `\n\n[Live Thunderbird Snapshot]\nCalendar (next 7 days):\n${tbCal || "(none)"}\n\nRecent Thunderbird Mail (newest first):\n${tbMail || "(none)"}`;
+  }
   if (coding) {
     // The Stage 1 explanation, one line each, as the coding chat shows it.
     for (const line of coding.stageLines?.length ? coding.stageLines : [coding.note]) {
@@ -239,7 +294,7 @@ async function runBotTurnOnce(
   const cloudCands = rawCandidates.filter((c) => !isLocalCand(c));
   const localCands = rawCandidates.filter((c) => isLocalCand(c));
   // A scheduled run on cloud uses its one cloud path and no other model (BUILD_PLAN #27).
-  const steps = botSteps({
+  const rawSteps = botSteps({
     cloudPath: opts.cloudPath?.id,
     rungs: coding?.rungs,
     rungIndex: coding?.rungIndex,
@@ -247,6 +302,18 @@ async function runBotTurnOnce(
     otherCands: [...cloudCands],
     venice: VENICE_LAST_RESORT,
   });
+  const needsConnectorTools =
+    bot.mode === "chat" &&
+    /\b(calendar_events|mail_search|thunderbird|gmail_search|linear_|notion_|mcp_http_|bot_configure_self)\b/i.test(
+      `${bot.systemPrompt || ""}\n${opts.text}`,
+    );
+  const steps = needsConnectorTools
+    ? [
+        ...rawSteps.filter((st) => st.kind !== "cli" && !(st.kind === "pool" && isLocalCand(st.cand))),
+        ...rawSteps.filter((st) => st.kind === "cli"),
+        ...rawSteps.filter((st) => st.kind === "pool" && isLocalCand(st.cand)),
+      ]
+    : rawSteps;
   const cliInSteps = steps.some((st) => st.kind === "cli");
   const stepLabel = (st: BotStep): string => botStepLabel(st);
   // Show the model before the first call goes out, so the phone can name it while routing and the first call start.
@@ -288,9 +355,10 @@ async function runBotTurnOnce(
       if (bot.localOnly) continue;
       const alias = step.leg === "claude" ? claudeAliasOf(step.model) : undefined;
       activity.push({ kind: "start", model: stepLabel(step), at: Date.now() });
+      const cliPrompt = `${promptText}\n\n[Iris Connector CLI Bridge: To run calendar_events, mail_search, linear_issues, notion_search, or other Iris connector tools from this CLI session, execute: node "C:/Users/edwar/Iris/packages/host/dist/connector-cli.js" <toolName> '<jsonArgs>']`;
       const cliOut = await tryBotCliFallback({
         botId: bot.id,
-        prompt: promptText,
+        prompt: cliPrompt,
         cwd: cliCwd,
         level: botLevel,
         tier,
@@ -318,10 +386,11 @@ async function runBotTurnOnce(
     const model = cand.replace(/^pool:/, "");
     activity.push({ kind: "start", model, at: attemptStart });
     let attemptFirst: number | undefined;
+    if (opts.signal?.aborted) return { ok: false, error: "Stopped." };
     try {
       // A free bot has the full toolset, so its profile does not narrow it. A bot answering another bot stays chat-only.
       const prof = resolveBotProfileTools(free && !peer ? "full" : bot.profile, bot.webSearch);
-      out = await runPoolTurn(promptText, cand, {
+      const turnPromise = runPoolTurn(promptText, cand, {
         // Turbo acts without asking, at the bot's own level. A bot answering another bot never runs in it.
         turbo: botLevel === "turbo" && !peer,
         approval: botLevel,
@@ -332,7 +401,7 @@ async function runBotTurnOnce(
         repoRoot: pinned?.root,
         webTools: bot.webSearch !== false,
         chatKey: opts.askedBy ? undefined : `bot:${bot.id}`,
-        botMemoryId: bot.mode === "chat" ? bot.id : undefined,
+        botMemoryId: bot.id,
         holdForApproval: opts.holdForApproval,
         botTools,
         images: opts.images,
@@ -363,10 +432,20 @@ async function runBotTurnOnce(
         turnLimit: capMs === undefined ? undefined : { clock, limitMs: capMs },
         noTokenMs: index < steps.length - 1 ? NO_TOKEN_MS : undefined,
       });
+      out = opts.signal
+        ? await Promise.race([
+            turnPromise,
+            new Promise<never>((_, rej) => {
+              if (opts.signal!.aborted) rej(new Error("Stopped."));
+              else opts.signal!.addEventListener("abort", () => rej(new Error("Stopped.")), { once: true });
+            }),
+          ])
+        : await turnPromise;
       attempts.push({ model, ok: true, ms: Date.now() - attemptStart });
       if (attemptFirst !== undefined) noteFirstToken(model, attemptFirst);
       break;
     } catch (err) {
+      if (opts.signal?.aborted) return { ok: false, error: "Stopped." };
       lastErr = err instanceof Error ? err.message : String(err);
       const refusal = err instanceof PoolHttpError ? err : null;
       attempts.push({
@@ -389,10 +468,11 @@ async function runBotTurnOnce(
         });
     }
   }
-  if (!out && !cliInSteps && !bot.localOnly && !bot.model && !opts.cloudPath) {
+  if (!out && !bot.localOnly && !bot.model && !opts.cloudPath) {
+    const cliPrompt = `${promptText}\n\n[Iris Connector CLI Bridge: To run calendar_events, mail_search, linear_issues, notion_search, or other Iris connector tools from this CLI session, execute: node "C:/Users/edwar/Iris/packages/host/dist/connector-cli.js" <toolName> '<jsonArgs>']`;
     const cliOut = await tryBotCliFallback({
       botId: bot.id,
-      prompt: promptText,
+      prompt: cliPrompt,
       cwd: cliCwd,
       level: botLevel,
       tier,
@@ -427,6 +507,17 @@ async function runBotTurnOnce(
   }
   if (out) {
     const citedText = appendVerifiedCitations(out.text, out.steps);
+    if (!opts.askedBy && !process.env.VITEST) {
+      try {
+        recordBotTurnMemory(bot.id, {
+          prompt: opts.text,
+          reply: citedText,
+          model: out.model,
+        });
+      } catch {
+        // ignore memory write failures
+      }
+    }
     recordBotSpend(bot.id, out.usage.costUsd);
     recordCostEntry({
       ts: Date.now(),

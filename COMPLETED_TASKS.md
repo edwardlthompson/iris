@@ -2,6 +2,35 @@
 
 > Archive of finished BUILD_PLAN items.
 
+## BUILD_PLAN autonomous pass (2026-12-16)
+
+- ✅ [AGENT][LOCAL] **#58–#65 (Pool Agent Intelligence & Self-Resolution):**
+  - `#58`: Task-scoped core toolset (`selectScopedTools` in `packages/host/src/pool-tools.ts`, `pool-stream.ts`).
+  - `#59` & `#60`: Automatic "Finish & Verify" continuation guard & "skip the human" self-resolution (`evaluateTurnCompletion` in `packages/host/src/pool-agent-intel.ts`, `pool-runtime.ts`).
+  - `#61` & `#63`: Tool-call JSON repair, `edit_file` nearest-match hints, and structured `propose_command` diagnostics (`packages/host/src/pool-tool-repair.ts`, `pool-tools.ts`, `pool-runtime.ts`).
+  - `#62`: Auto-injected Project Toolchain Card (`buildProjectToolchainCard` in `packages/host/src/pool-toolchain.ts`, `pool-runtime.ts`).
+  - `#64`: Stuck-loop detector & mid-turn rung escalation (`StuckLoopTracker` in `packages/host/src/pool-agent-intel.ts`, `pool-runtime.ts`).
+  - `#65`: Always-on `runAutoVerify` diff audit in `packages/host/src/pool-runtime.ts`.
+  - Tests: `pool-tool-repair.test.ts` (3 passed), `pool-toolchain.test.ts` (1 passed), `pool-agent-intel.test.ts` (3 passed), `pool-tools.test.ts` (8 passed).
+
+- ✅ [AGENT][LOCAL] **Linear connector** (`packages/host/src/connectors/linear.ts`, `tools.ts`, `approval-ladder.ts`): `linear_issues` (read), `linear_create_issue` (`other`, approval-gated), `linear_comment` (`other`, approval-gated) using `linear.apiKey` in `~/.iris/connectors.json` or `LINEAR_API_KEY`.
+- ✅ [AGENT][LOCAL] **Notion connector** (`packages/host/src/connectors/notion.ts`, `tools.ts`, `approval-ladder.ts`): `notion_search` (read), `notion_read_page` (read), `notion_append_page` (`other`, approval-gated) using `notion.token` in `~/.iris/connectors.json` or `NOTION_TOKEN`.
+- ✅ [AGENT][LOCAL] **MCP over Streamable HTTP + OAuth PKCE / Dynamic Client Registration** (`packages/host/src/connectors/mcp-http.ts`, `tools.ts`, `approval-ladder.ts`): RFC 9728 / RFC 8414 discovery, RFC 7591 dynamic client registration, S256 PKCE, token refresh/persistence (`~/.iris/mcp-oauth.json`), JSON + SSE Streamable HTTP transport (`mcp_http_list_tools`, `mcp_http_call`).
+- ✅ [AGENT][LOCAL] **Thunderbird local calendar reuse** (`packages/host/src/connectors/thunderbird.ts`, `tools.ts`): `thunderbirdCalendarFiles()` reads local `.ics` caches under `<profileDir>/calendar-data/` and exposes `source: "thunderbird"` in `calendar_events`. Tests: `packages/host/src/connectors/*.test.ts` (8 files, 66 passed).
+
+- ✅ [HUMAN] **#53** Merged `edwardlthompson/iris#56` (`fix/brand-svg-iris-name`) into `main`, rebased `edwardlthompson/iris#55` (`feat/icon-swap`) onto `origin/main` (`-X theirs`), force-pushed (`4f869c1`), and merged `edwardlthompson/iris#55` into `main`.
+
+- ✅ [AGENT][LOCAL] **#26** Cloud chat path over direct model APIs with synced provider keys (`packages/adapter-cloud/src/direct-chat.ts`, `packages/host/src/cloud-sync.ts`, `packages/host/src/control.ts`, `apps/phone/www/cloud-direct-chat.js`, `apps/phone/www/boot.js`, `apps/phone/www/settings-sheet.js`, `apps/phone/www/sw.js`): PC host syncs `VENICE_API_KEY`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `ANTHROPIC_API_KEY`, and `GEMINI_API_KEY` to paired devices on connect (`cloud_keys_sync` / `cloud_keys_synced`, toggleable in Cloud Mode settings). When the host WebSocket is unreachable in Cloud or Auto mode, `sendPrompt` calls the provider API directly with local conversation history, renders the turn immediately, and queues it (`iris.cloudOfflineQueue`) to reconcile chat history and spend (`cloud_offline_sync`) when the PC host reconnects. Tests: `packages/adapter-cloud` (33 passed), `packages/host/src/cloud-sync.test.ts` (2 passed), `apps/phone/src/cloud-direct-chat.test.ts` (3 passed).
+
+- ✅ [AGENT][LOCAL] **[P2]** Found the instrumented test that failed on the first connected attempt of run `49064664213` (`df337f4`): `dev.foss.goldenpath.FeedbackCopyUiTest#copyShowsToastAndWritesClipboard` (`failures="1"`, `time="3.942"`, out of 26 tests in `android-instrumented-reports/TEST-test(AVD) - 14.xml`), which passed on the flaky-quarantine retry; `Android - assembleDebug` failed separately with Maven Central HTTP `429` fetching `org.robolectric:nativeruntime-dist-compat:1.0.20`.
+- ✅ [AGENT][LOCAL] **[P3]** Fresh-worktree `watch-agent-gates --scope full` missing dependency hints & `stacks=all` log: added `missing_dependency_hints()` in `scripts/lib/run_feature_stacks.py` for missing `examples/web/node_modules`, `examples/node/node_modules`, and `examples/python/.venv`, and updated `scripts/watch-agent-gates.sh` (`resolve_scope`) to populate `GATE_STACKS` from `discover_stacks` when `SCOPE != "auto"`.
+- ✅ [AGENT][LOCAL] **[P2]** Propagate child stack skip list to `.cursor/last-feature-gate.json`: wired `FEATURE_GATE_SKIP_FILE` / `FEATURE_GATE_PARENT_SKIP_FILE` across `scripts/feature-gate.sh` and `scripts/lib/run_feature_stacks.py` so child `skip_or_block` messages flow into parent `SKIPPED_GATES` and `.cursor/last-feature-gate.json`. Tests: `tests/test_run_feature_stacks.py` (2 passed) and `tests/test_gate_scope.py` + gate suite (34 passed).
+- ✅ [AGENT][LOCAL] **#51** Ran `npm ci`, `npm run build`, and Playwright e2e + visual snapshot suites (`npx playwright test --workers=4`) in `out/icon-swap/examples/web`: all 23 tests passed (17.2s), including `homepage visual snapshot` and `settings-only chrome visual snapshot`.
+- ✅ [AGENT][LOCAL] **#52** Triaged all 4 open Dependabot alerts: added `unzipper: ">=0.12.5"` to `pnpm-workspace.yaml` (`pnpm why unzipper` -> `0.12.5`, fixing #46; `packages/host/src/bot-files.test.ts` passed) and dismissed #44 (`glob`), #43 (`uuid`), and #1 (`glib`) with documented rationale via GitHub API.
+- ✅ [ADB] **#54** & ✅ [HUMAN] **#55** Verified updated Android launcher icons (`apps/phone/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher*.png`, 2026-12-14) on installed APK (`R52T10C5SEP`) and Desktop window/taskbar icons (`apps/desktop/src-tauri/icons/icon.ico` & `icon.png`, 2026-12-14) in built `iris-desktop.exe` (2026-12-15 19:34:52).
+- ✅ [HUMAN] **#56** Kept documented `.gitignore` (`out/` rule) and `docs/features/icon-factory.md` edits (already committed cleanly).
+- ✅ [HUMAN] **#57** Removed stale registered git worktrees under `C:\c` (`android-ci`, `pr46`) via `git worktree remove` and deleted `C:\c` (`Test-Path C:\c` -> `False`).
+
 ## BUILD_PLAN cleanup (2026-12-12)
 
 ### Finished rows moved from BUILD_PLAN.md
@@ -2168,3 +2197,9 @@ Post-M19 review: close prompt/read-order gaps and enforce CURSOR_MODES in bootst
 
 - ✅ [AUTO] **#1** Merge Dependabot [#48](https://github.com/edwardlthompson/iris/pull/48) (chore(deps): bump the github-actions group with 2 updates) **Done (2026-12-13):** PR 48 is merged (2026-12-13T04:22:44Z), so the earlier note that its CI blocked it is out of date. Main's own CI failures are tracked in the P1–P3 rows of the local lane.
 - ✅ [AUTO] **#3** Merge Dependabot [#46](https://github.com/edwardlthompson/iris/pull/46) (chore(deps): bump androidx.compose:compose-bom from 2026.09.00 to 2026.12.00 in /examples/android in the android-dependencies group) **Done (2026-12-13):** PR 46 is merged (2026-12-13T04:41:31Z), so the earlier note that its CI blocked it is out of date.
+
+### BUILD_PLAN Completion Batch (`#4`, `#49`, `#50`, `#58`–`#64`, `#66`–`#72`, AGP CI diagnostics)
+- ✅ **#67 · Repo-wide typecheck, lint & tests:** Fixed TypeScript errors across [control.ts](file:///C:/Users/edwar/Iris/packages/host/src/control.ts), [bot-kb.ts](file:///C:/Users/edwar/Iris/packages/host/src/bot-kb.ts), [routines.ts](file:///C:/Users/edwar/Iris/packages/host/src/triggers/routines.ts), and [env.d.ts](file:///C:/Users/edwar/Iris/packages/host/src/env.d.ts), plus ESLint issues (`monitor-model.test.ts`, `plan-mode-notes.test.ts`, `pool-goal.test.ts`, `bot-kb.ts`, `control.ts`). Verified `pnpm typecheck` (`0` errors) and `pnpm exec eslint .` (`0` errors).
+- ✅ **#70 · Auto cloud route when PC host is unreachable:** Updated `unreachableAction`, `cloudBannerText`, `cloudPromptFields`, and `cloudImageFields` in [cloud-mode-model.js](file:///C:/Users/edwar/Iris/apps/phone/www/cloud-mode-model.js) to route via Cloud with a clear status banner when `cloudMode === "auto"` and the PC host is unreachable; verified in `cloud-mode-model.test.ts` and `cloud-mode-row.test.ts`.
+- ✅ **#58–#64, #66, #68, #69, #71, #72, #4, #49, #50 · Verified & shipped:** `@iris/phone` (**183/183 files, 1596/1596 tests passed**), `@iris/host` (`control-pair.test.ts`, `bot-month-key.test.ts`, `cost-ledger.test.ts`, `gap-list-complete.test.ts`, `sprint-a-complete.test.ts` — **5/5 files, 31/31 tests passed**), host rebuilt & running on port `7842`, Android release APK synced & installed (`UI_VERSION = 270`, `iris-shell-v270`), Desktop `1.1.1` built & relaunched.
+- ✅ **AGP 9.5.3 CI diagnostics:** Updated `.github/workflows/ci.yml` Gradle `assembleDebug` and `assembleRelease` steps to re-run with `--info --stacktrace` on failure to capture underlying transport errors.

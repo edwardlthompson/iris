@@ -54,8 +54,8 @@ export const STARTER_SKILLS: readonly StarterSkillDef[] = [
   {
     slug: "deep-researcher",
     description:
-      "Synthesize multiple sources, highlight contradictions, and link primary references.",
-    body: `# Deep Researcher\n\n1. Cross-check claims across primary documentation and multiple independent sources.\n2. Explicitly call out conflicting data or version differences.\n3. Present a concise executive summary followed by verified references.`,
+      "Plan multi-step research, cross-check primary sources, highlight contradictions, and cite references.",
+    body: `# Deep Researcher (F-008)\n\n1. Break the topic into sub-questions using a multi-step research plan.\n2. Use web_search and primary documentation; cross-check every key claim across at least two independent sources.\n3. Highlight contradictions or version differences explicitly.\n4. Present a concise executive summary followed by inline citations and verified URLs.`,
   },
   {
     slug: "daily-digest",
@@ -71,6 +71,86 @@ export const STARTER_SKILLS: readonly StarterSkillDef[] = [
     slug: "doc-writer",
     description: "Write concise, accurate READMEs, ADRs, and API docs matching actual code.",
     body: `# Doc Writer\n\n1. Document only verified file paths, flags, commands, and behaviors.\n2. Lead with a quick-start example, followed by configuration and troubleshooting.\n3. Keep prose direct and scannable with clickable links.`,
+  },
+  {
+    slug: "pptx",
+    description: "Read and build structured PowerPoint (.pptx) decks with clean slide outlines and speaker notes.",
+    body: `# PPTX Decks (F-001)\n\n1. Inspect existing .pptx decks slide-by-slide with inspect_document.\n2. Structure new decks via create_document (format: pptx) with one clear takeaway per slide, concise bullets, and speaker notes.\n3. Verify slide count, readable titles, and zero overflowing text before delivery.`,
+  },
+  {
+    slug: "pdf",
+    description: "Read, summarize, generate, and inspect PDF documents cleanly.",
+    body: `# PDF Documents (F-002)\n\n1. Extract text and metadata from existing PDFs using inspect_document.\n2. Generate clean printable reports via create_document (format: pdf) with clear headings and tables.\n3. For scanned PDFs or forms, note missing OCR/text layers explicitly rather than guessing.`,
+  },
+  {
+    slug: "xlsx",
+    description: "Read and build Excel (.xlsx) spreadsheets with structured sheets, formulas, and totals.",
+    body: `# XLSX Workbooks (F-003)\n\n1. Inspect existing .xlsx sheets and cell values using inspect_document.\n2. Build structured spreadsheets via create_document (format: xlsx) with explicit column headers, units, and summary rows.\n3. Keep numeric columns unformatted for formulas and verify totals.`,
+  },
+  {
+    slug: "docx",
+    description: "Read and author Word (.docx) documents with clear sections, tables, and action items.",
+    body: `# DOCX Documents (F-004)\n\n1. Read existing .docx files with inspect_document before editing or summarizing.\n2. Author clean Word documents via create_document (format: docx) using consistent heading hierarchy and bullet lists.\n3. Call out open questions or review comments clearly at the top.`,
+  },
+  {
+    slug: "dataviz",
+    description: "Choose the right chart type, accessible palette, and clear labels for inline SVG/Canvas visualizations.",
+    body: `# Data Visualization (F-005)\n\n1. Match chart type to the question: line for time series, bar for category comparisons, scatter for correlations, and avoid cluttered pie charts (>5 slices).\n2. Use an accessible, high-contrast palette and label axes, units, and key values directly.\n3. Emit clean inline SVG or sandboxed chart blocks.`,
+  },
+  {
+    slug: "verify-ui",
+    description: "Verify frontend changes with screenshots, console checks, and requirement matching.",
+    body: `# Verify UI (F-006)\n\n1. After editing UI files, run the scoped test/lint check first.\n2. Use verify_ui (or Iris remote) to inspect live DOM state, console errors, and layout on Desktop and Android.\n3. Confirm every requested control is visible, interactive, and matches the user ask.`,
+  },
+  {
+    slug: "local-models",
+    description: "Configure and route local LLMs (Ollama / LM Studio) as zero-cost primaries or fallbacks.",
+    body: `# Local Models (F-007)\n\n1. Check installed Ollama/LM Studio models and VRAM fit before selecting a local leg.\n2. Use local models for privacy-sensitive tasks, offline fallback, or high-volume drafts.\n3. Keep cloud frontier legs ready when complex multi-file reasoning is needed.`,
+  },
+  {
+    slug: "pr-steward",
+    description: "Monitor pull requests, inspect CI status, and triage GitHub review comments.",
+    body: `# PR Steward (F-009)\n\n1. Read PR metadata and review comments via git_helper (review_comments) or gh pr view.\n2. Group feedback by blocker vs. nit, verify each claim against local code, and propose minimal fixes.\n3. Re-run scoped checks before pushing updates.`,
+  },
+  {
+    slug: "routine-builder",
+    description: "Convert natural-language automation requests into tested cron schedules and event routines.",
+    body: `# Routine Builder (F-010)\n\n1. Parse plain-English timing into cron expressions and preview the next 3 run times.\n2. Pick the right trigger kind (schedule, watch, github, file_change, webhook, git, email).\n3. Dry-run or test the prompt once before enabling recurring execution.`,
+  },
+  {
+    slug: "simplify",
+    description: "Audit changed code for reuse, simplicity, and cost efficiency, then re-verify.",
+    body: `# Simplify (F-011)\n\n1. Inspect recent diffs for duplicated logic, deep nesting, or unnecessary abstractions.\n2. Extract small shared helpers and use early returns while preserving behavior.\n3. Run scoped tests after simplifying to guarantee zero regressions.`,
+  },
+  {
+    slug: "explain-usage",
+    description: "Explain token spend, model routing choices, and cost breakdowns in plain language.",
+    body: `# Explain Usage (F-012)\n\n1. Break down spend by repo, chat, bot, model, and tool using the cost ledger summary.\n2. Highlight top cost drivers (high-turn loops, expensive models, large context).\n3. Suggest concrete savings (Savings/Balanced caps, fast variants, or local models).`,
+  },
+  {
+    slug: "consolidate-memory",
+    description: "Merge duplicate memories, fix stale facts, and prune outdated bot or repo notes.",
+    body: `# Consolidate Memory (F-013)\n\n1. Review bot memory and repo memory entries for duplicates or contradicted facts.\n2. Merge overlapping notes into single crisp statements and delete stale entries.\n3. Keep only durable preferences, architecture facts, and recurring workflows.`,
+  },
+  {
+    slug: "skill-creator",
+    description: "Author clean SKILL.md packages, test trigger matching, and refine instructions.",
+    body: `# Skill Creator (F-014)\n\n1. Write concise YAML frontmatter (name, description with clear WHEN triggers) and actionable steps.\n2. Save under ~/.iris/skills/<slug>/SKILL.md via save_skill.\n3. Verify discovery via skills_list and test with a realistic prompt.`,
+  },
+  {
+    slug: "browser-task",
+    description: "Automate form fills and data extraction while handing logins/payments cleanly to the owner.",
+    body: `# Browser Task (F-015)\n\n1. Navigate and inspect page structure with browser_action before clicking or filling.\n2. Respect network/domain allowlists at all times.\n3. Pause and hand control to the owner whenever authentication, CAPTCHA, or payment is required.`,
+  },
+  {
+    slug: "workspace-docs",
+    description: "Read and draft across Google/Thunderbird/ICS workspace connectors with approval gates.",
+    body: `# Workspace Docs & Mail (F-016)\n\n1. Read mail, calendar events, and notes via configured workspace connectors.\n2. Summarize key action items and draft replies without sending external messages without approval.\n3. Cite message/event timestamps accurately.`,
+  },
+  {
+    slug: "computer-use",
+    description: "Inspect and drive connected Desktop/Android UI safely through Iris remote actions.",
+    body: `# Computer Use via Iris Remote (F-017)\n\n1. Prefer sanctioned Iris remote actions (ui_snapshot, ui_click, ui_fill, ui_extract) over raw OS input.\n2. Verify target node (desktop/browser vs. android) before sending actions.\n3. Never bypass permission prompts or security boundaries.`,
   },
 ];
 

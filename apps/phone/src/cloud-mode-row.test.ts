@@ -16,12 +16,11 @@ describe("cloud mode Settings row", () => {
   });
 });
 
-describe("Auto does not claim a cloud route it does not have", () => {
-  it("the hint and banner say the cloud switch is not built, and an unreachable host makes sends wait", () => {
-    expect(cloudModeHint("auto")).not.toMatch(/switches to cloud on its own/i);
-    expect(cloudModeHint("auto")).toMatch(/not built yet/);
-    expect(cloudBannerText("auto")).not.toMatch(/uses cloud agents/i);
-    expect(cloudBannerText("auto")).toMatch(/not built yet/);
-    expect(unreachableAction("auto")).toBe("wait");
+describe("Auto falls back to cloud when host is unreachable (#70)", () => {
+  it("the hint and banner describe the Cloud fallback when unreachable", () => {
+    expect(cloudModeHint("auto")).toMatch(/falls back to Cloud when unreachable/i);
+    expect(cloudBannerText("auto")).toMatch(/Cloud fallback ready/i);
+    expect(cloudBannerText("auto", true)).toMatch(/routing via Cloud/i);
+    expect(unreachableAction("auto")).toBe("cloud");
   });
 });

@@ -13,6 +13,20 @@ export function repoCommandFiles(repoPath: string): Map<string, string> {
   return files;
 }
 
+/**
+ * A prompt that names a skill by its slash name (A-073): `/release-notes v2` asks Iris to load that SKILL.md and follow
+ * it for the rest of the text. Returns null when the name is not one of the skills.
+ */
+export function skillSlashPrompt(text: string, skills: ReadonlyArray<{ name: string }>): string | null {
+  const m = /^\/([a-z0-9][a-z0-9-]*)(?:\s+([\s\S]*))?$/i.exec(String(text ?? "").trim());
+  if (!m) return null;
+  const wanted = (m[1] ?? "").toLowerCase();
+  const skill = skills.find((s) => s.name.toLowerCase() === wanted);
+  if (!skill) return null;
+  const task = (m[2] ?? "").trim();
+  return `Use the skill "${skill.name}": read its SKILL.md with load_skill, then follow it${task ? ` for this task: ${task}` : "."}`;
+}
+
 export type SlashResolution =
   | { kind: "plain" }
   | { kind: "run"; name: string; text: string }

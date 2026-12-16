@@ -1,7 +1,10 @@
 /* Images tab: one prompt box over local and cloud engines. 44px taps (docs/ux-ui-guidelines.md). */
 body.images-only footer #composerPanel,
 body.images-only footer #presenceBar,
-body.images-only #paneSplit {
+body.images-only #paneSplit,
+body.audio-only footer #composerPanel,
+body.audio-only footer #presenceBar,
+body.audio-only #paneSplit {
   display: none !important;
 }
 

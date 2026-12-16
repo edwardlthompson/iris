@@ -34,7 +34,8 @@ function askClient(method, params) {
 }
 
 async function prompt(id, params) {
-  const text = params.prompt.find((p) => p.type === "text")?.text ?? "";
+  // The host appends a profile and policy block after the user's text (blank line first). Match on the user's text only.
+  const text = (params.prompt.find((p) => p.type === "text")?.text ?? "").split("\n\n")[0];
   pendingPrompt = id;
   if (text === "hang") return;
   if (text === "media") {

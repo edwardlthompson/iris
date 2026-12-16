@@ -1441,6 +1441,32 @@ body.bots-only #paneSplit {
   font-weight: 600;
 }
 
+.planStep > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+}
+
+/* The owner's comments on a plan step (A-030, A-031) */
+.planNote {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0 4px 22px;
+  font-size: 11px;
+  opacity: 0.85;
+}
+
+.planNote > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.planNote.edit .planNoteIn {
+  flex: 1;
+  min-width: 0;
+}
+
 .planCardAct {
   display: flex;
   flex-wrap: wrap;

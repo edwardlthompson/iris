@@ -20,6 +20,8 @@ export interface CostLedgerEntry {
   effort?: string | undefined;
   /** The turn's total token report, cache included. Absent on entries written before it was kept. */
   totalTokens?: number | undefined;
+  /** Tool name if this entry attributes cost/usage to a specific tool call (A-103). */
+  tool?: string | undefined;
 }
 
 export interface CostLeaderboardRow {
@@ -43,6 +45,7 @@ export interface CostWindowSummary {
     tokens: number;
   };
   repos: CostLeaderboardRow[];
+  byTool?: BreakdownRow[];
   chats: CostLeaderboardRow[];
   bots: CostLeaderboardRow[];
   images: CostLeaderboardRow[];
@@ -82,6 +85,7 @@ export function recordCostEntry(entry: CostLedgerEntry, filePath = DEFAULT_LEDGE
     targetLabel: String(entry.targetLabel || entry.targetId || "unknown"),
     ...(entry.model ? { model: String(entry.model) } : {}),
     ...(entry.effort ? { effort: String(entry.effort) } : {}),
+    ...(entry.tool ? { tool: String(entry.tool) } : {}),
     ...(Number(entry.totalTokens) > 0
       ? { totalTokens: Math.max(0, Number(entry.totalTokens)) }
       : {}),
@@ -230,6 +234,7 @@ function summarizeWindow(entries: CostLedgerEntry[], cutoffTs: number): CostWind
     images: sortRows(maps.image),
     byModel: breakdownBy(inWindow, (e) => e.model || "Unknown model"),
     byEffort: breakdownBy(inWindow, (e) => e.effort || "Default effort"),
+    byTool: breakdownBy(inWindow, (e) => e.tool || e.kind),
   };
 }
 

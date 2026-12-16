@@ -21,7 +21,7 @@ export interface NodeActionResult {
   error?: string | undefined;
 }
 
-const pending = new Map<string, (res: NodeActionResult) => void>();
+const pending = new Map<string, { target?: NodePlatform | undefined; cb: (res: NodeActionResult) => void }>();
 let broadcaster: ((msg: Record<string, unknown>) => void) | null = null;
 
 export function setNodeActionBroadcaster(fn: (msg: Record<string, unknown>) => void): void {
@@ -49,18 +49,24 @@ export function requestNodeAction(
       pending.delete(id);
       resolve({ ok: false, error: "No connected node responded in time." });
     }, timeoutMs);
-    pending.set(id, (res) => {
-      clearTimeout(timer);
-      pending.delete(id);
-      resolve(res);
+    pending.set(id, {
+      target: input.target,
+      cb: (res) => {
+        clearTimeout(timer);
+        pending.delete(id);
+        resolve(res);
+      },
     });
     broadcastFn({ type: "node_action", id, ...input });
   });
 }
 
 export function settleNodeAction(id: string, res: NodeActionResult): boolean {
-  const cb = pending.get(id);
-  if (!cb) return false;
-  cb(res);
+  const entry = pending.get(id);
+  if (!entry) return false;
+  if (!res.ok && res.error === "Unsupported action" && entry.target && entry.target !== "any") {
+    return false;
+  }
+  entry.cb(res);
   return true;
 }

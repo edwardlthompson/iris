@@ -43,6 +43,7 @@ import {
   filterReceipts,
   galleryFileName,
   galleryMenuHtml,
+  gridActionsHtml,
   referenceFromReceipt,
   upscaleRequest,
   varyRequest,
@@ -58,7 +59,8 @@ import {
 import { openImagePreview } from "./image-preview.js";
 import { closeSheet, openSheet } from "./shell.js";
 import { closeButtonHtml } from "./close-button.js";
-import { readStudioRequest, studioDrawerHtml } from "./image-studio-ui.js";
+import { readStudioRequest, showSplitCompareSheet, studioDrawerHtml } from "./image-studio-ui.js";
+import { openLiveSketchLayerCanvas, showCreativeUpscaleSheet } from "./image-studio-canvas.js";
 
 function imageMime(b64) {
   if (typeof b64 === "string") {
@@ -122,13 +124,18 @@ export function bindImagesTab({ root, send, threadId }) {
   // The gallery as it is drawn now (after search), so a flip and Delete all act on what the person sees.
   let lastShown = [];
   /** The reference picture for img2img: the host's stored id and a name to show. Null when no reference is set. */
+  let mediaMode = "photo"; // "photo" | "video"
   let reference = null;
   let referenceNote = "";
 
   root.innerHTML = `
     <div class="imgWrap">
       <header class="imgHead">
-        <div class="imgTitle"><b>Images</b><span id="imgBadge" class="imgBadge" hidden></span></div>
+        <div class="imgTitle"><b>Media</b><span id="imgBadge" class="imgBadge" hidden></span><button type="button" id="imgComfyDotBtn" class="imgBtn imgGhost" style="display:inline-flex;align-items:center;gap:6px;padding:4px 10px;font-size:12px;margin-left:8px" title="ComfyUI status" aria-label="ComfyUI status"><span id="imgComfyDot" style="width:9px;height:9px;border-radius:50%;background:#ef4444;display:inline-block" aria-hidden="true"></span><span id="imgComfyLabel">ComfyUI</span></button></div>
+        <div class="seg" style="flex:0 0 auto" role="tablist" aria-label="Media mode">
+          <button type="button" id="mediaModePhoto" class="on" role="tab" aria-selected="true">📷 Photo</button>
+          <button type="button" id="mediaModeVideo" role="tab" aria-selected="false">🎬 Video</button>
+        </div>
         <div class="imgHeadActions">
           <button type="button" id="imgSetupLocal" class="imgBtn imgGhost">Setup Local</button>
           <button type="button" id="imgSettings" class="imgBtn imgGhost">Settings</button>
@@ -160,6 +167,14 @@ export function bindImagesTab({ root, send, threadId }) {
           <select id="imgAspect" aria-label="Aspect">${ASPECT_CHOICES.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select>
         </div>
         <p id="imgSizeRule" class="imgEmpty imgWide" hidden>An aspect other than Size as chosen wins over the size: it keeps the longer side.</p>
+        <div class="imgFields" id="mediaVideoRow" hidden>
+          <label class="imgField"><span class="imgLabel">Duration</span>
+            <select id="vidDuration"><option value="4">4s</option><option value="6">6s</option><option value="10">10s</option></select></label>
+          <label class="imgField"><span class="imgLabel">FPS</span>
+            <select id="vidFps"><option value="24">24 fps</option><option value="30">30 fps</option></select></label>
+          <label class="imgField"><span class="imgLabel">Motion</span>
+            <select id="vidMotion"><option value="medium">Medium</option><option value="high">High</option><option value="subtle">Subtle</option></select></label>
+        </div>
         <button type="button" id="imgGo" class="imgBtn imgPrimary imgWide">Generate</button>
       </section>
       <details class="imgCard imgMore" id="imgMore">
@@ -187,8 +202,13 @@ export function bindImagesTab({ root, send, threadId }) {
       <p id="imgHealth" class="imgNote"></p>
       <p id="imgWhy" class="imgNote"></p><p id="imgErr" class="imgErr" role="alert"></p>
       <div class="imgGalleryBar">
-        <input id="imgGallerySearch" type="search" placeholder="Search prompts" aria-label="Search gallery prompts" />
+        <input id="imgGallerySearch" type="search" placeholder="Search prompts, models, engines" aria-label="Search gallery prompts" />
+        <button type="button" id="imgFavFilter" class="imgBtn" aria-pressed="false" title="Show favourites only">⭐ Favs</button>
         <button type="button" id="imgGallerySelect" class="imgBtn">Select</button>
+      </div>
+      <div class="imgRow" style="gap:6px;margin:4px 0">
+        <input id="imgQuickRefine" class="uxInput" placeholder="Conversational edit on latest image (e.g. make the jacket red)…" aria-label="Conversational edit" />
+        <button type="button" id="imgQuickRefineGo" class="imgBtn">Refine</button>
       </div>
       <div id="imgGallerySelectBar" class="imgGalleryBar" hidden>
         <button type="button" id="imgGalleryAll" class="imgBtn">Select all shown</button>
@@ -251,6 +271,17 @@ export function bindImagesTab({ root, send, threadId }) {
     $("imgFill").style.width = `${progressPercent(progress)}%`;
     $("imgEta").textContent = progressDetail(progress, progressSince, Date.now());
     $("imgHealth").textContent = comfyHealthLine(state, receipts);
+    const comfyUp = Boolean(
+      state?.engines?.some(
+        (e) => e.id === "comfyui" && (e.healthy === true || (e.health && e.health !== "down")),
+      ),
+    );
+    const comfyDot = $("imgComfyDot");
+    const comfyLabel = $("imgComfyLabel");
+    const comfyBtn = $("imgComfyDotBtn");
+    if (comfyDot) comfyDot.style.background = comfyUp ? "#22c55e" : "#ef4444";
+    if (comfyLabel) comfyLabel.textContent = comfyUp ? "ComfyUI" : "ComfyUI · Reconnect";
+    if (comfyBtn) comfyBtn.title = comfyUp ? "ComfyUI connected (:8188)" : "ComfyUI disconnected — click to reconnect";
     $("imgWhy").textContent = note;
     $("imgErr").textContent = error;
     const shown = filterReceipts(receipts, galleryQuery);
@@ -413,6 +444,33 @@ export function bindImagesTab({ root, send, threadId }) {
     send({ type: "image_setup_local" });
   });
 
+  $("imgComfyDotBtn")?.addEventListener("click", () => {
+    const lbl = $("imgComfyLabel");
+    if (lbl) lbl.textContent = "Reconnecting…";
+    send({ type: "image_comfy_reconnect" });
+  });
+
+  function setMediaMode(next) {
+    mediaMode = next === "video" ? "video" : "photo";
+    $("mediaModePhoto")?.classList.toggle("on", mediaMode === "photo");
+    $("mediaModePhoto")?.setAttribute("aria-selected", String(mediaMode === "photo"));
+    $("mediaModeVideo")?.classList.toggle("on", mediaMode === "video");
+    $("mediaModeVideo")?.setAttribute("aria-selected", String(mediaMode === "video"));
+    const vidRow = $("mediaVideoRow");
+    if (vidRow) vidRow.hidden = mediaMode !== "video";
+    const promptEl = $("imgPrompt");
+    if (promptEl) {
+      promptEl.placeholder =
+        mediaMode === "video"
+          ? "Describe the video or camera motion (e.g. 'slow orbit around subject, golden hour')"
+          : "Describe the image";
+    }
+    const goBtn = $("imgGo");
+    if (goBtn) goBtn.textContent = mediaMode === "video" ? "Generate Video" : "Generate";
+  }
+  $("mediaModePhoto")?.addEventListener("click", () => setMediaMode("photo"));
+  $("mediaModeVideo")?.addEventListener("click", () => setMediaMode("video"));
+
   $("imgPrompt").addEventListener("input", paint);
   $("imgHistory").addEventListener("change", (ev) => {
     if (ev.target.value) $("imgPrompt").value = ev.target.value;
@@ -447,12 +505,33 @@ export function bindImagesTab({ root, send, threadId }) {
     promptHistory = addPromptHistory(promptHistory, $("imgPrompt").value);
     savePromptHistory(globalThis.localStorage, promptHistory);
     renderPromptTools();
+    let finalPrompt = $("imgPrompt").value;
+    const pal = $("stPalette")?.value?.trim();
+    if (pal) finalPrompt += `, color palette: ${pal}`;
+    if ($("stTile")?.checked) finalPrompt += ", seamless tileable pattern";
+    const lora = $("stLora")?.value?.trim();
+    if (lora) finalPrompt += ` ${lora}`;
+    if (mediaMode === "video") {
+      send({
+        type: "studio_pro_action",
+        action: "video_motion",
+        prompt: finalPrompt,
+        durationSec: Number($("vidDuration")?.value || 4),
+        fps: Number($("vidFps")?.value || 24),
+        motion: $("vidMotion")?.value || "medium",
+        ...(reference ? { referenceId: reference.id } : {}),
+      });
+      busy = false;
+      note = "Video motion job queued via Studio Pro.";
+      paint();
+      return;
+    }
     send({
       type: "image_generate",
       steps,
       count,
       threadId,
-      prompt: $("imgPrompt").value,
+      prompt: finalPrompt,
       engine: $("imgEngine").value,
       width,
       height,
@@ -460,6 +539,98 @@ export function bindImagesTab({ root, send, threadId }) {
       ...referenceRequest(reference, $("imgRefStrength").value, $("imgRefMode").value),
     });
     paint();
+  });
+  let favsOnly = false;
+  const favSet = new Set(JSON.parse(localStorage.getItem("iris.imgFavs") || "[]"));
+  $("imgFavFilter")?.addEventListener("click", () => {
+    favsOnly = !favsOnly;
+    $("imgFavFilter").setAttribute("aria-pressed", String(favsOnly));
+    $("imgFavFilter").classList.toggle("on", favsOnly);
+    paintGallery();
+  });
+  $("imgQuickRefineGo")?.addEventListener("click", () => {
+    const edit = $("imgQuickRefine")?.value?.trim();
+    const latest = receipts[0];
+    if (!edit || !latest?.id) return;
+    $("imgQuickRefine").value = "";
+    busy = true;
+    note = `Refining latest image: "${edit}"…`;
+    if (mediaMode === "video") {
+      send({
+        type: "studio_pro_action",
+        action: "video_motion",
+        prompt: finalPrompt,
+        durationSec: Number($("vidDuration")?.value || 4),
+        fps: Number($("vidFps")?.value || 24),
+        motion: $("vidMotion")?.value || "medium",
+        ...(reference ? { referenceId: reference.id } : {}),
+      });
+      busy = false;
+      note = "Video motion job queued via Studio Pro.";
+      paint();
+      return;
+    }
+    send({
+      type: "image_generate",
+      threadId,
+      prompt: edit,
+      engine: $("imgEngine").value || "auto",
+      op: "img2img",
+      inputImageId: latest.id,
+      strength: 0.55,
+    });
+    paint();
+  });
+  $("stEnhanceBtn")?.addEventListener("click", () => {
+    const p = $("imgPrompt")?.value?.trim();
+    if (!p) return;
+    send({ type: "studio_pro_action", action: "enhance", prompt: p, styleId: $("stStyle")?.value || undefined });
+  });
+  $("stCanvasBtn")?.addEventListener("click", () => {
+    openLiveSketchLayerCanvas({
+      onGenerate: (sketchPrompt, dataUrl) => {
+        if ($("imgPrompt") && sketchPrompt) $("imgPrompt").value = sketchPrompt;
+        const b64 = base64FromDataUrl(dataUrl);
+        if (b64) reference = { name: "sketch-layer.png", data: b64 };
+        paint();
+      },
+    });
+  });
+  $("stUpscaleBtn")?.addEventListener("click", () => {
+    showCreativeUpscaleSheet({
+      onApply: (opts) => {
+        const latest = receipts[0];
+        send({ type: "studio_pro_action", action: "upscale_creative", query: latest?.id || "", ...opts });
+      },
+    });
+  });
+  $("stComfyImportBtn")?.addEventListener("click", () => {
+    const body = openSheet(
+      `<h3>📥 Import ComfyUI Workflow</h3>` +
+        `<textarea id="comfyJsonIn" class="uxInput" rows="6" placeholder="Paste ComfyUI workflow JSON…"></textarea>` +
+        `<div style="display:flex;gap:8px;margin-top:8px"><button type="button" class="opt" id="comfyValGo">Validate & Bind</button>` +
+        `<button type="button" class="opt" id="comfyValClose">Close</button></div>`,
+    );
+    body?.querySelector("#comfyValClose")?.addEventListener("click", () => closeSheet());
+    body?.querySelector("#comfyValGo")?.addEventListener("click", () => {
+      const raw = body.querySelector("#comfyJsonIn")?.value || "";
+      send({ type: "workflow_import_comfy", raw });
+      closeSheet();
+    });
+  });
+  $("stCivitaiBtn")?.addEventListener("click", () => {
+    const body = openSheet(
+      `<h3>🔎 Civitai Model & LoRA Search</h3>` +
+        `<input id="civQueryIn" class="uxInput" placeholder="Search Civitai (e.g. realism, anime, detail)…">` +
+        `<div style="display:flex;gap:8px;margin-top:8px"><button type="button" class="opt" id="civGo">Search</button>` +
+        `<button type="button" class="opt" id="civClose">Close</button></div>`,
+    );
+    body?.querySelector("#civClose")?.addEventListener("click", () => closeSheet());
+    body?.querySelector("#civGo")?.addEventListener("click", () => {
+      const q = body.querySelector("#civQueryIn")?.value?.trim();
+      if (q) send({ type: "studio_pro_action", action: "civitai_search", query: q, types: "LORA" });
+      closeSheet();
+    });
   });
   $("imgStop").addEventListener("click", () => send({ type: "image_stop" }));
   $("imgRefFile").addEventListener("change", () => {
@@ -625,6 +796,47 @@ export function bindImagesTab({ root, send, threadId }) {
             ...(r.model ? { model: r.model } : {}),
           });
           return paint();
+        }
+        if (action === "fav") {
+          if (favSet.has(r.id)) favSet.delete(r.id);
+          else favSet.add(r.id);
+          localStorage.setItem("iris.imgFavs", JSON.stringify([...favSet]));
+          return paintGallery();
+        }
+        if (action === "copySettings") {
+          $("imgPrompt").value = r.prompt || "";
+          if (r.seed != null && $("stSeed")) $("stSeed").value = String(r.seed);
+          if (r.steps && $("imgSteps")) $("imgSteps").value = String(r.steps);
+          note = "Copied image settings into composer ✓";
+          return paint();
+        }
+        if (action === "compare") {
+          const prev = receipts.find((x) => x.id !== r.id && thumbs.get(x.id)) || r;
+          showSplitCompareSheet(thumbs.get(prev.id) || "", thumbs.get(r.id) || "", {
+            model: r.model || r.engineId || "auto",
+            seed: r.seed ?? "random",
+            size: `${r.width || "?"}x${r.height || "?"}`,
+          });
+          return;
+        }
+        if (action === "removeBg") {
+          note = "Removing background…";
+          send({ type: "studio_pro_action", action: "remove_bg", query: r.id });
+          return paint();
+        }
+        if (action === "exportSvg") {
+          note = "Exporting SVG vector…";
+          send({ type: "studio_pro_action", action: "export_svg", query: r.id });
+          return paint();
+        }
+        if (action === "metadata") {
+          const body = openSheet(
+            `<h3>ℹ Image Metadata</h3>` +
+              `<pre class="artifactCode">${JSON.stringify({ id: r.id, prompt: r.prompt, model: r.model, engine: r.engineId, width: r.width, height: r.height, seed: r.seed, steps: r.steps, costUsd: r.costUsd }, null, 2)}</pre>` +
+              `<button type="button" class="opt" id="metaClose">Close</button>`,
+          );
+          body?.querySelector("#metaClose")?.addEventListener("click", () => closeSheet());
+          return;
         }
         if (action === "vary") {
           busy = true;

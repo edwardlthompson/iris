@@ -3,9 +3,9 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 /** Notes kept on disk for one bot, in characters. The oldest lines go first. */
-const STORE_LIMIT = 6000;
+const STORE_LIMIT = 48_000;
 /** Notes a bot reads in its prompt, in characters. */
-const PROMPT_LIMIT = 4000;
+const PROMPT_LIMIT = 12_000;
 
 function botMemoryDir(): string {
   return join(process.env.IRIS_HOME || join(homedir(), ".iris"), "bot-memory");
@@ -61,6 +61,63 @@ export function appendBotMemory(botId: string, note: string): string {
   const next = existing ? `${existing}\n${line}` : line;
   writeFileSync(file, `${newestLines(next, STORE_LIMIT)}\n`, "utf8");
   return `Saved to this bot's memory: ${clean.slice(0, 140)}`;
+}
+
+/**
+ * Automatically records each completed bot turn (prompt + key reply/decisions) into the bot's
+ * persistent memory file (`~/.iris/bot-memory/<botId>.md`) so it never loses context across restarts or leg switches.
+ */
+export function recordBotTurnMemory(
+  botId: string,
+  turn: { prompt: string; reply: string; model?: string; at?: number },
+): void {
+  const promptClean = String(turn.prompt || "").replace(/\s+/g, " ").trim().slice(0, 320);
+  const replyClean = String(turn.reply || "").replace(/\s+/g, " ").trim().slice(0, 700);
+  if (!promptClean && !replyClean) return;
+  const stamp = new Date(turn.at ?? Date.now()).toISOString().slice(0, 16).replace("T", " ");
+  const modelTag = turn.model ? ` (${turn.model})` : "";
+  const entry = `- [${stamp}]${modelTag} Prompt: "${promptClean}" -> Outcome: ${replyClean}`;
+  const file = botMemoryPath(botId);
+  mkdirSync(botMemoryDir(), { recursive: true });
+  const existing = existsSync(file) ? readFileSync(file, "utf8").trim() : "";
+  const next = existing ? `${existing}\n${entry}` : entry;
+  writeFileSync(file, `${newestLines(next, STORE_LIMIT)}\n`, "utf8");
+}
+
+/** Formats recent bot thread history from disk (`bot-threads/<botId>.jsonl`) for injection into any leg's prompt. */
+export function formatBotConversationHistory(
+  entries: ReadonlyArray<{ role?: string; text?: string; at?: number }>,
+  currentPrompt: string,
+  maxChars = 16_000,
+): string {
+  const list = [...entries];
+  const last = list[list.length - 1];
+  if (
+    last &&
+    last.role === "user" &&
+    String(last.text || "").trim() === String(currentPrompt || "").trim()
+  ) {
+    list.pop();
+  }
+  const relevant = list
+    .filter((e) => typeof e.text === "string" && e.text.trim().length > 0)
+    .slice(-24);
+  if (relevant.length === 0) return "";
+  const lines = relevant.map((e) => {
+    const who =
+      e.role === "user"
+        ? "User"
+        : e.role === "schedule"
+          ? "Bot (Scheduled)"
+          : e.role === "assistant"
+            ? "Assistant"
+            : String(e.role || "Event");
+    const body = String(e.text || "").trim().slice(0, 2400);
+    return `[${who}]\n${body}`;
+  });
+  const joined = lines.join("\n\n");
+  if (joined.length <= maxChars) return joined;
+  return newestLines(joined, maxChars);
 }
 
 /** The part of a chat bot's system prompt about its notes: what it has saved, and when to save more. */

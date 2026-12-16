@@ -45,6 +45,7 @@ import {
   buildOAuthAuthorizeUrl,
   buildPkceChallenge,
   CONNECTOR_TEMPLATES,
+  exchangeOAuthCode,
   loadConnectorCredentials,
   type ConnectorTemplate,
 } from "./mcp-http.js";
@@ -94,6 +95,15 @@ export type ExtraBotMsg =
       clientId: string;
       redirectUri: string;
       state?: string;
+    }
+  | {
+      type: "connector_auth_exchange";
+      id: ConnectorTemplate["id"];
+      code: string;
+      codeVerifier: string;
+      clientId: string;
+      redirectUri: string;
+      clientSecret?: string;
     }
   | { type: "document_save_desktop"; filename: string; base64: string }
   | { type: "bot_files_list"; id: string }
@@ -277,6 +287,18 @@ export async function handleBotExtraMessage(
         m.state || "iris",
       );
       reply({ type: "connector_auth", id: tpl.id, url, codeVerifier: pkce.verifier });
+      return true;
+    }
+    case "connector_auth_exchange": {
+      const out = await exchangeOAuthCode({
+        connectorId: m.id,
+        code: m.code,
+        codeVerifier: m.codeVerifier,
+        clientId: m.clientId,
+        redirectUri: m.redirectUri,
+        ...(m.clientSecret ? { clientSecret: m.clientSecret } : {}),
+      });
+      reply({ type: "connector_auth_done", ...out });
       return true;
     }
     case "document_save_desktop": {

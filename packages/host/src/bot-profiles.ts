@@ -19,6 +19,7 @@ export const READ_ONLY_OMIT: readonly string[] = [
   "write_file",
   "delete_file",
   "atomic_edit",
+  "ast_rewrite",
   "notebook_edit",
   "propose_patch",
   "propose_command",

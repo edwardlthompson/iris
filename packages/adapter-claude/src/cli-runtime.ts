@@ -171,7 +171,13 @@ export function buildClaudeArgs(
   prompt: string,
   model?: string,
   resume?: string,
-  opts?: { viaStdin?: boolean; permissionMode?: string; addDirs?: string[] },
+  opts?: {
+    viaStdin?: boolean;
+    permissionMode?: string;
+    addDirs?: string[];
+    mcpConfig?: string;
+    allowedTools?: string[];
+  },
 ): string[] {
   const args = [
     "-p",
@@ -187,6 +193,9 @@ export function buildClaudeArgs(
   if (resume) args.push("--resume", resume);
   // Extra folders Claude may read, such as the chat's attached images, which live outside the repo.
   for (const dir of opts?.addDirs ?? []) args.push("--add-dir", dir);
+  // MCP servers for this run (the device tool). Last, so the variadic flags end before the next flag.
+  if (opts?.mcpConfig) args.push("--mcp-config", opts.mcpConfig);
+  if (opts?.allowedTools?.length) args.push("--allowedTools", ...opts.allowedTools);
   return args;
 }
 
@@ -312,6 +321,8 @@ export function createCliClaudeRuntime(): ClaudeRuntime {
         viaStdin: true,
         ...(options?.permissionMode ? { permissionMode: options.permissionMode } : {}),
         ...(options?.addDirs?.length ? { addDirs: options.addDirs } : {}),
+        ...(options?.mcpConfig ? { mcpConfig: options.mcpConfig } : {}),
+        ...(options?.allowedTools?.length ? { allowedTools: options.allowedTools } : {}),
       });
       const parser = createAgentParser();
       const { stdout, stderr, code, interrupted, stalled } = await runToEnd(

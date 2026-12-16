@@ -4,6 +4,7 @@ import { relative } from "node:path";
 import { promisify } from "node:util";
 import { resolveLockedPath } from "./pool-agent-tools.js";
 import { runPostEditDiagnostics } from "./pool-diagnostics.js";
+import { readPrReviewComments } from "./pr-review-comments.js";
 import { lockedRepo } from "./workspace-lock.js";
 
 const execFileAsync = promisify(execFile);
@@ -97,12 +98,32 @@ export async function atomicCrossFileEdit(
   }
 }
 
-/** Git commit, PR creation, and merge-conflict helpers inside the locked repo. */
+/** Extract GitLab host and project path from an HTTPS or SSH remote URL. */
+export function parseGitLabProjectFromRemote(
+  remoteUrl: string,
+): { host: string; projectPath: string } | null {
+  const raw = remoteUrl.trim().replace(/\.git$/i, "");
+  const ssh = raw.match(/^git@([^:]+):(.+)$/);
+  if (ssh) return { host: ssh[1]!, projectPath: ssh[2]! };
+  try {
+    const u = new URL(raw);
+    const p = u.pathname.replace(/^\/+/, "");
+    if (!p) return null;
+    return { host: u.host, projectPath: p };
+  } catch {
+    return null;
+  }
+}
+
+/** Git commit, PR/MR creation, and merge-conflict helpers inside the locked repo. */
 export async function runGitHelper(
-  action: "commit" | "create_pr" | "conflicts",
-  opts: { message?: string; title?: string; body?: string; files?: string[] } = {},
+  action: "commit" | "create_pr" | "create_mr" | "conflicts" | "review_comments",
+  opts: { message?: string; title?: string; body?: string; files?: string[]; targetBranch?: string } = {},
   root = lockedRepo().path,
 ): Promise<string> {
+  if (action === "review_comments") {
+    return (await readPrReviewComments(root)).text;
+  }
   if (action === "conflicts") {
     const res = await execFileAsync("git", ["diff", "--name-only", "--diff-filter=U"], {
       cwd: root,
@@ -135,20 +156,65 @@ export async function runGitHelper(
     );
     return stdout.trim();
   }
+  if (action === "create_mr") {
+    const title = String(opts.title || "").trim() || "Iris automated changes";
+    const body = String(opts.body || "").trim() || "Created via Iris.";
+    const targetBranch = String(opts.targetBranch || "").trim() || "main";
+    try {
+      const { stdout } = await execFileAsync(
+        "glab",
+        ["mr", "create", "--title", title, "--description", body, "--target-branch", targetBranch, "--yes"],
+        { cwd: root, windowsHide: true },
+      );
+      return stdout.trim();
+    } catch {
+      const remoteRes = await execFileAsync("git", ["remote", "get-url", "origin"], {
+        cwd: root,
+        windowsHide: true,
+      }).catch(() => null);
+      const branchRes = await execFileAsync("git", ["rev-parse", "--abbrev-ref", "HEAD"], {
+        cwd: root,
+        windowsHide: true,
+      }).catch(() => null);
+      const parsed = parseGitLabProjectFromRemote(remoteRes?.stdout || "");
+      const token = process.env.GITLAB_TOKEN || "";
+      if (!parsed || !token) {
+        return "GitLab MR requires `glab` CLI or GITLAB_TOKEN with a GitLab origin remote.";
+      }
+      const sourceBranch = (branchRes?.stdout || "").trim() || "HEAD";
+      const apiUrl = `https://${parsed.host}/api/v4/projects/${encodeURIComponent(parsed.projectPath)}/merge_requests`;
+      const res = await fetch(apiUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "PRIVATE-TOKEN": token },
+        body: JSON.stringify({ source_branch: sourceBranch, target_branch: targetBranch, title, description: body }),
+      });
+      const json = (await res.json().catch(() => ({}))) as { web_url?: string; message?: unknown };
+      if (!res.ok) return `GitLab MR failed (${res.status}): ${JSON.stringify(json.message || json)}`;
+      return json.web_url || `Created GitLab MR: ${title}`;
+    }
+  }
   return `Unknown git_helper action: ${String(action)}`;
 }
 
-/** Auto-commit verified edits with a Conventional Commit message (`[iris-auto]`). */
+/**
+ * Auto-commit verified edits with a Conventional Commit message (`[iris-auto]`). Only the files the turn changed are
+ * committed (A-055). Other changes in the repo are the owner's, and they stay uncommitted.
+ */
 export async function autoCommitVerifiedEdit(
   root = lockedRepo().path,
   summary = "chore: verified Iris edit",
+  paths: readonly string[] = [],
 ): Promise<{ ok: boolean; message: string }> {
+  // A path that starts with a dash would be read by git as an option, so it is dropped.
+  const files = [...new Set(paths.map((p) => p.trim()).filter((p) => p.length > 0 && !p.startsWith("-")))];
+  if (!files.length) return { ok: false, message: "Auto-commit skipped: this turn changed no files." };
   try {
-    await execFileAsync("git", ["add", "-A"], { cwd: root, windowsHide: true });
-    const { stdout } = await execFileAsync("git", ["commit", "-m", `${summary} [iris-auto]`], {
-      cwd: root,
-      windowsHide: true,
-    });
+    await execFileAsync("git", ["add", "-A", "--", ...files], { cwd: root, windowsHide: true });
+    const { stdout } = await execFileAsync(
+      "git",
+      ["commit", "-m", `${summary} [iris-auto]`, "--", ...files],
+      { cwd: root, windowsHide: true },
+    );
     return { ok: true, message: stdout.trim() || "Auto-committed verified edits." };
   } catch (err) {
     return {

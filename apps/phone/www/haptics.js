@@ -10,6 +10,7 @@ const KIND_BY_EVENT = {
   error: "error",
   stop: "stop",
   select: "select",
+  schedule_alert: "attention",
 };
 
 const KINDS = new Set(Object.values(KIND_BY_EVENT));

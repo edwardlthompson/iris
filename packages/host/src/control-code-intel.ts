@@ -1,3 +1,7 @@
+import { existsSync } from "node:fs";
+import { extname, resolve } from "node:path";
+import { resolveLockedPath } from "./pool-agent-tools.js";
+import { hasDiagnosticsCheck, runPostEditDiagnostics } from "./pool-diagnostics.js";
 import { runLspTool, type LspAction } from "./pool-lsp.js";
 import { lockedRepo } from "./workspace-lock.js";
 
@@ -29,6 +33,7 @@ export async function handleCodeIntelMessage(
 }
 
 async function runQuery(msg: Record<string, unknown>, root: string): Promise<string> {
+  if (msg.action === "diagnostics") return fileDiagnostics(msg, root);
   const action = ACTIONS.find((a) => a === msg.action);
   if (!action) return "Unknown code-intelligence action.";
   const path = typeof msg.path === "string" ? msg.path.trim() : "";
@@ -50,4 +55,19 @@ async function runQuery(msg: Record<string, unknown>, root: string): Promise<str
     );
   }
   return runLspTool({ action, path, line, column, newName, apply: msg.apply === true }, root);
+}
+
+/** The same check that runs after an agent edit (syntax, bundle and TypeScript errors), for one file the owner picks. */
+async function fileDiagnostics(msg: Record<string, unknown>, root: string): Promise<string> {
+  const path = typeof msg.path === "string" ? msg.path.trim() : "";
+  if (!path) return "A file path is required.";
+  const absRoot = resolve(root);
+  const loc = resolveLockedPath(path, absRoot);
+  if (!loc) return "Rejected: path must stay inside the locked repo.";
+  if (!existsSync(loc.abs)) return `File not found: ${loc.clean}`;
+  if (!hasDiagnosticsCheck(loc.abs)) {
+    return `No diagnostics check for ${extname(loc.abs).toLowerCase() || "this file type"}: ${loc.clean}`;
+  }
+  const found = (await runPostEditDiagnostics(loc.clean, loc.abs, absRoot)).trim();
+  return found || `No diagnostics for ${loc.clean}`;
 }

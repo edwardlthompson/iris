@@ -34,6 +34,8 @@ export type ClaudeSessionOptions = {
   cwd?: string;
   permissionMode?: string;
   addDirs?: string[];
+  mcpConfig?: string;
+  allowedTools?: string[];
 };
 
 /** Headless Claude session: query + canUseTool → approvals + quota statusline. */
@@ -50,6 +52,8 @@ export class ClaudeSession {
   private readonly cwd: string | undefined;
   private readonly permissionMode: string | undefined;
   private readonly addDirs: string[] | undefined;
+  private readonly mcpConfig: string | undefined;
+  private readonly allowedTools: string[] | undefined;
 
   constructor(opts: ClaudeSessionOptions) {
     this.runtime = opts.runtime;
@@ -63,6 +67,8 @@ export class ClaudeSession {
     this.cwd = opts.cwd;
     this.permissionMode = opts.permissionMode;
     this.addDirs = opts.addDirs;
+    this.mcpConfig = opts.mcpConfig;
+    this.allowedTools = opts.allowedTools;
   }
 
   async run(prompt: string): Promise<SessionResult> {
@@ -90,6 +96,8 @@ export class ClaudeSession {
       cwd: this.cwd,
       permissionMode: this.permissionMode,
       addDirs: this.addDirs,
+      mcpConfig: this.mcpConfig,
+      allowedTools: this.allowedTools,
     };
 
     let finalText: string | undefined;

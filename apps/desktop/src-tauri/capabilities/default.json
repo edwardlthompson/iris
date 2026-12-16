@@ -10,6 +10,7 @@
   },
   "permissions": [
     "core:default",
+    "notification:default",
     "allow-dictate-start",
     "allow-dictate-push",
     "allow-dictate-stop",

@@ -1,12 +1,18 @@
 /** Quick actions on a right-clicked or long-pressed gallery image. */
 export const GALLERY_MENU_ACTIONS = [
   { id: "save", label: "Save…" },
+  { id: "fav", label: "⭐ Favourite" },
   { id: "prompt", label: "Edit prompt" },
+  { id: "copySettings", label: "📋 Copy settings" },
   { id: "retry", label: "Retry" },
   { id: "vary", label: "Vary (same seed)" },
+  { id: "compare", label: "◫ Compare slider" },
   { id: "reference", label: "Use as reference" },
   { id: "upscale", label: "Upscale ×2" },
   { id: "upscale4", label: "Upscale ×4" },
+  { id: "removeBg", label: "✂ Remove BG" },
+  { id: "exportSvg", label: "📐 Export SVG" },
+  { id: "metadata", label: "ℹ Metadata" },
   { id: "delete", label: "Delete" },
 ];
 
@@ -122,4 +128,13 @@ export function bulkDeleteHtml(count, esc, closeHtml = "") {
     `<button type="button" class="imgBtn imgPrimary" data-bulk-delete>Delete ${esc(what)}</button>` +
     closeHtml
   );
+}
+
+/** Render a 2x2 Midjourney-style U1-U4 / V1-V4 quick action bar for the latest 4 images (E-044). */
+export function gridActionsHtml(receipts = []) {
+  const four = Array.isArray(receipts) ? receipts.slice(0, 4) : [];
+  if (four.length < 2) return "";
+  const u = four.map((r, i) => `<button type="button" class="smBtn" data-grid-u="${r.id}">U${i + 1}</button>`).join("");
+  const v = four.map((r, i) => `<button type="button" class="smBtn" data-grid-v="${r.id}">V${i + 1}</button>`).join("");
+  return `<div class="imgRow" style="gap:4px;flex-wrap:wrap;margin:6px 0">${u}${v}</div>`;
 }

@@ -63,6 +63,21 @@ const FRONTIER_SPECS: Record<string, Spec> = {
   },
 };
 
+/** The frontier model ids the pool knows, in the order they are listed. The arena picks its two from these (A-045). */
+/**
+ * The fast variant of a listed model, such as `venice/claude-opus-5-5-fast` for `venice/claude-opus-5-5` (A-098).
+ * Null when the model is not listed, or the list has no fast variant of it, or it is already a fast variant.
+ */
+export function fastVariantOf(model: string): string | null {
+  const fast = `${model}-fast`;
+  const has = (id: string) => Object.prototype.hasOwnProperty.call(FRONTIER_SPECS, id);
+  return has(model) && has(fast) ? fast : null;
+}
+
+export function frontierModelIds(): string[] {
+  return Object.keys(FRONTIER_SPECS);
+}
+
 export function formatPoolLabel(modelId: string): string {
   const clean = modelId.replace(/^pool:/, "").trim();
   if (FRONTIER_SPECS[clean]) return FRONTIER_SPECS[clean].label;

@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 from local_resources import (
@@ -42,10 +43,31 @@ def select_stacks(discovered: list[str], only_csv: str | None = None) -> list[st
     return [s for s in discovered if s in wanted]
 
 
-def run_child(stack: str, extra: list[str], env: dict[str, str]) -> tuple[str, int, str]:
+def missing_dependency_hints(root: Path, stacks: list[str]) -> list[str]:
+    hints: list[str] = []
+    if "web" in stacks and (root / "examples" / "web" / "package.json").is_file():
+        if not (root / "examples" / "web" / "node_modules").is_dir():
+            hints.append("HINT: fresh worktree missing examples/web/node_modules — run: (cd examples/web && npm ci)")
+    if "node" in stacks and (root / "examples" / "node" / "package.json").is_file():
+        if not (root / "examples" / "node" / "node_modules").is_dir():
+            hints.append("HINT: fresh worktree missing examples/node/node_modules — run: (cd examples/node && npm ci)")
+    if "python" in stacks and (root / "examples" / "python" / "pyproject.toml").is_file():
+        if not (root / "examples" / "python" / ".venv").is_dir():
+            hints.append("HINT: fresh worktree missing examples/python/.venv — run: (cd examples/python && uv sync)")
+    return hints
+
+
+def run_child(
+    stack: str,
+    extra: list[str],
+    env: dict[str, str],
+    skip_file: Path | None = None,
+) -> tuple[str, int, str, list[str]]:
     cmd = [_bash(), str(SCRIPT.relative_to(ROOT).as_posix()), "--stack", stack, "--skip-preamble", *extra]
     child_env = dict(env)
     child_env["FEATURE_GATE_CHILD"] = "1"
+    if skip_file is not None:
+        child_env["FEATURE_GATE_SKIP_FILE"] = str(skip_file)
     proc = subprocess.run(
         cmd,
         cwd=ROOT,
@@ -55,7 +77,10 @@ def run_child(stack: str, extra: list[str], env: dict[str, str]) -> tuple[str, i
         env=child_env,
     )
     out = (proc.stdout or "") + (proc.stderr or "")
-    return stack, proc.returncode, out
+    skips: list[str] = []
+    if skip_file is not None and skip_file.is_file():
+        skips = [ln.strip() for ln in skip_file.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    return stack, proc.returncode, out, skips
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -70,27 +95,39 @@ def main(argv: list[str] | None = None) -> int:
     if not stacks:
         print("WARN: no stack markers found", file=sys.stderr)
         return 0
+    for hint in missing_dependency_hints(ROOT, stacks):
+        print(hint, flush=True)
     waves = schedule_waves(stacks, slots)
     only = os.environ.get("FEATURE_GATE_ONLY", "").strip()
     scoped = f" only={only}" if only else ""
     print(f"Parallel stacks: {stacks} slots={slots} waves={waves}{scoped}", flush=True)
     failed: list[str] = []
     logs: dict[str, str] = {}
+    all_skips: list[str] = []
     env = os.environ.copy()
-    for wave in waves:
-        results: list[tuple[str, int, str]] = []
-        if len(wave) == 1:
-            results.append(run_child(wave[0], extra, env))
-        else:
-            from concurrent.futures import ThreadPoolExecutor
+    with tempfile.TemporaryDirectory(prefix="fg-skips-") as tmpdir:
+        tmp_path = Path(tmpdir)
+        for wave in waves:
+            results: list[tuple[str, int, str, list[str]]] = []
+            if len(wave) == 1:
+                results.append(run_child(wave[0], extra, env, tmp_path / f"{wave[0]}.skips"))
+            else:
+                from concurrent.futures import ThreadPoolExecutor
 
-            with ThreadPoolExecutor(max_workers=len(wave)) as pool:
-                futs = [pool.submit(run_child, name, extra, env) for name in wave]
-                results = [fut.result() for fut in futs]
-        for name, code, out in results:
-            logs[name] = out
-            if code != 0:
-                failed.append(f"{name}:{code}")
+                with ThreadPoolExecutor(max_workers=len(wave)) as pool:
+                    futs = [
+                        pool.submit(run_child, name, extra, env, tmp_path / f"{name}.skips")
+                        for name in wave
+                    ]
+                    results = [fut.result() for fut in futs]
+            for name, code, out, skips in results:
+                logs[name] = out
+                all_skips.extend(skips)
+                if code != 0:
+                    failed.append(f"{name}:{code}")
+    parent_skip_file = os.environ.get("FEATURE_GATE_PARENT_SKIP_FILE", "").strip()
+    if parent_skip_file and all_skips:
+        Path(parent_skip_file).write_text("\n".join(all_skips) + "\n", encoding="utf-8")
     for name in stacks:
         body = logs.get(name, "")
         if body.strip():

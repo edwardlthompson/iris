@@ -10,6 +10,14 @@ import {
 import { DEFAULT_REPLY_TIER, parseTier, type Tier } from "./tier-shift.js";
 import { parseBotProfile, type BotProfile } from "./bot-profiles.js";
 
+export type BotSearchFocus = "web" | "academic" | "finance" | "social" | "code";
+
+export function parseSearchFocus(value: unknown): BotSearchFocus | undefined {
+  return value === "web" || value === "academic" || value === "finance" || value === "social" || value === "code"
+    ? value
+    : undefined;
+}
+
 export type IrisBot = {
   id: string;
   name: string;
@@ -29,6 +37,9 @@ export type IrisBot = {
   /** The capability profile chosen on the phone. Unset reads as Research. */
   profile?: BotProfile | undefined;
   webSearch: boolean;
+  searchFocus?: BotSearchFocus | undefined;
+  pinned?: boolean | undefined;
+  folder?: string | undefined;
   /** How much the bot may do before the phone is asked. A bot saved before levels existed reads as Ask. */
   approval?: ApprovalLevel | undefined;
   /** The benchmark band its replies come from. A bot saved before tiers existed reads as Balanced. */
@@ -41,6 +52,15 @@ export type IrisBot = {
   primary?: boolean | undefined;
   /** Attached skill slugs loaded from ~/.iris/skills/ or workspace skills. */
   skills?: string[] | undefined;
+  /** Fields the owner explicitly locked/disabled manually so auto-permit will not override them. */
+  manualOverrides?:
+    | Partial<
+        Record<
+          "approval" | "profile" | "webSearch" | "repoScope" | "editOtherRepos" | "repoAccess" | "skills",
+          boolean
+        >
+      >
+    | undefined;
   /**
    * The repos a chat or scheduled bot may reach, by name. Unset reads as every local repo. An empty list reaches none.
    * A codebot ignores it: it is locked to its one repo.
@@ -66,6 +86,11 @@ export type IrisSchedule = {
   notifyOn: "always" | "error";
   enabled: boolean;
   lastRunAt?: number | undefined;
+  snoozedUntil?: number | undefined;
+  muted?: boolean | undefined;
+  maxRetries?: number | undefined;
+  timeoutSec?: number | undefined;
+  priority?: "high" | "normal" | "low" | undefined;
   lastStatus?: "ok" | "error" | undefined;
   lastSummary?: string | undefined;
   /**
@@ -219,6 +244,12 @@ export function saveBot(
     editOtherRepos: editOtherReposFor(input, prev),
     profile: parseBotProfile(input.profile) ?? prev?.profile,
     webSearch: input.webSearch !== false,
+    searchFocus: parseSearchFocus((input as { searchFocus?: unknown }).searchFocus) ?? prev?.searchFocus,
+    pinned: typeof (input as { pinned?: unknown }).pinned === "boolean" ? Boolean((input as { pinned?: unknown }).pinned) : prev?.pinned,
+    folder:
+      typeof (input as { folder?: unknown }).folder === "string"
+        ? (input as { folder: string }).folder.trim().slice(0, 40) || undefined
+        : prev?.folder,
     approval:
       parseApprovalLevel(input.approval) ?? (prev ? botApproval(prev) : DEFAULT_APPROVAL_LEVEL),
     replyTier:

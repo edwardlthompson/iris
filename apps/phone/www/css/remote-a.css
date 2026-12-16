@@ -22,8 +22,9 @@
   .iconBtn { flex: none; width: 44px; height: 44px; padding: 0; display: flex; align-items: center; justify-content: center; color: var(--muted, #bbb); background: transparent; border: none; border-radius: 8px; position: relative; }
   .iconBtn:active { background: var(--line, #333); }
   .connDot.unread::after { content: ""; position: absolute; top: 4px; right: 4px; width: 9px; height: 9px; border-radius: 50%; background: #ff2a2a; box-shadow: 0 0 0 2px var(--deep, #111); }
-  .seg { display: flex; flex: 1; min-width: 0; border: 1px solid var(--line, #3c3c3c); border-radius: 8px; overflow: hidden; justify-content: stretch; }
-  .seg button { border: none; border-radius: 0; padding: 5px 7px; background: var(--ctl, #2d2d2d); font-size: 12.5px; flex: 1; }
+  .seg { display: flex; flex: 1; min-width: 0; border: 1px solid var(--line, #3c3c3c); border-radius: 8px; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; scrollbar-width: none; justify-content: stretch; }
+  .seg::-webkit-scrollbar { display: none; }
+  .seg button { border: none; border-radius: 0; padding: 5px 10px; background: var(--ctl, #2d2d2d); font-size: 12.5px; flex: 1 0 auto; white-space: nowrap; }
   .seg button.on { background: var(--accent, #0e639c); }
   #sendMode[data-mode="steer"] { color: var(--ok, #7ee787); border-color: #2ea043; }
   /* Slash preview: the command's description above the text box (row 79). */

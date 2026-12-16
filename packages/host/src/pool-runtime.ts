@@ -24,7 +24,7 @@ import { compactMessages } from "./pool-compact.js";
 import { compressToolOutput } from "./pool-output.js";
 import { findReferencesInRepo } from "./pool-symbols.js";
 import { runLspTool, type LspInput } from "./pool-lsp.js";
-import { runNotebookTool, type NotebookInput } from "./pool-notebook.js";
+import { runNotebookToolAsync, type NotebookInput } from "./pool-notebook.js";
 import { inspectDocumentTool } from "./pool-doc-inspect.js";
 import {
   atomicCrossFileEdit,
@@ -32,6 +32,11 @@ import {
   runGitHelper,
   type AtomicFileOp,
 } from "./pool-atomic.js";
+import { astRewriteTool } from "./pool-ast-rewrite.js";
+import { evaluateTurnCompletion, StuckLoopTracker } from "./pool-agent-intel.js";
+import { buildProjectToolchainCard } from "./pool-toolchain.js";
+import { nearestMatchHint, repairToolCallArguments } from "./pool-tool-repair.js";
+import { formatUserProfilePrompt, learnFromUserMessage } from "./user-profile.js";
 import { checkFileGuard, recordFileRead } from "./pool-rules.js";
 import { captureStepSnapshot } from "./turn-snapshot.js";
 import { detectTypographyRoute, enhanceImagePrompt } from "./image-studio-pro.js";
@@ -43,6 +48,8 @@ import { inspectEndOfTurnDiff } from "./pool-sanity.js";
 import { distillPlaybookLesson } from "./pool-playbook.js";
 import { compactBotHistory } from "./bot-compact.js";
 import { READ_ONLY_OMIT } from "./bot-profiles.js";
+import { resolveSubagentRole } from "./pool-subagent-roles.js";
+import { backgroundSubagentStatus, startBackgroundSubagent } from "./pool-subagent-background.js";
 import { recordHarnessScore } from "./self-bench.js";
 import { runBrowserAction, type BrowserActionInput } from "./pool-browser.js";
 import { loadSkillContent, saveSkillPackage } from "./skill-loader.js";
@@ -53,10 +60,20 @@ import {
   readShellSession,
   sendShellInput,
   startShellSession,
+  watchShellSession,
 } from "./pool-shells.js";
-import { evaluateCommandPolicy, runLifecycleHook } from "./pool-policy.js";
+import {
+  evaluateCommandPolicy,
+  evaluateToolPolicy,
+  isOwnerRulesPath,
+  RULED_TOOLS,
+  runLifecycleHook,
+  toolRuleTarget,
+  browserUrlDenial,
+} from "./pool-policy.js";
 import { classifyQuotaText, QuotaLimitError } from "./quota-failure.js";
 import { runAutoVerify } from "./pool-verify.js";
+import { clearInflightRun, saveInflightRun } from "./inflight-runs.js";
 import { webFetchUrl, webSearchDocs } from "./pool-web.js";
 import { withTempWorktree } from "./pool-worktree.js";
 import { callMcpTool, listMcpTools } from "./pool-mcp.js";
@@ -177,6 +194,8 @@ let poolStatusCache: { key: string; at: number; status: PoolStatus; ttlMs: numbe
 const POOL_STATUS_TTL_MS = 5 * 60 * 1000;
 /** A failed probe is kept this long, so each turn does not wait again on a proxy that is down. */
 const POOL_FAILED_TTL_MS = 30 * 1000;
+/** Goal mode (A-028): the most checks one turn runs, each after a fix, before the turn ends with the check still failing. */
+const GOAL_VERIFY_ROUNDS = 3;
 
 export async function probePoolStatus(opts?: { fresh?: boolean }): Promise<PoolStatus> {
   const cfg = readPoolConfig();
@@ -468,6 +487,26 @@ export class PoolHttpError extends Error {
   }
 }
 
+/**
+ * The choices of an ask_owner call (A-036): two to four short strings. The model may send a JSON array or a
+ * string holding one. Anything else is refused, so a question always has a safe last choice.
+ */
+export function parseOwnerChoices(raw: unknown): string[] | null {
+  let list: unknown = raw;
+  if (typeof raw === "string") {
+    try {
+      list = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  if (!Array.isArray(list)) return null;
+  const choices = list.map((c) => (typeof c === "string" ? c.trim() : ""));
+  if (choices.length < 2 || choices.length > 4) return null;
+  if (choices.some((c) => c.length === 0 || c.length > 60)) return null;
+  return choices;
+}
+
 export async function runPoolTurn(
   prompt: string,
   modelId?: string,
@@ -487,11 +526,27 @@ export async function runPoolTurn(
     skipRepoContext?: boolean | undefined;
     /** Asks the owner about one step. `summary` is one line; `detail` is the step's whole text, for the sheet. */
     onApproval?: ((summary: string, detail?: string) => Promise<boolean>) | undefined;
+    /**
+     * Asks the owner a question the model put with ask_owner (A-036). Resolves to the chosen label. The
+     * caller decides the timeout and returns the safe last choice when no one answers.
+     */
+    onQuestion?: ((question: string, choices: string[]) => Promise<string>) | undefined;
     onEvent?: ((event: Record<string, unknown>) => void) | undefined;
     /** Set for a bot turn: adds list_bots, ask_bot and create_document. */
     botTools?: BotToolContext | undefined;
     /** A bot turn's approval level. The tools it asks about wait for onApproval. Turbo asks about none. */
     approval?: ApprovalLevel | undefined;
+    /** Goal mode (A-028): after a turn that changed files, run the repo's check and send the model back on each failure. */
+    goal?: boolean | undefined;
+    /** Commits the files a passing check covered (A-055). Set only when the owner turned auto-commit on. */
+    autoCommit?: ((paths: string[]) => Promise<unknown>) | undefined;
+    /** Runs the repo's check. Tests inject one; unset means runAutoVerify. */
+    verify?:
+      | ((
+          changedPaths: string[],
+          root: string,
+        ) => Promise<{ ran: boolean; ok: boolean; command: string | null; output: string }>)
+      | undefined;
     /** False removes the web tools, web_search and web_fetch, from this turn. Unset counts as on. */
     webTools?: boolean | undefined;
     /** True removes every tool that changes files, runs a command or acts outside Iris. Reading tools stay. */
@@ -506,6 +561,11 @@ export async function runPoolTurn(
     historyLimit?: number | undefined;
     /** The most tool steps this turn may make. Unset keeps the default. */
     maxToolSteps?: number | undefined;
+    /** Shared message bus for parallel coding subagents (A-040). */
+    peerBus?: Array<{ from: string; to: string; text: string; at: number }> | undefined;
+    peerRole?: string | undefined;
+    /** Optional in-flight run id for persistence (A-058). */
+    inflightId?: string | undefined;
     /**
      * Stops the turn once it has been working for limitMs. Time held for the owner's approval or another bot's answer
      * does not count. The turn then reports itself as cancelled.
@@ -640,6 +700,35 @@ export async function runPoolTurn(
   const approve = askOwner
     ? (summary: string, detail?: string) => holdTurn(() => askOwner(summary, detail))
     : undefined;
+  const askQuestion = opts?.onQuestion;
+  // ask_owner (A-036): Turbo decides for itself; with no one to ask, the model is told so and goes on.
+  const answerOwnerQuestion = async (
+    args: Record<string, unknown>,
+  ): Promise<{ result: string; failed: boolean }> => {
+    const question = typeof args.question === "string" ? args.question.trim() : "";
+    const choices = parseOwnerChoices(args.choices);
+    if (!question || question.length > 300 || !choices) {
+      return {
+        result: "Rejected: ask_owner needs a question and two to four choices.",
+        failed: true,
+      };
+    }
+    if (opts?.turbo === true || opts?.approval === "turbo") {
+      return {
+        result: "Turbo does not ask questions. Decide the answer yourself, and say what you chose.",
+        failed: false,
+      };
+    }
+    if (!askQuestion || opts?.holdForApproval) {
+      return {
+        result: "No one can answer right now. Decide the answer yourself, and say what you chose.",
+        failed: false,
+      };
+    }
+    const picked = await holdTurn(() => askQuestion(question, choices));
+    const last = choices[choices.length - 1] ?? "";
+    return { result: `Owner answered: ${choices.includes(picked) ? picked : last}`, failed: false };
+  };
   const extraTools = botTools ? BOT_TOOLS : undefined;
   const approvalNote =
     opts?.approval && opts.approval !== "turbo"
@@ -683,12 +772,24 @@ export async function runPoolTurn(
       /* ignore */
     }
   }
+  if (!process.env.VITEST) {
+    try {
+      learnFromUserMessage(prompt);
+    } catch {
+      // ignore profile write errors
+    }
+  }
+  const userProfileBlock = !process.env.VITEST ? formatUserProfilePrompt() : "";
+  const toolchainCard =
+    !opts?.chatOnly && !process.env.VITEST ? buildProjectToolchainCard(workRoot) : "";
   const system =
     (webOff ? toolPrompt.replace("web_search, web_fetch, ", "") : toolPrompt) +
     approvalNote +
     readOnlyNote +
     memoryNote +
     filesNote +
+    (userProfileBlock ? `\n\n${userProfileBlock}` : "") +
+    (toolchainCard ? `\n\n${toolchainCard}` : "") +
     historyDigest;
   const messages: ChatMessage[] = [
     { role: "system", content: repoCtx ? `${system}\n\n${repoCtx}` : system },
@@ -700,7 +801,9 @@ export async function runPoolTurn(
   // Edits to another local repo, as `repo:path`. Kept apart from modifiedPaths, which the locked repo's checks read.
   const otherRepoEdits = new Set<string>();
   let ranVerifyCmd = false;
-  let autoVerified = false;
+  // The Turbo self-heal pass and goal mode share these: how many checks have run, and the step count at the last pass.
+  let verifyRounds = 0;
+  let verifiedAtStep = -1;
   let imageNote = "";
   let lastModel = model;
   let tools = true;
@@ -715,6 +818,7 @@ export async function runPoolTurn(
   let consecutiveReadSteps = 0;
   let readLoopEscalated = false;
   let costGuardWarned = false;
+  const loopTracker = new StuckLoopTracker();
   const triedModels = new Set<string>([model]);
   const usage: PoolTurnUsage = { inputTokens: 0, outputTokens: 0, costUsd: 0 };
   const maxSteps = opts?.maxToolSteps ?? (depth > 0 ? 12 : opts?.turbo ? 60 : 12);
@@ -789,11 +893,7 @@ export async function runPoolTurn(
   ): Promise<{ id: string; result: string; failed: boolean }> => {
     const name = call.function?.name || "";
     let args: Record<string, string> = {};
-    try {
-      args = JSON.parse(call.function?.arguments || "{}") as Record<string, string>;
-    } catch {
-      /* empty args */
-    }
+    args = repairToolCallArguments(call.function?.arguments || "{}") as Record<string, string>;
     let result = "";
     let failed = false;
     // A bot with web search off never reaches the web. This is checked before anything asks the phone.
@@ -815,14 +915,70 @@ export async function runPoolTurn(
         "delete_file",
         "propose_command",
       ].includes(name);
+    // A read-only turn (a read-only bot, or an explore or plan worker) may not run a tool that changes files or acts
+    // outside Iris, even when the model asks for one. The model is also not offered these tools.
+    if (opts?.readOnly && READ_ONLY_OMIT.includes(name)) {
+      steps.push(`${name}: refused, read-only turn`);
+      return {
+        id: call.id,
+        result: `Rejected: this turn is read-only, so ${name} is not allowed. Read and search only.`,
+        failed: true,
+      };
+    }
+    if (name === "ask_owner") {
+      const asked = await answerOwnerQuestion(args);
+      steps.push(`ask_owner: ${asked.failed ? "refused" : "answered"}`);
+      return { id: call.id, ...asked };
+    }
     // An edit, write or delete to another repo is refused before anything asks the phone, when the bot may not edit it.
     const writeVerb = WRITE_VERBS[name];
     if (writeVerb && args.repo) {
       const pre = await writeTargetFor(args.repo, writeVerb, String(args.path || ""));
       if ("refusal" in pre) return { id: call.id, result: pre.refusal, failed: true };
     }
+    // The rules in .iris/permissions.json and the PreToolUse hook in .iris/hooks.json also cover the edit tools and MCP calls.
+    const ruled = (RULED_TOOLS as readonly string[]).includes(name);
+    // The agent may not change the owner's rule files, by a write, an edit, an AST rewrite or a patch.
+    const touchesOwnerRules =
+      name === "propose_patch"
+        ? [...String(args.diff || "").matchAll(/^(?:\+\+\+|---) [ab]\/(.+)$/gm)].some((m) =>
+            isOwnerRulesPath(m[1] ?? ""),
+          )
+        : ["write_file", "edit_file", "delete_file", "ast_rewrite"].includes(name) &&
+          isOwnerRulesPath(toolRuleTarget(name, args));
+    if (touchesOwnerRules) {
+      steps.push(`${name}: refused, owner rules`);
+      return {
+        id: call.id,
+        result:
+          "Rejected: the rules in .iris/permissions.json and .iris/hooks.json belong to the owner. Change them from the phone's Repo rules sheet.",
+        failed: true,
+      };
+    }
+    const rulePolicy = ruled ? evaluateToolPolicy(name, toolRuleTarget(name, args), workRoot) : null;
+    if (rulePolicy?.decision === "deny") {
+      steps.push(`${name}: refused by rule`);
+      opts?.onEvent?.({ kind: "note", text: `${name} was refused by a rule in .iris/permissions.json.` });
+      return { id: call.id, result: `Rejected: ${rulePolicy.reason}`, failed: true };
+    }
+    if (ruled) {
+      const hook = await runLifecycleHook(
+        "PreToolUse",
+        { tool: name, target: toolRuleTarget(name, args) },
+        workRoot,
+      );
+      if (hook.blocked) {
+        steps.push(`${name}: blocked by hook`);
+        return { id: call.id, result: `Blocked by PreToolUse hook: ${hook.message || "policy"}`, failed: true };
+      }
+      if (hook.updatedArgs) Object.assign(args, hook.updatedArgs);
+      if (hook.additionalContext) {
+        messages.push({ role: "user", content: `[Hook context] ${hook.additionalContext}` });
+      }
+    }
     if (
       !chatWorkspaceTool &&
+      rulePolicy?.decision !== "allow" &&
       opts?.approval !== undefined &&
       needsPhoneApproval(opts.approval, botToolKind(name))
     ) {
@@ -944,6 +1100,9 @@ export async function runPoolTurn(
         );
       }
       failed = result.startsWith("Edit failed:") || result.startsWith("Rejected:");
+      if (failed && result.startsWith("Edit failed:") && target && args.target) {
+        result += nearestMatchHint(path.resolve(writeRoot, target), String(args.target));
+      }
       if (!failed && target) {
         if (writeRepo) otherRepoEdits.add(`${writeRepo}:${target}`);
         else modifiedPaths.add(target);
@@ -1104,12 +1263,30 @@ export async function runPoolTurn(
       result = res.message;
       failed = !res.ok;
       steps.push(`atomic_edit: ${res.ok ? "ok" : "rollback"}`);
+    } else if (name === "ast_rewrite") {
+      const astPath = String(args.path || "");
+      opts?.onEvent?.({ kind: "tool", name: "ast_rewrite", detail: astPath });
+      result = await astRewriteTool(
+        {
+          path: astPath,
+          callee: String(args.callee || ""),
+          replacement: String(args.replacement || ""),
+          apply: String(args.apply) === "true",
+        },
+        workRoot,
+      );
+      steps.push(`ast_rewrite: ${astPath}`);
     } else if (name === "git_helper") {
-      const action = String(args.action || "conflicts") as "commit" | "create_pr" | "conflicts";
+      const action = String(args.action || "conflicts") as
+        | "commit"
+        | "create_pr"
+        | "create_mr"
+        | "conflicts"
+        | "review_comments";
       opts?.onEvent?.({ kind: "tool", name: "git_helper", detail: action });
       result = await runGitHelper(
         action,
-        args as unknown as { message?: string; title?: string; body?: string; files?: string[] },
+        args as unknown as { message?: string; title?: string; body?: string; files?: string[]; targetBranch?: string },
         workRoot,
       ).catch((e) => `git_helper failed: ${e instanceof Error ? e.message : String(e)}`);
       steps.push(`git_helper: ${action}`);
@@ -1145,7 +1322,7 @@ export async function runPoolTurn(
         name: "notebook_edit",
         detail: `${nbArgs.action} ${nbArgs.path}`,
       });
-      result = runNotebookTool(nbArgs, workRoot);
+      result = await runNotebookToolAsync(nbArgs, workRoot);
       steps.push(`notebook_edit: ${nbArgs.action} ${nbArgs.path}`);
     } else if (name === "semantic_search") {
       const q = String(args.query || "");
@@ -1172,7 +1349,12 @@ export async function runPoolTurn(
         name: "browser_action",
         detail: `${bArgs.action} ${bArgs.url || bArgs.selector || ""}`,
       });
-      result = await runBrowserAction(bArgs);
+      // A page the agent opens must be on the repo's network allowlist, the list commands follow (A-095).
+      const pageDenial =
+        (bArgs.action === "navigate" || bArgs.action === "verify_ui") && bArgs.url
+          ? browserUrlDenial(String(bArgs.url), workRoot)
+          : null;
+      result = pageDenial ? `Denied: ${pageDenial}` : await runBrowserAction(bArgs);
       steps.push(`browser_action: ${bArgs.action}`);
     } else if (name === "device_action") {
       const dArgs = args as unknown as {
@@ -1262,6 +1444,7 @@ export async function runPoolTurn(
             : await runLockedCommand(cmdStr, workRoot, {
                 turbo: opts?.turbo,
                 allowWorktree: isWorktree,
+                sandbox: Boolean((args as Record<string, unknown>).sandbox) || isWorktree,
                 signal: controller.signal,
                 onOutputChunk: (chunk) => {
                   const clean = chunk.trim();
@@ -1269,7 +1452,8 @@ export async function runPoolTurn(
                     opts?.onEvent?.({
                       kind: "result",
                       name: "propose_command",
-                      text: clean.slice(0, 240),
+                      text: clean.slice(0, 1000),
+                      append: true,
                     });
                 },
               });
@@ -1303,38 +1487,76 @@ export async function runPoolTurn(
         result = killShellSession(sid);
       } else if (act === "list") {
         result = listShellSessions();
+      } else if (act === "watch") {
+        const pattern = String((args as Record<string, unknown>).pattern ?? "");
+        const watched = watchShellSession(sid, pattern);
+        result = watched.ok
+          ? `Watching ${sid} for "${pattern.trim()}". Each new output line that holds it goes to the owner's phone.`
+          : `Rejected: ${watched.reason}`;
+        failed = !watched.ok;
       } else {
         result = "Rejected: unknown shell_session action.";
       }
       steps.push(`shell_session: ${act}`);
+    } else if (name === "subagent_status") {
+      const id = String(args.id ?? "");
+      const worker = backgroundSubagentStatus(id);
+      if (!worker) {
+        result = `Rejected: no background subagent with the id ${id}.`;
+        failed = true;
+      } else if (worker.status === "running") {
+        result = `${worker.id} (${worker.role}) is still running. Check again later.`;
+      } else if (worker.status === "error") {
+        result = `${worker.id} (${worker.role}) failed: ${worker.output}`;
+        failed = true;
+      } else {
+        result = `${worker.id} (${worker.role}) finished:\n${worker.output}`;
+      }
+      steps.push(`subagent_status: ${id}`);
     } else if (name === "spawn_subagents") {
       if (depth > 0) {
         result = "Rejected: subagents cannot recursively spawn more subagents.";
       } else {
         const parsed = args as unknown as {
           worktree?: boolean;
+          background?: boolean;
           tasks?: Array<{ role?: string; prompt?: string; model?: string; worktree?: boolean }>;
         };
         const tasks = Array.isArray(parsed.tasks) ? parsed.tasks.slice(0, 4) : [];
         if (!tasks.length) {
           result = "Rejected: provide 1 to 4 tasks with { role, prompt }.";
         } else {
-          const roles = tasks.map((t, i) => t.role || `Worker ${i + 1}`).join(", ");
+          const roles = tasks.map((t, i) => resolveSubagentRole(t.role, i).label).join(", ");
           opts?.onEvent?.({
             kind: "note",
             text: `Launching ${tasks.length} parallel subagent${tasks.length === 1 ? "" : "s"}: ${roles}`,
           });
-          const reports = await Promise.all(
-            tasks.map(async (t, i) => {
-              const role = t.role || `Worker ${i + 1}`;
-              const subPrompt = `Role: ${role}\n\n${String(t.prompt || "")}`;
+          const addUsage = (u: { inputTokens: number; outputTokens: number; costUsd: number }) => {
+            usage.inputTokens += u.inputTokens;
+            usage.outputTokens += u.outputTokens;
+            usage.costUsd = Math.round((usage.costUsd + u.costUsd) * 10000) / 10000;
+          };
+          const peerBus: Array<{ from: string; to: string; text: string; at: number }> = [];
+          // One worker's run. A background worker's usage is not added to this turn, which has ended by the time it finishes.
+          const runWorker = async (
+            t: { role?: string; prompt?: string; model?: string; worktree?: boolean },
+            i: number,
+            counted: boolean,
+          ): Promise<string> => {
+              const spec = resolveSubagentRole(t.role, i);
+              const role = spec.label;
+              const subPrompt = `Role: ${role}${spec.guide ? ` (${spec.guide})` : ""}\n\n${String(t.prompt || "")}`;
               const useWt = Boolean(t.worktree ?? parsed.worktree);
+              // A worker works in the same folder as the turn that started it, unless it has its own worktree.
               const execSub = async (subCwd?: string) =>
                 runPoolTurn(subPrompt, t.model || model, {
                   turbo: opts?.turbo,
                   depth: depth + 1,
                   approval: opts?.approval,
-                  cwd: subCwd,
+                  cwd: subCwd ?? workRoot,
+                  readOnly: spec.readOnly,
+                  peerBus,
+                  peerRole: role,
                   onApproval: approve,
                   onEvent: (ev) => {
                     if (ev.kind === "tool" || ev.kind === "edit") {
@@ -1345,10 +1567,7 @@ export async function runPoolTurn(
               try {
                 if (useWt) {
                   const wt = await withTempWorktree((wtPath) => execSub(wtPath), workRoot);
-                  usage.inputTokens += wt.result.usage.inputTokens;
-                  usage.outputTokens += wt.result.usage.outputTokens;
-                  usage.costUsd =
-                    Math.round((usage.costUsd + wt.result.usage.costUsd) * 10000) / 10000;
+                  if (counted) addUsage(wt.result.usage);
                   opts?.onEvent?.({
                     kind: "note",
                     text: `Subagent [${role}] finished (${wt.result.steps.length} steps, isolated worktree)`,
@@ -1357,28 +1576,65 @@ export async function runPoolTurn(
                   return `### Subagent: ${role} (${wt.result.model}, isolated worktree)\n${wt.result.text}${diffPart}`;
                 }
                 const sub = await execSub(undefined);
-                usage.inputTokens += sub.usage.inputTokens;
-                usage.outputTokens += sub.usage.outputTokens;
-                usage.costUsd = Math.round((usage.costUsd + sub.usage.costUsd) * 10000) / 10000;
+                if (counted) addUsage(sub.usage);
                 return `### Subagent: ${role} (${sub.model})\n${sub.text}`;
               } catch (err) {
                 return `### Subagent: ${role} (error)\n${err instanceof Error ? err.message : String(err)}`;
               }
-            }),
-          );
-          result = reports.join("\n\n");
-          opts?.onEvent?.({
-            kind: "result",
-            name: "spawn_subagents",
-            text: `Completed ${tasks.length} parallel subagents (${roles}).`,
-          });
+          };
+          if (parsed.background === true) {
+            // The workers run on after this turn returns. Each id is checked with subagent_status (A-043).
+            const ids = tasks.map((t, i) => {
+              const role = resolveSubagentRole(t.role, i).label;
+              return `${startBackgroundSubagent(role, () => runWorker(t, i, false))} (${role})`;
+            });
+            result = `Started ${tasks.length} background subagent${tasks.length === 1 ? "" : "s"}: ${ids.join(", ")}. This turn does not wait for them. Check one with subagent_status and its id.`;
+          } else {
+            const reports = await Promise.all(tasks.map((t, i) => runWorker(t, i, true)));
+            result = reports.join("\n\n");
+            opts?.onEvent?.({
+              kind: "result",
+              name: "spawn_subagents",
+              text: `Completed ${tasks.length} parallel subagents (${roles}).`,
+            });
+          }
           steps.push(`spawn_subagents: ${roles}`);
         }
       }
+    } else if (name === "subagent_message") {
+      const bus = opts?.peerBus;
+      const myRole = opts?.peerRole || "Coordinator";
+      const act = String(args.action || "read");
+      if (!bus) {
+        result = "No active subagent peer bus for this turn.";
+      } else if (act === "send") {
+        const to = String(args.to || "all").trim() || "all";
+        const text = String(args.text || "").trim();
+        if (!text) result = "Rejected: text required.";
+        else {
+          bus.push({ from: myRole, to, text, at: Date.now() });
+          result = `Sent message to ${to}.`;
+        }
+      } else {
+        const mine = bus.filter((m) => m.to.toLowerCase() === "all" || m.to.toLowerCase() === myRole.toLowerCase());
+        result = mine.length
+          ? mine.map((m) => `[${m.from} -> ${m.to}] ${m.text}`).join("\n")
+          : "No messages.";
+      }
+      steps.push(`subagent_message: ${act}`);
     } else {
       opts?.onEvent?.({ kind: "tool", name, detail: String(args.path || "") });
       result = await execPoolTool(name, args, workRoot);
       steps.push(`${name}: ${String(args.path || "").slice(0, 120)}`);
+    }
+    if (ruled) {
+      const postHook = await runLifecycleHook(
+        "PostToolUse",
+        { tool: name, target: toolRuleTarget(name, args), failed, output: result.slice(0, 1000) },
+        workRoot,
+      );
+      if (typeof postHook.updatedOutput === "string") result = postHook.updatedOutput;
+      if (postHook.additionalContext) result = `${result}\n[Hook context] ${postHook.additionalContext}`;
     }
     return { id: call.id, result, failed };
   };
@@ -1389,6 +1645,16 @@ export async function runPoolTurn(
     : undefined;
   try {
     for (let step = 0; step < maxSteps; step += 1) {
+      if (depth === 0) {
+        saveInflightRun({
+          id: opts?.inflightId || String(opts?.chatKey || "main"),
+          chatKey: String(opts?.chatKey || "main"),
+          repoPath: workRoot,
+          prompt: prompt.slice(0, 1200),
+          stepsCompleted: steps.slice(-20),
+          updatedAt: new Date().toISOString(),
+        });
+      }
       if (controller.signal.aborted) {
         return { text: "Stopped.", model: lastModel, stopReason: "cancelled", steps, usage };
       }
@@ -1418,6 +1684,7 @@ export async function runPoolTurn(
         messages,
         tools,
         chatOnly: opts?.chatOnly,
+        scopedPrompt: prompt,
         extraTools,
         omitTools,
         reasoningEffort: readLoopEscalated ? "high" : "medium",
@@ -1489,21 +1756,31 @@ export async function runPoolTurn(
           step -= 1;
           continue;
         }
-        // Auto-verify modified code files in Turbo mode and allow one self-heal pass before notifying the user.
+        // Auto-verify modified code files. Turbo gets one self-heal pass. Goal mode (A-028) checks again after each fix,
+        // up to GOAL_VERIFY_ROUNDS checks, and stops at the first pass, or once no step has run since that pass.
+        const goalTurn = Boolean(opts?.goal) && !opts?.chatOnly;
+        const verifyBudget = goalTurn ? GOAL_VERIFY_ROUNDS : 1;
         if (
-          opts?.turbo &&
+          (opts?.turbo || goalTurn) &&
           depth === 0 &&
           modifiedPaths.size > 0 &&
           !ranVerifyCmd &&
-          !autoVerified
+          verifyRounds < verifyBudget &&
+          verifiedAtStep !== steps.length
         ) {
-          autoVerified = true;
-          const v = await runAutoVerify([...modifiedPaths], workRoot);
+          verifyRounds += 1;
+          const v = await (opts?.verify ?? runAutoVerify)([...modifiedPaths], workRoot) as {
+            ran: boolean;
+            ok: boolean;
+            command: string | null;
+            output: string;
+            screenshotPath?: string;
+          };
           if (v.ran) {
             opts?.onEvent?.({
               kind: "note",
               text: v.ok
-                ? `Auto-verify passed (${v.command}).`
+                ? `Auto-verify passed (${v.command}).${v.screenshotPath ? ` Screenshot: ${v.screenshotPath}` : ""}`
                 : `Auto-verify failed (${v.command}); running self-heal pass…`,
             });
             if (!v.ok) {
@@ -1514,6 +1791,25 @@ export async function runPoolTurn(
               });
               continue;
             }
+            verifiedAtStep = steps.length;
+            // A passing check commits the files it covered, when the owner has turned auto-commit on (A-055).
+            if (opts?.autoCommit) await opts.autoCommit([...modifiedPaths]).catch(() => undefined);
+          }
+        }
+        if (!opts?.chatOnly && !process.env.VITEST) {
+          const completion = evaluateTurnCompletion({
+            replyText: res.content,
+            modifiedCount: modifiedPaths.size,
+            ranVerifyCmd,
+            hasCommandTool: !opts?.readOnly,
+            nudgesUsed: continuationNudges,
+            maxNudges: 8,
+          });
+          if (completion.action === "nudge") {
+            continuationNudges += 1;
+            messages.push({ role: "assistant", content: res.content });
+            messages.push({ role: "user", content: completion.message });
+            continue;
           }
         }
         if (
@@ -1559,7 +1855,7 @@ export async function runPoolTurn(
         if (
           opts?.turbo &&
           !opts?.chatOnly &&
-          continuationNudges < 2 &&
+          continuationNudges < 8 &&
           step < maxSteps - 4 &&
           (pendingPlan.length > 0 ||
             ((modifiedPaths.size > 0 || otherRepoEdits.size > 0) &&
@@ -1602,6 +1898,8 @@ export async function runPoolTurn(
         const finalText = [res.content.trim(), imageNote].filter(Boolean).join("\n");
         saveSessionTurn(opts?.chatKey, prompt, finalText);
         recordRoutingSavings(lastModel, usage.costUsd, usage.outputTokens);
+        // The Stop hook runs once the main turn is done. It cannot change the answer (A-080).
+        if (depth === 0) await runLifecycleHook("Stop", { steps: steps.length }, workRoot);
         return {
           text: finalText,
           model: lastModel,
@@ -1685,12 +1983,23 @@ export async function runPoolTurn(
       }
       if (anyFailed) {
         consecutiveFailures += 1;
-        if (consecutiveFailures >= 2) {
+        const firstFailedIdx = outcomes.findIndex((o) => o.failed);
+        const firstErr =
+          firstFailedIdx >= 0
+            ? {
+                name: calls[firstFailedIdx]?.function?.name || "",
+                result: outcomes[firstFailedIdx]!.result,
+              }
+            : undefined;
+        const loopCheck = firstErr
+          ? loopTracker.recordError(firstErr.name, firstErr.result)
+          : { escalate: false, reason: "" };
+        if (consecutiveFailures >= 2 || loopCheck.escalate) {
           const stronger = pickEscalationModel(model, status.models, triedModels);
           if (stronger) {
             opts?.onEvent?.({
               kind: "note",
-              text: `Escalating mid-turn from ${model} → ${stronger} after ${consecutiveFailures} consecutive tool failures.`,
+              text: `Escalating mid-turn from ${model} → ${stronger} after ${loopCheck.reason || `${consecutiveFailures} consecutive tool failures`}.`,
             });
             opts?.onEvent?.({ kind: "start", model: stronger });
             model = stronger;
@@ -1700,6 +2009,7 @@ export async function runPoolTurn(
         }
       } else {
         consecutiveFailures = 0;
+        loopTracker.recordSuccess();
       }
       const allReadOnlyStep = calls.every((c) => READ_ONLY_TOOLS.has(c.function?.name || ""));
       if (allReadOnlyStep) {
@@ -1820,6 +2130,8 @@ export async function runPoolTurn(
       : "Could not finish that edit. No patch was applied.";
     const finalText = [summaryText || fallback, imageNote].filter(Boolean).join("\n");
     saveSessionTurn(opts?.chatKey, prompt, finalText);
+    // The Stop hook runs once the main turn is done. It cannot change the answer (A-080).
+    if (depth === 0) await runLifecycleHook("Stop", { steps: steps.length }, workRoot);
     return { text: finalText, model: lastModel, stopReason: "end_turn", steps, usage };
   } catch (err) {
     if (controller.signal.aborted) {
@@ -1827,6 +2139,7 @@ export async function runPoolTurn(
     }
     throw err;
   } finally {
+    if (depth === 0) clearInflightRun(opts?.inflightId || String(opts?.chatKey || "main"));
     stopCapWatch?.();
     activePools.delete(runState);
   }

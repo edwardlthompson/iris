@@ -172,20 +172,26 @@ export async function tryBotCliFallback(opts: {
       const out =
         leg === "claude"
           ? await runClaudeLeg({ prompt: opts.prompt, cwd: opts.cwd, level: opts.level, alias })
-          : await runCliPrompt({
-              spec: spec!,
-              level: opts.level,
-              levelNow: async () => opts.level,
-              text: opts.prompt,
-              cwd: opts.cwd,
-              chatKey: `bot:${opts.botId}`,
-              newChat: false,
-              sessions: botCliSessions,
-              askPhone: opts.askPhone,
-              stream: () => {},
-              trackRun: () => () => {},
-              runs: botCliRuns,
-            });
+          : await Promise.race([
+              runCliPrompt({
+                spec: spec!,
+                level: opts.level,
+                levelNow: async () => opts.level,
+                text: opts.prompt,
+                cwd: opts.cwd,
+                chatKey: `bot:${opts.botId}`,
+                newChat: false,
+                sessions: botCliSessions,
+                askPhone: opts.askPhone,
+                stream: () => {},
+                trackRun: () => () => {},
+                runs: botCliRuns,
+              }),
+              new Promise<never>((_, reject) => {
+                const timer = setTimeout(() => reject(new Error(`${leg} CLI timed out after 30s`)), 30_000);
+                timer.unref?.();
+              }),
+            ]);
       // An executor error is the CLI's own failure, returned as the reply text. It is not an answer: the leg's saved
       // session is dropped so the next reply starts clean, and the next leg is tried.
       if (billingBlockIn(out.text)) {
