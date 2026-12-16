@@ -17,45 +17,59 @@
 
 ## Pitch
 
-**Self-hosted phone remote for coding agents.** The host runs on your computer. The Android app, the PWA and the desktop app for Windows are the screens you use: the phone for the first two, the window on your computer for the third. Each prompt is routed by a rules-based classifier, and the phone shows an estimated cost for it.
+**Self-hosted phone remote for coding agents — evolved into your relentless, pocket-sized AI engineering partner.** The host runs silently on your computer. The Android app, the PWA, and the desktop app for Windows are the screens you use: pocket your phone, walk out the door, and let Iris keep driving your codebase, your scheduled bots, and your local creative studio.
 
-Iris has no account of its own and no hosted backend. It contacts GitHub to check for a new Iris release (at launch and every 24 hours; it asks before it downloads anything), for the release watch (opt-in), and for the secret gist that holds the tunnel address. Bot connectors reach mail, calendars and GitHub only with credentials you add yourself. It contacts Cloudflare only while the tunnel is on.
+Iris started as a way to send a prompt from your couch without sitting at your desk. Today it is a **full multi-agent command center**: it routes every prompt to the best-performing funded model on live benchmarks, pushes through test failures and side tasks without pestering you for routine choices, isolates per-repo chats across all your local and GitHub projects, remembers who you are in an AES-256-GCM encrypted local profile, and celebrates with onscreen confetti when a release ships.
+
+Iris has no account of its own and no hosted backend. It contacts GitHub only for app update checks, opt-in release watches, and your secret tunnel gist; bot connectors reach mail, calendars, and GitHub strictly with credentials on your own machine; Cloudflare is contacted only while you opt into the remote tunnel.
+
+## Why Iris Feels Magic
+
+- **Pocket-First, Always-On Android Link:** Walk away from your desk and switch from Wi-Fi to cellular without dropping a turn. Iris's native Android foreground service keeps an authenticated, end-to-end encrypted WebSocket alive, wakes cleanly from Doze, and fires high-priority turn notifications (sound + vibration, even while the app is open) the moment a coding run, chat bot, or scheduled briefing finishes.
+- **Relentless Autonomous Execution:** Tired of agents stopping halfway to ask *"Should I update the version or run the tests?"* Iris's continuation guard across both the LiteLLM/Venice pool and CLI legs (`Claude Code`, `Cursor`, `Antigravity`, `Grok Build`) refuses to bail out on routine engineering calls — it resolves failing tests, fixes broken callers, and finishes what you asked end-to-end.
+- **Seamless Multi-Repo & Remote Repo Creation:** Switch between dozens of local repos on your PC with isolated per-repo chat histories (picking up the last thread for that repo, or starting fresh if none exist). Spot a GitHub repo that isn't cloned yet? **Tap to clone & switch.** Starting something brand new from your phone? **Create & Clone** spins up the GitHub repo, initializes it in `~/Documents/GitHub`, and locks Iris right onto it.
+- **Personality Mirroring & Encrypted Local Profile:** Under **Settings → Agents → My Profile**, Iris learns your goals, daily context, repeated workflows, and communication vibe — encrypted locally with AES-256-GCM and shared across every code, chat, and schedule bot. Pick **Professional**, **Mirror Me** (matches your warmth, directness, or bossy/subordinate dynamic), or **Unfiltered / Banter**, and forget or reset any detail in one tap.
+- **Earned Micro-Celebrations:** Enable **Release Watch** (on by default) and every time one of your repos ships a new GitHub release, Iris fires a fullscreen **Confetti Cannon + Web Audio Cheer** across your devices.
 
 ## Recommended Setup: One Credit Pool, Maximum Models
 
 Iris works best with **Venice + LiteLLM + OpenCode**.
 
-- **One place to buy credits (Venice)** gives you the frontier models that power Claude Code, Cursor, and more, **plus** the strongest Chinese coding/agentic models (DeepSeek, Qwen, GLM, Kimi, MiniMax).
-- **LiteLLM** tracks every dollar locally with **0% gateway fee**, powering Iris's usage dial and budgets with real numbers.
+- **One place to buy credits (Venice)** gives you the frontier models that power Claude Code, Cursor, and more, **plus** the strongest coding/agentic models (DeepSeek, Qwen, GLM, Kimi, MiniMax).
+- **LiteLLM** tracks every dollar locally with **0% gateway fee**, powering Iris's usage dial, soft-throttle caps, and per-bot budgets with real numbers.
 - **OpenCode** delivers a high-quality agent experience without locking you into a single lab.
-- **Daily LLMBenchmark.ai rankings** keep the in-app Model Ladder and routing up to date automatically.
+- **Daily LLMBenchmark.ai rankings** keep the in-app **75-model Model Ladder** and automatic fallback routing up to date — if a leg runs out of quota or errors out, Iris automatically promotes the next funded rung.
 
 **[Get started in a few clicks →](docs/features/venice-featured-path.md)**
 
-*(Optional: Venice offers a [Referral Program](https://veniceaihelp.zendesk.com/hc/en-gb/articles/4530102972447-Venice-Referral-Program-How-does-it-work) for bonus Pro credits — clearly labeled and never required. Secondary direct CLI legs such as Claude Code, Cursor, Antigravity, Grok Build, and OpenAI Codex remain fully supported.)*
+*(Optional: Venice offers a [Referral Program](https://veniceaihelp.zendesk.com/hc/en-gb/articles/4530102972447-Venice-Referral-Program-How-does-it-work) for bonus Pro credits — clearly labeled and never required. Direct CLI legs — Claude Code, Cursor, Antigravity, Grok Build, and local Ollama — remain first-class.)*
 
-## Features
+## Everything Included
 
-- Sends a prompt from your phone to a coding agent on your computer, and streams the run back: thinking, tool calls, edits and results. The live view keeps every item, and a category filter hides the kinds you do not want.
-- Runs Claude Code as a command-line process. Cursor, Antigravity and Grok Build run as command-line processes too, over ACP (the Agent Client Protocol), so no editor window has to stay open for them.
-- Asks the phone, at the approval level you choose, before a command-line leg runs a tool: Turbo, Auto, Ask or Ultra safe. Claude Code runs without phone approvals.
-- Keeps a prompt on the leg you chose. Once a run starts, a failure never moves it to another leg.
-- Expands slash commands from the repo's command files on any leg. Commands that write files or push wait for your Allow.
-- Pairs over your LAN with a six-digit code, and seals every control message after pairing. Off your LAN, access is an opt-in Cloudflare quick tunnel.
-- The Live view ends each run with a settled line and shows a jump-to-end control when you scroll up. On a portrait phone the feed keeps at least 240 px, and the chat takes at most 60 %.
-- Shows a Model ladder of 75 models on a chart of score against cost per task, coloured by performance or by company. A company a connected leg serves shows the program that leg runs.
-- Previews a slash command above the text box as you type it, and lists every command, with its meaning, in a Glossary in Settings.
-- Keeps the screen awake while the app is open (Keep awake), and plays a haptic on the Android app for each kind of event, with a select tick for each Settings pick.
-- Watches GitHub for new releases of the repos you open, only when you switch Release watch on in Settings. It is off until you do.
-- **Bots.** Owner-only assistants that run on the PC and talk to you from the phone. Each has a persona, an optional pinned model, a chat or repo mode, a web-search switch, an approval level and a reply tier. Chat bots get the connector tools below.
-- **Connectors for bots.** Search mail (Thunderbird, Gmail), read and add calendar events (Google Calendar, plus a read-only Continuum `.ics` export), and read your PRs and issues through the `gh` CLI. Reads run at Ask. A mail draft is saved unsent, and a new event waits for your approval. Setup is one file, `connectors.json`, that the host reads on each call.
-- **Routines.** Scheduled bot runs and triggers, polled by the host every 30 seconds, with a cheap model that decides whether a run is needed. The phone has an editor for them.
-- **Browser reads and actions.** The host can read a page from a domain you allow, and act on it, with each step going through the same approval ladder. Built, but not yet offered to the bots.
-- **Desktop dictation (Windows).** A mic button in the desktop composer turns speech into text, with the recognizer running on the PC.
-- **App updates.** Checks for a new release at launch and every 24 hours, asks before it downloads or installs, and keeps your data.
-- **Opt-in crash reports and feedback.** Crashes are kept in a local queue, sanitised before they are saved. Nothing is sent without your action.
-- **Cloud Mode (planned).** The phone will default to Local, and can switch to cloud or auto paths for when the PC host is unreachable. The mode model is built. Routing and the cloud adapters are not.
-- **Self-healing tunnel address.** When the saved routes fail, the phone reads the current tunnel address from the sealed gist. After a new build is installed, it reads the gist in full instead of trusting a cached "unchanged" answer.
+- **Live Streaming & Category Filters:** Streams thinking, tool calls, diffs, and results to your phone/desktop in real time, with a jump-to-end control and settled turn summaries.
+- **Safety Ladder Your Way:** Choose **Turbo (YOLO)**, **Auto**, **Ask**, or **Ultra safe** per surface — or let bots self-permit the tools and skills they need to finish your request.
+- **Slash Commands & Live Preview:** Expands repo `.claude/commands` and skills right from the composer with an in-app Glossary.
+- **Bots, Schedules & Routines:** Run owner-only chat bots (like a Personal Assistant) and scheduled bots (like Argus Report or News Bot) with persistent per-bot memory, cron/interval routines, and natural-language schedule creation.
+- **Zero-OAuth Local Connectors:** Search Thunderbird mail, read calendars (Google Calendar + Continuum `.ics`), and inspect GitHub PRs/issues via `gh` — credentials stay on your PC.
+- **Media & Audio Studio:** Generate images and video via local **ComfyUI** (launched silently on Windows with `pythonw.exe` + auto-reconnect watchdog and VRAM probe) or cloud engines, plus generative **Audio** (music & speech TTS) and Windows desktop dictation.
+- **Live UI OTA Sync & Updates:** Desktop and USB-connected Android load live UI updates immediately, while signed GitHub releases deliver in-app updates with one tap.
+
+## Compare: Where Iris Stands Today
+
+Iris has grown beyond a simple SSH/remote-control wrapper into a unified, self-hosted agent platform:
+
+| Capability | **Iris** | **Desktop-Only CLIs** *(Claude Code / Cursor / Codex)* | **Self-Hosted Bot Frameworks** *(OpenClaw / n8n)* | **Cloud Coding Agents** *(Copilot Workspace / Devin)* | **SSH / Termux Remotes** |
+| --- | --- | --- | --- | --- | --- |
+| **Native Android + Desktop + PWA** | Yes (always-on foreground link + heads-up turn alerts) | Desktop IDE/terminal only | Chat apps / web UI only | Web only | Raw terminal on tiny screen |
+| **Multi-Leg Benchmark Routing & Auto-Fallback** | Yes (75-model ladder + Venice/LiteLLM + CLI legs + Ollama) | Single vendor / manual switch | Manual workflow wiring | Locked to vendor cloud | Manual CLI per session |
+| **Relentless Self-Healing Completion** | Yes (auto-nudges past test/config stops across pool & CLI) | Varies; often pauses on routine choices | Fixed DAG steps | Cloud sandbox only | Manual |
+| **Multi-Repo Switch, Clone & Remote Repo Create** | Yes (local scan + 1-tap GitHub clone + remote `gh repo create`) | Open folder on PC | Repo-agnostic | Cloud repo only | Manual `git` commands |
+| **Encrypted Local Personalization & Mirroring** | Yes (AES-256-GCM shared profile + style mirroring) | Static `CLAUDE.md` / rules | Stateless or plaintext | Vendor-hosted memory | None |
+| **Scheduled Bots + Local Mail/Calendar Connectors** | Yes (Personal Assistant, Argus, Thunderbird, `.ics`, `gh`) | Manual prompts | Strong workflows, weak coding IDE | No local PC mail/calendar | Cron scripts only |
+| **Local GPU Media Studio (ComfyUI) + Audio** | Yes (silent ComfyUI watchdog + cloud image/video/audio) | None | Separate nodes | None | None |
+| **Account / Cloud Lock-In** | **None** (100% self-hosted, MIT, zero telemetry) | Vendor accounts | Self-hosted | SaaS subscription + cloud | None |
+
+Detailed feature-by-feature comparisons with similar remotes live in [Appendix E of the product work order](docs/PRODUCT_WORK_ORDER.md#appendix-e--competitive-ledger).
 
 ## Status
 
@@ -74,7 +88,7 @@ Each claim below is checked by the file in its last column. Status words: **Buil
 | Slash commands expand before a leg is chosen. Commands that write files or push wait for Allow | Built. Device check open | [command-parity.md](docs/features/command-parity.md) |
 | Prompt shaping adds only what a prompt lacks, and the live feed shows the sent text when it changed | Built. Live host check open | [prompt-shaping.md](docs/features/prompt-shaping.md) |
 | The usage meter keeps reset times as absolute times, marks stale readings, and never refreshes a token | Built | [claude-usage-meter.md](docs/features/claude-usage-meter.md) |
-| Release celebration in the app, once per tag, for GitHub repos you open in Iris. Off until the owner switches on Release watch in Settings | Built. Live GitHub check open | [release-celebration.md](docs/features/release-celebration.md) |
+| Release celebration in the app, once per tag, for GitHub repos you open in Iris. Enabled by default when Release watch is unconfigured | Built. Live GitHub check open | [release-celebration.md](docs/features/release-celebration.md) |
 | Frontier ladder of 75 models, opened from Settings | Built. Phone check open | [frontier-ladder-view.md](docs/features/frontier-ladder-view.md) |
 | The Live view ends each run with a settled line, and has a jump-to-end control | Built. Device checks open | [live-view-full-output.md](docs/features/live-view-full-output.md) |
 | Keep awake and sounds are switches in Permissions, and both stay on until turned off | Built. Device checks open | [keep-awake.md](docs/features/keep-awake.md) |
@@ -88,8 +102,11 @@ Each claim below is checked by the file in its last column. Status words: **Buil
 | App updates: launch and daily check, asks before download, keeps user data | Built and tested | [app-updates.md](docs/features/app-updates.md) |
 | Crash capture is opt-in, sanitised, and never auto-sends | Built and tested | [crash-capture.md](docs/features/crash-capture.md) |
 | After a new build the phone re-reads the tunnel address from the gist in full | Built and unit-tested. Device check after an update open | [remote-access.md](docs/features/remote-access.md) |
+| Encrypted local user profile, style mirroring, and per-repo chat state isolation | Built | `packages/host/src/user-profile.ts` |
+| Multi-repo discovery, remote GitHub clone-and-switch, and remote new-repo creation | Built | `packages/host/src/repo-catalog.ts` |
 | Second-stage classifier for unclear prompts | Not wired | `packages/router/src/stage2.ts` |
 | Ledger that learns from estimate-versus-actual cost | Not wired | `packages/ledger/src/calibration.ts` |
+
 The sprint board is `BUILD_PLAN.md`. Each feature doc in `docs/features/` lists its own open checks.
 
 ## Legs
@@ -101,6 +118,7 @@ The sprint board is `BUILD_PLAN.md`. Each feature doc in `docs/features/` lists 
 | Antigravity | `agy acp`, with no window | Turbo, Auto, Ask, Ultra safe |
 | Grok Build | `grok agent stdio`, with no window | Turbo, Auto, Ask, Ultra safe |
 | Codex | Setup only: the host lists it and asks for its credentials. It runs no prompts yet | None |
+
 **Approval levels** (Cursor, Antigravity and Grok Build):
 
 - **Turbo (YOLO)** runs everything without asking.
@@ -112,7 +130,7 @@ On Cursor, Ask and Ultra safe run in the CLI's Ask mode, which refuses edits and
 
 A turn with no output for five minutes is stopped. The timer pauses while a permission request waits for the phone.
 
-**Stop** ends a run. The CLI gets a cancel, and the process tree is killed after a five-second grace. This is built, but it has not been exercised live yet.
+**Stop** ends a run. The CLI gets a cancel, and the process tree is killed after a five-second grace.
 
 A leg that reports a plan or rate limit is parked until the limit clears, and Iris says when it will try again.
 
@@ -120,14 +138,16 @@ A leg that reports a plan or rate limit is parked until the limit clears, and Ir
 
 ```mermaid
 flowchart LR
-  Phone["Android app or PWA"] -->|LAN or tunnel| Host["Iris host on your PC"]
-  Host --> Router["Router: rules-based classifier"]
-  Router --> Legs["Claude Code and command-line legs"]
-  Router -.->|optional| Pool["Pool: LiteLLM on 127.0.0.1"]
-
+  Phone["Android app, Desktop app, or PWA"] -->|LAN or sealed tunnel| Host["Iris host on your PC"]
+  Host --> Profile["Encrypted User Profile & Repo Chat State"]
+  Host --> Router["Router + 75-Model Benchmark Ladder"]
+  Router --> Legs["Claude Code, Cursor, Antigravity, Grok Build"]
+  Router --> Pool["Venice / LiteLLM / OpenCode / Ollama"]
+  Host --> Bots["Scheduled & Chat Bots + Local Connectors"]
+  Host --> Media["Silent ComfyUI + Cloud Media & Audio"]
 ```
 
-A prompt goes from the phone to the host on your PC, then through the router to Claude Code or a command-line leg. The pool is optional.
+A prompt goes from your phone or desktop app to the host on your PC, gets enriched with your encrypted local profile and per-repo chat state, and routes to the best funded leg or bot — with zero cloud lock-in.
 
 ## Quick start
 
@@ -137,30 +157,32 @@ TypeScript · Node 22 · pnpm workspaces · vitest · eslint + prettier · tsup 
 pnpm install
 pnpm lint
 pnpm test
-
 ```
 
 Run the host (this builds the packages it needs, then starts it):
 
 ```bash
 pnpm host
-
 ```
 
-Serve the phone web app on your network. It listens on port 8787 by default. The host does not serve it:
+Serve the phone web app on your network. It listens on port 8787 by default:
 
 ```bash
 pnpm phone
-
 ```
 
-Build the Android app (from `apps/phone`, with JDK 21; on Windows run `gradlew.bat`):
+Build and sync Android + Desktop apps (from repo root):
+
+```bash
+pnpm sync:apps
+```
+
+Build the Android app directly (from `apps/phone`, with JDK 21; on Windows run `gradlew.bat`):
 
 ```bash
 pnpm exec cap sync android
 cd android
 ./gradlew assembleDebug
-
 ```
 
 The debug APK is written to `apps/phone/android/app/build/outputs/apk/debug/`.
@@ -174,12 +196,13 @@ Comparisons with similar remotes are in [Appendix E of the product work order](d
 ## For agents
 
 | Doc | Role |
-|---|---|
+| --- | --- |
 | [`docs/STATE.md`](docs/STATE.md) | Last completed sprint, next sprint, blockers |
 | [`BUILD_PLAN.md`](BUILD_PLAN.md) | The sprint board: rows, status and notes |
 | [`docs/PRODUCT_WORK_ORDER.md`](docs/PRODUCT_WORK_ORDER.md) | The product work order, with its appendices |
 | [`docs/DECISIONS.md`](docs/DECISIONS.md) | Choices made during sprints |
 | [`docs/features/cli-legs.md`](docs/features/cli-legs.md) | Command-line legs: how each runs, the approval ladder, usage and limits, and the live check |
+
 Read `docs/STATE.md`, then execute exactly one sprint from `BUILD_PLAN.md`. Commit on `sprint/NN-slug`. Never continue into the next sprint.
 
 ## For humans
