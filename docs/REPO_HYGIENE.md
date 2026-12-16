@@ -19,7 +19,7 @@
 | Vulnerability scanning | CI (`security.yml`: Trivy, CodeQL) |
 | Dependency updates | Dependabot weekly + PR dependency-review |
 | Large files (>500 KB) | Pre-commit (staged) + `check-large-tracked-files.sh` (full tree) |
-| Large-file exemption | `apps/phone/www/ladder-snapshot.json` only: generated LLM benchmark snapshot bundled into the phone app; exempted by exact path in `.pre-commit-config.yaml` and `scripts/check-large-tracked-files.sh` |
+| Large-file exemptions | Exact paths only, named in `.pre-commit-config.yaml` and `scripts/check-large-tracked-files.sh`: `apps/phone/www/ladder-snapshot.json` (generated LLM benchmark snapshot bundled into the phone app) and `branding/assets/app-icon-1024.png` (approved 1024 px Iris master, 904 KB, kept byte-identical so every icon stays as approved). A new exemption needs the owner's approval. |
 | Tracked build artifacts | `check-tracked-artifacts.sh` |
 | UTF-8 encoding | Pre-commit + CI `encoding-check` |
 | Merge conflicts / private keys | Pre-commit hooks |

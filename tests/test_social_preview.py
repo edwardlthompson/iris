@@ -22,6 +22,10 @@ class SocialPreviewTests(unittest.TestCase):
         text = (ROOT / "scripts" / "validate-bootstrap.sh").read_text(encoding="utf-8")
         self.assertIn("check-social-preview.sh", text)
 
+    def test_readme_leads_with_the_social_preview(self) -> None:
+        lines = [line for line in (ROOT / "README.md").read_text(encoding="utf-8").splitlines() if line.strip()]
+        self.assertRegex(lines[0], r"^!\[[^\]]+\]\(branding/assets/social-preview\.svg\)$")
+
 
 if __name__ == "__main__":
     unittest.main()
