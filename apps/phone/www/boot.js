@@ -2045,8 +2045,8 @@ showAppLockGate();
       paintQueue();
     } else if (msg.type === "checkpoint_ready") {
       lastCheckpoint = msg.checkpoint || null;
-      if (lastCheckpoint?.id && feedEl) {
-        const users = feedEl.querySelectorAll(".msg.user");
+      if (lastCheckpoint?.id && itemsEl) {
+        const users = itemsEl.querySelectorAll(".msg.user");
         const lastUser = users[users.length - 1];
         if (lastUser && !lastUser.querySelector("[data-rewind-cp]")) {
           const btn = document.createElement("button");
@@ -3443,7 +3443,8 @@ function reconnectNow() {
     if (!token) return;
     // Android: the native service can end while the app is away, so check it on return. Not awaited: the walk does not wait for it.
     void ensureNativeLink(savedRungs(), token, savedGist());
-    if (ws) return;
+    if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+    if (ws && ws.readyState >= WebSocket.CLOSING) ws = null;
     void resumeWalk(token);
   })();
 }
