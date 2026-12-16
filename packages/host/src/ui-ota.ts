@@ -82,6 +82,7 @@ export function startUiOtaServer(
 ): Promise<Server | null> {
   if (!wwwDir) return Promise.resolve(null);
   return new Promise((res) => {
+    const staticCache = new Map<string, { mtimeMs: number; mime: string; body: Buffer; etag: string }>();
     const server = createServer((req, resHttp) => {
       const rawUrl = (req.url || "/").split("?")[0] || "/";
       if (rawUrl === "/ui-manifest.json") {
@@ -95,14 +96,36 @@ export function startUiOtaServer(
       }
       const rel = normalize(rawUrl === "/" ? "/index.html" : rawUrl).replace(/^(\.\.[/\\])+/, "");
       const file = join(wwwDir, rel);
-      if (!file.startsWith(wwwDir) || !existsSync(file) || !statSync(file).isFile()) {
+      if (!file.startsWith(wwwDir) || !existsSync(file)) {
         resHttp.writeHead(404);
         resHttp.end("Not found");
         return;
       }
-      const mime = MIME[extname(file).toLowerCase()] || "application/octet-stream";
-      resHttp.writeHead(200, { "content-type": mime, "cache-control": "no-store" });
-      resHttp.end(readFileSync(file));
+      const st = statSync(file);
+      if (!st.isFile()) {
+        resHttp.writeHead(404);
+        resHttp.end("Not found");
+        return;
+      }
+      let entry = staticCache.get(file);
+      if (!entry || entry.mtimeMs !== st.mtimeMs) {
+        const body = readFileSync(file);
+        const mime = MIME[extname(file).toLowerCase()] || "application/octet-stream";
+        const etag = `"${st.mtimeMs.toString(36)}-${body.length.toString(36)}"`;
+        entry = { mtimeMs: st.mtimeMs, mime, body, etag };
+        staticCache.set(file, entry);
+      }
+      if (req.headers["if-none-match"] === entry.etag) {
+        resHttp.writeHead(304, { etag: entry.etag, "cache-control": "no-cache" });
+        resHttp.end();
+        return;
+      }
+      resHttp.writeHead(200, {
+        "content-type": entry.mime,
+        etag: entry.etag,
+        "cache-control": "no-cache",
+      });
+      resHttp.end(entry.body);
     });
     server.once("error", () => res(null));
     server.listen(port, "127.0.0.1", () => res(server));
