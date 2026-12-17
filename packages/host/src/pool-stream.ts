@@ -69,6 +69,16 @@ async function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+/** Raised when a pool stream stalls before the first chunk or between chunks. */
+export class PoolStreamTimeoutError extends Error {
+  readonly preToken: boolean;
+  constructor(message: string, preToken: boolean) {
+    super(message);
+    this.name = "PoolStreamTimeoutError";
+    this.preToken = preToken;
+  }
+}
+
 /**
  * Calls LiteLLM `/v1/chat/completions` with `stream: true` and streams text/reasoning deltas live.
  * Automatically retries transient 429/500/502/503/504 responses and handles non-SSE JSON responses.
@@ -88,6 +98,10 @@ export async function postPoolStream(opts: {
   omitTools?: readonly string[] | undefined;
   reasoningEffort?: "low" | "medium" | "high" | undefined;
   abortSignal?: AbortSignal | undefined;
+  /** Override pre-first-chunk stall timeout (defaults to 90_000 ms). */
+  preTokenTimeoutMs?: number | undefined;
+  /** Override per-chunk idle timeout once streaming starts (defaults to 300_000 ms). */
+  streamIdleMs?: number | undefined;
   onDelta?: ((text: string, kind: "thought" | "text") => void) | undefined;
 }): Promise<PoolStepResult> {
   const omit = new Set(opts.omitTools ?? []);
@@ -103,26 +117,37 @@ export async function postPoolStream(opts: {
   let res!: Response;
   let useReasoning = Boolean(opts.reasoningEffort);
   let useCacheControl = true;
-  const STREAM_IDLE_MS = 300_000;
+  const PRE_TOKEN_IDLE_MS = opts.preTokenTimeoutMs ?? 90_000;
+  const STREAM_IDLE_MS = opts.streamIdleMs ?? 300_000;
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
   let idleCtrl = new AbortController();
+  let sawChunk = false;
   const clearIdle = () => {
     if (idleTimer !== undefined) {
       clearTimeout(idleTimer);
       idleTimer = undefined;
     }
   };
-  const resetIdle = () => {
+  const resetIdle = (ms: number, preToken: boolean) => {
     clearIdle();
     idleTimer = setTimeout(
-      () => idleCtrl.abort(new Error("Pool stream timed out after 300s of inactivity")),
-      STREAM_IDLE_MS,
+      () =>
+        idleCtrl.abort(
+          new PoolStreamTimeoutError(
+            preToken
+              ? `Pool stream timed out after ${Math.round(ms / 1000)}s waiting for first token`
+              : `Pool stream timed out after ${Math.round(ms / 1000)}s of inactivity`,
+            preToken,
+          ),
+        ),
+      ms,
     );
   };
   try {
     for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt += 1) {
       idleCtrl = new AbortController();
-      resetIdle();
+      sawChunk = false;
+      resetIdle(PRE_TOKEN_IDLE_MS, true);
       const signal = opts.abortSignal
         ? AbortSignal.any([opts.abortSignal, idleCtrl.signal])
         : idleCtrl.signal;
@@ -327,7 +352,8 @@ export async function postPoolStream(opts: {
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
-    resetIdle();
+    sawChunk = true;
+    resetIdle(STREAM_IDLE_MS, false);
     buf += decoder.decode(value, { stream: true });
     let nl = buf.indexOf("\n");
     while (nl !== -1) {
@@ -358,6 +384,18 @@ export async function postPoolStream(opts: {
     finishReason,
     usageMissing: !sawUsage,
   };
+  } catch (err) {
+    if (idleCtrl.signal.aborted && !opts.abortSignal?.aborted) {
+      const reason = idleCtrl.signal.reason;
+      if (reason instanceof PoolStreamTimeoutError) throw reason;
+      throw new PoolStreamTimeoutError(
+        sawChunk
+          ? `Pool stream timed out after ${Math.round(STREAM_IDLE_MS / 1000)}s of inactivity`
+          : `Pool stream timed out after ${Math.round(PRE_TOKEN_IDLE_MS / 1000)}s waiting for first token`,
+        !sawChunk,
+      );
+    }
+    throw err;
   } finally {
     clearIdle();
   }

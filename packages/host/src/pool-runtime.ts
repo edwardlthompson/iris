@@ -19,7 +19,7 @@ import {
   persistPoolSessions,
   pickEscalationModel,
 } from "./pool-context.js";
-import { postPoolStream } from "./pool-stream.js";
+import { PoolStreamTimeoutError, postPoolStream } from "./pool-stream.js";
 import { compactMessages } from "./pool-compact.js";
 import { compressToolOutput } from "./pool-output.js";
 import { findReferencesInRepo } from "./pool-symbols.js";
@@ -823,6 +823,7 @@ export async function runPoolTurn(
   let patchRetry = false;
   let dsmlRetries = 0;
   let emptyReplyNudged = false;
+  let preTokenRetried = false;
   let lastReasoningFallback = "";
   let consecutiveFailures = 0;
   let consecutiveReadSteps = 0;
@@ -1688,20 +1689,48 @@ export async function runPoolTurn(
             compactedNode.content = `${compactedNode.content}\n\nSidecar summary:\n${sidecarNote}`;
         }
       }
-      let res = await callModel({
-        base,
-        key,
-        model,
-        messages,
-        tools,
-        chatOnly: opts?.chatOnly,
-        scopedPrompt: prompt,
-        extraTools,
-        omitTools,
-        reasoningEffort: readLoopEscalated ? "high" : "medium",
-        abortSignal: controller.signal,
-        onDelta,
-      });
+      let res!: Awaited<ReturnType<typeof callModel>>;
+      try {
+        res = await callModel({
+          base,
+          key,
+          model,
+          messages,
+          tools,
+          chatOnly: opts?.chatOnly,
+          scopedPrompt: prompt,
+          extraTools,
+          omitTools,
+          reasoningEffort: readLoopEscalated ? "high" : "medium",
+          abortSignal: controller.signal,
+          onDelta,
+        });
+      } catch (err) {
+        if (err instanceof PoolStreamTimeoutError && err.preToken && !controller.signal.aborted) {
+          const stronger = pickEscalationModel(model, status.models, triedModels);
+          if (stronger) {
+            opts?.onEvent?.({
+              kind: "note",
+              text: `${model} stalled before first token; failing over to ${stronger}.`,
+            });
+            opts?.onEvent?.({ kind: "start", model: stronger });
+            model = stronger;
+            triedModels.add(stronger);
+            step -= 1;
+            continue;
+          }
+          if (!preTokenRetried) {
+            preTokenRetried = true;
+            opts?.onEvent?.({
+              kind: "note",
+              text: `${model} stalled before first token; retrying once.`,
+            });
+            step -= 1;
+            continue;
+          }
+        }
+        throw err;
+      }
       if (!res.ok && res.status === 400 && tools) {
         tools = false;
         res = await callModel({
