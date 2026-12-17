@@ -265,9 +265,17 @@ export function renderLiveEditPane(el, data, opts = {}) {
     el.querySelector(".leFoot").innerHTML = footHtml(d);
   }
   const feedEl = el.querySelector(".leFeed");
-  paintFeed(feedEl);
+  let sawEdit = false;
+  paintKeepingPlace(feedEl, () => {
+    sawEdit = paintAgentStream(feedEl) === true;
+    return sawEdit;
+  });
   placeSettledLine(feedEl, d);
+  if (sawEdit && feedEl) feedEl.scrollTop = feedEl.scrollHeight;
   syncJumpToEnd(el);
+  if (sawEdit && typeof requestAnimationFrame === "function") {
+    requestAnimationFrame(() => syncJumpToEnd(el));
+  }
   if (agentRevealPending()) runReveal(el);
   el.onclick = (ev) => {
     const oBtn = ev.target.closest("[data-le-open]");

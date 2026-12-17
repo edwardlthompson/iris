@@ -23,6 +23,11 @@ export function paintKeepingPlace(feed, paint) {
     if (typeof requestAnimationFrame === "function") {
       requestAnimationFrame(() => {
         feed.scrollTop = feed.scrollHeight;
+        if (forceEnd && typeof setTimeout === "function") {
+          setTimeout(() => {
+            feed.scrollTop = feed.scrollHeight;
+          }, 0);
+        }
       });
     }
   }
