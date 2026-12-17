@@ -168,7 +168,7 @@ import {
   hideWorkspaceFile,
   workspaceFileView,
 } from "./files-ui.js";
-import { openFileToReload } from "./files-live.js";
+import { normalizeWorkspaceName, openFileToReload } from "./files-live.js";
 import {
   clearLiveStream,
   liveFeedLastId,
@@ -1880,10 +1880,12 @@ function bindSocket(socket) {
         showAddWizard(legObj, { send: (m) => ws?.send(JSON.stringify(m)) });
       }
     } else if (msg.type === "file") {
-      if (refreshingFile && msg.name === refreshingFile) {
+      if (refreshingFile && normalizeWorkspaceName(msg.name) === normalizeWorkspaceName(refreshingFile)) {
         // A live reload: repaint in place, quietly, and only if the reader still has that file open.
         refreshingFile = null;
-        if (workspaceFileView().name === msg.name) showWorkspaceFile(msg, { keepScroll: true });
+        if (normalizeWorkspaceName(workspaceFileView().name) === normalizeWorkspaceName(msg.name)) {
+          showWorkspaceFile(msg, { keepScroll: true });
+        }
       } else {
         showWorkspaceFile(msg);
         setStatusMsg(msg.error ? msg.error : msg.path || msg.name);
@@ -1906,6 +1908,19 @@ function bindSocket(socket) {
       showStreamHistory(msg.turns);
     } else if (msg.type === "agent_events") {
       pushAgentEvents(msg.events);
+      const { view, name } = workspaceFileView();
+      if (view === "file" && name && ws) {
+        const hit = (msg.events || []).some(
+          (ev) =>
+            ev?.kind === "edit" &&
+            ev.file &&
+            openFileToReload({ view, openName: name, changed: [{ name: ev.file }] }),
+        );
+        if (hit) {
+          refreshingFile = name;
+          ws.send(JSON.stringify({ type: "file", name }));
+        }
+      }
     } else if (typeof msg.type === "string" && msg.type.startsWith("image_")) {
       imagesTab?.handle(msg);
       // Same words in every mode: no prompt, engine or picture on the lock screen.

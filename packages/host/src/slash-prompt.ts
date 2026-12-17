@@ -4,11 +4,12 @@ import { parseSlashCall, slashPrompt, needsApproval, type SlashCall } from "./sl
 
 /** The command files a repo keeps in `.claude/commands`, by command name. Empty when it keeps none. */
 export function repoCommandFiles(repoPath: string): Map<string, string> {
-  const dir = join(repoPath, ".claude", "commands");
   const files = new Map<string, string>();
-  if (!existsSync(dir)) return files;
-  for (const file of readdirSync(dir)) {
-    if (file.endsWith(".md")) files.set(file.slice(0, -3), readFileSync(join(dir, file), "utf8"));
+  for (const dir of [join(repoPath, ".cursor", "commands"), join(repoPath, ".claude", "commands")]) {
+    if (!existsSync(dir)) continue;
+    for (const file of readdirSync(dir)) {
+      if (file.endsWith(".md")) files.set(file.slice(0, -3), readFileSync(join(dir, file), "utf8"));
+    }
   }
   return files;
 }
