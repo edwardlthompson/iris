@@ -827,7 +827,8 @@ export async function runPoolTurn(
   const loopTracker = new StuckLoopTracker();
   const triedModels = new Set<string>([model]);
   const usage: PoolTurnUsage = { inputTokens: 0, outputTokens: 0, costUsd: 0 };
-  const maxSteps = opts?.maxToolSteps ?? (depth > 0 ? 12 : opts?.turbo ? 80 : 12);
+  const maxSteps =
+    opts?.maxToolSteps ?? (depth > 0 ? 24 : opts?.goal ? 320 : opts?.turbo ? 240 : 24);
   const controller = new AbortController();
   const runState: PoolRunState = { controller, steerQueue: [], depth };
   activePools.add(runState);
