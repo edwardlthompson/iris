@@ -476,6 +476,76 @@
   color: #000000 !important;
 }
 
+/* Chat user bubbles, assistant cards, tool cards, live turn card, and usage sheet bars. */
+:root[data-theme="high-contrast"] .human .bubble {
+  background: #141414 !important;
+  color: #ffffff !important;
+  border: 2px solid #ffffff !important;
+}
+
+:root[data-theme="high-contrast"] .assistantBody,
+:root[data-theme="high-contrast"] .toolCard,
+:root[data-theme="high-contrast"] .toolHead,
+:root[data-theme="high-contrast"] .liveTurnCard,
+:root[data-theme="high-contrast"] .mProg,
+:root[data-theme="high-contrast"] .mProg.p-ag,
+:root[data-theme="high-contrast"] .mProg.p-claude,
+:root[data-theme="high-contrast"] .mProg.p-pool,
+:root[data-theme="high-contrast"] .mModel,
+:root[data-theme="high-contrast"] .mEffort,
+:root[data-theme="high-contrast"] .tBadge,
+:root[data-theme="high-contrast"] .tBadge.ok,
+:root[data-theme="high-contrast"] .tBadge.err,
+:root[data-theme="high-contrast"] .condensedToggle,
+:root[data-theme="high-contrast"] .runStop {
+  background: #000000 !important;
+  color: #ffffff !important;
+  border: 1px solid #ffffff !important;
+}
+
+:root[data-theme="high-contrast"] .mProg i,
+:root[data-theme="high-contrast"] .mProg.p-ag i,
+:root[data-theme="high-contrast"] .mProg.p-claude i,
+:root[data-theme="high-contrast"] .mProg.p-pool i,
+:root[data-theme="high-contrast"] .liveOrb,
+:root[data-theme="high-contrast"] .runDot,
+:root[data-theme="high-contrast"] .liveShimmer {
+  background: #ffffff !important;
+  box-shadow: none !important;
+}
+
+:root[data-theme="high-contrast"] .mTime,
+:root[data-theme="high-contrast"] .toolOut,
+:root[data-theme="high-contrast"] .tIcon,
+:root[data-theme="high-contrast"] .tCmd,
+:root[data-theme="high-contrast"] .liveTop,
+:root[data-theme="high-contrast"] .liveElapsed,
+:root[data-theme="high-contrast"] .liveStep,
+:root[data-theme="high-contrast"] .runHead,
+:root[data-theme="high-contrast"] .runCount,
+:root[data-theme="high-contrast"] .runChevron,
+:root[data-theme="high-contrast"] .runName,
+:root[data-theme="high-contrast"] .runDo,
+:root[data-theme="high-contrast"] .runAge,
+:root[data-theme="high-contrast"] .uBarWin,
+:root[data-theme="high-contrast"] .uBarPct,
+:root[data-theme="high-contrast"] .uBarRst {
+  color: #ffffff !important;
+}
+
+:root[data-theme="high-contrast"] .uBarTrack {
+  background: #1a1a1a !important;
+  border: 1px solid #ffffff !important;
+}
+
+:root[data-theme="high-contrast"] .uBarFill {
+  background: #ffffff !important;
+}
+
+:root[data-theme="high-contrast"] #sheet svg {
+  filter: grayscale(100%) contrast(1.6);
+}
+
 :root[data-theme="high-contrast"] a {
   text-decoration: underline;
   font-weight: 600;
