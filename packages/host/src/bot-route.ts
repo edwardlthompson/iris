@@ -2,7 +2,7 @@ import type { Stage1Result } from "@iris/router";
 import { parseTier, snapTier, type Tier } from "./tier-shift.js";
 
 /** Cheapest first, so two tiers compare by level. */
-const LEVEL: Record<Tier, number> = { savings: 0, balanced: 1, expensive: 2 };
+const LEVEL: Record<Tier, number> = { free: 0, savings: 1, balanced: 2, expensive: 3 };
 
 /**
  * The tier the owner named for a bot, or null for Auto. The chat's own named tier comes first, as it does for chat

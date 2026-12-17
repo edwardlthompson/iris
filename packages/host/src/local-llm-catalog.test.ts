@@ -115,8 +115,8 @@ describe("local LLM discovery, Backrest sorting, and hardware feasibility", () =
         "claude opus 4 6": 47.4,
       },
     });
-    const savingsTier = plan.tiers.find((t) => t.tier === "savings")!.models;
-    const dlModel = savingsTier.find((m) => m.label.includes("Qwen 3.5 27B"));
+    const freeTier = plan.tiers.find((t) => t.tier === "free")!.models;
+    const dlModel = freeTier.find((m) => m.label.includes("Qwen 3.5 27B"));
     expect(dlModel?.leg).toBe("ollama");
     expect(dlModel?.downloadable).toBe(true);
     const rungs = plan.complications[0]!.rungs;

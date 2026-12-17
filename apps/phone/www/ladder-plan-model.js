@@ -3,6 +3,7 @@
 import { imageLadderCards } from "./image-ladder-data.js";
 
 export const TIER_TITLES = {
+  free: "Free",
   savings: "Savings",
   balanced: "Balanced",
   expensive: "Expensive",

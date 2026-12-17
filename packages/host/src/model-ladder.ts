@@ -9,8 +9,8 @@ import { aaScoreOf, type AaScores } from "./aa-order.js";
 export type LadderModel = {
   id: string;
   leg: "cursor" | "antigravity" | "claude" | "pool" | "grok" | "ollama";
-  /** The tier, from the model's AA output price (see aa-tier.ts). CursorBench plays no part. */
-  level: "expensive" | "balanced" | "savings";
+  /** The tier, from the model's AA output price (see aa-tier.ts) or "free" for local models. */
+  level: "free" | "expensive" | "balanced" | "savings";
   label: string;
   quota: string;
   effort?: string;
@@ -184,7 +184,7 @@ const ROWS: Omit<LadderModel, "remainingPct" | "level" | "score">[] = [
   },
 ];
 
-const LEVELS = ["expensive", "balanced", "savings"] as const;
+const LEVELS = ["expensive", "balanced", "savings", "free"] as const;
 
 export type Quota = {
   cursorLeft: number | null;
@@ -269,7 +269,7 @@ export function ladderInventory(q: Quota): LadderModel[] {
     base.push({
       id,
       leg: "ollama",
-      level: "savings",
+      level: "free",
       label,
       quota: "ollama",
       ...(score === undefined ? {} : { score }),
@@ -289,7 +289,7 @@ export function ladderInventory(q: Quota): LadderModel[] {
     base.push({
       id,
       leg: "ollama",
-      level: "savings",
+      level: "free",
       label,
       quota: "ollama",
       ...(score === undefined ? {} : { score }),
@@ -309,7 +309,7 @@ export function findLadderModel(id: string, q: Quota): LadderModel {
     return {
       id,
       leg: "ollama",
-      level: "savings",
+      level: "free",
       label: `Local · ${cat ? cat.label : tag}`,
       quota: "ollama",
       remainingPct: 100,

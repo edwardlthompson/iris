@@ -1,8 +1,8 @@
 import type { RepoSignals } from "@iris/router";
 
-/** The three routing tiers, cheapest first. Expensive is the top price band (it was Max). */
-export type Tier = "savings" | "balanced" | "expensive";
-export const TIERS: readonly Tier[] = ["savings", "balanced", "expensive"];
+/** The four routing tiers, cheapest first. Expensive is the top price band (it was Max); Free is $0 local models. */
+export type Tier = "free" | "savings" | "balanced" | "expensive";
+export const TIERS: readonly Tier[] = ["free", "savings", "balanced", "expensive"];
 
 /**
  * Tier names saved before the collapse to three tiers. "performance" becomes Balanced, the tier its models now sit in
@@ -169,6 +169,7 @@ export function tierForDifficulty(difficulty: number): Tier {
 
 /** The difficulty a tier starts at, for a tier named by a preset or an old triage result. */
 export const DIFFICULTY_FOR_TIER: Readonly<Record<Tier, number>> = {
+  free: 1,
   savings: 1,
   balanced: 3,
   expensive: 4,

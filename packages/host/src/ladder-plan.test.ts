@@ -26,7 +26,7 @@ const funded = inventory.filter((m) => m.remainingPct > 0);
 describe("buildLadderPlan", () => {
   it("lists every tier and every complication type", () => {
     const plan = buildLadderPlan(inventory, undefined);
-    expect(plan.tiers.map((t) => t.tier)).toEqual(["savings", "balanced", "expensive"]);
+    expect(plan.tiers.map((t) => t.tier)).toEqual(["free", "savings", "balanced", "expensive"]);
     expect(plan.complications.map((c) => c.category)).toEqual(
       COMPLICATION_TITLES.map(([category]) => category),
     );

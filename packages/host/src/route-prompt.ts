@@ -31,7 +31,7 @@ import {
 import { familyOf } from "./prompt-shape/family.js";
 import { shapePrompt, type ShapeRecord } from "./prompt-shape/shape.js";
 
-const TIERS_SET = new Set<string>(["savings", "balanced", "expensive"]);
+const TIERS_SET = new Set<string>(["free", "savings", "balanced", "expensive"]);
 
 export type QuotaInput = {
   cursorLeft: number | null;
@@ -127,15 +127,23 @@ export type RungExplainInput = {
 export function explainRungs(x: RungExplainInput): string[] {
   const usd = (n: number) => `$${Number(n).toFixed(2)}/M`;
   const tierLabel =
-    x.picked.price >= 5 ? "Expensive" : x.picked.price >= 1.5 ? "Balanced" : "Savings";
+    x.picked.price === 0
+      ? "Free"
+      : x.picked.price >= 5
+        ? "Expensive"
+        : x.picked.price >= 1.5
+          ? "Balanced"
+          : "Savings";
   const capName =
-    x.named === "savings"
-      ? "Savings"
-      : x.named === "balanced"
-        ? "Balanced"
-        : x.named === "expensive"
-          ? "Expensive"
-          : "Auto";
+    x.named === "free"
+      ? "Free"
+      : x.named === "savings"
+        ? "Savings"
+        : x.named === "balanced"
+          ? "Balanced"
+          : x.named === "expensive"
+            ? "Expensive"
+            : "Auto";
   let why: string;
   if (x.ideal && !x.ideal.funded) {
     why = `${x.ideal.label} is ${x.ideal.heldMinutes != null ? `paused (${x.ideal.heldMinutes}m)` : "out of quota"}, so using the best available option`;
@@ -222,7 +230,7 @@ export function routePrompt(opts: {
         difficulty?: number;
         complexity?: number;
         deepest?: boolean;
-        tier?: "savings" | "balanced" | "expensive";
+        tier?: "free" | "savings" | "balanced" | "expensive";
         reason?: string;
       }
     | undefined;
@@ -254,7 +262,7 @@ export function routePrompt(opts: {
     };
   }
 
-  const named = ["savings", "balanced", "expensive"].includes(opts.preset ?? "")
+  const named = ["free", "savings", "balanced", "expensive"].includes(opts.preset ?? "")
     ? (opts.preset as string)
     : null;
   const ceiling = opts.preset === "auto" || !named ? "expensive" : named;
@@ -289,7 +297,7 @@ export function routePrompt(opts: {
     const cap = Math.min(
       presetCeiling(
         rungs,
-        (named ?? "auto") as "savings" | "balanced" | "expensive" | "auto",
+        (named ?? "auto") as "free" | "savings" | "balanced" | "expensive" | "auto",
         depth,
       ),
       tierOnly ? presetCeiling(rungs, tierOnly, depth) : Number.POSITIVE_INFINITY,
@@ -366,7 +374,7 @@ export function routePrompt(opts: {
     };
   }
   let pick = pickDownLadder(preset, quota, tierOn, aaScores);
-  const TIER_ORDER = ["savings", "balanced", "expensive"];
+  const TIER_ORDER = ["free", "savings", "balanced", "expensive"];
   // Strictly enforce the chosen preset tier and Pareto-dominance: never pick a higher-band model with a lower AA score than a lower band.
   const maxTierIdx = TIER_ORDER.indexOf(preset);
   const fundedOn = ladderInventory(quota).filter(

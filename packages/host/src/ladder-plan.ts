@@ -228,7 +228,7 @@ export function difficultyIndex<T extends RungCandidate>(
  */
 export function presetCeiling<T extends RungCandidate>(
   rungs: Rung<T>[],
-  preset: "savings" | "balanced" | "expensive" | "auto",
+  preset: "free" | "savings" | "balanced" | "expensive" | "auto",
   depth: DepthSignals = NO_DEPTH,
 ): number {
   const n = rungs.length;
@@ -240,6 +240,7 @@ export function presetCeiling<T extends RungCandidate>(
     });
     return at;
   };
+  if (preset === "free") return highestUnder(0.0001);
   if (preset === "savings") return highestUnder(1.5);
   if (preset === "balanced") return highestUnder(5);
   if (preset === "expensive") {

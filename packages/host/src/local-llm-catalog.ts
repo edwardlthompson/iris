@@ -9,6 +9,8 @@ export interface LocalLlmEntry {
   /** Video memory the model needs to load fully on the GPU: weights plus context cache, not the file size. */
   vramGb: number;
   ramGb: number;
+  /** Approximate disk footprint in GB for the pulled weights. */
+  diskGb: number;
   backrestScore: number;
   /** Live Artificial Analysis coding score when listed on AA; null when unrated. */
   aaScore?: number | null;
@@ -26,6 +28,7 @@ type CatalogSeed = {
   id: string;
   label: string;
   vramGb: number;
+  diskGb: number;
   baseBackrest: number;
   aaKey?: string;
   uncensored?: "Uncensored" | "Abliterated";
@@ -38,6 +41,7 @@ const CATALOG: CatalogSeed[] = [
     id: "hf.co/davidondrej/Qwen4-35B-A3B-Cloudroom-GGUF",
     label: "Qwen 4 35B-A3B (Cloudroom GGUF)",
     vramGb: 20,
+    diskGb: 19.5,
     baseBackrest: 92.5,
     aaKey: "qwen 4 35b a 3b",
     source: "huggingface",
@@ -46,6 +50,7 @@ const CATALOG: CatalogSeed[] = [
     id: "qwen3.5:35b-a3b",
     label: "Qwen 3.5 35B-A3B",
     vramGb: 20,
+    diskGb: 20.0,
     baseBackrest: 90.2,
     aaKey: "qwen 3 5 35b a 3b",
     source: "ollama",
@@ -54,31 +59,34 @@ const CATALOG: CatalogSeed[] = [
     id: "gemma4:26b-a4b",
     label: "Gemma 4 26B-A4B",
     vramGb: 16,
+    diskGb: 15.5,
     baseBackrest: 89.4,
     aaKey: "gemma 4 26b a 4b",
     source: "ollama",
   },
   // 32B Q4 weights are about 19.9 GB before the context cache, so it needs more than ~20 GB free.
-  { id: "qwen2.5-coder:32b", label: "Qwen 2.5 Coder 32B", vramGb: 22, baseBackrest: 88.4, source: "ollama" },
+  { id: "qwen2.5-coder:32b", label: "Qwen 2.5 Coder 32B", vramGb: 22, diskGb: 19.9, baseBackrest: 88.4, source: "ollama" },
   {
     id: "qwen3.5:27b",
     label: "Qwen 3.5 27B",
     vramGb: 18,
+    diskGb: 17.5,
     baseBackrest: 87.8,
     aaKey: "qwen 3 5 27b",
     source: "ollama",
   },
-  { id: "qwen2.5-coder:14b", label: "Qwen 2.5 Coder 14B", vramGb: 12, baseBackrest: 82.1, source: "ollama" },
-  { id: "deepseek-r1:14b", label: "DeepSeek R1 14B", vramGb: 12, baseBackrest: 79.5, source: "ollama" },
-  { id: "phi4:14b", label: "Phi-4 14B", vramGb: 11, baseBackrest: 76.2, source: "ollama" },
-  { id: "gemma3:12b", label: "Gemma 3 12B", vramGb: 10, baseBackrest: 74.8, source: "ollama" },
-  { id: "qwen2.5-coder:7b", label: "Qwen 2.5 Coder 7B", vramGb: 6.5, baseBackrest: 71.0, source: "ollama" },
-  { id: "llama3.2:3b", label: "Llama 3.2 3B", vramGb: 3.5, baseBackrest: 61.5, source: "ollama" },
+  { id: "qwen2.5-coder:14b", label: "Qwen 2.5 Coder 14B", vramGb: 12, diskGb: 9.0, baseBackrest: 82.1, source: "ollama" },
+  { id: "deepseek-r1:14b", label: "DeepSeek R1 14B", vramGb: 12, diskGb: 9.0, baseBackrest: 79.5, source: "ollama" },
+  { id: "phi4:14b", label: "Phi-4 14B", vramGb: 11, diskGb: 9.1, baseBackrest: 76.2, source: "ollama" },
+  { id: "gemma3:12b", label: "Gemma 3 12B", vramGb: 10, diskGb: 8.1, baseBackrest: 74.8, source: "ollama" },
+  { id: "qwen2.5-coder:7b", label: "Qwen 2.5 Coder 7B", vramGb: 6.5, diskGb: 4.7, baseBackrest: 71.0, source: "ollama" },
+  { id: "llama3.2:3b", label: "Llama 3.2 3B", vramGb: 3.5, diskGb: 2.0, baseBackrest: 61.5, source: "ollama" },
   // Uncensored & Abliterated models (always surface the top feasible one even if unrated on AA).
   {
     id: "hf.co/mlabonne/Qwen3.5-27B-abliterated-GGUF",
     label: "Qwen 3.5 27B",
     vramGb: 18,
+    diskGb: 17.5,
     baseBackrest: 86.5,
     uncensored: "Abliterated",
     source: "huggingface",
@@ -87,6 +95,7 @@ const CATALOG: CatalogSeed[] = [
     id: "hf.co/bartowski/huihui_ai_Qwen2.5-Coder-32B-Instruct-abliterated-GGUF",
     label: "Qwen 2.5 Coder 32B",
     vramGb: 22,
+    diskGb: 19.9,
     baseBackrest: 86.0,
     uncensored: "Abliterated",
     source: "huggingface",
@@ -95,6 +104,7 @@ const CATALOG: CatalogSeed[] = [
     id: "dolphin3:8b",
     label: "Dolphin 3 8B",
     vramGb: 6,
+    diskGb: 4.9,
     baseBackrest: 70.5,
     uncensored: "Uncensored",
     source: "ollama",
@@ -103,6 +113,7 @@ const CATALOG: CatalogSeed[] = [
     id: "hf.co/mlabonne/Meta-Llama-3.1-8B-Instruct-abliterated-GGUF",
     label: "Llama 3.1 8B",
     vramGb: 6,
+    diskGb: 4.9,
     baseBackrest: 68.5,
     uncensored: "Abliterated",
     source: "huggingface",
@@ -166,6 +177,7 @@ export function listFeasibleLocalModels(
       label: m.label,
       vramGb: m.vramGb,
       ramGb: Number((m.vramGb + RAM_HEADROOM_GB).toFixed(1)),
+      diskGb: m.diskGb,
       backrestScore,
       ...(aaScore !== null ? { aaScore } : {}),
       ...(m.aaKey ? { aaKey: m.aaKey } : {}),

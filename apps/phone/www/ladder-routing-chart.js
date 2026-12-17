@@ -3,10 +3,11 @@
 // tier is the model Iris reaches for first. Pure markup, no DOM.
 import { LEG_NAMES, TIER_TITLES, scoreText } from "./ladder-plan-model.js";
 
-const TIER_ORDER = ["savings", "balanced", "expensive"];
+const TIER_ORDER = ["free", "savings", "balanced", "expensive"];
 
 /** Tier colours, shared by the list's dots and legend and by the PNG. */
 const TIER_COLOUR = {
+  free: "#00bcd4",
   savings: "#4caf50",
   balanced: "#2196f3",
   expensive: "#e91e63",

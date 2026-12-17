@@ -398,9 +398,10 @@ export type ControlDeps = {
   hostRestart?: () => void;
 };
 
-/** The image router knows three presets. Auto and manual fall back to balanced. Old names map to their new tier. */
+/** The image router knows three presets. Free/Auto/Manual fall back to balanced or savings. Old names map to their new tier. */
 function imagePreset(value: unknown): "savings" | "balanced" | "expensive" {
-  return parseTier(value) ?? "balanced";
+  const t = parseTier(value);
+  return t === "free" ? "savings" : (t ?? "balanced");
 }
 
 function stateFile(dir: string | undefined, name: string): string | undefined {

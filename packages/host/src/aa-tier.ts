@@ -1,8 +1,8 @@
 import { AA_CODING_MODELS } from "./aa-prices.js";
 import { canonicalModelKey } from "./benchmark-ladder.js";
 
-/** The three routing tiers, cheapest first in the names: savings, balanced, expensive. */
-export type AaTier = "expensive" | "balanced" | "savings";
+/** The four routing tiers, cheapest first in the names: free, savings, balanced, expensive. */
+export type AaTier = "expensive" | "balanced" | "savings" | "free";
 
 /**
  * AA output-price floors, in USD per million tokens. The same floors as the settings chart's price bands, so a model
@@ -80,6 +80,7 @@ function withoutEffort(text: string): string {
  * is the same whichever benchmark the chart shows.
  */
 export function tierForModel(model: { id: string; label: string }): AaTier {
+  if (model.id.startsWith("ollama:")) return "free";
   const price = aaPriceOf(model);
   return price === undefined ? unpricedTier(model) : bandForOutputPrice(price);
 }
