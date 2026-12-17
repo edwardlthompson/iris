@@ -2043,7 +2043,9 @@ export async function runPoolTurn(
       } else {
         consecutiveReadSteps = 0;
       }
-      if (!opts?.chatOnly && consecutiveReadSteps === 8 && !readLoopEscalated) {
+      const readWarnAt = opts?.turbo || opts?.goal ? 12 : 8;
+      const readBreakAt = opts?.turbo || opts?.goal ? 24 : 16;
+      if (!opts?.chatOnly && consecutiveReadSteps === readWarnAt && !readLoopEscalated) {
         readLoopEscalated = true;
         const stronger = pickEscalationModel(model, status.models, triedModels);
         if (stronger) {
@@ -2058,9 +2060,15 @@ export async function runPoolTurn(
         messages.push({
           role: "user",
           content:
-            "READ-LOOP BREAKER: You have spent 8 consecutive steps reading without editing any files. Stop reading—apply your first concrete edit_file or write_file NOW.",
+            `READ-LOOP BREAKER: You have spent ${consecutiveReadSteps} consecutive steps reading without editing any files. Stop reading—apply your next edit_file, write_file, or propose_command NOW.`,
         });
-      } else if (!opts?.chatOnly && consecutiveReadSteps >= 12) {
+      } else if (!opts?.chatOnly && consecutiveReadSteps === Math.floor((readWarnAt + readBreakAt) / 2)) {
+        messages.push({
+          role: "user",
+          content:
+            "STOP READING: Apply the next code change or run your verification command immediately before continuing.",
+        });
+      } else if (!opts?.chatOnly && consecutiveReadSteps >= readBreakAt) {
         opts?.onEvent?.({
           kind: "note",
           text: `Stopped read-only loop after ${consecutiveReadSteps} consecutive read steps without any edits.`,
@@ -2068,7 +2076,7 @@ export async function runPoolTurn(
         messages.push({
           role: "user",
           content:
-            "READ-LOOP BREAKER TRIGGERED: 12 consecutive read-only steps with zero edits. Stop calling tools and summarize what you found and what blocked editing.",
+            `READ-LOOP BREAKER TRIGGERED: ${consecutiveReadSteps} consecutive read-only steps with zero edits. Stop calling tools and summarize what you found and what blocked editing.`,
         });
         break;
       }
