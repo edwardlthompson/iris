@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   hasMalformedTextToolCall,
   parseTextToolCalls,
+  repairToolCallArguments,
   stripStrayToolMarkup,
 } from "./pool-tool-repair.js";
 
@@ -40,5 +41,15 @@ describe("parseTextToolCalls (DSML / tool_call fallback)", () => {
     expect(hasMalformedTextToolCall("</tool_call></tool_call>")).toBe(true);
     expect(stripStrayToolMarkup("</tool_call></tool_call>")).toBe("");
     expect(stripStrayToolMarkup("All checks passed.\n</tool_call>")).toBe("All checks passed.");
+  });
+
+  it("repairs stray leading braces/commas in tool arguments and path", () => {
+    expect(repairToolCallArguments('},{"path":"BUILD_PLAN.md","mode":"rewrite"}')).toEqual({
+      path: "BUILD_PLAN.md",
+      mode: "rewrite",
+    });
+    expect(repairToolCallArguments('{"path":"},HUMAN_BACKLOG.md"}')).toEqual({
+      path: "HUMAN_BACKLOG.md",
+    });
   });
 });

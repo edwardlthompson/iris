@@ -103,39 +103,62 @@ export async function postPoolStream(opts: {
   let res!: Response;
   let useReasoning = Boolean(opts.reasoningEffort);
   let useCacheControl = true;
-  for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt += 1) {
-    const timeout = AbortSignal.timeout(180_000);
-    const signal = opts.abortSignal ? AbortSignal.any([opts.abortSignal, timeout]) : timeout;
-    const payload = useCacheControl
-      ? withPrefixCache(opts.messages, activeTools)
-      : { messages: opts.messages, tools: activeTools };
-    res = await fetch(`${opts.base}/v1/chat/completions`, {
-      method: "POST",
-      signal,
-      headers: {
-        "content-type": "application/json",
-        ...(opts.key ? { authorization: `Bearer ${opts.key}` } : {}),
-      },
-      body: JSON.stringify({
-        model: opts.model,
-        messages: payload.messages,
-        stream: true,
-        stream_options: { include_usage: true },
-        ...(useReasoning && opts.reasoningEffort ? { reasoning_effort: opts.reasoningEffort } : {}),
-        ...(opts.tools ? { tools: payload.tools } : {}),
-      }),
-    });
-    if (res.status === 400 && useCacheControl) {
-      useCacheControl = false;
-      continue;
+  const STREAM_IDLE_MS = 300_000;
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
+  let idleCtrl = new AbortController();
+  const clearIdle = () => {
+    if (idleTimer !== undefined) {
+      clearTimeout(idleTimer);
+      idleTimer = undefined;
     }
-    if (res.status === 400 && useReasoning) {
-      useReasoning = false;
-      continue;
+  };
+  const resetIdle = () => {
+    clearIdle();
+    idleTimer = setTimeout(
+      () => idleCtrl.abort(new Error("Pool stream timed out after 300s of inactivity")),
+      STREAM_IDLE_MS,
+    );
+  };
+  try {
+    for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt += 1) {
+      idleCtrl = new AbortController();
+      resetIdle();
+      const signal = opts.abortSignal
+        ? AbortSignal.any([opts.abortSignal, idleCtrl.signal])
+        : idleCtrl.signal;
+      const payload = useCacheControl
+        ? withPrefixCache(opts.messages, activeTools)
+        : { messages: opts.messages, tools: activeTools };
+      res = await fetch(`${opts.base}/v1/chat/completions`, {
+        method: "POST",
+        signal,
+        headers: {
+          "content-type": "application/json",
+          ...(opts.key ? { authorization: `Bearer ${opts.key}` } : {}),
+        },
+        body: JSON.stringify({
+          model: opts.model,
+          messages: payload.messages,
+          stream: true,
+          stream_options: { include_usage: true },
+          ...(useReasoning && opts.reasoningEffort ? { reasoning_effort: opts.reasoningEffort } : {}),
+          ...(opts.tools ? { tools: payload.tools } : {}),
+        }),
+      });
+      if (res.status === 400 && useCacheControl) {
+        clearIdle();
+        useCacheControl = false;
+        continue;
+      }
+      if (res.status === 400 && useReasoning) {
+        clearIdle();
+        useReasoning = false;
+        continue;
+      }
+      if (!RETRYABLE_STATUS.has(res.status) || attempt === RETRY_DELAYS_MS.length) break;
+      clearIdle();
+      await sleepAbortable(RETRY_DELAYS_MS[attempt]!, opts.abortSignal);
     }
-    if (!RETRYABLE_STATUS.has(res.status) || attempt === RETRY_DELAYS_MS.length) break;
-    await sleepAbortable(RETRY_DELAYS_MS[attempt]!, opts.abortSignal);
-  }
   const costHdr = Number(
     res.headers.get("x-litellm-response-cost") || res.headers.get("x-response-cost") || "0",
   );
@@ -304,6 +327,7 @@ export async function postPoolStream(opts: {
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
+    resetIdle();
     buf += decoder.decode(value, { stream: true });
     let nl = buf.indexOf("\n");
     while (nl !== -1) {
@@ -334,4 +358,7 @@ export async function postPoolStream(opts: {
     finishReason,
     usageMissing: !sawUsage,
   };
+  } finally {
+    clearIdle();
+  }
 }

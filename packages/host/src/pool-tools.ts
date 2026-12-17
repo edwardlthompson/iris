@@ -233,15 +233,17 @@ export async function writeLockedFile(
   const clean = String(relPath || "")
     .trim()
     .replace(/\\/g, "/");
+  if (!clean) {
+    return "Rejected: missing or empty 'path' argument. Pass a repo-relative file path like \"BUILD_PLAN.md\".";
+  }
   if (
-    !clean ||
     clean.startsWith("/") ||
     /^[A-Za-z]:/.test(clean) ||
     clean.split("/").includes("..") ||
     clean === ".git" ||
     clean.startsWith(".git/")
   ) {
-    return "Rejected: file path must stay inside the locked repo.";
+    return `Rejected: file path "${clean}" must stay inside the locked repo.`;
   }
   const absRoot = resolve(root);
   const absTarget = resolve(absRoot, clean);

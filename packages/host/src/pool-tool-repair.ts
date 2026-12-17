@@ -15,6 +15,10 @@ export function repairToolCallArguments(raw: string): Record<string, unknown> {
   const xmlMatch = /<(?:arguments|tool_args|json)>([\s\S]*?)<\/(?:arguments|tool_args|json)>/i.exec(trimmed);
   if (xmlMatch?.[1]) candidates.push(xmlMatch[1].trim());
 
+  // Strip stray leading closing braces/commas (e.g. `},{"path":...}` emitted by Gemma).
+  const strayLead = trimmed.replace(/^(?:\s*[},]+)+(?=\{)/, "");
+  if (strayLead !== trimmed) candidates.push(strayLead);
+
   for (const c of [...candidates]) {
     const noTrailing = c.replace(/,\s*([}\]])/g, "$1");
     if (noTrailing !== c) candidates.push(noTrailing);
@@ -24,7 +28,11 @@ export function repairToolCallArguments(raw: string): Record<string, unknown> {
     try {
       const parsed = JSON.parse(c) as unknown;
       if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-        return parsed as Record<string, unknown>;
+        const record = parsed as Record<string, unknown>;
+        if (typeof record.path === "string") {
+          record.path = record.path.replace(/^[},\s]+/, "");
+        }
+        return record;
       }
     } catch {
       // try next candidate
