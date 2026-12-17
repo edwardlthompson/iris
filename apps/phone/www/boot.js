@@ -237,7 +237,7 @@ installErrorCapture({
     sendClientError(entry);
   },
 });
-errorBanner.show(pendingBannerEntry(localStorage));
+errorBanner.show(pendingBannerEntry(localStorage, { currentVersion: APP_VERSION, maxAgeMs: 60 * 60 * 1000 }));
 document.addEventListener("iris:report-error", () => openErrorReportSheet({ onReport: sendClientError }));
 
 bindVoice();

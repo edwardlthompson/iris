@@ -94,10 +94,15 @@ export function saveErrorEntry(storage, entry) {
 }
 
 /** The newest entry the user has not yet seen in the banner, or null. */
-export function pendingBannerEntry(storage) {
+export function pendingBannerEntry(storage, { currentVersion = "", maxAgeMs = 0, now = Date.now() } = {}) {
   const list = readErrorLog(storage);
   const latest = list.at(-1);
-  if (!latest) return null;
+  if (!latest || latest.kind === "report") return null;
+  if (currentVersion && latest.version && latest.version !== currentVersion) return null;
+  if (maxAgeMs > 0) {
+    const t = Date.parse(latest.ts || "");
+    if (!Number.isFinite(t) || now - t > maxAgeMs) return null;
+  }
   const seen = storage.getItem(ERROR_BANNER_SEEN_KEY) || "";
   return latest.ts > seen ? latest : null;
 }
