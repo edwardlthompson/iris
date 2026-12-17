@@ -35,7 +35,12 @@ import {
 import { astRewriteTool } from "./pool-ast-rewrite.js";
 import { evaluateTurnCompletion, StuckLoopTracker } from "./pool-agent-intel.js";
 import { buildProjectToolchainCard } from "./pool-toolchain.js";
-import { nearestMatchHint, repairToolCallArguments } from "./pool-tool-repair.js";
+import {
+  hasMalformedTextToolCall,
+  nearestMatchHint,
+  parseTextToolCalls,
+  repairToolCallArguments,
+} from "./pool-tool-repair.js";
 import { formatUserProfilePrompt, learnFromUserMessage } from "./user-profile.js";
 import { checkFileGuard, recordFileRead } from "./pool-rules.js";
 import { captureStepSnapshot } from "./turn-snapshot.js";
@@ -814,6 +819,7 @@ export async function runPoolTurn(
   let turboBailoutNudged = false;
   let continuationNudges = 0;
   let patchRetry = false;
+  let dsmlRetries = 0;
   let consecutiveFailures = 0;
   let consecutiveReadSteps = 0;
   let readLoopEscalated = false;
@@ -1739,8 +1745,26 @@ export async function runPoolTurn(
       usage.outputTokens += res.outputTokens;
       usage.costUsd = Math.round((usage.costUsd + stepCost) * 10000) / 10000;
       lastModel = res.model || model;
-      const calls = res.toolCalls;
+      let calls = res.toolCalls;
+      let replyContent = res.content;
+      if (!calls.length && replyContent) {
+        const parsed = parseTextToolCalls(replyContent);
+        if (parsed.calls.length) {
+          calls = parsed.calls;
+          replyContent = parsed.stripped;
+        }
+      }
       if (!calls.length) {
+        if (hasMalformedTextToolCall(replyContent) && dsmlRetries < 2) {
+          dsmlRetries += 1;
+          messages.push({
+            role: "user",
+            content:
+              "Your last message emitted raw <DSML> / <tool_call> markup as plain text instead of a structured tool call. Call the tool using the JSON tool-calling API.",
+          });
+          step -= 1;
+          continue;
+        }
         if (runState.steerQueue.length) {
           messages.push({ role: "assistant", content: res.content });
           continue;
@@ -1911,7 +1935,7 @@ export async function runPoolTurn(
       }
       messages.push({
         role: "assistant",
-        ...(res.content ? { content: res.content } : {}),
+        ...(replyContent ? { content: replyContent } : {}),
         tool_calls: calls.map((c) => ({ ...c, type: c.type || "function" })),
       });
       // Read-only calls run together, as do edits/writes targeting distinct file paths.

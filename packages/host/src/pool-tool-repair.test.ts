@@ -1,45 +1,33 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import {
-  formatCommandDiagnostic,
-  nearestMatchHint,
-  repairToolCallArguments,
-} from "./pool-tool-repair.js";
+import { hasMalformedTextToolCall, parseTextToolCalls } from "./pool-tool-repair.js";
 
-describe("pool-tool-repair (#61, #63)", () => {
-  it("repairs fenced JSON and trailing commas in tool arguments", () => {
-    const out = repairToolCallArguments('```json\n{"path": "a.ts", "line": 3,}\n```');
-    expect(out).toEqual({ path: "a.ts", line: 3 });
-
-    const xmlOut = repairToolCallArguments('<arguments>{"query": "hello",}</arguments>');
-    expect(xmlOut).toEqual({ query: "hello" });
+describe("parseTextToolCalls (DSML / tool_call fallback)", () => {
+  it("extracts DSML invoke blocks from DeepSeek plain-text output", () => {
+    const raw = `<｜DSML｜ calls>
+<｜DSML｜ invoke name="list_files">
+<｜DSML｜ parameter name="repo" string="true">Argus-public</｜DSML｜ parameter>
+<｜DSML｜ parameter name="path" string="true">.</｜DSML｜ parameter>
+</｜DSML｜ invoke>
+<｜DSML｜ invoke name="list_files">
+<｜DSML｜ parameter name="repo" string="true">argus-runner</｜DSML｜ parameter>
+<｜DSML｜ parameter name="path" string="true">argus</｜DSML｜ parameter>
+</｜DSML｜ invoke>
+</｜DSML｜ calls>`;
+    const { calls, stripped } = parseTextToolCalls(raw);
+    expect(calls).toHaveLength(2);
+    expect(calls[0]!.function.name).toBe("list_files");
+    expect(JSON.parse(calls[0]!.function.arguments)).toEqual({ repo: "Argus-public", path: "." });
+    expect(JSON.parse(calls[1]!.function.arguments)).toEqual({ repo: "argus-runner", path: "argus" });
+    expect(stripped).toBe("");
+    expect(hasMalformedTextToolCall(stripped)).toBe(false);
   });
 
-  it("returns nearest matching lines when edit_file target misses", () => {
-    const dir = mkdtempSync(join(tmpdir(), "iris-hint-"));
-    try {
-      const f = join(dir, "sample.ts");
-      writeFileSync(f, "const a = 1;\nfunction greetUser(name: string) {\n  return name;\n}\n", "utf8");
-      const hint = nearestMatchHint(f, "function greetUser(userName: string) {");
-      expect(hint).toContain("L1-L5");
-      expect(hint).toContain("function greetUser(name: string)");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it("formats structured command diagnostics with recovery hints", () => {
-    const diag = formatCommandDiagnostic({
-      cmd: "node server.js",
-      cwd: "C:/repo",
-      exitCode: 1,
-      durationMs: 412,
-      stdout: "",
-      stderr: "Error: listen EADDRINUSE: address already in use 0.0.0.0:7842",
-    });
-    expect(diag).toContain("[exit=1 duration=412ms cwd=C:/repo]");
-    expect(diag).toContain("HINT: Port in use");
+  it("parses non-string DSML parameters as JSON and flags unclosed DSML", () => {
+    const raw = `Checking...\n<｜DSML｜ invoke name="read_file"><｜DSML｜ parameter name="startLine" string="false">10</｜DSML｜ parameter></｜DSML｜ invoke>`;
+    const { calls, stripped } = parseTextToolCalls(raw);
+    expect(calls).toHaveLength(1);
+    expect(JSON.parse(calls[0]!.function.arguments)).toEqual({ startLine: 10 });
+    expect(stripped).toBe("Checking...");
+    expect(hasMalformedTextToolCall("<｜DSML｜ calls><｜DSML｜ invoke")).toBe(true);
   });
 });

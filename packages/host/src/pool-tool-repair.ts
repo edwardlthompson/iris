@@ -118,3 +118,106 @@ export function formatCommandDiagnostic(opts: {
   const hintBlock = hints.length ? `\n${hints.join("\n")}` : "";
   return `${header}\n${tail || "(no output)"}${hintBlock}`;
 }
+
+export type ParsedTextToolCall = {
+  id: string;
+  type: "function";
+  function: { name: string; arguments: string };
+};
+
+/**
+ * Extracts raw DSML (<｜DSML｜ calls> / <｜DSML｜ invoke>) or <tool_call> blocks
+ * emitted as plain text by open-weights models (e.g. DeepSeek V4.x on Venice)
+ * into structured OpenAI-style ToolCall objects.
+ */
+export function parseTextToolCalls(content: string): {
+  calls: ParsedTextToolCall[];
+  stripped: string;
+} {
+  if (!content) return { calls: [], stripped: "" };
+  const calls: ParsedTextToolCall[] = [];
+  let stripped = content;
+
+  const parseInvokes = (xml: string) => {
+    const invokeRe =
+      /<[｜|]DSML[｜|]\s*invoke\s+name="([^"]+)"[^>]*>([\s\S]*?)<\/[｜|]DSML[｜|]\s*invoke>/gi;
+    let m: RegExpExecArray | null;
+    while ((m = invokeRe.exec(xml)) !== null) {
+      const name = m[1]!.trim();
+      const body = m[2] ?? "";
+      const params: Record<string, unknown> = {};
+      const paramRe =
+        /<[｜|]DSML[｜|]\s*parameter\s+name="([^"]+)"(?:\s+string="(true|false)")?[^>]*>([\s\S]*?)<\/[｜|]DSML[｜|]\s*parameter>/gi;
+      let pm: RegExpExecArray | null;
+      while ((pm = paramRe.exec(body)) !== null) {
+        const key = pm[1]!.trim();
+        const isString = pm[2];
+        const rawVal = pm[3] ?? "";
+        if (isString === "false") {
+          try {
+            params[key] = JSON.parse(rawVal.trim());
+          } catch {
+            params[key] = rawVal;
+          }
+        } else {
+          params[key] = rawVal;
+        }
+      }
+      calls.push({
+        id: `dsml_${calls.length + 1}`,
+        type: "function",
+        function: { name, arguments: JSON.stringify(params) },
+      });
+    }
+  };
+
+  const dsmlBlockRe = /<[｜|]DSML[｜|]\s*calls>([\s\S]*?)<\/[｜|]DSML[｜|]\s*calls>/gi;
+  if (dsmlBlockRe.test(stripped)) {
+    dsmlBlockRe.lastIndex = 0;
+    stripped = stripped.replace(dsmlBlockRe, (_, inner: string) => {
+      parseInvokes(inner);
+      return "";
+    });
+  }
+  if (calls.length === 0 && /<[｜|]DSML[｜|]\s*invoke\b/i.test(stripped)) {
+    parseInvokes(stripped);
+    if (calls.length > 0) {
+      stripped = stripped.replace(
+        /<[｜|]DSML[｜|]\s*invoke\s+name="[^"]+"[^>]*>[\s\S]*?<\/[｜|]DSML[｜|]\s*invoke>/gi,
+        "",
+      );
+    }
+  }
+
+  const tcRe = /<tool_call>\s*([\s\S]*?)\s*<\/tool_call>/gi;
+  if (tcRe.test(stripped)) {
+    tcRe.lastIndex = 0;
+    stripped = stripped.replace(tcRe, (full, inner: string) => {
+      try {
+        const obj = JSON.parse(inner) as { name?: string; arguments?: unknown };
+        if (obj?.name) {
+          const args =
+            typeof obj.arguments === "string"
+              ? obj.arguments
+              : JSON.stringify(obj.arguments ?? {});
+          calls.push({
+            id: `tc_${calls.length + 1}`,
+            type: "function",
+            function: { name: String(obj.name), arguments: args },
+          });
+          return "";
+        }
+      } catch {
+        // leave unparsed block if invalid JSON
+      }
+      return full;
+    });
+  }
+
+  return { calls, stripped: stripped.trim() };
+}
+
+/** True when text still contains unparsed DSML or <tool_call> markup. */
+export function hasMalformedTextToolCall(content: string): boolean {
+  return /<[｜|]DSML[｜|]|<tool_call>/i.test(content || "");
+}
