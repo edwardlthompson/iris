@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 27 · LOCAL 27 · CLOUD 0 · AUTO 0 · HUMAN 2 · ADB 0 · **29 open**
+**Remaining:** AGENT 27 · LOCAL 27 · CLOUD 0 · AUTO 3 · HUMAN 2 · ADB 0 · **32 open**
 <!-- /remaining-tally -->
 
 
@@ -52,7 +52,9 @@ Inbox empty (`feedback-inbox`: no `fixes` / `features` / `blocked` / `security_s
 
 
 <!-- open-prs-sync:begin -->
-_No open Dependabot or Release Please PRs._
+- 🔲 [AUTO] Merge Dependabot [#63](https://github.com/edwardlthompson/iris/pull/63) (chore(deps): bump gradle-wrapper from 9.9.3 to 9.9.4 in /examples/android in the android-dependencies group)
+- 🔲 [AUTO] Merge Dependabot [#62](https://github.com/edwardlthompson/iris/pull/62) (chore(deps-dev): bump the web-dependencies group in /examples/web with 4 updates)
+- 🔲 [AUTO] Merge Dependabot [#61](https://github.com/edwardlthompson/iris/pull/61) (chore(deps): bump the node-dependencies group in /examples/node with 5 updates)
 <!-- open-prs-sync:end -->
 
 
