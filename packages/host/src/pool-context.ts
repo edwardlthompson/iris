@@ -22,6 +22,11 @@ const ESCALATION_LADDER = [
   "venice/deepseek-v4-pro",
   "venice/gemini-4-neon",
   "venice/claude-sonnet-5-5",
+  "venice/claude-opus-4-6",
+  "venice/claude-sonnet-4-6",
+  "venice/openai-gpt-5-4",
+  "venice/qwen3-coder-480b-a35b-instruct",
+  "venice/deepseek-v3.2",
 ];
 
 export function irisDir(): string {

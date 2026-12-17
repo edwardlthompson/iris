@@ -57,17 +57,24 @@ export class StuckLoopTracker {
     this.consecutiveErrors = 0;
   }
 
-  recordError(toolName: string, errorText: string): { escalate: boolean; reason: string } {
+  recordError(
+    toolName: string,
+    errorText: string,
+  ): { escalate: boolean; reason: string; repeatCount: number } {
     this.consecutiveErrors += 1;
     const sig = `${toolName}:${String(errorText || "").trim().slice(0, 120).toLowerCase()}`;
     const next = (this.counts.get(sig) ?? 0) + 1;
     this.counts.set(sig, next);
     if (next >= 2) {
-      return { escalate: true, reason: `repeated error (${next}x) on ${toolName}` };
+      return { escalate: true, reason: `repeated error (${next}x) on ${toolName}`, repeatCount: next };
     }
     if (this.consecutiveErrors >= 3) {
-      return { escalate: true, reason: `${this.consecutiveErrors} consecutive tool errors` };
+      return {
+        escalate: true,
+        reason: `${this.consecutiveErrors} consecutive tool errors`,
+        repeatCount: next,
+      };
     }
-    return { escalate: false, reason: "" };
+    return { escalate: false, reason: "", repeatCount: next };
   }
 }

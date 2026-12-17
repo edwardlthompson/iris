@@ -2049,7 +2049,7 @@ export async function runPoolTurn(
             : undefined;
         const loopCheck = firstErr
           ? loopTracker.recordError(firstErr.name, firstErr.result)
-          : { escalate: false, reason: "" };
+          : { escalate: false, reason: "", repeatCount: 0 };
         if (consecutiveFailures >= 2 || loopCheck.escalate) {
           const stronger = pickEscalationModel(model, status.models, triedModels);
           if (stronger) {
@@ -2061,6 +2061,22 @@ export async function runPoolTurn(
             model = stronger;
             triedModels.add(stronger);
             consecutiveFailures = 0;
+          }
+          if (loopCheck.repeatCount >= 5 && firstErr) {
+            tools = false;
+            opts?.onEvent?.({
+              kind: "note",
+              text: `Loop breaker triggered after ${loopCheck.repeatCount} identical failures on ${firstErr.name}; stopping retries.`,
+            });
+            messages.push({
+              role: "user",
+              content: `[System: Loop breaker triggered after ${loopCheck.repeatCount} identical failures on ${firstErr.name}. Do not call more tools. Concisely report what was completed and where ${firstErr.name} got stuck.]`,
+            });
+          } else if (loopCheck.escalate && firstErr) {
+            messages.push({
+              role: "user",
+              content: `[System: ${loopCheck.reason}. STOP repeating the exact same ${firstErr.name} arguments. Re-read the exact lines with read_file first, or use a different tool/approach.]`,
+            });
           }
         }
       } else {
