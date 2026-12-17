@@ -349,8 +349,74 @@
 :root[data-theme="high-contrast"] .uChip .uName,
 :root[data-theme="high-contrast"] .uChip .uNums,
 :root[data-theme="high-contrast"] .uOk,
-:root[data-theme="high-contrast"] .uHot {
+:root[data-theme="high-contrast"] .uHot,
+:root[data-theme="high-contrast"] .uCrit {
   color: #ffffff !important;
+}
+
+/* Connection menu status bar & danger/Disconnect buttons: strictly black & white. */
+:root[data-theme="high-contrast"] .statusConn {
+  background: #000000 !important;
+  color: #ffffff !important;
+  border: 1px solid #ffffff !important;
+}
+
+:root[data-theme="high-contrast"] .statusConn i {
+  background: #000000 !important;
+  border: 2px solid #ffffff !important;
+}
+
+:root[data-theme="high-contrast"] .statusConn.ok i {
+  background: #ffffff !important;
+  border: none !important;
+}
+
+:root[data-theme="high-contrast"] button.danger,
+:root[data-theme="high-contrast"] .opt.danger,
+:root[data-theme="high-contrast"] .botsBtn.danger,
+:root[data-theme="high-contrast"] .botsMoreItem.danger,
+:root[data-theme="high-contrast"] .dkBtn.danger {
+  background: #000000 !important;
+  color: #ffffff !important;
+  border: 2px solid #ffffff !important;
+  font-weight: 700 !important;
+}
+
+/* Live agent-stream (.as-*) rows and live foot: pure black & white. */
+:root[data-theme="high-contrast"] .as,
+:root[data-theme="high-contrast"] .as-ts,
+:root[data-theme="high-contrast"] .as-txt,
+:root[data-theme="high-contrast"] .as-res .as-txt,
+:root[data-theme="high-contrast"] .as-res.err .as-txt,
+:root[data-theme="high-contrast"] .as-start .as-txt,
+:root[data-theme="high-contrast"] .as-end .as-txt,
+:root[data-theme="high-contrast"] .as-note .as-txt,
+:root[data-theme="high-contrast"] .as-caret,
+:root[data-theme="high-contrast"] .as-edit .as-verb,
+:root[data-theme="high-contrast"] .as-edit .as-file,
+:root[data-theme="high-contrast"] .as-edit .as-stat .add,
+:root[data-theme="high-contrast"] .as-edit .as-stat .del,
+:root[data-theme="high-contrast"] .as-body .add,
+:root[data-theme="high-contrast"] .as-body .del,
+:root[data-theme="high-contrast"] .as-edit.mode-purge .as-verb {
+  color: #ffffff !important;
+  text-shadow: none !important;
+}
+
+:root[data-theme="high-contrast"] .as-edit,
+:root[data-theme="high-contrast"] .as-edit header,
+:root[data-theme="high-contrast"] .as-edit.mode-purge,
+:root[data-theme="high-contrast"] .as-body .ln.add,
+:root[data-theme="high-contrast"] .as-body .ln.del,
+:root[data-theme="high-contrast"] #paneLiveView .leFoot,
+:root[data-theme="high-contrast"] #paneLiveView .leShowAll {
+  background: #000000 !important;
+  color: #ffffff !important;
+  border-color: #ffffff !important;
+}
+
+:root[data-theme="high-contrast"] .as-body .ln.del span {
+  text-decoration: line-through;
 }
 
 :root[data-theme="high-contrast"] .uChip svg {
@@ -386,6 +452,9 @@
   color: #ffffff;
 }
 
+:root[data-theme="high-contrast"] button.on,
+:root[data-theme="high-contrast"] button.cur,
+:root[data-theme="high-contrast"] button.active,
 :root[data-theme="high-contrast"] .seg button.on,
 :root[data-theme="high-contrast"] .opt.cur,
 :root[data-theme="high-contrast"] .opt.on,
@@ -396,6 +465,9 @@
   font-weight: 700;
 }
 
+:root[data-theme="high-contrast"] button.on *,
+:root[data-theme="high-contrast"] button.cur *,
+:root[data-theme="high-contrast"] button.active *,
 :root[data-theme="high-contrast"] .seg button.on *,
 :root[data-theme="high-contrast"] .opt.cur *,
 :root[data-theme="high-contrast"] .opt.on *,
