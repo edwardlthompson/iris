@@ -134,7 +134,9 @@ export async function postPoolStream(opts: {
     if (!RETRYABLE_STATUS.has(res.status) || attempt === RETRY_DELAYS_MS.length) break;
     await sleepAbortable(RETRY_DELAYS_MS[attempt]!, opts.abortSignal);
   }
-  const costHdr = Number(res.headers.get("x-litellm-response-cost") || "0");
+  const costHdr = Number(
+    res.headers.get("x-litellm-response-cost") || res.headers.get("x-response-cost") || "0",
+  );
   if (!res.ok) {
     return {
       ok: false,
@@ -159,9 +161,13 @@ export async function postPoolStream(opts: {
         };
         finish_reason?: string | null;
       }>;
-      usage?: { prompt_tokens?: number; completion_tokens?: number };
+      usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number };
     };
     const msg = json.choices?.[0]?.message;
+    const exactCost =
+      typeof json.usage?.cost === "number" && Number.isFinite(json.usage.cost)
+        ? json.usage.cost
+        : costHdr;
     return {
       ok: true,
       status: res.status,
@@ -175,7 +181,7 @@ export async function postPoolStream(opts: {
       })),
       inputTokens: json.usage?.prompt_tokens ?? 0,
       outputTokens: json.usage?.completion_tokens ?? 0,
-      costUsd: costHdr,
+      costUsd: exactCost,
       finishReason: json.choices?.[0]?.finish_reason || "",
       usageMissing: !json.usage,
     };
@@ -185,6 +191,7 @@ export async function postPoolStream(opts: {
   let content = "";
   let inputTokens = 0;
   let outputTokens = 0;
+  let streamCost = costHdr;
   let finishReason = "";
   let sawUsage = false;
   const callMap = new Map<number, StreamToolCall>();
@@ -211,7 +218,7 @@ export async function postPoolStream(opts: {
     let chunk: {
       model?: string;
       error?: { message?: string; code?: number; type?: string };
-      usage?: { prompt_tokens?: number; completion_tokens?: number };
+      usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number };
       choices?: Array<{
         finish_reason?: string | null;
         delta?: {
@@ -241,7 +248,7 @@ export async function postPoolStream(opts: {
         toolCalls: [],
         inputTokens,
         outputTokens,
-        costUsd: costHdr,
+        costUsd: streamCost,
         finishReason: finishReason || "error",
         usageMissing: !sawUsage,
       };
@@ -251,6 +258,9 @@ export async function postPoolStream(opts: {
       sawUsage = true;
       inputTokens = chunk.usage.prompt_tokens ?? inputTokens;
       outputTokens = chunk.usage.completion_tokens ?? outputTokens;
+      if (typeof chunk.usage.cost === "number" && Number.isFinite(chunk.usage.cost)) {
+        streamCost = chunk.usage.cost;
+      }
     }
     if (chunk.choices?.[0]?.finish_reason) finishReason = chunk.choices[0].finish_reason;
     const delta = chunk.choices?.[0]?.delta;
@@ -313,7 +323,7 @@ export async function postPoolStream(opts: {
     toolCalls,
     inputTokens,
     outputTokens,
-    costUsd: costHdr,
+    costUsd: streamCost,
     finishReason,
     usageMissing: !sawUsage,
   };

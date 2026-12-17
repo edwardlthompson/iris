@@ -1736,8 +1736,7 @@ export async function runPoolTurn(
         if (quota) throw new QuotaLimitError(quota.kind, message, steps.length, quota.retryAt);
         throw new PoolHttpError(res.status, message, body);
       }
-      const est = res.costUsd > 0 ? res.costUsd : (res.inputTokens + res.outputTokens) * 0.000002;
-      const stepCost = est > 0 ? est : 0.0005;
+      const stepCost = res.costUsd > 0 ? res.costUsd : 0;
       recordSpend({
         usd: stepCost,
         tokens: res.inputTokens + res.outputTokens,
