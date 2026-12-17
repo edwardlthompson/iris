@@ -217,7 +217,15 @@ export function parseTextToolCalls(content: string): {
   return { calls, stripped: stripped.trim() };
 }
 
-/** True when text still contains unparsed DSML or <tool_call> markup. */
+/** True when text still contains unparsed DSML or <tool_call> markup (including stray closing tags). */
 export function hasMalformedTextToolCall(content: string): boolean {
-  return /<[｜|]DSML[｜|]|<tool_call>/i.test(content || "");
+  return /<\/?[｜|]DSML[｜|]|<\/?tool_call>/i.test(content || "");
+}
+
+/** Removes stray closing tool-call XML/DSML tags that some models (e.g. MiMo) leak into final text. */
+export function stripStrayToolMarkup(content: string): string {
+  return (content || "")
+    .replace(/<\/tool_call>/gi, "")
+    .replace(/<\/[｜|]DSML[｜|][^>]*>/gi, "")
+    .trim();
 }

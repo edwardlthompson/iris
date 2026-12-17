@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { hasMalformedTextToolCall, parseTextToolCalls } from "./pool-tool-repair.js";
+import {
+  hasMalformedTextToolCall,
+  parseTextToolCalls,
+  stripStrayToolMarkup,
+} from "./pool-tool-repair.js";
 
 describe("parseTextToolCalls (DSML / tool_call fallback)", () => {
   it("extracts DSML invoke blocks from DeepSeek plain-text output", () => {
@@ -29,5 +33,12 @@ describe("parseTextToolCalls (DSML / tool_call fallback)", () => {
     expect(JSON.parse(calls[0]!.function.arguments)).toEqual({ startLine: 10 });
     expect(stripped).toBe("Checking...");
     expect(hasMalformedTextToolCall("<｜DSML｜ calls><｜DSML｜ invoke")).toBe(true);
+  });
+
+  it("detects and strips stray closing tool_call tags leaked by MiMo", () => {
+    expect(hasMalformedTextToolCall("</tool_call>")).toBe(true);
+    expect(hasMalformedTextToolCall("</tool_call></tool_call>")).toBe(true);
+    expect(stripStrayToolMarkup("</tool_call></tool_call>")).toBe("");
+    expect(stripStrayToolMarkup("All checks passed.\n</tool_call>")).toBe("All checks passed.");
   });
 });

@@ -40,6 +40,7 @@ import {
   nearestMatchHint,
   parseTextToolCalls,
   repairToolCallArguments,
+  stripStrayToolMarkup,
 } from "./pool-tool-repair.js";
 import { formatUserProfilePrompt, learnFromUserMessage } from "./user-profile.js";
 import { checkFileGuard, recordFileRead } from "./pool-rules.js";
@@ -1904,7 +1905,7 @@ export async function runPoolTurn(
           });
           continue;
         }
-        let replyBody = res.content.trim();
+        let replyBody = stripStrayToolMarkup(res.content);
         if (!replyBody) {
           const reason = res.finishReason || "none reported";
           const isNormalStop = res.finishReason === "stop";
