@@ -275,6 +275,10 @@ export function showSendModeSheet(current, onPick) {
 export const THEMES = {
   cyberpunk: { label: "Cyberpunk", hint: "Neon blue and purple, yellow accents, monospace everywhere." },
   hacker: { label: "Hacker", hint: "Green on black, the live-feed terminal look." },
+  "high-contrast": {
+    label: "High Contrast (B&W)",
+    hint: "Pure black & white, crisp borders, and high-legibility font for accessibility.",
+  },
   professional: { label: "Professional", hint: "Plain dark, the VS Code palette, no glow." },
 };
 

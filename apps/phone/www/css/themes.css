@@ -157,3 +157,84 @@
 :root[data-theme="cyberpunk"] #send {
   box-shadow: var(--glow);
 }
+
+/*
+ * High Contrast (B&W): WCAG AAA pure black & white for low-vision accessibility,
+ * inverted active controls, yellow focus rings, and a high-legibility humanist/sans font.
+ */
+:root[data-theme="high-contrast"] {
+  --bg: #000000;
+  --panel: #0a0a0a;
+  --ctl: #141414;
+  --line: #ffffff;
+  --line2: #d4d4d4;
+  --accent: #ffffff;
+  --accent2: #e5e5e5;
+  --text: #ffffff;
+  --text2: #f5f5f5;
+  --muted: #e5e5e5;
+  --deep: #000000;
+  --on-accent: #000000;
+  --link: #ffffff;
+  --warn: #ffff00;
+  --ok: #ffffff;
+  --bad: #ff8080;
+  --glow: none;
+  --font: "Atkinson Hyperlegible", "Verdana", "Tahoma", "Segoe UI", system-ui, sans-serif;
+  --feed-bg: #000000;
+  --feed-deep: #0a0a0a;
+  --feed-line: #ffffff;
+  --feed-fg: #ffffff;
+  --feed-text: #ffffff;
+  --feed-dim: #d4d4d4;
+  --feed-head: #ffffff;
+  --feed-head-bg: #141414;
+  --feed-block: #000000;
+  --feed-soft: #ffffff;
+  --feed-banner: #ffffff;
+  --feed-hi: #ffffff;
+  --feed-num: #d4d4d4;
+  --feed-stamp: #d4d4d4;
+  --feed-del: #ff8080;
+}
+
+:root[data-theme="high-contrast"] *,
+:root[data-theme="high-contrast"] *::before,
+:root[data-theme="high-contrast"] *::after {
+  font-family: var(--font) !important;
+  letter-spacing: 0.015em;
+}
+
+:root[data-theme="high-contrast"] code,
+:root[data-theme="high-contrast"] pre,
+:root[data-theme="high-contrast"] .feed,
+:root[data-theme="high-contrast"] .feed * {
+  font-family: "Atkinson Hyperlegible Mono", Consolas, "Cascadia Mono", ui-monospace, monospace !important;
+}
+
+:root[data-theme="high-contrast"] button,
+:root[data-theme="high-contrast"] .opt,
+:root[data-theme="high-contrast"] input,
+:root[data-theme="high-contrast"] textarea,
+:root[data-theme="high-contrast"] select {
+  border: 1px solid #ffffff !important;
+}
+
+:root[data-theme="high-contrast"] .seg button.on,
+:root[data-theme="high-contrast"] .opt.cur,
+:root[data-theme="high-contrast"] .opt.on,
+:root[data-theme="high-contrast"] #send {
+  background: #ffffff !important;
+  color: #000000 !important;
+  font-weight: 700;
+}
+
+:root[data-theme="high-contrast"] a {
+  text-decoration: underline;
+  font-weight: 600;
+}
+
+:root[data-theme="high-contrast"] :focus-visible {
+  outline: 2px solid #ffff00 !important;
+  outline-offset: 2px;
+}
