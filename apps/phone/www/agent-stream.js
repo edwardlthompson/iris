@@ -410,13 +410,15 @@ function signature(it) {
  * Resets repaint everything.
  */
 export function paintAgentStream(feedEl) {
-  if (!feedEl) return;
+  if (!feedEl) return false;
   const st = feedEl.__irisStream || (feedEl.__irisStream = { generation: -1, sigs: new Map() });
   const shown = visibleItems();
+  let editShown = false;
   if (st.generation !== generation) {
     feedEl.innerHTML = shown.map(renderStreamItem).join("");
     st.generation = generation;
     st.sigs = new Map(shown.map((it) => [it.id, signature(it)]));
+    editShown = shown.some((it) => it.kind === "edit");
   } else {
     const present = new Set(shown.map((it) => it.id));
     for (const it of shown) {
@@ -427,11 +429,15 @@ export function paintAgentStream(feedEl) {
         if (html) {
           feedEl.insertAdjacentHTML("beforeend", html);
           feedEl.lastElementChild?.classList.add("fresh");
+          if (it.kind === "edit") editShown = true;
         }
       } else if (prev !== sig) {
         const old = feedEl.querySelector(`[data-id="${it.id}"]`);
         if (old && it.kind === "thought") old.querySelector(".as-txt").innerHTML = thoughtBody(it);
-        else if (old) old.outerHTML = renderStreamItem(it);
+        else if (old) {
+          old.outerHTML = renderStreamItem(it);
+          if (it.kind === "edit") editShown = true;
+        }
       }
       st.sigs.set(it.id, sig);
     }
@@ -450,6 +456,7 @@ export function paintAgentStream(feedEl) {
     empty?.remove();
     feedEl.insertAdjacentHTML("afterbegin", emptyHtml(msg));
   }
+  return editShown;
 }
 
 /** The line shown in an empty stream: waiting for the agent, or everything hidden by the filter. */
