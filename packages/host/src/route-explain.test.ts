@@ -25,10 +25,10 @@ const base: RungExplainInput = {
 };
 
 describe("Stage 1 explanation lines", () => {
-  it("returns one plain-English line with model, price, tier, and reason", () => {
+  it("returns one plain-English line with model, rung, price, tier, and reason", () => {
     const lines = explainRungs(base);
     expect(lines).toEqual([
-      "Using Mid model ($4.00/M · Balanced) — best match for this task.",
+      "Using Mid model (rung 2 of 4 · $4.00/M · Balanced) — best match for this task.",
     ]);
   });
 
@@ -38,7 +38,7 @@ describe("Stage 1 explanation lines", () => {
       ideal: { ...base.ideal!, funded: false, heldMinutes: 42 },
     });
     expect(lines).toEqual([
-      "Using Mid model ($4.00/M · Balanced) — Mid model is paused (42m), so using the best available option.",
+      "Using Mid model (rung 2 of 4 · $4.00/M · Balanced) — Mid model is paused (42m), so using the best available option.",
     ]);
   });
 
@@ -52,7 +52,7 @@ describe("Stage 1 explanation lines", () => {
       suggestedFundedIndex: 2,
     });
     expect(lines).toEqual([
-      "Using Cheap model ($0.50/M · Savings) — kept within your Savings budget.",
+      "Using Cheap model (rung 1 of 4 · $0.50/M · Savings) — kept within your Savings budget.",
     ]);
   });
 
@@ -63,14 +63,14 @@ describe("Stage 1 explanation lines", () => {
       picked: { ...base.picked, leg: "pool" },
     });
     expect(lines).toEqual([
-      "Using Mid model ($4.00/M · Balanced) — using your claude plan.",
+      "Using Mid model (rung 2 of 4 · $4.00/M · Balanced) — using your claude plan.",
     ]);
   });
 
   it("still gives one clean line when no AA ideal suggestion exists", () => {
     const lines = explainRungs({ ...base, ideal: null });
     expect(lines).toEqual([
-      "Using Mid model ($4.00/M · Balanced) — best match for this task.",
+      "Using Mid model (rung 2 of 4 · $4.00/M · Balanced) — best match for this task.",
     ]);
   });
 });
