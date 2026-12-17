@@ -125,20 +125,32 @@ export function showLegsSheet(
     })
     .join("");
   const localHtml = localModels.length
-    ? `<div class="uxSectionHead">Local LLMs (Backrest Ranked)</div>` +
+    ? `<div class="uxSectionHead">Local LLMs (AA + Backrest Ranked · HF GGUF &amp; Uncensored)</div>` +
       `<div id="localModelProg" class="hint" hidden></div>` +
       localModels
         .map(
-          (m) =>
-            `<div class="uxSplitRow">` +
-            `<span class="uxTrunc">${m.installed ? '<span class="dot ok" style="display:inline-block;margin-right:6px;vertical-align:middle"></span>' : ""}<b>${esc(m.label)}</b> <small>Score ${esc(m.backrestScore)} · ${esc(m.vramGb)}GB VRAM${m.isBestFallback ? " · Best Fallback" : ""}</small></span>` +
-            (m.installed
-              ? `<span class="tag" style="color:#4ade80;border-color:rgba(74,222,128,.45)">Installed ✓</span>` +
-                `<button type="button" class="opt uxInlineBtn" data-uninstall-local="${esc(m.id)}">Uninstall</button>`
-              : m.feasible
-                ? `<button type="button" class="opt uxInlineBtn" data-install-local="${esc(m.id)}">Install</button>`
-                : `<span class="tag bad">Too big for this card</span>`) +
-            `</div>`,
+          (m) => {
+            const redBadge = m.uncensored
+              ? `<span class="tag bad" style="margin-left:6px;font-size:10px;padding:1px 6px;color:#f87171;border-color:rgba(248,113,113,.55)">${esc(m.uncensored)}</span>`
+              : "";
+            const srcBadge =
+              m.source === "huggingface"
+                ? `<span class="tag" style="margin-left:4px;font-size:10px;padding:1px 5px">HF GGUF</span>`
+                : "";
+            const scoreLabel =
+              m.aaScore != null ? `AA ${esc(m.aaScore)}` : `Est. ${esc(m.backrestScore)}`;
+            return (
+              `<div class="uxSplitRow">` +
+              `<span class="uxTrunc">${m.installed ? '<span class="dot ok" style="display:inline-block;margin-right:6px;vertical-align:middle"></span>' : ""}<b>${esc(m.label)}</b>${redBadge}${srcBadge} <small>${scoreLabel} · ${esc(m.vramGb)}GB VRAM${m.isBestFallback ? " · Best Fallback" : ""}</small></span>` +
+              (m.installed
+                ? `<span class="tag" style="color:#4ade80;border-color:rgba(74,222,128,.45)">Installed ✓</span>` +
+                  `<button type="button" class="opt uxInlineBtn" data-uninstall-local="${esc(m.id)}">Uninstall</button>`
+                : m.feasible
+                  ? `<button type="button" class="opt uxInlineBtn" data-install-local="${esc(m.id)}">Install</button>`
+                  : `<span class="tag bad">Too big for this card</span>`) +
+              `</div>`
+            );
+          },
         )
         .join("")
     : "";

@@ -39,6 +39,7 @@ function priceKey(text: string): string {
 
 /** The AA output price (USD per million tokens) for a model, or undefined when AA does not price it. Label first, then id. */
 export function aaPriceOf(model: { id: string; label: string }): number | undefined {
+  if (model.id.startsWith("ollama:")) return 0;
   for (const text of [model.label, model.id]) {
     const hit = AA_CODING_MODELS[priceKey(text)];
     if (hit) return hit.price;

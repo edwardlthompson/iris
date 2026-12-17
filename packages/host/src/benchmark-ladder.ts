@@ -218,7 +218,8 @@ export function canonicalModelKey(name: string): string {
   return (
     String(name || "")
       .toLowerCase()
-      .replace(/^(venice|openrouter|antigravity|grok\s+build|litellm\s+pool)\s*·\s*/i, "")
+      .replace(/^(venice|openrouter|antigravity|grok\s+build|litellm\s+pool|local|ollama)\s*·\s*/i, "")
+      .replace(/\s*\((?:cloudroom\s+gguf|gguf|uncensored|abliterated)\)/gi, "")
       .replace(
         /^(?:(venice|openrouter|pool|claude|ag|cursor|grok|openai|anthropic|google|deepseek|meta|qwen|z-ai|mistralai|moonshotai|minimax)[/:]\s*)+/i,
         "",

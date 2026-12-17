@@ -571,6 +571,7 @@ export async function snapshotLegs() {
     grokOn: grokCli.ready,
     poolOn: true,
     poolModels: veniceIds.map((id) => `venice/${id}`),
+    ollamaModels,
     creditsOut: creditHolds(Date.now()),
   });
   const githubAuth = await githubP;
@@ -583,6 +584,7 @@ export async function snapshotLegs() {
       veniceIds.length > 0
         ? veniceIds.map((id) => `venice/${id}`)
         : ["venice/z-ai-glm-5-3", "venice/deepseek-v4-1-flash", "venice/qwen-3-6-plus"],
+    ollamaModels,
     usage,
     antiGroups,
     pickedModel: flags.model ?? credits.bestModel ?? pickForPreset("balanced").id,

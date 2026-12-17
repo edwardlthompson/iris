@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  findBetterLocalModelUpgrade,
   listFeasibleLocalModels,
   modelFits,
   pickTokenExhaustedFallback,
 } from "./local-llm-catalog.js";
+import { ladderInventory } from "./model-ladder.js";
+import { buildLadderPlan } from "./ladder-plan.js";
 import type { HardwareReport } from "./image-hardware.js";
 
 const hw = (over: Partial<HardwareReport> & { free?: number; total?: number }): HardwareReport => {
@@ -51,9 +54,9 @@ describe("local LLM discovery, Backrest sorting, and hardware feasibility", () =
     expect(big?.feasible).toBe(false);
     const feasible = listFeasibleLocalModels(card);
     expect(feasible.some((m) => m.id === "qwen2.5-coder:32b")).toBe(false);
-    expect(feasible[0]?.id).toBe("qwen2.5-coder:14b");
+    expect(feasible[0]?.id).toBe("gemma4:26b-a4b");
     expect(feasible[0]?.isBestFallback).toBe(true);
-    expect(pickTokenExhaustedFallback(card)?.id).toBe("qwen2.5-coder:14b");
+    expect(pickTokenExhaustedFallback(card)?.id).toBe("gemma4:26b-a4b");
   });
 
   it("lists models that do not fit after the ones that do, so an installed one can still be removed", () => {
@@ -66,9 +69,50 @@ describe("local LLM discovery, Backrest sorting, and hardware feasibility", () =
     expect(all.some((m) => m.id === "qwen2.5-coder:32b" && !m.feasible)).toBe(true);
   });
 
-  it("keeps 32B when the card has enough free memory", () => {
+  it("keeps Qwen4-35B-A3B and 32B when the card has enough free memory", () => {
     const big = hw({ total: 24564, free: 23000 });
-    expect(listFeasibleLocalModels(big)[0]?.id).toBe("qwen2.5-coder:32b");
+    const list = listFeasibleLocalModels(big, false, { "qwen 4 35b a 3b": 16.1 });
+    expect(list[0]?.id).toBe("hf.co/davidondrej/Qwen4-35B-A3B-Cloudroom-GGUF");
+    expect(list[0]?.aaScore).toBe(16.1);
+    expect(list.some((m) => m.id === "qwen2.5-coder:32b")).toBe(true);
+    expect(list.some((m) => m.uncensored === "Abliterated")).toBe(true);
+  });
+
+  it("recommends upgrading when a higher-scoring feasible local model beats installed models", () => {
+    const big = hw({ total: 24564, free: 23000 });
+    const up = findBetterLocalModelUpgrade(big, ["qwen2.5-coder:14b"], { "qwen 4 35b a 3b": 16.1 });
+    expect(up?.recommended.id).toBe("hf.co/davidondrej/Qwen4-35B-A3B-Cloudroom-GGUF");
+    expect(up?.currentBest?.id).toBe("qwen2.5-coder:14b");
+  });
+
+  it("places multiple installed local models on the ladder and drops weaker paid models from the frontier", () => {
+    const inv = ladderInventory({
+      cursorLeft: 100,
+      groups: {},
+      claudeOn: false,
+      antiOn: false,
+      poolOn: true,
+      poolModels: ["venice/qwen-3-5-9b", "venice/claude-opus-4-6"],
+      ollamaModels: [
+        "hf.co/davidondrej/Qwen4-35B-A3B-Cloudroom-GGUF",
+        "dolphin3:8b",
+      ],
+    });
+    const localEntries = inv.filter((m) => m.leg === "ollama");
+    expect(localEntries).toHaveLength(2);
+    const plan = buildLadderPlan(inv, {
+      aa_coding_agent: {
+        "qwen 4 35b a 3b": 25.0,
+        "qwen 3 5 9b": 14.3,
+        "claude opus 4 6": 47.4,
+      },
+    });
+    const rungs = plan.complications[0]!.rungs;
+    expect(rungs[0]?.leg).toBe("ollama");
+    expect(rungs[0]?.price).toBe(0);
+    // Paid venice/qwen-3-5-9b (score 14.3) is dominated by free local Qwen4 (score 25.0), so it must not be a rung.
+    expect(rungs.some((r) => r.label.toLowerCase().includes("9b"))).toBe(false);
+    expect(rungs[1]?.label).toContain("claude-opus-4-6");
   });
 
   it("judges by system RAM when no GPU is present", () => {

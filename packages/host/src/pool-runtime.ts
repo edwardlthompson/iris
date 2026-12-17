@@ -592,16 +592,21 @@ export async function runPoolTurn(
   /** Pre-turn git tree snapshot id when files were modified, enabling 1-tap revert. */
   snapshotId?: string;
 }> {
-  const cfg = readPoolConfig();
+  const isOllama = (modelId || "").trim().startsWith("ollama:");
+  const cfg = isOllama
+    ? { enabled: true, proxyUrl: process.env.OLLAMA_HOST || "http://127.0.0.1:11434", monthlyCapUsd: 0 }
+    : readPoolConfig();
   if (!cfg || cfg.enabled === false) throw new Error("LiteLLM pool is not configured");
   const base = (cfg.proxyUrl || "http://127.0.0.1:4000").replace(/\/$/, "");
-  const key = readPoolMasterKey();
-  const status = await probePoolStatus();
-  const rawModel = (modelId || "").replace(/^pool:/, "").trim();
+  const key = isOllama ? "ollama" : readPoolMasterKey();
+  const rawModel = (modelId || "").replace(/^(?:pool|ollama):/, "").trim();
+  const status = isOllama
+    ? { enabled: true, proxyUrl: base, monthlyCapUsd: 0, defaultModel: rawModel, models: [rawModel] }
+    : await probePoolStatus();
   const validModelId = rawModel && rawModel !== "default" && !/\s/.test(rawModel);
   let model = validModelId ? rawModel : status.defaultModel || status.models[0] || "venice/default";
   const veniceKey = readVeniceKey(irisDir());
-  const useLiveVenice = Boolean(veniceKey) && !model.startsWith("openrouter/");
+  const useLiveVenice = !isOllama && Boolean(veniceKey) && !model.startsWith("openrouter/");
   if (useLiveVenice) {
     const live = await fetchVeniceLiveInventory(veniceKey).catch(() => null);
     if (live) {

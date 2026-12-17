@@ -277,6 +277,7 @@ import {
   searchCivitaiModels,
 } from "./image-studio-pro.js";
 import {
+  findBetterLocalModelUpgrade,
   installLocalModel,
   listFeasibleLocalModels,
   uninstallLocalModel,
@@ -894,6 +895,7 @@ export function createControlHandler(deps: ControlDeps) {
       poolLeft: poolProd?.d7Left ?? null,
       poolModel: veniceLeg?.model ?? poolLeg?.model ?? null,
       poolModels: snap.poolModels,
+      ollamaModels: snap.ollamaModels,
       poolPrivacy: openRouterPrivacyFrom(readPoolConfig()?.privacy),
       creditsOut: creditHolds(Date.now()),
     };
@@ -2279,7 +2281,7 @@ export function createControlHandler(deps: ControlDeps) {
     }
 
     if (msg.type === "local_models_list") {
-      const [hw, installedTags] = await Promise.all([
+      const [hw, installedTags, aaLadders] = await Promise.all([
         probeHardware({ run: defaultRunner }).catch(() => ({
           gpu: null,
           ramMb: 16384,
@@ -2290,14 +2292,41 @@ export function createControlHandler(deps: ControlDeps) {
           probedAt: Date.now(),
         })),
         probeOllamaModels().catch(() => []),
+        liveLadders().catch(() => null),
       ]);
+      const aaCoding = aaLadders?.aa_coding_agent;
       const installedSet = new Set(installedTags.map((t) => t.toLowerCase()));
       // Include models that do not fit, so an installed one that is too big can still be removed.
-      const models = listFeasibleLocalModels(hw, true).map((m) => ({
+      const models = listFeasibleLocalModels(hw, true, aaCoding).map((m) => ({
         ...m,
         installed: installedSet.has(m.id.toLowerCase()),
       }));
-      send(ws, { type: "local_models_result", models });
+      const upgrade = findBetterLocalModelUpgrade(hw, installedTags, aaCoding);
+      if (upgrade) {
+        const seenPath = join(homedir(), ".iris", "local-upgrade-seen.json");
+        let lastSeenId = "";
+        try {
+          lastSeenId = JSON.parse(readFileSync(seenPath, "utf8"))?.id || "";
+        } catch {
+          /* first check */
+        }
+        if (lastSeenId !== upgrade.recommended.id) {
+          try {
+            writeFileSync(seenPath, JSON.stringify({ id: upgrade.recommended.id, at: Date.now() }));
+          } catch {
+            /* best effort */
+          }
+          const scoreTxt =
+            upgrade.recommended.aaScore != null
+              ? `AA ${upgrade.recommended.aaScore}`
+              : `Score ${upgrade.recommended.backrestScore}`;
+          publishTurnNotice(
+            "Iris · Better Local Model Available",
+            `${upgrade.recommended.label} (${scoreTxt}) fits your PC and beats ${upgrade.currentBest?.label || "your current local model"}. Open Legs to install & enable it.`,
+          );
+        }
+      }
+      send(ws, { type: "local_models_result", models, ...(upgrade ? { upgrade } : {}) });
       return;
     }
 
@@ -3820,7 +3849,7 @@ export function createControlHandler(deps: ControlDeps) {
               sent = true;
               break;
             }
-            if (leg === "pool") {
+            if (leg === "pool" || leg === "ollama") {
               const approval =
                 parseApprovalLevel((await readPrefs(files.prefs)).approval) ??
                 DEFAULT_APPROVAL_LEVEL;
