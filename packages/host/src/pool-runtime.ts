@@ -566,6 +566,7 @@ export async function runPoolTurn(
     historyLimit?: number | undefined;
     /** The most tool steps this turn may make. Unset keeps the default. */
     maxToolSteps?: number | undefined;
+    maxTurnCostUsd?: number | undefined;
     /** Shared message bus for parallel coding subagents (A-040). */
     peerBus?: Array<{ from: string; to: string; text: string; at: number }> | undefined;
     peerRole?: string | undefined;
@@ -828,7 +829,7 @@ export async function runPoolTurn(
   const triedModels = new Set<string>([model]);
   const usage: PoolTurnUsage = { inputTokens: 0, outputTokens: 0, costUsd: 0 };
   const maxSteps =
-    opts?.maxToolSteps ?? (depth > 0 ? 24 : opts?.goal ? 320 : opts?.turbo ? 240 : 24);
+    opts?.maxToolSteps ?? (depth > 0 ? 24 : opts?.goal ? 500 : opts?.turbo ? 500 : 30);
   const controller = new AbortController();
   const runState: PoolRunState = { controller, steerQueue: [], depth };
   activePools.add(runState);
@@ -2071,7 +2072,8 @@ export async function runPoolTurn(
         });
         break;
       }
-      const turnCapUsd = (opts as { maxTurnCostUsd?: number } | undefined)?.maxTurnCostUsd ?? 5.0;
+      const defaultTurnCap = opts?.goal ? 100 : opts?.turbo ? 50 : 10;
+      const turnCapUsd = opts?.maxTurnCostUsd ?? defaultTurnCap;
       if (!opts?.chatOnly && usage.costUsd >= turnCapUsd) {
         opts?.onEvent?.({
           kind: "note",
