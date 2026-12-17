@@ -128,4 +128,19 @@ describe("empty pool replies", () => {
       expect((err as QuotaLimitError).kind).toBe("tokens");
     });
   });
+
+  it("recovers reasoning_content when finish_reason is stop and content is empty", async () => {
+    const body = sse([
+      {
+        model: "venice/deepseek-v3.2",
+        choices: [{ delta: { reasoning_content: "**Cleanup complete.** All checks passed." } }],
+      },
+      { choices: [{ delta: {}, finish_reason: "stop" }] },
+      { choices: [], usage: { prompt_tokens: 10, completion_tokens: 20 } },
+    ]);
+    await withServer(body, async () => {
+      const res = await runPoolTurn("go", "pool:venice/test");
+      expect(res.text).toBe("**Cleanup complete.** All checks passed.");
+    });
+  });
 });

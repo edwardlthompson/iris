@@ -20,6 +20,8 @@ export type PoolStepResult = {
   finishReason?: string;
   /** True when the stream ended without a usage report. */
   usageMissing?: boolean;
+  /** Accumulated `reasoning_content` (thinking) from models like DeepSeek when `content` may be empty. */
+  reasoningContent?: string;
 };
 
 // 500 is retried too: LiteLLM returns it when Venice fails, and Venice often answers the next request.
@@ -157,6 +159,7 @@ export async function postPoolStream(opts: {
       choices?: Array<{
         message?: {
           content?: string;
+          reasoning_content?: string;
           tool_calls?: Array<{ id?: string; function?: { name?: string; arguments?: string } }>;
         };
         finish_reason?: string | null;
@@ -174,6 +177,7 @@ export async function postPoolStream(opts: {
       errorText: "",
       model: json.model || opts.model,
       content: typeof msg?.content === "string" ? msg.content : "",
+      reasoningContent: typeof msg?.reasoning_content === "string" ? msg.reasoning_content : "",
       toolCalls: (msg?.tool_calls || []).map((c, idx) => ({
         id: c.id || `call_${idx}`,
         type: "function",
@@ -189,6 +193,7 @@ export async function postPoolStream(opts: {
 
   let resolvedModel = opts.model;
   let content = "";
+  let reasoningContent = "";
   let inputTokens = 0;
   let outputTokens = 0;
   let streamCost = costHdr;
@@ -266,6 +271,7 @@ export async function postPoolStream(opts: {
     const delta = chunk.choices?.[0]?.delta;
     if (!delta) return null;
     if (delta.reasoning_content) {
+      reasoningContent += delta.reasoning_content;
       if (pendingKind !== "thought") flushDelta(true);
       pendingKind = "thought";
       pendingText += delta.reasoning_content;
@@ -320,6 +326,7 @@ export async function postPoolStream(opts: {
     errorText: "",
     model: resolvedModel,
     content,
+    reasoningContent,
     toolCalls,
     inputTokens,
     outputTokens,

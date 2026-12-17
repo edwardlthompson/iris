@@ -821,6 +821,8 @@ export async function runPoolTurn(
   let continuationNudges = 0;
   let patchRetry = false;
   let dsmlRetries = 0;
+  let emptyReplyNudged = false;
+  let lastReasoningFallback = "";
   let consecutiveFailures = 0;
   let consecutiveReadSteps = 0;
   let readLoopEscalated = false;
@@ -1902,12 +1904,40 @@ export async function runPoolTurn(
           });
           continue;
         }
-        if (!res.content.trim()) {
-          // An empty reply is a failed turn, not an answer: surface the real reason so the caller can fail over.
+        let replyBody = res.content.trim();
+        if (!replyBody) {
           const reason = res.finishReason || "none reported";
-          const detail = `Model ${lastModel} returned no reply text (finish_reason: ${reason}${res.usageMissing ? ", no usage reported" : ""}).`;
-          if (reason === "length") throw new QuotaLimitError("tokens", detail, steps.length);
-          throw new Error(detail);
+          const isNormalStop = res.finishReason === "stop";
+          const reasoningFallback = res.reasoningContent?.trim() || lastReasoningFallback;
+          if (reason === "length") {
+            const detail = `Model ${lastModel} returned no reply text (finish_reason: ${reason}${res.usageMissing ? ", no usage reported" : ""}).`;
+            throw new QuotaLimitError("tokens", detail, steps.length);
+          }
+          if (!emptyReplyNudged && step < maxSteps - 1 && isNormalStop && (reasoningFallback || steps.length > 0)) {
+            emptyReplyNudged = true;
+            if (reasoningFallback) lastReasoningFallback = reasoningFallback;
+            opts?.onEvent?.({
+              kind: "note",
+              text: `${lastModel} returned empty reply text (finish_reason: ${reason}); prompting for final response.`,
+            });
+            messages.push({
+              role: "user",
+              content:
+                "Your previous turn produced no visible reply text (only internal reasoning or an empty stop). Output your final response directly as normal assistant message text.",
+            });
+            continue;
+          }
+          if (isNormalStop && reasoningFallback) {
+            replyBody = reasoningFallback;
+            opts?.onEvent?.({
+              kind: "note",
+              text: `${lastModel} omitted visible reply text; recovered response from reasoning output.`,
+            });
+          } else {
+            // An empty reply is a failed turn, not an answer: surface the real reason so the caller can fail over.
+            const detail = `Model ${lastModel} returned no reply text (finish_reason: ${reason}${res.usageMissing ? ", no usage reported" : ""}).`;
+            throw new Error(detail);
+          }
         }
         const diffWarnings =
           !opts?.chatOnly && modifiedPaths.size > 0
@@ -1920,7 +1950,7 @@ export async function runPoolTurn(
           distillPlaybookLesson(steps, [...modifiedPaths], workRoot);
         }
         recordHarnessScore(lastModel, !diffWarnings.length, steps.length, usage.costUsd);
-        const finalText = [res.content.trim(), imageNote].filter(Boolean).join("\n");
+        const finalText = [replyBody, imageNote].filter(Boolean).join("\n");
         saveSessionTurn(opts?.chatKey, prompt, finalText);
         recordRoutingSavings(lastModel, usage.costUsd, usage.outputTokens);
         // The Stop hook runs once the main turn is done. It cannot change the answer (A-080).
