@@ -10,6 +10,7 @@ import {
   applyAgentEvents,
   applyStreamHistory,
   paintAgentStream,
+  resetAgentStream,
   revealQueue,
   setHostBusy,
   setStreamFilter,
@@ -361,6 +362,13 @@ export function pushAgentEvents(events) {
 /** A device that joins mid-prompt gets the recent prompts from the host, and can scroll back through them. */
 export function showStreamHistory(turns) {
   applyStreamHistory(turns);
+  const el = document.getElementById("paneLiveView");
+  if (el && el.offsetParent !== null) renderLiveEditPane(el, null);
+}
+
+/** Clears both live stream items and history (used when switching repositories). */
+export function clearLiveStream() {
+  resetAgentStream();
   const el = document.getElementById("paneLiveView");
   if (el && el.offsetParent !== null) renderLiveEditPane(el, null);
 }

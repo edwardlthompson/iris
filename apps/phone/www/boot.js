@@ -170,6 +170,7 @@ import {
 } from "./files-ui.js";
 import { openFileToReload } from "./files-live.js";
 import {
+  clearLiveStream,
   liveFeedLastId,
   pushAgentEvents,
   renderLiveEditPane,
@@ -1228,15 +1229,16 @@ try {
 
 /** Build the full renderChat option set once so every re-render uses the same handlers. */
 function chatRenderOptions(msg) {
+  const m = msg || {};
   const activeLabel =
-    msg.activeLabel || modelShortLabel(lastAutoModel || pickedModel || "Agent");
+    m.activeLabel || modelShortLabel(lastAutoModel || pickedModel || "Agent");
   askBranchCapsOnce();
   return {
     canBranchItem: (it) => Boolean(branchTargetOf(it, branchCaps)),
     // Up from the moment the prompt is sent until the final reply (turn_complete clears holdRun).
-    busy: userStopped ? false : Boolean(msg.busy) || holdRun,
-    busySince: msg.busySince || null,
-    activity: msg.activity || "",
+    busy: userStopped ? false : Boolean(m.busy) || holdRun,
+    busySince: m.busySince || null,
+    activity: m.activity || "",
     activeLabel,
     condensed: chatCondensed,
     onToggleCondensed: toggleChatCondensed,
@@ -1972,8 +1974,8 @@ function bindSocket(socket) {
       if (prevRepoPath && msg.lock?.path && prevRepoPath !== msg.lock.path) {
         browseRepoPath = "";
         lastChatMsg = null;
-        drawChat([], itemsEl, emptyEl, chatRenderOptions(null));
-        showStreamHistory([]);
+        drawChat([], itemsEl, emptyEl, chatRenderOptions({}));
+        clearLiveStream();
         lastLiveData = null;
         ws?.send(JSON.stringify({ type: "stream_history", limit: 2 }));
         ws?.send(liveRequest());
