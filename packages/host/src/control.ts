@@ -3407,13 +3407,6 @@ export function createControlHandler(deps: ControlDeps) {
               aaLadders,
               poolModels: snap.poolModels,
             }).catch(() => null);
-      if (triage?.usedLlm) {
-        streamLegStep(streamId, {
-          kind: "note",
-          text: `Step 1 (${triage.triageModel}): ${triage.category} · difficulty ${triage.difficulty}${triage.deepest ? " (deepest)" : ""} — ${triage.reason}`,
-          at: Date.now(),
-        });
-      }
       // Step 2: Stage 1 reads the repo's pending change, then the #1 funded model on the AA ladder within the tier.
       const repoChanges = await changesFor(lockedRepo().path).catch(() => []);
       // Tiers the user switched off in the Routing menu: no pick, fallback or mid-run escalation lands on one.

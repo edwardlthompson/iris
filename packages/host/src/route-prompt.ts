@@ -126,47 +126,27 @@ export type RungExplainInput = {
  */
 export function explainRungs(x: RungExplainInput): string[] {
   const usd = (n: number) => `$${Number(n).toFixed(2)}/M`;
-  const capWords =
+  const tierLabel =
+    x.picked.price >= 5 ? "Expensive" : x.picked.price >= 1.5 ? "Balanced" : "Savings";
+  const capName =
     x.named === "savings"
-      ? "Savings caps at $1.50/M."
+      ? "Savings"
       : x.named === "balanced"
-        ? "Balanced caps at $5/M."
+        ? "Balanced"
         : x.named === "expensive"
-          ? "Expensive has no price cap."
-          : "Auto has no price cap.";
-  const lines = [x.baseNote];
-  lines.push(
-    x.limit
-      ? `Rung limit: rung ${x.cap + 1} of ${x.fundedCount} (${x.limit.label}, ${usd(x.limit.price)}). ${capWords}`
-      : "Rung limit: none. No funded rung fits the limit, so the cheapest is used.",
-  );
-  if (x.ideal) {
-    const held = x.ideal.heldMinutes;
-    const fund = x.ideal.funded
-      ? ""
-      : held != null
-        ? ` — held for ${held} more min, so not funded now`
-        : " — out of quota, so not funded now";
-    lines.push(
-      `Suggested rung: rung ${x.ideal.index + 1} of ${x.ideal.total} (${x.ideal.label}, AA ${x.category} ${x.ideal.score}%, ${usd(x.ideal.price)}), from difficulty ${x.difficulty}${x.deepest ? " (deepest)" : ""}${fund}.`,
-    );
-  } else {
-    lines.push(`Suggested rung: none. The AA ladder has no priced model for ${x.category}.`);
-  }
+          ? "Expensive"
+          : "Auto";
   let why: string;
   if (x.ideal && !x.ideal.funded) {
-    why = `the suggested rung is not funded (${x.ideal.heldMinutes != null ? "held" : "out of quota"}), so the nearest funded rung is used`;
+    why = `${x.ideal.label} is ${x.ideal.heldMinutes != null ? `paused (${x.ideal.heldMinutes}m)` : "out of quota"}, so using the best available option`;
   } else if (x.suggestedFundedIndex > x.cap) {
-    why = "the suggested rung is above the limit, so the limit caps it";
+    why = `kept within your ${capName} budget`;
   } else if (x.pickLeg !== x.picked.leg) {
-    why = `the same model is funded on its own ${x.pickLeg} CLI, so it runs there`;
+    why = `using your ${x.pickLeg} plan`;
   } else {
-    why = `the suggested rung is funded and within the limit, chosen on AA ${x.category} score ${x.picked.score}%`;
+    why = "best match for this task";
   }
-  lines.push(
-    `Picked rung: rung ${x.picked.index + 1} of ${x.fundedCount} funded (${x.picked.label}, AA ${x.category} ${x.picked.score}%, ${usd(x.picked.price)}) — ${why}.`,
-  );
-  return lines;
+  return [`Using ${x.picked.label} (${usd(x.picked.price)} · ${tierLabel}) — ${why}.`];
 }
 
 /** A rung candidate that still carries the ladder model it was built from. */
