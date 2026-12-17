@@ -1,5 +1,5 @@
 const PASSIVE_ADVICE_RE =
-  /\b(you can run|please run|next steps?:|recommended steps?:|to finish, run|run the following|you should run|i could not|unable to complete|manually run|needs your decision|want your yes|tell me the intended|ask before|would you like me to|shall i|should i proceed|waiting for your decision|let me know|stopped before|left to do|not yet fixed|remaining work|remaining issues|please confirm|confirm if you)\b/i;
+  /\b(you can run|please run|next steps?:|recommended steps?:|to finish, run|run the following|you should run|i could not|unable to complete|cannot be run|cannot run|can't run|manually run|needs your decision|want your yes|tell me the intended|ask before|would you like me to|shall i|should i proceed|waiting for your decision|let me know|stopped before|left to do|not yet fixed|not yet implemented|remaining work|remaining issues|remaining tasks?|still needs?|still requires?|will be handled|outstanding items?|please confirm|confirm if you)\b/i;
 
 const TRUE_HUMAN_GATE_RE =
   /\b(oauth|login|sign in|2fa|two-factor|captcha|payment|credit card|billing|api key|secret token|destructive|delete all)\b/i;
@@ -20,7 +20,7 @@ export function evaluateTurnCompletion(opts: {
   nudgesUsed: number;
   maxNudges?: number;
 }): CompletionDecision {
-  const maxNudges = opts.maxNudges ?? 8;
+  const maxNudges = opts.maxNudges ?? 16;
   if (opts.nudgesUsed >= maxNudges) return { action: "accept" };
 
   if (opts.modifiedCount > 0 && !opts.ranVerifyCmd && opts.hasCommandTool) {

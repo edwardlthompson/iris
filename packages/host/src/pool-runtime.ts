@@ -827,7 +827,7 @@ export async function runPoolTurn(
   const loopTracker = new StuckLoopTracker();
   const triedModels = new Set<string>([model]);
   const usage: PoolTurnUsage = { inputTokens: 0, outputTokens: 0, costUsd: 0 };
-  const maxSteps = opts?.maxToolSteps ?? (depth > 0 ? 12 : opts?.turbo ? 60 : 12);
+  const maxSteps = opts?.maxToolSteps ?? (depth > 0 ? 12 : opts?.turbo ? 80 : 12);
   const controller = new AbortController();
   const runState: PoolRunState = { controller, steerQueue: [], depth };
   activePools.add(runState);
@@ -1827,7 +1827,7 @@ export async function runPoolTurn(
             ranVerifyCmd,
             hasCommandTool: !opts?.readOnly,
             nudgesUsed: continuationNudges,
-            maxNudges: 8,
+            maxNudges: 16,
           });
           if (completion.action === "nudge") {
             continuationNudges += 1;
@@ -1879,11 +1879,11 @@ export async function runPoolTurn(
         if (
           opts?.turbo &&
           !opts?.chatOnly &&
-          continuationNudges < 8 &&
+          continuationNudges < 16 &&
           step < maxSteps - 4 &&
           (pendingPlan.length > 0 ||
             ((modifiedPaths.size > 0 || otherRepoEdits.size > 0) &&
-              /(?:remaining issues|remaining work|not yet fixed|left to do|next steps)/i.test(
+              /(?:remaining issues|remaining work|remaining tasks?|not yet fixed|not yet implemented|left to do|next steps|still needs?|still requires?|cannot be run)/i.test(
                 res.content,
               )))
         ) {
