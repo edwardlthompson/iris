@@ -311,6 +311,25 @@ let cloudMode = loadCloudMode(localStorage);
 function setCloudMode(next) {
   cloudMode = saveCloudMode(localStorage, next);
   renderCloudMode();
+function openCloudModePicker() {
+  showCloudModeSheet(cloudMode, (next) => setCloudMode(next), false, {
+    enabled: isCloudKeySyncEnabled(localStorage),
+    keyCount: Object.keys(loadSyncedCloudKeys(localStorage)).length,
+    onToggle: () => {
+      const nextEnabled = setCloudKeySyncEnabled(localStorage, !isCloudKeySyncEnabled(localStorage));
+      if (nextEnabled && ws && ws.readyState === 1) {
+        ws.send(JSON.stringify({ type: "cloud_keys_sync" }));
+      }
+      return {
+        enabled: nextEnabled,
+        keyCount: Object.keys(loadSyncedCloudKeys(localStorage)).length,
+      };
+    },
+  });
+}
+document.getElementById("cloudPill")?.addEventListener("click", openCloudModePicker);
+document.getElementById("cloudBanner")?.addEventListener("click", openCloudModePicker);
+document.addEventListener("iris:cloud-mode", openCloudModePicker);
   renderCloudCapNotice();
   return cloudMode;
 }
@@ -332,6 +351,25 @@ function renderCloudMode() {
   }
 }
 renderCloudMode();
+function openCloudModePicker() {
+  showCloudModeSheet(cloudMode, (next) => setCloudMode(next), false, {
+    enabled: isCloudKeySyncEnabled(localStorage),
+    keyCount: Object.keys(loadSyncedCloudKeys(localStorage)).length,
+    onToggle: () => {
+      const nextEnabled = setCloudKeySyncEnabled(localStorage, !isCloudKeySyncEnabled(localStorage));
+      if (nextEnabled && ws && ws.readyState === 1) {
+        ws.send(JSON.stringify({ type: "cloud_keys_sync" }));
+      }
+      return {
+        enabled: nextEnabled,
+        keyCount: Object.keys(loadSyncedCloudKeys(localStorage)).length,
+      };
+    },
+  });
+}
+document.getElementById("cloudPill")?.addEventListener("click", openCloudModePicker);
+document.getElementById("cloudBanner")?.addEventListener("click", openCloudModePicker);
+document.addEventListener("iris:cloud-mode", openCloudModePicker);
 
 /**
  * The near-cap notice for the daily cloud cap (BUILD_PLAN #30). It shows only in Cloud mode, once today's cloud spend
@@ -3216,21 +3254,7 @@ async function openSettings() {
   showSettingsSheet({
     manual: () => isManual(preset),
     cloudModeValue: () => cloudModeRowValue(cloudMode),
-    onCloudMode: () =>
-      showCloudModeSheet(cloudMode, (next) => setCloudMode(next), false, {
-        enabled: isCloudKeySyncEnabled(localStorage),
-        keyCount: Object.keys(loadSyncedCloudKeys(localStorage)).length,
-        onToggle: () => {
-          const nextEnabled = setCloudKeySyncEnabled(localStorage, !isCloudKeySyncEnabled(localStorage));
-          if (nextEnabled && ws && ws.readyState === 1) {
-            ws.send(JSON.stringify({ type: "cloud_keys_sync" }));
-          }
-          return {
-            enabled: nextEnabled,
-            keyCount: Object.keys(loadSyncedCloudKeys(localStorage)).length,
-          };
-        },
-      }),
+    onCloudMode: openCloudModePicker,
     modelName: () => modelShortLabel(pickedModel),
     onLegs: openLegs,
     themeId: () => currentTheme(),

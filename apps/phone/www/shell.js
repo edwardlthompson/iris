@@ -508,6 +508,7 @@ function showMainMenu(onUnpair, info, onRestartHost) {
   openSheet(
     `<h3>Iris</h3><div class="statusConn ${connected ? "ok" : ""}"><i></i><span>${connected ? "Connected" : "Disconnected"}</span></div>` +
       `<p class="hint">${esc(info?.host || "No host")}</p><p class="hint">Legs: ${legs}</p><p class="hint">UI ${UI_BUILD}</p>` +
+      `<button type="button" class="opt" data-act="cloud-mode"><span class="lbl">Connection mode (Local / Cloud)</span></button>` +
       `<button type="button" class="opt" data-act="report"><span class="lbl">Report an error</span></button>` +
       `<button type="button" class="opt" data-act="reload-session"><span class="lbl">Reload session</span></button>` +
       `<button type="button" class="opt" data-act="restart-host"><span class="lbl">Restart Host</span></button>` +
@@ -521,7 +522,10 @@ function showMainMenu(onUnpair, info, onRestartHost) {
     const t = ev.target.closest("[data-act],[data-close]");
     if (!t) return;
     if (t.hasAttribute("data-close")) closeSheet();
-    else if (t.dataset.act === "report") {
+    else if (t.dataset.act === "cloud-mode") {
+      closeSheet();
+      document.dispatchEvent(new CustomEvent("iris:cloud-mode"));
+    } else if (t.dataset.act === "report") {
       closeSheet();
       document.dispatchEvent(new CustomEvent("iris:report-error"));
     } else if (t.dataset.act === "reload-session") {
