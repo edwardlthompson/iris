@@ -1970,10 +1970,14 @@ function bindSocket(socket) {
       const prevRepoPath = lockedRepo?.path || "";
       paintRepo(msg.lock);
       if (prevRepoPath && msg.lock?.path && prevRepoPath !== msg.lock.path) {
+        browseRepoPath = "";
+        lastChatMsg = null;
+        drawChat([], itemsEl, emptyEl, chatRenderOptions(null));
         showStreamHistory([]);
         lastLiveData = null;
         ws?.send(JSON.stringify({ type: "stream_history", limit: 2 }));
         ws?.send(liveRequest());
+        ws?.send(JSON.stringify({ type: "file_index" }));
       }
       if (Array.isArray(msg.repos)) {
         botsTab.setRepos(msg.repos.filter((r) => r.cloned && r.path).map((r) => r.name));

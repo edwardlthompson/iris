@@ -1814,38 +1814,27 @@ export function createControlHandler(deps: ControlDeps) {
           const saved = readRepoChatState(lock.path);
           if (saved?.activeChatId) {
             activeChat.set(ws, saved.activeChatId);
-          } else if (saved && typeof saved.since === "number") {
+          } else if (saved && typeof saved.since === "number" && saved.since > 0) {
             activeChat.delete(ws);
           } else {
-            const threads = (await listAllHistory()).filter((r) => r.id !== "unified");
-            if (threads.length > 0) {
-              activeChat.set(ws, threads[0]!.id);
-              saveRepoChatState(lock.path, { activeChatId: threads[0]!.id, since: 0 });
-            } else {
-              pendingNewChat = true;
-              activeChat.delete(ws);
-              saveRepoChatState(lock.path, { activeChatId: null, since: Date.now() });
-            }
+            pendingNewChat = true;
+            activeChat.delete(ws);
+            saveRepoChatState(lock.path, { activeChatId: null, since: Date.now() });
           }
-          void (async () => {
-            if (!(await cdpAgentBusy(9222))) {
-              await openCursorRepoNewChat({ repoPath: lock.path, repoName: lock.name }).catch(
-                () => null,
-              );
-            }
-            if (!(await cdpAgentBusy(9000)) && !antigravityBrainBusy()) {
-              await openAntigravityRepoNewChat({ repoPath: lock.path, repoName: lock.name }).catch(
-                () => null,
-              );
-            }
-          })();
         }
         const rows = (await listRepoCatalog(lock)).map((r) => ({
           ...r,
           busy: Boolean(r.path && repoTurnBusy(r.path)),
         }));
-        send(ws, { type: "repos", lock, repos: rows });
-        await pushChat(ws, activeChat.get(ws));
+        broadcast({ type: "repos", lock, repos: rows });
+        for (const sock of sockets) {
+          if (prev !== lock.path) {
+            const saved = readRepoChatState(lock.path);
+            if (saved?.activeChatId) activeChat.set(sock, saved.activeChatId);
+            else activeChat.delete(sock);
+          }
+          void pushChat(sock, activeChat.get(sock));
+        }
       } catch (err) {
         send(ws, {
           type: "error",
