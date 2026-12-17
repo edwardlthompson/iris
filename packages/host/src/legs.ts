@@ -24,6 +24,8 @@ import { readAntigravityQuota, type AgQuotaResult } from "./antigravity-quota.js
 import { applyCliMeters, cursorAccountBase } from "./cli-meters.js";
 import { cliLegReadiness } from "./cli-leg-shared.js";
 import { ladderInventory, ladderLabel } from "./model-ladder.js";
+import { listFeasibleLocalModels } from "./local-llm-catalog.js";
+import { defaultRunner, probeHardware, type HardwareReport } from "./image-hardware.js";
 import { creditHolds } from "./credit-memory.js";
 import { applyUsageHolds, familyOf } from "./quota-holds.js";
 import { readActionsMinutes } from "./actions-minutes.js";
@@ -231,6 +233,14 @@ async function probeLiteLlm(): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+let cachedHw: { at: number; report: HardwareReport } | null = null;
+async function cachedHardware(): Promise<HardwareReport | null> {
+  if (cachedHw && Date.now() - cachedHw.at < 60_000) return cachedHw.report;
+  const report = await probeHardware({ run: defaultRunner }).catch(() => null);
+  if (report) cachedHw = { at: Date.now(), report };
+  return report;
 }
 
 export async function snapshotLegs() {
@@ -563,6 +573,12 @@ export async function snapshotLegs() {
   }
   const cursorLeft = usage.products.find((p) => p.id === "cursor")?.d7Left ?? null;
   const antiGroups = antigravityGroups(usage.products, agyQuota?.ok ? agyQuota.quota : null);
+  const hw = await cachedHardware();
+  const ollamaAvailableModels = hw
+    ? listFeasibleLocalModels(hw, false)
+        .filter((m) => Boolean(m.aaKey))
+        .map((m) => m.id)
+    : [];
   const inventory = ladderInventory({
     cursorLeft,
     groups: antiGroups,
@@ -572,6 +588,7 @@ export async function snapshotLegs() {
     poolOn: true,
     poolModels: veniceIds.map((id) => `venice/${id}`),
     ollamaModels,
+    ollamaAvailableModels,
     creditsOut: creditHolds(Date.now()),
   });
   const githubAuth = await githubP;
@@ -585,6 +602,7 @@ export async function snapshotLegs() {
         ? veniceIds.map((id) => `venice/${id}`)
         : ["venice/z-ai-glm-5-3", "venice/deepseek-v4-1-flash", "venice/qwen-3-6-plus"],
     ollamaModels,
+    ollamaAvailableModels,
     usage,
     antiGroups,
     pickedModel: flags.model ?? credits.bestModel ?? pickForPreset("balanced").id,

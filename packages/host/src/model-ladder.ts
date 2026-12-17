@@ -199,6 +199,8 @@ export type Quota = {
   poolModels?: string[];
   /** Installed local Ollama / HF GGUF tags (at $0/M on the frontier ladder). */
   ollamaModels?: string[];
+  /** Feasible uninstalled local models with AA scores, shown on the Routing Ladder as downloadable. */
+  ollamaAvailableModels?: string[];
   /** OpenRouter's retention setting, shown on its models in the picker. */
   poolPrivacy?: PoolPrivacy | undefined;
   /** Models on credit hold, with the minutes until each is tried again. */
@@ -254,11 +256,13 @@ export function ladderInventory(q: Quota): LadderModel[] {
       }),
     );
   }
+  const seenOllama = new Set<string>();
   for (const rawTag of q.ollamaModels ?? []) {
     const tag = rawTag.trim();
     if (!tag) continue;
     const cat = findLocalCatalogEntry(tag);
     const id = tag.startsWith("ollama:") ? tag : `ollama:${tag}`;
+    seenOllama.add(id.toLowerCase());
     const label = `Local · ${cat ? cat.label : tag.replace(/^hf\.co\/[^/]+\//i, "")}`;
     const held = q.creditsOut?.[id];
     const score = aaStaticScoreOf({ id, label });
@@ -271,6 +275,25 @@ export function ladderInventory(q: Quota): LadderModel[] {
       ...(score === undefined ? {} : { score }),
       remainingPct: held !== undefined ? 0 : 100,
       ...(held === undefined ? {} : { heldMinutes: held }),
+    });
+  }
+  for (const rawTag of q.ollamaAvailableModels ?? []) {
+    const tag = rawTag.trim();
+    if (!tag) continue;
+    const id = tag.startsWith("ollama:") ? tag : `ollama:${tag}`;
+    if (seenOllama.has(id.toLowerCase())) continue;
+    seenOllama.add(id.toLowerCase());
+    const cat = findLocalCatalogEntry(tag);
+    const label = `Local · ${cat ? cat.label : tag.replace(/^hf\.co\/[^/]+\//i, "")}`;
+    const score = aaStaticScoreOf({ id, label });
+    base.push({
+      id,
+      leg: "ollama",
+      level: "savings",
+      label,
+      quota: "ollama",
+      ...(score === undefined ? {} : { score }),
+      remainingPct: 0,
     });
   }
   return base;

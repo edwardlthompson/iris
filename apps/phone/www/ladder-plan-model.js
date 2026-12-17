@@ -15,6 +15,7 @@ export const LEG_NAMES = {
   cursor: "Grok Build",
   grok: "Grok Build",
   pool: "Venice pool",
+  ollama: "Local",
 };
 
 /** The score as the page shows it: AA's percentage, or a plain note when AA does not list the model. */
@@ -34,6 +35,7 @@ function rowOf(model) {
     value: typeof model.aaScore === "number" ? model.aaScore : null,
     tier: model.tier ?? null,
     ...(model.frontier ? { frontier: true } : {}),
+    ...(model.downloadable ? { downloadable: true } : {}),
   };
 }
 

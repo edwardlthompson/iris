@@ -13,6 +13,8 @@ export type LadderPlanModel = {
   aaScore: number | null;
   /** True when the model sits on the 1:1 Pareto frontier for this category. */
   frontier?: boolean;
+  /** True when a local model fits the user's hardware and can be downloaded from Legs. */
+  downloadable?: boolean;
 };
 
 /** One rung of a category's ladder, as the settings bar shows it. It holds no model id. */
@@ -72,6 +74,7 @@ function toPlanModel(
     tier: m.level,
     aaScore: aaScoreOf(m, aa),
     ...(frontierIds?.has(m.id) ? { frontier: true } : {}),
+    ...(m.leg === "ollama" && m.remainingPct === 0 ? { downloadable: true } : {}),
   };
 }
 
@@ -292,16 +295,18 @@ export function buildLadderPlan(
   ladders: Partial<AaCategoryLadders> | undefined,
 ): LadderPlan {
   const funded = models.filter((m) => m.remainingPct > 0);
+  const downloadableLocal = models.filter((m) => m.leg === "ollama" && m.remainingPct === 0);
+  const listed = [...funded, ...downloadableLocal];
   const codingAa = aaScoresFor("aa_coding_agent", ladders);
   const codingFrontierIds = new Set(
     frontierRungs(rungCandidates(funded, codingAa), { collapse: false, includeFree: true }).map(
       (r) => r.model.id,
     ),
   );
-  // Every funded model is listed in its own tier. A cheaper tier scoring higher does not hide a pricier model.
+  // Every funded model + feasible downloadable local model is listed in its tier.
   const tiers = TIERS.map((tier) => ({
     tier,
-    models: funded
+    models: listed
       .filter((m) => m.level === tier)
       .sort(byPlan(codingAa))
       .map((m) => toPlanModel(m, codingAa, codingFrontierIds)),
@@ -313,7 +318,7 @@ export function buildLadderPlan(
         (r) => r.model.id,
       ),
     );
-    const ranked = [...funded].sort(byPlan(aa));
+    const ranked = [...listed].sort(byPlan(aa));
     const bar = planRungs(models, aa);
     return {
       category,

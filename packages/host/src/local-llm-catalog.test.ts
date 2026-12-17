@@ -69,11 +69,17 @@ describe("local LLM discovery, Backrest sorting, and hardware feasibility", () =
     expect(all.some((m) => m.id === "qwen2.5-coder:32b" && !m.feasible)).toBe(true);
   });
 
-  it("keeps Qwen4-35B-A3B and 32B when the card has enough free memory", () => {
+  it("sorts feasible local models by highest AA score first, then Backrest score", () => {
     const big = hw({ total: 24564, free: 23000 });
-    const list = listFeasibleLocalModels(big, false, { "qwen 4 35b a 3b": 16.1 });
-    expect(list[0]?.id).toBe("hf.co/davidondrej/Qwen4-35B-A3B-Cloudroom-GGUF");
-    expect(list[0]?.aaScore).toBe(16.1);
+    const list = listFeasibleLocalModels(big, false, {
+      "qwen 4 35b a 3b": 16.1,
+      "gemma 4 26b a 4b": 19.3,
+      "qwen 3 5 27b": 32.2,
+    });
+    expect(list[0]?.id).toBe("qwen3.5:27b");
+    expect(list[0]?.aaScore).toBe(32.2);
+    expect(list[1]?.id).toBe("gemma4:26b-a4b");
+    expect(list[2]?.id).toBe("hf.co/davidondrej/Qwen4-35B-A3B-Cloudroom-GGUF");
     expect(list.some((m) => m.id === "qwen2.5-coder:32b")).toBe(true);
     expect(list.some((m) => m.uncensored === "Abliterated")).toBe(true);
   });
@@ -85,7 +91,7 @@ describe("local LLM discovery, Backrest sorting, and hardware feasibility", () =
     expect(up?.currentBest?.id).toBe("qwen2.5-coder:14b");
   });
 
-  it("places multiple installed local models on the ladder and drops weaker paid models from the frontier", () => {
+  it("places installed and downloadable local models on the ladder and drops weaker paid models from the frontier", () => {
     const inv = ladderInventory({
       cursorLeft: 100,
       groups: {},
@@ -97,16 +103,22 @@ describe("local LLM discovery, Backrest sorting, and hardware feasibility", () =
         "hf.co/davidondrej/Qwen4-35B-A3B-Cloudroom-GGUF",
         "dolphin3:8b",
       ],
+      ollamaAvailableModels: ["qwen3.5:27b"],
     });
     const localEntries = inv.filter((m) => m.leg === "ollama");
-    expect(localEntries).toHaveLength(2);
+    expect(localEntries).toHaveLength(3);
     const plan = buildLadderPlan(inv, {
       aa_coding_agent: {
+        "qwen 3 5 27b": 32.2,
         "qwen 4 35b a 3b": 25.0,
         "qwen 3 5 9b": 14.3,
         "claude opus 4 6": 47.4,
       },
     });
+    const savingsTier = plan.tiers.find((t) => t.tier === "savings")!.models;
+    const dlModel = savingsTier.find((m) => m.label.includes("Qwen 3.5 27B"));
+    expect(dlModel?.leg).toBe("ollama");
+    expect(dlModel?.downloadable).toBe(true);
     const rungs = plan.complications[0]!.rungs;
     expect(rungs[0]?.leg).toBe("ollama");
     expect(rungs[0]?.price).toBe(0);

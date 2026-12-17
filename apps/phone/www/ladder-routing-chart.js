@@ -57,6 +57,7 @@ export function routingChartTiers(plan, { scoredOnly = false } = {}) {
       barPct: barPercent(m.aaScore, top),
       first: i === 0,
       frontier: m.frontier === true,
+      downloadable: m.downloadable === true,
     })),
   }));
 }
@@ -95,12 +96,15 @@ export function routingBarRowsHtml(rows, { scale = 0, tried = false } = {}) {
           const onFrontier = Boolean(r.frontier);
           const highlight = onFrontier || r.first;
           const frontierTag = onFrontier ? `<span class="rtag rfront">◆ Frontier</span>` : "";
+          const dlTag = r.downloadable
+            ? `<span class="rtag" style="color:#60a5fa;border-color:rgba(96,165,250,.45)">Download</span>`
+            : "";
           const tag = tried && r.first ? `<span class="rtag">tried first</span>` : "";
           return (
             `<div class="rrow${r.first ? " first" : ""}${onFrontier ? " frontier" : ""}">` +
             `<span class="rrk">${i + 1}.</span>` +
             `<i class="rdot" style="background:${colour}" title="${esc(title)}"></i>` +
-            `<span class="rnm">${esc(r.label)}${frontierTag}${tag}</span>` +
+            `<span class="rnm">${esc(r.label)}${frontierTag}${dlTag}${tag}</span>` +
             `<span class="rleg">${esc(r.leg)}</span>` +
             `<span class="rsc">${esc(r.score)}</span>` +
             `<span class="rbar"><i style="width:${barPercent(r.value, scale)}%;background:${colour}"></i></span>` +

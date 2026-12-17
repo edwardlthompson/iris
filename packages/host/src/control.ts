@@ -896,6 +896,7 @@ export function createControlHandler(deps: ControlDeps) {
       poolModel: veniceLeg?.model ?? poolLeg?.model ?? null,
       poolModels: snap.poolModels,
       ollamaModels: snap.ollamaModels,
+      ollamaAvailableModels: snap.ollamaAvailableModels,
       poolPrivacy: openRouterPrivacyFrom(readPoolConfig()?.privacy),
       creditsOut: creditHolds(Date.now()),
     };
