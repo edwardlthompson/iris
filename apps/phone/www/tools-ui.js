@@ -125,33 +125,31 @@ export function showLegsSheet(
     })
     .join("");
   const localHtml = localModels.length
-    ? `<div class="uxSectionHead">Local LLMs (AA + Backrest Ranked · HF GGUF &amp; Uncensored)</div>` +
+    ? `<div class="uxSectionHead">Local LLMs (Backrest Ranked · HF GGUF &amp; Uncensored)</div>` +
       `<div id="localModelProg" class="hint" hidden></div>` +
       localModels
-        .map(
-          (m) => {
-            const redBadge = m.uncensored
-              ? `<span class="tag bad" style="margin-left:6px;font-size:10px;padding:1px 6px;color:#f87171;border-color:rgba(248,113,113,.55)">${esc(m.uncensored)}</span>`
+        .map((m) => {
+          const scorePill = `<span class="tag" style="margin-right:6px;font-weight:700;min-width:38px;text-align:center">${esc(m.backrestScore)}</span>`;
+          const redBadge = m.uncensored
+            ? `<span class="tag bad" style="margin-left:6px;font-size:10px;padding:1px 6px;color:#f87171;border-color:rgba(248,113,113,.6);background:rgba(248,113,113,.12)">${esc(m.uncensored)}</span>`
+            : "";
+          const srcBadge =
+            m.source === "huggingface"
+              ? `<span class="tag" style="margin-left:4px;font-size:10px;padding:1px 5px">HF GGUF</span>`
               : "";
-            const srcBadge =
-              m.source === "huggingface"
-                ? `<span class="tag" style="margin-left:4px;font-size:10px;padding:1px 5px">HF GGUF</span>`
-                : "";
-            const scoreLabel =
-              m.aaScore != null ? `AA ${esc(m.aaScore)}` : `Est. ${esc(m.backrestScore)}`;
-            return (
-              `<div class="uxSplitRow">` +
-              `<span class="uxTrunc">${m.installed ? '<span class="dot ok" style="display:inline-block;margin-right:6px;vertical-align:middle"></span>' : ""}<b>${esc(m.label)}</b>${redBadge}${srcBadge} <small>${scoreLabel} · ${esc(m.vramGb)}GB VRAM${m.isBestFallback ? " · Best Fallback" : ""}</small></span>` +
-              (m.installed
-                ? `<span class="tag" style="color:#4ade80;border-color:rgba(74,222,128,.45)">Installed ✓</span>` +
-                  `<button type="button" class="opt uxInlineBtn" data-uninstall-local="${esc(m.id)}">Uninstall</button>`
-                : m.feasible
-                  ? `<button type="button" class="opt uxInlineBtn" data-install-local="${esc(m.id)}">Install</button>`
-                  : `<span class="tag bad">Too big for this card</span>`) +
-              `</div>`
-            );
-          },
-        )
+          const aaMeta = m.aaScore != null ? ` · AA ${esc(m.aaScore)}` : "";
+          return (
+            `<div class="uxSplitRow">` +
+            `<span style="display:flex;flex-wrap:wrap;align-items:center;gap:2px;min-width:0;flex:1">${m.installed ? '<span class="dot ok" style="display:inline-block;margin-right:4px"></span>' : ""}${scorePill}<b>${esc(m.label)}</b>${redBadge}${srcBadge}<small style="margin-left:6px;opacity:.8">${esc(m.vramGb)}GB VRAM${aaMeta}${m.isBestFallback ? " · Best Fallback" : ""}</small></span>` +
+            (m.installed
+              ? `<span class="tag" style="color:#4ade80;border-color:rgba(74,222,128,.45)">Installed ✓</span>` +
+                `<button type="button" class="opt uxInlineBtn" data-uninstall-local="${esc(m.id)}">Uninstall</button>`
+              : m.feasible
+                ? `<button type="button" class="opt uxInlineBtn" data-install-local="${esc(m.id)}">Install</button>`
+                : `<span class="tag bad">Too big for this card</span>`) +
+            `</div>`
+          );
+        })
         .join("")
     : "";
   openSheet(`<h3>Legs</h3>${rows || "<p class='hint'>No legs</p>"}${localHtml}${closeButtonHtml()}`);

@@ -176,12 +176,12 @@ export function listFeasibleLocalModels(
     };
   })
     .filter((m) => includeInfeasible || m.feasible)
-    // Models that fit come first, then rated/higher-scoring models, then Backrest estimate.
+    // Models that fit come first, then strictly highest-to-lowest by Backrest rank score.
     .sort(
       (a, b) =>
         Number(b.feasible) - Number(a.feasible) ||
-        (b.aaScore ?? -1) - (a.aaScore ?? -1) ||
-        b.backrestScore - a.backrestScore,
+        b.backrestScore - a.backrestScore ||
+        (b.aaScore ?? -1) - (a.aaScore ?? -1),
     );
 
   const first = ranked.find((m) => m.feasible);
@@ -201,7 +201,7 @@ export function findBetterLocalModelUpgrade(
   const installed = new Set(installedTags.map((t) => t.toLowerCase()));
   const feasible = listFeasibleLocalModels(hw, false, aaCodingScores);
   if (feasible.length === 0) return null;
-  const rankScore = (m: LocalLlmEntry) => (m.aaScore ?? -1) * 1000 + m.backrestScore;
+  const rankScore = (m: LocalLlmEntry) => m.backrestScore;
   const installedFeasible = feasible.filter((m) => installed.has(m.id.toLowerCase()));
   const currentBest = installedFeasible[0] ?? null;
   const top = feasible[0]!;
