@@ -194,6 +194,8 @@ export function createLadder({
   let menuOpen = false;
   /** The routing list's "Hide untested" filter: models with no AA score are hidden from the list. */
   let hideUntested = savedPrefs.hideUntested === true;
+  /** The routing list's "Ladder rungs only" filter: show only frontier + top local models. */
+  let frontierOnly = savedPrefs.frontierOnly === true;
   /**
    * True when the Routing menu opened the host's routing list. The Model Ladder's Routing option is the same category
    * but draws the AA Coding Agent chart with the host's funding, so it leaves this false.
@@ -246,7 +248,7 @@ export function createLadder({
   // Start the snapshot download as the page opens, so the first category is ready when the user taps it.
   void loadSnapshot();
   function savePrefs() {
-    writeJson(PREFS_KEY, { category, showNames, showLines, hideUntested, showLegend });
+    writeJson(PREFS_KEY, { category, showNames, showLines, hideUntested, frontierOnly, showLegend });
   }
 
   function styleOnce() {
@@ -378,6 +380,7 @@ export function createLadder({
       (isRouting
         ? `<details class="lmenu" id="lMenu"${menuOpen ? " open" : ""}><summary>Options</summary>` +
           `<div class="lmenuBody"><label class="ltog${hideUntested ? " on" : ""}"><input type="checkbox" id="lHideUntested"${hideUntested ? " checked" : ""}> Hide untested</label>` +
+          `<label class="ltog${frontierOnly ? " on" : ""}"><input type="checkbox" id="lFrontierOnly"${frontierOnly ? " checked" : ""}> Ladder rungs only</label>` +
           `${tierLegendHtml()}</div></details>`
         : "") +
       `</div>`
@@ -387,8 +390,8 @@ export function createLadder({
   /** The routing list: the host's plan as bars. It has no chart, so it never reads the chart's scales or points. */
   function routingMarkup() {
     const routingBody =
-      routingChartHtml(getRoutingPlan(), { scoredOnly: hideUntested, legend: false }) +
-      `<div class="ldetail" id="lDetail" aria-live="polite">Routing order from your Iris host. Tiers are Savings → Expensive. Source: Artificial Analysis</div>`;
+      routingChartHtml(getRoutingPlan(), { scoredOnly: hideUntested, legend: false, frontierOnly }) +
+      `<div class="ldetail" id="lDetail" aria-live="polite">Routing order from your Iris host. Tiers are Free → Expensive. Source: Artificial Analysis</div>`;
     return headerHtml() + routingBody;
   }
 
@@ -801,7 +804,7 @@ export function createLadder({
   /** The routing ladder export: scored models only, in the router's order. Untested models never reach the PNG. */
   function sharePngRouting() {
     const SCALE = 2.4;
-    const layout = routingPngLayout(getRoutingPlan());
+    const layout = routingPngLayout(getRoutingPlan(), { frontierOnly });
     const canvas = doc.createElement("canvas");
     canvas.width = Math.round(layout.width * SCALE);
     canvas.height = Math.round(layout.height * SCALE);
@@ -1085,6 +1088,11 @@ export function createLadder({
       }
       if (ev.target.id === "lHideUntested") {
         hideUntested = ev.target.checked;
+        savePrefs();
+        repaint();
+      }
+      if (ev.target.id === "lFrontierOnly") {
+        frontierOnly = ev.target.checked;
         savePrefs();
         repaint();
       }

@@ -47,10 +47,10 @@ const plan = {
 };
 
 describe("routingChartTiers", () => {
-  it("lists the three tiers, cheapest first, in the router's order", () => {
+  it("lists the four tiers, cheapest first, in the router's order", () => {
     const tiers = routingChartTiers(plan);
-    expect(tiers.map((t) => t.tier)).toEqual(["savings", "balanced", "expensive"]);
-    expect(tiers[0]!.rows.map((r) => r.label)).toEqual([
+    expect(tiers.map((t) => t.tier)).toEqual(["free", "savings", "balanced", "expensive"]);
+    expect(tiers[1]!.rows.map((r) => r.label)).toEqual([
       "Tencent: Hy4",
       "DeepSeek V3.2",
       "Some <Model>",
@@ -58,13 +58,13 @@ describe("routingChartTiers", () => {
   });
 
   it("marks the first row of a tier as the first choice, with Hy4 first in Savings", () => {
-    const savings = routingChartTiers(plan)[0]!;
+    const savings = routingChartTiers(plan)[1]!;
     expect(savings.rows[0]!.first).toBe(true);
     expect(savings.rows.slice(1).every((r) => !r.first)).toBe(true);
   });
 
   it("scales bars to the plan's highest AA score, and gives unscored models no bar", () => {
-    const [savings, balanced] = routingChartTiers(plan);
+    const [, savings, balanced] = routingChartTiers(plan);
     expect(balanced!.rows[0]!.barPct).toBe(100);
     expect(savings!.rows[0]!.barPct).toBeCloseTo((34.3 / 52.8) * 100, 1);
     expect(savings!.rows[2]!.barPct).toBe(0);
@@ -72,7 +72,7 @@ describe("routingChartTiers", () => {
   });
 
   it("names the leg in words a person knows", () => {
-    const savings = routingChartTiers(plan)[0]!;
+    const savings = routingChartTiers(plan)[1]!;
     expect(savings.rows[0]!.leg).toBe("Venice pool");
   });
 });
@@ -183,7 +183,7 @@ describe("routingChartHtml", () => {
 
 describe("routingChartTiers with scoredOnly", () => {
   it("drops unscored models and keeps the router's order of the rest", () => {
-    const savings = routingChartTiers(plan, { scoredOnly: true })[0]!;
+    const savings = routingChartTiers(plan, { scoredOnly: true })[1]!;
     expect(savings.rows.map((r) => r.label)).toEqual(["Tencent: Hy4", "DeepSeek V3.2"]);
     expect(savings.hidden).toBe(1);
   });
@@ -328,7 +328,7 @@ describe("the Model Ladder offers the routing chart", () => {
   it("keeps the Routing menu as the host's bar list", () => {
     expect(ladder).toContain("const routingBody =");
     expect(ladder).toContain(
-      "routingChartHtml(getRoutingPlan(), { scoredOnly: hideUntested, legend: false })",
+      "routingChartHtml(getRoutingPlan(), { scoredOnly: hideUntested, legend: false, frontierOnly })",
     );
     expect(ladder).toMatch(
       /category === ROUTING_CATEGORY && routingList \? routingMarkup\(\) : benchmarkMarkup\(mode\)/,
@@ -343,7 +343,7 @@ describe("the Model Ladder offers the routing chart", () => {
     expect(ladder).toContain(
       'const source = requested === ROUTING_CATEGORY ? "aa_coding_agent" : requested;',
     );
-    expect(ladder).toContain("setCards(snapshot.byCategory[source], false)");
+    expect(ladder).toContain("setCards(snapshot.byCategory[source], false, source)");
     expect(ladder).toContain("if (requested !== ROUTING_CATEGORY) routingList = false;");
     expect(ladder).toContain("const plotted = fundedCards()");
     expect(ladder).toContain(
@@ -361,12 +361,37 @@ describe("the Model Ladder offers the routing chart", () => {
     expect(ladder).toContain('savePng(canvas, "iris-routing-ladder.png");');
   });
 
-  it("offers a Hide untested filter on the routing list, saved with the other toggles", () => {
+  it("offers a Hide untested and Ladder rungs only filter on the routing list, saved with the other toggles", () => {
     expect(ladder).toContain('id="lHideUntested"');
+    expect(ladder).toContain('id="lFrontierOnly"');
     expect(ladder).toContain("scoredOnly: hideUntested");
     expect(ladder).toContain(
-      "writeJson(PREFS_KEY, { category, showNames, showLines, hideUntested, showLegend });",
+      "writeJson(PREFS_KEY, { category, showNames, showLines, hideUntested, frontierOnly, showLegend });",
     );
+  });
+
+  it("filters Save PNG to frontier + top local models when frontierOnly is active", () => {
+    const mixed = {
+      aaAvailable: true,
+      tiers: [
+        {
+          tier: "free",
+          models: [
+            { id: "ollama:qwen35", label: "Local · Qwen 3.5 27B", leg: "ollama", tier: "free", aaScore: 32.2 },
+            { id: "ollama:small", label: "Local · Small 7B", leg: "ollama", tier: "free", aaScore: 10.0 },
+          ],
+        },
+        {
+          tier: "savings",
+          models: [
+            { id: "v:mid", label: "Mid Paid", leg: "pool", tier: "savings", aaScore: 25.0, frontier: true },
+            { id: "v:weak", label: "Weak Paid", leg: "pool", tier: "savings", aaScore: 20.0, frontier: false },
+          ],
+        },
+      ],
+    };
+    const layout = routingPngLayout(mixed, { frontierOnly: true });
+    expect(layout.rows.map((r) => r.label)).toEqual(["Local · Qwen 3.5 27B", "Mid Paid"]);
   });
 
   it("gives the routing list no Lines toggle, since its bars are always drawn", () => {

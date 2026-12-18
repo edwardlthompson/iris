@@ -41,10 +41,12 @@ const savedPrefs = readPrefs();
 let hideUntested = savedPrefs.hideUntested === true;
 /** "One list by score": the performance tiers merge into one list, highest score first, each row keeping its tier colour. */
 let combinedList = savedPrefs.combinedList === true;
+/** "Ladder rungs only": show only frontier models and local models beating the lowest frontier rung. */
+let frontierOnly = savedPrefs.frontierOnly === true;
 
-/** The list options the page is drawn with, as the two toggles stand. */
+/** The list options the page is drawn with, as the toggles stand. */
 function pageOptions() {
-  return { hideUntested, combinedList };
+  return { hideUntested, combinedList, frontierOnly };
 }
 
 /** The category the rung bar shows. It survives a status repaint, so a dropdown choice sticks. */
@@ -69,10 +71,16 @@ function wirePageControls() {
       document.getElementById("lpRungType")?.focus?.();
       return;
     }
-    if (!lastPlan || (box?.id !== "lpHideUntested" && box?.id !== "lpCombined")) return;
+    if (
+      !lastPlan ||
+      (box?.id !== "lpHideUntested" && box?.id !== "lpCombined" && box?.id !== "lpFrontierOnly")
+    ) {
+      return;
+    }
     if (box.id === "lpHideUntested") hideUntested = box.checked === true;
-    else combinedList = box.checked === true;
-    writePrefs({ hideUntested, combinedList });
+    else if (box.id === "lpCombined") combinedList = box.checked === true;
+    else frontierOnly = box.checked === true;
+    writePrefs({ hideUntested, combinedList, frontierOnly });
     repaintLadderPlanSheet(lastPlan);
     document.getElementById(box.id)?.focus?.();
   });
@@ -148,7 +156,10 @@ function listHtml(ranked, scale, hide) {
  * The page's HTML: the two list toggles, the rung bars, the performance tiers (or one list across them), the image ladders
  * and the complication types. `options` holds the toggles: `hideUntested` and `combinedList`.
  */
-export function ladderPlanHtml(plan, { hideUntested: hide = false, combinedList: one = false } = {}) {
+export function ladderPlanHtml(
+  plan,
+  { hideUntested: hide = false, combinedList: one = false, frontierOnly: rungsOnly = false } = {},
+) {
   // Before the host's first status, the page says so. "Nothing funded" would claim the host has no models.
   if (!plan) {
     return (
@@ -171,40 +182,59 @@ export function ladderPlanHtml(plan, { hideUntested: hide = false, combinedList:
     `<div class="lpToggles">` +
     `<label><input type="checkbox" id="lpHideUntested"${hide ? " checked" : ""}> Hide untested</label>` +
     `<label><input type="checkbox" id="lpCombined"${one ? " checked" : ""}> One list by score</label>` +
+    `<label><input type="checkbox" id="lpFrontierOnly"${rungsOnly ? " checked" : ""}> Ladder rungs only</label>` +
     `</div>`;
+  const filterRungsOnly = (rows) => {
+    if (!rungsOnly) return rows;
+    const fScores = rows.filter((r) => r.frontier && typeof r.value === "number").map((r) => r.value);
+    const minFrontier = fScores.length ? Math.min(...fScores) : 0;
+    return rows.filter(
+      (r) => r.frontier || (r.leg === "Local" && typeof r.value === "number" && r.value >= minFrontier),
+    );
+  };
   // Either one list across the tiers, highest score first, or one list per tier. Both keep each row's tier colour.
-  const tierHeading = one ? "All tiers, highest score first" : "By performance tier";
-  const tierBody = one
-    ? `<section class="lpTier">${tierLegendHtml()}${listHtml(combinedTierRows(view.tiers), planTop, hide)}</section>`
-    : view.tiers
+  const tierHeading = rungsOnly
+    ? "Ladder rungs (frontier & top local)"
+    : one
+      ? "All tiers, highest score first"
+      : "By performance tier";
+  const allCombined = combinedTierRows(view.tiers);
+  const tierBody =
+    one || rungsOnly
+      ? `<section class="lpTier">${tierLegendHtml()}${listHtml(filterRungsOnly(allCombined), planTop, hide)}</section>`
+      : view.tiers
+          .map(
+            (t) =>
+              `<section class="lpTier"><h4>${esc(t.title)}</h4>${listHtml(pageRows(t.rows), planTop, hide)}</section>`,
+          )
+          .join("");
+  const complications = rungsOnly
+    ? ""
+    : view.complications
+        .map((c) => {
+          const count = hide ? scoredRows(c.rows).length : c.rows.length;
+          return (
+            `<details class="lpComp"><summary>${esc(c.title)} (${count})</summary>` +
+            `${listHtml(pageRows(c.rows), undefined, hide)}</details>`
+          );
+        })
+        .join("");
+  const images = rungsOnly
+    ? ""
+    : (view.imageLadders || [])
         .map(
           (t) =>
-            `<section class="lpTier"><h4>${esc(t.title)}</h4>${listHtml(pageRows(t.rows), planTop, hide)}</section>`,
+            `<section class="lpTier"><h4>${esc(t.title)}</h4>${listHtml(pageRows(t.rows), undefined, hide)}</section>`,
         )
         .join("");
-  const complications = view.complications
-    .map((c) => {
-      const count = hide ? scoredRows(c.rows).length : c.rows.length;
-      return (
-        `<details class="lpComp"><summary>${esc(c.title)} (${count})</summary>` +
-        `${listHtml(pageRows(c.rows), undefined, hide)}</details>`
-      );
-    })
-    .join("");
-  const images = (view.imageLadders || [])
-    .map(
-      (t) =>
-        `<section class="lpTier"><h4>${esc(t.title)}</h4>${listHtml(pageRows(t.rows), undefined, hide)}</section>`,
-    )
-    .join("");
   return (
     `<h3>Routing ladder</h3>` +
     `<p class="hint">${esc(note)}</p>` +
     `${controlsHtml()}` +
     `${rungSectionHtml(view.rungBars || [])}` +
     `<h4>${tierHeading}</h4>${tierBody}` +
-    `<h4>Image generator ladders</h4>${images}` +
-    `<h4>By complication type</h4>${complications}` +
+    (images ? `<h4>Image generator ladders</h4>${images}` : "") +
+    (complications ? `<h4>By complication type</h4>${complications}` : "") +
     `${closeButtonHtml()}`
   );
 }
