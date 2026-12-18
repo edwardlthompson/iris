@@ -289,7 +289,9 @@ export async function thunderbirdSqliteEvents(opts: {
   }
   let DatabaseSync: typeof import("node:sqlite").DatabaseSync;
   try {
-    ({ DatabaseSync } = await import("node:sqlite"));
+    // Keep the "node:" prefix non-literal so bundlers (tsup/esbuild) cannot strip it to "sqlite".
+    const sqliteModule = "node:" + "sqlite";
+    ({ DatabaseSync } = (await import(sqliteModule)) as typeof import("node:sqlite"));
   } catch {
     return [];
   }

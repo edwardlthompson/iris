@@ -14,6 +14,7 @@ import {
   listMboxFiles,
   searchThunderbirdMail,
   thunderbirdMailRoots,
+  thunderbirdSqliteEvents,
   writeMailDraft,
 } from "./thunderbird.js";
 
@@ -156,5 +157,42 @@ describe("writeMailDraft", () => {
       join(dir, "drafts"),
     );
     expect(readFileSync(file, "utf8")).toContain("Subject: =?UTF-8?B?Q2Fmw6k=?=");
+  });
+});
+
+describe("thunderbirdSqliteEvents", () => {
+  it("reads events in window from calendar-data/cache.sqlite", async () => {
+    const profile = join(dir, "cal.default");
+    const calDir = join(profile, "calendar-data");
+    mkdirSync(calDir, { recursive: true });
+    const sqliteModule = "node:" + "sqlite";
+    const { DatabaseSync } = (await import(sqliteModule)) as typeof import("node:sqlite");
+    const db = new DatabaseSync(join(calDir, "cache.sqlite"));
+    try {
+      db.exec(
+        "CREATE TABLE cal_events (title TEXT, event_start INTEGER, event_end INTEGER)",
+      );
+      const startMs = Date.parse("2026-12-16T13:00:00Z");
+      const endMs = Date.parse("2026-12-16T20:00:00Z");
+      db.prepare("INSERT INTO cal_events VALUES (?, ?, ?)").run(
+        "Arecibo Tour",
+        startMs * 1000,
+        endMs * 1000,
+      );
+    } finally {
+      db.close();
+    }
+    const evs = await thunderbirdSqliteEvents({
+      profileDir: profile,
+      fromMs: Date.parse("2026-12-16T12:00:00Z"),
+      toMs: Date.parse("2026-12-17T12:00:00Z"),
+    });
+    expect(evs).toEqual([
+      {
+        summary: "Arecibo Tour",
+        start: "2026-12-16T13:00:00.000Z",
+        end: "2026-12-16T20:00:00.000Z",
+      },
+    ]);
   });
 });
