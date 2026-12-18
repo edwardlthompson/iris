@@ -2,8 +2,10 @@ import { execFile, spawn } from "node:child_process";
 import { appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
+import { StringDecoder } from "node:string_decoder";
 import { promisify } from "node:util";
 import { runPostEditDiagnostics } from "./pool-diagnostics.js";
+import { clipOutput, OutputCapture } from "./pool-output.js";
 import { formatCommandDiagnostic } from "./pool-tool-repair.js";
 import { lockedRepo } from "./workspace-lock.js";
 import { listReadableRepos, resolveCatalogRepo } from "./cross-repo.js";
@@ -62,7 +64,10 @@ function runChildWithAbort(
       windowsHide: true,
       stdio: ["ignore", "pipe", "pipe"],
     });
-    let out = "";
+    const capture = new OutputCapture();
+    // One decoder per stream, so a character whose bytes arrive in two chunks is not broken in two.
+    const outDecoder = new StringDecoder("utf8");
+    const errDecoder = new StringDecoder("utf8");
     let settled = false;
     const finish = (text: string) => {
       if (settled) return;
@@ -89,18 +94,21 @@ function runChildWithAbort(
       finish(`Command failed: Timed out after ${Math.round((opts.timeoutMs ?? 120_000) / 1000)}s.`);
     }, opts.timeoutMs ?? 120_000);
 
-    const append = (chunk: Buffer) => {
-      const s = chunk.toString("utf8");
-      if (out.length < 16_000) out += s;
+    const append = (decoder: StringDecoder) => (chunk: Buffer) => {
+      const s = decoder.write(chunk);
+      if (!s) return;
+      capture.push(s);
       opts.onOutputChunk?.(s);
     };
     const startedAt = Date.now();
-    child.stdout?.on("data", append);
-    child.stderr?.on("data", append);
+    child.stdout?.on("data", append(outDecoder));
+    child.stderr?.on("data", append(errDecoder));
     child.on("error", (err) => finish(`Command failed: ${err.message}`.slice(0, 4000)));
     child.on("close", (code) => {
-      const clean = out.trim();
-      if (code === 0) finish(clean.slice(0, 8000) || "(no output)");
+      const rest = outDecoder.end() + errDecoder.end();
+      if (rest) capture.push(rest);
+      const clean = capture.text().trim();
+      if (code === 0) finish(clipOutput(clean, 8000) || "(no output)");
       else {
         const diag = formatCommandDiagnostic({
           cmd: command,

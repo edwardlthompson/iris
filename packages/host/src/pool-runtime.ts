@@ -21,7 +21,9 @@ import {
 } from "./pool-context.js";
 import { PoolStreamTimeoutError, postPoolStream } from "./pool-stream.js";
 import { outOfTokens } from "./token-handoff.js";
-import { compactMessages } from "./pool-compact.js";
+import { compactMessages, elideOldToolResults } from "./pool-compact.js";
+import { countOpenRows } from "./pool-build-plan.js";
+import { localContextBudget, ollamaWindowTokens } from "./pool-local-context.js";
 import { compressToolOutput } from "./pool-output.js";
 import { findReferencesInRepo } from "./pool-symbols.js";
 import { runLspTool, type LspInput } from "./pool-lsp.js";
@@ -581,6 +583,11 @@ export async function runPoolTurn(
     turnLimit?: { clock: TurnClock; limitMs: number } | undefined;
     /** Abandons a model call that sends no token in this many milliseconds. Set only when another candidate is left. */
     noTokenMs?: number | undefined;
+    /**
+     * What the user asked, without the lock line and the earlier chat the caller wraps around it. The chat remembers
+     * this, and the checks that read the request look at it. Unset means the whole prompt.
+     */
+    historyPrompt?: string | undefined;
   },
 ): Promise<{
   text: string;
@@ -636,7 +643,16 @@ export async function runPoolTurn(
     sessions.delete(opts.chatKey);
     persistPoolSessions(sessions);
   }
-  const MAX_HISTORY_CHARS = 140_000;
+  // What the user asked. The prompt the caller sends has the lock line and the earlier chat around it, and words in
+  // those ("edit only", "sprint", "build") made a plain question look like an action to the checks below.
+  // A blank one (a picture sent with no text) falls back to the whole prompt, so no empty message is saved.
+  const historyPrompt = opts?.historyPrompt;
+  const ask = historyPrompt && historyPrompt.trim() ? historyPrompt : prompt;
+  // A local model has a window of 32K tokens, not the 128K and more that the limits below were written for.
+  const localBudget = isOllama
+    ? localContextBudget(await ollamaWindowTokens(base, rawModel))
+    : null;
+  const MAX_HISTORY_CHARS = localBudget ? Math.min(140_000, localBudget.historyChars) : 140_000;
 
   function fitHistoryWithDigest(msgs: ChatMessage[]): { prior: ChatMessage[]; digest: string } {
     const kept: ChatMessage[] = [];
@@ -823,6 +839,28 @@ export async function runPoolTurn(
   let tools = true;
   let heldFor: string | undefined;
   const seenReads = new Set<string>();
+  /**
+   * Keeps the conversation inside the model's window. A cloud model summarizes the middle once it is very long. A local
+   * model first has its old tool output cut down, and then may read those files again. Returns true when the middle was
+   * summarized, so the caller can add a summary from a second model.
+   */
+  const fitWindow = (): boolean => {
+    const list = messages as Parameters<typeof compactMessages>[0];
+    if (!localBudget) return compactMessages(list, 320_000, 14);
+    const cut = elideOldToolResults(list, {
+      triggerChars: localBudget.compactChars,
+      targetChars: localBudget.targetChars,
+    });
+    if (cut > 0) {
+      // The cut results can no longer be seen above, so reading the same lines again must run, not say "Already read".
+      seenReads.clear();
+      opts?.onEvent?.({
+        kind: "note",
+        text: `Shortened ${cut} old tool result${cut === 1 ? "" : "s"} to keep the chat inside the model's context window.`,
+      });
+    }
+    return compactMessages(list, localBudget.compactChars, localBudget.keepTail);
+  };
   let latestPlanSteps: Array<{ title: string; status: string }> = [];
   let nudged = false;
   let turboBailoutNudged = false;
@@ -1686,7 +1724,7 @@ export async function runPoolTurn(
         opts?.onEvent?.({ kind: "note", text: `Steered: ${steer.slice(0, 120)}` });
         messages.push({ role: "user", content: steer });
       }
-      if (compactMessages(messages as Parameters<typeof compactMessages>[0], 320_000, 14)) {
+      if (fitWindow()) {
         const compactedNode = messages[2];
         if (compactedNode && typeof compactedNode.content === "string") {
           const sidecarNote = await summarizeWithSidecar({
@@ -2031,7 +2069,7 @@ export async function runPoolTurn(
         }
         const looksActionPrompt =
           /\b(complete|implement|fix|edit|update|write|create|build|test|smoke|sprint|move|archive|check off)\b/i.test(
-            prompt,
+            ask,
           );
         const claimsWorkDone =
           /\b(shipped|created|updated|modified|edited|archived|build successful|tests?\s+pass(?:ed)?|checks?\s+pass(?:ed)?|verified by)\b/i.test(
@@ -2067,7 +2105,8 @@ export async function runPoolTurn(
           const bpPath = join(workRoot, "BUILD_PLAN.md");
           if (existsSync(bpPath)) {
             const bpText = readFileSync(bpPath, "utf8");
-            const openRows = (bpText.match(/🔲/g) || []).length;
+            // Rows only: the legend and the rules print the glyph too, and counting those rejected true claims.
+            const openRows = countOpenRows(bpText, ask);
             if (openRows > 0) {
               buildPlanHallucinationNudged = true;
               opts?.onEvent?.({
@@ -2088,13 +2127,13 @@ export async function runPoolTurn(
           (opts?.turbo || opts?.goal) &&
           buildPlanCheckoffNudges < 1 &&
           step < maxSteps - 2 &&
-          /\b(build.?plan|sprint\s+\d+|\/build|open items?)\b/i.test(prompt) &&
+          /\b(build.?plan|sprint\s+\d+|\/build|open items?)\b/i.test(ask) &&
           !modifiedPaths.has("BUILD_PLAN.md")
         ) {
           const bpPath = join(workRoot, "BUILD_PLAN.md");
           if (existsSync(bpPath)) {
             const bpText = readFileSync(bpPath, "utf8");
-            const openRows = (bpText.match(/🔲/g) || []).length;
+            const openRows = countOpenRows(bpText, ask);
             if (openRows > 0) {
               buildPlanCheckoffNudges += 1;
               opts?.onEvent?.({
@@ -2122,7 +2161,7 @@ export async function runPoolTurn(
         }
         recordHarnessScore(lastModel, !diffWarnings.length, steps.length, usage.costUsd);
         const finalText = [replyBody, imageNote].filter(Boolean).join("\n");
-        saveSessionTurn(opts?.chatKey, prompt, finalText);
+        saveSessionTurn(opts?.chatKey, ask, finalText);
         recordRoutingSavings(lastModel, usage.costUsd, usage.outputTokens);
         // The Stop hook runs once the main turn is done. It cannot change the answer (A-080).
         if (depth === 0) await runLifecycleHook("Stop", { steps: steps.length }, workRoot);
@@ -2346,7 +2385,7 @@ export async function runPoolTurn(
     });
     let summaryText = "";
     try {
-      if (compactMessages(messages as Parameters<typeof compactMessages>[0], 320_000, 14)) {
+      if (fitWindow()) {
         const compactedNode = messages[2];
         if (compactedNode && typeof compactedNode.content === "string") {
           const sidecarNote = await summarizeWithSidecar({
@@ -2381,7 +2420,7 @@ export async function runPoolTurn(
       ? `Reached the ${maxSteps}-step limit after ${steps.length} tool steps: ${steps.slice(-5).join("; ")}.`
       : "Could not finish that edit. No patch was applied.";
     const finalText = [summaryText || fallback, imageNote].filter(Boolean).join("\n");
-    saveSessionTurn(opts?.chatKey, prompt, finalText);
+    saveSessionTurn(opts?.chatKey, ask, finalText);
     // The Stop hook runs once the main turn is done. It cannot change the answer (A-080).
     if (depth === 0) await runLifecycleHook("Stop", { steps: steps.length }, workRoot);
     return { text: finalText, model: lastModel, stopReason: "end_turn", steps, usage };

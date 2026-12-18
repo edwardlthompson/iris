@@ -96,6 +96,33 @@ export function nearestMatchHint(filePath: string, target: string): string {
  * Formats structured `propose_command` diagnostics with exit code, duration, cwd,
  * last 80 output lines, and recovery hints for common Windows/Node/Git failures.
  */
+/** The most of a failed command's output kept in its diagnostic. The runner cuts the whole reply at 6,000. */
+const MAX_DIAGNOSTIC_TAIL_CHARS = 4_500;
+
+/** Programs a model reaches for out of habit that cmd.exe does not have. */
+const POSIX_PROGRAMS = new Set([
+  "tail",
+  "head",
+  "grep",
+  "egrep",
+  "sed",
+  "awk",
+  "wc",
+  "cut",
+  "uniq",
+  "tr",
+  "xargs",
+  "cat",
+  "ls",
+  "rm",
+  "cp",
+  "mv",
+  "touch",
+  "tee",
+  "diff",
+  "which",
+]);
+
 export function formatCommandDiagnostic(opts: {
   cmd: string;
   cwd: string;
@@ -106,7 +133,14 @@ export function formatCommandDiagnostic(opts: {
 }): string {
   const combined = [opts.stdout, opts.stderr].filter(Boolean).join("\n").trim();
   const lines = combined ? combined.split(/\r?\n/) : [];
-  const tail = lines.slice(-80).join("\n");
+  let tail = lines.slice(-80).join("\n");
+  // Eighty long lines can still be too much for the model, and the reply is cut at its end, where the cause is.
+  // Keep the last part, starting at a line.
+  if (tail.length > MAX_DIAGNOSTIC_TAIL_CHARS) {
+    tail = tail.slice(tail.length - MAX_DIAGNOSTIC_TAIL_CHARS);
+    const newline = tail.indexOf("\n");
+    if (newline >= 0 && newline < 400) tail = tail.slice(newline + 1);
+  }
   const hints: string[] = [];
 
   if (/EADDRINUSE|address already in use/i.test(combined)) {
@@ -118,7 +152,15 @@ export function formatCommandDiagnostic(opts: {
   if (/index\.lock/i.test(combined)) {
     hints.push("HINT: Stale `.git/index.lock` — verify no other git process is running, then remove it.");
   }
-  if (/is not recognized as|command not found/i.test(combined)) {
+  const missing = /'([\w.-]+)' is not recognized as an internal or external command/i.exec(
+    combined,
+  )?.[1];
+  if (missing && POSIX_PROGRAMS.has(missing.toLowerCase())) {
+    // Commands run in cmd.exe on Windows. A model that pipes to tail, head or grep gets this error three times a turn.
+    hints.push(
+      `HINT: propose_command runs in cmd.exe on Windows, where '${missing}' is not installed. Drop the pipe: Iris returns the start and the end of long output. Use findstr only for plain ASCII text, and remember that a pipe hides the first command's exit code.`,
+    );
+  } else if (/is not recognized as|command not found/i.test(combined)) {
     hints.push("HINT: Tool not on PATH or PowerShell syntax issue — check binary path or use `pwsh` quoting.");
   }
 

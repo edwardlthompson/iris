@@ -3869,6 +3869,9 @@ export function createControlHandler(deps: ControlDeps) {
                   chatOnly: prepared.readOnly,
                   ...(cwdPath ? { cwd: cwdPath } : {}),
                   chatKey: activeChat.get(ws) ?? "unified",
+                  // The prompt has the lock line and the earlier chat wrapped around the user's text. The chat
+                  // remembers only the text: the rest is rebuilt on every turn and was filling a local window.
+                  historyPrompt: routed.sentText,
                   newChat: poolNewChat,
                   onEvent: (event) => {
                     // Only mutating tools lock the pool run against model failover; thoughts and reads can safely retry elsewhere.

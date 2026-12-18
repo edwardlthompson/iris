@@ -401,6 +401,10 @@ async function runBotTurnOnce(
         repoRoot: pinned?.root,
         webTools: bot.webSearch !== false,
         chatKey: opts.askedBy ? undefined : `bot:${bot.id}`,
+        // The prompt has the persona, the profile, the memory and the recent thread around the user's text. The
+        // zero-tool check read their words ("write", "update", "create") as the request, so a plain answer from a
+        // bot with tools was rejected as work claimed without tools. The chat also kept all of it on every turn.
+        historyPrompt: coding ? coding.sentText : opts.text,
         botMemoryId: bot.id,
         holdForApproval: opts.holdForApproval,
         botTools,
