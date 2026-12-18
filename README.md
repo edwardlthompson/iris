@@ -44,7 +44,7 @@ Iris works best with **Venice + LiteLLM + OpenCode**.
 
 *(Optional: Venice offers a [Referral Program](https://veniceaihelp.zendesk.com/hc/en-gb/articles/4530102972447-Venice-Referral-Program-How-does-it-work) for bonus Pro credits — clearly labeled and never required. Direct CLI legs — Claude Code, Cursor, Antigravity, Grok Build, and local Ollama — remain first-class.)*
 
-## Everything Included
+## Features: Everything Included
 
 - **Live Streaming & Category Filters:** Streams thinking, tool calls, diffs, and results to your phone/desktop in real time, with a jump-to-end control and settled turn summaries.
 - **Safety Ladder Your Way:** Choose **Turbo (YOLO)**, **Auto**, **Ask**, or **Ultra safe** per surface — or let bots self-permit the tools and skills they need to finish your request.
