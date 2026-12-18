@@ -133,14 +133,16 @@ describe("empty pool replies", () => {
     const body = sse([
       {
         model: "venice/deepseek-v3.2",
-        choices: [{ delta: { reasoning_content: "**Cleanup complete.** All checks passed." } }],
+        // A reply that claims finished work with no tool call is refused for a coding turn, so the recovered
+        // text must not claim any.
+        choices: [{ delta: { reasoning_content: "**Answer.** The cache holds three entries." } }],
       },
       { choices: [{ delta: {}, finish_reason: "stop" }] },
       { choices: [], usage: { prompt_tokens: 10, completion_tokens: 20 } },
     ]);
     await withServer(body, async () => {
       const res = await runPoolTurn("go", "pool:venice/test");
-      expect(res.text).toBe("**Cleanup complete.** All checks passed.");
+      expect(res.text).toBe("**Answer.** The cache holds three entries.");
     });
   });
 });
