@@ -13,6 +13,7 @@ import {
   resetAgentStream,
   revealQueue,
   setHostBusy,
+  setInstantReveal,
   setStreamFilter,
   showAllThoughts,
 } from "./agent-stream.js";
@@ -54,6 +55,9 @@ const FILTER_KEY = "iris.liveFilter";
 /** Read aloud is off until it is turned on on this device. Null until first read. */
 let ttsOn = null;
 const TTS_ON_KEY = "iris.liveTts";
+/** Smooth stream (typewriter reveal) is on by default on this device. Null until first read. */
+let smoothOn = null;
+const SMOOTH_STREAM_KEY = "iris.liveSmoothStream";
 const speechQueue = createSpeechQueue();
 /** The narrator turns the stream into spoken lines. Made again when read aloud is turned on. */
 let narrator = null;
@@ -136,6 +140,29 @@ function currentFilter() {
   return filterOn;
 }
 
+/** Whether Live view reveals thoughts and actions smoothly line by line (default on). */
+function smoothStreamOn() {
+  if (smoothOn === null) {
+    try {
+      smoothOn = globalThis.localStorage?.getItem(SMOOTH_STREAM_KEY) !== "off";
+    } catch {
+      smoothOn = true;
+    }
+    setInstantReveal(!smoothOn);
+  }
+  return smoothOn;
+}
+
+function setSmoothStreamOn(on) {
+  smoothOn = Boolean(on);
+  setInstantReveal(!smoothOn);
+  try {
+    globalThis.localStorage?.setItem(SMOOTH_STREAM_KEY, smoothOn ? "on" : "off");
+  } catch {
+    /* storage unavailable: the choice lasts until the page reloads */
+  }
+}
+
 /** Whether the Live view reads aloud. Storage that cannot be read means off. */
 function speakOn() {
   if (ttsOn === null) {
@@ -203,8 +230,15 @@ function checkedCategories(el) {
 
 /** The filter panel. It stays in the pane, and is shown or hidden by the head's button. */
 function panelHtml(enabled) {
+  const smooth = smoothStreamOn();
   const speech = speechPanelHtml({ on: speakOn(), settings: ttsSettings(), deviceVoices: deviceVoices(), native: isNativeApp() });
-  return `<div class="leFilter" id="leFilter" role="group" aria-label="Show in the Live view"${filterOpen ? "" : " hidden"}>${filterPanelHtml(enabled)}${speech}</div>`;
+  const pacing =
+    `<div class="leSpeech" role="group" aria-label="Stream pacing">` +
+    `<label class="leFilterRow"><input type="checkbox" data-le-smooth${smooth ? " checked" : ""}>` +
+    `<span class="leFilterName">Smooth stream</span></label>` +
+    `<p class="leSpeechHint">Reveals thoughts and actions line by line. Turn off for instant output.</p>` +
+    `</div>`;
+  return `<div class="leFilter" id="leFilter" role="group" aria-label="Show in the Live view"${filterOpen ? "" : " hidden"}>${filterPanelHtml(enabled)}${pacing}${speech}</div>`;
 }
 
 function footHtml() {
@@ -316,6 +350,10 @@ export function renderLiveEditPane(el, data, opts = {}) {
   el.onchange = (ev) => {
     const t = ev.target;
     if (t.matches?.("[data-le-cat]")) setCategories(el, checkedCategories(el));
+    if (t.matches?.("[data-le-smooth]")) {
+      setSmoothStreamOn(t.checked);
+      renderLiveEditPane(el, null);
+    }
     if (t.matches?.("[data-le-tts-on]")) setSpeakOn(t.checked);
     if (t.matches?.("[data-le-tts-quality]")) {
       saveTtsSettings(withNeuralDefaults({ ...ttsSettings(), quality: t.value === "neural" ? "neural" : "device" }));

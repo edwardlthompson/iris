@@ -13,6 +13,8 @@ let seq = 0;
 let generation = 0;
 /** True while the history is replayed: its thoughts are already complete, so they do not type out again. */
 let replaying = false;
+/** When true, live thoughts and actions appear immediately instead of typing out. */
+let instantReveal = false;
 /** True from a turn's start to its end, as the events say. */
 let turnOpen = false;
 /** The host's busy flag, from the last Live view update. The caret needs the turn and the host to agree. */
@@ -74,6 +76,15 @@ function isShown(it) {
   return !streamFilter || streamFilter.has(categoryOf(it));
 }
 
+/** Sets whether live items appear immediately (true) or type out line by line (false). */
+export function setInstantReveal(on) {
+  instantReveal = Boolean(on);
+  if (instantReveal) showAllThoughts();
+}
+
+export function isInstantReveal() {
+  return instantReveal;
+}
 /** The host's busy flag, from the Live view's last update. The caret needs it together with an open turn. */
 export function setHostBusy(busy) {
   hostBusy = Boolean(busy);
@@ -118,8 +129,17 @@ export function applyAgentEvents(events, onApplied) {
           last.text += String(ev.text || "");
         } else {
           const text = String(ev.text || "");
-          // Live text types out; replayed history is shown whole.
-          push({ kind: "thought", part, text, at, open: true, shown: replaying ? text.length : 0, pause: 0, carry: 0 });
+          // Live text types out unless instant mode is on; replayed history is shown whole.
+          push({
+            kind: "thought",
+            part,
+            text,
+            at,
+            open: true,
+            shown: replaying || instantReveal ? text.length : 0,
+            pause: 0,
+            carry: 0,
+          });
         }
         break;
       }
@@ -131,7 +151,7 @@ export function applyAgentEvents(events, onApplied) {
           target,
           name: String(ev.name || ""),
           at,
-          shown: replaying ? target.length : 0,
+          shown: replaying || instantReveal ? target.length : 0,
           pause: 0,
           carry: 0,
         });
@@ -164,7 +184,7 @@ export function applyAgentEvents(events, onApplied) {
           last.text = (last.text ? `${last.text}\n${text}` : text).slice(-16000);
         } else {
           const item = { kind: "result", ok: ev.ok !== false, text, stream: Boolean(ev.append), at };
-          item.shown = replaying ? revealText(item).length : 0;
+          item.shown = replaying || instantReveal ? revealText(item).length : 0;
           item.pause = 0;
           item.carry = 0;
           push(item);

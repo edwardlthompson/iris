@@ -13,6 +13,7 @@ import {
   agentStreamItems,
   revealQueue,
   setHostBusy,
+  setInstantReveal,
   setStreamFilter,
   showAllThoughts,
   tokensPart,
@@ -484,6 +485,21 @@ describe("agent stream filter", () => {
     typeOut();
     expect(visibleItems().map((it) => it.kind)).toEqual(["tool", "result", "end"]);
     expect(renderStreamItem(res)).toContain("All tests passed");
+  });
+
+  it("shows live thoughts and actions immediately when instant reveal is enabled", () => {
+    setInstantReveal(true);
+    try {
+      applyAgentEvents([
+        { kind: "thought", part: "text", text: "Checking build", at },
+        { kind: "tool", verb: "running", target: "npm test", name: "Bash", at },
+        { kind: "result", ok: true, text: "Passed", at },
+      ]);
+      expect(agentRevealPending()).toBe(false);
+      expect(visibleItems().map((it) => it.kind)).toEqual(["thought", "tool", "result"]);
+    } finally {
+      setInstantReveal(false);
+    }
   });
 
   it("shows every item again when the filter is cleared", () => {
