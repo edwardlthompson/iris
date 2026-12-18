@@ -19,11 +19,11 @@
       (function () {
         var t = "cyberpunk";
         try { t = localStorage.getItem("iris.theme") || "cyberpunk"; } catch (e) { /* private mode */ }
-        if (t !== "cyberpunk" && t !== "hacker" && t !== "professional") t = "cyberpunk";
+        if (t !== "cyberpunk" && t !== "hacker" && t !== "professional" && t !== "high-contrast") t = "cyberpunk";
         document.documentElement.dataset.theme = t;
       })();
     </script>
-    <link rel="stylesheet" href="./css/themes.css?v=84" />
+    <link rel="stylesheet" href="./css/themes.css?v=85" />
     <link rel="stylesheet" href="./css/remote-a.css?v=87" />
     <link rel="stylesheet" href="./css/remote-b.css?v=89" />
     <link rel="stylesheet" href="./css/live-feed.css?v=84" />

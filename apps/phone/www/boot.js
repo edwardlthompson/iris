@@ -3187,7 +3187,7 @@ function applyTheme(id) {
     /* private mode: the theme still applies for this visit */
   }
   const meta = document.querySelector('meta[name="theme-color"]');
-  const color = { cyberpunk: "#07060f", hacker: "#030806", professional: "#1e1e1e" }[id];
+  const color = { cyberpunk: "#07060f", hacker: "#030806", "high-contrast": "#000000", professional: "#1e1e1e" }[id];
   if (meta && color) meta.setAttribute("content", color);
   setStatusMsg(`Theme · ${THEMES[id].label}`);
 }

@@ -542,8 +542,19 @@
   background: #ffffff !important;
 }
 
-:root[data-theme="high-contrast"] #sheet svg {
-  filter: grayscale(100%) contrast(1.6);
+:root[data-theme="high-contrast"] #sheet svg,
+:root[data-theme="high-contrast"] .ladder,
+:root[data-theme="high-contrast"] .lpBar,
+:root[data-theme="high-contrast"] .rlegend,
+:root[data-theme="high-contrast"] .rdot,
+:root[data-theme="high-contrast"] .rbar > i,
+:root[data-theme="high-contrast"] .rfront {
+  filter: grayscale(100%) contrast(1.4);
+}
+
+:root[data-theme="high-contrast"] .lpSeg {
+  border-right: 1px solid #ffffff !important;
+  color: #ffffff !important;
 }
 
 :root[data-theme="high-contrast"] a {
