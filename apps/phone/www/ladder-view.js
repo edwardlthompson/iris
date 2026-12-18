@@ -217,9 +217,30 @@ export function createLadder({
   let chart = null;
   /** True when neither the snapshot nor the live export has the category. */
   let unavailable = false;
-  function setCards(list, isImage) {
-    // A card's band is read from its plotted cost, so each dot sits in the shaded band of its own tier.
-    cards = isImage ? list : list.map((c) => ({ ...c, band: bandForCost(c.cost) }));
+  function localChartCards(catKey) {
+    const plan = getRoutingPlan?.();
+    const comps = Array.isArray(plan?.complications) ? plan.complications : [];
+    const comp = comps.find((c) => c.category === catKey) || comps[0];
+    const list = comp?.models || plan?.tiers?.find((t) => t.tier === "free")?.models || [];
+    return list
+      .filter((m) => m.leg === "ollama" && typeof m.aaScore === "number")
+      .map((m) => ({
+        name: String(m.label || "").replace(/^Local\s*·\s*/i, ""),
+        score: m.aaScore,
+        cost: 0.01,
+        vendor: "Local",
+        band: "Free",
+        frontier: Boolean(m.frontier),
+      }));
+  }
+
+  function setCards(list, isImage, catKey = "aa_coding_agent") {
+    // A card's band is read from its plotted cost, while local models stay in Free ($0 · Local).
+    const base = isImage ? list : list.map((c) => ({ ...c, band: c.band === "Free" ? "Free" : bandForCost(c.cost) }));
+    const extras = isImage ? [] : localChartCards(catKey);
+    const seen = new Set(base.map((c) => String(c.name || "").toLowerCase()));
+    const merged = [...base, ...extras.filter((e) => !seen.has(e.name.toLowerCase()))];
+    cards = merged;
     chart = chartFor(cards, { isImage });
   }
   // Start the snapshot download as the page opens, so the first category is ready when the user taps it.
@@ -236,9 +257,15 @@ export function createLadder({
     doc.head.appendChild(style);
   }
 
-  /** The bands for the category on screen: the image bands for image categories, the LLM bands otherwise. */
-  const activeBands = () =>
-    bandDefsFor(String(readJson(PREFS_KEY)?.category ?? "coding").startsWith("image_"));
+  /** The bands for the category on screen: the image bands for image categories, the LLM bands (+ Free when local models exist) otherwise. */
+  const activeBands = () => {
+    const isImg = String(readJson(PREFS_KEY)?.category ?? "coding").startsWith("image_");
+    const base = bandDefsFor(isImg);
+    if (!isImg && cards.some((c) => c.band === "Free")) {
+      return [...base, { name: "Free", range: "$0 · Local", min: 0, max: 0.01 }];
+    }
+    return base;
+  };
 
   function frontierByBand(plotted) {
     // Only bands that actually contain frontier models: if the frontier maxes out in Balanced, Expensive is omitted.
@@ -1010,7 +1037,7 @@ export function createLadder({
       if (category !== requested) return;
       if (snapshotCovers(snapshot, source)) {
         dataDate = snapshot.dataDate || "";
-        setCards(snapshot.byCategory[source], false);
+        setCards(snapshot.byCategory[source], false, source);
         repaint();
         return;
       }
