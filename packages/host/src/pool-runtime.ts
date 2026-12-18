@@ -831,7 +831,7 @@ export async function runPoolTurn(
   let dsmlRetries = 0;
   let xmlToolRetries = 0;
   let buildPlanHallucinationNudged = false;
-  let emptyReplyNudged = false;
+  let emptyReplyNudges = 0;
   let zeroToolNudged = false;
   let preTokenRetried = false;
   let lastReasoningFallback = "";
@@ -1988,9 +1988,21 @@ export async function runPoolTurn(
             const detail = `Model ${lastModel} returned no reply text (finish_reason: ${reason}${res.usageMissing ? ", no usage reported" : ""}).`;
             throw new QuotaLimitError("tokens", detail, steps.length);
           }
-          if (!emptyReplyNudged && step < maxSteps - 1 && (isNormalStop || isOllama) && (reasoningFallback || steps.length > 0 || reason === "length")) {
-            emptyReplyNudged = true;
+          const maxEmptyNudges = isOllama ? 2 : 1;
+          if (
+            emptyReplyNudges < maxEmptyNudges &&
+            step < maxSteps - 1 &&
+            (isNormalStop || isOllama) &&
+            (reasoningFallback || steps.length > 0 || reason === "length")
+          ) {
+            emptyReplyNudges += 1;
             if (reasoningFallback) lastReasoningFallback = reasoningFallback;
+            if (isOllama && reason === "length" && messages.length > 3) {
+              const sys = messages[0]?.role === "system" ? [messages[0]] : [];
+              const tail = messages.slice(Math.max(sys.length, messages.length - 2));
+              messages.length = 0;
+              messages.push(...sys, ...tail);
+            }
             opts?.onEvent?.({
               kind: "note",
               text: `${lastModel} returned empty reply text (finish_reason: ${reason}); prompting for final response.`,
@@ -1998,7 +2010,9 @@ export async function runPoolTurn(
             messages.push({
               role: "user",
               content:
-                "Your previous turn produced no visible reply text (only internal reasoning or an empty stop). Output your final response directly as normal assistant message text.",
+                isOllama && reason === "length"
+                  ? "Your previous turn hit the output length limit before producing a visible reply. Output ONLY a concise plain-text summary of what you completed and verified now."
+                  : "Your previous turn produced no visible reply text (only internal reasoning or an empty stop). Output your final response directly as normal assistant message text.",
             });
             continue;
           }
