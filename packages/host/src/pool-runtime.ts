@@ -831,6 +831,7 @@ export async function runPoolTurn(
   let dsmlRetries = 0;
   let xmlToolRetries = 0;
   let buildPlanHallucinationNudged = false;
+  let buildPlanCheckoffNudges = 0;
   let emptyReplyNudges = 0;
   let zeroToolNudged = false;
   let preTokenRetried = false;
@@ -2011,8 +2012,8 @@ export async function runPoolTurn(
               role: "user",
               content:
                 isOllama && reason === "length"
-                  ? "Your previous turn hit the output length limit before producing a visible reply. Output ONLY a concise plain-text summary of what you completed and verified now."
-                  : "Your previous turn produced no visible reply text (only internal reasoning or an empty stop). Output your final response directly as normal assistant message text.",
+                  ? "Your previous turn hit the output length limit before producing a visible reply. Continue any unfinished work (or call tools now), and output a concise plain-text summary once all requested items are done."
+                  : "Your previous turn produced no visible reply text (only internal reasoning or an empty stop). Continue any unfinished work or output your final response directly as normal assistant message text.",
             });
             continue;
           }
@@ -2077,6 +2078,33 @@ export async function runPoolTurn(
               messages.push({
                 role: "user",
                 content: `REJECTED: You claimed BUILD_PLAN.md is clean / 0 open, but ${bpPath} on disk STILL has ${openRows} open 🔲 item(s). Read BUILD_PLAN.md, complete and verify any unfinished work, update the checkboxes from 🔲 to ✅ in BUILD_PLAN.md, and only then reply with the true status.`,
+              });
+              continue;
+            }
+          }
+        }
+        if (
+          !opts?.chatOnly &&
+          (opts?.turbo || opts?.goal) &&
+          buildPlanCheckoffNudges < 1 &&
+          step < maxSteps - 2 &&
+          /\b(build.?plan|sprint\s+\d+|\/build|open items?)\b/i.test(prompt) &&
+          !modifiedPaths.has("BUILD_PLAN.md")
+        ) {
+          const bpPath = join(workRoot, "BUILD_PLAN.md");
+          if (existsSync(bpPath)) {
+            const bpText = readFileSync(bpPath, "utf8");
+            const openRows = (bpText.match(/🔲/g) || []).length;
+            if (openRows > 0) {
+              buildPlanCheckoffNudges += 1;
+              opts?.onEvent?.({
+                kind: "note",
+                text: `BUILD_PLAN.md still has ${openRows} open 🔲 item(s) and was not updated; nudging model to finish and check off completed items.`,
+              });
+              messages.push({ role: "assistant", content: replyBody });
+              messages.push({
+                role: "user",
+                content: `You have not updated BUILD_PLAN.md yet, and ${openRows} item(s) are still marked 🔲 open. Continue completing and verifying the remaining open items, update BUILD_PLAN.md (change verified 🔲 items to ✅), and only then give your final summary.`,
               });
               continue;
             }
