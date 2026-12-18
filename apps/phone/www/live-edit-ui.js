@@ -82,6 +82,7 @@ function runReveal(el) {
     const feedEl = el.querySelector(".leFeed");
     if (!feedEl || !feedEl.isConnected || feedEl.offsetParent === null) return;
     paintFeed(feedEl);
+    syncJumpToEnd(el);
     if (agentRevealPending()) revealFrame = requestAnimationFrame(frame);
     else renderLiveEditPane(el, null);
   };
@@ -251,7 +252,9 @@ export function renderLiveEditPane(el, data, opts = {}) {
   setHostBusy(Boolean(d.busy));
   const active = d.activeFile || "";
   const enabled = currentFilter();
-  if (!el.querySelector(".leFeed")) {
+  const prevFeed = el.querySelector(".leFeed");
+  const wasFollowing = prevFeed ? isFollowing(prevFeed) : true;
+  if (!prevFeed) {
     el.innerHTML = `${headHtml(d, active, enabled)}${panelHtml(enabled)}<div class="leFeed" role="log" aria-live="off"></div><button type="button" class="leToEnd" data-le-end aria-label="Jump to the end of the Live view" hidden>↓</button><div class="leFoot">${footHtml(d)}</div>`;
     el.querySelector(".leFeed").onscroll = () => syncJumpToEnd(el);
     if (!voicesWatched) {
@@ -268,12 +271,12 @@ export function renderLiveEditPane(el, data, opts = {}) {
   let sawEdit = false;
   paintKeepingPlace(feedEl, () => {
     sawEdit = paintAgentStream(feedEl) === true;
-    return sawEdit;
+    placeSettledLine(feedEl, d);
+    return sawEdit || wasFollowing;
   });
-  placeSettledLine(feedEl, d);
   if (sawEdit && feedEl) feedEl.scrollTop = feedEl.scrollHeight;
   syncJumpToEnd(el);
-  if (sawEdit && typeof requestAnimationFrame === "function") {
+  if ((sawEdit || wasFollowing) && typeof requestAnimationFrame === "function") {
     requestAnimationFrame(() => syncJumpToEnd(el));
   }
   if (agentRevealPending()) runReveal(el);
