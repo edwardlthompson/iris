@@ -1,5 +1,5 @@
 {
-  "savedAt": 1797392016746,
+  "savedAt": 1797566558539,
   "models": [
     "gemini-4-carbon",
     "gemini-4-argon",
@@ -93,6 +93,7 @@
     "aion-labs-aion-3-5-mini",
     "abliteration-abliterated-model-large-v2",
     "abliteration-abliterated-model-large-flash",
+    "abliteration-abliterated-model-large-flash-v2",
     "llama-3.2-3b",
     "llama-3.3-70b",
     "muse-wonder",

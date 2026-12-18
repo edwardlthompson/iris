@@ -435,3 +435,18 @@ Catch-up for Nov 17–18 (the daily brief did not run those mornings).
 
 - [ ] Upgrade Node.js runtime and CI images to 26.15.0 / 24.24.0 / 22.24.0 (Dec 9 security release, incl. CVE-2026-143941 HTTP/2 UAF) — Label: [AGENT][LOCAL] · Priority: P1 · https://nodejs.org/blog/vulnerability/december-2026-security-releases
 
+
+## 2026-12-16
+
+**Security & stack updates**
+
+- Sweep window 13–16 Dec: no new CVEs or advisories found for the repo's declared stack beyond items already tracked (Node.js 26.15.0 / 24.24.0 / 22.24.0 from Dec 9; Gradle 9.9.4 / Kotlin DSL accessor advisory GRADLE-2026-0014; Vite CVE-2026-140097 patch lines).
+- Tauri 2.13.1 (Dec 12) is a Windows release-build fix. Relevant only to repos using Tauri; see below.
+
+**Product, competitor & hardware inspiration**
+
+- No new competitor items this window that were verified by search. Undated Start11 / Fences updates were not added.
+
+**Tasks for the planning agent**
+
+- No new actionable items from this sweep beyond the carry-over rows already in BUILD_PLAN.
