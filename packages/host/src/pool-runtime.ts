@@ -20,6 +20,7 @@ import {
   pickEscalationModel,
 } from "./pool-context.js";
 import { PoolStreamTimeoutError, postPoolStream } from "./pool-stream.js";
+import { outOfTokens } from "./token-handoff.js";
 import { compactMessages } from "./pool-compact.js";
 import { compressToolOutput } from "./pool-output.js";
 import { findReferencesInRepo } from "./pool-symbols.js";
@@ -840,7 +841,7 @@ export async function runPoolTurn(
   const triedModels = new Set<string>([model]);
   const usage: PoolTurnUsage = { inputTokens: 0, outputTokens: 0, costUsd: 0 };
   const maxSteps =
-    opts?.maxToolSteps ?? (depth > 0 ? 24 : opts?.goal ? 500 : opts?.turbo ? 500 : 30);
+    opts?.maxToolSteps ?? (depth > 0 ? 24 : opts?.goal || opts?.turbo || isOllama ? 500 : 30);
   const controller = new AbortController();
   const runState: PoolRunState = { controller, steerQueue: [], depth };
   activePools.add(runState);
@@ -1770,12 +1771,27 @@ export async function runPoolTurn(
         // The body is kept longer than the message shows, so the thread and the log can show what the proxy said.
         const body = redact(res.errorText).slice(0, 600);
         const detail = body.slice(0, 240);
+        // Local Ollama models have no spend/quota limits; if context length is exceeded, trim older history and retry.
+        if (isOllama && outOfTokens(detail) && messages.length > 2) {
+          const sys = messages[0]?.role === "system" ? [messages[0]] : [];
+          const tail = messages.slice(Math.max(sys.length, messages.length - 4));
+          if (sys.length + tail.length < messages.length) {
+            messages.length = 0;
+            messages.push(...sys, ...tail);
+            opts?.onEvent?.({
+              kind: "note",
+              text: `${model} context window full; trimmed older history and continuing locally.`,
+            });
+            step -= 1;
+            continue;
+          }
+        }
         const message = `LiteLLM pool error (${res.status}): ${detail}`;
-        const quota = classifyQuotaText(detail, String(res.status));
+        const quota = isOllama ? null : classifyQuotaText(detail, String(res.status));
         if (quota) throw new QuotaLimitError(quota.kind, message, steps.length, quota.retryAt);
         throw new PoolHttpError(res.status, message, body);
       }
-      const stepCost = res.costUsd > 0 ? res.costUsd : 0;
+      const stepCost = isOllama ? 0 : res.costUsd > 0 ? res.costUsd : 0;
       recordSpend({
         usd: stepCost,
         tokens: res.inputTokens + res.outputTokens,
@@ -1946,11 +1962,11 @@ export async function runPoolTurn(
           const reason = res.finishReason || "none reported";
           const isNormalStop = res.finishReason === "stop";
           const reasoningFallback = res.reasoningContent?.trim() || lastReasoningFallback;
-          if (reason === "length") {
+          if (reason === "length" && !isOllama) {
             const detail = `Model ${lastModel} returned no reply text (finish_reason: ${reason}${res.usageMissing ? ", no usage reported" : ""}).`;
             throw new QuotaLimitError("tokens", detail, steps.length);
           }
-          if (!emptyReplyNudged && step < maxSteps - 1 && isNormalStop && (reasoningFallback || steps.length > 0)) {
+          if (!emptyReplyNudged && step < maxSteps - 1 && (isNormalStop || isOllama) && (reasoningFallback || steps.length > 0 || reason === "length")) {
             emptyReplyNudged = true;
             if (reasoningFallback) lastReasoningFallback = reasoningFallback;
             opts?.onEvent?.({
@@ -1964,7 +1980,7 @@ export async function runPoolTurn(
             });
             continue;
           }
-          if (isNormalStop && reasoningFallback) {
+          if ((isNormalStop || isOllama) && reasoningFallback) {
             replyBody = reasoningFallback;
             opts?.onEvent?.({
               kind: "note",
@@ -2192,7 +2208,7 @@ export async function runPoolTurn(
       }
       const defaultTurnCap = opts?.goal ? 100 : opts?.turbo ? 50 : 10;
       const turnCapUsd = opts?.maxTurnCostUsd ?? defaultTurnCap;
-      if (!opts?.chatOnly && usage.costUsd >= turnCapUsd) {
+      if (!isOllama && !opts?.chatOnly && usage.costUsd >= turnCapUsd) {
         opts?.onEvent?.({
           kind: "note",
           text: `Stopped at $${usage.costUsd.toFixed(2)} per-turn spend guard (cap $${turnCapUsd.toFixed(2)}) to prevent runaway token burn.`,
@@ -2205,7 +2221,7 @@ export async function runPoolTurn(
         break;
       }
       const warnUsd = Math.max(1.25, turnCapUsd * 0.7);
-      if (!opts?.chatOnly && !costGuardWarned && usage.costUsd >= warnUsd) {
+      if (!isOllama && !opts?.chatOnly && !costGuardWarned && usage.costUsd >= warnUsd) {
         costGuardWarned = true;
         messages.push({
           role: "user",
