@@ -829,6 +829,8 @@ export async function runPoolTurn(
   let continuationNudges = 0;
   let patchRetry = false;
   let dsmlRetries = 0;
+  let xmlToolRetries = 0;
+  let buildPlanHallucinationNudged = false;
   let emptyReplyNudged = false;
   let zeroToolNudged = false;
   let preTokenRetried = false;
@@ -1786,6 +1788,26 @@ export async function runPoolTurn(
             continue;
           }
         }
+        // Ollama's server-side XML tool parser can return 502 when a local model emits malformed <function>/<parameter> tags.
+        if (
+          isOllama &&
+          res.status === 502 &&
+          /xml syntax error|element <function>|<\/parameter>|tool/i.test(body) &&
+          xmlToolRetries < 2
+        ) {
+          xmlToolRetries += 1;
+          opts?.onEvent?.({
+            kind: "note",
+            text: `${model} emitted malformed tool-call XML (502); retrying cleanly.`,
+          });
+          messages.push({
+            role: "user",
+            content:
+              "Your last tool call failed XML parsing on the local runner. Emit one valid JSON tool call with properly escaped arguments, or reply in plain text if you are done.",
+          });
+          step -= 1;
+          continue;
+        }
         const message = `LiteLLM pool error (${res.status}): ${detail}`;
         const quota = isOllama ? null : classifyQuotaText(detail, String(res.status));
         if (quota) throw new QuotaLimitError(quota.kind, message, steps.length, quota.retryAt);
@@ -2018,6 +2040,33 @@ export async function runPoolTurn(
           throw new Error(
             `Model ${lastModel} claimed completion without executing any tools (0 tool calls).`,
           );
+        }
+        if (
+          !opts?.chatOnly &&
+          !buildPlanHallucinationNudged &&
+          step < maxSteps - 1 &&
+          /\b(0\s+open|zero\s+open|no\s+open\s+items|all\s+(?:items\s+)?archived|board\s+is\s+(?:now\s+)?clean)\b/i.test(
+            replyBody,
+          )
+        ) {
+          const bpPath = join(workRoot, "BUILD_PLAN.md");
+          if (existsSync(bpPath)) {
+            const bpText = readFileSync(bpPath, "utf8");
+            const openRows = (bpText.match(/🔲/g) || []).length;
+            if (openRows > 0) {
+              buildPlanHallucinationNudged = true;
+              opts?.onEvent?.({
+                kind: "note",
+                text: `Rejected hallucinated "0 open" claim: BUILD_PLAN.md still has ${openRows} open 🔲 item(s).`,
+              });
+              messages.push({ role: "assistant", content: replyBody });
+              messages.push({
+                role: "user",
+                content: `REJECTED: You claimed BUILD_PLAN.md is clean / 0 open, but ${bpPath} on disk STILL has ${openRows} open 🔲 item(s). Read BUILD_PLAN.md, complete and verify any unfinished work, update the checkboxes from 🔲 to ✅ in BUILD_PLAN.md, and only then reply with the true status.`,
+              });
+              continue;
+            }
+          }
         }
         const diffWarnings =
           !opts?.chatOnly && modifiedPaths.size > 0
