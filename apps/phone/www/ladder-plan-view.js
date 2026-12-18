@@ -9,7 +9,13 @@ import {
   pageRows,
   scoredRows,
 } from "./ladder-plan-model.js";
-import { ROUTING_ROW_CSS, routingBarRowsHtml, tierLegendHtml } from "./ladder-routing-chart.js";
+import {
+  ROUTING_ROW_CSS,
+  drawRoutingPng,
+  routingBarRowsHtml,
+  routingPngLayout,
+  tierLegendHtml,
+} from "./ladder-routing-chart.js";
 
 const esc = (s) =>
   String(s ?? "").replace(
@@ -83,6 +89,44 @@ function wirePageControls() {
     writePrefs({ hideUntested, combinedList, frontierOnly });
     repaintLadderPlanSheet(lastPlan);
     document.getElementById(box.id)?.focus?.();
+  });
+  document.addEventListener("click", (e) => {
+    const btn = e.target?.closest?.("#lpSavePng");
+    if (!btn || !lastPlan) return;
+    const SCALE = 2.4;
+    const layout = routingPngLayout(lastPlan, { frontierOnly });
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(layout.width * SCALE);
+    canvas.height = Math.round(layout.height * SCALE);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.scale(SCALE, SCALE);
+    drawRoutingPng(ctx, layout);
+    canvas.toBlob(async (blob) => {
+      if (!blob) return;
+      const tauriInvoke = window.__TAURI_INTERNALS__?.invoke;
+      if (typeof tauriInvoke === "function") {
+        try {
+          const buf = await blob.arrayBuffer();
+          const bytes = new Uint8Array(buf);
+          let bin = "";
+          for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
+          await tauriInvoke("save_file_dialog", { filename: "iris-routing-ladder.png", base64: btoa(bin) });
+          return;
+        } catch {
+          /* fall through to browser download */
+        }
+      }
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "iris-routing-ladder.png";
+      a.style.display = "none";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    }, "image/png");
   });
 }
 
@@ -183,6 +227,7 @@ export function ladderPlanHtml(
     `<label><input type="checkbox" id="lpHideUntested"${hide ? " checked" : ""}> Hide untested</label>` +
     `<label><input type="checkbox" id="lpCombined"${one ? " checked" : ""}> One list by score</label>` +
     `<label><input type="checkbox" id="lpFrontierOnly"${rungsOnly ? " checked" : ""}> Ladder rungs only</label>` +
+    `<button type="button" class="opt uxInlineBtn" id="lpSavePng" style="margin-left:auto">Save PNG</button>` +
     `</div>`;
   const filterRungsOnly = (rows) => {
     if (!rungsOnly) return rows;
