@@ -165,13 +165,13 @@ describe("unified multi-source chat compilation", () => {
     expect(joined).toContain("$ pnpm test");
     expect(joined).toContain("exit 0");
     expect(joined).toContain("Cursor smoke OK.");
-    expect(joined).toContain("Check Claude session");
-    expect(joined).toContain("Claude reply.");
+    expect(joined).not.toContain("Check Claude session");
+    expect(joined).not.toContain("Claude reply.");
     expect(joined).not.toContain("<local-command-caveat>");
     expect(joined).not.toContain("<command-name>/usage</command-name>");
     expect(joined).toContain("Commit, push, and release.");
-    expect(joined).toContain("$ git status");
-    expect(joined).toContain("Released v1.20.0.");
+    expect(joined).not.toContain("$ git status");
+    expect(joined).not.toContain("Released v1.20.0.");
 
     // Duplicate Antigravity prompt from chat-log.jsonl should appear only once
     const commitMatches = unified.items.filter(
