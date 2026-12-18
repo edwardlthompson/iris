@@ -809,6 +809,7 @@ export async function runPoolTurn(
     { role: "user", content: userContent(prompt, opts?.images) },
   ];
   const steps: string[] = [];
+  let toolCallsAttempted = 0;
   const modifiedPaths = new Set<string>();
   // Edits to another local repo, as `repo:path`. Kept apart from modifiedPaths, which the locked repo's checks read.
   const otherRepoEdits = new Set<string>();
@@ -828,6 +829,7 @@ export async function runPoolTurn(
   let patchRetry = false;
   let dsmlRetries = 0;
   let emptyReplyNudged = false;
+  let zeroToolNudged = false;
   let preTokenRetried = false;
   let lastReasoningFallback = "";
   let consecutiveFailures = 0;
@@ -1974,6 +1976,33 @@ export async function runPoolTurn(
             throw new Error(detail);
           }
         }
+        const looksActionPrompt =
+          /\b(complete|implement|fix|edit|update|write|create|build|test|smoke|sprint|move|archive|check off)\b/i.test(
+            prompt,
+          );
+        const claimsWorkDone =
+          /\b(shipped|created|updated|modified|edited|archived|build successful|tests?\s+pass(?:ed)?|checks?\s+pass(?:ed)?|verified by)\b/i.test(
+            replyBody,
+          );
+        if (!opts?.chatOnly && toolCallsAttempted === 0 && (looksActionPrompt || claimsWorkDone)) {
+          if (!zeroToolNudged && step < maxSteps - 1) {
+            zeroToolNudged = true;
+            opts?.onEvent?.({
+              kind: "note",
+              text: `${lastModel} replied without calling any tools; rejecting unverified summary and requiring tool execution.`,
+            });
+            messages.push({ role: "assistant", content: replyBody });
+            messages.push({
+              role: "user",
+              content:
+                "REJECTED: You called ZERO tools (0 reads, 0 edits, 0 commands) and cannot claim any files were changed or tests passed. Call read_file, list_files, edit_file, write_file, or propose_command now to inspect the repo and perform the real work.",
+            });
+            continue;
+          }
+          throw new Error(
+            `Model ${lastModel} claimed completion without executing any tools (0 tool calls).`,
+          );
+        }
         const diffWarnings =
           !opts?.chatOnly && modifiedPaths.size > 0
             ? await inspectEndOfTurnDiff([...modifiedPaths], workRoot)
@@ -1999,6 +2028,7 @@ export async function runPoolTurn(
           ...(modifiedPaths.size > 0 && turnSnapshot ? { snapshotId: turnSnapshot.id } : {}),
         };
       }
+      toolCallsAttempted += calls.length;
       messages.push({
         role: "assistant",
         ...(replyContent ? { content: replyContent } : {}),

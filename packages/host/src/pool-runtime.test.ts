@@ -463,4 +463,60 @@ describe("pool-runtime", () => {
       await new Promise<void>((resolve) => srv.close(() => resolve()));
     }
   });
+
+  it("rejects a coding turn that hallucinates completion with zero tool calls", async () => {
+    const root = mkdtempSync(join(tmpdir(), "iris-pool-notools-"));
+    dirs.push(root);
+    process.env.IRIS_HOME = root;
+    let hits = 0;
+    const srv = createServer((req, res) => {
+      req.resume();
+      if (req.url === "/v1/models") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ data: [{ id: "venice/test" }] }));
+        return;
+      }
+      if (req.url === "/v1/chat/completions") {
+        hits += 1;
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            model: "venice/test",
+            choices: [
+              {
+                message: {
+                  content: "Sprint 84 complete. Created fixture files and BUILD SUCCESSFUL.",
+                },
+                finish_reason: "stop",
+              },
+            ],
+            usage: { prompt_tokens: 10, completion_tokens: 12 },
+          }),
+        );
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", () => resolve()));
+    const port = (srv.address() as { port: number }).port;
+    try {
+      writeFileSync(join(root, "litellm.env"), "LITELLM_MASTER_KEY=sk-iris-t\n");
+      writeFileSync(
+        join(root, "pool.json"),
+        JSON.stringify({
+          enabled: true,
+          proxyUrl: `http://127.0.0.1:${port}`,
+          monthlyCapUsd: 5,
+          defaultModel: "venice/test",
+        }),
+      );
+      await expect(
+        runPoolTurn("Complete all of Sprint 84 on the build plan.", "pool:venice/test", { cwd: root }),
+      ).rejects.toThrow(/without executing any tools/i);
+      expect(hits).toBe(2);
+    } finally {
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+    }
+  });
 });
