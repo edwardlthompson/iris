@@ -47,26 +47,27 @@ describe("local LLM discovery, Backrest sorting, and hardware feasibility", () =
     expect(pickTokenExhaustedFallback(smallHw)?.id).toBe(list[0]?.id);
   });
 
-  it("uses free VRAM, not total: 32B is excluded on a 24 GB card with about 19 GB free", () => {
-    const card = hw({ total: 24564, free: 19600 });
+  it("uses total VRAM rather than free VRAM, so a loaded model does not disqualify others", () => {
+    const card = hw({ total: 24564, free: 2856 });
     const all = listFeasibleLocalModels(card, true);
     const big = all.find((m) => m.id === "qwen2.5-coder:32b");
-    expect(big?.feasible).toBe(false);
+    expect(big?.feasible).toBe(true);
+    const tooBig = all.find((m) => m.id === "hf.co/unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF");
+    expect(tooBig?.feasible).toBe(false);
     const feasible = listFeasibleLocalModels(card);
-    expect(feasible.some((m) => m.id === "qwen2.5-coder:32b")).toBe(false);
-    expect(feasible[0]?.id).toBe("gemma4:26b-a4b");
+    expect(feasible.some((m) => m.id === "qwen2.5-coder:32b")).toBe(true);
     expect(feasible[0]?.isBestFallback).toBe(true);
-    expect(pickTokenExhaustedFallback(card)?.id).toBe("gemma4:26b-a4b");
+    expect(pickTokenExhaustedFallback(card)?.id).toBe(feasible[0]?.id);
   });
 
   it("lists models that do not fit after the ones that do, so an installed one can still be removed", () => {
-    const card = hw({ total: 24564, free: 19600 });
+    const card = hw({ total: 24564, free: 2856 });
     const all = listFeasibleLocalModels(card, true);
     const firstMiss = all.findIndex((m) => !m.feasible);
     expect(firstMiss).toBeGreaterThan(0);
     expect(all.slice(0, firstMiss).every((m) => m.feasible)).toBe(true);
     expect(all.slice(firstMiss).every((m) => !m.feasible)).toBe(true);
-    expect(all.some((m) => m.id === "qwen2.5-coder:32b" && !m.feasible)).toBe(true);
+    expect(all.some((m) => m.id === "hf.co/unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF" && !m.feasible)).toBe(true);
   });
 
   it("sorts feasible local models by highest AA score first, then Backrest score", () => {

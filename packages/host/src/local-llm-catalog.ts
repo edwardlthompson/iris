@@ -156,16 +156,15 @@ export function findLocalCatalogEntry(tag: string): CatalogSeed | undefined {
 const RAM_HEADROOM_GB = 4;
 
 /**
- * Whether a model can load on this machine. With a discrete GPU the card's FREE memory decides, because
- * other programs hold part of it and CPU offload of a model this size is too slow to use. Without a GPU
- * the system RAM decides.
+ * Whether a model can load on this machine. With a discrete GPU the card's total VRAM decides (optimal
+ * conditions), because Ollama automatically unloads any currently resident model when switching. Without
+ * a GPU the system RAM decides.
  */
 export function modelFits(needGb: number, hw: HardwareReport): boolean {
   const gpu = hw.gpu;
   const totalMb = gpu?.vramTotalMb ?? null;
   if (gpu && totalMb) {
-    const freeMb = gpu.vramFreeMb ?? totalMb;
-    return freeMb / 1024 >= needGb;
+    return totalMb / 1024 >= needGb;
   }
   const ramGb = (hw.ramMb || 8192) / 1024;
   const budget = hw.unifiedMemory ? ramGb * 0.75 : ramGb;
