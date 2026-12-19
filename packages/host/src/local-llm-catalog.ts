@@ -31,12 +31,24 @@ type CatalogSeed = {
   diskGb: number;
   baseBackrest: number;
   aaKey?: string;
+  /** Published AA Coding Agent Index score when live snapshot has not ingested the release yet. */
+  fallbackAaScore?: number;
   uncensored?: "Uncensored" | "Abliterated";
   source?: "ollama" | "huggingface";
 };
 
 const CATALOG: CatalogSeed[] = [
   // Top benchmarked & HF GGUF models (Ollama supports `ollama pull hf.co/<owner>/<repo>` natively).
+  {
+    id: "hf.co/unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF",
+    label: "Mistral 5 Nano (95B-A7B Preview)",
+    vramGb: 32,
+    diskGb: 28.0,
+    baseBackrest: 89.8,
+    aaKey: "mistral 5 nano",
+    fallbackAaScore: 31.1,
+    source: "huggingface",
+  },
   {
     id: "hf.co/davidondrej/Qwen4-35B-A3B-Cloudroom-GGUF",
     label: "Qwen 4 35B-A3B (Cloudroom GGUF)",
@@ -82,6 +94,15 @@ const CATALOG: CatalogSeed[] = [
   { id: "qwen2.5-coder:7b", label: "Qwen 2.5 Coder 7B", vramGb: 6.5, diskGb: 4.7, baseBackrest: 71.0, source: "ollama" },
   { id: "llama3.2:3b", label: "Llama 3.2 3B", vramGb: 3.5, diskGb: 2.0, baseBackrest: 61.5, source: "ollama" },
   // Uncensored & Abliterated models (always surface the top feasible one even if unrated on AA).
+  {
+    id: "hf.co/aimlapi/NemoChonk-Nano-95B-A7B-Uncensored-GGUF",
+    label: "Mistral 5 Nano (95B-A7B)",
+    vramGb: 32,
+    diskGb: 28.0,
+    baseBackrest: 88.0,
+    uncensored: "Uncensored",
+    source: "huggingface",
+  },
   {
     id: "hf.co/mlabonne/Qwen3.5-27B-abliterated-GGUF",
     label: "Qwen 3.5 27B",
@@ -168,7 +189,8 @@ export function listFeasibleLocalModels(
   const ranked = CATALOG.map((m) => {
     const sb = Object.entries(scores || {}).find(([k]) => k.includes(m.id))?.[1];
     const rate = sb?.passRate ?? (sb?.runs ? (sb.passes || 0) / sb.runs : undefined);
-    const aaScore = m.aaKey && aaCodingScores ? (aaCodingScores[m.aaKey] ?? null) : null;
+    const aaScore =
+      (m.aaKey && aaCodingScores ? aaCodingScores[m.aaKey] : undefined) ?? m.fallbackAaScore ?? null;
     // Live AA coding score outranks static Backrest estimates when both exist, while keeping Backrest scale for unrated models.
     const backrestScore =
       rate != null ? Number((rate * 100).toFixed(1)) : m.baseBackrest;

@@ -91,6 +91,17 @@ describe("local LLM discovery, Backrest sorting, and hardware feasibility", () =
     expect(up?.currentBest?.id).toBe("qwen2.5-coder:14b");
   });
 
+  it("includes Mistral 5 Nano with its AA Coding score and hardware footprint", () => {
+    const rtx4090 = hw({ total: 24564, free: 23000 });
+    const all = listFeasibleLocalModels(rtx4090, true);
+    const mistral = all.find((m) => m.id === "hf.co/unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF");
+    expect(mistral).toBeDefined();
+    expect(mistral?.aaScore).toBe(31.1);
+    expect(mistral?.vramGb).toBe(32);
+    expect(mistral?.diskGb).toBe(28);
+    expect(mistral?.feasible).toBe(false);
+  });
+
   it("places installed and downloadable local models on the ladder and drops weaker paid models from the frontier", () => {
     const inv = ladderInventory({
       cursorLeft: 100,
