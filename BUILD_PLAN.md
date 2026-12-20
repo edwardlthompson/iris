@@ -49,6 +49,7 @@ Inbox empty (`feedback-inbox`: no `fixes` / `features` / `blocked` / `security_s
 
 
 <!-- open-prs-sync:begin -->
+_No open Dependabot or Release Please PRs._
 <!-- open-prs-sync:end -->
 Not merged in this run: the run was told not to merge Dependabot PRs, so #1 to #3 stay open for the owner to merge.
 
