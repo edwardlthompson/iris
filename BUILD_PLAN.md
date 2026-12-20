@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 8 · LOCAL 8 · CLOUD 0 · AUTO 0 · HUMAN 6 · ADB 1 · **15 open**
+**Remaining:** AGENT 6 · LOCAL 6 · CLOUD 0 · AUTO 0 · HUMAN 6 · ADB 1 · **13 open**
 <!-- /remaining-tally -->
 
 **Sprint state:** [`docs/STATE.md`](docs/STATE.md) · **Decisions:** [`docs/DECISIONS.md`](docs/DECISIONS.md)
@@ -173,8 +173,8 @@ Everything still open after the 2026-12-20 merge into main: the live GitHub stat
 - ✅ [AGENT][LOCAL] **#72** Merge `origin/dependabot/npm_and_yarn/npm_and_yarn-9f92346e7b`: one npm group bump across 16 directories (zod and esbuild among them). Regenerate lockfiles where it conflicts. Decided 2026-12-20: superseded. The branch's only change is zod `^3.24.1` to `^4.6.6`, and all 16 manifests on main already pin `^4.6.6`, with the lock at 4.6.7. — scope: package.json files, pnpm-lock.yaml, examples lockfiles
 - ✅ [AGENT][LOCAL] **#73** Finish or drop the uncommitted cross-spawn override in worktree `iris-row87` (package.json, pnpm-workspace.yaml, pnpm-lock.yaml, scripts/cross-spawn-floor.test.mjs). Commit the code only, not its BUILD_PLAN or NEWS_INBOX edits. Done 2026-12-20 in 08e2a31: main already floors cross-spawn at >=7.1.1, so the guard test is ported and wired into the test list. The worktree's package.json and lockfile edits are not taken. — scope: package.json, pnpm-workspace.yaml, scripts/cross-spawn-floor.test.mjs
 - ✅ [AGENT][LOCAL] **#74** Check `origin/sprint/00-bootstrap`: its one unmerged commit (fa46d6c, the template bootstrap). If main already has what it adds, delete the branch. Decided 2026-12-20: superseded. Its 28 files exist on main and the A2 decisions are in main's log. The remote delete waits for the owner's yes. — scope: origin/sprint/00-bootstrap
-- 🔲 [AGENT][LOCAL] **#75** Clear worktrees `iris-lockfix`, `iris-row87` and `iris-zod` once their work is merged or dropped, and delete their branches. The two `out/` worktrees belong to other programs; leave them. Kept 2026-12-20: iris-lockfix, iris-zod and iris-row87 hold uncommitted work (copies in C:\Users\edwar\iris-recovery-2026-12-20). Removing them needs the owner's yes. — scope: git worktrees
-- 🔲 [AGENT][LOCAL] **#76** Delete the remote branches whose patches are already in main: `node-dependencies-b1c84c6543`, `minimatch-11.0.10`, `multi-f72a9a7814`, `web-dependencies-3591d60304`, `web-dependencies-f1efe2e58a`. Record each tip first. — scope: origin branches
+- ✅ [AGENT][LOCAL] **#75** Clear worktrees `iris-lockfix`, `iris-row87` and `iris-zod` once their work is merged or dropped, and delete their branches. The two `out/` worktrees belong to other programs; leave them. Done 2026-12-20 with the owner's yes: the three worktrees and local branches are removed. Before removal, each worktree's diff, its untracked files, the branch tips and a verified bundle of the three branches were saved in `C:\Users\edwar\iris-recovery-2026-12-20\final-2026-12-20`. — scope: git worktrees
+- ✅ [AGENT][LOCAL] **#76** Delete the remote branches whose patches are already in main: `node-dependencies-b1c84c6543`, `minimatch-11.0.10`, `multi-f72a9a7814`, `web-dependencies-3591d60304`, `web-dependencies-f1efe2e58a`. Done 2026-12-20 with the owner's yes: `git cherry` showed every patch already in main. Deleted from origin. Tips: a774024, 872a211, 4655d2f, f6c45bd, ea64cda (full hashes in `remote-branch-tips.txt` in the same recovery folder). — scope: origin branches
 
 ### Release and pull requests
 
