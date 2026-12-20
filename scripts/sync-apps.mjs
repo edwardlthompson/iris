@@ -10,7 +10,7 @@ import { execFileSync, execSync } from "node:child_process";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { desktopInstallerName, isIrisRunLive, parseAdbDevices, readDesktopVersion } from "./sync-apps-lib.mjs";
+import { desktopInstallerName, isIrisRunLive, parseAdbDevices, readDesktopVersion, stopDesktopAndHostCommand } from "./sync-apps-lib.mjs";
 
 const root = process.cwd();
 const run = (cmd, opts = {}) => execSync(cmd, { stdio: "inherit", cwd: root, ...opts });
@@ -58,8 +58,9 @@ if (process.platform === "win32" && irisRunIsLive()) {
 } else {
   try {
     if (process.platform === "win32") {
-      execSync("powershell -NoProfile -Command \"Stop-Process -Name iris-desktop -Force -ErrorAction SilentlyContinue\"", { stdio: "ignore" });
+      execFileSync("powershell", ["-NoProfile", "-Command", stopDesktopAndHostCommand()], { stdio: "ignore" });
     }
+    run("pnpm --filter \"@iris/host...\" run build");
     run("pnpm --filter @iris/desktop build");
     if (process.platform === "win32") {
       const installedExe = join(process.env.LOCALAPPDATA || "", "Iris", "iris-desktop.exe");

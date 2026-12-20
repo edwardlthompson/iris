@@ -37,3 +37,17 @@ export function parseAdbDevices(out) {
     .filter((parts) => parts.length >= 2 && parts[1] === "device")
     .map((parts) => parts[0]);
 }
+
+/**
+ * PowerShell command to stop iris-desktop and its detached host node child cleanly.
+ * Uses Get-Process piping + exit 0 because `Stop-Process -Name ... -ErrorAction SilentlyContinue`
+ * leaves `$? = $false` (exit code 1) in Windows PowerShell 5.1 when iris-desktop is already stopped.
+ */
+export function stopDesktopAndHostCommand() {
+  return [
+    "Get-Process -Name iris-desktop -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue",
+    "Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | Where-Object { $_.CommandLine -like '*packages\\host\\dist\\cli.js*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }",
+    "exit 0",
+  ].join("; ");
+}
+

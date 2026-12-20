@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { desktopInstallerName, isIrisRunLive, LIVE_RUN_WINDOW_MS, parseAdbDevices, readDesktopVersion } from "./sync-apps-lib.mjs";
+import { desktopInstallerName, isIrisRunLive, LIVE_RUN_WINDOW_MS, parseAdbDevices, readDesktopVersion, stopDesktopAndHostCommand } from "./sync-apps-lib.mjs";
 
 test("isIrisRunLive is true when a stream file was written inside the window", () => {
   const now = 1_000_000_000;
@@ -52,3 +52,11 @@ test("parseAdbDevices keeps only devices in the 'device' state", () => {
 test("parseAdbDevices returns nothing when no devices are attached", () => {
   assert.deepEqual(parseAdbDevices("List of devices attached\n\n"), []);
 });
+
+test("stopDesktopAndHostCommand pipelines Get-Process and ends with exit 0 for PowerShell 5.1", () => {
+  const cmd = stopDesktopAndHostCommand();
+  assert.match(cmd, /Get-Process -Name iris-desktop/);
+  assert.match(cmd, /packages\\host\\dist\\cli\.js/);
+  assert.match(cmd, /exit 0$/);
+});
+
