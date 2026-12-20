@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 2 · LOCAL 2 · CLOUD 0 · AUTO 0 · HUMAN 4 · ADB 0 · **6 open**
+**Remaining:** AGENT 20 · LOCAL 20 · CLOUD 0 · AUTO 0 · HUMAN 7 · ADB 1 · **28 open**
 <!-- /remaining-tally -->
 
 **Sprint state:** [`docs/STATE.md`](docs/STATE.md) · **Decisions:** [`docs/DECISIONS.md`](docs/DECISIONS.md)
@@ -49,8 +49,8 @@ Inbox empty (`feedback-inbox`: no `fixes` / `features` / `blocked` / `security_s
 
 
 <!-- open-prs-sync:begin -->
+- 🔲 [AGENT][LOCAL] Merge release [#65](https://github.com/edwardlthompson/iris/pull/65) (chore(main): release 1.2.0) — scope: .
 <!-- open-prs-sync:end -->
-Not merged in this run: the run was told not to merge Dependabot PRs, so #1 to #3 stay open for the owner to merge.
 
 
 
@@ -136,10 +136,66 @@ _No cloud agent items._
 ---
 
 
-<!-- open-items-sync:begin -->
-## Open items (GitHub sync 2026-12-16)
+## Incomplete work (inventory 2026-12-20)
 
-Source: `edwardlthompson/iris` open issues, open PRs and open Dependabot alerts, read live with `gh api`. Counts: **0** issues · **4** PRs · **1** Dependabot alerts. Re-running the sync replaces this block. Finished rows move to `COMPLETED_TASKS.md`.
+Everything still open after the 2026-12-20 merge into main: the live GitHub state, the full test run, the worktrees and the notes. New rows start at #58. Parked items stay in the Backlog (⏸).
+
+### Tests and gates
+
+- 🔲 [AGENT][LOCAL] **#58** `bot-fail-fast`: a chat turn that runs past 240 s is stopped, but a fallback still runs after the stop (the test expects 1 model call, gets 3). A behavior bug, not a flaky timeout. — scope: packages/host/src/bot-fail-fast.test.ts, packages/host/src/bot-*.ts
+- 🔲 [AGENT][LOCAL] **#59** Eleven test files fail at load with `ReferenceError: window is not defined`: 10 phone files and `sprint-c`. One environment setting is probably the cause. — scope: apps/phone (vitest config), packages/host/src/sprint-c.test.ts
+- 🔲 [AGENT][LOCAL] **#60** Six phone tests assert old code or old source text: bots-layout-model (tier count 3 vs 4), ladder-plan-model (leg names), command-palette-sheet, ladder-chart-mobile, ladder-chart-shading, ladder-page-bars. For each, decide whether the code or the test is right, and record why. — scope: apps/phone/src/{bots-layout-model,ladder-plan-model,command-palette-sheet,ladder-chart-mobile,ladder-chart-shading,ladder-page-bars}.test.ts
+- 🔲 [AGENT][LOCAL] **#61** `pnpm typecheck` is `tsc -b`, which writes into `packages/host/dist`; it overwrote the bundled host entry on 2026-12-12. Make it check without writing. — scope: package.json, packages/host/tsconfig.json
+- 🔲 [AGENT][LOCAL] **#62** `pnpm lint` fails (`eslint . && prettier --check .`): two unused imports in `packages/host/src/control.ts` (`openCursorRepoNewChat`, `openAntigravityRepoNewChat`), and Prettier flags several host files. Make it green. — scope: packages/host/src
+- 🔲 [AGENT][LOCAL] **#63** `pnpm test` should isolate `IRIS_HOME` itself. `pool-tools` and `pool-features` read the shared workspace lock, so a clean run needs an empty folder set by hand. — scope: vitest config, package.json (test)
+
+### Guardian and host
+
+- 🔲 [AGENT][LOCAL] **#64** A tool call that fails the same way three times gets a warning note, but the run keeps going. Add a hard stop that ends the run with a report. Test-first. — scope: packages/host/src/pool-guard-repeat.ts, packages/host/src/pool-runtime.ts
+- 🔲 [AGENT][LOCAL] **#65** `node packages/host/dist/cli.js --help` starts a host daemon and fails on port 7842 while the host runs. `--help` should print usage and exit. Test-first. — scope: packages/host/src/cli.ts
+- 🔲 [AGENT][LOCAL] **#66** Pairing timing: `buildUnifiedChat` takes 1.4–3.4 s on the host's main thread (note of 2026-12-13). The poll-loop guard of 2026-12-14 stopped the per-poll rebuild. Confirm pairing replies stay under the phone's 8 s window; if not, move the build off the pair path. — scope: packages/host/src/unified-chat.ts
+- 🔲 [HUMAN] **#67** Decide whether the guardian's strict no-cheaper-fallback rule (`IRIS_EDIT_NO_CHEAPER_FALLBACK=1`) and the local coding floor (`IRIS_LOCAL_CODING_FLOOR=1`) go on. Both are off, so the free local model stays a fallback. — scope: owner decision
+- 🔲 [HUMAN] **#68** Confirm the 2026-12-18 pool fixes (retry, path messages, no-change write guard) are in the live host build. Their note says they are not live. A rebuild and restart needs the owner's yes and no live run. — scope: owner action
+
+### Devices and desktop
+
+- 🔲 [ADB] **#69** Install the current 1.1.3 phone build (versionCode 10103) on test phones `8bf09993` and `R52T10C5SEP`. The notes record an install of 1.1.1. Ask before installing. — scope: apps/phone/android (`adb -s <serial>`)
+- 🔲 [HUMAN] **#70** Reinstall the desktop app from this build with `pnpm sync:apps`. It force-stops the desktop app, which respawns the host, so it needs the owner's yes and no live run. — scope: owner action
+
+### Branches and worktrees
+
+- 🔲 [AGENT][LOCAL] **#71** Merge `origin/fix/pnpm-lockfile-12.25.1` (3 commits: lockfile pinned to pnpm 12.25.1, chat-mirror tests under unittest, a host fix for two replies finishing in the same millisecond). Regenerate the lockfile if the merge conflicts. — scope: pnpm-lock.yaml, pnpm-workspace.yaml, packages/host
+- 🔲 [AGENT][LOCAL] **#72** Merge `origin/dependabot/npm_and_yarn/npm_and_yarn-9f92346e7b`: one npm group bump across 16 directories (zod and esbuild among them). Regenerate lockfiles where it conflicts. — scope: package.json files, pnpm-lock.yaml, examples lockfiles
+- 🔲 [AGENT][LOCAL] **#73** Finish or drop the uncommitted cross-spawn override in worktree `iris-row87` (package.json, pnpm-workspace.yaml, pnpm-lock.yaml, scripts/cross-spawn-floor.test.mjs). Commit the code only, not its BUILD_PLAN or NEWS_INBOX edits. — scope: package.json, pnpm-workspace.yaml, scripts/cross-spawn-floor.test.mjs
+- 🔲 [AGENT][LOCAL] **#74** Check `origin/sprint/00-bootstrap`: its one unmerged commit (fa46d6c, the template bootstrap). If main already has what it adds, delete the branch. — scope: origin/sprint/00-bootstrap
+- 🔲 [AGENT][LOCAL] **#75** Clear worktrees `iris-lockfix`, `iris-row87` and `iris-zod` once their work is merged or dropped, and delete their branches. The two `out/` worktrees belong to other programs; leave them. — scope: git worktrees
+- 🔲 [AGENT][LOCAL] **#76** Delete the remote branches whose patches are already in main: `node-dependencies-b1c84c6543`, `minimatch-11.0.10`, `multi-f72a9a7814`, `web-dependencies-3591d60304`, `web-dependencies-f1efe2e58a`. Record each tip first. — scope: origin branches
+
+### Release and pull requests
+
+- 🔲 [HUMAN] **#77** Decide PR #65 (release-please, `chore(main): release 1.2.0`): merge it to cut 1.2.0, or keep it open. — scope: PR #65
+
+### Blocked
+
+- ❌ [AGENT][LOCAL] **#78** Tauri 2.13.1 pin is blocked: `tauri-plugin-notification` 2.8.1 pins `tauri-utils ~2.10.2`, but tauri 2.13.1 needs `~2.11.1`. Re-check when a plugin release is out. — scope: apps/desktop/src-tauri/Cargo.toml
+
+### News Bot to-dos still open
+
+- 🔲 [HUMAN] **#79** Study Obsidian 1.16's Markdown Gamepad and mobile UX patterns for Iris note features (P3). — scope: owner decision
+- 🔲 [AGENT][LOCAL] **#80** Track Google Messages Web RCS group controls and @mentions for parity planning (P3). — scope: external repo `Google-Messages-For-Desktop`
+- 🔲 [HUMAN] **#81** Evaluate Thunderbird 162's Microsoft Graph and delegated mailbox support for the prism-mail connector (P3). — scope: owner decision
+- 🔲 [AGENT][LOCAL] **#82** Plan Android 18 lock-screen shortcuts and the Camera1 impact (P3). — scope: external repos `QRaft` and `Lineage Lens`
+
+### Other project
+
+- 🔲 [HUMAN] **#83** AetherFeed (separate repo at `C:\Users\edwar\AetherFeed`, branch main) has 127 uncommitted files. Its own BUILD_PLAN.md tracks its open rows. Decide how to commit them. — scope: not in this repo
+
+---
+
+<!-- open-items-sync:begin -->
+## Open items (GitHub sync 2026-12-20)
+
+Source: `edwardlthompson/iris`, read live with `gh` on 2026-12-20 after the merge into main. Counts: **0** issues · **1** PR (#65) · **0** open Dependabot alerts. Finished rows move to `COMPLETED_TASKS.md`.
 
 Legend: 🔲 todo · ✅ done · ❌ blocked. `[AGENT][LOCAL]` = the agent can fix it in this repo. `[HUMAN]` = needs your decision, a merge, or a GitHub setting.
 
@@ -149,14 +205,11 @@ _None open._
 
 ### Open pull requests
 
-- 🔲 [HUMAN] Review, then merge or close PR #58 (`release-please--branches--main`): chore(main): release 1.2.0 — scope: PR #58
-- 🔲 [HUMAN] Review, then merge or close PR #57 (`chore/benchmarks-refresh`): chore(benchmarks): refresh CursorBench — scope: PR #57
-- 🔲 [HUMAN] Review, then merge or close PR #54 (`fix/android-ci-maven-429`): fix(ci): cache Gradle and retry Android builds once on rate limits — scope: PR #54
-- 🔲 [HUMAN] Review, then merge or close PR #53 (`chore/ladder-snapshot-daily`): chore(benchmarks): refresh the ladder snapshot — scope: PR #53
+- ✅ PR #53, #54 and #57 were merged into main on 2026-12-20. PR #58 was closed, superseded by #65.
 
 ### Open Dependabot alerts
 
-- 🔲 [AGENT][LOCAL] Clear 1 Dependabot alert(s) for `unzipper` (worst high) in `pnpm-lock.yaml` — scope: .
+- ✅ `unzipper` (high) is fixed: `pnpm-lock.yaml` on main pins 0.12.5. No Dependabot alerts are open.
 
 <!-- open-items-sync:end -->
 
