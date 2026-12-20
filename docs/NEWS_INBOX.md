@@ -386,7 +386,6 @@ Catch-up for Nov 17–18 (the daily brief did not run those mornings).
 - [x] Move packageManager from pnpm 12.28.0 to 12.29.0. 12.29.0 keeps the RUSTSEC-2026-0650 fix and rejects an empty integrity field. — Label: [AGENT][LOCAL] · Priority: P3 · https://github.com/pnpm/pnpm/releases/tag/v12.29.0
   Outcome: Done. `package.json` and the `ci.yml` pnpm pin are 12.29.0, and `pnpm-lock.yaml` was regenerated with pnpm 12.29.0 (only the `@pnpm/exe.*` integrity hashes changed).
 
-
 ## 2026-12-13
 
 **News and updates**
@@ -419,7 +418,7 @@ Catch-up for Nov 17–18 (the daily brief did not run those mornings).
 
 - [x] Evaluate pnpm 13 Alpha migration path: test `pnpm install` with `--package-manager pnpm@13.0.0-alpha.0` on a worktree, measure lockfile diff, and document breaking changes for the monorepo. — Label: [AGENT][LOCAL] · Priority: P3 · https://github.com/pnpm/pnpm/releases/tag/v13.0.0-alpha.0 (tracked in BUILD_PLAN News Bot to-dos)
 - [x] Raise LiteLLM floor from 1.113.3 to 1.113.4 if spend-ledger thread fix improves Iris's cost-tracking accuracy under retry backlogs. — Label: [AGENT][LOCAL] · Priority: P3 · https://github.com/BerriAI/litellm/releases/tag/v1.113.4 (done as #92)
-- [x] Pin Tauri to `2.13.1` in `apps/desktop/src-tauri/Cargo.toml` and rebuild to pick up the MSI registry fix and glib chain update. — Label: [AGENT][LOCAL] · Priority: P2 · https://github.com/tauri-apps/tauri/releases/tag/tauri-v2.13.1 (tracked as #78, blocked)
+- [x] Pin Tauri to `2.13.1` in `apps/desktop/src-tauri/Cargo.toml` and rebuild to pick up the MSI registry fix and glib chain update. — Label: [AGENT][LOCAL] · Priority: P2 · https://github.com/tauri-apps/tauri/releases/tag/tauri-v2.13.1 (done as #78, 2026-12-20)
 - [x] Study Obsidian 1.16's Markdown Gamepad and native mobile UX patterns for potential Iris knowledge-base or agent-note features. — Label: [HUMAN] · Priority: P3 · https://obsidian.md/changelog/ (removed from Iris BUILD_PLAN — not Iris scope)
 - [x] Track Google Messages Web RCS group controls and @mentions for parity planning in `Google-Messages-For-Desktop`. — Label: [AGENT][LOCAL] · Priority: P3 · https://www.androidauthority.com/google-messages-web-new-ui-rcs-group-controls-3742511/ (removed from Iris BUILD_PLAN — handled on own repo)
 - [x] Evaluate Thunderbird 162's Microsoft Graph / delegated mailbox support for `prism-mail` enterprise connector planning. — Label: [HUMAN] · Priority: P3 · https://www.thunderbird.net/en-US/thunderbird/162.0/releasenotes/ (removed from Iris BUILD_PLAN — handled on own repo)
@@ -434,7 +433,6 @@ Catch-up for Nov 17–18 (the daily brief did not run those mornings).
 **Tasks for the planning agent**
 
 - [x] Upgrade Node.js runtime and CI images to 26.15.0 / 24.24.0 / 22.24.0 (Dec 9 security release, incl. CVE-2026-143941 HTTP/2 UAF) — Label: [AGENT][LOCAL] · Priority: P1 · https://nodejs.org/blog/vulnerability/december-2026-security-releases (done: Node CI pin 24.24.0)
-
 
 ## 2026-12-16
 

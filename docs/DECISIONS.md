@@ -426,7 +426,6 @@ Known limits: the Models sheet is not checked on a paired phone. The Venice bot 
 | B84-1 | When the LiteLLM pool cannot answer a bot (every candidate fails, or `/bot run` errors), the prompt goes straight to Venice with `openai-gpt-4o-mini-2024-07-18`, using the key from V84-1. The reply's note says the pool could not answer. The fallback is text only, so a repo-mode bot loses its tools for that reply, and the reply shows no cost. | 19 of 580 pool responses in the log were 402s. A direct Venice call on the same key returned 200 on 2026-12-04, and Venice has its own balance. The same model is already the last pool candidate `bot_run` tries. `control-bot-fallback.test.ts` covers the pool-answers, Venice-answers and both-fail paths. |
 | C84-1 | The Paste and Copy buttons (`clipPush`, `clipPull`) are removed from the message area, with their CSS rules and test references. | Long-press copy on each message replaces them. |
 | L84-1 | A 500 ms hold on a sent message or a reply copies its full stored text (the markdown source for replies), with a 10 px movement limit. A short note reads "Copied" or "Copy failed". Right-clicks are unchanged: the system menu is blocked only while a press is in progress. | One-go copy of a whole message on touch and mouse. Copying the stored text keeps code, lists and links intact. |
-
 ## 2026-12-05 — Bot parity Phase 0
 
 | # | Decision | Why |
@@ -439,7 +438,6 @@ Known limits: the Models sheet is not checked on a paired phone. The Venice bot 
 | B85-5 | The bots doc ties each ✅ to the test files that cover it, and marks each gap 🔲 with its kind: a device check, a test not yet written, or an owner decision. | 0.12 makes the doc the checklist for Phase 0. Named tests can be checked by anyone. |
 | T85-1 | Seven control test files stub `startPermissionWatch`. | `createControlHandler` starts the watch and never stops it. The watch writes a heartbeat into `IRIS_HOME` every half second. Four files wrote into the live Iris folder, where a failed rename gave an unhandled EPERM and exit 1. The other three left a timer running into their temp folder. |
 | G85-1 | The gate policy is unchanged: timeouts and the worker count are not raised or capped. The closing run is one green run. | Earlier full runs failed under load (15 s timeouts, `fetch failed` to the stub proxy) and passed when run alone. Changing timeouts or workers changes every row's gate, so it is left for the owner to decide. |
-
 ## 2026-12-05 — Bot page density, dual-pane Files and load-sensitive tests
 
 | # | Decision | Why |
@@ -450,7 +448,6 @@ Known limits: the Models sheet is not checked on a paired phone. The Venice bot 
 | R86-1 | In dual pane, Files is hidden unless it is the side view. | The forced `display: flex` on `#paneView` kept Files on screen, so Bots loaded in a second row under both panes. `shell.js` already gives the side view its `active` class. |
 | T86-1 | Six test files give their slow tests a 60 s timeout. `vitest.config.ts` is not touched, and its `testTimeout` stays at 15 s. | G85-1 keeps the gate policy unchanged. Per-test timeouts limit the change to the tests that time out. |
 | T86-2 | The `workspace-lock` git helper times out after 10 s, not 3 s. | One rev-parse took over 3 s on a loaded Windows run, and the repo catalog then reported "Not a local git repository". This is production code, so it also applies to real use. |
-
 ## 2026-12-05 — Bot approvals reach the phone
 
 | # | Decision | Why |
@@ -460,14 +457,12 @@ Known limits: the Models sheet is not checked on a paired phone. The Venice bot 
 | B86-3 | A bot's approval opens as a sheet on any tab, and names the bot. The chat's action bar is no longer used for bot approvals. | The action bar sits in the chat view, which is hidden on the Bots tab, so the prompt was not visible where the bot was waiting. |
 | B86-4 | An `ask_bot` step reads "Ask <bot>: <question>", and a document step reads "Make a file: <title> (<kind>)". | The owner has to see what they are allowing. The old summary named only the bot. |
 | B86-5 | The shell cache and the UI number move together to v155, and `bot-approval-sheet.js` joins the precache list. | D86-3 pins them together, and `sw-assets.test.ts` checks the precache list. |
-
 ## 2026-12-05 — Hold the release-please merge
 
 | # | Decision | Why |
 |---|---|---|
 | S86-1 | `/build` does not merge release-please's PR #29 (`chore(main): release 0.6.0`). The row stays open, with a hold note on the board. | #29 adds only the 0.6.0 version bump, CHANGELOG and `app-version.js` on top of main. The 0.6.0 code (`52c0a2c` and the UI 141 work) is on `release-prep` (#34), which conflicts with main, so a merge would stamp main as 0.6.0 without that code. A merge to main also publishes, which needs the owner's OK. |
 | S86-2 | The owner decides what ships: resolve #34's conflict and merge it, then close #29, or hold the release. | The build loop moves to the local queue only after this sprint is complete, so the queue waits on this decision. |
-
 ## 2026-12-05 — Ship 0.6.0 from release-prep
 
 | # | Decision | Why |
@@ -476,14 +471,12 @@ Known limits: the Models sheet is not checked on a paired phone. The Venice bot 
 | S86-4 | A test-only commit, `4f14dd0`, stubs the permission watch in the seven committed control test files. | The committed suite exited 1 on this PC while the live host ran. `control-loopback.test.ts` wrote `host.alive.json` into the live Iris folder, and the rename failed with EPERM. The stub was already in the working tree (T85-1), so the release needed it committed. |
 | S86-5 | PR 34 was merged before its CI finished, and CI was not re-checked first. The `Iris - Lint, Test` job then failed at the install step with `ERR_PNPM_FROZEN_LOCKFILE_WITH_OUTDATED_LOCKFILE`, so lint and tests never ran in CI. | Main has no branch protection, so the merge was not blocked. The same job also failed on earlier main runs (`e3cbf70`, `69ad223`). The repo pins `pnpm@12.25.1`, and the local checks used pnpm 9.15.9. |
 | S86-6 | The lockfile is not fixed on main. Regenerating `pnpm-lock.yaml` with pnpm 12.25.1 changes 944 lines, so it is not pushed. The regenerated patch is kept outside the repo for review. | A lockfile change on main is outward-facing, and a change this size needs the owner to review it or to choose a different pnpm pin. |
-
 ## 2026-12-05 — Merge the 0.7.0 release
 
 | # | Decision | Why |
 |---|---|---|
 | S86-7 | Merged release-please PR https://github.com/edwardlthompson/iris/pull/35 (`chore(main): release 0.7.0`, head `4041d9b`) into `main` as merge commit `5110096` at 22:43:45Z. release-please then created tag `v0.7.0` and the GitHub release. There is no `v0.6.0` tag. | The owner chose to merge 0.7.0 rather than tag 0.6.0. PR 35 bumps `.release-please-manifest.json` and `APP_VERSION` from 0.6.0 to 0.7.0 and adds the CHANGELOG entry. Its only checks on the head were Dependency Review and Sync BUILD_PLAN open PRs, both green, so the first CI run was on the merge commit. |
 | S86-8 | CI on the merge commit `5110096` (run `47578513638`) finished red, and nothing is fixed yet. `Iris - Lint, Test` failed with the S86-5 lockfile error. `Template Upgrade Simulation` (Linux and Windows) and `Validate Bootstrap Artifacts` failed on a Python test that cannot import `pytest` on the runner (`No module named 'pytest'`). | As with S86-5, the merge went in before CI had run on the code. The release workflow (run `47578538374`, a `workflow_dispatch` by github-actions[bot] on `3ff5a3b`) uploaded the SBOM assets. `3ff5a3b` changes only `BUILD_PLAN.md`, so the code matches `5110096`. The lockfile fix stays with the owner (S86-6). The `pytest` failures are not investigated beyond the error line. |
-
 ## 2026-12-05 — Board items decided by judgment
 
 | # | Decision | Why |
@@ -538,8 +531,6 @@ Known limits: the Models sheet is not checked on a paired phone. The Venice bot 
 | S86-56 | PR 37 (`fix(ci): regenerate pnpm-lock.yaml with pinned pnpm 12.25.1`) is squash-merged at de9a1e2, pinned to its reviewed head 677a680. | The owner said 'Merge it' after I reported that the PR was open, merge-clean and green (33 checks passed, 8 skipped, none failing). This unblocks row 87. The override change is not made in this pass. CI failed on main at 797bfe9, and the CI result for de9a1e2 is not known yet. |
 | S86-57 | Row 87 (raise the cross-spawn override to `>=7.1.1`) is done in worktree `C:/Users/edwar/iris-row87` on branch `fix/cross-spawn-override`, uncommitted. The override lives in `pnpm-workspace.yaml`, not `package.json` as the row said, so the row's scope is corrected. The lockfile's `overrides` line moves with it. Nothing else in the lock changes, because cross-spawn already resolves to 7.1.2. A guard test, `scripts/cross-spawn-floor.test.mjs`, is wired into the root `test` script. | GHSA-w3gc-668g-rf8f (high) marks cross-spawn `>= 7.0.0, < 7.1.1` as vulnerable on Windows, and 7.1.1 is the patched release. The guard was written first. It failed on `>=7.1.0` in both places, then passed after the change, and it stops a later lockfile refresh from dropping below the floor. The S86-6 and S86-30 lockfile holds no longer apply: PR #37 regenerated the lock with pinned pnpm 12.25.1, and this change is one line. Gates in the worktree all exit 0: frozen-lockfile install, typecheck, lint, vitest run sequentially (270 files and 1,959 tests passed, 3 skipped), and the node tests (35 of 35). The watch gate exits 1 on this PC, and this change does not cause it. Its `biome` fixers for `examples/web` and `examples/node` cannot run, because the root pnpm workspace does not install those packages. Its `pre-commit` fixer rejects the argument it sends. The watch gate changed no tracked file. The commit is held by S86-9, so the change stays uncommitted. |
 | I83-9 | ComfyUI live image generation verified on Windows (`D:\ComfyUI`, `--lowvram --disable-pinned-memory --cpu-vae`) for both `Stable Diffusion 1.5` (`sd15.png`, 399 KB) and `SDXL-Turbo (fp16)` (`sdxl-turbo.png`, 394 KB). | Ran `scripts/smoke-comfy-lowmem.ps1` with 43.8 GB free RAM; both `image-comfy-live.test.ts` cases passed (10.5s and 12.5s), both PNGs were inspected by eye (clean coastal lighthouse renders), and `31/31` phone/desktop image UI tests + `40/40` host image tests pass. |
-
-
 ## 2026-12-11 — Model tiers collapse to three
 
 | # | Decision | Why |
@@ -549,7 +540,6 @@ Known limits: the Models sheet is not checked on a paired phone. The Venice bot 
 | T87-3 | Saved tier names map on read: performance to balanced, max to expensive. This covers `parseTier`, `PresetIdSchema`, the ledger, prefs and the phone. | Saved prefs, bot reply tiers and old transcript rows keep working without a migration. |
 | T87-4 | The effort word no longer sets a tier for an unpriced model. Name matches (Opus, Fable, Pro and similar) now give Balanced, as Performance did. | `Haiku 5.5 · max` must stay Savings. A "Pro" name must not make DeepSeek V4 Pro ($3.96) Expensive. |
 | T87-5 | Image routing: Balanced keeps its old weights, and the quality-first Performance weights are dropped. Expensive is now the quality-first preset. | Image picks on Balanced now lean to speed. Revisit this if Balanced should favour quality. |
-
 ## 2026-12-11 — Routing picks a rung by difficulty (BUILD_PLAN #21 and #22)
 
 | # | Decision | Why |
@@ -567,9 +557,8 @@ Known limits: the Models sheet is not checked on a paired phone. The Venice bot 
 | R21-11 | Scores come from the live AA ladder and prices from `aa-prices.ts`, which `write-aa-prices.mjs` generates from `ladder-snapshot.json`. Rungs are computed on each status and never cached. | The row asks for no second cache. Gap: a new snapshot moves the rungs only after `write-aa-prices.mjs` regenerates `aa-prices.ts`. The host does not read the JSON directly. |
 | R22-1 | `ladderPlan` gives each category its rungs (index, label, leg, score, price, funded) and the caps. The bar shows the full AA-priced frontier, with unfunded rungs dimmed. Routing uses the funded frontier only. | The row says both "funded rungs" and "unfunded rungs are dimmed". A dimmed rung is one the router will skip for now, so the bar shows what quota is blocking. |
 | R22-2 | Segment colour is hue 270 (violet, cheapest) down to 0 (red, dearest), spread evenly over the rungs shown. A rung's colour follows its index, so a cheaper model that scores higher moves the rungs and the colours with it. | Test: `ladder-plan-model.test.ts` ("gives a different colour when a higher score on a cheaper model...") |
-| R22-3 | Caps are computed on the displayed frontier, so the cap marks line up with the segments shown. | The marks are for the bar a person reads. |
+| R22-3 | Caps are computed on the displayed frontier, so the cap marks line up with the segments shown. | The marks are for the bar a person reads. |
 | R22-4 | Settings → Routing ladder opens the routing ladder page (`openLadderPlanSheet`), which carries the rung bar. The chart stays in the Model Ladder's category list as `ROUTING_CATEGORY`. The "Routing ladder" menu item did open the chart before, so the bar was unreachable. | Row #22 names this menu item. Test: `routing-ladder-refresh.test.ts` ("opens the routing ladder page (rung bar)..."). |
-
 ## 2026-12-12 — BUILD_PLAN #34: write approvals for connectors
 
 | # | Decision | Why |
@@ -579,7 +568,6 @@ Known limits: the Models sheet is not checked on a paired phone. The Venice bot 
 | W-3 | A new calendar event (`calendar_add_event`) asks at Ask and Auto | It is visible to others on the calendar |
 | W-4 | GitHub comments and PRs, Slack and Teams posts, and Notion and Linear edits ask at Ask and Auto. They are not in the tool table yet, so they count as other by default | Each is outward-facing. The default for an unknown tool already gives this, and the test in `connectors/tools.test.ts` pins it |
 | W-5 | The bot-connectors doc said a draft asks at Auto. The code asked at Ask only. The doc now matches the code | The code already followed the ladder's meaning of Auto, and drafts send nothing |
-
 Tests: `packages/host/src/connectors/tools.test.ts` ("asks at Auto for an outgoing write, and leaves an unsent draft to Ask").
 Owner may overrule any row on the board. This unblocks #7 and the Slack, Notion, Linear and Teams write rows.
 
@@ -592,7 +580,6 @@ Owner may overrule any row on the board. This unblocks #7 and the Slack, Notion,
 | N-3 | A saved MCP result is read back only when its notice names a file under `~/.claude`, capped at 200,000 characters | The feed should show the full result, but model text must not be able to open any other file on the PC |
 | N-4 | The notice wording is matched as "saved to", "written to" or "stored in" followed by an absolute path. This is not a captured sample | The release note does not give the exact text. Confirm on a live 2.1.346 run, and widen the pattern if the notice reads differently |
 | N-5 | Codex gets no model config unless the person picks one, and the test pins it | Codex 0.177.3 changed its bundled default to GPT-6.3 Astra. Sending no model lets that default apply without a code change |
-
 Tests: `packages/adapter-claude/src/cli-runtime-exit.test.ts`, `persisted-result.test.ts`, and `packages/host/src/cli-leg-specs.test.ts` ("Codex leg spec"). Owner may overrule any row.
 
 ## 2026-12-13 — Board row 71: remove the Pinned menu
@@ -603,7 +590,6 @@ Decided on judgment under the standing board-decisions rule. The owner asked for
 |---|---|---|
 | R71-1 | The Pinned button and its menu leave the Coding Setup popup, with their module, boot wiring, CSS and tests. Saved pins stay in localStorage under `iris.chips.<repo>`, and nothing reads them now. | The owner called the menu useless. Leaving the stored pins alone means no data is deleted as a side effect of the removal. |
 | R71-2 | The failure-card helpers stay in `quick-chips.js`. | The chat view uses them for failing test and CI output, which is a different feature. |
-
 Tests: `apps/phone/src/chat-shortcut-strip.test.ts` (the button, module, CSS and cache entries are gone; the strip keeps its other shortcuts).
 
 ## News Bot Decisions (2026-12-15)
@@ -616,4 +602,10 @@ Tests: `apps/phone/src/chat-shortcut-strip.test.ts` (the button, module, CSS and
 | # | Decision | Why |
 |---|---|---|
 | R67-1 | Keep `IRIS_EDIT_NO_CHEAPER_FALLBACK` and `IRIS_LOCAL_CODING_FLOOR` off by default (and unset in host environment) | Owner wants failed higher rungs and edit runs to keep the free local model (`ollama`) available as a fallback |
+## 2026-12-20 — Board rows #6, #78, #91
 
+| # | Decision | Why |
+|---|---|---|
+| R6-1 | Remove row #6 (Continuum Calendar export) from `BUILD_PLAN.md` | Superseded by Iris's working Thunderbird email and calendar integration (`packages/host/src/connectors/`) per owner |
+| R78-1 | Unblock and pin `tauri = "2.13.1"` + `tauri-build = "2.8.1"` in `apps/desktop/src-tauri/Cargo.toml` | `tauri-plugin-notification 2.8.1` declares `tauri-plugin ^2.7.1`; bumping `tauri-plugin` (`2.7.2` → `2.8.1`) in `Cargo.lock` resolves `tauri-utils 2.11.1` and `glib 0.22.11` with zero conflicts |
+| R91-1 | Add Codex `0.177.3+` bundled catalog (`GPT-6.3 Astra` default across OpenAI, Bedrock, and Vertex), provider credential detection, and Bedrock/Vertex reasoning option guards while keeping empty ACP model config when unpicked (`N-5`) | Gives status/routing/picker accurate `GPT-6.3 Astra` defaults and Bedrock/Vertex readiness while preserving Codex CLI's own unpicked session default |

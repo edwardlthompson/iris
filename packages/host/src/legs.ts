@@ -23,6 +23,7 @@ import { antigravityGroups } from "./antigravity-meters.js";
 import { readAntigravityQuota, type AgQuotaResult } from "./antigravity-quota.js";
 import { applyCliMeters, cursorAccountBase } from "./cli-meters.js";
 import { cliLegReadiness } from "./cli-leg-shared.js";
+import { probeCodexStatus } from "./codex-leg.js";
 import { ladderInventory, ladderLabel } from "./model-ladder.js";
 import { listFeasibleLocalModels } from "./local-llm-catalog.js";
 import { defaultRunner, probeHardware, type HardwareReport } from "./image-hardware.js";
@@ -82,7 +83,8 @@ export const LEG_CATALOG = [
   {
     id: "codex",
     label: "OpenAI Codex",
-    setup: "npm i -g @openai/codex && codex login (or set OPENAI_API_KEY). Runs headless on CLI.",
+    setup:
+      "npm i -g @openai/codex && codex login (or set OPENAI_API_KEY, Bedrock, or Vertex credentials). Runs headless on CLI.",
   },
   {
     id: "opencode",
@@ -276,6 +278,7 @@ export async function snapshotLegs() {
     cursorCli,
     antigravityCli,
     grokCli,
+    codexStatus,
     ollamaModels,
     veniceLive,
     liteLlmUp,
@@ -286,6 +289,7 @@ export async function snapshotLegs() {
     cliLegReadiness("cursor"),
     cliLegReadiness("antigravity"),
     cliLegReadiness("grok"),
+    probeCodexStatus(),
     probeOllamaModels(),
     veniceKey ? fetchVeniceLiveInventory(veniceKey).catch(() => null) : Promise.resolve(null),
     veniceKey ? probeLiteLlm() : Promise.resolve(false),
@@ -377,7 +381,8 @@ export async function snapshotLegs() {
       };
     }
     if (meta.id === "codex") {
-      const on = Boolean(process.env.OPENAI_API_KEY?.trim());
+      const on = codexStatus.provider !== null;
+      const authLost = !on && codexStatus.installed;
       return {
         id: meta.id,
         label: meta.label,
@@ -385,9 +390,9 @@ export async function snapshotLegs() {
         hasCredentials: on,
         quotaOk: on,
         available: on,
-        disabledReason: on ? undefined : "not_configured",
-        authLost: false,
-        model: on ? "OpenAI Codex" : null,
+        disabledReason: on ? undefined : authLost ? "auth_lost" : "not_configured",
+        authLost,
+        model: on ? codexStatus.defaultModel : null,
         rank: on ? 20 : 0,
         enabled: on,
         connected: on,

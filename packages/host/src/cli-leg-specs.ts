@@ -1,5 +1,11 @@
 import type { ApprovalLevel } from "./approval-ladder.js";
-import { codexSpec } from "./codex-leg.js";
+import {
+  CODEX_BUNDLED_CATALOG,
+  codexSpec,
+  codexSupportsOption,
+  detectCodexProvider,
+  type CodexProvider,
+} from "./codex-leg.js";
 
 /**
  * How each command-line leg is started over ACP, and what each approval level means on it.
@@ -105,7 +111,13 @@ export function cursorBaseModel(pickerLabel: string | undefined): string | null 
   return pickerLabel ? pickerLabel.trim().toLowerCase().replace(/\s+/g, "-") : null;
 }
 
-export type CliLegPick = { id?: string; pickerLabel?: string; effort?: string };
+export type CliLegPick = {
+  id?: string;
+  pickerLabel?: string;
+  effort?: string;
+  mode?: string;
+  provider?: CodexProvider;
+};
 type ConfigOffer = { id: string; options?: Array<{ value: string }> };
 
 export function cliConfigFor(
@@ -120,12 +132,35 @@ export function cliConfigFor(
       const offers = (session.configOptions as ConfigOffer[] | undefined) ?? [];
       const model = offers.find((o) => o.id === "model");
       const effort = offers.find((o) => o.id === "reasoning_effort" || o.id === "thought_level");
-      const base = cursorBaseModel(pick.pickerLabel);
+      const mode = offers.find((o) => o.id === "mode" || o.id === "speed");
+      const provider =
+        leg === "codex" ? (pick.provider ?? detectCodexProvider() ?? "openai") : "openai";
+      const catalogHit =
+        leg === "codex" && pick.pickerLabel
+          ? CODEX_BUNDLED_CATALOG.find(
+              (m) => m.label.toLowerCase() === pick.pickerLabel!.trim().toLowerCase(),
+            )?.slug
+          : undefined;
+      const base = catalogHit ?? cursorBaseModel(pick.pickerLabel);
       const out: Array<{ configId: string; value: string }> = [];
       if (base && model?.options?.some((o) => o.value === base))
         out.push({ configId: "model", value: base });
-      if (effort && pick.effort && effort.options?.some((o) => o.value === pick.effort)) {
+      if (
+        effort &&
+        pick.effort &&
+        (leg !== "codex" || codexSupportsOption("effort", pick.effort, provider)) &&
+        effort.options?.some((o) => o.value === pick.effort)
+      ) {
         out.push({ configId: effort.id, value: pick.effort });
+      }
+      if (
+        leg === "codex" &&
+        mode &&
+        pick.mode &&
+        codexSupportsOption("mode", pick.mode, provider) &&
+        mode.options?.some((o) => o.value === pick.mode)
+      ) {
+        out.push({ configId: mode.id, value: pick.mode });
       }
       return out;
     }

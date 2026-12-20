@@ -189,5 +189,37 @@ describe("Codex leg spec (0.177.3)", () => {
     expect(cliConfigFor("codex", { pickerLabel: "GPT-6.2 Sol" })(codexSession)).toEqual([
       { configId: "model", value: "gpt-6.2-sol" },
     ]);
+    expect(cliConfigFor("codex", { pickerLabel: "GPT-6.3 Astra" })(codexSession)).toEqual([
+      { configId: "model", value: "gpt-6.3-astra" },
+    ]);
+  });
+
+  it("omits unsupported Persistent reasoning on Bedrock/Vertex and Fast mode on Vertex", () => {
+    const richSession = {
+      configOptions: [
+        { id: "model", options: [{ value: "gpt-6.3-astra" }] },
+        { id: "reasoning_effort", options: [{ value: "high" }, { value: "persistent" }] },
+        { id: "mode", options: [{ value: "fast" }, { value: "standard" }] },
+      ],
+    };
+    expect(
+      cliConfigFor("codex", {
+        pickerLabel: "GPT-6.3 Astra",
+        effort: "persistent",
+        mode: "fast",
+        provider: "bedrock",
+      })(richSession),
+    ).toEqual([
+      { configId: "model", value: "gpt-6.3-astra" },
+      { configId: "mode", value: "fast" },
+    ]);
+    expect(
+      cliConfigFor("codex", {
+        pickerLabel: "GPT-6.3 Astra",
+        effort: "persistent",
+        mode: "fast",
+        provider: "vertex",
+      })(richSession),
+    ).toEqual([{ configId: "model", value: "gpt-6.3-astra" }]);
   });
 });

@@ -21,6 +21,9 @@ const FRONTIER_SPECS: Record<string, Spec> = {
   "venice/claude-haiku-5-5": {
     label: "Venice · Claude Haiku 5.5",
   },
+  "venice/openai-gpt-63-astra": {
+    label: "Venice · GPT-6.3 Astra",
+  },
   "venice/openai-gpt-62-astra-pro": {
     label: "Venice · GPT-6.2 Astra Pro",
   },

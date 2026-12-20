@@ -1,15 +1,15 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 4 · LOCAL 4 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 0 · **4 open**
+**Remaining:** AGENT 1 · LOCAL 1 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 0 · **1 open**
 <!-- /remaining-tally -->
 
 **Sprint state:** [`docs/STATE.md`](docs/STATE.md) · **Decisions:** [`docs/DECISIONS.md`](docs/DECISIONS.md)
 
 This file is the live board. The product work order (sprints 0–21) is [docs/PRODUCT_WORK_ORDER.md](docs/PRODUCT_WORK_ORDER.md). Finished work: [COMPLETED_TASKS.md](COMPLETED_TASKS.md).
 
-**Who:** `AGENT` code · `HUMAN` person · `ADB` device · `AUTO` CI/scripts  
-**Venue (AGENT only):** `[LOCAL]` This Computer · `[CLOUD]` Cursor Cloud  
+**Who:** `AGENT` code · `HUMAN` person · `ADB` device · `AUTO` CI/scripts
+**Venue (AGENT only):** `[LOCAL]` This Computer · `[CLOUD]` Cursor Cloud
 **State:** 🔲 open · ✅ done · ❌ blocked — reason · ⏸ backlog (parked until an OAuth or credential design exists; not counted as open)
 
 Format: `🔲 [AGENT][LOCAL] Short task — scope: path/prefix`. Sequential `[AGENT]` first.
@@ -23,20 +23,14 @@ After every `[AGENT]` row: `pnpm typecheck`, `pnpm lint`, and `pnpm test` must p
 
 > Auto-managed from `AGENT.md`. Do not hand-edit inside markers. Read `AGENT.md` before any sprint row.
 
-
-
 <!-- product-brief-sync:begin -->
-Self-hosted phone remote for coding agents with cost-aware routing (direct or pool).  
+Self-hosted phone remote for coding agents with cost-aware routing (direct or pool).
 Keywords: iris, remote, pwa, routing, acp, e2ee, litellm, pool, proteus, chrysaor
 <!-- product-brief-sync:end -->
-
-
 
 > Full product index is in [docs/PRODUCT_WORK_ORDER.md](docs/PRODUCT_WORK_ORDER.md) (§A3). Finished rows live in COMPLETED_TASKS.md.
 
 > Sprints 21–40 are completed and archived in [COMPLETED_TASKS.md](COMPLETED_TASKS.md).
-
-
 
 ## Feedback fixes (audit 2026-12-06)
 
@@ -46,19 +40,13 @@ Inbox empty (`feedback-inbox`: no `fixes` / `features` / `blocked` / `security_s
 
 > Auto-managed. Do not hand-edit rows inside the markers.
 
-
-
 <!-- open-prs-sync:begin -->
 - ❌ [AGENT][LOCAL] Merge release [#65](https://github.com/edwardlthompson/iris/pull/65) (chore(main): release 1.2.0) Blocked 2026-12-19: the owner decided to keep PR #65 open for now. — scope: .
 <!-- open-prs-sync:end -->
 
-
-
 ### Template gaps (synced)
 
 > Auto-managed. Do not hand-edit inside markers.
-
-
 
 <!-- template-gaps-sync:begin -->
 Parent `1.13.2` → `1.13.2` (edwardlthompson/agent-project-bootstrap)
@@ -66,17 +54,11 @@ Parent `1.13.2` → `1.13.2` (edwardlthompson/agent-project-bootstrap)
 #### Golden Path features
 <!-- template-gaps-sync:end -->
 
-
-
 ### UX & UI inventory
-
-
 
 <!-- ux-inventory:begin -->
 _No UX inventory items._
 <!-- ux-inventory:end -->
-
-
 
 ### Local agent (This Computer)
 
@@ -84,13 +66,9 @@ Standing queue for This Computer. Rows: `🔲 [AGENT][LOCAL] … — scope: path
 
 Bot parity plan: [docs/specs/bot-parity-plan.md](docs/specs/bot-parity-plan.md). Feature gaps: [GAP_LIST.md](GAP_LIST.md) — **when any** `[P0]`**–**`[P3]` **row below is marked ✅ done, also mark the matching item ✅ in** `GAP_LIST.md`**.**
 
-
-
 <!-- local-agent-lane:begin -->
-- ❌ [AGENT][LOCAL] **#6** Connect Continuum Calendar for bots: blocked on Continuum repo live `.ics` export (Iris live ICS reader & calendar trigger are ready). — scope: packages/host/src/connectors/ics.ts
+_No local agent items._
 <!-- local-agent-lane:end -->
-
-
 
 ### Cloud Mode (Pure API)
 
@@ -125,16 +103,11 @@ Parked on purpose. Every row here needs OAuth or a credential store in Iris, and
 
 Standing queue for Cursor Cloud. Rows: `🔲 [AGENT][CLOUD] … — scope: path`.
 
-
-
 <!-- cloud-agent-lane:begin -->
 _No cloud agent items._
 <!-- cloud-agent-lane:end -->
 
-
-
 ---
-
 
 ## Incomplete work (inventory 2026-12-20)
 
@@ -182,7 +155,7 @@ Everything still open after the 2026-12-20 merge into main: the live GitHub stat
 
 ### Blocked
 
-- ❌ [AGENT][LOCAL] **#78** Tauri 2.13.1 pin is blocked: `tauri-plugin-notification` 2.8.1 pins `tauri-utils ~2.10.2`, but tauri 2.13.1 needs `~2.11.1`. Re-check when a plugin release is out. — scope: apps/desktop/src-tauri/Cargo.toml
+- ✅ [AGENT][LOCAL] **#78** Pin Tauri to `2.13.1` in `apps/desktop/src-tauri/Cargo.toml` and rebuild to pick up the MSI registry fix and glib chain update. Done 2026-12-20: `tauri-plugin-notification 2.8.1` accepts `tauri-plugin ^2.7.1`, so updating `tauri-plugin` (`2.7.2` → `2.8.1`) and `tauri-build` (`2.7.6` → `2.8.1`) alongside `tauri = "2.13.1"` resolved `tauri-utils 2.11.1` and `glib 0.22.11` cleanly; `cargo test` passed and `iris-desktop` `1.1.3` was rebuilt and reinstalled. — scope: apps/desktop/src-tauri/Cargo.toml
 
 ### News-bot items still open (from the 2026-12-20 worktree runs)
 
@@ -193,7 +166,7 @@ Everything still open after the 2026-12-20 merge into main: the live GitHub stat
 - ✅ [AGENT][LOCAL] **#88** Treat Codex 0.176.0 and newer as sending approval requests to the user by default, and keep the live reply when the phone switches Codex threads (0.177.0). (P2, https://github.com/openai/codex/releases/tag/rust-v0.176.0) Done 2026-12-20: Codex's session/request_permission already goes through the approval ladder (cli-leg-run.ts): Turbo allows, other levels ask the phone. Switching chats keeps the live stream; only a repo switch clears it. The new codex-leg.test.ts and live-stream-chat-switch.test.ts cover both. This PC has Codex 0.172.0, so no live 0.176 run was made. — scope: packages/host/src (Codex; no codex adapter package yet)
 - ✅ [AGENT][LOCAL] **#89** On Antigravity CLI 1.5.30 or newer, do not treat a saved prefix allow rule as approval for a shell command that sets PATH, HOME, LD_*, DYLD_*, NODE_OPTIONS, PYTHONPATH, GIT_CONFIG*, or GIT_SSH_COMMAND, and read the context-window indicator as a percentage. (P2, https://github.com/google-antigravity/antigravity-cli/releases/tag/1.5.30) Done 2026-12-19 in edfb243: from 1.5.30, an always choice is not taken for a command that sets a risky variable (PATH, HOME, LD_*, DYLD_*, NODE_OPTIONS, PYTHONPATH, GIT_CONFIG*, GIT_SSH_COMMAND), so that request gets a once approval or is cancelled. The context-window reading as a percentage is not part of this change. The client line that applies the rule is covered by typecheck and review only. — scope: packages/adapter-antigravity
 - ✅ [AGENT][LOCAL] **#90** On Claude Code 2.1.346 or newer, treat a claude -p exit of 1 as a failed skill prompt, and read a background MCP result over 50,000 characters from the file path instead of inline text. (P2, https://github.com/anthropics/claude-code/releases/tag/v2.1.346) Checked 2026-12-19, already on main: cli-runtime.ts markExitOneFailure marks a submitted result as error:exit-1 on exit 1, and agent-events.ts reads a persisted MCP result from its file. Their tests pass. — scope: packages/adapter-claude
-- ❌ [AGENT][LOCAL] **#91** Treat Codex 0.177.3 or newer as defaulting the bundled catalog to GPT-6.3 Astra, including on Bedrock and Vertex. (P2, https://github.com/openai/codex/releases/tag/rust-v0.177.3) Blocked 2026-12-19: this repo has no bundled Codex model catalog, and the Codex leg sets no default model (checked codex-leg.ts and legs.ts). Nothing to change until a catalog exists. — scope: packages/host/src (Codex; no codex adapter package yet)
+- ✅ [AGENT][LOCAL] **#91** Treat Codex 0.177.3 or newer as defaulting the bundled catalog to GPT-6.3 Astra, including on Bedrock and Vertex. (P2, https://github.com/openai/codex/releases/tag/rust-v0.177.3) Done 2026-12-20: added `CODEX_BUNDLED_CATALOG`, `codexVersionAtLeast`, `codexDefaultModel`, `detectCodexProvider`, `codexSupportsOption`, and `probeCodexStatus` in `packages/host/src/codex-leg.ts`, wired Bedrock/Vertex/OpenAI status & `GPT-6.3 Astra` default into `legs.ts`, filtered unsupported Persistent reasoning on Bedrock/Vertex and Fast mode on Vertex in `cli-leg-specs.ts`, added `venice/openai-gpt-63-astra` in `pool-models.ts`, and covered with unit tests in `codex-leg.test.ts` and `cli-leg-specs.test.ts`. — scope: packages/host/src (Codex; no codex adapter package yet)
 
 Already on main, so not added as rows (checked 2026-12-20): Node CI pin 24.24.0; packageManager pnpm 12.29.0; Gradle wrappers 8.14.9 (apps/phone) and 9.9.4 (examples/android); MCP allowlist server-filesystem 2.4.3 and mcp-server-git and mcp-server-fetch 2026.12.11.
 
@@ -235,7 +208,6 @@ _None open._
 
 Not a checklist. Monday cron and Dependabot own hygiene. Product sprints are in [docs/PRODUCT_WORK_ORDER.md](docs/PRODUCT_WORK_ORDER.md).
 
-
 ## Archive
 
 Sprints 0–20 and Phone UI absorb: see [COMPLETED_TASKS.md](COMPLETED_TASKS.md) (@ `d1c692b`).
@@ -262,9 +234,7 @@ Sprints 0–20 and Phone UI absorb: see [COMPLETED_TASKS.md](COMPLETED_TASKS.md)
 | 38 — Slash preview and command glossary | 2026-12-01 | yes               |
 | 39 — README refresh                   | 2026-12-01 | yes                |
 | 40 — Device checks for Sprints 34–39  | 2026-12-01 | yes                |
-
 Product work order: [docs/PRODUCT_WORK_ORDER.md](docs/PRODUCT_WORK_ORDER.md).
-
 
 ## News Bot to-dos
 
@@ -274,7 +244,7 @@ Product work order: [docs/PRODUCT_WORK_ORDER.md](docs/PRODUCT_WORK_ORDER.md).
 - [x] Add `zotero-mcp-server` (`0.18.1`/`0.18.2`, `MAL-2026-21771`) to the MCP denylist guidance and document `LM Studio >= 0.4.16` in `docs/LOCAL_MODELS.md` for `CVE-2026-133995` (CVSS 9.8 MCP schema RCE). — Label: [AGENT][LOCAL] · Priority: P2 · https://nvd.nist.gov/vuln/detail/CVE-2026-133995 (done 2026-12-14)
 - [x] Evaluate pnpm 13 Alpha migration path: test `pnpm install` with `--package-manager pnpm@13.0.0-alpha.0` on a worktree, measure lockfile diff, and document breaking changes for the monorepo. — Label: [AGENT][LOCAL] · Priority: P3 · https://github.com/pnpm/pnpm/releases/tag/v13.0.0-alpha.0 (evaluated 2026-12-15: `pnpm@13.0.0-alpha.0` requires `node >=18`; keeping `pnpm@12.29.0` until GA per `docs/DECISIONS.md`)
 - [x] Raise LiteLLM floor from 1.113.3 to 1.113.4 if spend-ledger thread fix improves Iris's cost-tracking accuracy under retry backlogs. — Label: [AGENT][LOCAL] · Priority: P3 · https://github.com/BerriAI/litellm/releases/tag/v1.113.4 (done 2026-12-15: `LITELLM_MIN_VERSION = "1.113.4"` in `packages/pool/src/litellm.ts`)
-- [x] Pin Tauri to `2.13.1` in `apps/desktop/src-tauri/Cargo.toml` and rebuild to pick up the MSI registry fix and glib chain update. — Label: [AGENT][LOCAL] · Priority: P2 · https://github.com/tauri-apps/tauri/releases/tag/tauri-v2.13.1 (blocked 2026-12-14: `tauri-plugin-notification 2.8.1` pins `tauri-utils ~2.10.2`, conflicts with `tauri 2.13.1` which needs `~2.11.1`. Will unblock when plugins ship a compat release.)
+- [x] Pin Tauri to `2.13.1` in `apps/desktop/src-tauri/Cargo.toml` and rebuild to pick up the MSI registry fix and glib chain update. — Label: [AGENT][LOCAL] · Priority: P2 · https://github.com/tauri-apps/tauri/releases/tag/tauri-v2.13.1 (done 2026-12-20: pinned `tauri = "2.13.1"` and `tauri-build = "2.8.1"` with `tauri-plugin 2.8.1`, `tauri-utils 2.11.1`, `glib 0.22.11`, rebuilt & reinstalled `iris-desktop`)
 - [x] Upgrade Node.js runtime and CI images to 26.15.0 / 24.24.0 / 22.24.0 (Dec 9 security release, incl. CVE-2026-143941 HTTP/2 UAF) — Label: [AGENT][LOCAL] · Priority: P1 · https://nodejs.org/blog/vulnerability/december-2026-security-releases (done 2026-12-15: all Iris CI workflows pin `24.24.0` / `22.24.0`)
 
 ## Frontier Rung & Specialty Routing
