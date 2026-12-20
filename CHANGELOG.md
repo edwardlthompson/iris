@@ -6,6 +6,72 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0](https://github.com/edwardlthompson/iris/compare/v1.1.3...v1.2.0) (2026-12-20)
+
+
+### Added
+
+* **adapter-acp:** a saved prefix rule does not approve a risky variable on Antigravity 1.5.30 ([edfb243](https://github.com/edwardlthompson/iris/commit/edfb2438a636263d61007457d09ab95fc9405dfa))
+* **adapter-acp:** do not send sign-in or plan switches to Antigravity 1.5.29 ([bd2dc54](https://github.com/edwardlthompson/iris/commit/bd2dc540d4b5fc1b0a03d0b12ce93db43a2b6139))
+* **host:** a call that fails the same way three times ends the run ([0b57736](https://github.com/edwardlthompson/iris/commit/0b5773678d0e80395f558e4d634c3919d33fc7fd))
+* **host:** guard worker runs and keep the free local rung for easy work ([df7bb28](https://github.com/edwardlthompson/iris/commit/df7bb287e8a18d6442e05574ba9c18e690b4d3bd))
+* **host:** unblock [#78](https://github.com/edwardlthompson/iris/issues/78) (Tauri 2.13.1), [#91](https://github.com/edwardlthompson/iris/issues/91) (Codex 0.177.3+ Astra), drop [#6](https://github.com/edwardlthompson/iris/issues/6) ([31d42af](https://github.com/edwardlthompson/iris/commit/31d42af6e2ddeb745b68d5b28bc6356234fd30db))
+* **ladder:** add Ladder rungs only toggle and matching Save PNG export ([b0695c5](https://github.com/edwardlthompson/iris/commit/b0695c54b46ea5b244404fefe4186a52e13bafc1))
+* **ladder:** add Save PNG on Routing Ladder and bump UI_VERSION to 295 ([67b5194](https://github.com/edwardlthompson/iris/commit/67b5194c2291e47e10237a201d64553201ab8e96))
+* **ladder:** plot Free local models on the Model Ladder chart ([f88bdf9](https://github.com/edwardlthompson/iris/commit/f88bdf9b05ea30bf0b1705ec755534fe7e03033c))
+* **ladder:** put local Ollama/HF GGUF & uncensored models on frontier ladder ([343e42b](https://github.com/edwardlthompson/iris/commit/343e42bc392d0f64f8e3aa7db8ce3c82f1759e9e))
+* **ladder:** sort local LLMs by AA score and show feasible Local models on Routing Ladder ([dc35325](https://github.com/edwardlthompson/iris/commit/dc3532500db38d4330bb1fdb7af3eb1c91ce70dc))
+* **live:** add Smooth stream toggle to Live view settings ([2c7328f](https://github.com/edwardlthompson/iris/commit/2c7328f339ac623c430f9e52cf6c23eb5b39307a))
+* **live:** typewriter-reveal Live view actions and keep feed anchored ([e6e0da0](https://github.com/edwardlthompson/iris/commit/e6e0da03e6eafca757ffd9b0ee87a6ffc0c644bf))
+* **local-llm:** refresh AA benchmarks and add Mistral 5 Nano to catalog ([b0fe747](https://github.com/edwardlthompson/iris/commit/b0fe7472e329821da227b9f98813f3d53bb7cbf9))
+* **pool:** double continuation nudges to 16 and catch more remaining-work replies ([7677f73](https://github.com/edwardlthompson/iris/commit/7677f735e1ab63c5f37ab949e238b5c9ebe778ae))
+* **pool:** raise turbo maxSteps to 240 and goal maxSteps to 320 ([bae3706](https://github.com/edwardlthompson/iris/commit/bae3706a60f42e90096a8a0b5ed9e0094f275b72))
+* **pool:** raise YOLO/Turbo step limit to 500 and per-turn spend guard to / ([1d5ce39](https://github.com/edwardlthompson/iris/commit/1d5ce39279f7996b4644ed51e4784f22d1831f54))
+* **routing:** add Free tier, disk size, and sortable Local LLMs grid ([86fdafb](https://github.com/edwardlthompson/iris/commit/86fdafb3566d105b82e7da05dd33011e97ae8850))
+* **routing:** include rung X of Y in the simplified run selection note ([bef3c72](https://github.com/edwardlthompson/iris/commit/bef3c7247195556816bd6b6f9910d74a9ab881f4))
+* **routing:** simplify run selection note to one plain-English line ([85c180d](https://github.com/edwardlthompson/iris/commit/85c180d5b14bce12883b822af2bbf6edad1c71eb))
+* **ui:** add High Contrast B&W accessibility theme ([ce99b84](https://github.com/edwardlthompson/iris/commit/ce99b84bd1d119f1dd5574d3f3fa54fe3c1dc6b4))
+* **ui:** open Cloud/Local mode picker from Connection menu and Cloud pill ([2e4c22c](https://github.com/edwardlthompson/iris/commit/2e4c22c8a78824a7947411f676a16452815d7e6d))
+
+
+### Fixed
+
+* **build:** make pnpm typecheck check without emitting ([d850184](https://github.com/edwardlthompson/iris/commit/d85018479fb7a28628992f672a8ce7483b9bbb8b))
+* **chat-view:** cache the unified chat view for 4 seconds, not 15 ([5536eb0](https://github.com/edwardlthompson/iris/commit/5536eb0bc179af686cce0e371b0fe262c584f059))
+* **chat:** exclude external Antigravity and Claude Code GUI chats from unified Coding chat ([f33c8f8](https://github.com/edwardlthompson/iris/commit/f33c8f8f7168a19e2a50a37655003f27c7feef13))
+* **host:** --help prints usage and exits before the daemon starts ([ce8e428](https://github.com/edwardlthompson/iris/commit/ce8e428f618c25ef9c21cf404e2e41a1b8e31678))
+* **host:** open same-language peer files before an LSP rename or reference search ([baf65f0](https://github.com/edwardlthompson/iris/commit/baf65f0c09822d9ec8d93ac2ceaf2ac5cb9d56d4))
+* **local-llm:** judge hardware fit by total VRAM instead of free VRAM ([7bdecf9](https://github.com/edwardlthompson/iris/commit/7bdecf9eaa5104878ea7cdf3b3dace036c7ef0fc))
+* **local-llm:** sort strictly by Backrest score and put score + red uncensored badges up front ([d0ee42a](https://github.com/edwardlthompson/iris/commit/d0ee42a1b20835732693b705bd276f63dd891013))
+* **ollama:** remove token and spend limits on local models ([9ee8bed](https://github.com/edwardlthompson/iris/commit/9ee8bed315fa57b2186bc46121eb992c08fa83a3))
+* **ollama:** trim history and retry twice on empty length stop ([9167b96](https://github.com/edwardlthompson/iris/commit/9167b96d85d5b582927f5920d0110896e9256f5c))
+* **packaging:** align the LiteLLM floor to 1.113.4 ([1da9992](https://github.com/edwardlthompson/iris/commit/1da99920c17d5034200a2cb44ea0c9e3cab69dca))
+* **phone:** fix checkpoint_ready feedEl ReferenceError and reconnectNow guard ([1e35d00](https://github.com/edwardlthompson/iris/commit/1e35d00a1055a47ea80af141a539a4e151f69868))
+* **phone:** ignore stale and old-version errors on startup banner ([0973bbc](https://github.com/edwardlthompson/iris/commit/0973bbca20f0f8fad7b07668bd29cb674b0537bb))
+* **pool:** add 90s pre-token stall timeout with failover ([1f0f35d](https://github.com/edwardlthompson/iris/commit/1f0f35d3542da017b7daf1ae27b3ecded2bcfc8a))
+* **pool:** add loop-breaker fallback and live escalation models ([761b932](https://github.com/edwardlthompson/iris/commit/761b932cc9fef3f3ad8dcf3dafdf77aaab56044e))
+* **pool:** detect and strip stray closing tool_call tags ([a724208](https://github.com/edwardlthompson/iris/commit/a7242086695e966861f340bdb7e2433f55983f7e))
+* **pool:** fit local Ollama chats to the model's context window ([e27210c](https://github.com/edwardlthompson/iris/commit/e27210c20f9cceb106728e3d0153c23f83320879))
+* **pool:** parse raw DSML and tool_call text into structured tool calls ([3db3edf](https://github.com/edwardlthompson/iris/commit/3db3edf6a02ffa7c0e3e431490d4618c7e857cc6))
+* **pool:** prevent early stop without BUILD_PLAN checkoffs ([3cc78a1](https://github.com/edwardlthompson/iris/commit/3cc78a12cc5c9be4cf280ae77d4950b7dff9a8ea))
+* **pool:** raise read-loop breaker to 24 in YOLO/Turbo mode with mid-turn nudge ([e8613c7](https://github.com/edwardlthompson/iris/commit/e8613c778d1ee5515fa56c55e79e200397936215))
+* **pool:** recover reasoning_content when stop finishes with empty content ([e0d8db3](https://github.com/edwardlthompson/iris/commit/e0d8db3697ba4f87ed5df4863981be5d75281094))
+* **pool:** reject coding replies that hallucinate work with zero tool calls ([b7dee6e](https://github.com/edwardlthompson/iris/commit/b7dee6ecbdde90e0e1f82622549f11cb42463a00))
+* **pool:** remove inflated /M cost estimate fallback and read usage.cost ([85300d2](https://github.com/edwardlthompson/iris/commit/85300d24ee7d596fc3ea8f8f4f1599c51362412a))
+* **pool:** repair stray tool path args and reset stream idle timeout ([26882b9](https://github.com/edwardlthompson/iris/commit/26882b90b8cb0a22e59dea521276e59c95d54e12))
+* **pool:** retry Ollama 502 XML tool errors and block BUILD_PLAN 0-open hallucinations ([81e7d7b](https://github.com/edwardlthompson/iris/commit/81e7d7ba72928a4474264587d816fb9b8378bb04))
+* **repo:** start fresh chat and live view on repo switch without launching Cursor ([3f0dab8](https://github.com/edwardlthompson/iris/commit/3f0dab811723efca4e02e077754561a53c3b0317))
+* **sync-apps:** stop detached host child and exit 0 under PowerShell 5.1 ([17624a5](https://github.com/edwardlthompson/iris/commit/17624a52bef4e254c17af0fae5af85edc9b9d658))
+* **thunderbird:** keep the node: prefix on the sqlite import ([d5a0026](https://github.com/edwardlthompson/iris/commit/d5a0026ab36a6245a791c5ac4da807e22570bff1))
+* **ui:** clear live stream and guard chatRenderOptions on repo switch ([1845119](https://github.com/edwardlthompson/iris/commit/184511965883c3a4c1cfff1d13fa1c942bdf0f7c))
+* **ui:** extract glossary command descriptions and settle live edit scroll ([e0998ce](https://github.com/edwardlthompson/iris/commit/e0998cef516976633e2c7e07fc0b036e517aea07))
+* **ui:** fix user bubbles, usage bars, and rings in High Contrast B&W ([3933f2b](https://github.com/edwardlthompson/iris/commit/3933f2bdaee3dfe7efe4659feacb480aacafe096))
+* **ui:** jump to bottom of live view whenever a code edit is shown ([10537f3](https://github.com/edwardlthompson/iris/commit/10537f34174bbf704f0fef6fd8ee1ab55eafe6dd))
+* **ui:** load .cursor/commands in glossary and reload open files live on edit events ([82426d8](https://github.com/edwardlthompson/iris/commit/82426d83cef8fc46d2e6bb02e46affe8cb283c77))
+* **ui:** make High Contrast B&W theme strictly monochrome and readable app-wide ([10674a6](https://github.com/edwardlthompson/iris/commit/10674a659105133bb8d1a36f2813327c0254aeb7))
+* **ui:** persist High Contrast B&W across reloads and monochrome charts ([2bacc9c](https://github.com/edwardlthompson/iris/commit/2bacc9c83d1c208bbd49b57429cc8ec0cfbc0c0b))
+* **ui:** remove remaining color accents in High Contrast B&W mode ([2f92b78](https://github.com/edwardlthompson/iris/commit/2f92b785b1536bc655cbdabd5a3174eda6f4ac20))
+
 ## [Unreleased]
 
 ### Fixed
