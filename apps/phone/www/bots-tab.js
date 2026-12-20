@@ -5,6 +5,7 @@
  */
 import { speakText, stopSpeaking, toggleBotMic } from "./bot-voice.js";
 import { joinDictation } from "./voice.js";
+import { dayLabel, daySeparatorHtml } from "./run-time.js";
 import {
   BOT_TEMPLATES,
   COMMUNITY_BOT_GALLERY,
@@ -267,6 +268,9 @@ export function createBotsTab(rootEl, actions) {
       ? entries
           .map(
             (e, idx) =>
+              (idx === 0 || dayLabel(e.ts ?? e.at) !== dayLabel(entries[idx - 1]?.ts ?? entries[idx - 1]?.at)
+                ? daySeparatorHtml(e.ts ?? e.at)
+                : "") +
               (idx === unseenAt ? unseenDividerHtml() : "") +
               messageHtml(e, idx, bot, docImageUrls, { isLatestBot: idx === lastBotIdx }),
           )

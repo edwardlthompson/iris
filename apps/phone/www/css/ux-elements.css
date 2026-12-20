@@ -438,6 +438,25 @@
 .unreachableBanner { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; padding: 8px 12px; font-size: 14px; color: #fff; background: #5a2a00; }
 .unreachableBanner[hidden] { display: none; }
 
+/* Bot run stamps (#115): a day separator between days; the stamp's title holds the full date. */
+.runDaySep {
+  display: flex;
+  justify-content: center;
+  margin: 14px 0 6px;
+}
+.runDaySep > span {
+  font: 600 11px/1 system-ui, sans-serif;
+  color: var(--muted, #9aa4b2);
+  background: var(--surface-2, rgba(255, 255, 255, 0.06));
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+.runStamp {
+  color: var(--muted, #9aa4b2);
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+}
+
 /* The "New" line above the first item the person has not seen yet, in every chat and bot thread. */
 .chatNewLine {
   display: flex;

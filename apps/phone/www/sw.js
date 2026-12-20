@@ -103,6 +103,7 @@ const ASSETS = [
   "./css/ux-elements.css",
   "./rich-markdown.js",
   "./link-guard.js",
+  "./run-time.js",
   "./chat-ui.js",
   "./chat-usage.js",
   "./cost-leaderboard.js",

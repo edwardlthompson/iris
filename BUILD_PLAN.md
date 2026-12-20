@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 5 · LOCAL 5 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 0 · **5 open**
+**Remaining:** AGENT 4 · LOCAL 4 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 0 · **4 open**
 <!-- /remaining-tally -->
 
 **Sprint state:** [`docs/STATE.md`](docs/STATE.md) · **Decisions:** [`docs/DECISIONS.md`](docs/DECISIONS.md) · **Finished work:** [COMPLETED_TASKS.md](COMPLETED_TASKS.md) · **Product index:** [docs/PRODUCT_WORK_ORDER.md](docs/PRODUCT_WORK_ORDER.md)
@@ -46,7 +46,7 @@ Bot parity plan: [docs/specs/bot-parity-plan.md](docs/specs/bot-parity-plan.md).
 - 🔲 [AGENT][LOCAL] **#112** Read status synced across phone, PWA and desktop through the PC host: host stores `lastReadAt` per thread (code chat, chatbot, scheduled bot, news bot) in `~/.iris/read-state.json`, a sealed `read_mark` message updates it, the host broadcasts `read_state` to every paired device, and the phone keeps localStorage only as an offline cache (last write wins by timestamp). Replaces `iris.botsLastSeen` — scope: packages/host/src/read-state.ts (new),packages/host/src/control.ts,packages/protocol/src,apps/phone/www/bots-tab.js,apps/phone/www/boot.js
 - 🔲 [AGENT][LOCAL] **#113** Unread for coding chats: count assistant turns and live steps after `lastReadAt`, show the "New" line there when returning to the app (visibilitychange/resume), and mark read only once the line has been scrolled into view — scope: apps/phone/www/chat-ui.js,apps/phone/www/boot.js
 - 🔲 [AGENT][LOCAL] **#114** "Jump to first unread" floating button: an up-arrow FAB mirroring the existing jump-to-bottom FAB (same size, tokens and placement, stacked above it) with a numeric badge of unread items; tapping scrolls to the New line; it hides when nothing is unread or the line is on screen. Code chat, Live view and all bot threads — scope: apps/phone/www/jump-unread.js (new),apps/phone/www/css,apps/phone/www/sw.js
-- 🔲 [AGENT][LOCAL] **#115** Better time and date stamps on scheduled-bot and chatbot runs: relative time for recent runs ("5 min ago", "Yesterday 8:02 PM"), the full local date and time on tap or hover, the run duration, and a day separator ("Today", "Yesterday", "Mon, Dec 14") between runs on different days — scope: apps/phone/www/bots-thread-html.js,apps/phone/www/bots-tab-form.js
+- ✅ [AGENT][LOCAL] **#115** (done 2026-12-20: `run-time.js` + `run-time.test.ts`; bot replies show "5 min ago" / "Yesterday 8:02 PM" with the full date in the tooltip, "took 12 s" when the run reports a duration, and Today/Yesterday/date pills between days) Better time and date stamps on scheduled-bot and chatbot runs: relative time for recent runs ("5 min ago", "Yesterday 8:02 PM"), the full local date and time on tap or hover, the run duration, and a day separator ("Today", "Yesterday", "Mon, Dec 14") between runs on different days — scope: apps/phone/www/bots-thread-html.js,apps/phone/www/bots-tab-form.js
 <!-- local-agent-lane:end -->
 
 ### Cloud agent (Cursor Cloud)

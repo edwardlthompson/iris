@@ -2,6 +2,7 @@ import { escHtml as esc, fmtTime } from "./bots-tab-form.js";
 import { formatBytes } from "./bot-documents.js";
 import { renderRichMarkdown } from "./rich-markdown.js";
 import { isLoopbackUrl } from "./link-guard.js";
+import { durationLabel, stampHtml } from "./run-time.js";
 import { renderStreamItem } from "./agent-stream.js";
 
 const FENCE_HTML_RE = /```(?:html|htm|svg)\s*\r?\n([\s\S]*?)```/gi;
@@ -198,7 +199,8 @@ export function messageHtml(e, idx, bot, imageCache = null, opts = {}) {
   const who = isUser ? "You" : isPeer ? `From ${esc(e.from || "another bot")}` : esc(bot.name);
   const details = replyDetails(e);
   const model = e.model && !details ? ` · ${esc(String(e.model).replace(/^pool:/, ""))}` : "";
-  const when = fmtTime(e.ts ?? e.at);
+  const took = durationLabel(e.durationMs ?? e.elapsedMs ?? e.ms);
+  const when = stampHtml(e.ts ?? e.at) + (took ? ` · took ${took}` : "");
   const regenBtn =
     e.role === "bot"
       ? `<button type="button" class="botsRegenMsg" data-bt="regen" data-idx="${idx}" title="Regenerate this reply" aria-label="Regenerate reply">↻</button>`
