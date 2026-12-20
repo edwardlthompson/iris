@@ -58,7 +58,7 @@ import { unnamedControlFileReason } from "./pool-guard-control.js";
 import { checkClaims, type GuardEntry } from "./pool-guard-evidence.js";
 import { GUARDIAN_RULES } from "./pool-guard-intent.js";
 import { ledgerEntries } from "./pool-guard-ledger.js";
-import { repeatedFailureNote } from "./pool-guard-repeat.js";
+import { repeatedFailure } from "./pool-guard-repeat.js";
 import { protectedNames } from "./pool-guard-tracked.js";
 import { captureStepSnapshot } from "./turn-snapshot.js";
 import { detectTypographyRoute, enhanceImagePrompt } from "./image-studio-pro.js";
@@ -2384,17 +2384,33 @@ export async function runPoolTurn(
           guardLedger.push(entry);
         }
       });
-      // After the ledger, so the ledger reads the raw output. The model is told when the same call keeps failing.
-      outcomes.forEach((o, idx) => {
+      // After the ledger, so the ledger reads the raw output. A call that fails the same way REPEAT_LIMIT times ends the
+      // run here: the model is not called again, and the reply is the report.
+      let repeatStop: { name: string; repeats: number; last: string } | undefined;
+      for (let idx = 0; idx < outcomes.length; idx += 1) {
+        const o = outcomes[idx]!;
         const call = calls[idx];
-        if (!call) return;
-        o.result += repeatedFailureNote(
+        if (!call) continue;
+        const name = call.function?.name || "";
+        const raw = o.result;
+        const repeat = repeatedFailure(
           repeatCounts,
-          call.function?.name || "",
+          name,
           call.function?.arguments,
           o.failed === true,
         );
-      });
+        o.result += repeat.note;
+        if (repeat.stop && !repeatStop) repeatStop = { name, repeats: repeat.repeats, last: raw };
+      }
+      if (repeatStop) {
+        return {
+          text: `Stopped: ${repeatStop.name} failed ${repeatStop.repeats} times with the same input, so Iris ended the run. Last result: ${repeatStop.last.slice(0, 300)}`,
+          model: lastModel,
+          stopReason: "guardian_stop",
+          steps,
+          usage,
+        };
+      }
       if (opts?.chatOnly && step >= 3 && modifiedPaths.size === 0 && otherRepoEdits.size === 0) {
         messages.push(
           ...outcomes.map((o, idx) => ({

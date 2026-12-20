@@ -382,3 +382,19 @@ describe("peer questions in one step are asked together", () => {
     expect(res.reply.text).toBe("Both answered.");
   });
 });
+
+describe("a call that fails the same way three times ends the run", () => {
+  it("the model is not called a fourth time, and the reply is the report", async () => {
+    answerFor = (call) => askTools(call.model, [{ name: "edit_file", args: {} }]);
+    vi.mocked(selectBestBotModel).mockResolvedValueOnce({
+      modelId: "pool:venice/stubborn",
+      archetype: "chat",
+      reason: "Picked for the test",
+    });
+    // A turbo bot runs the call without asking, so the call reaches the tool and its failure is counted.
+    const res = await turnFor(chatBot("Eye", undefined, "turbo"));
+    if (!res.ok) throw new Error(res.error);
+    expect(calls).toHaveLength(3);
+    expect(res.reply.text).toMatch(/edit_file failed 3 times/);
+  });
+});
