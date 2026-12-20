@@ -1,12 +1,14 @@
 import { execFile, spawn } from "node:child_process";
-import { appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { promisify } from "node:util";
+import { retryTransient } from "./fs-transient.js";
 import { runPostEditDiagnostics } from "./pool-diagnostics.js";
 import { clipOutput, OutputCapture } from "./pool-output.js";
-import { formatCommandDiagnostic } from "./pool-tool-repair.js";
+import { formatCommandDiagnostic, timeoutMessage } from "./pool-tool-repair.js";
+import { newFolderTypo, shrinkNote } from "./pool-write-guards.js";
 import { lockedRepo } from "./workspace-lock.js";
 import { listReadableRepos, resolveCatalogRepo } from "./cross-repo.js";
 import { readDiff, readNamedFile } from "./workspace-file.js";
@@ -91,7 +93,7 @@ function runChildWithAbort(
     opts.signal?.addEventListener("abort", onAbort, { once: true });
     const timer = setTimeout(() => {
       killNow();
-      finish(`Command failed: Timed out after ${Math.round((opts.timeoutMs ?? 120_000) / 1000)}s.`);
+      finish(timeoutMessage(opts.timeoutMs ?? 120_000));
     }, opts.timeoutMs ?? 120_000);
 
     const append = (decoder: StringDecoder) => (chunk: Buffer) => {
@@ -260,16 +262,28 @@ export async function writeLockedFile(
     return "Rejected: file path escapes the locked repo.";
   }
   try {
-    await mkdir(dirname(absTarget), { recursive: true });
     const lines = content.split(/\r?\n/).length;
     if (mode === "append") {
+      await mkdir(dirname(absTarget), { recursive: true });
       // Adds to the end and keeps what is there, so an append-only file such as docs/NEWS_INBOX.md is never rewritten.
-      await appendFile(absTarget, content, "utf8");
+      await retryTransient(() => appendFile(absTarget, content, "utf8"));
       return `Appended ${lines} lines to ${clean}`;
     }
-    await writeFile(absTarget, content, "utf8");
+    const typo = await newFolderTypo(absRoot, absTarget);
+    const before = await readFile(absTarget, "utf8").catch(() => null);
+    if (before !== null && before === content) {
+      // A model stuck on one error rewrites the same file again and again. Say that nothing changed, so it looks elsewhere.
+      return `Rejected: no change. ${clean} already holds exactly this content (${lines} lines), so writing it again fixes nothing. Look at the line the error or failing check names, and change that line.`;
+    }
+    await mkdir(dirname(absTarget), { recursive: true });
+    await retryTransient(() => writeFile(absTarget, content, "utf8"));
+    const notes =
+      (before === null ? "" : shrinkNote(clean, before, content)) +
+      (typo
+        ? `\nNote: this created the new folder "${typo.made}", next to the existing "${typo.near}". If that was a typo, delete the new file and write it under "${typo.near}" instead.`
+        : "");
     const diag = await runPostEditDiagnostics(clean, absTarget, root);
-    return `Wrote ${clean} (${lines} lines)${diag}`;
+    return `Wrote ${clean} (${lines} lines)${notes}${diag}`;
   } catch (err) {
     return `Write failed: ${err instanceof Error ? err.message : String(err)}`.slice(0, 500);
   }
@@ -925,7 +939,7 @@ export const POOL_TOOLS = [
     function: {
       name: "shell_session",
       description:
-        "Manage persistent background shell sessions (start, read, send_input, kill, list, watch) for dev servers, watchers, or interactive commands. watch sends the owner's phone a notice for each new output line that holds the pattern (case-insensitive), and one when the session ends.",
+        "Manage persistent background shell sessions (start, read, send_input, kill, list, watch) for dev servers, watchers, or interactive commands. start returns a session id: pass it back as sessionId for read, send_input, watch and kill. On Windows the command runs in PowerShell, not cmd: write `Set-Location 'D:/app'; ./gradlew.bat run` instead of `cd /d D:/app && gradlew.bat run`, and use `;` instead of `&&`. watch sends the owner's phone a notice for each new output line that holds the pattern (case-insensitive), and one when the session ends.",
       parameters: {
         type: "object",
         properties: {
@@ -991,6 +1005,14 @@ const CORE_CODING_TOOL_NAMES = new Set([
   "update_plan",
 ]);
 
+/** A prompt that asks for an app to be driven on a connected desktop, tablet or phone. */
+const DEVICE_PROMPT_RE =
+  /\b(?:desktop app|android app|(?:iris|device|desktop|android) remote|on (?:the |my )?(?:phone|tablet|android|desktop)|device[_ ]action|node_capabilities|ui_(?:snapshot|click|fill|extract))\b/i;
+
+/** A prompt that needs a server, watcher or app to keep running while the agent checks it. */
+const LONG_PROCESS_PROMPT_RE =
+  /\b(?:dev server|watch mode|watcher|long[- ]running|keeps? running|in the background|(?:launch|start|run) the (?:desktop |android )?(?:app|server))\b/i;
+
 /**
  * Task-scoped core toolset (#58): keeps a lean ~9 core toolset by default so mid-tier API models
  * don't misfire on 25+ overlapping tools, attaching specialized tools only when relevant.
@@ -1028,6 +1050,11 @@ export function selectScopedTools<T extends { function: { name: string } }>(
     extra.add("save_skill");
     extra.add("browser_action");
   }
+  // The remote. Without this the model never saw device_action on a normal Code-chat turn: a run told to launch the
+  // desktop app and check it on Android had no way to do either, and said it was done (2026-12-18).
+  if (DEVICE_PROMPT_RE.test(p)) extra.add("device_action");
+  // A process that has to keep running: propose_command stops at 120 seconds.
+  if (LONG_PROCESS_PROMPT_RE.test(p)) extra.add("shell_session");
   return tools.filter(
     (t) => CORE_CODING_TOOL_NAMES.has(t.function.name) || extra.has(t.function.name),
   );

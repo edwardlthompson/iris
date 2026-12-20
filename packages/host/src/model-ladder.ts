@@ -328,7 +328,7 @@ export function findLadderModel(id: string, q: Quota): LadderModel {
   return inv.find((m) => m.id === "grok-4.7:medium")!;
 }
 
-function levelIndex(level: string): number {
+export function levelIndex(level: string): number {
   const i = LEVELS.indexOf(level as (typeof LEVELS)[number]);
   return i < 0 ? LEVELS.length - 1 : i;
 }

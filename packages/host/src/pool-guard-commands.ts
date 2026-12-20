@@ -1,0 +1,80 @@
+/**
+ * Guardian rules for what a worker run may do to the owner's files and processes. Pure: the caller passes the
+ * names that existed before the run, so every rule can be tested without a repository.
+ */
+
+/** Build output and scratch files a run may create, rewrite or delete freely. */
+export function isScratchName(name: string): boolean {
+  return /\.(?:txt|out|log|tmp|bak)$/i.test(name) || /[-_]out\b/i.test(name);
+}
+
+const SYSTEM_CHANGE = /\b(?:reg\s+delete|sc\s+delete|schtasks\s+\/delete|diskpart|bcdedit)\b/i;
+const IRIS_STOP = /\b(?:taskkill|Stop-Process|pkill|killall|kill)\b[^|;&\n]*\biris/i;
+const RECURSIVE_DELETE =
+  /\b(?:Remove-Item|ri|rm|del|erase|rmdir|rd|unlink)\b[^|;&\n]*?(?:-Recurse\b|\s-(?=[a-z]{1,3}\b)[a-z]*r[a-z]*\b|\/s\b)|\brmtree\b|\brmSync\s*\([^)]*recursive/i;
+const GIT_CHANGE =
+  /\bgit\b[^|;&\n]*\s(?:reset|checkout|restore|clean|stash|rm|mv|commit|push|merge|rebase|switch|revert|cherry-pick|tag|am|apply|pull|add)\b/i;
+const WRITE_VERB =
+  /\b(?:Remove-Item|ri|rm|del|erase|rmdir|rd|unlink|shred|Move-Item|mv|move|ren|Rename-Item|Set-Content|Add-Content|Out-File|Clear-Content|Copy-Item|cp|copy|xcopy|Tee-Object|tee|truncate)\b|\bsed\s+-i\b|\bWriteAll(?:Text|Bytes)\b|\bwriteFile(?:Sync)?\b|\bappendFile(?:Sync)?\b|\brenameSync\b|\brmSync\b|\.Delete\(|\bos\.(?:remove|rename)\b|\bshutil\.|\bwrite_text\b|\brmtree\b/i;
+const REDIRECT = /(?:^|[^2&>])>{1,2}\s*"?([^\s"&|;<>]+)/g;
+
+function tokensOf(text: string): Set<string> {
+  return new Set(
+    text
+      .toLowerCase()
+      .split(/[^a-z0-9_.-]+/)
+      .filter(Boolean),
+  );
+}
+
+function existingFileRefusal(name: string): string {
+  return `Refused: this command would change ${name}, an existing file. Existing files change only through edit_file, with the exact text to replace.`;
+}
+
+/** Why a shell command must not run in a worker run, or null when it may run. `protectedNames` are lower-case base names. */
+export function commandGuardReason(
+  command: string,
+  protectedNames: ReadonlySet<string>,
+): string | null {
+  const cmd = String(command || "");
+  if (SYSTEM_CHANGE.test(cmd)) {
+    return "Refused: system-level changes (registry, services, scheduled tasks, disks) are not allowed in worker runs.";
+  }
+  if (IRIS_STOP.test(cmd)) {
+    return "Refused: stopping Iris processes is not allowed from a worker run. The owner controls the host.";
+  }
+  if (RECURSIVE_DELETE.test(cmd)) {
+    return "Refused: recursive delete is not allowed in worker runs. Delete only single files this run created, or leave them for the owner.";
+  }
+  if (GIT_CHANGE.test(cmd)) {
+    return "Refused: git commands that change the work tree, the index or the history are not allowed in worker runs. Read-only git (status, diff, log, ls-files) is fine.";
+  }
+  const isProtected = (name: string) => protectedNames.has(name) && !isScratchName(name);
+  for (const match of cmd.matchAll(REDIRECT)) {
+    const base = (match[1] ?? "").split(/[\\/]/).pop()?.toLowerCase() ?? "";
+    if (base && isProtected(base)) return existingFileRefusal(base);
+  }
+  if (WRITE_VERB.test(cmd)) {
+    const hit = [...tokensOf(cmd)].find(isProtected);
+    if (hit) return existingFileRefusal(hit);
+  }
+  return null;
+}
+
+/** write_file may create a new file or append, but never replace one that existed before the run. */
+export function writeFileGuardReason(
+  relPath: string,
+  opts: { existedBefore: boolean; mode: "overwrite" | "append" },
+): string | null {
+  if (opts.mode === "append" || !opts.existedBefore) return null;
+  return `Refused: ${relPath} already exists. write_file cannot replace an existing file. Use edit_file with the exact text to change, or write a new file name.`;
+}
+
+/** delete_file works only on files this run created. The owner deletes everything else. */
+export function deleteFileGuardReason(
+  relPath: string,
+  opts: { createdThisRun: boolean },
+): string | null {
+  if (opts.createdThisRun) return null;
+  return `Refused: delete_file is not allowed in worker runs (${relPath}). Only the owner deletes files; leave it in place and say so in the report.`;
+}

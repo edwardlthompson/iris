@@ -151,6 +151,14 @@ const CODING_CATS = new Set<AaRoutingCategory>([
 ]);
 
 /**
+ * The longest prompt whose rewrite the agent may receive in place of the user's text. A rewrite is capped at 512
+ * output tokens, so it cannot keep the commands, file lists and counts of a longer prompt: a 6.4K-character brief once
+ * reached a small local model as a 1.6K-character paraphrase with its build commands gone. Above this length the agent
+ * gets the user's own text; the triage still sets the category and the difficulty.
+ */
+export const TRIAGE_REWRITE_MAX_INPUT_CHARS = 1200;
+
+/**
  * Step 1 of the 2-step smart router:
  * Uses the top AA-benchmarked fast model on Venice to classify the prompt's
  * Artificial Analysis category + tier and tighten/clarify the prompt before Step 2 routes it.
@@ -236,7 +244,9 @@ export async function smartTriagePrompt(opts: {
     const difficulty = Math.min(5, Math.max(codingFloor, asked));
     const deepest = parsed.deepest === true;
     const rewrittenPrompt =
-      typeof parsed.rewrittenPrompt === "string" && parsed.rewrittenPrompt.trim().length >= 4
+      opts.text.length <= TRIAGE_REWRITE_MAX_INPUT_CHARS &&
+      typeof parsed.rewrittenPrompt === "string" &&
+      parsed.rewrittenPrompt.trim().length >= 4
         ? parsed.rewrittenPrompt.trim()
         : opts.text;
     const reason =

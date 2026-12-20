@@ -85,7 +85,7 @@ export function watchShellSession(
   text: string,
 ): { ok: boolean; watchId?: string; reason?: string } {
   const s = sessions.get(id);
-  if (!s) return { ok: false, reason: `Shell session ${id} not found.` };
+  if (!s) return { ok: false, reason: missingSessionMessage(id) };
   const needle = String(text ?? "").trim();
   if (!needle) return { ok: false, reason: "Enter the text to watch for." };
   if (needle.length > MAX_WATCH_TEXT) {
@@ -125,6 +125,15 @@ export function startShellSession(
   };
   proc.stdout?.on("data", (d: Buffer) => appendOut(entry, d));
   proc.stderr?.on("data", (d: Buffer) => appendOut(entry, d));
+  // A shell that cannot start (a missing folder or program) reports an error event. Without a listener Node throws it
+  // from the event loop. Record it as the session's output and mark the session ended, so a read says what went wrong.
+  proc.on("error", (err) => {
+    appendOut(entry, Buffer.from(`[could not start] ${err.message}\n`, "utf8"));
+    if (entry.exitCode === null) {
+      entry.exitCode = 1;
+      if (entry.watches.length > 0) emitMonitor({ kind: "exit", sessionId: entry.id, exitCode: 1 });
+    }
+  });
   proc.on("close", (code) => {
     entry.exitCode = code ?? 0;
     if (entry.watches.length > 0) {
@@ -135,23 +144,57 @@ export function startShellSession(
   return { id, pid: proc.pid };
 }
 
+/** Models spell the session key several ways. The first non-empty one wins, and `sessionId` (the schema's name) comes first. */
+const SESSION_ID_KEYS = [
+  "sessionId",
+  "session_id",
+  "sessionID",
+  "shellSessionId",
+  "shell_id",
+  "shellId",
+  "session",
+  "id",
+] as const;
+
+/** The session id a shell_session call names, or "" when it names none. */
+export function shellSessionIdFromArgs(args: Record<string, unknown>): string {
+  for (const key of SESSION_ID_KEYS) {
+    const v = args[key];
+    if (typeof v === "string" && v.trim()) return v.trim();
+    if (typeof v === "number" && Number.isFinite(v)) return String(v);
+  }
+  return "";
+}
+
+/** Says what is wrong with the id and which sessions exist, so the next call can name one. */
+function missingSessionMessage(id: string): string {
+  const head = id
+    ? `Shell session ${id} not found.`
+    : 'No sessionId given. Pass the id that action "start" returned.';
+  const tail = sessions.size
+    ? `Active sessions:\n${listShellSessions()}`
+    : 'There are no active shell sessions; start one with action "start".';
+  return `${head} ${tail}`;
+}
+
 export function readShellSession(id: string): string {
   const s = sessions.get(id);
-  if (!s) return `Shell session ${id} not found.`;
+  if (!s) return missingSessionMessage(id);
   const status = s.exitCode === null ? "running" : `exited (${s.exitCode})`;
   return `[${s.id} · ${status}]\n${s.output.slice(-8000) || "(no output yet)"}`;
 }
 
 export function sendShellInput(id: string, input: string): string {
   const s = sessions.get(id);
-  if (!s || s.exitCode !== null) return `Shell session ${id} is not running.`;
+  if (!s) return missingSessionMessage(id);
+  if (s.exitCode !== null) return `Shell session ${id} is not running (it exited with ${s.exitCode}).`;
   s.proc.stdin?.write(`${input}\n`);
   return `Sent input to ${id}.`;
 }
 
 export function killShellSession(id: string): string {
   const s = sessions.get(id);
-  if (!s) return `Shell session ${id} not found.`;
+  if (!s) return missingSessionMessage(id);
   // A session the owner or the agent stopped sends no end notice: the monitors are dropped before the process closes.
   s.watches.length = 0;
   s.proc.kill();

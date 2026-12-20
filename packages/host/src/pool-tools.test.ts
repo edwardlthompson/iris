@@ -7,7 +7,9 @@ import {
   grepLockedFiles,
   listLockedFiles,
   matchCommand,
+  POOL_TOOLS,
   runLockedCommand,
+  selectScopedTools,
   userContent,
   writeLockedFile,
 } from "./pool-tools.js";
@@ -93,5 +95,49 @@ describe("pool tools", () => {
       signal: ctl.signal,
     });
     expect(out).toContain("Stopped by user");
+  });
+});
+
+describe("scoped toolset", () => {
+  const names = (prompt: string) =>
+    selectScopedTools(POOL_TOOLS, { prompt }).map((t) => t.function.name);
+
+  it("keeps the lean core for a plain coding prompt", () => {
+    const got = names("Rename the helper in src/a.ts and fix the typo in the README");
+    expect(got).toContain("propose_command");
+    expect(got).toContain("edit_file");
+    expect(got).not.toContain("device_action");
+    expect(got).not.toContain("shell_session");
+  });
+
+  it.each([
+    "Launch the desktop app, import every feed, and check each one.",
+    "Smoke the Android app: repeat on Android only if a device can be used without unlocking it.",
+    "Open it on the tablet and tap the Import button on the phone.",
+    "Use the Iris remote to read the screen.",
+    "Call device_action with node_capabilities for the desktop.",
+  ])("offers device_action when the prompt is about driving an app on a device: %s", (prompt) => {
+    expect(names(prompt)).toContain("device_action");
+  });
+
+  it.each([
+    "Push to the remote and open a PR.",
+    "Fix the phone chat view layout.",
+    "Rename the device list helper.",
+  ])("does not offer device_action for a prompt that only mentions the word: %s", (prompt) => {
+    expect(names(prompt)).not.toContain("device_action");
+  });
+
+  it.each([
+    "Start the dev server and watch the build output.",
+    "Launch the desktop app and keep it running in the background.",
+    "Run the app, then check the long-running import.",
+  ])("offers shell_session when the prompt needs a process that keeps running: %s", (prompt) => {
+    expect(names(prompt)).toContain("shell_session");
+  });
+
+  it("still adds the earlier keyword tools", () => {
+    expect(names("Take a screenshot of the browser")).toContain("browser_action");
+    expect(names("Open the PDF and summarise it")).toContain("inspect_document");
   });
 });

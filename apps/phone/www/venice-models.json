@@ -1,10 +1,11 @@
 {
-  "savedAt": 1797566558539,
+  "savedAt": 1797727179846,
   "models": [
     "gemini-4-carbon",
     "gemini-4-argon",
     "gemini-4-neon",
     "gemini-4-hydrogen",
+    "gemini-helium",
     "gemini-3-6-flash",
     "gemini-3-7-flash",
     "gemini-3-8-flash",
@@ -12,7 +13,6 @@
     "z-ai-glm-5-3",
     "z-ai-glm-5-3-flash",
     "zai-org-glm-5-2",
-    "z-ai-glm-5-turbo",
     "z-ai-glm-5v-turbo",
     "olafangensan-glm-4.7-flash-heretic",
     "zai-org-glm-4.6",

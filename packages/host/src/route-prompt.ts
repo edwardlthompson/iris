@@ -30,6 +30,7 @@ import {
 } from "./ladder-plan.js";
 import { familyOf } from "./prompt-shape/family.js";
 import { shapePrompt, type ShapeRecord } from "./prompt-shape/shape.js";
+import { dropLocalForFloor } from "./pool-guard-intent.js";
 
 const TIERS_SET = new Set<string>(["free", "savings", "balanced", "expensive"]);
 
@@ -285,8 +286,15 @@ export function routePrompt(opts: {
     asksForDepth: opts.asksForDepth === true,
   };
   const fundedOnRungs = ladderInventory(quota).filter((m) => m.remainingPct > 0 && tierOn(m));
+  // The local floor (off unless IRIS_LOCAL_CODING_FLOOR=1) keeps the local leg off long or multi-step edit briefs.
   const rungs = aaScores
-    ? frontierRungs(rungCandidates(fundedOnRungs, aaScores), { collapse: false, includeFree: true })
+    ? frontierRungs(
+        rungCandidates(
+          dropLocalForFloor(fundedOnRungs, opts.text, process.env.IRIS_LOCAL_CODING_FLOOR === "1"),
+          aaScores,
+        ),
+        { collapse: false, includeFree: true },
+      )
     : [];
   if (rungs.length) {
     const difficulty =

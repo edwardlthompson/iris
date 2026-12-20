@@ -1,8 +1,69 @@
 import { describe, expect, it } from "vitest";
 import { canonicalModelKey } from "./benchmark-ladder.js";
-import { pickBenchmarkTriageModel, smartTriagePrompt } from "./smart-triage.js";
+import {
+  pickBenchmarkTriageModel,
+  smartTriagePrompt,
+  TRIAGE_REWRITE_MAX_INPUT_CHARS,
+} from "./smart-triage.js";
 import { routePrompt } from "./route-prompt.js";
 import { buildAaCategoryLadders } from "./benchmark-ladder.js";
+
+/** A fetch that answers like the triage model: a standard coding change with a short rewrite. */
+function triageFetchWithShortRewrite(): typeof fetch {
+  const mock = async () =>
+    new Response(
+      JSON.stringify({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                category: "aa_coding_agent",
+                difficulty: 2,
+                deepest: false,
+                rewrittenPrompt: "Make two Kotlin changes and run the tests.",
+                reason: "A standard coding change.",
+              }),
+            },
+          },
+        ],
+      }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
+  return mock as unknown as typeof fetch;
+}
+
+describe("smart-triage rewrite cap", () => {
+  it("keeps the user's own long prompt: a 512-token rewrite would drop its commands and counts", async () => {
+    const longPrompt =
+      "Round 10F3: change two Kotlin files. " +
+      "Run .\\gradlew.bat --offline :composeApp:test and quote the XML counts. ".repeat(
+        Math.ceil(TRIAGE_REWRITE_MAX_INPUT_CHARS / 40),
+      );
+    expect(longPrompt.length).toBeGreaterThan(TRIAGE_REWRITE_MAX_INPUT_CHARS);
+    const triage = await smartTriagePrompt({
+      text: longPrompt,
+      apiKey: "vn_test",
+      fetchImpl: triageFetchWithShortRewrite(),
+    });
+    expect(triage.usedLlm).toBe(true);
+    // The triage still sets the category and the difficulty ...
+    expect(triage.category).toBe("aa_coding_agent");
+    expect(triage.difficulty).toBe(2);
+    // ... but the agent gets the user's text, not the short rewrite.
+    expect(triage.rewrittenPrompt).toBe(longPrompt);
+  });
+
+  it("still uses the rewrite for a prompt at or under the limit", async () => {
+    const shortPrompt = "x".repeat(TRIAGE_REWRITE_MAX_INPUT_CHARS);
+    const triage = await smartTriagePrompt({
+      text: shortPrompt,
+      apiKey: "vn_test",
+      fetchImpl: triageFetchWithShortRewrite(),
+    });
+    expect(triage.usedLlm).toBe(true);
+    expect(triage.rewrittenPrompt).toBe("Make two Kotlin changes and run the tests.");
+  });
+});
 
 describe("smart-triage (2-step routing)", () => {
   it("uses the fast triage LLM to classify, pick tier, and rewrite the prompt", async () => {

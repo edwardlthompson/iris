@@ -104,7 +104,8 @@ import { fetchDevPreview, probeDevPorts } from "./dev-preview.js";
 import { anyRepoTurnBusy, repoTurnBusy, repoTurnEnded, repoTurnStarted } from "./repo-turns.js";
 import { legFilter, pinnedLeg } from "./leg-scope.js";
 import { withHostErrorReply } from "./host-error.js";
-import { fallbackOrder, ladderInventory, type LadderModel, type Quota } from "./model-ladder.js";
+import { fallbackOrder, ladderInventory, levelIndex, type LadderModel, type Quota } from "./model-ladder.js";
+import { atOrRicherThan, isEditRun, notCheaperThan, strictEditRungsOn } from "./pool-guard-intent.js";
 import { CloudChatPaths, isCodingCategory, lockCloudRoute } from "./cloud-route.js";
 import { rememberCloudCap, setScheduledCloudSource } from "./cloud-schedule.js";
 import { applyOfflineCloudTurns, readSyncedCloudKeys, type OfflineCloudTurn } from "./cloud-sync.js";
@@ -3580,13 +3581,22 @@ export function createControlHandler(deps: ControlDeps) {
       const tierOn = (m: LadderModel) =>
         routed.mode === "manual" || !disabledTiers.includes(m.level);
       // With an AA ladder a failure walks the rungs: the next one up first (the failure step), then the cheaper ones.
+      // With IRIS_EDIT_NO_CHEAPER_FALLBACK=1 an edit run never fails over to a cheaper model, the free local one included.
+      // Off by default: a failed higher rung falls back to the local model, which the owner wants for savings.
+      const editRun =
+        strictEditRungsOn(process.env) && isEditRun(triage?.usedLlm ? triage.rewrittenPrompt : routeText);
+      const atOrRicher = new Set(notCheaperThan(routed.rungs ?? [], routed.rungIndex ?? 0));
       const funded = routed.locked
         ? []
         : routed.rungs
           ? rungFailoverOrder(routed.rungs, routed.rungIndex ?? 0)
+              .filter((r) => !editRun || atOrRicher.has(r))
               .map((r) => r.model)
               .filter(tierOn)
-          : fallbackOrder(startTier, quota, aaForRoute).filter(tierOn);
+          : (editRun
+              ? atOrRicherThan(fallbackOrder(startTier, quota, aaForRoute), startTier, levelIndex)
+              : fallbackOrder(startTier, quota, aaForRoute)
+            ).filter(tierOn);
       const baseOrder = [routed.pick, ...funded.filter((m) => m.id !== routed.pick.id)];
       // Only a Manual model pick is pinned, to its own leg. Auto and the presets may run on any leg.
       const legKeep = legFilter(pinnedLeg(routed.mode, routed.pick.leg));

@@ -3,7 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { clipOutput, OutputCapture } from "./pool-output.js";
-import { formatCommandDiagnostic } from "./pool-tool-repair.js";
+import {
+  countsAsVerification,
+  formatCommandDiagnostic,
+  timeoutMessage,
+} from "./pool-tool-repair.js";
 import { runLockedCommand } from "./pool-tools.js";
 
 const dirs: string[] = [];
@@ -133,5 +137,101 @@ describe("formatCommandDiagnostic", () => {
     const out = formatCommandDiagnostic({ ...base, exitCode: 1, cmd: "run", stdout });
     expect(out).toContain("LAST-LINE-OF-OUTPUT");
     expect(out.length).toBeLessThan(5500);
+  });
+
+  // A model ends a command with a pager or a filter out of habit. When the first part fails, its error text goes
+  // into that filter and is lost, so the model sees only "(no output)" and tries the same thing again.
+  it.each([
+    ["more", 'cd /d "C:\\repo" && gradlew.bat test 2>&1 | more'],
+    ["findstr", 'gradlew test 2>&1 | findstr /C:"PASSED" /C:"FAILED"'],
+    ["select-object", "dir missing | Select-Object -Last 100"],
+  ])("says a '%s' filter can hide the cause when a failed command printed nothing", (name, cmd) => {
+    const out = formatCommandDiagnostic({ ...base, cmd, stdout: "" });
+    expect(out).toContain("(no output)");
+    expect(out).toMatch(/HINT: The command printed nothing/);
+    expect(out).toContain(`'${name}'`);
+    expect(out).toMatch(/without the pipe/);
+  });
+
+  it("adds no filter hint when the command has no pipe", () => {
+    const out = formatCommandDiagnostic({
+      ...base,
+      exitCode: 1,
+      cmd: "frobnicate --now",
+      stdout: "",
+    });
+    expect(out).toContain("(no output)");
+    expect(out).not.toContain("without the pipe");
+  });
+
+  it("adds no filter hint when the command did print something", () => {
+    const out = formatCommandDiagnostic({
+      ...base,
+      exitCode: 1,
+      cmd: "gradlew test 2>&1 | findstr FAILED",
+      stdout: "FAILED: RealFeedsTest",
+    });
+    expect(out).toContain("FAILED: RealFeedsTest");
+    expect(out).not.toContain("without the pipe");
+  });
+});
+
+describe("countsAsVerification", () => {
+  it("counts a passing check", () => {
+    expect(countsAsVerification("pnpm test", "Tests 12 passed", false)).toBe(true);
+    expect(
+      countsAsVerification("npx tsc --noEmit -p packages/host/tsconfig.json", "(no output)", false),
+    ).toBe(true);
+  });
+
+  it("does not count a command that failed", () => {
+    expect(countsAsVerification("pnpm test", "Command failed: exit=1", true)).toBe(false);
+  });
+
+  it("does not count a command that is not a check", () => {
+    expect(countsAsVerification("dir /b src", "a.ts", false)).toBe(false);
+    expect(countsAsVerification("git checkout main", "Switched to branch 'main'", false)).toBe(
+      false,
+    );
+  });
+
+  it.each([
+    "npx tsc --noEmit -p packages/host/tsconfig.json",
+    "cargo check",
+    "python3 scripts/check_x.py",
+    "pytest -q",
+    "gradlew.bat :shared:domain:compileKotlin",
+  ])("counts a compile, type check or linter: %s", (cmd) => {
+    expect(countsAsVerification(cmd, "done", false)).toBe(true);
+  });
+
+  it("does not count a command that never ran", () => {
+    expect(countsAsVerification("pnpm test", "Denied", false)).toBe(false);
+    expect(countsAsVerification("pnpm test", "Rejected: blocked by policy", false)).toBe(false);
+    expect(countsAsVerification("pnpm test", "Blocked by PreToolUse hook: no", false)).toBe(false);
+  });
+
+  it("does not count a check whose output a pipe filter swallowed", () => {
+    // The run of 2026-12-18: the filter's own exit code came back, so a check that never ran looked like a pass,
+    // and the host then skipped its own "you changed files but never verified them" nudge.
+    const cmd = 'python3 scripts/verify.sh 2>&1 | findstr /C:"PASSED" /C:"FAILED" | more +20';
+    expect(countsAsVerification(cmd, "(no output)", false)).toBe(false);
+  });
+
+  it("counts a piped check that printed something", () => {
+    expect(countsAsVerification("pnpm test 2>&1 | tail -n 5", "Tests 12 passed", false)).toBe(true);
+  });
+});
+
+describe("timeoutMessage", () => {
+  it("says how long the command ran and what to do about a command that needs longer", () => {
+    const msg = timeoutMessage(120_000);
+    expect(msg).toContain("Timed out after 120s.");
+    expect(msg).toMatch(/smaller|shorter|one test|one module/i);
+    expect(msg).toContain("shell_session");
+  });
+
+  it("rounds to whole seconds", () => {
+    expect(timeoutMessage(1_500)).toContain("after 2s.");
   });
 });
