@@ -2328,3 +2328,8 @@ Post-M19 review: close prompt/read-order gaps and enforce CURSOR_MODES in bootst
 - ✅ [AGENT][LOCAL] [P2] On Antigravity CLI 1.6.1 or newer, do not expect line-number prefixes in read_file output, pass the new cwd on ACP session load or resume, hide headless print sessions from the phone conversation list until they are resumed, and do not offer localhost links over Remote Control. ([source](https://github.com/google-antigravity/antigravity-cli/releases/tag/1.6.1)) — scope: docs/NEWS_INBOX.md
 - ✅ [AGENT][LOCAL] [P2] On Claude Code 2.1.353 or newer, read earlier_results from claude -p JSON output when background work starts another turn, instead of treating the latest object as the only answer. ([source](https://github.com/anthropics/claude-code/releases/tag/v2.1.353)) — scope: docs/NEWS_INBOX.md
 - ✅ [AGENT][LOCAL] [P2] On Codex 0.179.0 or newer, ask for a fresh approval when a sandboxed command is retried outside the sandbox, and do not treat a symlink path as a way around a read-only sandbox. ([source](https://github.com/openai/codex/releases/tag/rust-v0.179.0)) — scope: docs/NEWS_INBOX.md
+
+### GitHub sync closed (2026-12-20, release 1.2.0 and 1.3.0)
+- ✅ Open GitHub issues: none were open.
+- ✅ PR #53, #54, #57 and #65 (release 1.2.0) were merged into main on 2026-12-20. PR #58 was closed, superseded by #65. PR #67 (release 1.3.0) was merged the same day.
+- ✅ Dependabot `unzipper` (high) is fixed: `pnpm-lock.yaml` on main pins 0.12.5. No Dependabot alerts are open.
