@@ -1,9 +1,14 @@
+import { mkdtempSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { defineConfig } from "vitest/config";
 
 const iris = (pkg: string) => path.resolve(__dirname, `packages/${pkg}/src/index.ts`);
 const app = (name: string) => path.resolve(__dirname, `apps/${name}/src/index.ts`);
+
+// The suite reads the shared workspace lock under IRIS_HOME (pool-tools and pool-features fail without it). Each run
+// gets its own empty home unless one is set, so a clean run does not depend on this PC's ~/.iris.
+process.env.IRIS_HOME ||= mkdtempSync(path.join(os.tmpdir(), "iris-test-home-"));
 
 export default defineConfig({
   resolve: {
