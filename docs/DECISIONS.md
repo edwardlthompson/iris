@@ -610,3 +610,10 @@ Tests: `apps/phone/src/chat-shortcut-strip.test.ts` (the button, module, CSS and
 - **pnpm 13 Alpha evaluation:** Verified `pnpm@13.0.0-alpha.0` (`engines: node >=18`) against workspace `package.json`; keeping `packageManager: "pnpm@12.29.0"` until pnpm 13 reaches stable GA to avoid alpha lockfile churn in CI.
 - **LiteLLM floor (`1.113.4`):** Raised `LITELLM_MIN_VERSION` in `packages/pool/src/litellm.ts` to `"1.113.4"` (`@iris/pool` 74/74 tests passing).
 - **CI Node.js security pins:** Verified all Iris CI workflows pin `24.24.0` / `22.24.0` (Dec 9 security release, CVE-2026-143941).
+
+## 2026-12-20 — Board row #67: keep free local model fallback
+
+| # | Decision | Why |
+|---|---|---|
+| R67-1 | Keep `IRIS_EDIT_NO_CHEAPER_FALLBACK` and `IRIS_LOCAL_CODING_FLOOR` off by default (and unset in host environment) | Owner wants failed higher rungs and edit runs to keep the free local model (`ollama`) available as a fallback |
+

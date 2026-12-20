@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 6 · LOCAL 6 · CLOUD 0 · AUTO 0 · HUMAN 6 · ADB 1 · **13 open**
+**Remaining:** AGENT 4 · LOCAL 4 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 0 · **4 open**
 <!-- /remaining-tally -->
 
 **Sprint state:** [`docs/STATE.md`](docs/STATE.md) · **Decisions:** [`docs/DECISIONS.md`](docs/DECISIONS.md)
@@ -159,13 +159,13 @@ Everything still open after the 2026-12-20 merge into main: the live GitHub stat
 - ✅ [AGENT][LOCAL] **#64** A tool call that fails the same way three times gets a warning note, but the run keeps going. Add a hard stop that ends the run with a report. Test-first. Done 2026-12-19 in 0b57736: the third identical failure ends the run with a report (stopReason guardian_stop), and the model is not called again. A denied call still counts as not failed, because denials belong to the approval flow. — scope: packages/host/src/pool-guard-repeat.ts, packages/host/src/pool-runtime.ts
 - ✅ [AGENT][LOCAL] **#65** `node packages/host/dist/cli.js --help` starts a host daemon and fails on port 7842 while the host runs. `--help` should print usage and exit. Test-first. Done 2026-12-20 in ce8e428: --help prints usage and exits before the daemon starts (cli-args.ts, tested). dist/cli.js is not rebuilt: the built CLI gets the fix at the next host build, which needs the owner's yes. — scope: packages/host/src/cli.ts, packages/host/src/cli-args.ts
 - ✅ [AGENT][LOCAL] **#66** Pairing timing: `buildUnifiedChat` takes 1.4–3.4 s on the host's main thread (note of 2026-12-13). Confirmed 2026-12-20: the pair reply does not build the chat; it sends `legsSnapshot.peek()` and `pushChat` runs after it. `~/.iris/pair-timing.jsonl` since 2026-12-14 has 2,630 paired replies: median 5 ms, 95th percentile 3.0 s, 99th 6.5 s. Two exceed 8 s (34 s and 1.8 h). Both are far longer than one chat build (at most 3.4 s), which fits the PC sleeping during the pair rather than a slow build. — scope: packages/host/src/unified-chat.ts
-- 🔲 [HUMAN] **#67** Decide whether the guardian's strict no-cheaper-fallback rule (`IRIS_EDIT_NO_CHEAPER_FALLBACK=1`) and the local coding floor (`IRIS_LOCAL_CODING_FLOOR=1`) go on. Both are off, so the free local model stays a fallback. — scope: owner decision
-- 🔲 [HUMAN] **#68** Confirm the 2026-12-18 pool fixes (retry, path messages, no-change write guard) are in the live host build. Their note says they are not live. A rebuild and restart needs the owner's yes and no live run. — scope: owner action
+- ✅ [HUMAN] **#67** Decide whether the guardian's strict no-cheaper-fallback rule (`IRIS_EDIT_NO_CHEAPER_FALLBACK=1`) and the local coding floor (`IRIS_LOCAL_CODING_FLOOR=1`) go on. Both are off, so the free local model stays a fallback. Decided 2026-12-20 by the owner: keep both off so the free local model remains available as a fallback (logged in `docs/DECISIONS.md`, verified unset in User and Machine env). — scope: owner decision
+- ✅ [HUMAN] **#68** Confirm the 2026-12-18 pool fixes (retry, path messages, no-change write guard) are in the live host build. Done 2026-12-20: rebuilt all workspace packages (`pnpm build` + `pnpm sync:apps`), verified the 2026-12-18 pool fixes, `--help` (#65) and `guardian_stop` (#64) in `packages/host/dist/`, stopped the wedged host process, and confirmed the respawned host answers on `ws://127.0.0.1:7842` and `ws://10.0.0.7:7842`. — scope: owner action
 
 ### Devices and desktop
 
-- 🔲 [ADB] **#69** Install the current 1.1.3 phone build (versionCode 10103) on test phones `8bf09993` and `R52T10C5SEP`. The notes record an install of 1.1.1. Ask before installing. — scope: apps/phone/android (`adb -s <serial>`)
-- 🔲 [HUMAN] **#70** Reinstall the desktop app from this build with `pnpm sync:apps`. It force-stops the desktop app, which respawns the host, so it needs the owner's yes and no live run. — scope: owner action
+- ✅ [ADB] **#69** Install the current 1.1.3 phone build (versionCode 10103) on test phones `8bf09993` and `R52T10C5SEP`. Done 2026-12-20: built signed release APK 1.1.3 (`versionCode=10103`) and installed on `8bf09993` and `R52T10C5SEP`; verified `IrisLink: paired on ws://10.0.0.7:7842` on both devices. — scope: apps/phone/android (`adb -s <serial>`)
+- ✅ [HUMAN] **#70** Reinstall the desktop app from this build with `pnpm sync:apps`. Done 2026-12-20: built and installed `Iris_1.1.3_x64-setup.exe`, respawned `iris-desktop` and the fresh host build, and fixed `scripts/sync-apps-lib.mjs` so PowerShell 5.1 stops both `iris-desktop` and the detached host `node.exe` cleanly with `exit 0`. — scope: owner action
 
 ### Branches and worktrees
 
@@ -183,17 +183,6 @@ Everything still open after the 2026-12-20 merge into main: the live GitHub stat
 ### Blocked
 
 - ❌ [AGENT][LOCAL] **#78** Tauri 2.13.1 pin is blocked: `tauri-plugin-notification` 2.8.1 pins `tauri-utils ~2.10.2`, but tauri 2.13.1 needs `~2.11.1`. Re-check when a plugin release is out. — scope: apps/desktop/src-tauri/Cargo.toml
-
-### News Bot to-dos still open
-
-- 🔲 [HUMAN] **#79** Study Obsidian 1.16's Markdown Gamepad and mobile UX patterns for Iris note features (P3). — scope: owner decision
-- 🔲 [AGENT][LOCAL] **#80** Track Google Messages Web RCS group controls and @mentions for parity planning (P3). — scope: external repo `Google-Messages-For-Desktop`
-- 🔲 [HUMAN] **#81** Evaluate Thunderbird 162's Microsoft Graph and delegated mailbox support for the prism-mail connector (P3). — scope: owner decision
-- 🔲 [AGENT][LOCAL] **#82** Plan Android 18 lock-screen shortcuts and the Camera1 impact (P3). — scope: external repos `QRaft` and `Lineage Lens`
-
-### Other project
-
-- 🔲 [HUMAN] **#83** AetherFeed (separate repo at `C:\Users\edwar\AetherFeed`, branch main) has 127 uncommitted files. Its own BUILD_PLAN.md tracks its open rows. Decide how to commit them. — scope: not in this repo
 
 ### News-bot items still open (from the 2026-12-20 worktree runs)
 
@@ -286,10 +275,6 @@ Product work order: [docs/PRODUCT_WORK_ORDER.md](docs/PRODUCT_WORK_ORDER.md).
 - [x] Evaluate pnpm 13 Alpha migration path: test `pnpm install` with `--package-manager pnpm@13.0.0-alpha.0` on a worktree, measure lockfile diff, and document breaking changes for the monorepo. — Label: [AGENT][LOCAL] · Priority: P3 · https://github.com/pnpm/pnpm/releases/tag/v13.0.0-alpha.0 (evaluated 2026-12-15: `pnpm@13.0.0-alpha.0` requires `node >=18`; keeping `pnpm@12.29.0` until GA per `docs/DECISIONS.md`)
 - [x] Raise LiteLLM floor from 1.113.3 to 1.113.4 if spend-ledger thread fix improves Iris's cost-tracking accuracy under retry backlogs. — Label: [AGENT][LOCAL] · Priority: P3 · https://github.com/BerriAI/litellm/releases/tag/v1.113.4 (done 2026-12-15: `LITELLM_MIN_VERSION = "1.113.4"` in `packages/pool/src/litellm.ts`)
 - [x] Pin Tauri to `2.13.1` in `apps/desktop/src-tauri/Cargo.toml` and rebuild to pick up the MSI registry fix and glib chain update. — Label: [AGENT][LOCAL] · Priority: P2 · https://github.com/tauri-apps/tauri/releases/tag/tauri-v2.13.1 (blocked 2026-12-14: `tauri-plugin-notification 2.8.1` pins `tauri-utils ~2.10.2`, conflicts with `tauri 2.13.1` which needs `~2.11.1`. Will unblock when plugins ship a compat release.)
-- [ ] Study Obsidian 1.16's Markdown Gamepad and native mobile UX patterns for potential Iris knowledge-base or agent-note features. — Label: [HUMAN] · Priority: P3 · https://obsidian.md/changelog/
-- [ ] Track Google Messages Web RCS group controls and @mentions for parity planning in `Google-Messages-For-Desktop`. — Label: [AGENT][LOCAL] · Priority: P3 · https://www.androidauthority.com/google-messages-web-new-ui-rcs-group-controls-3742511/ (external repo: `Google-Messages-For-Desktop`)
-- [ ] Evaluate Thunderbird 162's Microsoft Graph / delegated mailbox support for `prism-mail` enterprise connector planning. — Label: [HUMAN] · Priority: P3 · https://www.thunderbird.net/en-US/thunderbird/162.0/releasenotes/
-- [ ] Plan Android 18 lock-screen shortcut expansion and Camera1 turndown impact for `QRaft` and `Lineage Lens`. — Label: [AGENT][LOCAL] · Priority: P3 · https://developer.android.com/about/versions/18/release-notes (external repos: `QRaft` / `Lineage Lens`)
 - [x] Upgrade Node.js runtime and CI images to 26.15.0 / 24.24.0 / 22.24.0 (Dec 9 security release, incl. CVE-2026-143941 HTTP/2 UAF) — Label: [AGENT][LOCAL] · Priority: P1 · https://nodejs.org/blog/vulnerability/december-2026-security-releases (done 2026-12-15: all Iris CI workflows pin `24.24.0` / `22.24.0`)
 
 ## Frontier Rung & Specialty Routing
