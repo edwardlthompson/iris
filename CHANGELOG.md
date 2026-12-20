@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0](https://github.com/edwardlthompson/iris/compare/v1.2.0...v1.3.0) (2026-12-20)
+
+
+### Added
+
+* **host:** agent supervisor, cross-model adversary, SystemOne routing, permanent usage meters ([31ebd94](https://github.com/edwardlthompson/iris/commit/31ebd94355c5e6f8bfa5a5c14ffb6113a03abfbf))
+
+
+### Fixed
+
+* **adapters:** read Claude Code earlier_results, keep session/load cwd, and treat PYTHONUSERBASE and JVM_FLAGS as risky ([5852227](https://github.com/edwardlthompson/iris/commit/585222778479cab08a2da49ca65d596df9537467))
+* **host:** ask the phone afresh when Codex retries a command outside the sandbox or writes through a symlink out of the workspace ([31ebd94](https://github.com/edwardlthompson/iris/commit/31ebd94355c5e6f8bfa5a5c14ffb6113a03abfbf))
+* **host:** do not show "Authorization lost" for a leg that was never signed in ([31ebd94](https://github.com/edwardlthompson/iris/commit/31ebd94355c5e6f8bfa5a5c14ffb6113a03abfbf))
+* **phone:** show localhost links from the PC as text instead of tappable links ([31ebd94](https://github.com/edwardlthompson/iris/commit/31ebd94355c5e6f8bfa5a5c14ffb6113a03abfbf))
+
 ## [Unreleased]
 
 ### Fixed
