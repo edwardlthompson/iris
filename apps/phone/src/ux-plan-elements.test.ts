@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
 import { diffReviewHtml } from "../www/diff-sheet.js";
 import { hunkCardHtml } from "../www/diff-deck-model.js";

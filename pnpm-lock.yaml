@@ -214,6 +214,9 @@ importers:
       globals:
         specifier: ^15.14.0
         version: 15.15.0
+      happy-dom:
+        specifier: 21.0.4
+        version: 21.0.4
       prettier:
         specifier: ^3.4.2
         version: 3.10.1
@@ -231,7 +234,7 @@ importers:
         version: 6.4.6(@types/node@22.20.7)
       vitest:
         specifier: ^5.1.1
-        version: 5.1.2(@types/node@22.20.7)(vite@6.4.6(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(happy-dom@21.0.4)(vite@6.4.6(@types/node@22.20.7))
       ws:
         specifier: ^8.23.0
         version: 8.23.1
@@ -268,7 +271,7 @@ importers:
         version: 8.6.3
       vitest:
         specifier: ^5.1.1
-        version: 5.1.2(@types/node@22.20.7)(vite@6.4.6(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(happy-dom@21.0.4)(vite@6.4.6(@types/node@22.20.7))
 
   apps/remote:
     dependencies:
@@ -290,7 +293,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^5.1.1
-        version: 5.1.2(@types/node@22.20.7)(vite@6.4.6(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(happy-dom@21.0.4)(vite@6.4.6(@types/node@22.20.7))
 
   packages/adapter-acp:
     dependencies:
@@ -312,7 +315,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^5.1.1
-        version: 5.1.2(@types/node@22.20.7)(vite@6.4.6(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(happy-dom@21.0.4)(vite@6.4.6(@types/node@22.20.7))
 
   packages/adapter-antigravity:
     dependencies:
@@ -340,7 +343,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^5.1.1
-        version: 5.1.2(@types/node@22.20.7)(vite@6.4.6(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(happy-dom@21.0.4)(vite@6.4.6(@types/node@22.20.7))
 
   packages/adapter-claude:
     dependencies:
@@ -362,7 +365,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^5.1.1
-        version: 5.1.2(@types/node@22.20.7)(vite@6.4.6(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(happy-dom@21.0.4)(vite@6.4.6(@types/node@22.20.7))
 
   packages/adapter-cloud:
     devDependencies:
@@ -377,7 +380,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^5.1.1
-        version: 5.1.2(@types/node@22.20.7)(vite@6.4.6(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(happy-dom@21.0.4)(vite@6.4.6(@types/node@22.20.7))
 
   packages/adapter-cursor:
     dependencies:
@@ -402,7 +405,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^5.1.1
-        version: 5.1.2(@types/node@22.20.7)(vite@6.4.6(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(happy-dom@21.0.4)(vite@6.4.6(@types/node@22.20.7))
 
   packages/handoff:
     dependencies:
@@ -424,7 +427,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^5.1.1
-        version: 5.1.2(@types/node@22.20.7)(vite@6.4.6(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(happy-dom@21.0.4)(vite@6.4.6(@types/node@22.20.7))
 
   packages/host:
     dependencies:
@@ -503,7 +506,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^5.1.1
-        version: 5.1.2(@types/node@22.20.7)(vite@6.4.6(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(happy-dom@21.0.4)(vite@6.4.6(@types/node@22.20.7))
 
   packages/ledger:
     dependencies:
@@ -525,7 +528,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^5.1.1
-        version: 5.1.2(@types/node@22.20.7)(vite@6.4.6(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(happy-dom@21.0.4)(vite@6.4.6(@types/node@22.20.7))
 
   packages/plutus:
     dependencies:
@@ -547,7 +550,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^5.1.1
-        version: 5.1.2(@types/node@22.20.7)(vite@6.4.6(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(happy-dom@21.0.4)(vite@6.4.6(@types/node@22.20.7))
 
   packages/pool:
     dependencies:
@@ -569,7 +572,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^5.1.1
-        version: 5.1.2(@types/node@22.20.7)(vite@6.4.6(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(happy-dom@21.0.4)(vite@6.4.6(@types/node@22.20.7))
 
   packages/protocol:
     dependencies:
@@ -585,7 +588,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^5.1.1
-        version: 5.1.2(@types/node@22.20.7)(vite@6.4.6(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(happy-dom@21.0.4)(vite@6.4.6(@types/node@22.20.7))
 
   packages/push:
     dependencies:
@@ -604,7 +607,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^5.1.1
-        version: 5.1.2(@types/node@22.20.7)(vite@6.4.6(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(happy-dom@21.0.4)(vite@6.4.6(@types/node@22.20.7))
 
   packages/relay-core:
     dependencies:
@@ -629,7 +632,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^5.1.1
-        version: 5.1.2(@types/node@22.20.7)(vite@6.4.6(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(happy-dom@21.0.4)(vite@6.4.6(@types/node@22.20.7))
 
   packages/router:
     dependencies:
@@ -651,7 +654,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^5.1.1
-        version: 5.1.2(@types/node@22.20.7)(vite@6.4.6(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(happy-dom@21.0.4)(vite@6.4.6(@types/node@22.20.7))
 
   packages/thread:
     dependencies:
@@ -673,7 +676,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^5.1.1
-        version: 5.1.2(@types/node@22.20.7)(vite@6.4.6(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(happy-dom@21.0.4)(vite@6.4.6(@types/node@22.20.7))
 
   packages/usage:
     dependencies:
@@ -692,7 +695,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^5.1.1
-        version: 5.1.2(@types/node@22.20.7)(vite@6.4.6(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(happy-dom@21.0.4)(vite@6.4.6(@types/node@22.20.7))
 
   packages/wizard:
     dependencies:
@@ -714,7 +717,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^5.1.1
-        version: 5.1.2(@types/node@22.20.7)(vite@6.4.6(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(happy-dom@21.0.4)(vite@6.4.6(@types/node@22.20.7))
 
   packages/workspace:
     devDependencies:
@@ -726,7 +729,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^5.1.1
-        version: 5.1.2(@types/node@22.20.7)(vite@6.4.6(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(happy-dom@21.0.4)(vite@6.4.6(@types/node@22.20.7))
 
 packages:
 
@@ -1364,6 +1367,9 @@ packages:
   '@types/slice-ansi@4.0.0':
     resolution: {integrity: sha512-+OpjSaq85gvlZAYINyzKpLeiFkSC4EsC6IIiT6v6TLSU5k5U83fHGj9Lel8oKEXM0HqgrMVCjXPDPVICtxF7EQ==}
 
+  '@types/whatwg-mimetype@3.0.2':
+    resolution: {integrity: sha512-c2AKvDT8ToxLIOUlN51gTiHXflsfIFisS4pO7pDPoKouJCESkhZnEy623gwP9laCy5lnLDAw1vAzu2vM2YLOrA==}
+
   '@types/ws@8.18.2':
     resolution: {integrity: sha512-67MQl+fpWKVTT1NYdnmo3U4sc/xPo/zQBncVnI74qmQa0z/b+1g6iYqNmGCPbxO+zz2aklb08a0oHfegiVd0/w==}
 
@@ -1549,6 +1555,10 @@ packages:
   buffer-crc32@0.2.13:
     resolution: {integrity: sha512-VO9Ht/+p3SN7SKWqcrgEzjGbRSJYTx+Q1pTQC0wrWqHx0vpJraQ6GtHx8tvcg1rlK1byhU5gccxgOgj7B0TDkQ==}
 
+  buffer-image-size@0.6.4:
+    resolution: {integrity: sha512-nEh+kZOPY1w+gcCMobZ6ETUp9WfibndnosbpwB1iJk/8Gt5ZF2bhS6+B6bPYz424KtwsR6Rflc3tCz1/ghX2dQ==}
+    engines: {node: '>=4.0'}
+
   buffer@5.7.1:
     resolution: {integrity: sha512-EHcyIPBQ4BSGlvjB16k5KgAJ27CIsHY/2JBmCRReo48y9rQ3MaUzWX3KVlBa4U7MyX02HdVj0K7C3WaB3ju7FQ==}
 
@@ -1661,6 +1671,10 @@ packages:
 
   end-of-stream@1.4.5:
     resolution: {integrity: sha512-ooEGc6HP26xXq/N+GCGOT0JKCLDGrq2bQUZrQ7gyrJiZANJ/8YDTxTpQBXGMn+WbIQXNVpyWymm7KYVICQnyOg==}
+
+  entities@7.0.1:
+    resolution: {integrity: sha512-TWrgLOFUQTH994YUyl1yT4uyavY5nNB5muff+RtWaqNVCAK408b5ZnnbNAUEWLTCpum9w6arT70i1XdQ4UeOPA==}
+    engines: {node: '>=0.12'}
 
   env-paths@2.2.1:
     resolution: {integrity: sha512-+h1lkLKhZMTYjog1VEpJNG7NZJWcuc2DDk/qsqSTRRCOXiLjeQ1d1/udrUGhqMxUgAlwKNZ0cf2uqan5GLuS2A==}
@@ -1836,6 +1850,10 @@ packages:
 
   graceful-fs@4.2.12:
     resolution: {integrity: sha512-iuyGF2E4oafQfPsRrG2wtY2ILupMhvtdrhzrxB+0VcjsPpSPttpfYdjnGFGsTi5MaJFjI1jOKHPQ6UTbTj9TAw==}
+
+  happy-dom@21.0.4:
+    resolution: {integrity: sha512-tFm+GaLBgo6o0awHnvHaNoraVo27qJ+2tZEtZ+cIa08hXbeitrxAJajLI05hsUy/2/YTKcUjQYzHe5mCcraLBw==}
+    engines: {node: '>=20.0.0'}
 
   has-flag@4.0.0:
     resolution: {integrity: sha512-EykJT/Q1KjTWctppgIAgfSO0tKVuZUjhgMr17kqTumMl6Afv3EISleU7qZUzoXDFTAHTDC4NOoG/ZxU3EvlMPQ==}
@@ -2543,6 +2561,10 @@ packages:
       jsdom:
         optional: true
 
+  whatwg-mimetype@3.0.0:
+    resolution: {integrity: sha512-nt+N2dzIutVRxARx1nghPKGv1xHikU7HKdfafKkLNLindmPU/ch3U31NOCGGA/dmPcmb1VlofO0vnKAcsm0o/Q==}
+    engines: {node: '>=12'}
+
   which@2.0.2:
     resolution: {integrity: sha512-BLI3Tl1TW3Pvl70l3yq3Y64i+awpwXqsGBYWkkqMtnbXgrMD+yj7rhW0kuEDxzJaYXGjEW5ogapKNMEKNMjibA==}
     engines: {node: '>= 8'}
@@ -3116,6 +3138,8 @@ snapshots:
 
   '@types/slice-ansi@4.0.0': {}
 
+  '@types/whatwg-mimetype@3.0.2': {}
+
   '@types/ws@8.18.2':
     dependencies:
       '@types/node': 22.20.7
@@ -3340,6 +3364,10 @@ snapshots:
 
   buffer-crc32@0.2.13: {}
 
+  buffer-image-size@0.6.4:
+    dependencies:
+      '@types/node': 22.20.7
+
   buffer@5.7.1:
     dependencies:
       base64-js: 1.5.1
@@ -3436,6 +3464,8 @@ snapshots:
   end-of-stream@1.4.5:
     dependencies:
       once: 1.4.0
+
+  entities@7.0.1: {}
 
   env-paths@2.2.1: {}
 
@@ -3664,6 +3694,19 @@ snapshots:
   globals@15.15.0: {}
 
   graceful-fs@4.2.12: {}
+
+  happy-dom@21.0.4:
+    dependencies:
+      '@types/node': 22.20.7
+      '@types/whatwg-mimetype': 3.0.2
+      '@types/ws': 8.18.2
+      buffer-image-size: 0.6.4
+      entities: 7.0.1
+      whatwg-mimetype: 3.0.0
+      ws: 8.23.1
+    transitivePeerDependencies:
+      - bufferutil
+      - utf-8-validate
 
   has-flag@4.0.0: {}
 
@@ -4270,7 +4313,7 @@ snapshots:
       '@types/node': 22.20.7
       fsevents: 2.3.3
 
-  vitest@5.1.2(@types/node@22.20.7)(vite@6.4.6(@types/node@22.20.7)):
+  vitest@5.1.2(@types/node@22.20.7)(happy-dom@21.0.4)(vite@6.4.6(@types/node@22.20.7)):
     dependencies:
       '@types/chai': 5.2.3
       '@vitest/mocker': 5.1.2(vite@6.4.6(@types/node@22.20.7))
@@ -4288,8 +4331,11 @@ snapshots:
       why-is-node-running: 3.2.1
     optionalDependencies:
       '@types/node': 22.20.7
+      happy-dom: 21.0.4
     transitivePeerDependencies:
       - msw
+
+  whatwg-mimetype@3.0.0: {}
 
   which@2.0.2:
     dependencies:

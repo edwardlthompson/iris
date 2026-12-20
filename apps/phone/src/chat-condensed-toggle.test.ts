@@ -1,7 +1,8 @@
+// @vitest-environment happy-dom
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { condenseTurns, renderChat } from "../www/chat-ui.js";
 
 const www = join(dirname(fileURLToPath(import.meta.url)), "..", "www");
@@ -77,14 +78,14 @@ function clickToggle(itemsEl: ReturnType<typeof makeEl>) {
 describe("toggling Condensed On/Off", () => {
   beforeEach(() => {
     // chat-ui.js touches the DOM only inside renderChat, so stubbing here is enough.
-    (globalThis as Record<string, unknown>).document = {
+    vi.stubGlobal("document", {
       createElement: () => makeEl(),
       getElementById: () => null,
-    };
-    (globalThis as Record<string, unknown>).localStorage = {
+    });
+    vi.stubGlobal("localStorage", {
       getItem: () => null,
       setItem: () => {},
-    };
+    });
   });
 
   it("repaints the thread on every toggle even when the item list is unchanged", () => {

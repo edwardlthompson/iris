@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -56,19 +57,20 @@ beforeAll(async () => {
     els[id] = fakeEl();
   }
   const mem = new Map<string, string>();
-  Object.assign(globalThis, {
-    localStorage: {
-      getItem: (k: string) => mem.get(k) ?? null,
-      setItem: (k: string, v: string) => void mem.set(k, v),
-      removeItem: (k: string) => void mem.delete(k),
-    },
-    document: {
-      body,
-      getElementById: (id: string) => els[id] ?? null,
-      querySelector: () => null,
-      addEventListener: () => {},
-    },
-    window: { matchMedia: () => ({ matches: false }), addEventListener: () => {} },
+  vi.stubGlobal("localStorage", {
+    getItem: (k: string) => mem.get(k) ?? null,
+    setItem: (k: string, v: string) => void mem.set(k, v),
+    removeItem: (k: string) => void mem.delete(k),
+  });
+  vi.stubGlobal("document", {
+    body,
+    getElementById: (id: string) => els[id] ?? null,
+    querySelector: () => null,
+    addEventListener: () => {},
+  });
+  vi.stubGlobal("window", {
+    matchMedia: () => ({ matches: false }),
+    addEventListener: () => {},
   });
   shell = (await import("../www/shell.js")) as unknown as Shell;
 });
@@ -77,7 +79,7 @@ describe("dual pane icon", () => {
   it("toggles the chat between single and dual pane, and back to the view it came from", () => {
     shell.setMode("chat");
     shell.toggleDual();
-    expect(shell.getMode()).toEqual({ mode: "pane", side: "files", dual: true });
+    expect(shell.getMode()).toEqual({ mode: "pane", side: "files", dual: true, triple: false });
     expect(body.classes.has("dual-pane")).toBe(true);
     expect(els.tabPane.attrs["aria-pressed"]).toBe("true");
     expect(els.chatView.classes.has("active")).toBe(true);
@@ -91,7 +93,7 @@ describe("dual pane icon", () => {
   it("puts Files beside the chat when toggled from the Bots tab, never Bots or Images", () => {
     shell.setMode("bots");
     shell.toggleDual();
-    expect(shell.getMode()).toEqual({ mode: "pane", side: "files", dual: true });
+    expect(shell.getMode()).toEqual({ mode: "pane", side: "files", dual: true, triple: false });
     expect(body.classes.has("dual-bots")).toBe(false);
     expect(body.classes.has("bots-only")).toBe(false);
     expect(els.chatView.classes.has("active")).toBe(true);
@@ -106,7 +108,7 @@ describe("dual pane icon", () => {
 
   it("never lets setMode('pane', { side: 'bots' }) put Bots in the second column", () => {
     shell.setMode("pane", { side: "bots" });
-    expect(shell.getMode()).toEqual({ mode: "pane", side: "files", dual: true });
+    expect(shell.getMode()).toEqual({ mode: "pane", side: "files", dual: true, triple: false });
     expect(els.paneView.classes.has("active")).toBe(true);
     expect(els.botsView.classes.has("active")).toBe(false);
   });
@@ -116,7 +118,7 @@ describe("dual pane icon", () => {
     shell.toggleDual();
     shell.setMode("bots");
     shell.openCode();
-    expect(shell.getMode()).toEqual({ mode: "pane", side: "files", dual: true });
+    expect(shell.getMode()).toEqual({ mode: "pane", side: "files", dual: true, triple: false });
     expect(els.botsView.classes.has("active")).toBe(false);
     shell.setMode("images");
     shell.openCode();
@@ -177,7 +179,7 @@ describe("dual pane icon", () => {
       html.indexOf("</button>", html.indexOf('id="tabPane"')),
     );
     expect(btn).toMatch(/class="iconTitleBtn paneToggle"/);
-    expect(btn).toMatch(/class="itLabel">Dual pane</);
+    expect(btn).toMatch(/class="itLabel">View</);
     expect(btn).toMatch(/aria-pressed="false"/);
     expect(btn).toMatch(/class="ptSingle"/);
     expect(btn).toMatch(/class="ptDual"/);

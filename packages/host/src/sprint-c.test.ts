@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
 import { buildVisualCron, runStatusBadge } from "../../../apps/phone/www/schedule-nl-ui.js";
 import type { RoutineTrigger } from "./triggers/routines.js";

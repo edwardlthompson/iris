@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
 import { studioDrawerHtml } from "../www/image-studio-ui.js";
 import { GALLERY_MENU_ACTIONS } from "../www/images-gallery-menu.js";

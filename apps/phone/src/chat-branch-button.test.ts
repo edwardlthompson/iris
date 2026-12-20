@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderChat } from "../www/chat-ui.js";
 
 /** Minimal element stand-in: renderChat only needs innerHTML, children and a few DOM methods. */
@@ -51,14 +52,14 @@ const items = [
 
 describe("the branch button on a reply", () => {
   beforeEach(() => {
-    (globalThis as Record<string, unknown>).document = {
+    vi.stubGlobal("document", {
       createElement: () => makeEl(),
       getElementById: () => null,
-    };
-    (globalThis as Record<string, unknown>).localStorage = {
+    });
+    vi.stubGlobal("localStorage", {
       getItem: () => null,
       setItem: () => {},
-    };
+    });
   });
 
   it("is drawn on a reply the host can branch, with the leg and the message id", () => {
