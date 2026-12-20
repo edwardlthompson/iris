@@ -77,7 +77,14 @@ const CATALOG: CatalogSeed[] = [
     source: "ollama",
   },
   // 32B Q4 weights are about 19.9 GB before the context cache, so it needs more than ~20 GB free.
-  { id: "qwen2.5-coder:32b", label: "Qwen 2.5 Coder 32B", vramGb: 22, diskGb: 19.9, baseBackrest: 88.4, source: "ollama" },
+  {
+    id: "qwen2.5-coder:32b",
+    label: "Qwen 2.5 Coder 32B",
+    vramGb: 22,
+    diskGb: 19.9,
+    baseBackrest: 88.4,
+    source: "ollama",
+  },
   {
     id: "qwen3.5:27b",
     label: "Qwen 3.5 27B",
@@ -87,12 +94,54 @@ const CATALOG: CatalogSeed[] = [
     aaKey: "qwen 3 5 27b",
     source: "ollama",
   },
-  { id: "qwen2.5-coder:14b", label: "Qwen 2.5 Coder 14B", vramGb: 12, diskGb: 9.0, baseBackrest: 82.1, source: "ollama" },
-  { id: "deepseek-r1:14b", label: "DeepSeek R1 14B", vramGb: 12, diskGb: 9.0, baseBackrest: 79.5, source: "ollama" },
-  { id: "phi4:14b", label: "Phi-4 14B", vramGb: 11, diskGb: 9.1, baseBackrest: 76.2, source: "ollama" },
-  { id: "gemma3:12b", label: "Gemma 3 12B", vramGb: 10, diskGb: 8.1, baseBackrest: 74.8, source: "ollama" },
-  { id: "qwen2.5-coder:7b", label: "Qwen 2.5 Coder 7B", vramGb: 6.5, diskGb: 4.7, baseBackrest: 71.0, source: "ollama" },
-  { id: "llama3.2:3b", label: "Llama 3.2 3B", vramGb: 3.5, diskGb: 2.0, baseBackrest: 61.5, source: "ollama" },
+  {
+    id: "qwen2.5-coder:14b",
+    label: "Qwen 2.5 Coder 14B",
+    vramGb: 12,
+    diskGb: 9.0,
+    baseBackrest: 82.1,
+    source: "ollama",
+  },
+  {
+    id: "deepseek-r1:14b",
+    label: "DeepSeek R1 14B",
+    vramGb: 12,
+    diskGb: 9.0,
+    baseBackrest: 79.5,
+    source: "ollama",
+  },
+  {
+    id: "phi4:14b",
+    label: "Phi-4 14B",
+    vramGb: 11,
+    diskGb: 9.1,
+    baseBackrest: 76.2,
+    source: "ollama",
+  },
+  {
+    id: "gemma3:12b",
+    label: "Gemma 3 12B",
+    vramGb: 10,
+    diskGb: 8.1,
+    baseBackrest: 74.8,
+    source: "ollama",
+  },
+  {
+    id: "qwen2.5-coder:7b",
+    label: "Qwen 2.5 Coder 7B",
+    vramGb: 6.5,
+    diskGb: 4.7,
+    baseBackrest: 71.0,
+    source: "ollama",
+  },
+  {
+    id: "llama3.2:3b",
+    label: "Llama 3.2 3B",
+    vramGb: 3.5,
+    diskGb: 2.0,
+    baseBackrest: 61.5,
+    source: "ollama",
+  },
   // Uncensored & Abliterated models (always surface the top feasible one even if unrated on AA).
   {
     id: "hf.co/aimlapi/NemoChonk-Nano-95B-A7B-Uncensored-GGUF",
@@ -143,7 +192,10 @@ const CATALOG: CatalogSeed[] = [
 
 /** Look up catalog metadata for an installed Ollama / HF GGUF model tag. */
 export function findLocalCatalogEntry(tag: string): CatalogSeed | undefined {
-  const clean = tag.trim().toLowerCase().replace(/:latest$/, "");
+  const clean = tag
+    .trim()
+    .toLowerCase()
+    .replace(/:latest$/, "");
   return CATALOG.find(
     (m) =>
       m.id.toLowerCase() === clean ||
@@ -189,10 +241,11 @@ export function listFeasibleLocalModels(
     const sb = Object.entries(scores || {}).find(([k]) => k.includes(m.id))?.[1];
     const rate = sb?.passRate ?? (sb?.runs ? (sb.passes || 0) / sb.runs : undefined);
     const aaScore =
-      (m.aaKey && aaCodingScores ? aaCodingScores[m.aaKey] : undefined) ?? m.fallbackAaScore ?? null;
+      (m.aaKey && aaCodingScores ? aaCodingScores[m.aaKey] : undefined) ??
+      m.fallbackAaScore ??
+      null;
     // Live AA coding score outranks static Backrest estimates when both exist, while keeping Backrest scale for unrated models.
-    const backrestScore =
-      rate != null ? Number((rate * 100).toFixed(1)) : m.baseBackrest;
+    const backrestScore = rate != null ? Number((rate * 100).toFixed(1)) : m.baseBackrest;
     return {
       id: m.id,
       label: m.label,

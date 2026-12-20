@@ -41,7 +41,12 @@ describe("Sprint E (Image generator)", () => {
     const typo = detectTypographyRoute('a poster with "OPEN"');
     expect(typo.hasText).toBe(true);
     expect(typo.recommendedModel).toBe("openai/gpt-image-1");
-    const up = buildCreativeUpscalePayload({ imageId: "img-1", creativity: 0.5, hdr: 0.4, resemblance: 0.8 });
+    const up = buildCreativeUpscalePayload({
+      imageId: "img-1",
+      creativity: 0.5,
+      hdr: 0.4,
+      resemblance: 0.8,
+    });
     expect(up.denoisingStrength).toBe(0.5);
   });
 

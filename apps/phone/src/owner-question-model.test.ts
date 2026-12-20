@@ -32,7 +32,11 @@ describe("owner questions (A-036)", () => {
   });
 
   it("answers with the approval message that Allow and Deny use", () => {
-    expect(ownerAnswerMessage(question, "No")).toEqual({ type: "approval", id: "q1", decision: "No" });
+    expect(ownerAnswerMessage(question, "No")).toEqual({
+      type: "approval",
+      id: "q1",
+      decision: "No",
+    });
   });
 
   it("escapes the question on the sheet, so it is never read as markup", () => {

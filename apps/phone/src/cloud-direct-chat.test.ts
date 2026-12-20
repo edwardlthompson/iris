@@ -34,8 +34,22 @@ describe("cloud-direct-chat (BUILD_PLAN #26)", () => {
 
   it("queues and clears offline cloud turns for host sync", () => {
     const s = memStorage();
-    appendOfflineCloudTurn(s, { id: "a", prompt: "hi", reply: "yo", provider: "venice", model: "m", ts: 1 });
-    appendOfflineCloudTurn(s, { id: "b", prompt: "h2", reply: "y2", provider: "venice", model: "m", ts: 2 });
+    appendOfflineCloudTurn(s, {
+      id: "a",
+      prompt: "hi",
+      reply: "yo",
+      provider: "venice",
+      model: "m",
+      ts: 1,
+    });
+    appendOfflineCloudTurn(s, {
+      id: "b",
+      prompt: "h2",
+      reply: "y2",
+      provider: "venice",
+      model: "m",
+      ts: 2,
+    });
     expect(loadOfflineCloudQueue(s).map((t: { id: string }) => t.id)).toEqual(["a", "b"]);
     clearSyncedOfflineTurns(s, ["a"]);
     expect(loadOfflineCloudQueue(s).map((t: { id: string }) => t.id)).toEqual(["b"]);
@@ -45,7 +59,13 @@ describe("cloud-direct-chat (BUILD_PLAN #26)", () => {
     const keys = { venice: "vn-k", anthropic: "ant-k" };
     expect(pickDirectProvider(keys, "claude-3-5")?.provider).toBe("anthropic");
     expect(pickDirectProvider(keys, "")?.provider).toBe("venice");
-    const msgs = buildDirectMessages([{ role: "user", text: "prev" }, { role: "assistant", text: "ok" }], "next");
+    const msgs = buildDirectMessages(
+      [
+        { role: "user", text: "prev" },
+        { role: "assistant", text: "ok" },
+      ],
+      "next",
+    );
     expect(msgs).toHaveLength(3);
     const out = await sendDirectCloudChatClient({
       keys,

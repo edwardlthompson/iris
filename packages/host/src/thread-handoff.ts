@@ -74,7 +74,10 @@ export type RepoChatState = { activeChatId?: string | null; since?: number };
 
 export function readRepoChatState(repoPath: string): RepoChatState | null {
   try {
-    const all = JSON.parse(readFileSync(repoChatStateFile(), "utf8")) as Record<string, RepoChatState>;
+    const all = JSON.parse(readFileSync(repoChatStateFile(), "utf8")) as Record<
+      string,
+      RepoChatState
+    >;
     return all?.[repoStateKey(repoPath)] ?? null;
   } catch {
     return null;

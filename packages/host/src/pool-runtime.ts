@@ -49,7 +49,11 @@ import {
 } from "./pool-tool-repair.js";
 import { formatUserProfilePrompt, learnFromUserMessage } from "./user-profile.js";
 import { checkFileGuard, recordFileRead } from "./pool-rules.js";
-import { commandGuardReason, deleteFileGuardReason, writeFileGuardReason } from "./pool-guard-commands.js";
+import {
+  commandGuardReason,
+  deleteFileGuardReason,
+  writeFileGuardReason,
+} from "./pool-guard-commands.js";
 import { unnamedControlFileReason } from "./pool-guard-control.js";
 import { checkClaims, type GuardEntry } from "./pool-guard-evidence.js";
 import { GUARDIAN_RULES } from "./pool-guard-intent.js";
@@ -614,14 +618,24 @@ export async function runPoolTurn(
 }> {
   const isOllama = (modelId || "").trim().startsWith("ollama:");
   const cfg = isOllama
-    ? { enabled: true, proxyUrl: process.env.OLLAMA_HOST || "http://127.0.0.1:11434", monthlyCapUsd: 0 }
+    ? {
+        enabled: true,
+        proxyUrl: process.env.OLLAMA_HOST || "http://127.0.0.1:11434",
+        monthlyCapUsd: 0,
+      }
     : readPoolConfig();
   if (!cfg || cfg.enabled === false) throw new Error("LiteLLM pool is not configured");
   const base = (cfg.proxyUrl || "http://127.0.0.1:4000").replace(/\/$/, "");
   const key = isOllama ? "ollama" : readPoolMasterKey();
   const rawModel = (modelId || "").replace(/^(?:pool|ollama):/, "").trim();
   const status = isOllama
-    ? { enabled: true, proxyUrl: base, monthlyCapUsd: 0, defaultModel: rawModel, models: [rawModel] }
+    ? {
+        enabled: true,
+        proxyUrl: base,
+        monthlyCapUsd: 0,
+        defaultModel: rawModel,
+        models: [rawModel],
+      }
     : await probePoolStatus();
   const validModelId = rawModel && rawModel !== "default" && !/\s/.test(rawModel);
   let model = validModelId ? rawModel : status.defaultModel || status.models[0] || "venice/default";
@@ -1041,10 +1055,15 @@ export async function runPoolTurn(
         failed: true,
       };
     }
-    const rulePolicy = ruled ? evaluateToolPolicy(name, toolRuleTarget(name, args), workRoot) : null;
+    const rulePolicy = ruled
+      ? evaluateToolPolicy(name, toolRuleTarget(name, args), workRoot)
+      : null;
     if (rulePolicy?.decision === "deny") {
       steps.push(`${name}: refused by rule`);
-      opts?.onEvent?.({ kind: "note", text: `${name} was refused by a rule in .iris/permissions.json.` });
+      opts?.onEvent?.({
+        kind: "note",
+        text: `${name} was refused by a rule in .iris/permissions.json.`,
+      });
       return { id: call.id, result: `Rejected: ${rulePolicy.reason}`, failed: true };
     }
     if (ruled) {
@@ -1055,7 +1074,11 @@ export async function runPoolTurn(
       );
       if (hook.blocked) {
         steps.push(`${name}: blocked by hook`);
-        return { id: call.id, result: `Blocked by PreToolUse hook: ${hook.message || "policy"}`, failed: true };
+        return {
+          id: call.id,
+          result: `Blocked by PreToolUse hook: ${hook.message || "policy"}`,
+          failed: true,
+        };
       }
       if (hook.updatedArgs) Object.assign(args, hook.updatedArgs);
       if (hook.additionalContext) {
@@ -1320,7 +1343,8 @@ export async function runPoolTurn(
       const delAbs = resolve(writeRoot, target);
       const deleteWhy = deleteFileGuardReason(target, {
         createdThisRun:
-          createdThisRun.has(delAbs) || !(await protectedNames(writeRoot)).has(path.basename(target).toLowerCase()),
+          createdThisRun.has(delAbs) ||
+          !(await protectedNames(writeRoot)).has(path.basename(target).toLowerCase()),
       });
       if (deleteWhy) {
         steps.push(`delete_file: refused, ${target.slice(0, 120)}`);
@@ -1424,15 +1448,17 @@ export async function runPoolTurn(
       steps.push(`ast_rewrite: ${astPath}`);
     } else if (name === "git_helper") {
       const action = String(args.action || "conflicts") as
-        | "commit"
-        | "create_pr"
-        | "create_mr"
-        | "conflicts"
-        | "review_comments";
+        "commit" | "create_pr" | "create_mr" | "conflicts" | "review_comments";
       opts?.onEvent?.({ kind: "tool", name: "git_helper", detail: action });
       result = await runGitHelper(
         action,
-        args as unknown as { message?: string; title?: string; body?: string; files?: string[]; targetBranch?: string },
+        args as unknown as {
+          message?: string;
+          title?: string;
+          body?: string;
+          files?: string[];
+          targetBranch?: string;
+        },
         workRoot,
       ).catch((e) => `git_helper failed: ${e instanceof Error ? e.message : String(e)}`);
       steps.push(`git_helper: ${action}`);
@@ -1622,7 +1648,10 @@ export async function runPoolTurn(
       opts?.onEvent?.({
         kind: "tool",
         name: "shell_session",
-        detail: act === "start" ? `start: ${String(args.command || "").slice(0, 200)}` : `${act} ${sid}`.trim(),
+        detail:
+          act === "start"
+            ? `start: ${String(args.command || "").slice(0, 200)}`
+            : `${act} ${sid}`.trim(),
       });
       if (act === "start") {
         const cmd = String(args.command || "");
@@ -1702,44 +1731,44 @@ export async function runPoolTurn(
             i: number,
             counted: boolean,
           ): Promise<string> => {
-              const spec = resolveSubagentRole(t.role, i);
-              const role = spec.label;
-              const subPrompt = `Role: ${role}${spec.guide ? ` (${spec.guide})` : ""}\n\n${String(t.prompt || "")}`;
-              const useWt = Boolean(t.worktree ?? parsed.worktree);
-              // A worker works in the same folder as the turn that started it, unless it has its own worktree.
-              const execSub = async (subCwd?: string) =>
-                runPoolTurn(subPrompt, t.model || model, {
-                  turbo: opts?.turbo,
-                  depth: depth + 1,
-                  approval: opts?.approval,
-                  cwd: subCwd ?? workRoot,
-                  readOnly: spec.readOnly,
-                  peerBus,
-                  peerRole: role,
-                  onApproval: approve,
-                  onEvent: (ev) => {
-                    if (ev.kind === "tool" || ev.kind === "edit") {
-                      opts?.onEvent?.({ ...ev, detail: `[${role}] ${String(ev.detail || "")}` });
-                    }
-                  },
+            const spec = resolveSubagentRole(t.role, i);
+            const role = spec.label;
+            const subPrompt = `Role: ${role}${spec.guide ? ` (${spec.guide})` : ""}\n\n${String(t.prompt || "")}`;
+            const useWt = Boolean(t.worktree ?? parsed.worktree);
+            // A worker works in the same folder as the turn that started it, unless it has its own worktree.
+            const execSub = async (subCwd?: string) =>
+              runPoolTurn(subPrompt, t.model || model, {
+                turbo: opts?.turbo,
+                depth: depth + 1,
+                approval: opts?.approval,
+                cwd: subCwd ?? workRoot,
+                readOnly: spec.readOnly,
+                peerBus,
+                peerRole: role,
+                onApproval: approve,
+                onEvent: (ev) => {
+                  if (ev.kind === "tool" || ev.kind === "edit") {
+                    opts?.onEvent?.({ ...ev, detail: `[${role}] ${String(ev.detail || "")}` });
+                  }
+                },
+              });
+            try {
+              if (useWt) {
+                const wt = await withTempWorktree((wtPath) => execSub(wtPath), workRoot);
+                if (counted) addUsage(wt.result.usage);
+                opts?.onEvent?.({
+                  kind: "note",
+                  text: `Subagent [${role}] finished (${wt.result.steps.length} steps, isolated worktree)`,
                 });
-              try {
-                if (useWt) {
-                  const wt = await withTempWorktree((wtPath) => execSub(wtPath), workRoot);
-                  if (counted) addUsage(wt.result.usage);
-                  opts?.onEvent?.({
-                    kind: "note",
-                    text: `Subagent [${role}] finished (${wt.result.steps.length} steps, isolated worktree)`,
-                  });
-                  const diffPart = wt.diff ? `\n\`\`\`diff\n${wt.diff}\n\`\`\`` : "";
-                  return `### Subagent: ${role} (${wt.result.model}, isolated worktree)\n${wt.result.text}${diffPart}`;
-                }
-                const sub = await execSub(undefined);
-                if (counted) addUsage(sub.usage);
-                return `### Subagent: ${role} (${sub.model})\n${sub.text}`;
-              } catch (err) {
-                return `### Subagent: ${role} (error)\n${err instanceof Error ? err.message : String(err)}`;
+                const diffPart = wt.diff ? `\n\`\`\`diff\n${wt.diff}\n\`\`\`` : "";
+                return `### Subagent: ${role} (${wt.result.model}, isolated worktree)\n${wt.result.text}${diffPart}`;
               }
+              const sub = await execSub(undefined);
+              if (counted) addUsage(sub.usage);
+              return `### Subagent: ${role} (${sub.model})\n${sub.text}`;
+            } catch (err) {
+              return `### Subagent: ${role} (error)\n${err instanceof Error ? err.message : String(err)}`;
+            }
           };
           if (parsed.background === true) {
             // The workers run on after this turn returns. Each id is checked with subagent_status (A-043).
@@ -1775,7 +1804,9 @@ export async function runPoolTurn(
           result = `Sent message to ${to}.`;
         }
       } else {
-        const mine = bus.filter((m) => m.to.toLowerCase() === "all" || m.to.toLowerCase() === myRole.toLowerCase());
+        const mine = bus.filter(
+          (m) => m.to.toLowerCase() === "all" || m.to.toLowerCase() === myRole.toLowerCase(),
+        );
         result = mine.length
           ? mine.map((m) => `[${m.from} -> ${m.to}] ${m.text}`).join("\n")
           : "No messages.";
@@ -1793,7 +1824,8 @@ export async function runPoolTurn(
         workRoot,
       );
       if (typeof postHook.updatedOutput === "string") result = postHook.updatedOutput;
-      if (postHook.additionalContext) result = `${result}\n[Hook context] ${postHook.additionalContext}`;
+      if (postHook.additionalContext)
+        result = `${result}\n[Hook context] ${postHook.additionalContext}`;
     }
     return { id: call.id, result, failed };
   };
@@ -2009,7 +2041,7 @@ export async function runPoolTurn(
           verifiedAtStep !== steps.length
         ) {
           verifyRounds += 1;
-          const v = await (opts?.verify ?? runAutoVerify)([...modifiedPaths], workRoot) as {
+          const v = (await (opts?.verify ?? runAutoVerify)([...modifiedPaths], workRoot)) as {
             ran: boolean;
             ok: boolean;
             command: string | null;
@@ -2273,7 +2305,9 @@ export async function runPoolTurn(
           });
           continue;
         }
-        const guardNote = claims.length ? `\n\nGuardian note: ${claims.map((v) => v.message).join(" ")}` : "";
+        const guardNote = claims.length
+          ? `\n\nGuardian note: ${claims.map((v) => v.message).join(" ")}`
+          : "";
         const finalText = [replyBody, imageNote].filter(Boolean).join("\n") + guardNote;
         saveSessionTurn(opts?.chatKey, ask, finalText);
         recordRoutingSavings(lastModel, usage.costUsd, usage.outputTokens);
@@ -2341,7 +2375,12 @@ export async function runPoolTurn(
       outcomes.forEach((o, idx) => {
         const call = calls[idx];
         if (!call) return;
-        for (const entry of ledgerEntries(guardLedger.length + 1, call.function?.name || "", call.function?.arguments, o)) {
+        for (const entry of ledgerEntries(
+          guardLedger.length + 1,
+          call.function?.name || "",
+          call.function?.arguments,
+          o,
+        )) {
           guardLedger.push(entry);
         }
       });
@@ -2349,7 +2388,12 @@ export async function runPoolTurn(
       outcomes.forEach((o, idx) => {
         const call = calls[idx];
         if (!call) return;
-        o.result += repeatedFailureNote(repeatCounts, call.function?.name || "", call.function?.arguments, o.failed === true);
+        o.result += repeatedFailureNote(
+          repeatCounts,
+          call.function?.name || "",
+          call.function?.arguments,
+          o.failed === true,
+        );
       });
       if (opts?.chatOnly && step >= 3 && modifiedPaths.size === 0 && otherRepoEdits.size === 0) {
         messages.push(
@@ -2443,10 +2487,12 @@ export async function runPoolTurn(
         }
         messages.push({
           role: "user",
-          content:
-            `READ-LOOP BREAKER: You have spent ${consecutiveReadSteps} consecutive steps reading without editing any files. Stop reading—apply your next edit_file, write_file, or propose_command NOW.`,
+          content: `READ-LOOP BREAKER: You have spent ${consecutiveReadSteps} consecutive steps reading without editing any files. Stop reading—apply your next edit_file, write_file, or propose_command NOW.`,
         });
-      } else if (!opts?.chatOnly && consecutiveReadSteps === Math.floor((readWarnAt + readBreakAt) / 2)) {
+      } else if (
+        !opts?.chatOnly &&
+        consecutiveReadSteps === Math.floor((readWarnAt + readBreakAt) / 2)
+      ) {
         messages.push({
           role: "user",
           content:
@@ -2459,8 +2505,7 @@ export async function runPoolTurn(
         });
         messages.push({
           role: "user",
-          content:
-            `READ-LOOP BREAKER TRIGGERED: ${consecutiveReadSteps} consecutive read-only steps with zero edits. Stop calling tools and summarize what you found and what blocked editing.`,
+          content: `READ-LOOP BREAKER TRIGGERED: ${consecutiveReadSteps} consecutive read-only steps with zero edits. Stop calling tools and summarize what you found and what blocked editing.`,
         });
         break;
       }
@@ -2546,7 +2591,9 @@ export async function runPoolTurn(
       ? `Reached the ${maxSteps}-step limit after ${steps.length} tool steps: ${steps.slice(-5).join("; ")}.`
       : "Could not finish that edit. No patch was applied.";
     const endClaims = checkClaims(summaryText, guardLedger);
-    const endNote = endClaims.length ? `\n\nGuardian note: ${endClaims.map((v) => v.message).join(" ")}` : "";
+    const endNote = endClaims.length
+      ? `\n\nGuardian note: ${endClaims.map((v) => v.message).join(" ")}`
+      : "";
     const finalText = [summaryText || fallback, imageNote].filter(Boolean).join("\n") + endNote;
     saveSessionTurn(opts?.chatKey, ask, finalText);
     // The Stop hook runs once the main turn is done. It cannot change the answer (A-080).

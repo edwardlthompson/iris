@@ -99,14 +99,21 @@ export function applyOfflineCloudTurns(
       typeof turn.model === "string" && turn.model.trim()
         ? `${turn.provider || "cloud"}/${turn.model.trim()}`
         : turn.provider || "cloud";
-    const startedAt = typeof turn.ts === "number" && Number.isFinite(turn.ts) ? turn.ts : Date.now();
+    const startedAt =
+      typeof turn.ts === "number" && Number.isFinite(turn.ts) ? turn.ts : Date.now();
     deps.rememberTurn("pool", prompt, reply, {
       startedAt,
       model,
       ...(turn.chatId ? { chatId: turn.chatId } : {}),
     });
-    const usd = typeof turn.costUsd === "number" && Number.isFinite(turn.costUsd) ? Math.max(0, turn.costUsd) : 0;
-    const tokens = typeof turn.tokens === "number" && Number.isFinite(turn.tokens) ? Math.max(0, turn.tokens) : 0;
+    const usd =
+      typeof turn.costUsd === "number" && Number.isFinite(turn.costUsd)
+        ? Math.max(0, turn.costUsd)
+        : 0;
+    const tokens =
+      typeof turn.tokens === "number" && Number.isFinite(turn.tokens)
+        ? Math.max(0, turn.tokens)
+        : 0;
     if (usd > 0 || tokens > 0) {
       deps.recordSpend({ usd, tokens, model });
     }

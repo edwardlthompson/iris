@@ -23,7 +23,16 @@ export type RoutineTrigger =
   | { kind: "email"; query?: string }
   | { kind: "calendar"; icsUrl: string; leadMinutes?: number; match?: string };
 
-export type RunTrigger = "schedule" | "watch" | "github" | "file_change" | "webhook" | "git" | "email" | "calendar" | "manual";
+export type RunTrigger =
+  | "schedule"
+  | "watch"
+  | "github"
+  | "file_change"
+  | "webhook"
+  | "git"
+  | "email"
+  | "calendar"
+  | "manual";
 
 export type RunRecord = {
   at: number;
@@ -79,7 +88,8 @@ export function checkRoutineInput(input: RoutineInput): string | null {
   if (trigger.kind === "calendar") {
     return trigger.icsUrl.trim() ? null : "Calendar trigger needs an ICS URL or file path.";
   }
-  if (trigger.kind === "file_change") return trigger.path.trim() ? null : "File change trigger needs a path.";
+  if (trigger.kind === "file_change")
+    return trigger.path.trim() ? null : "File change trigger needs a path.";
   if (trigger.kind === "webhook" || trigger.kind === "git" || trigger.kind === "email") return null;
   if (!GITHUB_FILTERS.includes(trigger.filter)) {
     return "The GitHub filter must be any, pr, issue or mention.";

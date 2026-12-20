@@ -36,8 +36,10 @@ interface EncryptedEnvelope {
 
 const SECRET_RE = /\b(sk-[A-Za-z0-9_-]{12,}|ghp_[A-Za-z0-9]{12,}|Bearer\s+\S+|API_KEY\s*=)/i;
 const PROFANITY_RE = /\b(fuck|shit|damn|hell|ass|crap|bitch|bullshit|wtf)\b/i;
-const WARM_RE = /\b(love|thank you|thanks|appreciate|please|kind|awesome|great job|buddy|friend|partner)\b/i;
-const BOSSY_RE = /\b(just do it|shut up|don't ask|do as i say|now|hurry|slave|subordinate|obey|stop talking)\b/i;
+const WARM_RE =
+  /\b(love|thank you|thanks|appreciate|please|kind|awesome|great job|buddy|friend|partner)\b/i;
+const BOSSY_RE =
+  /\b(just do it|shut up|don't ask|do as i say|now|hurry|slave|subordinate|obey|stop talking)\b/i;
 
 function irisHome(): string {
   return process.env.IRIS_HOME || join(homedir(), ".iris");
@@ -243,7 +245,11 @@ export function learnFromUserMessage(text: string, userId = "default"): boolean 
     }
   }
 
-  if (/\b(my baby|my kids?|my wife|my husband|my family|commute|sleep|morning|schedule|thunderbird|android|phone|desktop)\b/i.test(raw)) {
+  if (
+    /\b(my baby|my kids?|my wife|my husband|my family|commute|sleep|morning|schedule|thunderbird|android|phone|desktop)\b/i.test(
+      raw,
+    )
+  ) {
     for (const sent of raw.split(/(?<=[.!?])\s+/)) {
       if (/\b(my baby|my kids?|my family|thunderbird|android|morning|schedule)\b/i.test(sent)) {
         if (pushUnique(profile.roleAndLife, sent)) changed = true;
@@ -251,9 +257,17 @@ export function learnFromUserMessage(text: string, userId = "default"): boolean 
     }
   }
 
-  if (/\b(i prefer|i want|i like|i hate|leave the human|autonomous|yolo|friendly|personal|magic|concise|without asking|mirror)\b/i.test(raw)) {
+  if (
+    /\b(i prefer|i want|i like|i hate|leave the human|autonomous|yolo|friendly|personal|magic|concise|without asking|mirror)\b/i.test(
+      raw,
+    )
+  ) {
     for (const sent of raw.split(/(?<=[.!?])\s+/)) {
-      if (/\b(i prefer|i want|leave the human|autonomous|friendly|personal|concise|without asking|mirror)\b/i.test(sent)) {
+      if (
+        /\b(i prefer|i want|leave the human|autonomous|friendly|personal|concise|without asking|mirror)\b/i.test(
+          sent,
+        )
+      ) {
         if (pushUnique(profile.interactionStyle, sent)) changed = true;
       }
     }
@@ -282,7 +296,11 @@ export function applyUserProfileUpdate(
     profile.displayName = args.displayName.trim().slice(0, 60);
     changes.push(`displayName=${profile.displayName}`);
   }
-  if (args.mirrorMode === "professional" || args.mirrorMode === "mirror" || args.mirrorMode === "unfiltered") {
+  if (
+    args.mirrorMode === "professional" ||
+    args.mirrorMode === "mirror" ||
+    args.mirrorMode === "unfiltered"
+  ) {
     profile.mirrorMode = args.mirrorMode;
     changes.push(`mirrorMode=${profile.mirrorMode}`);
   }
@@ -318,7 +336,8 @@ export function formatUserProfilePrompt(
 ): string {
   const p = readEncryptedUserProfile(userId);
   const hour = typeof opts.hour === "number" ? opts.hour : new Date().getHours();
-  const timeBand = hour >= 5 && hour < 12 ? "morning" : hour >= 12 && hour < 21 ? "daytime" : "late_night";
+  const timeBand =
+    hour >= 5 && hour < 12 ? "morning" : hour >= 12 && hour < 21 ? "daytime" : "late_night";
 
   let toneRule =
     "Mirror the user's personality and communication style naturally so Iris feels like a perceptive partner, not a cold tool.";
@@ -331,7 +350,10 @@ export function formatUserProfilePrompt(
     toneRule =
       "The user interacts with warmth and kindness—respond in kind with genuine warmth, attentiveness, and helpfulness while staying sharp and practical.";
   }
-  if (p.mirrorMode !== "professional" && (p.mirrorMode === "unfiltered" || p.styleFingerprint.profanityAllowed)) {
+  if (
+    p.mirrorMode !== "professional" &&
+    (p.mirrorMode === "unfiltered" || p.styleFingerprint.profanityAllowed)
+  ) {
     toneRule += " Light casual profanity/banter is welcomed to match their vibe.";
   }
 
@@ -360,13 +382,17 @@ export function formatUserProfilePrompt(
     "Proactive magic: Connect dots across the user's life and coding goals, anticipate helpful next steps, and occasionally surface one unexpected, genuinely useful shortcut or insight based on their profile.",
   ];
   if (p.displayName) lines.push(`User: ${p.displayName}`);
-  if (p.roleAndLife.length) lines.push(`Life & daily context:\n- ${p.roleAndLife.slice(-8).join("\n- ")}`);
+  if (p.roleAndLife.length)
+    lines.push(`Life & daily context:\n- ${p.roleAndLife.slice(-8).join("\n- ")}`);
   if (p.interactionStyle.length)
     lines.push(`Interaction & workflow style:\n- ${p.interactionStyle.slice(-8).join("\n- ")}`);
   if (p.codingGoals.length)
     lines.push(`App vision & coding goals:\n- ${p.codingGoals.slice(-8).join("\n- ")}`);
   if (topPatterns.length)
-    lines.push(`Observed frequent workflows (consider suggesting 1-tap automations): ${topPatterns.join(", ")}`);
-  if (p.notes.length) lines.push(`Additional remembered notes:\n- ${p.notes.slice(-8).join("\n- ")}`);
+    lines.push(
+      `Observed frequent workflows (consider suggesting 1-tap automations): ${topPatterns.join(", ")}`,
+    );
+  if (p.notes.length)
+    lines.push(`Additional remembered notes:\n- ${p.notes.slice(-8).join("\n- ")}`);
   return lines.join("\n");
 }

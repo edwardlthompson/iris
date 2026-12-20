@@ -18,7 +18,9 @@ describe("notion connector", () => {
         { status: 200 },
       );
     const hits = await notionSearch({ token: "ntn_test", query: "Roadmap", fetch: fakeFetch });
-    expect(hits).toEqual([{ id: "pg-1", object: "page", title: "Roadmap", url: "https://notion.so/pg-1" }]);
+    expect(hits).toEqual([
+      { id: "pg-1", object: "page", title: "Roadmap", url: "https://notion.so/pg-1" },
+    ]);
   });
 
   it("reads blocks and appends text to a page", async () => {
@@ -38,7 +40,12 @@ describe("notion connector", () => {
     };
     const text = await notionReadPage({ token: "ntn_test", pageId: "pg-1", fetch: fakeFetch });
     expect(text).toBe("Notes\nFirst line");
-    const appended = await notionAppendPage({ token: "ntn_test", pageId: "pg-1", text: "Hello", fetch: fakeFetch });
+    const appended = await notionAppendPage({
+      token: "ntn_test",
+      pageId: "pg-1",
+      text: "Hello",
+      fetch: fakeFetch,
+    });
     expect(appended.blockCount).toBe(1);
   });
 });

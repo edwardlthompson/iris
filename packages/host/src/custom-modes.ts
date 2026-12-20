@@ -37,7 +37,9 @@ export function saveCustomMode(input: {
   const id = input.id || `mode-${Date.now().toString(36)}`;
   const next: CustomMode = {
     id,
-    name: String(input.name || "Custom Mode").trim().slice(0, 60),
+    name: String(input.name || "Custom Mode")
+      .trim()
+      .slice(0, 60),
     systemPrompt: String(input.systemPrompt || "").slice(0, 4000),
     allowedTools: Array.isArray(input.allowedTools) ? input.allowedTools.map(String) : [],
     updatedAt: Date.now(),

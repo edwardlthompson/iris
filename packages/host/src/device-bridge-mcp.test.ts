@@ -31,7 +31,11 @@ describe("device bridge MCP server", () => {
         jsonrpc: "2.0",
         id: 1,
         method: "initialize",
-        params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "t", version: "0" } },
+        params: {
+          protocolVersion: "2024-11-05",
+          capabilities: {},
+          clientInfo: { name: "t", version: "0" },
+        },
       },
       { dir, timeoutMs: 500, pollMs: 10 },
     );
@@ -41,7 +45,10 @@ describe("device bridge MCP server", () => {
   });
 
   it("lists device_action with its actions and targets", async () => {
-    const r = await handleMcpMessage({ jsonrpc: "2.0", id: 2, method: "tools/list" }, { dir, timeoutMs: 500, pollMs: 10 });
+    const r = await handleMcpMessage(
+      { jsonrpc: "2.0", id: 2, method: "tools/list" },
+      { dir, timeoutMs: 500, pollMs: 10 },
+    );
     const tool = r.result.tools.find((t: { name: string }) => t.name === "device_action");
     expect(tool).toBeDefined();
     expect(tool.inputSchema.required).toEqual(["action"]);
@@ -55,13 +62,19 @@ describe("device bridge MCP server", () => {
         jsonrpc: "2.0",
         id: 3,
         method: "tools/call",
-        params: { name: "device_action", arguments: { action: "node_capabilities", target: "desktop" } },
+        params: {
+          name: "device_action",
+          arguments: { action: "node_capabilities", target: "desktop" },
+        },
       },
       { dir, timeoutMs: 2_000, pollMs: 10 },
     );
     const req = await waitForRequest(dir);
     const id = req.slice("req-".length, -".json".length);
-    writeFileSync(join(dir, `res-${id}.tmp`), JSON.stringify({ ok: true, data: "desktop: Iris 1.1.1" }));
+    writeFileSync(
+      join(dir, `res-${id}.tmp`),
+      JSON.stringify({ ok: true, data: "desktop: Iris 1.1.1" }),
+    );
     renameSync(join(dir, `res-${id}.tmp`), join(dir, `res-${id}.json`));
     const r = await pending;
     expect(r.result.isError).toBeFalsy();
@@ -71,7 +84,12 @@ describe("device bridge MCP server", () => {
 
   it("refuses an unknown action without writing a request", async () => {
     const r = await handleMcpMessage(
-      { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "device_action", arguments: { action: "format_disk" } } },
+      {
+        jsonrpc: "2.0",
+        id: 4,
+        method: "tools/call",
+        params: { name: "device_action", arguments: { action: "format_disk" } },
+      },
       { dir, timeoutMs: 500, pollMs: 10 },
     );
     expect(r.result.isError).toBe(true);
@@ -84,7 +102,10 @@ describe("device bridge MCP server", () => {
         jsonrpc: "2.0",
         id: 5,
         method: "tools/call",
-        params: { name: "device_action", arguments: { action: "node_capabilities", target: "desktop" } },
+        params: {
+          name: "device_action",
+          arguments: { action: "node_capabilities", target: "desktop" },
+        },
       },
       { dir, timeoutMs: 100, pollMs: 10 },
     );
@@ -94,6 +115,8 @@ describe("device bridge MCP server", () => {
   });
 
   it("sends no response to a notification", async () => {
-    expect(await handleMcpMessage({ jsonrpc: "2.0", method: "notifications/initialized" }, { dir })).toBeNull();
+    expect(
+      await handleMcpMessage({ jsonrpc: "2.0", method: "notifications/initialized" }, { dir }),
+    ).toBeNull();
   });
 });

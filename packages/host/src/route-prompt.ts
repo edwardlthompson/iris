@@ -156,7 +156,9 @@ export function explainRungs(x: RungExplainInput): string[] {
     why = "best match for this task";
   }
   const rungLabel = `rung ${x.picked.index + 1} of ${x.fundedCount}`;
-  return [`Using ${x.picked.label} (${rungLabel} · ${usd(x.picked.price)} · ${tierLabel}) — ${why}.`];
+  return [
+    `Using ${x.picked.label} (${rungLabel} · ${usd(x.picked.price)} · ${tierLabel}) — ${why}.`,
+  ];
 }
 
 /** A rung candidate that still carries the ladder model it was built from. */

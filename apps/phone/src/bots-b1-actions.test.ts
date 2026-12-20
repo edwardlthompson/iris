@@ -19,14 +19,22 @@ describe("B-004, B-005, B-008, B-003, B-007, B-018, B-063, B-029 bot thread acti
   });
 
   it("B-005: renders Stop button inside live reply card", () => {
-    const html = liveHtml({ phase: "writing", since: 1000, text: "Working", model: "haiku", thinking: "" }, bot, 3000);
+    const html = liveHtml(
+      { phase: "writing", since: 1000, text: "Working", model: "haiku", thinking: "" },
+      bot,
+      3000,
+    );
     expect(html).toContain('data-bt="stop"');
     expect(html).toContain("Stop</button>");
   });
 
   it("B-008: renders follow-up chips only when isLatestBot is true", () => {
-    const older = messageHtml({ role: "bot", text: "Older", ok: true }, 1, bot, null, { isLatestBot: false });
-    const latest = messageHtml({ role: "bot", text: "Latest", ok: true }, 2, bot, null, { isLatestBot: true });
+    const older = messageHtml({ role: "bot", text: "Older", ok: true }, 1, bot, null, {
+      isLatestBot: false,
+    });
+    const latest = messageHtml({ role: "bot", text: "Latest", ok: true }, 2, bot, null, {
+      isLatestBot: true,
+    });
     expect(older).not.toContain('data-bt="followup"');
     expect(latest).toContain('data-bt="followup"');
     expect(latest).toContain("Simplify");
@@ -67,14 +75,20 @@ describe("B-004, B-005, B-008, B-003, B-007, B-018, B-063, B-029 bot thread acti
       "topic",
       "audience",
     ]);
-    expect(fillTemplateVars("Summarize {{topic}} for {{ audience }}", { topic: "AI", audience: "devs" })).toBe(
-      "Summarize AI for devs",
-    );
+    expect(
+      fillTemplateVars("Summarize {{topic}} for {{ audience }}", { topic: "AI", audience: "devs" }),
+    ).toBe("Summarize AI for devs");
   });
 
   it("B-044: renders search focus options in bot form", async () => {
     const { renderBotForm } = await import("../www/bots-tab-form.js");
-    const html = renderBotForm({ isNew: true, bot: { name: "Test", searchFocus: "academic" } }, [], [], [], []);
+    const html = renderBotForm(
+      { isNew: true, bot: { name: "Test", searchFocus: "academic" } },
+      [],
+      [],
+      [],
+      [],
+    );
     expect(html).toContain('id="btSearchFocus"');
     expect(html).toContain('<option value="academic" selected>');
   });
@@ -107,13 +121,21 @@ describe("B-004, B-005, B-008, B-003, B-007, B-018, B-063, B-029 bot thread acti
 
   it("B-001: renders live streaming bot reply with incremental markdown", async () => {
     const { liveHtml } = await import("../www/bots-thread-html.js");
-    const html = liveHtml({ phase: "writing", text: "**Hello** `world`", since: 1000, model: "gpt-5.4" }, bot, 2500);
+    const html = liveHtml(
+      { phase: "writing", text: "**Hello** `world`", since: 1000, model: "gpt-5.4" },
+      bot,
+      2500,
+    );
     expect(html).toContain("<strong>Hello</strong>");
     expect(html).toContain("<code>world</code>");
   });
 
   it("B-006: renders exportReply button on bot replies", () => {
-    const botHtml = messageHtml({ role: "bot", text: "| a | b |\n|---|---|\n| 1 | 2 |", ts: 2000 }, 1, bot);
+    const botHtml = messageHtml(
+      { role: "bot", text: "| a | b |\n|---|---|\n| 1 | 2 |", ts: 2000 },
+      1,
+      bot,
+    );
     expect(botHtml).toContain('data-bt="exportReply"');
   });
 
@@ -125,8 +147,19 @@ describe("B-004, B-005, B-008, B-003, B-007, B-018, B-063, B-029 bot thread acti
   });
 
   it("B-040 & B-041: encodes/decodes bot share links and renders community bot gallery", async () => {
-    const { encodeBotShareLink, decodeBotShareLink, renderBotGalleryHtml } = await import("../www/bots-tab-form.js");
-    const url = encodeBotShareLink({ name: "Test Bot", systemPrompt: "Be crisp", mode: "chat", tier: "auto", searchFocus: "academic" }, null, "https://iris.local/");
+    const { encodeBotShareLink, decodeBotShareLink, renderBotGalleryHtml } =
+      await import("../www/bots-tab-form.js");
+    const url = encodeBotShareLink(
+      {
+        name: "Test Bot",
+        systemPrompt: "Be crisp",
+        mode: "chat",
+        tier: "auto",
+        searchFocus: "academic",
+      },
+      null,
+      "https://iris.local/",
+    );
     expect(url).toContain("https://iris.local/#bot=");
     const decoded = decodeBotShareLink(url);
     expect(decoded?.bot?.name).toBe("Test Bot");
@@ -137,10 +170,14 @@ describe("B-004, B-005, B-008, B-003, B-007, B-018, B-063, B-029 bot thread acti
   });
 
   it("B-047 & B-051: indexes & retrieves local bot KB vectors and enables analyst sandbox tools", async () => {
-    const { ingestBotKb, queryBotKb, deleteBotKb } = await import("../../../packages/host/src/bot-kb.js");
+    const { ingestBotKb, queryBotKb, deleteBotKb } =
+      await import("../../../packages/host/src/bot-kb.js");
     const { resolveBotProfileTools } = await import("../../../packages/host/src/bot-profiles.js");
     const kbId = "test-kb-unit";
-    ingestBotKb(kbId, { title: "Pricing Spec", text: "Enterprise tier costs $49 per seat monthly with SSO." });
+    ingestBotKb(kbId, {
+      title: "Pricing Spec",
+      text: "Enterprise tier costs $49 per seat monthly with SSO.",
+    });
     const hits = queryBotKb(kbId, "monthly seat pricing enterprise");
     expect(hits.length).toBeGreaterThan(0);
     expect(hits[0].title).toBe("Pricing Spec");

@@ -25,6 +25,8 @@ describe("/security-review (A-034)", () => {
     const t = translateSlashHabit("/review");
     expect(t).toMatchObject({ kind: "mode", from: "review", mode: "review" });
     if (t?.kind !== "mode") throw new Error("expected a mode translation");
-    expect(t.prompt).toBe("Review the uncommitted git diff for bugs, security risks, and missing tests.");
+    expect(t.prompt).toBe(
+      "Review the uncommitted git diff for bugs, security risks, and missing tests.",
+    );
   });
 });

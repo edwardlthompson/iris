@@ -106,7 +106,12 @@ export function listPluginStates(): IrisPluginInfo[] {
           enabled: raw?.enabled !== false,
         };
       } catch {
-        return { name: f.replace(/\.iris-plugin\.json$/, ""), file: f, version: "1.0.0", enabled: true };
+        return {
+          name: f.replace(/\.iris-plugin\.json$/, ""),
+          file: f,
+          version: "1.0.0",
+          enabled: true,
+        };
       }
     });
 }

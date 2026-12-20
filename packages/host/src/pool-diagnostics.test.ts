@@ -57,7 +57,10 @@ describe("post-edit diagnostics (A-018)", () => {
     made.push(dir);
     writeFileSync(
       join(dir, "tsconfig.json"),
-      JSON.stringify({ compilerOptions: { strict: true, noEmit: true, target: "es2022", module: "es2022" }, include: ["*.ts"] }),
+      JSON.stringify({
+        compilerOptions: { strict: true, noEmit: true, target: "es2022", module: "es2022" },
+        include: ["*.ts"],
+      }),
     );
     const file = join(dir, "bad.ts");
     writeFileSync(file, 'export const n: number = "x";\n');
@@ -87,7 +90,16 @@ describe("post-edit diagnostics (A-018)", () => {
     // types: [] keeps the repo's @types/node out of this check; its errors are not about this file.
     writeFileSync(
       join(dir, "tsconfig.json"),
-      JSON.stringify({ compilerOptions: { strict: true, noEmit: true, target: "es2022", module: "es2022", types: [] }, include: ["*.ts"] }),
+      JSON.stringify({
+        compilerOptions: {
+          strict: true,
+          noEmit: true,
+          target: "es2022",
+          module: "es2022",
+          types: [],
+        },
+        include: ["*.ts"],
+      }),
     );
     const file = join(dir, "ok.ts");
     writeFileSync(file, "export const a: number = 1;\n");

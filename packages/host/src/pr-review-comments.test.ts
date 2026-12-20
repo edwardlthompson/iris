@@ -4,7 +4,12 @@ import { formatReviewComments, readPrReviewComments } from "./pr-review-comments
 describe("pull-request review comments, read only (A-052)", () => {
   it("lists each inline comment with its file, line, author and text", () => {
     const text = formatReviewComments([
-      { path: "src/a.ts", line: 12, user: { login: "reviewer-one" }, body: "Handle the empty list." },
+      {
+        path: "src/a.ts",
+        line: 12,
+        user: { login: "reviewer-one" },
+        body: "Handle the empty list.",
+      },
       { path: "src/b.ts", original_line: 4, user: { login: "reviewer-two" }, body: "Rename this." },
     ]);
     expect(text).toContain("- src/a.ts:12 — reviewer-one: Handle the empty list.");
@@ -34,7 +39,9 @@ describe("pull-request review comments, read only (A-052)", () => {
   });
 
   it("collapses line breaks inside a comment so each comment stays on one line", () => {
-    const text = formatReviewComments([{ path: "a.ts", line: 1, user: { login: "r" }, body: "first\n\nsecond" }]);
+    const text = formatReviewComments([
+      { path: "a.ts", line: 1, user: { login: "r" }, body: "first\n\nsecond" },
+    ]);
     expect(text).toContain("a.ts:1 — r: first second");
   });
 });
@@ -45,7 +52,9 @@ describe("reading the review comments of the current branch's pull request", () 
     const run = async (args: string[]) => {
       calls.push(args);
       if (args[0] === "pr") return JSON.stringify({ number: 7 });
-      return JSON.stringify([{ path: "src/a.ts", line: 3, user: { login: "rev" }, body: "Check this." }]);
+      return JSON.stringify([
+        { path: "src/a.ts", line: 3, user: { login: "rev" }, body: "Check this." },
+      ]);
     };
     const res = await readPrReviewComments("/repo", run);
     expect(res.ok).toBe(true);
@@ -59,13 +68,15 @@ describe("reading the review comments of the current branch's pull request", () 
   it("reports no pull request when the branch has none, using gh's own message", async () => {
     const run = async () => {
       const err = Object.assign(new Error("Command failed: gh pr view"), {
-        stderr: "no pull requests found for branch \"fix/x\"\n",
+        stderr: 'no pull requests found for branch "fix/x"\n',
       });
       throw err;
     };
     const res = await readPrReviewComments("/repo", run);
     expect(res.ok).toBe(false);
-    expect(res.text).toBe('No pull request found for this branch: no pull requests found for branch "fix/x"');
+    expect(res.text).toBe(
+      'No pull request found for this branch: no pull requests found for branch "fix/x"',
+    );
   });
 
   it("reports a failed comment read without a number of comments", async () => {

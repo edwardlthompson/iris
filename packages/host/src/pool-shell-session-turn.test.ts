@@ -48,7 +48,9 @@ async function turn(
       }
       const body = JSON.parse(raw) as { messages: Msg[] };
       bodies.push(body);
-      const results = body.messages.filter((m) => m.role === "tool").map((m) => String(m.content ?? ""));
+      const results = body.messages
+        .filter((m) => m.role === "tool")
+        .map((m) => String(m.content ?? ""));
       const step = next(call, results);
       call += 1;
       const message =
@@ -120,7 +122,10 @@ describe("a shell_session call in a turn", () => {
   it("reads the session when the model spells the key session_id", async () => {
     const { results } = await turn(PROMPT, (n, toolResults) => {
       if (n === 0)
-        return { name: "shell_session", args: { action: "start", command: "echo hello_from_session" } };
+        return {
+          name: "shell_session",
+          args: { action: "start", command: "echo hello_from_session" },
+        };
       if (n === 1) {
         const id = /Started shell session ([0-9a-f]{8})/.exec(toolResults.join("\n"))?.[1] ?? "";
         return { name: "shell_session", args: { action: "read", session_id: id } };
@@ -135,7 +140,10 @@ describe("a shell_session call in a turn", () => {
   it("answers a read with no id by listing the sessions that exist", async () => {
     const { results } = await turn(PROMPT, (n) => {
       if (n === 0)
-        return { name: "shell_session", args: { action: "start", command: "echo hello_from_session" } };
+        return {
+          name: "shell_session",
+          args: { action: "start", command: "echo hello_from_session" },
+        };
       if (n === 1) return { name: "shell_session", args: { action: "read" } };
       return { say: "done" };
     });

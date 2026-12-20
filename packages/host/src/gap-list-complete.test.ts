@@ -90,7 +90,12 @@ describe("GAP_LIST B-E completion features", () => {
     });
     const inputs = extractComfyWorkflowInputs(wf);
     expect(inputs.length).toBe(3);
-    expect(inputs[0]).toMatchObject({ nodeId: "3", title: "KSampler", inputName: "steps", value: 28 });
+    expect(inputs[0]).toMatchObject({
+      nodeId: "3",
+      title: "KSampler",
+      inputName: "steps",
+      value: 28,
+    });
   });
 
   it("E-066 builds a valid ZIP archive buffer", () => {

@@ -38,11 +38,24 @@ describe("Repo rules messages (A-024, A-027 and A-079 phone control)", () => {
   });
 
   it("get answers with the default text when the file does not exist yet", async () => {
-    const handled = await handleRulesMessage({ type: "repo_rules_get", file: "permissions" }, send, root);
+    const handled = await handleRulesMessage(
+      { type: "repo_rules_get", file: "permissions" },
+      send,
+      root,
+    );
     expect(handled).toBe(true);
     const reply = sent[0] as Sent;
-    expect(reply).toMatchObject({ type: "repo_rules_result", file: "permissions", exists: false, ok: true });
-    expect(JSON.parse(String(reply.text))).toMatchObject({ allow: [], deny: [], network: { allow: [] } });
+    expect(reply).toMatchObject({
+      type: "repo_rules_result",
+      file: "permissions",
+      exists: false,
+      ok: true,
+    });
+    expect(JSON.parse(String(reply.text))).toMatchObject({
+      allow: [],
+      deny: [],
+      network: { allow: [] },
+    });
   });
 
   it("save writes valid permissions, and get reads them back", async () => {
@@ -55,7 +68,12 @@ describe("Repo rules messages (A-024, A-027 and A-079 phone control)", () => {
     expect(readFileSync(permissionsFile(), "utf8")).toBe(text);
 
     await handleRulesMessage({ type: "repo_rules_get", file: "permissions" }, send, root);
-    expect(sent[sent.length - 1]).toMatchObject({ type: "repo_rules_result", exists: true, ok: true, text });
+    expect(sent[sent.length - 1]).toMatchObject({
+      type: "repo_rules_result",
+      exists: true,
+      ok: true,
+      text,
+    });
   });
 
   it("save refuses text that is not JSON, and writes nothing", async () => {
@@ -66,14 +84,20 @@ describe("Repo rules messages (A-024, A-027 and A-079 phone control)", () => {
   });
 
   it("save refuses a tool rule for a tool the rules do not cover", async () => {
-    const reply = await save("permissions", JSON.stringify({ tools: { deny: ["read_file:src/"] } }));
+    const reply = await save(
+      "permissions",
+      JSON.stringify({ tools: { deny: ["read_file:src/"] } }),
+    );
     expect(reply.ok).toBe(false);
     expect(String(reply.error)).toContain("read_file");
     expect(existsSync(permissionsFile())).toBe(false);
   });
 
   it("save refuses a network entry that is not a host name", async () => {
-    const reply = await save("permissions", JSON.stringify({ network: { allow: ["https://x.com/path"] } }));
+    const reply = await save(
+      "permissions",
+      JSON.stringify({ network: { allow: ["https://x.com/path"] } }),
+    );
     expect(reply.ok).toBe(false);
     expect(String(reply.error)).toContain("host name");
   });
@@ -88,7 +112,11 @@ describe("Repo rules messages (A-024, A-027 and A-079 phone control)", () => {
   });
 
   it("save writes valid hooks for PreToolUse, PostToolUse and Stop", async () => {
-    const text = JSON.stringify({ PreToolUse: ["echo before"], PostToolUse: [], Stop: ["echo done"] });
+    const text = JSON.stringify({
+      PreToolUse: ["echo before"],
+      PostToolUse: [],
+      Stop: ["echo done"],
+    });
     const reply = await save("hooks", text);
     expect(reply.ok).toBe(true);
     expect(readFileSync(join(root, ".iris", "hooks.json"), "utf8")).toBe(text);
@@ -106,7 +134,9 @@ describe("Repo rules messages (A-024, A-027 and A-079 phone control)", () => {
   });
 
   it("does not handle a message of another type", async () => {
-    expect(await handleRulesMessage({ type: "tool_query", action: "repo_map" }, send, root)).toBe(false);
+    expect(await handleRulesMessage({ type: "tool_query", action: "repo_map" }, send, root)).toBe(
+      false,
+    );
     expect(sent).toHaveLength(0);
     mkdirSync(join(root, ".iris"), { recursive: true });
     writeFileSync(join(root, ".iris", "x"), "");

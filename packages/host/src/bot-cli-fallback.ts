@@ -188,7 +188,10 @@ export async function tryBotCliFallback(opts: {
                 runs: botCliRuns,
               }),
               new Promise<never>((_, reject) => {
-                const timer = setTimeout(() => reject(new Error(`${leg} CLI timed out after 30s`)), 30_000);
+                const timer = setTimeout(
+                  () => reject(new Error(`${leg} CLI timed out after 30s`)),
+                  30_000,
+                );
                 timer.unref?.();
               }),
             ]);

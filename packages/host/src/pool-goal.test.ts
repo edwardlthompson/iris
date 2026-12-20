@@ -41,7 +41,10 @@ function answer(req: IncomingMessage, res: ServerResponse): void {
             {
               id: "call_1",
               type: "function",
-              function: { name: "write_file", arguments: JSON.stringify({ path: "goal.txt", content: "x" }) },
+              function: {
+                name: "write_file",
+                arguments: JSON.stringify({ path: "goal.txt", content: "x" }),
+              },
             },
           ],
         };

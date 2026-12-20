@@ -33,13 +33,20 @@ const TOOL = {
   inputSchema: {
     type: "object",
     properties: {
-      action: { type: "string", enum: [...DEVICE_ACTIONS], description: "What to do on the device." },
+      action: {
+        type: "string",
+        enum: [...DEVICE_ACTIONS],
+        description: "What to do on the device.",
+      },
       target: {
         type: "string",
         enum: [...DEVICE_TARGETS],
         description: "Which node answers: desktop, android or any.",
       },
-      selector: { type: "string", description: "CSS selector, for ui_click, ui_fill and ui_extract." },
+      selector: {
+        type: "string",
+        description: "CSS selector, for ui_click, ui_fill and ui_extract.",
+      },
       text: { type: "string", description: "Text to type for ui_fill, or the body for notify." },
       url: { type: "string", description: "An http or https address, for open_url." },
     },

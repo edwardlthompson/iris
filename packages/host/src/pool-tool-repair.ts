@@ -15,7 +15,9 @@ export function repairToolCallArguments(raw: string): Record<string, unknown> {
   const fenceMatch = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed);
   if (fenceMatch?.[1]) candidates.push(fenceMatch[1].trim());
 
-  const xmlMatch = /<(?:arguments|tool_args|json)>([\s\S]*?)<\/(?:arguments|tool_args|json)>/i.exec(trimmed);
+  const xmlMatch = /<(?:arguments|tool_args|json)>([\s\S]*?)<\/(?:arguments|tool_args|json)>/i.exec(
+    trimmed,
+  );
   if (xmlMatch?.[1]) candidates.push(xmlMatch[1].trim());
 
   // Strip stray leading closing braces/commas (e.g. `},{"path":...}` emitted by Gemma).
@@ -85,7 +87,9 @@ export function missingPathMessage(
     ? `the arguments of ${tool} could not be read as JSON, so no path arrived (they began: ${text.slice(0, 80).replace(/\s+/g, " ")})`
     : `${tool} arrived without a "path" (fields that arrived: ${arrived.length ? arrived.join(", ") : "no fields"})`;
   const fallback =
-    tool === "edit_file" ? " If the call keeps losing its fields, use write_file with the whole file instead." : "";
+    tool === "edit_file"
+      ? " If the call keeps losing its fields, use write_file with the whole file instead."
+      : "";
   return `Rejected: ${how}. Send one JSON object with "path" as its own top-level field: a file path relative to the repo root, such as src/main.kt, with nothing in front of it.${fallback}`;
 }
 
@@ -199,10 +203,14 @@ export function formatCommandDiagnostic(opts: {
     hints.push("HINT: Port in use — stop the owning process or use a free port before retrying.");
   }
   if (/Cannot find module|MODULE_NOT_FOUND|ENOENT.*node_modules/i.test(combined)) {
-    hints.push("HINT: Missing dependencies — run `pnpm install` or `npm ci` in the target package.");
+    hints.push(
+      "HINT: Missing dependencies — run `pnpm install` or `npm ci` in the target package.",
+    );
   }
   if (/index\.lock/i.test(combined)) {
-    hints.push("HINT: Stale `.git/index.lock` — verify no other git process is running, then remove it.");
+    hints.push(
+      "HINT: Stale `.git/index.lock` — verify no other git process is running, then remove it.",
+    );
   }
   const missing = /'([\w.-]+)' is not recognized as an internal or external command/i.exec(
     combined,
@@ -213,7 +221,9 @@ export function formatCommandDiagnostic(opts: {
       `HINT: propose_command runs in cmd.exe on Windows, where '${missing}' is not installed. Drop the pipe: Iris returns the start and the end of long output. Use findstr only for plain ASCII text, and remember that a pipe hides the first command's exit code.`,
     );
   } else if (/is not recognized as|command not found/i.test(combined)) {
-    hints.push("HINT: Tool not on PATH or PowerShell syntax issue — check binary path or use `pwsh` quoting.");
+    hints.push(
+      "HINT: Tool not on PATH or PowerShell syntax issue — check binary path or use `pwsh` quoting.",
+    );
   }
   if (!combined) {
     // A pager or filter at the end of a command swallows the first part's error text, so the model sees only
@@ -226,7 +236,7 @@ export function formatCommandDiagnostic(opts: {
     }
   }
 
-  const header =`[exit=${opts.exitCode} duration=${Math.round(opts.durationMs)}ms cwd=${opts.cwd}]`;
+  const header = `[exit=${opts.exitCode} duration=${Math.round(opts.durationMs)}ms cwd=${opts.cwd}]`;
   const hintBlock = hints.length ? `\n${hints.join("\n")}` : "";
   return `${header}\n${tail || "(no output)"}${hintBlock}`;
 }
@@ -339,9 +349,7 @@ export function parseTextToolCalls(content: string): {
         const obj = JSON.parse(inner) as { name?: string; arguments?: unknown };
         if (obj?.name) {
           const args =
-            typeof obj.arguments === "string"
-              ? obj.arguments
-              : JSON.stringify(obj.arguments ?? {});
+            typeof obj.arguments === "string" ? obj.arguments : JSON.stringify(obj.arguments ?? {});
           calls.push({
             id: `tc_${calls.length + 1}`,
             type: "function",

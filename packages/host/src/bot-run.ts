@@ -223,7 +223,9 @@ async function runBotTurnOnce(
     }
   }
   if (
-    /\b(thunderbird|mail_search|calendar_events)\b/i.test(`${bot.systemPrompt || ""}\n${opts.text}`) &&
+    /\b(thunderbird|mail_search|calendar_events)\b/i.test(
+      `${bot.systemPrompt || ""}\n${opts.text}`,
+    ) &&
     !process.env.VITEST
   ) {
     const [tbCal, tbMail] = await Promise.all([
@@ -309,12 +311,13 @@ async function runBotTurnOnce(
     );
   const steps = needsConnectorTools
     ? [
-        ...rawSteps.filter((st) => st.kind !== "cli" && !(st.kind === "pool" && isLocalCand(st.cand))),
+        ...rawSteps.filter(
+          (st) => st.kind !== "cli" && !(st.kind === "pool" && isLocalCand(st.cand)),
+        ),
         ...rawSteps.filter((st) => st.kind === "cli"),
         ...rawSteps.filter((st) => st.kind === "pool" && isLocalCand(st.cand)),
       ]
     : rawSteps;
-  const cliInSteps = steps.some((st) => st.kind === "cli");
   const stepLabel = (st: BotStep): string => botStepLabel(st);
   // Show the model before the first call goes out, so the phone can name it while routing and the first call start.
   report({
@@ -441,7 +444,10 @@ async function runBotTurnOnce(
             turnPromise,
             new Promise<never>((_, rej) => {
               if (opts.signal!.aborted) rej(new Error("Stopped."));
-              else opts.signal!.addEventListener("abort", () => rej(new Error("Stopped.")), { once: true });
+              else
+                opts.signal!.addEventListener("abort", () => rej(new Error("Stopped.")), {
+                  once: true,
+                });
             }),
           ])
         : await turnPromise;

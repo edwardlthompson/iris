@@ -53,9 +53,11 @@ export async function handleToolQueryMessage(
 async function runToolQuery(msg: Record<string, unknown>, root: string): Promise<string> {
   const action = TOOL_QUERY_ACTIONS.find((a) => a === msg.action);
   if (!action) return "Unknown tool action.";
-  const field = (key: string): string => (typeof msg[key] === "string" ? (msg[key] as string).trim() : "");
+  const field = (key: string): string =>
+    typeof msg[key] === "string" ? (msg[key] as string).trim() : "";
 
-  if (action === "repo_map") return (await buildRepoMap(root).catch(() => "")) || "(no files to map)";
+  if (action === "repo_map")
+    return (await buildRepoMap(root).catch(() => "")) || "(no files to map)";
   if (action === "semantic_search") {
     const query = field("query");
     if (!query) return "Enter a search query.";
@@ -73,7 +75,12 @@ async function runToolQuery(msg: Record<string, unknown>, root: string): Promise
   }
   if (action === "ast_preview" || action === "ast_apply") {
     return astRewriteTool(
-      { path, callee: field("callee"), replacement: field("replacement"), apply: action === "ast_apply" },
+      {
+        path,
+        callee: field("callee"),
+        replacement: field("replacement"),
+        apply: action === "ast_apply",
+      },
       root,
     );
   }
@@ -88,7 +95,11 @@ async function runToolQuery(msg: Record<string, unknown>, root: string): Promise
 }
 
 /** Builds the notebook input, or returns the reason it cannot be run. A cell number must be a whole number, zero or more. */
-function notebookInput(action: NotebookAction, path: string, msg: Record<string, unknown>): NotebookInput | string {
+function notebookInput(
+  action: NotebookAction,
+  path: string,
+  msg: Record<string, unknown>,
+): NotebookInput | string {
   const cellRaw = String(msg.cellIndex ?? "").trim();
   let cellIndex: number | undefined;
   if (cellRaw !== "") {

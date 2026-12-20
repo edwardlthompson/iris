@@ -113,7 +113,11 @@ export function deleteBotKb(botId: string, id: string): Array<Omit<BotKbChunk, "
   return listBotKb(botId);
 }
 
-export function queryBotKb(botId: string, query: string, topK = 3): Array<{ title: string; source: string; text: string; score: number }> {
+export function queryBotKb(
+  botId: string,
+  query: string,
+  topK = 3,
+): Array<{ title: string; source: string; text: string; score: number }> {
   const chunks = readAllChunks(botId);
   if (!chunks.length) return [];
   const qVec = embedText(query);

@@ -6,7 +6,8 @@ import { astRewriteTool, rewriteCallees } from "./pool-ast-rewrite.js";
 
 describe("AST-aware callee rewrite (A-006)", () => {
   it("renames calls to the callee and leaves strings, comments and other names alone", () => {
-    const src = 'console.log("console.log is noisy"); // console.log here\nconst x = 1;\nlogger.log(x);\n';
+    const src =
+      'console.log("console.log is noisy"); // console.log here\nconst x = 1;\nlogger.log(x);\n';
     const r = rewriteCallees(src, "a.ts", "console.log", "logger.info");
     expect(r.count).toBe(1);
     expect(r.text).toBe(
@@ -15,7 +16,12 @@ describe("AST-aware callee rewrite (A-006)", () => {
   });
 
   it("rewrites nested calls of the same callee", () => {
-    const r = rewriteCallees("console.log(console.log(1));\n", "a.ts", "console.log", "logger.info");
+    const r = rewriteCallees(
+      "console.log(console.log(1));\n",
+      "a.ts",
+      "console.log",
+      "logger.info",
+    );
     expect(r.count).toBe(2);
     expect(r.text).toBe("logger.info(logger.info(1));\n");
   });
@@ -23,8 +29,12 @@ describe("AST-aware callee rewrite (A-006)", () => {
   it("works on JavaScript and TSX files", () => {
     expect(rewriteCallees("console.log(1);\n", "a.js", "console.log", "logger.info").count).toBe(1);
     expect(
-      rewriteCallees("const v = <div>{console.log(1)}</div>;\n", "a.tsx", "console.log", "logger.info")
-        .count,
+      rewriteCallees(
+        "const v = <div>{console.log(1)}</div>;\n",
+        "a.tsx",
+        "console.log",
+        "logger.info",
+      ).count,
     ).toBe(1);
   });
 
@@ -74,17 +84,26 @@ describe("AST-aware callee rewrite (A-006)", () => {
     it("refuses files it cannot rewrite, and paths outside the locked repo", async () => {
       writeFileSync(join(dir, "notes.md"), "console.log\n");
       expect(
-        await astRewriteTool({ path: "notes.md", callee: "console.log", replacement: "logger.info" }, dir),
+        await astRewriteTool(
+          { path: "notes.md", callee: "console.log", replacement: "logger.info" },
+          dir,
+        ),
       ).toContain("AST rewrite works on TypeScript and JavaScript files");
       expect(
-        await astRewriteTool({ path: "../x.ts", callee: "console.log", replacement: "logger.info" }, dir),
+        await astRewriteTool(
+          { path: "../x.ts", callee: "console.log", replacement: "logger.info" },
+          dir,
+        ),
       ).toBe("Rejected: path must stay inside the locked repo.");
     });
 
     it("says when the callee is not called in the file", async () => {
       writeFileSync(join(dir, "a.ts"), "const x = 1;\n");
       expect(
-        await astRewriteTool({ path: "a.ts", callee: "console.log", replacement: "logger.info" }, dir),
+        await astRewriteTool(
+          { path: "a.ts", callee: "console.log", replacement: "logger.info" },
+          dir,
+        ),
       ).toBe("No call to console.log in a.ts.");
     });
 

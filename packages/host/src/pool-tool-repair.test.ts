@@ -22,7 +22,10 @@ describe("parseTextToolCalls (DSML / tool_call fallback)", () => {
     expect(calls).toHaveLength(2);
     expect(calls[0]!.function.name).toBe("list_files");
     expect(JSON.parse(calls[0]!.function.arguments)).toEqual({ repo: "Argus-public", path: "." });
-    expect(JSON.parse(calls[1]!.function.arguments)).toEqual({ repo: "argus-runner", path: "argus" });
+    expect(JSON.parse(calls[1]!.function.arguments)).toEqual({
+      repo: "argus-runner",
+      path: "argus",
+    });
     expect(stripped).toBe("");
     expect(hasMalformedTextToolCall(stripped)).toBe(false);
   });

@@ -13,7 +13,11 @@ import { parseBotProfile, type BotProfile } from "./bot-profiles.js";
 export type BotSearchFocus = "web" | "academic" | "finance" | "social" | "code";
 
 export function parseSearchFocus(value: unknown): BotSearchFocus | undefined {
-  return value === "web" || value === "academic" || value === "finance" || value === "social" || value === "code"
+  return value === "web" ||
+    value === "academic" ||
+    value === "finance" ||
+    value === "social" ||
+    value === "code"
     ? value
     : undefined;
 }
@@ -56,7 +60,13 @@ export type IrisBot = {
   manualOverrides?:
     | Partial<
         Record<
-          "approval" | "profile" | "webSearch" | "repoScope" | "editOtherRepos" | "repoAccess" | "skills",
+          | "approval"
+          | "profile"
+          | "webSearch"
+          | "repoScope"
+          | "editOtherRepos"
+          | "repoAccess"
+          | "skills",
           boolean
         >
       >
@@ -244,8 +254,12 @@ export function saveBot(
     editOtherRepos: editOtherReposFor(input, prev),
     profile: parseBotProfile(input.profile) ?? prev?.profile,
     webSearch: input.webSearch !== false,
-    searchFocus: parseSearchFocus((input as { searchFocus?: unknown }).searchFocus) ?? prev?.searchFocus,
-    pinned: typeof (input as { pinned?: unknown }).pinned === "boolean" ? Boolean((input as { pinned?: unknown }).pinned) : prev?.pinned,
+    searchFocus:
+      parseSearchFocus((input as { searchFocus?: unknown }).searchFocus) ?? prev?.searchFocus,
+    pinned:
+      typeof (input as { pinned?: unknown }).pinned === "boolean"
+        ? Boolean((input as { pinned?: unknown }).pinned)
+        : prev?.pinned,
     folder:
       typeof (input as { folder?: unknown }).folder === "string"
         ? (input as { folder: string }).folder.trim().slice(0, 40) || undefined

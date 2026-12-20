@@ -57,8 +57,24 @@ export async function linearListIssues(opts: {
         }
       }`;
   const data = await linearGraphql<{
-    searchIssues?: { nodes: Array<{ id: string; identifier: string; title: string; url: string; state?: { name?: string } }> };
-    issues?: { nodes: Array<{ id: string; identifier: string; title: string; url: string; state?: { name?: string } }> };
+    searchIssues?: {
+      nodes: Array<{
+        id: string;
+        identifier: string;
+        title: string;
+        url: string;
+        state?: { name?: string };
+      }>;
+    };
+    issues?: {
+      nodes: Array<{
+        id: string;
+        identifier: string;
+        title: string;
+        url: string;
+        state?: { name?: string };
+      }>;
+    };
   }>(opts.apiKey, gql, q ? { first, q } : { first }, opts.fetch);
   const nodes = data.searchIssues?.nodes ?? data.issues?.nodes ?? [];
   return nodes.map((n) => ({
@@ -91,7 +107,13 @@ export async function linearCreateIssue(opts: {
   const data = await linearGraphql<{
     issueCreate: {
       success: boolean;
-      issue?: { id: string; identifier: string; title: string; url: string; state?: { name?: string } };
+      issue?: {
+        id: string;
+        identifier: string;
+        title: string;
+        url: string;
+        state?: { name?: string };
+      };
     };
   }>(
     opts.apiKey,

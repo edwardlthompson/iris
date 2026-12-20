@@ -35,7 +35,9 @@ describe("parseDeviceRequest (device_action input)", () => {
   });
 
   it("caps long text and selectors", () => {
-    expect(parseDeviceRequest({ action: "ui_fill", selector: "#q", text: "x".repeat(4_001) }).ok).toBe(false);
+    expect(
+      parseDeviceRequest({ action: "ui_fill", selector: "#q", text: "x".repeat(4_001) }).ok,
+    ).toBe(false);
     expect(parseDeviceRequest({ action: "ui_click", selector: "a".repeat(301) }).ok).toBe(false);
   });
 });
@@ -61,7 +63,10 @@ describe("the device bridge", () => {
       },
       10,
     );
-    writeFileSync(join(dir, "req-a1.json"), JSON.stringify({ action: "node_capabilities", target: "desktop" }));
+    writeFileSync(
+      join(dir, "req-a1.json"),
+      JSON.stringify({ action: "node_capabilities", target: "desktop" }),
+    );
     await waitFor(() => existsSync(join(dir, "res-a1.json")));
     bridge.stop();
     expect(seen).toEqual([{ action: "node_capabilities", target: "desktop" }]);
@@ -115,7 +120,10 @@ describe("startRunDeviceBridge (one bridge per Claude run)", () => {
     try {
       const run = startRunDeviceBridge({ stateDir: base, dispatch: async () => ({ ok: true }) });
       const cfg = JSON.parse(readFileSync(run.mcpConfig, "utf8")) as {
-        mcpServers: Record<string, { type: string; command: string; args: string[]; env: Record<string, string> }>;
+        mcpServers: Record<
+          string,
+          { type: string; command: string; args: string[]; env: Record<string, string> }
+        >;
       };
       const server = cfg.mcpServers.iris_device;
       expect(server?.type).toBe("stdio");

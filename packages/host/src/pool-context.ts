@@ -121,7 +121,8 @@ export function claudeRulesExcerpt(absRoot: string): string {
   };
   try {
     const claudePath = join(absRoot, "CLAUDE.md");
-    if (existsSync(claudePath)) add("Repo rules (CLAUDE.md excerpt)", readFileSync(claudePath, "utf8"));
+    if (existsSync(claudePath))
+      add("Repo rules (CLAUDE.md excerpt)", readFileSync(claudePath, "utf8"));
   } catch {
     /* ignore an unreadable file */
   }

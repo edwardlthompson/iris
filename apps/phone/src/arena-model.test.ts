@@ -3,7 +3,10 @@ import { arenaResultView, arenaRunMessage } from "../www/arena-model.js";
 
 describe("Multi-Model Arena on the phone (A-045)", () => {
   it("sends the trimmed prompt, and nothing for an empty one", () => {
-    expect(arenaRunMessage("  compare these  ")).toEqual({ type: "arena_run", prompt: "compare these" });
+    expect(arenaRunMessage("  compare these  ")).toEqual({
+      type: "arena_run",
+      prompt: "compare these",
+    });
     expect(arenaRunMessage("   ")).toBeNull();
     expect(arenaRunMessage(undefined)).toBeNull();
   });
@@ -30,7 +33,9 @@ describe("Multi-Model Arena on the phone (A-045)", () => {
   });
 
   it("says why the arena did not run", () => {
-    expect(arenaResultView({ type: "arena_result", ok: false, error: "Type a prompt first." })).toEqual({
+    expect(
+      arenaResultView({ type: "arena_result", ok: false, error: "Type a prompt first." }),
+    ).toEqual({
       error: "Type a prompt first.",
     });
   });

@@ -110,10 +110,9 @@ export async function postPoolStream(opts: {
     : opts.scopedPrompt
       ? selectScopedTools(POOL_TOOLS, { prompt: opts.scopedPrompt })
       : POOL_TOOLS;
-  const activeTools = [
-    ...baseTools,
-    ...(opts.extraTools ?? []),
-  ].filter((tool) => !omit.has(toolName(tool)));
+  const activeTools = [...baseTools, ...(opts.extraTools ?? [])].filter(
+    (tool) => !omit.has(toolName(tool)),
+  );
   let res!: Response;
   let useReasoning = Boolean(opts.reasoningEffort);
   let useCacheControl = true;
@@ -166,7 +165,9 @@ export async function postPoolStream(opts: {
           messages: payload.messages,
           stream: true,
           stream_options: { include_usage: true },
-          ...(useReasoning && opts.reasoningEffort ? { reasoning_effort: opts.reasoningEffort } : {}),
+          ...(useReasoning && opts.reasoningEffort
+            ? { reasoning_effort: opts.reasoningEffort }
+            : {}),
           ...(opts.tools ? { tools: payload.tools } : {}),
         }),
       });
@@ -184,206 +185,206 @@ export async function postPoolStream(opts: {
       clearIdle();
       await sleepAbortable(RETRY_DELAYS_MS[attempt]!, opts.abortSignal);
     }
-  const costHdr = Number(
-    res.headers.get("x-litellm-response-cost") || res.headers.get("x-response-cost") || "0",
-  );
-  if (!res.ok) {
-    return {
-      ok: false,
-      status: res.status,
-      errorText: await res.text().catch(() => ""),
-      model: opts.model,
-      content: "",
-      toolCalls: [],
-      inputTokens: 0,
-      outputTokens: 0,
-      costUsd: 0,
+    const costHdr = Number(
+      res.headers.get("x-litellm-response-cost") || res.headers.get("x-response-cost") || "0",
+    );
+    if (!res.ok) {
+      return {
+        ok: false,
+        status: res.status,
+        errorText: await res.text().catch(() => ""),
+        model: opts.model,
+        content: "",
+        toolCalls: [],
+        inputTokens: 0,
+        outputTokens: 0,
+        costUsd: 0,
+      };
+    }
+    const ctype = (res.headers.get("content-type") || "").toLowerCase();
+    if (!ctype.includes("text/event-stream") || !res.body) {
+      const json = (await res.json()) as {
+        model?: string;
+        choices?: Array<{
+          message?: {
+            content?: string;
+            reasoning_content?: string;
+            tool_calls?: Array<{ id?: string; function?: { name?: string; arguments?: string } }>;
+          };
+          finish_reason?: string | null;
+        }>;
+        usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number };
+      };
+      const msg = json.choices?.[0]?.message;
+      const exactCost =
+        typeof json.usage?.cost === "number" && Number.isFinite(json.usage.cost)
+          ? json.usage.cost
+          : costHdr;
+      return {
+        ok: true,
+        status: res.status,
+        errorText: "",
+        model: json.model || opts.model,
+        content: typeof msg?.content === "string" ? msg.content : "",
+        reasoningContent: typeof msg?.reasoning_content === "string" ? msg.reasoning_content : "",
+        toolCalls: (msg?.tool_calls || []).map((c, idx) => ({
+          id: c.id || `call_${idx}`,
+          type: "function",
+          function: { name: c.function?.name || "", arguments: c.function?.arguments || "" },
+        })),
+        inputTokens: json.usage?.prompt_tokens ?? 0,
+        outputTokens: json.usage?.completion_tokens ?? 0,
+        costUsd: exactCost,
+        finishReason: json.choices?.[0]?.finish_reason || "",
+        usageMissing: !json.usage,
+      };
+    }
+
+    let resolvedModel = opts.model;
+    let content = "";
+    let reasoningContent = "";
+    let inputTokens = 0;
+    let outputTokens = 0;
+    let streamCost = costHdr;
+    let finishReason = "";
+    let sawUsage = false;
+    const callMap = new Map<number, StreamToolCall>();
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = "";
+    let pendingText = "";
+    let pendingKind: "thought" | "text" = "text";
+    let lastEmit = 0;
+
+    const flushDelta = (force = false) => {
+      if (!pendingText || !opts.onDelta) return;
+      const now = Date.now();
+      if (!force && now - lastEmit < 180 && pendingText.length < 160) return;
+      opts.onDelta(pendingText, pendingKind);
+      pendingText = "";
+      lastEmit = now;
     };
-  }
-  const ctype = (res.headers.get("content-type") || "").toLowerCase();
-  if (!ctype.includes("text/event-stream") || !res.body) {
-    const json = (await res.json()) as {
-      model?: string;
-      choices?: Array<{
-        message?: {
-          content?: string;
-          reasoning_content?: string;
-          tool_calls?: Array<{ id?: string; function?: { name?: string; arguments?: string } }>;
+
+    const processLine = (line: string): PoolStepResult | null => {
+      if (!line.startsWith("data:")) return null;
+      const payload = line.slice(5).trim();
+      if (!payload || payload === "[DONE]") return null;
+      let chunk: {
+        model?: string;
+        error?: { message?: string; code?: number; type?: string };
+        usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number };
+        choices?: Array<{
+          finish_reason?: string | null;
+          delta?: {
+            content?: string;
+            reasoning_content?: string;
+            tool_calls?: Array<{
+              index?: number;
+              id?: string;
+              function?: { name?: string; arguments?: string };
+            }>;
+          };
+        }>;
+      };
+      try {
+        chunk = JSON.parse(payload);
+      } catch {
+        return null;
+      }
+      if (chunk.error) {
+        const status = typeof chunk.error.code === "number" ? chunk.error.code : 502;
+        return {
+          ok: false,
+          status,
+          errorText: chunk.error.message || JSON.stringify(chunk.error),
+          model: resolvedModel,
+          content,
+          toolCalls: [],
+          inputTokens,
+          outputTokens,
+          costUsd: streamCost,
+          finishReason: finishReason || "error",
+          usageMissing: !sawUsage,
         };
-        finish_reason?: string | null;
-      }>;
-      usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number };
+      }
+      if (chunk.model) resolvedModel = chunk.model;
+      if (chunk.usage) {
+        sawUsage = true;
+        inputTokens = chunk.usage.prompt_tokens ?? inputTokens;
+        outputTokens = chunk.usage.completion_tokens ?? outputTokens;
+        if (typeof chunk.usage.cost === "number" && Number.isFinite(chunk.usage.cost)) {
+          streamCost = chunk.usage.cost;
+        }
+      }
+      if (chunk.choices?.[0]?.finish_reason) finishReason = chunk.choices[0].finish_reason;
+      const delta = chunk.choices?.[0]?.delta;
+      if (!delta) return null;
+      if (delta.reasoning_content) {
+        reasoningContent += delta.reasoning_content;
+        if (pendingKind !== "thought") flushDelta(true);
+        pendingKind = "thought";
+        pendingText += delta.reasoning_content;
+        flushDelta();
+      }
+      if (delta.content) {
+        if (pendingKind !== "text") flushDelta(true);
+        pendingKind = "text";
+        content += delta.content;
+        pendingText += delta.content;
+        flushDelta();
+      }
+      if (delta.tool_calls) {
+        for (const tc of delta.tool_calls) {
+          const idx = tc.index ?? 0;
+          const cur = callMap.get(idx) ?? {
+            id: tc.id || `call_${idx}`,
+            type: "function" as const,
+            function: { name: "", arguments: "" },
+          };
+          if (tc.id) cur.id = tc.id;
+          if (tc.function?.name) cur.function.name += tc.function.name;
+          if (tc.function?.arguments) cur.function.arguments += tc.function.arguments;
+          callMap.set(idx, cur);
+        }
+      }
+      return null;
     };
-    const msg = json.choices?.[0]?.message;
-    const exactCost =
-      typeof json.usage?.cost === "number" && Number.isFinite(json.usage.cost)
-        ? json.usage.cost
-        : costHdr;
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      sawChunk = true;
+      resetIdle(STREAM_IDLE_MS, false);
+      buf += decoder.decode(value, { stream: true });
+      let nl = buf.indexOf("\n");
+      while (nl !== -1) {
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        nl = buf.indexOf("\n");
+        const errRes = processLine(line);
+        if (errRes) return errRes;
+      }
+    }
+    if (buf.trim()) {
+      const errRes = processLine(buf.trim());
+      if (errRes) return errRes;
+    }
+    flushDelta(true);
+    const toolCalls = [...callMap.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v);
     return {
       ok: true,
       status: res.status,
       errorText: "",
-      model: json.model || opts.model,
-      content: typeof msg?.content === "string" ? msg.content : "",
-      reasoningContent: typeof msg?.reasoning_content === "string" ? msg.reasoning_content : "",
-      toolCalls: (msg?.tool_calls || []).map((c, idx) => ({
-        id: c.id || `call_${idx}`,
-        type: "function",
-        function: { name: c.function?.name || "", arguments: c.function?.arguments || "" },
-      })),
-      inputTokens: json.usage?.prompt_tokens ?? 0,
-      outputTokens: json.usage?.completion_tokens ?? 0,
-      costUsd: exactCost,
-      finishReason: json.choices?.[0]?.finish_reason || "",
-      usageMissing: !json.usage,
+      model: resolvedModel,
+      content,
+      reasoningContent,
+      toolCalls,
+      inputTokens,
+      outputTokens,
+      costUsd: streamCost,
+      finishReason,
+      usageMissing: !sawUsage,
     };
-  }
-
-  let resolvedModel = opts.model;
-  let content = "";
-  let reasoningContent = "";
-  let inputTokens = 0;
-  let outputTokens = 0;
-  let streamCost = costHdr;
-  let finishReason = "";
-  let sawUsage = false;
-  const callMap = new Map<number, StreamToolCall>();
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let buf = "";
-  let pendingText = "";
-  let pendingKind: "thought" | "text" = "text";
-  let lastEmit = 0;
-
-  const flushDelta = (force = false) => {
-    if (!pendingText || !opts.onDelta) return;
-    const now = Date.now();
-    if (!force && now - lastEmit < 180 && pendingText.length < 160) return;
-    opts.onDelta(pendingText, pendingKind);
-    pendingText = "";
-    lastEmit = now;
-  };
-
-  const processLine = (line: string): PoolStepResult | null => {
-    if (!line.startsWith("data:")) return null;
-    const payload = line.slice(5).trim();
-    if (!payload || payload === "[DONE]") return null;
-    let chunk: {
-      model?: string;
-      error?: { message?: string; code?: number; type?: string };
-      usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number };
-      choices?: Array<{
-        finish_reason?: string | null;
-        delta?: {
-          content?: string;
-          reasoning_content?: string;
-          tool_calls?: Array<{
-            index?: number;
-            id?: string;
-            function?: { name?: string; arguments?: string };
-          }>;
-        };
-      }>;
-    };
-    try {
-      chunk = JSON.parse(payload);
-    } catch {
-      return null;
-    }
-    if (chunk.error) {
-      const status = typeof chunk.error.code === "number" ? chunk.error.code : 502;
-      return {
-        ok: false,
-        status,
-        errorText: chunk.error.message || JSON.stringify(chunk.error),
-        model: resolvedModel,
-        content,
-        toolCalls: [],
-        inputTokens,
-        outputTokens,
-        costUsd: streamCost,
-        finishReason: finishReason || "error",
-        usageMissing: !sawUsage,
-      };
-    }
-    if (chunk.model) resolvedModel = chunk.model;
-    if (chunk.usage) {
-      sawUsage = true;
-      inputTokens = chunk.usage.prompt_tokens ?? inputTokens;
-      outputTokens = chunk.usage.completion_tokens ?? outputTokens;
-      if (typeof chunk.usage.cost === "number" && Number.isFinite(chunk.usage.cost)) {
-        streamCost = chunk.usage.cost;
-      }
-    }
-    if (chunk.choices?.[0]?.finish_reason) finishReason = chunk.choices[0].finish_reason;
-    const delta = chunk.choices?.[0]?.delta;
-    if (!delta) return null;
-    if (delta.reasoning_content) {
-      reasoningContent += delta.reasoning_content;
-      if (pendingKind !== "thought") flushDelta(true);
-      pendingKind = "thought";
-      pendingText += delta.reasoning_content;
-      flushDelta();
-    }
-    if (delta.content) {
-      if (pendingKind !== "text") flushDelta(true);
-      pendingKind = "text";
-      content += delta.content;
-      pendingText += delta.content;
-      flushDelta();
-    }
-    if (delta.tool_calls) {
-      for (const tc of delta.tool_calls) {
-        const idx = tc.index ?? 0;
-        const cur = callMap.get(idx) ?? {
-          id: tc.id || `call_${idx}`,
-          type: "function" as const,
-          function: { name: "", arguments: "" },
-        };
-        if (tc.id) cur.id = tc.id;
-        if (tc.function?.name) cur.function.name += tc.function.name;
-        if (tc.function?.arguments) cur.function.arguments += tc.function.arguments;
-        callMap.set(idx, cur);
-      }
-    }
-    return null;
-  };
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    sawChunk = true;
-    resetIdle(STREAM_IDLE_MS, false);
-    buf += decoder.decode(value, { stream: true });
-    let nl = buf.indexOf("\n");
-    while (nl !== -1) {
-      const line = buf.slice(0, nl).trim();
-      buf = buf.slice(nl + 1);
-      nl = buf.indexOf("\n");
-      const errRes = processLine(line);
-      if (errRes) return errRes;
-    }
-  }
-  if (buf.trim()) {
-    const errRes = processLine(buf.trim());
-    if (errRes) return errRes;
-  }
-  flushDelta(true);
-  const toolCalls = [...callMap.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v);
-  return {
-    ok: true,
-    status: res.status,
-    errorText: "",
-    model: resolvedModel,
-    content,
-    reasoningContent,
-    toolCalls,
-    inputTokens,
-    outputTokens,
-    costUsd: streamCost,
-    finishReason,
-    usageMissing: !sawUsage,
-  };
   } catch (err) {
     if (idleCtrl.signal.aborted && !opts.abortSignal?.aborted) {
       const reason = idleCtrl.signal.reason;

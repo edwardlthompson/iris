@@ -6,7 +6,11 @@ const TRUE_HUMAN_GATE_RE =
 
 export type CompletionDecision =
   | { action: "accept" }
-  | { action: "nudge"; reason: "unverified_edits" | "unattempted_recommendations"; message: string };
+  | {
+      action: "nudge";
+      reason: "unverified_edits" | "unattempted_recommendations";
+      message: string;
+    };
 
 /**
  * Automatic Finish & Verify + "Skip the Human" continuation guard (#59, #60).
@@ -62,11 +66,18 @@ export class StuckLoopTracker {
     errorText: string,
   ): { escalate: boolean; reason: string; repeatCount: number } {
     this.consecutiveErrors += 1;
-    const sig = `${toolName}:${String(errorText || "").trim().slice(0, 120).toLowerCase()}`;
+    const sig = `${toolName}:${String(errorText || "")
+      .trim()
+      .slice(0, 120)
+      .toLowerCase()}`;
     const next = (this.counts.get(sig) ?? 0) + 1;
     this.counts.set(sig, next);
     if (next >= 2) {
-      return { escalate: true, reason: `repeated error (${next}x) on ${toolName}`, repeatCount: next };
+      return {
+        escalate: true,
+        reason: `repeated error (${next}x) on ${toolName}`,
+        repeatCount: next,
+      };
     }
     if (this.consecutiveErrors >= 3) {
       return {

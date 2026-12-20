@@ -37,7 +37,13 @@ export function rewriteCallees(
   callee: string,
   replacement: string,
 ): CalleeRewrite {
-  const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, scriptKind(fileName));
+  const sf = ts.createSourceFile(
+    fileName,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    scriptKind(fileName),
+  );
   const spans: Array<{ start: number; end: number }> = [];
   const visit = (node: tsType.Node): void => {
     if (ts.isCallExpression(node) && node.expression.getText(sf) === callee) {
@@ -76,7 +82,13 @@ function bindsName(id: tsType.Identifier): boolean {
 
 /** True when the file declares or imports `name` as a binding. A call rewrite would leave that binding under the old name. */
 export function declaresBinding(source: string, fileName: string, name: string): boolean {
-  const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, scriptKind(fileName));
+  const sf = ts.createSourceFile(
+    fileName,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    scriptKind(fileName),
+  );
   let found = false;
   const visit = (node: tsType.Node): void => {
     if (found) return;
@@ -90,7 +102,12 @@ export function declaresBinding(source: string, fileName: string, name: string):
   return found;
 }
 
-export type AstRewriteInput = { path: string; callee: string; replacement: string; apply?: boolean };
+export type AstRewriteInput = {
+  path: string;
+  callee: string;
+  replacement: string;
+  apply?: boolean;
+};
 
 /**
  * The structural rewrite tool. It previews the calls it would change, and writes them only when `apply` is true.

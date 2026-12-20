@@ -146,14 +146,10 @@ export const CONNECTOR_TOOLS = [
     },
     ["repo", "base", "head", "title", "body"],
   ),
-  fn(
-    "linear_issues",
-    "List or search Linear issues using the owner's Personal API key.",
-    {
-      query: { type: "string", description: "Optional search query" },
-      limit: { type: "number", description: "How many to return (1-20, default 10)" },
-    },
-  ),
+  fn("linear_issues", "List or search Linear issues using the owner's Personal API key.", {
+    query: { type: "string", description: "Optional search query" },
+    limit: { type: "number", description: "How many to return (1-20, default 10)" },
+  }),
   fn(
     "linear_create_issue",
     "Create a new Linear issue. The owner is asked first at Ask and Auto.",
@@ -173,14 +169,10 @@ export const CONNECTOR_TOOLS = [
     },
     ["issueId", "body"],
   ),
-  fn(
-    "notion_search",
-    "Search Notion pages and databases accessible to the owner's integration.",
-    {
-      query: { type: "string" },
-      limit: { type: "number", description: "How many to return (1-20, default 10)" },
-    },
-  ),
+  fn("notion_search", "Search Notion pages and databases accessible to the owner's integration.", {
+    query: { type: "string" },
+    limit: { type: "number", description: "How many to return (1-20, default 10)" },
+  }),
   fn(
     "notion_read_page",
     "Read the plain text blocks of a Notion page.",
@@ -411,7 +403,10 @@ async function calendarEvents(
   return rows.join("\n") + tail;
 }
 
-function eventRow(e: { summary: string; start: string; end: string; location?: string }, source: string): string {
+function eventRow(
+  e: { summary: string; start: string; end: string; location?: string },
+  source: string,
+): string {
   const where = e.location ? ` (${e.location})` : "";
   return `- ${e.start} to ${e.end} · ${e.summary}${where} [${source}]`;
 }
@@ -502,7 +497,9 @@ async function githubPrCreate(args: Record<string, unknown>, deps: ConnectorDeps
 }
 
 function linearApiKey(settings: ConnectorSettings): string | undefined {
-  return settingText(settings, "linear", "apiKey") || process.env.LINEAR_API_KEY?.trim() || undefined;
+  return (
+    settingText(settings, "linear", "apiKey") || process.env.LINEAR_API_KEY?.trim() || undefined
+  );
 }
 
 async function linearIssuesTool(
@@ -511,7 +508,8 @@ async function linearIssuesTool(
   settings: ConnectorSettings,
 ): Promise<string> {
   const apiKey = linearApiKey(settings);
-  if (!apiKey) return "Linear is not connected. Add linear.apiKey to connectors.json (or LINEAR_API_KEY).";
+  if (!apiKey)
+    return "Linear is not connected. Add linear.apiKey to connectors.json (or LINEAR_API_KEY).";
   const issues = await linearListIssues({
     apiKey,
     query: text(args, "query") || undefined,
@@ -528,7 +526,8 @@ async function linearCreateTool(
   settings: ConnectorSettings,
 ): Promise<string> {
   const apiKey = linearApiKey(settings);
-  if (!apiKey) return "Linear is not connected. Add linear.apiKey to connectors.json (or LINEAR_API_KEY).";
+  if (!apiKey)
+    return "Linear is not connected. Add linear.apiKey to connectors.json (or LINEAR_API_KEY).";
   const created = await linearCreateIssue({
     apiKey,
     title: text(args, "title"),
@@ -545,7 +544,8 @@ async function linearCommentTool(
   settings: ConnectorSettings,
 ): Promise<string> {
   const apiKey = linearApiKey(settings);
-  if (!apiKey) return "Linear is not connected. Add linear.apiKey to connectors.json (or LINEAR_API_KEY).";
+  if (!apiKey)
+    return "Linear is not connected. Add linear.apiKey to connectors.json (or LINEAR_API_KEY).";
   const out = await linearCommentIssue({
     apiKey,
     issueId: text(args, "issueId"),
@@ -565,7 +565,8 @@ async function notionSearchTool(
   settings: ConnectorSettings,
 ): Promise<string> {
   const token = notionToken(settings);
-  if (!token) return "Notion is not connected. Add notion.token to connectors.json (or NOTION_TOKEN).";
+  if (!token)
+    return "Notion is not connected. Add notion.token to connectors.json (or NOTION_TOKEN).";
   const hits = await notionSearch({
     token,
     query: text(args, "query") || undefined,
@@ -582,7 +583,8 @@ async function notionReadTool(
   settings: ConnectorSettings,
 ): Promise<string> {
   const token = notionToken(settings);
-  if (!token) return "Notion is not connected. Add notion.token to connectors.json (or NOTION_TOKEN).";
+  if (!token)
+    return "Notion is not connected. Add notion.token to connectors.json (or NOTION_TOKEN).";
   const body = await notionReadPage({ token, pageId: text(args, "pageId"), fetch: deps.fetch });
   return body || "(empty Notion page)";
 }
@@ -593,7 +595,8 @@ async function notionAppendTool(
   settings: ConnectorSettings,
 ): Promise<string> {
   const token = notionToken(settings);
-  if (!token) return "Notion is not connected. Add notion.token to connectors.json (or NOTION_TOKEN).";
+  if (!token)
+    return "Notion is not connected. Add notion.token to connectors.json (or NOTION_TOKEN).";
   const out = await notionAppendPage({
     token,
     pageId: text(args, "pageId"),
@@ -608,7 +611,8 @@ async function resolveMcpServerAuth(
   settings: ConnectorSettings,
   fetchFn?: FetchFn,
 ): Promise<{ url: string; token?: string } | string> {
-  const servers = settings.mcpServers as Record<string, { url?: string; token?: string }> | undefined;
+  const servers = settings.mcpServers as
+    Record<string, { url?: string; token?: string }> | undefined;
   const entry = servers?.[serverName];
   const url = typeof entry?.url === "string" ? entry.url.trim() : "";
   if (!url) {
@@ -636,7 +640,9 @@ async function mcpHttpListTools(
   const server = text(args, "server");
   const resolved = await resolveMcpServerAuth(server, settings, deps.fetch);
   if (typeof resolved === "string") return resolved;
-  const res = await callMcpStreamableHttp<{ tools?: Array<{ name: string; description?: string }> }>({
+  const res = await callMcpStreamableHttp<{
+    tools?: Array<{ name: string; description?: string }>;
+  }>({
     url: resolved.url,
     method: "tools/list",
     token: resolved.token,
@@ -667,6 +673,9 @@ async function mcpHttpCallTool(
     token: resolved.token,
     fetch: deps.fetch,
   });
-  const txt = (res.content || []).map((c) => c.text || "").filter(Boolean).join("\n");
+  const txt = (res.content || [])
+    .map((c) => c.text || "")
+    .filter(Boolean)
+    .join("\n");
   return txt || JSON.stringify(res);
 }

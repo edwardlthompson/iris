@@ -232,13 +232,22 @@ function parseFileSafe(file: string, proj: string, seqBase: number): UnifiedEven
   }
 }
 
-let cursorFileCache: { dir: string; at: number; rows: { proj: string; file: string; mtimeMs: number }[] } | null = null;
+let cursorFileCache: {
+  dir: string;
+  at: number;
+  rows: { proj: string; file: string; mtimeMs: number }[];
+} | null = null;
 const CURSOR_CACHE_TTL_MS = 5_000;
 
 function listFiles(): { proj: string; file: string; mtimeMs: number }[] {
   const base = cursorDir();
   const now = Date.now();
-  if (!process.env.VITEST && cursorFileCache && cursorFileCache.dir === base && now - cursorFileCache.at < CURSOR_CACHE_TTL_MS) {
+  if (
+    !process.env.VITEST &&
+    cursorFileCache &&
+    cursorFileCache.dir === base &&
+    now - cursorFileCache.at < CURSOR_CACHE_TTL_MS
+  ) {
     return cursorFileCache.rows;
   }
   if (!existsSync(base)) return [];

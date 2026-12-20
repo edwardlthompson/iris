@@ -17,7 +17,8 @@ export const HOSTED_IMAGE_SPECS: readonly HostedImageSpec[] = [
     id: "gemini-imagen",
     label: "Gemini Imagen 3",
     envKey: "GEMINI_API_KEY",
-    endpoint: "https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-002:predict",
+    endpoint:
+      "https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-002:predict",
     model: "imagen-3.0-generate-002",
     pricePerImageUsd: 0.03,
     authHeader: "x-goog-api-key",
@@ -149,8 +150,9 @@ export function createHostedImageEngine(
       if (!res.ok) throw new Error(`${spec.id} HTTP ${res.status}`);
       const json = (await res.json()) as Record<string, unknown>;
       const b64 =
-        ((json.data as Array<{ b64_json?: string }> | undefined)?.[0]?.b64_json) ??
-        ((json.predictions as Array<{ bytesBase64Encoded?: string }> | undefined)?.[0]?.bytesBase64Encoded) ??
+        (json.data as Array<{ b64_json?: string }> | undefined)?.[0]?.b64_json ??
+        (json.predictions as Array<{ bytesBase64Encoded?: string }> | undefined)?.[0]
+          ?.bytesBase64Encoded ??
         "";
       const bytes = b64 ? b64ToBytes(b64) : new Uint8Array();
       onProgress({ step: 1, of: 1 });
@@ -171,5 +173,7 @@ export function createHostedImageEngine(
 }
 
 export function createAllHostedImageEngines(fetchFn?: FetchLike): ImageEngine[] {
-  return HOSTED_IMAGE_SPECS.map((spec) => createHostedImageEngine(spec, fetchFn ? { fetch: fetchFn } : undefined));
+  return HOSTED_IMAGE_SPECS.map((spec) =>
+    createHostedImageEngine(spec, fetchFn ? { fetch: fetchFn } : undefined),
+  );
 }

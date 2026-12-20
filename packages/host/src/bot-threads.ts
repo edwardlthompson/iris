@@ -213,22 +213,32 @@ export function searchBotThreads(
   query: string,
   maxHits = 30,
 ): BotThreadSearchHit[] {
-  const q = String(query ?? "").trim().toLowerCase();
+  const q = String(query ?? "")
+    .trim()
+    .toLowerCase();
   const hits: BotThreadSearchHit[] = [];
   for (const bot of bots) {
     const entries = readBotThread(bot.id, 500);
-    const metaMatch = !q || bot.name.toLowerCase().includes(q) || (bot.folder ?? "").toLowerCase().includes(q);
+    const metaMatch =
+      !q || bot.name.toLowerCase().includes(q) || (bot.folder ?? "").toLowerCase().includes(q);
     let matchedEntry: BotThreadEntry | undefined;
     for (let i = entries.length - 1; i >= 0; i -= 1) {
       const e = entries[i]!;
-      if (q && String(e.text ?? "").toLowerCase().includes(q)) {
+      if (
+        q &&
+        String(e.text ?? "")
+          .toLowerCase()
+          .includes(q)
+      ) {
         matchedEntry = e;
         break;
       }
     }
     if (!metaMatch && !matchedEntry) continue;
     const sample = matchedEntry ?? entries[entries.length - 1];
-    const rawText = String(sample?.text ?? "").replace(/\s+/g, " ").trim();
+    const rawText = String(sample?.text ?? "")
+      .replace(/\s+/g, " ")
+      .trim();
     const snippet = rawText.length > 120 ? `${rawText.slice(0, 117)}...` : rawText;
     hits.push({
       id: `bot:${bot.id}`,

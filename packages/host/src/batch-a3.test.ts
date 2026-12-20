@@ -49,8 +49,30 @@ describe("Sprint A Batch A3 (A-041, A-074, A-103)", () => {
     const ledger = join(dir, "ledger.jsonl");
     const now = Date.now();
     try {
-      recordCostEntry({ ts: now, kind: "repo", targetId: "r1", targetLabel: "Iris", tool: "ast_rewrite", costUsd: 0.02, turns: 1 }, ledger);
-      recordCostEntry({ ts: now, kind: "repo", targetId: "r1", targetLabel: "Iris", tool: "semantic_search", costUsd: 0.01, turns: 1 }, ledger);
+      recordCostEntry(
+        {
+          ts: now,
+          kind: "repo",
+          targetId: "r1",
+          targetLabel: "Iris",
+          tool: "ast_rewrite",
+          costUsd: 0.02,
+          turns: 1,
+        },
+        ledger,
+      );
+      recordCostEntry(
+        {
+          ts: now,
+          kind: "repo",
+          targetId: "r1",
+          targetLabel: "Iris",
+          tool: "semantic_search",
+          costUsd: 0.01,
+          turns: 1,
+        },
+        ledger,
+      );
       const res = queryCostLeaderboard(now, ledger);
       expect(res.windows.daily.byTool?.some((r) => r.label === "ast_rewrite")).toBe(true);
       expect(res.windows.daily.byTool?.some((r) => r.label === "semantic_search")).toBe(true);

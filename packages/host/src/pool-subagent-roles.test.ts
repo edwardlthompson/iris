@@ -22,7 +22,10 @@ describe("subagent roles (A-039)", () => {
   });
 
   it("does not take a JavaScript property name for a role", () => {
-    expect(resolveSubagentRole("constructor", 0)).toMatchObject({ label: "constructor", readOnly: false });
+    expect(resolveSubagentRole("constructor", 0)).toMatchObject({
+      label: "constructor",
+      readOnly: false,
+    });
     expect(resolveSubagentRole("__proto__", 0)).toMatchObject({ readOnly: false });
   });
 

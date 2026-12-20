@@ -218,7 +218,10 @@ export function canonicalModelKey(name: string): string {
   return (
     String(name || "")
       .toLowerCase()
-      .replace(/^(venice|openrouter|antigravity|grok\s+build|litellm\s+pool|local|ollama)\s*·\s*/i, "")
+      .replace(
+        /^(venice|openrouter|antigravity|grok\s+build|litellm\s+pool|local|ollama)\s*·\s*/i,
+        "",
+      )
       .replace(/\s*\((?:cloudroom\s+gguf|gguf|uncensored|abliterated)\)/gi, "")
       .replace(
         /^(?:(venice|openrouter|pool|claude|ag|cursor|grok|openai|anthropic|google|deepseek|meta|qwen|z-ai|mistralai|moonshotai|minimax)[/:]\s*)+/i,
@@ -313,15 +316,29 @@ export function computePromptComplexity(text: string): number {
   if (!t) return 10;
   const words = t.split(/\s+/).length;
   let score = 20;
-  if (words <= 6 && !/\b(fix|debug|refactor|implement|build|architect|security|migrate)\b/i.test(t)) {
+  if (
+    words <= 6 &&
+    !/\b(fix|debug|refactor|implement|build|architect|security|migrate)\b/i.test(t)
+  ) {
     return 8;
   }
-  if (/\b(say ok|hello|hi|thanks|status|what is|who is|define|typo|rename)\b/i.test(t) && words <= 18) {
+  if (
+    /\b(say ok|hello|hi|thanks|status|what is|who is|define|typo|rename)\b/i.test(t) &&
+    words <= 18
+  ) {
     return 12;
   }
-  if (/\b(architect|cryptograph|security|race condition|deadlock|prove|theorem|novel|distributed|multi-repo)\b/i.test(t)) {
+  if (
+    /\b(architect|cryptograph|security|race condition|deadlock|prove|theorem|novel|distributed|multi-repo)\b/i.test(
+      t,
+    )
+  ) {
     score = 84;
-  } else if (/\b(refactor|debug|failing test|multi-file|pipeline|workflow|orchestrat|end-to-end|implement)\b/i.test(t)) {
+  } else if (
+    /\b(refactor|debug|failing test|multi-file|pipeline|workflow|orchestrat|end-to-end|implement)\b/i.test(
+      t,
+    )
+  ) {
     score = 56;
   } else if (/\b(fix|update|add|edit|css|docs|readme|button|style|summarize)\b/i.test(t)) {
     score = 32;

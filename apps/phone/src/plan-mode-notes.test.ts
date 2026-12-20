@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { NOTES_PER_STEP, NOTE_MAX, stepPrompt, withStepNote, withoutStepNote } from "../www/plan-mode.js";
+import {
+  NOTES_PER_STEP,
+  NOTE_MAX,
+  stepPrompt,
+  withStepNote,
+  withoutStepNote,
+} from "../www/plan-mode.js";
 
 const steps = ["Add the retry wrapper", "Wire the retry into the sync job", "Write the tests"];
 
@@ -16,7 +22,9 @@ describe("comments on plan steps (A-030, A-031)", () => {
   it("adds the owner's comments on that step, in order, and no others", () => {
     const notes = [[], ["Use exponential backoff", "Cap it at 5 tries"], ["Not this one"]];
     const prompt = stepPrompt(1, steps, "Sync fix", notes);
-    expect(prompt).toContain("The owner's comments on this step:\n- Use exponential backoff\n- Cap it at 5 tries");
+    expect(prompt).toContain(
+      "The owner's comments on this step:\n- Use exponential backoff\n- Cap it at 5 tries",
+    );
     expect(prompt).not.toContain("Not this one");
     expect(stepPrompt(0, steps, "Sync fix", notes)).not.toContain("comments on this step");
   });

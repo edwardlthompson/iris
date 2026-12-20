@@ -30,7 +30,9 @@ describe("skills in .claude/skills are discovered (A-071)", () => {
     writeSkill(join(root, ".claude", "skills"), "release-notes", "Write the release notes");
     const found = discoverSkills(root, home);
     expect(found.map((s) => s.name)).toContain("release-notes");
-    expect(found.find((s) => s.name === "release-notes")?.description).toBe("Write the release notes");
+    expect(found.find((s) => s.name === "release-notes")?.description).toBe(
+      "Write the release notes",
+    );
   });
 
   it("still finds the folders it found before", () => {

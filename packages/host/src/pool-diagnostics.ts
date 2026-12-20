@@ -25,7 +25,8 @@ function findNearestTsconfig(absPath: string, absRoot: string): string | null {
 }
 
 // Parses the file without running it and without writing __pycache__.
-const PY_PARSE = "import ast,sys; ast.parse(open(sys.argv[1], encoding='utf-8').read(), sys.argv[1])";
+const PY_PARSE =
+  "import ast,sys; ast.parse(open(sys.argv[1], encoding='utf-8').read(), sys.argv[1])";
 
 /** True for the file types that runPostEditDiagnostics can check. */
 export function hasDiagnosticsCheck(absPath: string): boolean {
@@ -73,7 +74,8 @@ async function runTsc(
       code?: unknown;
     };
     // A run stopped by the timeout, or one that never started (a string code such as ENOENT), proves nothing.
-    if (e.killed || e.signal || typeof e.code === "string") return { finished: false, listing: "", output: "" };
+    if (e.killed || e.signal || typeof e.code === "string")
+      return { finished: false, listing: "", output: "" };
     const stdout = e.stdout || "";
     return { finished: true, listing: stdout, output: `${stdout}\n${e.stderr || ""}` };
   }
@@ -82,7 +84,9 @@ async function runTsc(
 /** True when tsc's --listFiles output names the file, which means a project type-checks it. */
 function listsFile(listing: string, absPath: string): boolean {
   const want = resolve(absPath).replace(/\\/g, "/").toLowerCase();
-  return listing.split(/\r?\n/).some((line) => line.trim().replace(/\\/g, "/").toLowerCase() === want);
+  return listing
+    .split(/\r?\n/)
+    .some((line) => line.trim().replace(/\\/g, "/").toLowerCase() === want);
 }
 
 /** Fast post-edit syntax / bundle / typecheck diagnostics for JS, TS and Python files. */
@@ -110,7 +114,14 @@ export async function runPostEditDiagnostics(
         try {
           await execFileAsync(
             process.execPath,
-            [esbuild, bootEntry, "--bundle", "--format=esm", "--platform=browser", "--log-level=error"],
+            [
+              esbuild,
+              bootEntry,
+              "--bundle",
+              "--format=esm",
+              "--platform=browser",
+              "--log-level=error",
+            ],
             { cwd: absRoot, windowsHide: true, timeout: 8_000, maxBuffer: 4_000_000 },
           );
         } catch (err) {

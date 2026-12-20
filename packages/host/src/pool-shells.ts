@@ -92,7 +92,10 @@ export function watchShellSession(
     return { ok: false, reason: `Keep the text under ${MAX_WATCH_TEXT} characters.` };
   }
   if (s.exitCode !== null) {
-    return { ok: false, reason: `Shell session ${id} has already exited (${s.exitCode}), so there is nothing to watch.` };
+    return {
+      ok: false,
+      reason: `Shell session ${id} has already exited (${s.exitCode}), so there is nothing to watch.`,
+    };
   }
   if (s.watches.length >= MAX_WATCHES_PER_SESSION) {
     return { ok: false, reason: `A session takes at most ${MAX_WATCHES_PER_SESSION} watches.` };
@@ -187,7 +190,8 @@ export function readShellSession(id: string): string {
 export function sendShellInput(id: string, input: string): string {
   const s = sessions.get(id);
   if (!s) return missingSessionMessage(id);
-  if (s.exitCode !== null) return `Shell session ${id} is not running (it exited with ${s.exitCode}).`;
+  if (s.exitCode !== null)
+    return `Shell session ${id} is not running (it exited with ${s.exitCode}).`;
   s.proc.stdin?.write(`${input}\n`);
   return `Sent input to ${id}.`;
 }

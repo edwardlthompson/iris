@@ -41,7 +41,8 @@ function firstLine(err: unknown): string {
  * removed. The list is capped, and the rest are counted (A-052). Read only.
  */
 export function formatReviewComments(items: readonly unknown[]): string {
-  if (!Array.isArray(items) || items.length === 0) return "No review comments on this pull request.";
+  if (!Array.isArray(items) || items.length === 0)
+    return "No review comments on this pull request.";
   const lines = items.slice(0, MAX_COMMENTS).map((raw) => {
     const c = (raw ?? {}) as {
       path?: unknown;
@@ -55,7 +56,11 @@ export function formatReviewComments(items: readonly unknown[]): string {
     const where = path ? `${path}:${typeof lineNo === "number" ? lineNo : "?"}` : "(no file)";
     const login = typeof c.user?.login === "string" && c.user.login ? c.user.login : "unknown";
     const flat = typeof c.body === "string" ? c.body.replace(/\s+/g, " ").trim() : "";
-    const text = flat ? (flat.length > MAX_BODY ? `${flat.slice(0, MAX_BODY)}…` : flat) : "(no text)";
+    const text = flat
+      ? flat.length > MAX_BODY
+        ? `${flat.slice(0, MAX_BODY)}…`
+        : flat
+      : "(no text)";
     return `- ${where} — ${login}: ${text}`;
   });
   const more = items.length > MAX_COMMENTS ? `\n…(+${items.length - MAX_COMMENTS} more)` : "";
@@ -87,6 +92,9 @@ export async function readPrReviewComments(
       text: `Review comments on PR #${number}:\n${formatReviewComments(Array.isArray(comments) ? comments : [])}`,
     };
   } catch (err) {
-    return { ok: false, text: `Could not read the review comments on PR #${number}: ${firstLine(err)}` };
+    return {
+      ok: false,
+      text: `Could not read the review comments on PR #${number}: ${firstLine(err)}`,
+    };
   }
 }

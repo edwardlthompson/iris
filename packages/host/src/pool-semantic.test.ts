@@ -28,7 +28,8 @@ describe("semantic code search ranking (A-010)", () => {
 
   it("ranks a file with both query words above a long file that repeats one of them", async () => {
     repo({
-      "src/heavy.ts": Array.from({ length: 60 }, () => "const config = readConfig();").join("\n") + "\n",
+      "src/heavy.ts":
+        Array.from({ length: 60 }, () => "const config = readConfig();").join("\n") + "\n",
       "src/both.ts": "// config loader\nexport const cfg = 1;\n",
       "src/loader-only.ts": "export const loader = 1;\n",
     });

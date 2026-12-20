@@ -16,10 +16,14 @@ describe("Multi-Model Arena runs (A-045)", () => {
 
   it("asks both models the same prompt, and returns each answer with its model", async () => {
     const asked: string[] = [];
-    const out = await runArenaPair("Name a prime", ["a-model", "b-model"], async (model, prompt) => {
-      asked.push(`${model}:${prompt}`);
-      return `${model} says 7`;
-    });
+    const out = await runArenaPair(
+      "Name a prime",
+      ["a-model", "b-model"],
+      async (model, prompt) => {
+        asked.push(`${model}:${prompt}`);
+        return `${model} says 7`;
+      },
+    );
     expect(asked.sort()).toEqual(["a-model:Name a prime", "b-model:Name a prime"]);
     expect(out).toEqual({
       a: { model: "a-model", text: "a-model says 7" },

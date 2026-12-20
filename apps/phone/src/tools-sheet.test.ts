@@ -84,7 +84,9 @@ describe("repo tools sheet", () => {
     (call[1] as () => void)();
   };
   const changeOf = (sel: string) => {
-    const call = api.get(sel).addEventListener.mock.calls.find(([ev]) => ev === "change" || ev === "input");
+    const call = api
+      .get(sel)
+      .addEventListener.mock.calls.find(([ev]) => ev === "change" || ev === "input");
     if (!call) throw new Error(`no change handler on ${sel}`);
     (call[1] as () => void)();
   };
@@ -125,10 +127,16 @@ describe("repo tools sheet", () => {
   it("asks before deleting a cell, and sends the delete only when the owner confirms", () => {
     showToolsSheet({ send });
     choose("notebook_delete_cell", { path: "a.ipynb", cell: "3" });
-    vi.stubGlobal("confirm", vi.fn(() => false));
+    vi.stubGlobal(
+      "confirm",
+      vi.fn(() => false),
+    );
     clickOf(RUN);
     expect(send).not.toHaveBeenCalled();
-    vi.stubGlobal("confirm", vi.fn(() => true));
+    vi.stubGlobal(
+      "confirm",
+      vi.fn(() => true),
+    );
     clickOf(RUN);
     expect(send).toHaveBeenCalledWith({
       type: "tool_query",

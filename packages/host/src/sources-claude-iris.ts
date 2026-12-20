@@ -76,13 +76,22 @@ function isDesktopTranscript(file: string, mtimeMs: number): boolean {
   return desktop;
 }
 
-let claudeFileCache: { dir: string; at: number; rows: { id: string; proj: string; file: string; mtimeMs: number }[] } | null = null;
+let claudeFileCache: {
+  dir: string;
+  at: number;
+  rows: { id: string; proj: string; file: string; mtimeMs: number }[];
+} | null = null;
 const CLAUDE_CACHE_TTL_MS = 5_000;
 
 function listClaudeFiles(): { id: string; proj: string; file: string; mtimeMs: number }[] {
   const base = claudeDir();
   const now = Date.now();
-  if (!process.env.VITEST && claudeFileCache && claudeFileCache.dir === base && now - claudeFileCache.at < CLAUDE_CACHE_TTL_MS) {
+  if (
+    !process.env.VITEST &&
+    claudeFileCache &&
+    claudeFileCache.dir === base &&
+    now - claudeFileCache.at < CLAUDE_CACHE_TTL_MS
+  ) {
     return claudeFileCache.rows;
   }
   if (!existsSync(base)) return [];

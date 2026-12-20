@@ -28,7 +28,8 @@ async function waitFor(check: () => boolean, ms = 8_000): Promise<void> {
   }
 }
 
-const matches = () => events.filter((e): e is Extract<ShellMonitorEvent, { kind: "match" }> => e.kind === "match");
+const matches = () =>
+  events.filter((e): e is Extract<ShellMonitorEvent, { kind: "match" }> => e.kind === "match");
 
 describe("monitors: a shell session's output becomes notifications (A-029)", () => {
   it("a watch fires once for each new line that holds its text, and not for other lines", async () => {
@@ -75,7 +76,7 @@ describe("monitors: a shell session's output becomes notifications (A-029)", () 
 
   it("refuses an unknown session, an empty or very long text, and a sixth watch on one session", () => {
     expect(watchShellSession("nope", "x").ok).toBe(false);
-    const { id } = startShellSession("node -e \"setTimeout(() => {}, 5000)\"", dir);
+    const { id } = startShellSession('node -e "setTimeout(() => {}, 5000)"', dir);
     expect(watchShellSession(id, "   ").ok).toBe(false);
     expect(watchShellSession(id, "x".repeat(121)).ok).toBe(false);
     for (let i = 0; i < 5; i++) expect(watchShellSession(id, `w${i}`).ok).toBe(true);
@@ -84,7 +85,7 @@ describe("monitors: a shell session's output becomes notifications (A-029)", () 
   });
 
   it("killing a watched session sends no end notice: the owner or the agent stopped it", async () => {
-    const { id } = startShellSession("node -e \"setTimeout(() => {}, 5000)\"", dir);
+    const { id } = startShellSession('node -e "setTimeout(() => {}, 5000)"', dir);
     expect(watchShellSession(id, "never").ok).toBe(true);
     killShellSession(id);
     await new Promise((r) => setTimeout(r, 800));

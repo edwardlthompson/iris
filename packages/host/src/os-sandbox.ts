@@ -9,7 +9,10 @@ const DEFAULT_MEMORY_MB = 2048;
  *  - `JOB_OBJECT_LIMIT_JOB_MEMORY` (0x0200) to cap total committed memory across the job
  * then starts `cmd.exe /d /s /c <command>`, assigns it to the job, waits, and propagates its exit code.
  */
-export function buildWindowsJobWrapperScript(command: string, maxMemoryMb = DEFAULT_MEMORY_MB): string {
+export function buildWindowsJobWrapperScript(
+  command: string,
+  maxMemoryMb = DEFAULT_MEMORY_MB,
+): string {
   const bytes = Math.max(128, Math.floor(maxMemoryMb)) * 1024 * 1024;
   const encodedCmd = Buffer.from(command, "utf8").toString("base64");
   return `
@@ -96,13 +99,29 @@ export function runOsSandboxedCommand(
       process.platform === "win32"
         ? spawn(
             "powershell.exe",
-            ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(buildWindowsJobWrapperScript(command, maxMb), "utf16le").toString("base64")],
+            [
+              "-NoProfile",
+              "-NonInteractive",
+              "-EncodedCommand",
+              Buffer.from(buildWindowsJobWrapperScript(command, maxMb), "utf16le").toString(
+                "base64",
+              ),
+            ],
             { cwd: absCwd, windowsHide: true },
           )
-        : spawn("sh", ["-c", `ulimit -v ${Math.floor(maxMb * 1024)} 2>/dev/null || true; exec sh -c "$1"`, "_", command], {
-            cwd: absCwd,
-            detached: true,
-          });
+        : spawn(
+            "sh",
+            [
+              "-c",
+              `ulimit -v ${Math.floor(maxMb * 1024)} 2>/dev/null || true; exec sh -c "$1"`,
+              "_",
+              command,
+            ],
+            {
+              cwd: absCwd,
+              detached: true,
+            },
+          );
 
     let out = "";
     let err = "";
@@ -127,7 +146,9 @@ export function runOsSandboxedCommand(
       } catch {
         /* ignore */
       }
-      resolveDone(`Command timed out after ${Math.round(timeoutMs / 1000)}s (OS sandbox terminated tree).`);
+      resolveDone(
+        `Command timed out after ${Math.round(timeoutMs / 1000)}s (OS sandbox terminated tree).`,
+      );
     }, timeoutMs);
 
     opts?.signal?.addEventListener("abort", onAbort, { once: true });

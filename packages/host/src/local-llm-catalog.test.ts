@@ -67,7 +67,9 @@ describe("local LLM discovery, Backrest sorting, and hardware feasibility", () =
     expect(firstMiss).toBeGreaterThan(0);
     expect(all.slice(0, firstMiss).every((m) => m.feasible)).toBe(true);
     expect(all.slice(firstMiss).every((m) => !m.feasible)).toBe(true);
-    expect(all.some((m) => m.id === "hf.co/unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF" && !m.feasible)).toBe(true);
+    expect(
+      all.some((m) => m.id === "hf.co/unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF" && !m.feasible),
+    ).toBe(true);
   });
 
   it("sorts feasible local models by highest AA score first, then Backrest score", () => {
@@ -111,10 +113,7 @@ describe("local LLM discovery, Backrest sorting, and hardware feasibility", () =
       antiOn: false,
       poolOn: true,
       poolModels: ["venice/qwen-3-5-9b", "venice/claude-opus-4-6"],
-      ollamaModels: [
-        "hf.co/davidondrej/Qwen4-35B-A3B-Cloudroom-GGUF",
-        "dolphin3:8b",
-      ],
+      ollamaModels: ["hf.co/davidondrej/Qwen4-35B-A3B-Cloudroom-GGUF", "dolphin3:8b"],
       ollamaAvailableModels: ["qwen3.5:27b"],
     });
     const localEntries = inv.filter((m) => m.leg === "ollama");

@@ -46,7 +46,9 @@ describe("background subagents (A-043)", () => {
   });
 
   it("keeps a failure as an error, with its message", async () => {
-    const id = startBackgroundSubagent("general", () => Promise.reject(new Error("model timed out")));
+    const id = startBackgroundSubagent("general", () =>
+      Promise.reject(new Error("model timed out")),
+    );
     await waitUntil(() => backgroundSubagentStatus(id)?.status === "error");
     expect(backgroundSubagentStatus(id)?.output).toBe("model timed out");
   });

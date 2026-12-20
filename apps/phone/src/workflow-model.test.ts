@@ -3,7 +3,10 @@ import { workflowResultSheetHtml, workflowRunMessage } from "../www/workflow-mod
 
 describe("workflow canvas on the phone (A-042)", () => {
   it("asks the host to run a saved workflow by its id", () => {
-    expect(workflowRunMessage("wf-1700000000000")).toEqual({ type: "workflow_run", id: "wf-1700000000000" });
+    expect(workflowRunMessage("wf-1700000000000")).toEqual({
+      type: "workflow_run",
+      id: "wf-1700000000000",
+    });
   });
 
   it("drops characters that are not part of an id, and refuses an empty id", () => {
@@ -32,7 +35,11 @@ describe("workflow canvas on the phone (A-042)", () => {
       "It has no steps.",
     );
     expect(
-      workflowResultSheetHtml({ type: "workflow_run_result", ok: false, error: "Workflow not found." }),
+      workflowResultSheetHtml({
+        type: "workflow_run_result",
+        ok: false,
+        error: "Workflow not found.",
+      }),
     ).toContain("Workflow not run: Workflow not found.");
   });
 

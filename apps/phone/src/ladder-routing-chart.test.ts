@@ -377,15 +377,41 @@ describe("the Model Ladder offers the routing chart", () => {
         {
           tier: "free",
           models: [
-            { id: "ollama:qwen35", label: "Local · Qwen 3.5 27B", leg: "ollama", tier: "free", aaScore: 32.2 },
-            { id: "ollama:small", label: "Local · Small 7B", leg: "ollama", tier: "free", aaScore: 10.0 },
+            {
+              id: "ollama:qwen35",
+              label: "Local · Qwen 3.5 27B",
+              leg: "ollama",
+              tier: "free",
+              aaScore: 32.2,
+            },
+            {
+              id: "ollama:small",
+              label: "Local · Small 7B",
+              leg: "ollama",
+              tier: "free",
+              aaScore: 10.0,
+            },
           ],
         },
         {
           tier: "savings",
           models: [
-            { id: "v:mid", label: "Mid Paid", leg: "pool", tier: "savings", aaScore: 25.0, frontier: true },
-            { id: "v:weak", label: "Weak Paid", leg: "pool", tier: "savings", aaScore: 20.0, frontier: false },
+            {
+              id: "v:mid",
+              label: "Mid Paid",
+              leg: "pool",
+              tier: "savings",
+              aaScore: 25.0,
+              frontier: true,
+            },
+            {
+              id: "v:weak",
+              label: "Weak Paid",
+              leg: "pool",
+              tier: "savings",
+              aaScore: 20.0,
+              frontier: false,
+            },
           ],
         },
       ],

@@ -33,7 +33,15 @@ describe("Sprint A completion features", () => {
   it("A-017 executes a Jupyter notebook cell via ipykernel/jupyter_client", async () => {
     const dir = makeTempDir();
     const nb = {
-      cells: [{ cell_type: "code", metadata: {}, execution_count: null, outputs: [], source: ["print(6 * 7)\n"] }],
+      cells: [
+        {
+          cell_type: "code",
+          metadata: {},
+          execution_count: null,
+          outputs: [],
+          source: ["print(6 * 7)\n"],
+        },
+      ],
       metadata: { kernelspec: { display_name: "Python 3", language: "python", name: "python3" } },
       nbformat: 4,
       nbformat_minor: 5,
@@ -47,7 +55,10 @@ describe("Sprint A completion features", () => {
     const dir = makeTempDir();
     const ps = buildWindowsJobWrapperScript("echo ok", 512);
     expect(ps).toContain("CreateJobObjectW");
-    const out = await runOsSandboxedCommand("echo sandbox-ok", dir, { maxMemoryMb: 512, timeoutMs: 25_000 });
+    const out = await runOsSandboxedCommand("echo sandbox-ok", dir, {
+      maxMemoryMb: 512,
+      timeoutMs: 25_000,
+    });
     expect(out).toContain("sandbox-ok");
   }, 30_000);
 
@@ -69,7 +80,11 @@ describe("Sprint A completion features", () => {
       process.platform === "win32"
         ? `Write-Output '{"updatedArgs":{"path":"safe.ts"},"updatedOutput":"rewritten","additionalContext":"be careful"}'`
         : `echo '{"updatedArgs":{"path":"safe.ts"},"updatedOutput":"rewritten","additionalContext":"be careful"}'`;
-    writeFileSync(join(dir, ".iris", "hooks.json"), JSON.stringify({ PreToolUse: [hookCmd] }), "utf8");
+    writeFileSync(
+      join(dir, ".iris", "hooks.json"),
+      JSON.stringify({ PreToolUse: [hookCmd] }),
+      "utf8",
+    );
     const res = await runLifecycleHook("PreToolUse", { tool: "edit_file" }, dir);
     expect(res.blocked).toBe(false);
     expect(res.updatedArgs).toEqual({ path: "safe.ts" });

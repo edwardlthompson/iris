@@ -21,7 +21,10 @@ export interface NodeActionResult {
   error?: string | undefined;
 }
 
-const pending = new Map<string, { target?: NodePlatform | undefined; cb: (res: NodeActionResult) => void }>();
+const pending = new Map<
+  string,
+  { target?: NodePlatform | undefined; cb: (res: NodeActionResult) => void }
+>();
 let broadcaster: ((msg: Record<string, unknown>) => void) | null = null;
 
 export function setNodeActionBroadcaster(fn: (msg: Record<string, unknown>) => void): void {

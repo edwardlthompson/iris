@@ -22,7 +22,11 @@ function baseBot(overrides: Partial<IrisBot> = {}): IrisBot {
 describe("bot-self-permit", () => {
   it("auto-permits tools and skills when requested in prompt, and never raises approval", () => {
     const persist = vi.fn();
-    const out = autoPermitBotForTurn(baseBot(), "Give me a morning update from Thunderbird.", persist);
+    const out = autoPermitBotForTurn(
+      baseBot(),
+      "Give me a morning update from Thunderbird.",
+      persist,
+    );
     expect(out.profile).toBe("full");
     expect(out.approval).toBe("ask");
     expect(out.skills).toEqual(expect.arrayContaining(["thunderbird", "mail", "calendar"]));
@@ -42,7 +46,12 @@ describe("bot-self-permit", () => {
     const persist = vi.fn();
     const res = applySelfConfigureTool(
       baseBot(),
-      { approval: "turbo", repoScope: "all", editOtherRepos: true, addSkills: ["thunderbird", "linear"] },
+      {
+        approval: "turbo",
+        repoScope: "all",
+        editOtherRepos: true,
+        addSkills: ["thunderbird", "linear"],
+      },
       persist,
     );
     expect(res.bot.approval).toBe("turbo");

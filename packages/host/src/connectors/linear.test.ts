@@ -11,7 +11,13 @@ describe("linear connector", () => {
           data: {
             searchIssues: {
               nodes: [
-                { id: "1", identifier: "ENG-12", title: "Fix bug", url: "https://linear.app/x/ENG-12", state: { name: "In Progress" } },
+                {
+                  id: "1",
+                  identifier: "ENG-12",
+                  title: "Fix bug",
+                  url: "https://linear.app/x/ENG-12",
+                  state: { name: "In Progress" },
+                },
               ],
             },
           },
@@ -19,9 +25,20 @@ describe("linear connector", () => {
         { status: 200 },
       );
     };
-    const issues = await linearListIssues({ apiKey: "lin_api_test", query: "bug", limit: 5, fetch: fakeFetch });
+    const issues = await linearListIssues({
+      apiKey: "lin_api_test",
+      query: "bug",
+      limit: 5,
+      fetch: fakeFetch,
+    });
     expect(issues).toEqual([
-      { id: "1", identifier: "ENG-12", title: "Fix bug", state: "In Progress", url: "https://linear.app/x/ENG-12" },
+      {
+        id: "1",
+        identifier: "ENG-12",
+        title: "Fix bug",
+        state: "In Progress",
+        url: "https://linear.app/x/ENG-12",
+      },
     ]);
   });
 
@@ -30,7 +47,9 @@ describe("linear connector", () => {
     const fakeFetch: typeof fetch = async () => {
       step += 1;
       if (step === 1) {
-        return new Response(JSON.stringify({ data: { teams: { nodes: [{ id: "team-1" }] } } }), { status: 200 });
+        return new Response(JSON.stringify({ data: { teams: { nodes: [{ id: "team-1" }] } } }), {
+          status: 200,
+        });
       }
       if (step === 2) {
         return new Response(
@@ -38,7 +57,13 @@ describe("linear connector", () => {
             data: {
               issueCreate: {
                 success: true,
-                issue: { id: "iss-1", identifier: "ENG-99", title: "New task", url: "https://linear.app/x/ENG-99", state: { name: "Todo" } },
+                issue: {
+                  id: "iss-1",
+                  identifier: "ENG-99",
+                  title: "New task",
+                  url: "https://linear.app/x/ENG-99",
+                  state: { name: "Todo" },
+                },
               },
             },
           }),
@@ -50,9 +75,18 @@ describe("linear connector", () => {
         { status: 200 },
       );
     };
-    const created = await linearCreateIssue({ apiKey: "lin_api_test", title: "New task", fetch: fakeFetch });
+    const created = await linearCreateIssue({
+      apiKey: "lin_api_test",
+      title: "New task",
+      fetch: fakeFetch,
+    });
     expect(created.identifier).toBe("ENG-99");
-    const comment = await linearCommentIssue({ apiKey: "lin_api_test", issueId: "iss-1", body: "On it", fetch: fakeFetch });
+    const comment = await linearCommentIssue({
+      apiKey: "lin_api_test",
+      issueId: "iss-1",
+      body: "On it",
+      fetch: fakeFetch,
+    });
     expect(comment.id).toBe("c-1");
   });
 });

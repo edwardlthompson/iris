@@ -88,7 +88,10 @@ export function startUiOtaServer(
         const rawUrl = (req.url || "/").split("?")[0] || "/";
         if (rawUrl === "/ui-manifest.json") {
           const m = computeUiManifest(wwwDir);
-          resHttp.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+          resHttp.writeHead(200, {
+            "content-type": "application/json; charset=utf-8",
+            "cache-control": "no-store",
+          });
           resHttp.end(JSON.stringify(m));
           return;
         }

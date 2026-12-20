@@ -3,7 +3,9 @@ import { monitorNotice, subagentNotice } from "../www/monitor-model.js";
 
 describe("background subagent notices on the phone (A-043)", () => {
   it("says which worker finished, by its id and role", () => {
-    expect(subagentNotice({ type: "subagent_done", id: "bg-3", role: "explore", status: "done" })).toEqual({
+    expect(
+      subagentNotice({ type: "subagent_done", id: "bg-3", role: "explore", status: "done" }),
+    ).toEqual({
       title: "Iris subagent",
       body: "explore (bg-3) finished.",
     });
@@ -28,7 +30,9 @@ describe("background subagent notices on the phone (A-043)", () => {
 
 describe("shell monitor notices on the phone (A-029)", () => {
   it("words a matching line as a notice that names the session and the line", () => {
-    expect(monitorNotice({ kind: "match", sessionId: "ab12cd34", text: "done", line: "deploy done" })).toEqual({
+    expect(
+      monitorNotice({ kind: "match", sessionId: "ab12cd34", text: "done", line: "deploy done" }),
+    ).toEqual({
       title: "Iris monitor",
       body: 'Shell ab12cd34: "deploy done"',
     });

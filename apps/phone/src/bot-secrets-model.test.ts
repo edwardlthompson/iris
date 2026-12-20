@@ -14,7 +14,9 @@ describe("the phone's per-bot secrets sheet (A-085)", () => {
   });
 
   it("saves a secret for an https origin, and adds https when the owner typed only a host", () => {
-    expect(botSecretSaveMessage("bot-1", "example.com", { username: "me", password: "pw" })).toEqual({
+    expect(
+      botSecretSaveMessage("bot-1", "example.com", { username: "me", password: "pw" }),
+    ).toEqual({
       type: "bot_secret_save",
       botId: "bot-1",
       origin: "https://example.com",
@@ -35,12 +37,16 @@ describe("the phone's per-bot secrets sheet (A-085)", () => {
   it("refuses an origin that is not http or https, and a save with no field", () => {
     expect(botSecretSaveMessage("bot-1", "javascript:alert(1)", { password: "pw" })).toBeNull();
     expect(botSecretSaveMessage("bot-1", "https://a b.test", { password: "pw" })).toBeNull();
-    expect(botSecretSaveMessage("bot-1", "https://example.com", { username: "", password: " " })).toBeNull();
+    expect(
+      botSecretSaveMessage("bot-1", "https://example.com", { username: "", password: " " }),
+    ).toBeNull();
     expect(botSecretSaveMessage("bad id!", "https://example.com", { password: "pw" })).toBeNull();
   });
 
   it("refuses a value longer than 500 characters", () => {
-    expect(botSecretSaveMessage("bot-1", "https://example.com", { token: "t".repeat(501) })).toBeNull();
+    expect(
+      botSecretSaveMessage("bot-1", "https://example.com", { token: "t".repeat(501) }),
+    ).toBeNull();
   });
 
   it("deletes the secrets for one origin", () => {

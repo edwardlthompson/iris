@@ -16,18 +16,8 @@ import { summarizeBotHealth } from "./bot-health.js";
 import { getTurnSnapshot, listTurnSnapshots, revertTurnSnapshot } from "./turn-snapshot.js";
 import { startHeartbeatLoop } from "./heartbeat.js";
 import { setNodeActionBroadcaster, settleNodeAction } from "./node-actions.js";
-import {
-  cdpAgentBusy,
-  cdpBusyWindows,
-  focusEditorTab,
-  listEditorTabs,
-  openCursorRepoNewChat,
-} from "@iris/adapter-cursor";
-import {
-  focusAntigravityEditor,
-  listAntigravityEditors,
-  openAntigravityRepoNewChat,
-} from "@iris/adapter-antigravity";
+import { cdpAgentBusy, cdpBusyWindows, focusEditorTab, listEditorTabs } from "@iris/adapter-cursor";
+import { focusAntigravityEditor, listAntigravityEditors } from "@iris/adapter-antigravity";
 import {
   ClaudeSession,
   clearClaudeStatusCache,
@@ -104,11 +94,26 @@ import { fetchDevPreview, probeDevPorts } from "./dev-preview.js";
 import { anyRepoTurnBusy, repoTurnBusy, repoTurnEnded, repoTurnStarted } from "./repo-turns.js";
 import { legFilter, pinnedLeg } from "./leg-scope.js";
 import { withHostErrorReply } from "./host-error.js";
-import { fallbackOrder, ladderInventory, levelIndex, type LadderModel, type Quota } from "./model-ladder.js";
-import { atOrRicherThan, isEditRun, notCheaperThan, strictEditRungsOn } from "./pool-guard-intent.js";
+import {
+  fallbackOrder,
+  ladderInventory,
+  levelIndex,
+  type LadderModel,
+  type Quota,
+} from "./model-ladder.js";
+import {
+  atOrRicherThan,
+  isEditRun,
+  notCheaperThan,
+  strictEditRungsOn,
+} from "./pool-guard-intent.js";
 import { CloudChatPaths, isCodingCategory, lockCloudRoute } from "./cloud-route.js";
 import { rememberCloudCap, setScheduledCloudSource } from "./cloud-schedule.js";
-import { applyOfflineCloudTurns, readSyncedCloudKeys, type OfflineCloudTurn } from "./cloud-sync.js";
+import {
+  applyOfflineCloudTurns,
+  readSyncedCloudKeys,
+  type OfflineCloudTurn,
+} from "./cloud-sync.js";
 import {
   applyUserProfileUpdate,
   emptyUserProfile,
@@ -840,11 +845,7 @@ async function pushChatUnguarded(ws: WebSocket, id?: string): Promise<void> {
     })),
   });
   const splitBusy =
-    view.source === "antigravity"
-      ? agBusy
-      : view.source === "cursor"
-        ? curBusy
-        : turnsInFlight > 0;
+    view.source === "antigravity" ? agBusy : view.source === "cursor" ? curBusy : turnsInFlight > 0;
   const split = splitTurns(view.items, splitBusy);
   send(ws, {
     type: "chat",
@@ -3584,7 +3585,8 @@ export function createControlHandler(deps: ControlDeps) {
       // With IRIS_EDIT_NO_CHEAPER_FALLBACK=1 an edit run never fails over to a cheaper model, the free local one included.
       // Off by default: a failed higher rung falls back to the local model, which the owner wants for savings.
       const editRun =
-        strictEditRungsOn(process.env) && isEditRun(triage?.usedLlm ? triage.rewrittenPrompt : routeText);
+        strictEditRungsOn(process.env) &&
+        isEditRun(triage?.usedLlm ? triage.rewrittenPrompt : routeText);
       const atOrRicher = new Set(notCheaperThan(routed.rungs ?? [], routed.rungIndex ?? 0));
       const funded = routed.locked
         ? []

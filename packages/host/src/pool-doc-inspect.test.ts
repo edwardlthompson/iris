@@ -21,7 +21,7 @@ const DECK_PY = [
   "z = zipfile.ZipFile(sys.argv[1], 'w')",
   "for num, lines in slides.items():",
   "    paras = ''.join('<a:p><a:r><a:t>%s</a:t></a:r></a:p>' % t for t in lines)",
-  "    xml = ('<?xml version=\"1.0\" encoding=\"UTF-8\"?>'",
+  '    xml = (\'<?xml version="1.0" encoding="UTF-8"?>\'',
   "           '<p:sld xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"'",
   "           ' xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\">'",
   "           '<p:cSld><p:spTree><p:sp><p:txBody>' + paras + '</p:txBody></p:sp></p:spTree></p:cSld></p:sld>')",
@@ -45,7 +45,9 @@ describe("inspect_document: PPTX decks (A-013)", () => {
 
   it("reads each slide's text in slide order, numbering slides from their file names", async () => {
     const slides = { 1: ["Quarterly review", "Revenue up"], 2: ["Hiring plan"], 10: ["Appendix"] };
-    execFileSync("python", [script, join(dir, "deck.pptx"), JSON.stringify(slides)], { windowsHide: true });
+    execFileSync("python", [script, join(dir, "deck.pptx"), JSON.stringify(slides)], {
+      windowsHide: true,
+    });
     const out = await inspectDocumentTool("deck.pptx", undefined, dir);
     expect(out).toBe(
       "## Slide 1\nQuarterly review\nRevenue up\n\n## Slide 2\nHiring plan\n\n## Slide 10\nAppendix",
@@ -93,16 +95,23 @@ describe("inspect_document: image diff (A-015)", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it.runIf(hasPil)("reports identical images with a zero score, not as a size mismatch", async () => {
-    execFileSync("python", [script, "4", "4", "-1", "0", join(dir, "a.png"), join(dir, "b.png")], {
-      windowsHide: true,
-    });
-    const out = await inspectDocumentTool("a.png", "b.png", dir);
-    expect(out).toContain("diff_score=0");
-    expect(out).toContain("changed_pixels=0/16");
-    expect(out).toContain("bbox=None");
-    expect(out).not.toContain("diff_score=-1");
-  });
+  it.runIf(hasPil)(
+    "reports identical images with a zero score, not as a size mismatch",
+    async () => {
+      execFileSync(
+        "python",
+        [script, "4", "4", "-1", "0", join(dir, "a.png"), join(dir, "b.png")],
+        {
+          windowsHide: true,
+        },
+      );
+      const out = await inspectDocumentTool("a.png", "b.png", dir);
+      expect(out).toContain("diff_score=0");
+      expect(out).toContain("changed_pixels=0/16");
+      expect(out).toContain("bbox=None");
+      expect(out).not.toContain("diff_score=-1");
+    },
+  );
 
   it.runIf(hasPil)("counts the changed pixels and gives their bounding box", async () => {
     execFileSync("python", [script, "4", "4", "2", "1", join(dir, "a.png"), join(dir, "b.png")], {
@@ -119,7 +128,11 @@ describe("inspect_document: image diff (A-015)", () => {
     });
     execFileSync(
       "python",
-      ["-c", "from PIL import Image; import sys; Image.new('RGBA', (5, 4)).save(sys.argv[1])", join(dir, "c.png")],
+      [
+        "-c",
+        "from PIL import Image; import sys; Image.new('RGBA', (5, 4)).save(sys.argv[1])",
+        join(dir, "c.png"),
+      ],
       { windowsHide: true },
     );
     const out = await inspectDocumentTool("a.png", "c.png", dir);

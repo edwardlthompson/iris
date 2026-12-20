@@ -308,7 +308,11 @@ export async function thunderbirdSqliteEvents(opts: {
             .prepare(
               "SELECT title, event_start, event_end FROM cal_events WHERE event_end >= ? AND event_start <= ? ORDER BY event_start ASC LIMIT 50",
             )
-            .all(fromUs, toUs) as Array<{ title?: string; event_start?: number; event_end?: number }>;
+            .all(fromUs, toUs) as Array<{
+            title?: string;
+            event_start?: number;
+            event_end?: number;
+          }>;
           for (const r of rows) {
             if (!r.title || typeof r.event_start !== "number") continue;
             events.push({

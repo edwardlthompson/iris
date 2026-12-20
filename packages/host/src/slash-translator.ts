@@ -30,7 +30,10 @@ export const BUILTIN_SLASH_ALIASES: readonly { name: string; description: string
     description: "Save session state checkpoint (alias for /save-state across all legs)",
   },
   { name: "review", description: "Audit the current git diff in read-only Review mode" },
-  { name: "security-review", description: "Audit the current git diff for security risks in read-only Review mode" },
+  {
+    name: "security-review",
+    description: "Audit the current git diff for security risks in read-only Review mode",
+  },
   { name: "model", description: "Switch model or open the Model picker (/model <name>)" },
   { name: "clear", description: "Start a fresh chat in the locked repository" },
   { name: "diff", description: "Open the swipeable Diff Deck & Checkpoint sheet" },

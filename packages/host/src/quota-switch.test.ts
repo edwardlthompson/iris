@@ -106,12 +106,26 @@ describe("planQuotaSwitchFromError", () => {
   });
 
   it("never triggers a token or quota limit handoff for local ollama models", () => {
-    const ollamaPick = { ...base().pick, id: "ollama:qwen3.5:27b", leg: "ollama" as const, label: "Local · Qwen" };
+    const ollamaPick = {
+      ...base().pick,
+      id: "ollama:qwen3.5:27b",
+      leg: "ollama" as const,
+      label: "Local · Qwen",
+    };
     expect(
-      planQuotaSwitch({ ...base(), pick: ollamaPick, text: "", stopReason: "length", ranTools: true }),
+      planQuotaSwitch({
+        ...base(),
+        pick: ollamaPick,
+        text: "",
+        stopReason: "length",
+        ranTools: true,
+      }),
     ).toBeNull();
     expect(
-      planQuotaSwitchFromError(new QuotaLimitError("tokens", "max_tokens", 2), { ...base(), pick: ollamaPick }),
+      planQuotaSwitchFromError(new QuotaLimitError("tokens", "max_tokens", 2), {
+        ...base(),
+        pick: ollamaPick,
+      }),
     ).toBeNull();
   });
 });

@@ -7,12 +7,18 @@ import { lockedRepo } from "./workspace-lock.js";
 const FRONTEND_FILE_RE = /\.(html|css|scss|jsx|tsx|vue|svelte|js|mjs)$/i;
 
 export function hasFrontendEdits(changedPaths: string[]): boolean {
-  return changedPaths.some((p) => FRONTEND_FILE_RE.test(p) && /(?:apps|www|src|web|public|components)\//i.test(p.replace(/\\/g, "/")));
+  return changedPaths.some(
+    (p) =>
+      FRONTEND_FILE_RE.test(p) &&
+      /(?:apps|www|src|web|public|components)\//i.test(p.replace(/\\/g, "/")),
+  );
 }
 
 function readScript(absRoot: string, name: string): string | null {
   try {
-    const pkg = JSON.parse(readFileSync(join(absRoot, "package.json"), "utf8")) as { scripts?: Record<string, string> };
+    const pkg = JSON.parse(readFileSync(join(absRoot, "package.json"), "utf8")) as {
+      scripts?: Record<string, string>;
+    };
     return pkg.scripts?.[name] ?? null;
   } catch {
     return null;
@@ -48,7 +54,8 @@ export function detectFastVerifyCommand(
       existsSync(join(absRoot, "node_modules/.bin/eslint")) ||
       existsSync(join(absRoot, "node_modules/.bin/eslint.cmd"));
     const typecheck = hasTs ? safeTypecheck(absRoot) : null;
-    if (eslint) return typecheck ? `npx eslint ${safeFiles} && ${typecheck}` : `npx eslint ${safeFiles}`;
+    if (eslint)
+      return typecheck ? `npx eslint ${safeFiles} && ${typecheck}` : `npx eslint ${safeFiles}`;
     if (hasTs) return typecheck;
     return "pnpm lint";
   }
@@ -62,7 +69,13 @@ export async function runAutoVerify(
   changedPaths: string[],
   root = lockedRepo().path,
   opts?: { verifyUrl?: string },
-): Promise<{ ran: boolean; ok: boolean; command: string | null; output: string; screenshotPath?: string }> {
+): Promise<{
+  ran: boolean;
+  ok: boolean;
+  command: string | null;
+  output: string;
+  screenshotPath?: string;
+}> {
   const cmd = detectFastVerifyCommand(changedPaths, root);
   let ran = false;
   let ok = true;
@@ -83,5 +96,11 @@ export async function runAutoVerify(
       output = `${output}\n[verify_ui] ${uiRes}`.trim();
     }
   }
-  return { ran, ok, command: cmd || (screenshotPath ? "verify_ui" : null), output, ...(screenshotPath ? { screenshotPath } : {}) };
+  return {
+    ran,
+    ok,
+    command: cmd || (screenshotPath ? "verify_ui" : null),
+    output,
+    ...(screenshotPath ? { screenshotPath } : {}),
+  };
 }

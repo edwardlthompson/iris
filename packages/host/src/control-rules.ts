@@ -81,7 +81,8 @@ function checkPermissions(obj: Record<string, unknown>): string | null {
     if (typeof hosts === "string") return hosts;
     for (const entry of hosts) {
       const host = entry.startsWith("*.") ? entry.slice(2) : entry;
-      if (!HOST_NAME.test(host)) return `"${entry}" is not a host name. Enter a name such as api.example.com or *.example.com.`;
+      if (!HOST_NAME.test(host))
+        return `"${entry}" is not a host name. Enter a name such as api.example.com or *.example.com.`;
     }
   }
   return null;
@@ -115,7 +116,13 @@ export async function handleRulesMessage(
   if (msg.type === "repo_rules_get") {
     const file = msg.file;
     if (!isRulesFile(file)) {
-      send({ type: "repo_rules_result", ok: false, file: String(file ?? ""), error: "Unknown rules file.", text: "" });
+      send({
+        type: "repo_rules_result",
+        ok: false,
+        file: String(file ?? ""),
+        error: "Unknown rules file.",
+        text: "",
+      });
       return true;
     }
     const path = targetPath(root, file);
@@ -127,7 +134,12 @@ export async function handleRulesMessage(
   if (msg.type === "repo_rules_save") {
     const file = msg.file;
     if (!isRulesFile(file)) {
-      send({ type: "repo_rules_saved", ok: false, file: String(file ?? ""), error: "Unknown rules file." });
+      send({
+        type: "repo_rules_saved",
+        ok: false,
+        file: String(file ?? ""),
+        error: "Unknown rules file.",
+      });
       return true;
     }
     const text = typeof msg.text === "string" ? msg.text : "";

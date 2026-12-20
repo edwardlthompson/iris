@@ -146,7 +146,12 @@ export async function exchangeOAuthCode(
   fetchFn: typeof fetch = fetch,
 ): Promise<{ ok: boolean; connectorId: string; expiresAt?: string; error?: string }> {
   const tpl = CONNECTOR_TEMPLATES[opts.connectorId];
-  if (!tpl) return { ok: false, connectorId: opts.connectorId, error: `Unknown connector: ${opts.connectorId}` };
+  if (!tpl)
+    return {
+      ok: false,
+      connectorId: opts.connectorId,
+      error: `Unknown connector: ${opts.connectorId}`,
+    };
   const params = new URLSearchParams({
     grant_type: "authorization_code",
     code: opts.code,
@@ -174,7 +179,9 @@ export async function exchangeOAuthCode(
       error: json.error_description || json.error || `Token exchange failed (${res.status})`,
     };
   }
-  const expiresAt = json.expires_in ? new Date(Date.now() + json.expires_in * 1000).toISOString() : undefined;
+  const expiresAt = json.expires_in
+    ? new Date(Date.now() + json.expires_in * 1000).toISOString()
+    : undefined;
   saveConnectorCredential(tpl.id, {
     clientId: opts.clientId,
     accessToken: json.access_token,

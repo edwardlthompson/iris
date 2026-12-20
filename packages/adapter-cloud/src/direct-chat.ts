@@ -125,9 +125,7 @@ export async function sendDirectCloudChat(req: DirectChatRequest): Promise<Direc
       candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
       usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
     };
-    const text = (data.candidates?.[0]?.content?.parts || [])
-      .map((p) => p.text || "")
-      .join("");
+    const text = (data.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("");
     return {
       provider: "gemini",
       model,

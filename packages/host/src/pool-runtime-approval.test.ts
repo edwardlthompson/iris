@@ -228,10 +228,17 @@ describe("tool approval inside a bot turn", () => {
 
 describe("subagent roles and read-only workers (A-039)", () => {
   it("an explore worker is offered no tool that changes files", async () => {
-    script = { name: "spawn_subagents", args: { tasks: [{ role: "explore", prompt: "look around" }] } };
+    script = {
+      name: "spawn_subagents",
+      args: { tasks: [{ role: "explore", prompt: "look around" }] },
+    };
     subScript = { name: "list_files", args: {} };
     subMarker = "Role: explore";
-    await runPoolTurn("explore the repo", "pool:venice/x", { cwd: root, turbo: true, approval: "turbo" });
+    await runPoolTurn("explore the repo", "pool:venice/x", {
+      cwd: root,
+      turbo: true,
+      approval: "turbo",
+    });
     const worker = toolOffers.find((o) => o.sub);
     expect(worker).toBeDefined();
     expect(worker?.names).toContain("read_file");
@@ -244,26 +251,44 @@ describe("subagent roles and read-only workers (A-039)", () => {
     script = { name: "spawn_subagents", args: { tasks: [{ role: "plan", prompt: "try it" }] } };
     subScript = { name: "write_file", args: { path: "from-plan.txt", content: "x" } };
     subMarker = "Role: plan";
-    await runPoolTurn("make a plan", "pool:venice/x", { cwd: root, turbo: true, approval: "turbo" });
+    await runPoolTurn("make a plan", "pool:venice/x", {
+      cwd: root,
+      turbo: true,
+      approval: "turbo",
+    });
     expect(existsSync(join(root, "from-plan.txt"))).toBe(false);
     expect(toolResults.some((r) => r.includes("this turn is read-only"))).toBe(true);
   });
 
   it("a worker with a free-text role keeps the write tools", async () => {
-    script = { name: "spawn_subagents", args: { tasks: [{ role: "Auth reviewer", prompt: "write a note" }] } };
+    script = {
+      name: "spawn_subagents",
+      args: { tasks: [{ role: "Auth reviewer", prompt: "write a note" }] },
+    };
     subScript = { name: "write_file", args: { path: "note.txt", content: "x" } };
     subMarker = "Role: Auth reviewer";
-    await runPoolTurn("review auth", "pool:venice/x", { cwd: root, turbo: true, approval: "turbo" });
+    await runPoolTurn("review auth", "pool:venice/x", {
+      cwd: root,
+      turbo: true,
+      approval: "turbo",
+    });
     expect(existsSync(join(root, "note.txt"))).toBe(true);
   });
 });
 
 describe("background subagents (A-043)", () => {
   it("a background spawn returns ids at once, and the turn does not wait for its worker", async () => {
-    script = { name: "spawn_subagents", args: { background: true, tasks: [{ role: "explore", prompt: "look" }] } };
+    script = {
+      name: "spawn_subagents",
+      args: { background: true, tasks: [{ role: "explore", prompt: "look" }] },
+    };
     subScript = { name: "list_files", args: {} };
     subMarker = "Role: explore";
-    await runPoolTurn("look around", "pool:venice/x", { cwd: root, turbo: true, approval: "turbo" });
+    await runPoolTurn("look around", "pool:venice/x", {
+      cwd: root,
+      turbo: true,
+      approval: "turbo",
+    });
     const started = toolResults.find((r) => r.startsWith("Started 1 background subagent"));
     expect(started).toBeDefined();
     const id = started?.match(/bg-\d+/)?.[0] ?? "";
@@ -405,7 +430,11 @@ describe("tool rules and hooks for edit tools (A-024, A-079)", () => {
   it("a PreToolUse hook that fails stops a write before it runs", async () => {
     mkdirSync(join(root, ".iris"), { recursive: true });
     writeFileSync(join(root, ".iris", "hooks.json"), JSON.stringify({ PreToolUse: ["exit 3"] }));
-    await runAsk("auto", { name: "write_file", args: { path: "hooked.txt", content: "x" } }, async () => true);
+    await runAsk(
+      "auto",
+      { name: "write_file", args: { path: "hooked.txt", content: "x" } },
+      async () => true,
+    );
     expect(toolResults[0]).toContain("Blocked by PreToolUse hook");
     expect(existsSync(join(root, "hooked.txt"))).toBe(false);
   }, 30_000);
@@ -415,10 +444,15 @@ describe("the Stop hook runs when the main turn ends (A-080)", () => {
   it("runs the Stop command once the turn is done", async () => {
     mkdirSync(join(root, ".iris"), { recursive: true });
     const cmd =
-      process.platform === "win32" ? "Set-Content -Path stop-marker.txt -Value done" : "echo done > stop-marker.txt";
+      process.platform === "win32"
+        ? "Set-Content -Path stop-marker.txt -Value done"
+        : "echo done > stop-marker.txt";
     writeFileSync(join(root, ".iris", "hooks.json"), JSON.stringify({ Stop: [cmd] }));
     script = { name: "list_files", args: {} };
-    const res = await runPoolTurn("list the files", "pool:venice/x", { cwd: root, approval: "auto" });
+    const res = await runPoolTurn("list the files", "pool:venice/x", {
+      cwd: root,
+      approval: "auto",
+    });
     expect(res.stopReason).toBe("end_turn");
     expect(existsSync(join(root, "stop-marker.txt"))).toBe(true);
   }, 30_000);
@@ -427,7 +461,10 @@ describe("the Stop hook runs when the main turn ends (A-080)", () => {
     mkdirSync(join(root, ".iris"), { recursive: true });
     writeFileSync(join(root, ".iris", "hooks.json"), JSON.stringify({ Stop: ["exit 3"] }));
     script = { name: "list_files", args: {} };
-    const res = await runPoolTurn("list the files", "pool:venice/x", { cwd: root, approval: "auto" });
+    const res = await runPoolTurn("list the files", "pool:venice/x", {
+      cwd: root,
+      approval: "auto",
+    });
     expect(res.stopReason).toBe("end_turn");
   }, 30_000);
 });

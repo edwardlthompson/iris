@@ -91,9 +91,9 @@ export function keepChatTurns(
  */
 export function buildUnifiedChat(since = 0): { id: string; title: string; items: ChatItem[] } {
   // Only include Cursor/Iris-owned turns; never leak external Antigravity or Claude Code GUI chats into Coding chat.
-  const ideEvents = [
-    ...readCursorUnifiedEvents(),
-  ].filter((e) => !(e.k === "human" && /^Iris repository lock:/i.test(e.t.trim())));
+  const ideEvents = [...readCursorUnifiedEvents()].filter(
+    (e) => !(e.k === "human" && /^Iris repository lock:/i.test(e.t.trim())),
+  );
   const irisEvents = readIrisLogEvents();
   // Index once: the old per-event find() was O(IDE events × Iris rows) on every poll.
   const modelByKey = new Map<string, UnifiedEvent>();

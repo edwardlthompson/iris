@@ -169,9 +169,7 @@ describe("thunderbirdSqliteEvents", () => {
     const { DatabaseSync } = (await import(sqliteModule)) as typeof import("node:sqlite");
     const db = new DatabaseSync(join(calDir, "cache.sqlite"));
     try {
-      db.exec(
-        "CREATE TABLE cal_events (title TEXT, event_start INTEGER, event_end INTEGER)",
-      );
+      db.exec("CREATE TABLE cal_events (title TEXT, event_start INTEGER, event_end INTEGER)");
       const startMs = Date.parse("2026-12-16T13:00:00Z");
       const endMs = Date.parse("2026-12-16T20:00:00Z");
       db.prepare("INSERT INTO cal_events VALUES (?, ?, ?)").run(

@@ -512,7 +512,9 @@ describe("pool-runtime", () => {
         }),
       );
       await expect(
-        runPoolTurn("Complete all of Sprint 84 on the build plan.", "pool:venice/test", { cwd: root }),
+        runPoolTurn("Complete all of Sprint 84 on the build plan.", "pool:venice/test", {
+          cwd: root,
+        }),
       ).rejects.toThrow(/without executing any tools/i);
       expect(hits).toBe(2);
     } finally {

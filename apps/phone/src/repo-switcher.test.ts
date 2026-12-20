@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { repoFavKey, repoMenuHtml, repoSwitcherHtml, toggleFavoriteRepo } from "../www/repo-switcher.js";
+import {
+  repoFavKey,
+  repoMenuHtml,
+  repoSwitcherHtml,
+  toggleFavoriteRepo,
+} from "../www/repo-switcher.js";
 
 function memoryStorage() {
   const map = new Map<string, string>();

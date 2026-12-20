@@ -60,12 +60,11 @@ describe("one rule resolver for tools (A-024)", () => {
 
 describe("network allowlist for commands (A-027)", () => {
   it("lists the hosts a command reaches by URL or by git@host", () => {
-    expect(networkHostsIn("curl -s https://api.github.com/x?a=1 && wget http://Example.com:8080/y")).toEqual([
-      "api.github.com",
-      "example.com",
-    ]);
+    expect(
+      networkHostsIn("curl -s https://api.github.com/x?a=1 && wget http://Example.com:8080/y"),
+    ).toEqual(["api.github.com", "example.com"]);
     expect(networkHostsIn("git clone git@github.com:owner/repo.git")).toEqual(["github.com"]);
-    expect(networkHostsIn("node -e \"console.log(1)\"")).toEqual([]);
+    expect(networkHostsIn('node -e "console.log(1)"')).toEqual([]);
   });
 
   it("with an allowlist, a command to an unlisted host is refused", () => {
@@ -81,7 +80,7 @@ describe("network allowlist for commands (A-027)", () => {
     expect(evaluateCommandPolicy("curl https://registry.npmjs.org/x", dir).decision).toBe("ask");
     expect(evaluateCommandPolicy("curl https://npmjs.org/x", dir).decision).toBe("ask");
     expect(evaluateCommandPolicy("curl http://localhost:3000/", dir).decision).toBe("ask");
-    expect(evaluateCommandPolicy("node -e \"console.log(1)\"", dir).decision).toBe("ask");
+    expect(evaluateCommandPolicy('node -e "console.log(1)"', dir).decision).toBe("ask");
   });
 
   it("without a network key, nothing is refused for its host", () => {

@@ -39,7 +39,13 @@ export const MAX_URL = 2_000;
 /** Actions that cannot run without a selector. */
 const NEEDS_SELECTOR: ReadonlySet<DeviceAction> = new Set<DeviceAction>(["ui_click", "ui_fill"]);
 
-type Raw = { action?: unknown; target?: unknown; selector?: unknown; text?: unknown; url?: unknown };
+type Raw = {
+  action?: unknown;
+  target?: unknown;
+  selector?: unknown;
+  text?: unknown;
+  url?: unknown;
+};
 
 function refuse(why: string): DeviceParse {
   return { ok: false, error: `Refused: ${why}` };

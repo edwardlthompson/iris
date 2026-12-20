@@ -20,7 +20,9 @@ const BIG_PROMPT = "refactor the entire authentication architecture and migrate 
 describe("tier checklist: pure helpers", () => {
   it("parses only known tiers and refuses to switch every tier off", () => {
     expect(parseDisabledTiers(["expensive", "nope"])).toEqual(["expensive"]);
-    expect(parseDisabledTiers(["free", "savings", "balanced", "balanced", "expensive"])).toEqual([]);
+    expect(parseDisabledTiers(["free", "savings", "balanced", "balanced", "expensive"])).toEqual(
+      [],
+    );
     expect(parseDisabledTiers("expensive")).toEqual([]);
   });
 
@@ -116,7 +118,10 @@ describe("tier checklist: saved prefs", () => {
   });
 
   it("will not save a list that switches every tier off", async () => {
-    await savePrefs({ disabledTiers: ["free", "savings", "balanced", "balanced", "expensive"] }, file);
+    await savePrefs(
+      { disabledTiers: ["free", "savings", "balanced", "balanced", "expensive"] },
+      file,
+    );
     expect((await readPrefs(file)).disabledTiers).toEqual([]);
   });
 });

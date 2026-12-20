@@ -45,7 +45,10 @@ describe("encrypted user-profile & mirroring", () => {
     const dir = mkdtempSync(join(tmpdir(), "iris-prof-"));
     process.env.IRIS_HOME = dir;
     try {
-      learnFromUserMessage("Thank you so much, you're awesome! Please sync android and desktop.", "kind");
+      learnFromUserMessage(
+        "Thank you so much, you're awesome! Please sync android and desktop.",
+        "kind",
+      );
       expect(readEncryptedUserProfile("kind").styleFingerprint.warmth).toBe("warm");
       expect(formatUserProfilePrompt("kind")).toContain("genuine warmth");
 

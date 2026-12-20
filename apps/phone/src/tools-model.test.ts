@@ -43,19 +43,37 @@ describe("repo tools query model", () => {
     });
 
     it("needs a whole-number cell to edit or delete, and keeps the source of an edit", () => {
-      expect(validateToolQuery({ action: "notebook_edit_cell", path: "a.ipynb", cellIndex: "", source: "x" })).toEqual({
+      expect(
+        validateToolQuery({
+          action: "notebook_edit_cell",
+          path: "a.ipynb",
+          cellIndex: "",
+          source: "x",
+        }),
+      ).toEqual({
         ok: false,
         error: "Enter a cell number.",
       });
-      expect(validateToolQuery({ action: "notebook_delete_cell", path: "a.ipynb", cellIndex: "1.5" })).toEqual({
+      expect(
+        validateToolQuery({ action: "notebook_delete_cell", path: "a.ipynb", cellIndex: "1.5" }),
+      ).toEqual({
         ok: false,
         error: "Enter a cell number.",
       });
-      expect(validateToolQuery({ action: "notebook_delete_cell", path: "a.ipynb", cellIndex: "-1" })).toEqual({
+      expect(
+        validateToolQuery({ action: "notebook_delete_cell", path: "a.ipynb", cellIndex: "-1" }),
+      ).toEqual({
         ok: false,
         error: "Enter a cell number.",
       });
-      expect(validateToolQuery({ action: "notebook_edit_cell", path: "a.ipynb", cellIndex: "2", source: "" })).toEqual({
+      expect(
+        validateToolQuery({
+          action: "notebook_edit_cell",
+          path: "a.ipynb",
+          cellIndex: "2",
+          source: "",
+        }),
+      ).toEqual({
         ok: true,
         query: { action: "notebook_edit_cell", path: "a.ipynb", cellIndex: 2, source: "" },
       });
@@ -63,11 +81,29 @@ describe("repo tools query model", () => {
 
     it("leaves the cell number out of an add when none is given, and keeps only markdown or code as the type", () => {
       expect(
-        validateToolQuery({ action: "notebook_add_cell", path: "a.ipynb", cellIndex: "", cellType: "markdown", source: "Hi" }),
-      ).toEqual({ ok: true, query: { action: "notebook_add_cell", path: "a.ipynb", cellType: "markdown", source: "Hi" } });
+        validateToolQuery({
+          action: "notebook_add_cell",
+          path: "a.ipynb",
+          cellIndex: "",
+          cellType: "markdown",
+          source: "Hi",
+        }),
+      ).toEqual({
+        ok: true,
+        query: { action: "notebook_add_cell", path: "a.ipynb", cellType: "markdown", source: "Hi" },
+      });
       expect(
-        validateToolQuery({ action: "notebook_add_cell", path: "a.ipynb", cellIndex: "", cellType: "raw", source: "" }),
-      ).toEqual({ ok: true, query: { action: "notebook_add_cell", path: "a.ipynb", cellType: "code", source: "" } });
+        validateToolQuery({
+          action: "notebook_add_cell",
+          path: "a.ipynb",
+          cellIndex: "",
+          cellType: "raw",
+          source: "",
+        }),
+      ).toEqual({
+        ok: true,
+        query: { action: "notebook_add_cell", path: "a.ipynb", cellType: "code", source: "" },
+      });
     });
   });
 
@@ -98,13 +134,28 @@ describe("repo tools query model", () => {
   describe("AST rewrite", () => {
     it("needs a TypeScript or JavaScript file and plain callee and replacement names", () => {
       expect(
-        validateToolQuery({ action: "ast_preview", path: "calls.py", callee: "print", replacement: "log" }),
+        validateToolQuery({
+          action: "ast_preview",
+          path: "calls.py",
+          callee: "print",
+          replacement: "log",
+        }),
       ).toEqual({ ok: false, error: "The AST rewrite works on TypeScript and JavaScript files." });
       expect(
-        validateToolQuery({ action: "ast_preview", path: "calls.ts", callee: "a b", replacement: "log" }),
+        validateToolQuery({
+          action: "ast_preview",
+          path: "calls.ts",
+          callee: "a b",
+          replacement: "log",
+        }),
       ).toEqual({ ok: false, error: "Callee must be a plain name such as console.log." });
       expect(
-        validateToolQuery({ action: "ast_preview", path: "calls.ts", callee: "console.log", replacement: "" }),
+        validateToolQuery({
+          action: "ast_preview",
+          path: "calls.ts",
+          callee: "console.log",
+          replacement: "",
+        }),
       ).toEqual({ ok: false, error: "Replacement must be a plain name such as logger.info." });
     });
 
@@ -112,30 +163,57 @@ describe("repo tools query model", () => {
       const fields = { path: " src/a.tsx ", callee: "console.log", replacement: "logger.info" };
       expect(validateToolQuery({ action: "ast_preview", ...fields })).toEqual({
         ok: true,
-        query: { action: "ast_preview", path: "src/a.tsx", callee: "console.log", replacement: "logger.info" },
+        query: {
+          action: "ast_preview",
+          path: "src/a.tsx",
+          callee: "console.log",
+          replacement: "logger.info",
+        },
       });
       expect(validateToolQuery({ action: "ast_apply", ...fields })).toEqual({
         ok: true,
-        query: { action: "ast_apply", path: "src/a.tsx", callee: "console.log", replacement: "logger.info" },
+        query: {
+          action: "ast_apply",
+          path: "src/a.tsx",
+          callee: "console.log",
+          replacement: "logger.info",
+        },
       });
     });
 
     it("keys a preview by its file and names, so Apply can check it is the same rewrite", () => {
-      const preview = validateToolQuery({ action: "ast_preview", path: "a.ts", callee: "f", replacement: "g" }).query;
-      const apply = validateToolQuery({ action: "ast_apply", path: "a.ts", callee: "f", replacement: "g" }).query;
+      const preview = validateToolQuery({
+        action: "ast_preview",
+        path: "a.ts",
+        callee: "f",
+        replacement: "g",
+      }).query;
+      const apply = validateToolQuery({
+        action: "ast_apply",
+        path: "a.ts",
+        callee: "f",
+        replacement: "g",
+      }).query;
       expect(astKey(preview)).toBe(astKey(apply));
       expect(astKey({ ...apply, replacement: "h" })).not.toBe(astKey(apply));
     });
 
     it("recognises a preview reply by its first words", () => {
-      expect(isAstPreviewText("Preview: 2 call(s) to f in a.ts would become g. Run again with apply true to write them.")).toBe(true);
+      expect(
+        isAstPreviewText(
+          "Preview: 2 call(s) to f in a.ts would become g. Run again with apply true to write them.",
+        ),
+      ).toBe(true);
       expect(isAstPreviewText("Rewrote 2 call(s) to g in a.ts.")).toBe(false);
     });
   });
 
   describe("document and image inspect", () => {
     it("needs a file path to inspect a document", () => {
-      expect(validateToolQuery({ action: "doc_inspect", path: "  " })).toEqual({ ok: false, error: "Enter a file path." });
+      expect(validateToolQuery({ action: "doc_inspect", path: "  " })).toEqual({
+        ok: false,
+        error: "Enter a file path.",
+      });
       expect(validateToolQuery({ action: "doc_inspect", path: "deck.pptx" })).toEqual({
         ok: true,
         query: { action: "doc_inspect", path: "deck.pptx" },
@@ -147,7 +225,9 @@ describe("repo tools query model", () => {
         ok: false,
         error: "Image diff needs two image files (png, jpg, gif, bmp or webp).",
       });
-      expect(validateToolQuery({ action: "image_diff", path: "a.png", comparePath: "b.JPG" })).toEqual({
+      expect(
+        validateToolQuery({ action: "image_diff", path: "a.png", comparePath: "b.JPG" }),
+      ).toEqual({
         ok: true,
         query: { action: "image_diff", path: "a.png", comparePath: "b.JPG" },
       });
@@ -155,10 +235,24 @@ describe("repo tools query model", () => {
   });
 
   it("builds the tool_query message with only the fields its action uses", () => {
-    expect(buildToolQueryMessage({ action: "repo_map" })).toEqual({ type: "tool_query", action: "repo_map" });
+    expect(buildToolQueryMessage({ action: "repo_map" })).toEqual({
+      type: "tool_query",
+      action: "repo_map",
+    });
     expect(
-      buildToolQueryMessage({ action: "notebook_edit_cell", path: "a.ipynb", cellIndex: 1, source: "x" }),
-    ).toEqual({ type: "tool_query", action: "notebook_edit_cell", path: "a.ipynb", cellIndex: 1, source: "x" });
+      buildToolQueryMessage({
+        action: "notebook_edit_cell",
+        path: "a.ipynb",
+        cellIndex: 1,
+        source: "x",
+      }),
+    ).toEqual({
+      type: "tool_query",
+      action: "notebook_edit_cell",
+      path: "a.ipynb",
+      cellIndex: 1,
+      source: "x",
+    });
   });
 
   it("marks the actions that write a file, and the ones that ask first", () => {

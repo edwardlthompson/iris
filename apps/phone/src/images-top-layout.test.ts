@@ -32,7 +32,9 @@ describe("the Images tab's upper part", () => {
 
   it("keeps every element id the tab reads, so no control goes missing", () => {
     const read = [...tab.matchAll(/\$\("([A-Za-z0-9_-]+)"\)/g)].map((m) => m[1]);
-    const missing = [...new Set(read)].filter((id) => !template.includes(`id="${id}"`) && !studioUi.includes(`id="${id}"`));
+    const missing = [...new Set(read)].filter(
+      (id) => !template.includes(`id="${id}"`) && !studioUi.includes(`id="${id}"`),
+    );
     expect(missing).toEqual([]);
   });
 

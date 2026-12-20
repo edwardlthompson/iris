@@ -15,7 +15,11 @@ describe("the phone's bot memory viewer (A-065)", () => {
   });
 
   it("deletes one line by its index, and refuses an index that is not a whole number from zero", () => {
-    expect(botMemoryDeleteMessage("bot-1", 2)).toEqual({ type: "bot_memory_delete", botId: "bot-1", index: 2 });
+    expect(botMemoryDeleteMessage("bot-1", 2)).toEqual({
+      type: "bot_memory_delete",
+      botId: "bot-1",
+      index: 2,
+    });
     expect(botMemoryDeleteMessage("bot-1", -1)).toBeNull();
     expect(botMemoryDeleteMessage("bot-1", 1.5)).toBeNull();
     expect(botMemoryDeleteMessage("bad id!", 0)).toBeNull();
@@ -53,6 +57,8 @@ describe("the phone's bot memory viewer (A-065)", () => {
   });
 
   it("says so when the bot has no memory", () => {
-    expect(botMemorySheetHtml({ botId: "bot-1", lines: [] })).toContain("No memory saved for this bot yet.");
+    expect(botMemorySheetHtml({ botId: "bot-1", lines: [] })).toContain(
+      "No memory saved for this bot yet.",
+    );
   });
 });

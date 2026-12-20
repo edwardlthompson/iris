@@ -33,7 +33,9 @@ function saveBoard(repoRoot: string, tasks: TeamTask[]): TeamTask[] {
 }
 
 export function addTeamTask(repoRoot: string, title: string): TeamTask[] {
-  const clean = String(title || "").trim().slice(0, 200);
+  const clean = String(title || "")
+    .trim()
+    .slice(0, 200);
   if (!clean) return listTeamTasks(repoRoot);
   const tasks = listTeamTasks(repoRoot);
   const now = Date.now();
@@ -48,7 +50,11 @@ export function addTeamTask(repoRoot: string, title: string): TeamTask[] {
 }
 
 /** First claim wins: only an open task can be claimed. */
-export function claimTeamTask(repoRoot: string, id: string, owner: string): { ok: boolean; tasks: TeamTask[] } {
+export function claimTeamTask(
+  repoRoot: string,
+  id: string,
+  owner: string,
+): { ok: boolean; tasks: TeamTask[] } {
   const tasks = listTeamTasks(repoRoot);
   const task = tasks.find((t) => t.id === id);
   if (!task || task.status !== "open") return { ok: false, tasks };

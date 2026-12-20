@@ -71,8 +71,14 @@ export function recordBotTurnMemory(
   botId: string,
   turn: { prompt: string; reply: string; model?: string; at?: number },
 ): void {
-  const promptClean = String(turn.prompt || "").replace(/\s+/g, " ").trim().slice(0, 320);
-  const replyClean = String(turn.reply || "").replace(/\s+/g, " ").trim().slice(0, 700);
+  const promptClean = String(turn.prompt || "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 320);
+  const replyClean = String(turn.reply || "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 700);
   if (!promptClean && !replyClean) return;
   const stamp = new Date(turn.at ?? Date.now()).toISOString().slice(0, 16).replace("T", " ");
   const modelTag = turn.model ? ` (${turn.model})` : "";
@@ -112,7 +118,9 @@ export function formatBotConversationHistory(
           : e.role === "assistant"
             ? "Assistant"
             : String(e.role || "Event");
-    const body = String(e.text || "").trim().slice(0, 2400);
+    const body = String(e.text || "")
+      .trim()
+      .slice(0, 2400);
     return `[${who}]\n${body}`;
   });
   const joined = lines.join("\n\n");

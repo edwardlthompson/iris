@@ -614,7 +614,10 @@ export const POOL_TOOLS = [
       parameters: {
         type: "object",
         properties: {
-          action: { type: "string", enum: ["commit", "create_pr", "create_mr", "conflicts", "review_comments"] },
+          action: {
+            type: "string",
+            enum: ["commit", "create_pr", "create_mr", "conflicts", "review_comments"],
+          },
           message: { type: "string" },
           title: { type: "string" },
           body: { type: "string" },
@@ -651,7 +654,10 @@ export const POOL_TOOLS = [
       parameters: {
         type: "object",
         properties: {
-          action: { type: "string", enum: ["read", "edit_cell", "add_cell", "delete_cell", "execute"] },
+          action: {
+            type: "string",
+            enum: ["read", "edit_cell", "add_cell", "delete_cell", "execute"],
+          },
           path: { type: "string" },
           cellIndex: { type: "number" },
           cellType: { type: "string", enum: ["code", "markdown"] },
@@ -943,7 +949,10 @@ export const POOL_TOOLS = [
       parameters: {
         type: "object",
         properties: {
-          action: { type: "string", enum: ["start", "read", "send_input", "kill", "list", "watch"] },
+          action: {
+            type: "string",
+            enum: ["start", "read", "send_input", "kill", "list", "watch"],
+          },
           command: { type: "string" },
           sessionId: { type: "string" },
           input: { type: "string" },
@@ -963,7 +972,10 @@ export const POOL_TOOLS = [
         type: "object",
         properties: {
           action: { type: "string", enum: ["send", "read"] },
-          to: { type: "string", description: "Target subagent role label (e.g. 'Worker 2' or 'all')." },
+          to: {
+            type: "string",
+            description: "Target subagent role label (e.g. 'Worker 2' or 'all').",
+          },
           text: { type: "string" },
         },
         required: ["action"],
@@ -1024,7 +1036,8 @@ export function selectScopedTools<T extends { function: { name: string } }>(
   if (opts.chatOnly) return [...tools];
   const p = String(opts.prompt || "");
   const extra = new Set<string>();
-  if (/\b(image|logo|diagram|illustration|art|picture|png|svg)\b/i.test(p)) extra.add("generate_image");
+  if (/\b(image|logo|diagram|illustration|art|picture|png|svg)\b/i.test(p))
+    extra.add("generate_image");
   if (/\b(pdf|docx|xlsx|pptx|spreadsheet|document|notebook|ipynb)\b/i.test(p)) {
     extra.add("inspect_document");
     extra.add("notebook_edit");

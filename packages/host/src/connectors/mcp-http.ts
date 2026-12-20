@@ -22,7 +22,9 @@ export function mcpOAuthStoreFile(home: string = irisHomeDir()): string {
   return join(home, "mcp-oauth.json");
 }
 
-export function readMcpOAuthTokens(file: string = mcpOAuthStoreFile()): Record<string, StoredMcpToken> {
+export function readMcpOAuthTokens(
+  file: string = mcpOAuthStoreFile(),
+): Record<string, StoredMcpToken> {
   if (!existsSync(file)) return {};
   try {
     const raw = JSON.parse(readFileSync(file, "utf8")) as unknown;
@@ -164,7 +166,9 @@ export async function exchangeCodeForToken(opts: {
   return {
     accessToken: data.access_token,
     ...(data.refresh_token ? { refreshToken: data.refresh_token } : {}),
-    ...(typeof data.expires_in === "number" ? { expiresAt: Date.now() + data.expires_in * 1000 } : {}),
+    ...(typeof data.expires_in === "number"
+      ? { expiresAt: Date.now() + data.expires_in * 1000 }
+      : {}),
     clientId: opts.clientId,
     tokenEndpoint: opts.tokenEndpoint,
   };
@@ -196,7 +200,9 @@ export async function refreshMcpToken(
     ...stored,
     accessToken: data.access_token,
     refreshToken: data.refresh_token || stored.refreshToken,
-    ...(typeof data.expires_in === "number" ? { expiresAt: Date.now() + data.expires_in * 1000 } : {}),
+    ...(typeof data.expires_in === "number"
+      ? { expiresAt: Date.now() + data.expires_in * 1000 }
+      : {}),
   };
 }
 

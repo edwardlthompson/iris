@@ -17,7 +17,8 @@ function textFromContent(content: unknown): string {
     return content
       .map((part) => {
         if (typeof part === "string") return part;
-        if (part && typeof part === "object" && "text" in part) return String((part as { text?: unknown }).text || "");
+        if (part && typeof part === "object" && "text" in part)
+          return String((part as { text?: unknown }).text || "");
         return "";
       })
       .filter(Boolean)
@@ -33,7 +34,10 @@ function textFromContent(content: unknown): string {
  * Parses an external chat export (Claude Code .jsonl, ChatGPT conversations.json, or generic
  * `{ messages: [{ role, content }] }` / `{ turns: [...] }`) into Iris pool-session messages.
  */
-export function parseExternalChatSession(raw: string, titleHint = "Imported chat"): ImportedSessionSummary[] {
+export function parseExternalChatSession(
+  raw: string,
+  titleHint = "Imported chat",
+): ImportedSessionSummary[] {
   const trimmed = raw.trim();
   if (!trimmed) return [];
 
@@ -73,7 +77,12 @@ export function parseExternalChatSession(raw: string, titleHint = "Imported chat
       if (Array.isArray(item.messages)) {
         const msgs: SavedPoolMessage[] = [];
         for (const m of item.messages as Array<Record<string, unknown>>) {
-          const role = m?.role === "assistant" || m?.role === "model" ? "assistant" : m?.role === "user" ? "user" : null;
+          const role =
+            m?.role === "assistant" || m?.role === "model"
+              ? "assistant"
+              : m?.role === "user"
+                ? "user"
+                : null;
           if (!role) continue;
           const txt = textFromContent(m.content ?? m.text);
           if (txt.trim()) msgs.push({ role, content: txt.trim() });
@@ -101,9 +110,17 @@ export function parseExternalChatSession(raw: string, titleHint = "Imported chat
     if (!l) continue;
     try {
       const obj = JSON.parse(l) as Record<string, unknown>;
-      const inner = (obj.message && typeof obj.message === "object" ? obj.message : obj) as Record<string, unknown>;
+      const inner = (obj.message && typeof obj.message === "object" ? obj.message : obj) as Record<
+        string,
+        unknown
+      >;
       const rawRole = inner.role ?? obj.type;
-      const role = rawRole === "assistant" || rawRole === "model" ? "assistant" : rawRole === "user" ? "user" : null;
+      const role =
+        rawRole === "assistant" || rawRole === "model"
+          ? "assistant"
+          : rawRole === "user"
+            ? "user"
+            : null;
       if (!role) continue;
       const txt = textFromContent(inner.content ?? inner.text ?? obj.text);
       if (txt.trim()) msgs.push({ role, content: txt.trim() });
@@ -124,7 +141,9 @@ export function parseExternalChatSession(raw: string, titleHint = "Imported chat
 }
 
 /** Scans local Claude Code project JSONL files (up to 10 most recent) for one-click import. */
-export function scanLocalChatSessions(limit = 10): Array<{ path: string; title: string; source: string }> {
+export function scanLocalChatSessions(
+  limit = 10,
+): Array<{ path: string; title: string; source: string }> {
   const found: Array<{ path: string; title: string; source: string }> = [];
   const claudeProjects = join(homedir(), ".claude", "projects");
   if (!existsSync(claudeProjects)) return found;
@@ -149,18 +168,27 @@ export function scanLocalChatSessions(limit = 10): Array<{ path: string; title: 
 }
 
 /** Parses `raw` (or reads `filePath`) and saves the imported session(s) into ~/.iris/pool-sessions.json. */
-export function importChatSessionIntoPool(opts: { raw?: string; filePath?: string; title?: string }): {
+export function importChatSessionIntoPool(opts: {
+  raw?: string;
+  filePath?: string;
+  title?: string;
+}): {
   ok: boolean;
   imported: Array<{ id: string; title: string; messageCount: number; source: string }>;
   error?: string;
 } {
   let raw = opts.raw || "";
   if (!raw && opts.filePath) {
-    if (!existsSync(opts.filePath)) return { ok: false, imported: [], error: `File not found: ${opts.filePath}` };
+    if (!existsSync(opts.filePath))
+      return { ok: false, imported: [], error: `File not found: ${opts.filePath}` };
     raw = readFileSync(opts.filePath, "utf8");
   }
-  const parsed = parseExternalChatSession(raw, opts.title || (opts.filePath ? basename(opts.filePath) : "Imported chat"));
-  if (!parsed.length) return { ok: false, imported: [], error: "No user/assistant messages found in import." };
+  const parsed = parseExternalChatSession(
+    raw,
+    opts.title || (opts.filePath ? basename(opts.filePath) : "Imported chat"),
+  );
+  if (!parsed.length)
+    return { ok: false, imported: [], error: "No user/assistant messages found in import." };
 
   const sessions = loadPoolSessions();
   for (const s of parsed) {
@@ -169,6 +197,11 @@ export function importChatSessionIntoPool(opts: { raw?: string; filePath?: strin
   persistPoolSessions(sessions);
   return {
     ok: true,
-    imported: parsed.map((s) => ({ id: s.id, title: s.title, messageCount: s.messageCount, source: s.source })),
+    imported: parsed.map((s) => ({
+      id: s.id,
+      title: s.title,
+      messageCount: s.messageCount,
+      source: s.source,
+    })),
   };
 }

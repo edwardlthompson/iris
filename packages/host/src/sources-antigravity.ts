@@ -60,7 +60,12 @@ const BRAIN_CACHE_TTL_MS = 5_000;
 function listBrainFiles(): BrainConv[] {
   const base = brainDir();
   const now = Date.now();
-  if (!process.env.VITEST && brainCache && brainCache.dir === base && now - brainCache.at < BRAIN_CACHE_TTL_MS) {
+  if (
+    !process.env.VITEST &&
+    brainCache &&
+    brainCache.dir === base &&
+    now - brainCache.at < BRAIN_CACHE_TTL_MS
+  ) {
     return brainCache.rows;
   }
   if (!existsSync(base)) return [];

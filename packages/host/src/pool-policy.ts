@@ -119,7 +119,8 @@ export function evaluateToolPolicy(tool: string, target: string, repoRoot: strin
     return normTarget.startsWith(prefix);
   };
   const denied = ruleList(cfg?.tools?.deny).find(matches);
-  if (denied) return { decision: "deny", reason: `Denied by .iris/permissions.json rule: ${denied}` };
+  if (denied)
+    return { decision: "deny", reason: `Denied by .iris/permissions.json rule: ${denied}` };
   if (ruleList(cfg?.tools?.allow).some(matches)) return { decision: "allow" };
   return { decision: "ask" };
 }
@@ -134,7 +135,8 @@ export function evaluateCommandPolicy(command: string, repoRoot: string): Policy
   const cfg = readPermissions(repoRoot);
   if (cfg) {
     const denyPat = ruleList(cfg.deny).find((pat) => cmd.toLowerCase().includes(pat.toLowerCase()));
-    if (denyPat) return { decision: "deny", reason: `Denied by .iris/permissions.json rule: ${denyPat}` };
+    if (denyPat)
+      return { decision: "deny", reason: `Denied by .iris/permissions.json rule: ${denyPat}` };
     const netAllow = ruleList(cfg.network?.allow);
     if (netAllow.length) {
       const unlisted = networkHostsIn(cmd).find((host) => !hostAllowed(host, netAllow));
@@ -145,7 +147,9 @@ export function evaluateCommandPolicy(command: string, repoRoot: string): Policy
         };
       }
     }
-    const allowPat = ruleList(cfg.allow).find((pat) => cmd.toLowerCase().startsWith(pat.toLowerCase()));
+    const allowPat = ruleList(cfg.allow).find((pat) =>
+      cmd.toLowerCase().startsWith(pat.toLowerCase()),
+    );
     if (allowPat) return { decision: "allow" };
   }
   return { decision: "ask" };
@@ -209,7 +213,10 @@ export async function runLifecycleHook(
             return { blocked: true, message: String(parsed.message || "Blocked by hook") };
           }
           if (parsed.updatedArgs && typeof parsed.updatedArgs === "object") {
-            merged.updatedArgs = { ...(merged.updatedArgs ?? {}), ...(parsed.updatedArgs as Record<string, unknown>) };
+            merged.updatedArgs = {
+              ...(merged.updatedArgs ?? {}),
+              ...(parsed.updatedArgs as Record<string, unknown>),
+            };
           }
           if (typeof parsed.updatedOutput === "string") {
             merged.updatedOutput = parsed.updatedOutput;
@@ -243,10 +250,16 @@ const AUTO_SAFE_READ_TOOLS = new Set([
 ]);
 
 /** Auto-mode classifier (A-083): approves safe read-only inspection calls and defers writes/commands. */
-export function autoClassifyReadOnlyTool(toolName: string): { decision: "allow" | "ask"; reason: string } {
+export function autoClassifyReadOnlyTool(toolName: string): {
+  decision: "allow" | "ask";
+  reason: string;
+} {
   const clean = String(toolName || "").trim();
   if (AUTO_SAFE_READ_TOOLS.has(clean)) {
     return { decision: "allow", reason: `Read-only tool ${clean} auto-approved` };
   }
-  return { decision: "ask", reason: `Mutating or external tool ${clean} requires approval/policy check` };
+  return {
+    decision: "ask",
+    reason: `Mutating or external tool ${clean} requires approval/policy check`,
+  };
 }

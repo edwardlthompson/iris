@@ -66,8 +66,12 @@ describe("the page wires the live refresh", () => {
   });
 
   it("repaints a live reload in place, and only for the file it asked for", () => {
-    expect(boot).toContain("refreshingFile && normalizeWorkspaceName(msg.name) === normalizeWorkspaceName(refreshingFile)");
-    expect(boot).toContain("normalizeWorkspaceName(workspaceFileView().name) === normalizeWorkspaceName(msg.name)");
+    expect(boot).toContain(
+      "refreshingFile && normalizeWorkspaceName(msg.name) === normalizeWorkspaceName(refreshingFile)",
+    );
+    expect(boot).toContain(
+      "normalizeWorkspaceName(workspaceFileView().name) === normalizeWorkspaceName(msg.name)",
+    );
     expect(boot).toMatch(/showWorkspaceFile\(msg, \{ keepScroll: true \}\)/);
   });
 

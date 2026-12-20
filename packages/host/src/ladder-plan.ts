@@ -112,7 +112,12 @@ export function frontierRungs<T extends RungCandidate>(
 ): Rung<T>[] {
   const minPrice = opts.includeFree ? 0 : Number.MIN_VALUE;
   const sorted = [...items]
-    .filter((c) => (opts.includeFree ? c.price >= 0 : c.price > 0) && Number.isFinite(c.score) && c.price >= minPrice)
+    .filter(
+      (c) =>
+        (opts.includeFree ? c.price >= 0 : c.price > 0) &&
+        Number.isFinite(c.score) &&
+        c.price >= minPrice,
+    )
     .sort((a, b) => a.price - b.price || b.score - a.score);
   const frontier: T[] = [];
   let best = -Infinity;

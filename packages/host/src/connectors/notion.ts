@@ -19,18 +19,25 @@ function headersOf(token: string): Record<string, string> {
 }
 
 function extractTitle(item: Record<string, unknown>): string {
-  const props = item.properties as Record<string, { type?: string; title?: Array<{ plain_text?: string }> }> | undefined;
+  const props = item.properties as
+    Record<string, { type?: string; title?: Array<{ plain_text?: string }> }> | undefined;
   if (props) {
     for (const prop of Object.values(props)) {
       if (prop?.type === "title" && Array.isArray(prop.title)) {
-        const t = prop.title.map((r) => r.plain_text || "").join("").trim();
+        const t = prop.title
+          .map((r) => r.plain_text || "")
+          .join("")
+          .trim();
         if (t) return t;
       }
     }
   }
   const titleArr = item.title as Array<{ plain_text?: string }> | undefined;
   if (Array.isArray(titleArr)) {
-    const t = titleArr.map((r) => r.plain_text || "").join("").trim();
+    const t = titleArr
+      .map((r) => r.plain_text || "")
+      .join("")
+      .trim();
     if (t) return t;
   }
   return "(untitled)";
@@ -83,7 +90,10 @@ export async function notionReadPage(opts: {
     const t = block.type;
     if (!t) continue;
     const payload = block[t] as { rich_text?: Array<{ plain_text?: string }> } | undefined;
-    const txt = (payload?.rich_text || []).map((r) => r.plain_text || "").join("").trim();
+    const txt = (payload?.rich_text || [])
+      .map((r) => r.plain_text || "")
+      .join("")
+      .trim();
     if (txt) lines.push(txt);
   }
   return lines.join("\n");

@@ -73,7 +73,8 @@ export function commandDescription(file: string): string {
   const body = stripFrontMatter(file);
   for (const raw of body.split(/\r?\n/)) {
     const t = raw.trim();
-    if (!t || t.startsWith("#") || t.startsWith(">") || t.startsWith("```") || t === "---") continue;
+    if (!t || t.startsWith("#") || t.startsWith(">") || t.startsWith("```") || t === "---")
+      continue;
     const clean = t
       .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
       .replace(/[*_`]/g, "")
