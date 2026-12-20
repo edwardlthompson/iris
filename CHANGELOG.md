@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+* The phone's shell files (`app-version.js`, `boot.js` and the rest) are fetched past the browser's HTTP cache. An installed phone shows the new version after an app update, not the old one. The shell cache is now v218.
+* After a new build, the phone reads the tunnel address from the gist in full, instead of trusting a cached "unchanged" answer that could leave a stale tunnel route in place.
+* CI: the feature spec for bot connectors and cloud mode has the required sections, the template index lists the daily benchmarks workflow, the template-gaps block in `BUILD_PLAN.md` is in sync, and the repo-catalog test no longer depends on the OS path separator.
+
+### Docs
+
+* README refreshed for bots, bot connectors, routines, browser tools, Cloud Mode, desktop dictation, app updates and crash reports, with a Status row for each.
+
 ## [1.2.0](https://github.com/edwardlthompson/iris/compare/v1.1.3...v1.2.0) (2026-12-20)
 
 
@@ -71,18 +83,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * **ui:** make High Contrast B&W theme strictly monochrome and readable app-wide ([10674a6](https://github.com/edwardlthompson/iris/commit/10674a659105133bb8d1a36f2813327c0254aeb7))
 * **ui:** persist High Contrast B&W across reloads and monochrome charts ([2bacc9c](https://github.com/edwardlthompson/iris/commit/2bacc9c83d1c208bbd49b57429cc8ec0cfbc0c0b))
 * **ui:** remove remaining color accents in High Contrast B&W mode ([2f92b78](https://github.com/edwardlthompson/iris/commit/2f92b785b1536bc655cbdabd5a3174eda6f4ac20))
-
-## [Unreleased]
-
-### Fixed
-
-* The phone's shell files (`app-version.js`, `boot.js` and the rest) are fetched past the browser's HTTP cache. An installed phone shows the new version after an app update, not the old one. The shell cache is now v218.
-* After a new build, the phone reads the tunnel address from the gist in full, instead of trusting a cached "unchanged" answer that could leave a stale tunnel route in place.
-* CI: the feature spec for bot connectors and cloud mode has the required sections, the template index lists the daily benchmarks workflow, the template-gaps block in `BUILD_PLAN.md` is in sync, and the repo-catalog test no longer depends on the OS path separator.
-
-### Docs
-
-* README refreshed for bots, bot connectors, routines, browser tools, Cloud Mode, desktop dictation, app updates and crash reports, with a Status row for each.
 
 ## [1.1.1](https://github.com/edwardlthompson/iris/compare/v1.1.0...v1.1.1) (2026-12-11)
 
