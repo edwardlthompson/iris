@@ -4,7 +4,7 @@
  */
 
 export const CHAT_SEEN_KEY = "iris.chatSeen";
-export const NEW_LINE_TEXT = "-----New-----";
+export const NEW_LINE_TEXT = "New";
 
 /**
  * The index of the first item not yet seen, or -1 when nothing is new. A chat with no record counts as read, so the

@@ -438,14 +438,30 @@
 .unreachableBanner { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; padding: 8px 12px; font-size: 14px; color: #fff; background: #5a2a00; }
 .unreachableBanner[hidden] { display: none; }
 
-/* The -----New----- line above the first chat item the person has not seen yet. */
+/* The "New" line above the first item the person has not seen yet, in every chat and bot thread. */
 .chatNewLine {
-  margin: 10px 0;
-  text-align: center;
-  font: 600 12px/1 ui-monospace, Menlo, Consolas, monospace;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0;
   color: var(--accent, #7dd3fc);
-  letter-spacing: 0.04em;
   user-select: none;
+}
+.chatNewLine::before,
+.chatNewLine::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: currentColor;
+  opacity: 0.55;
+}
+.chatNewLine > span {
+  font: 600 11px/1 system-ui, sans-serif;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 3px 8px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
 }
 
 /* Pinch to zoom and pan on the model chart. The stage moves; the axis labels stay where they are. */

@@ -157,7 +157,7 @@ export function firstUnseenIndex(entries, seenAt) {
 }
 
 export function unseenDividerHtml() {
-  return `<div class="botUnseenDivider" role="separator"><span>New since last read</span></div>`;
+  return `<div class="chatNewLine" role="separator" aria-label="New since last read"><span>New</span></div>`;
 }
 
 export function extractTemplateVars(text) {

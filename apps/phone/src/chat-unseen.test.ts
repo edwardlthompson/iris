@@ -38,7 +38,7 @@ describe("where the New line goes", () => {
   });
 
   it("uses the text the owner asked for", () => {
-    expect(NEW_LINE_TEXT).toBe("-----New-----");
+    expect(NEW_LINE_TEXT).toBe("New");
   });
 });
 

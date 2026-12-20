@@ -67,6 +67,7 @@ describe("B-004, B-005, B-008, B-003, B-007, B-018, B-063, B-029 bot thread acti
     const entries = [{ at: 100 }, { at: 200 }, { at: 300 }];
     expect(firstUnseenIndex(entries, 150)).toBe(1);
     expect(firstUnseenIndex(entries, 300)).toBe(-1);
+    expect(unseenDividerHtml()).toContain('class="chatNewLine"');
     expect(unseenDividerHtml()).toContain("New since last read");
   });
 

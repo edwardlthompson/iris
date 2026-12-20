@@ -17,6 +17,9 @@ export function markUnseenDivider(itemsEl, items, unseenAt, opts = {}) {
   const line = document.createElement("div");
   line.className = "chatNewLine";
   line.setAttribute("role", "separator");
-  line.textContent = NEW_LINE_TEXT;
+  line.setAttribute("aria-label", "New messages");
+  const pill = document.createElement("span");
+  pill.textContent = NEW_LINE_TEXT;
+  line.append(pill);
   row.before(line);
 }
