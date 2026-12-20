@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 23 · LOCAL 23 · CLOUD 0 · AUTO 0 · HUMAN 7 · ADB 1 · **31 open**
+**Remaining:** AGENT 21 · LOCAL 21 · CLOUD 0 · AUTO 0 · HUMAN 7 · ADB 1 · **29 open**
 <!-- /remaining-tally -->
 
 **Sprint state:** [`docs/STATE.md`](docs/STATE.md) · **Decisions:** [`docs/DECISIONS.md`](docs/DECISIONS.md)
@@ -147,15 +147,15 @@ Everything still open after the 2026-12-20 merge into main: the live GitHub stat
 - 🔲 [AGENT][LOCAL] **#60** Six phone tests assert old code or old source text: bots-layout-model (tier count 3 vs 4), ladder-plan-model (leg names), command-palette-sheet, ladder-chart-mobile, ladder-chart-shading, ladder-page-bars. For each, decide whether the code or the test is right, and record why. — scope: apps/phone/src/{bots-layout-model,ladder-plan-model,command-palette-sheet,ladder-chart-mobile,ladder-chart-shading,ladder-page-bars}.test.ts
 - ✅ [AGENT][LOCAL] **#61** `pnpm typecheck` is `tsc -b`, which writes into `packages/host/dist`; it overwrote the bundled host entry on 2026-12-12. Make it check without writing. Done 2026-12-20 in d850184: `pnpm typecheck` runs `scripts/typecheck.mjs`, which does `tsc --noEmit -p` on each of the 18 references; no dist file changes. — scope: package.json, scripts/typecheck.mjs
 - ✅ [AGENT][LOCAL] **#62** `pnpm lint` fails (`eslint . && prettier --check .`): two unused imports in `packages/host/src/control.ts` (`openCursorRepoNewChat`, `openAntigravityRepoNewChat`), and Prettier flags several host files. Make it green. Done 2026-12-20 in 2b22550: removed the three unused symbols; prettier wrote the 106 flagged files; eslint and prettier --check pass. — scope: packages/host/src
-- 🔲 [AGENT][LOCAL] **#63** `pnpm test` should isolate `IRIS_HOME` itself. `pool-tools` and `pool-features` read the shared workspace lock, so a clean run needs an empty folder set by hand. — scope: vitest config, package.json (test)
+- ✅ [AGENT][LOCAL] **#63** `pnpm test` should isolate `IRIS_HOME` itself. `pool-tools` and `pool-features` read the shared workspace lock, so a clean run needs an empty folder set by hand. Done 2026-12-20 in ce63500: vitest.config.ts sets IRIS_HOME to a fresh temp folder per run when none is set. With it unset, the pool suites pass (30 of 30). — scope: vitest.config.ts
 
 - ✅ [AGENT][LOCAL] **#92** Packaging LiteLLM floor had drifted: packages/pool moved to 1.113.4 in 1022a55, but the Linux and Windows recipes and the packaging test still named 1.113.3. Aligned to 1.113.4 in 1da9992; verify-artifacts passes. — scope: packaging/
-- 🔲 [AGENT][LOCAL] **#93** `lsp-references` and `lsp-servers` (pyright) fail in the full vitest run and pass when run alone (8 pass, 2 skip). Probably a wait for the language server under load. Make the wait deterministic. — scope: packages/host/src/lsp-references.test.ts, packages/host/src/lsp-servers.test.ts
+- 🔲 [AGENT][LOCAL] **#93** `lsp-references` and `lsp-servers` (pyright) fail in the full vitest run and pass when run alone (8 pass, 2 skip). Probably a wait for the language server under load. Make the wait deterministic. Checked 2026-12-20: the test files have no fixed sleep, so the fix belongs in the LSP tool path that runLspTool calls. — scope: packages/host/src/lsp-references.test.ts, packages/host/src/lsp-servers.test.ts
 
 ### Guardian and host
 
 - 🔲 [AGENT][LOCAL] **#64** A tool call that fails the same way three times gets a warning note, but the run keeps going. Add a hard stop that ends the run with a report. Test-first. — scope: packages/host/src/pool-guard-repeat.ts, packages/host/src/pool-runtime.ts
-- 🔲 [AGENT][LOCAL] **#65** `node packages/host/dist/cli.js --help` starts a host daemon and fails on port 7842 while the host runs. `--help` should print usage and exit. Test-first. — scope: packages/host/src/cli.ts
+- ✅ [AGENT][LOCAL] **#65** `node packages/host/dist/cli.js --help` starts a host daemon and fails on port 7842 while the host runs. `--help` should print usage and exit. Test-first. Done 2026-12-20 in ce8e428: --help prints usage and exits before the daemon starts (cli-args.ts, tested). dist/cli.js is not rebuilt: the built CLI gets the fix at the next host build, which needs the owner's yes. — scope: packages/host/src/cli.ts, packages/host/src/cli-args.ts
 - 🔲 [AGENT][LOCAL] **#66** Pairing timing: `buildUnifiedChat` takes 1.4–3.4 s on the host's main thread (note of 2026-12-13). The poll-loop guard of 2026-12-14 stopped the per-poll rebuild. Confirm pairing replies stay under the phone's 8 s window; if not, move the build off the pair path. — scope: packages/host/src/unified-chat.ts
 - 🔲 [HUMAN] **#67** Decide whether the guardian's strict no-cheaper-fallback rule (`IRIS_EDIT_NO_CHEAPER_FALLBACK=1`) and the local coding floor (`IRIS_LOCAL_CODING_FLOOR=1`) go on. Both are off, so the free local model stays a fallback. — scope: owner decision
 - 🔲 [HUMAN] **#68** Confirm the 2026-12-18 pool fixes (retry, path messages, no-change write guard) are in the live host build. Their note says they are not live. A rebuild and restart needs the owner's yes and no live run. — scope: owner action
