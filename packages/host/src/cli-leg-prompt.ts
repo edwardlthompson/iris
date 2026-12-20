@@ -5,6 +5,7 @@ import type { CliLegSpec } from "./cli-leg-specs.js";
 import { eventsFromUpdate } from "./cli-leg-events.js";
 import { runCliLegTurn, type CliConfigFor } from "./cli-leg-run.js";
 import type { CliRunRecord } from "./cli-run-registry.js";
+import { runSupervisedCliTurn } from "./supervisor/cli-supervise.js";
 import { formatUserProfilePrompt, learnFromUserMessage } from "./user-profile.js";
 
 export type CliStreamEvent = { kind: string; at: number; [key: string]: unknown };
@@ -36,6 +37,8 @@ export type CliPromptInput = {
   trackRun?: (cancel: () => void) => () => void;
   /** Records the turn's process while it runs, so a host that dies mid-run can end it when it starts again. */
   runs?: { add: (record: CliRunRecord) => void; remove: (pid: number) => void };
+  /** Enables supervisor restore points, auto-verify, Turbo decider, and Cross-Model Adversary continuation. */
+  supervise?: boolean;
   now?: () => number;
 };
 
@@ -53,37 +56,53 @@ export async function runCliPrompt(input: CliPromptInput): Promise<AcpTurnResult
   const forkFrom = input.branchFromChatKey
     ? input.sessions.get(input.spec.id, input.branchFromChatKey)
     : null;
-  const resume =
-    input.newChat || forkFrom ? null : input.sessions.get(input.spec.id, input.chatKey);
-  const handle = runCliLegTurn({
-    spec: input.spec,
+  const runSingleRound = async (roundPrompt: string, roundIdx: number): Promise<AcpTurnResult> => {
+    const useFork = roundIdx === 0 ? forkFrom : null;
+    const resume =
+      roundIdx === 0 && (input.newChat || useFork)
+        ? null
+        : input.sessions.get(input.spec.id, input.chatKey);
+    const handle = runCliLegTurn({
+      spec: input.spec,
+      level: input.level,
+      ...(input.levelNow ? { levelNow: input.levelNow } : {}),
+      prompt: roundPrompt,
+      cwd: input.cwd,
+      resumeSessionId: resume,
+      forkFromSessionId: useFork,
+      forkAtMessageId: roundIdx === 0 ? (input.branchAtMessageId ?? null) : null,
+      configOptions: input.configOptions ?? [],
+      ...(input.configFor ? { configFor: input.configFor } : {}),
+      ...(roundIdx === 0 && input.media?.length ? { media: input.media } : {}),
+      askPhone: input.askPhone,
+      onUpdate: (update) => {
+        for (const event of eventsFromUpdate(update.update, now())) input.stream(event);
+      },
+    });
+    const untrack = input.trackRun?.(handle.cancel) ?? (() => undefined);
+    const pid = handle.pid;
+    if (pid !== undefined) {
+      input.runs?.add({ pid, leg: input.spec.id, command: input.spec.command, startedAt: now() });
+    }
+    try {
+      const result = await handle.result;
+      if (result.canFork !== null) input.sessions.setCanFork(input.spec.id, result.canFork);
+      if (result.sessionId) input.sessions.set(input.spec.id, input.chatKey, result.sessionId);
+      return result;
+    } finally {
+      untrack();
+      if (pid !== undefined) input.runs?.remove(pid);
+    }
+  };
+
+  const shouldSupervise = input.supervise ?? !process.env.VITEST;
+  if (!shouldSupervise) return runSingleRound(enrichedPrompt, 0);
+  return runSupervisedCliTurn({
+    legId: input.spec.id,
     level: input.level,
-    ...(input.levelNow ? { levelNow: input.levelNow } : {}),
     prompt: enrichedPrompt,
     cwd: input.cwd,
-    resumeSessionId: resume,
-    forkFromSessionId: forkFrom,
-    forkAtMessageId: input.branchAtMessageId ?? null,
-    configOptions: input.configOptions ?? [],
-    ...(input.configFor ? { configFor: input.configFor } : {}),
-    ...(input.media?.length ? { media: input.media } : {}),
-    askPhone: input.askPhone,
-    onUpdate: (update) => {
-      for (const event of eventsFromUpdate(update.update, now())) input.stream(event);
-    },
+    runRound: runSingleRound,
+    onStream: input.stream,
   });
-  const untrack = input.trackRun?.(handle.cancel) ?? (() => undefined);
-  const pid = handle.pid;
-  if (pid !== undefined) {
-    input.runs?.add({ pid, leg: input.spec.id, command: input.spec.command, startedAt: now() });
-  }
-  try {
-    const result = await handle.result;
-    if (result.canFork !== null) input.sessions.setCanFork(input.spec.id, result.canFork);
-    if (result.sessionId) input.sessions.set(input.spec.id, input.chatKey, result.sessionId);
-    return result;
-  } finally {
-    untrack();
-    if (pid !== undefined) input.runs?.remove(pid);
-  }
 }

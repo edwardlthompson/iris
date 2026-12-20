@@ -31,6 +31,7 @@ import {
 import { familyOf } from "./prompt-shape/family.js";
 import { shapePrompt, type ShapeRecord } from "./prompt-shape/shape.js";
 import { dropLocalForFloor } from "./pool-guard-intent.js";
+import { computeSafetyRungShift } from "./supervisor/triage-systemone.js";
 
 const TIERS_SET = new Set<string>(["free", "savings", "balanced", "expensive"]);
 
@@ -235,6 +236,10 @@ export function routePrompt(opts: {
         deepest?: boolean;
         tier?: "free" | "savings" | "balanced" | "expensive";
         reason?: string;
+        confidence?: number;
+        needsDeepReasoningProb?: number;
+        isEditProb?: number;
+        safetyRungShift?: 0 | 1;
       }
     | undefined;
 }): PromptRoute {
@@ -292,7 +297,12 @@ export function routePrompt(opts: {
   const rungs = aaScores
     ? frontierRungs(
         rungCandidates(
-          dropLocalForFloor(fundedOnRungs, opts.text, process.env.IRIS_LOCAL_CODING_FLOOR === "1"),
+          dropLocalForFloor(
+            fundedOnRungs,
+            opts.text,
+            process.env.IRIS_LOCAL_CODING_FLOOR === "1",
+            opts.triage?.isEditProb,
+          ),
           aaScores,
         ),
         { collapse: false, includeFree: true },
@@ -302,6 +312,12 @@ export function routePrompt(opts: {
     const difficulty =
       opts.triage?.difficulty ?? DIFFICULTY_FOR_TIER[(opts.triage?.tier ?? start) as Tier];
     const complexity = opts.triage?.complexity ?? computePromptComplexity(opts.text);
+    const safetyShift =
+      opts.triage?.safetyRungShift ??
+      computeSafetyRungShift({
+        confidence: opts.triage?.confidence,
+        needsDeepReasoningProb: opts.triage?.needsDeepReasoningProb,
+      });
     // A tier-only triage (no difficulty, from an older triage or a bot) still caps the route at its tier.
     const tierOnly = opts.triage?.difficulty === undefined ? opts.triage?.tier : undefined;
     const cap = Math.min(
@@ -316,7 +332,7 @@ export function routePrompt(opts: {
       opts.triage?.complexity !== undefined || opts.triage?.difficulty === undefined
         ? complexityIndex(rungs, complexity, depth)
         : difficultyIndex(rungs, difficulty, depth);
-    const index = Math.max(0, Math.min(rawIdx, cap));
+    const index = Math.max(0, Math.min(rawIdx + safetyShift, cap));
     const picked = rungs[index]!;
     const pick = preferNativeCli(picked.model, fundedOnRungs);
     const rungNote = `difficulty ${difficulty}, rung ${index + 1} of ${rungs.length}`;

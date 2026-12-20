@@ -22,7 +22,6 @@ import {
 import { PoolStreamTimeoutError, postPoolStream } from "./pool-stream.js";
 import { outOfTokens } from "./token-handoff.js";
 import { compactMessages, elideOldToolResults } from "./pool-compact.js";
-import { countOpenRows } from "./pool-build-plan.js";
 import { localContextBudget, ollamaWindowTokens } from "./pool-local-context.js";
 import { compressToolOutput } from "./pool-output.js";
 import { findReferencesInRepo } from "./pool-symbols.js";
@@ -36,11 +35,35 @@ import {
   type AtomicFileOp,
 } from "./pool-atomic.js";
 import { astRewriteTool } from "./pool-ast-rewrite.js";
-import { evaluateTurnCompletion, StuckLoopTracker } from "./pool-agent-intel.js";
+import { StuckLoopTracker } from "./pool-agent-intel.js";
+import {
+  createPipelineCounters,
+  runPostBodyPipeline,
+  runPreBodyPipeline,
+} from "./supervisor/pipeline.js";
+import {
+  createTurnCheckpoint,
+  shouldSnapBackOnFailure,
+  snapBackToGreen,
+} from "./supervisor/checkpoint.js";
+import { validateFinishTurn } from "./supervisor/finish.js";
+import { decideUserQuestion } from "./supervisor/decider.js";
+import {
+  buildDistinctMicroStepPlan,
+  enforceReadBeforeEdit,
+  isSmallOrLocalModel,
+} from "./supervisor/local-profile.js";
+import { formatGuardrailsPromptBlock } from "./supervisor/mistake-memory.js";
+import { buildPreFlightXrayPack } from "./supervisor/preflight.js";
+import { buildPinnedWorkingState, evaluateMidTurnStallGate } from "./supervisor/working-memory.js";
+import {
+  extractRequirementsChecklist,
+  formatChecklistSystemPrompt,
+  type RequirementItem,
+} from "./supervisor/requirements.js";
 import { buildProjectToolchainCard } from "./pool-toolchain.js";
 import {
   countsAsVerification,
-  hasMalformedTextToolCall,
   missingPathMessage,
   nearestMatchHint,
   parseTextToolCalls,
@@ -737,6 +760,7 @@ export async function runPoolTurn(
     : [
         await buildRepoContext(workRoot).catch(() => ""),
         await prefetchRelevantContext(prompt, workRoot).catch(() => ""),
+        !process.env.VITEST ? buildPreFlightXrayPack(prompt, workRoot) : "",
       ]
         .filter(Boolean)
         .join("\n\n");
@@ -769,10 +793,25 @@ export async function runPoolTurn(
       };
     }
     if (opts?.turbo === true || opts?.approval === "turbo") {
-      return {
-        result: "Turbo does not ask questions. Decide the answer yourself, and say what you chose.",
-        failed: false,
-      };
+      if (process.env.VITEST) {
+        return {
+          result:
+            "Turbo does not ask questions. Decide the answer yourself, and say what you chose.",
+          failed: false,
+        };
+      }
+      const decided = await decideUserQuestion({
+        repoRoot: workRoot,
+        turnId: opts?.inflightId ?? null,
+        question,
+        choices,
+        turbo: true,
+        onAskOwner: askQuestion ? (q, c) => holdTurn(() => askQuestion(q, c)) : undefined,
+      });
+      if (decided.record) {
+        opts?.onEvent?.({ kind: "turbo_decision", decision: decided.record });
+      }
+      return { result: decided.resultText, failed: false };
     }
     if (!askQuestion || opts?.holdForApproval) {
       return {
@@ -837,6 +876,28 @@ export async function runPoolTurn(
   const userProfileBlock = !process.env.VITEST ? formatUserProfilePrompt() : "";
   const toolchainCard =
     !opts?.chatOnly && !process.env.VITEST ? buildProjectToolchainCard(workRoot) : "";
+  let requirementsChecklist: RequirementItem[] =
+    !opts?.chatOnly && !opts?.readOnly && depth === 0
+      ? extractRequirementsChecklist(ask || prompt)
+      : [];
+  const checklistBlock =
+    (opts?.turbo || opts?.goal) && !process.env.VITEST
+      ? formatChecklistSystemPrompt(requirementsChecklist)
+      : "";
+  if (requirementsChecklist.length > 1) {
+    opts?.onEvent?.({ kind: "checklist", items: requirementsChecklist });
+  }
+  const localProfileActive = isSmallOrLocalModel(model);
+  const microPlanBlock =
+    localProfileActive && !opts?.chatOnly && !opts?.readOnly && !process.env.VITEST
+      ? (
+          await buildDistinctMicroStepPlan({
+            prompt: ask || prompt,
+            workerModel: model,
+            availableModels: status.models,
+          })
+        ).planBlock
+      : "";
   const system =
     (webOff ? toolPrompt.replace("web_search, web_fetch, ", "") : toolPrompt) +
     approvalNote +
@@ -846,6 +907,11 @@ export async function runPoolTurn(
     filesNote +
     (userProfileBlock ? `\n\n${userProfileBlock}` : "") +
     (toolchainCard ? `\n\n${toolchainCard}` : "") +
+    (!opts?.chatOnly && !process.env.VITEST && workRoot
+      ? `\n\n${formatGuardrailsPromptBlock(workRoot)}`.trimEnd()
+      : "") +
+    checklistBlock +
+    (microPlanBlock ? `\n\n${microPlanBlock}` : "") +
     historyDigest;
   const messages: ChatMessage[] = [
     { role: "system", content: repoCtx ? `${system}\n\n${repoCtx}` : system },
@@ -858,14 +924,13 @@ export async function runPoolTurn(
   // Edits to another local repo, as `repo:path`. Kept apart from modifiedPaths, which the locked repo's checks read.
   const otherRepoEdits = new Set<string>();
   let ranVerifyCmd = false;
-  // The Turbo self-heal pass and goal mode share these: how many checks have run, and the step count at the last pass.
-  let verifyRounds = 0;
-  let verifiedAtStep = -1;
+  const pipeCounters = createPipelineCounters();
   let imageNote = "";
   let lastModel = model;
   let tools = true;
   let heldFor: string | undefined;
   const seenReads = new Set<string>();
+  const turnReadPaths = new Set<string>();
   // Guardian state for this run: the evidence ledger, the names that existed when it began, and the files it created.
   const guardLedger: GuardEntry[] = [];
   // Failing calls seen in this run, by name and input: the third identical failure is named to the model.
@@ -884,10 +949,16 @@ export async function runPoolTurn(
    */
   const fitWindow = (): boolean => {
     const list = messages as Parameters<typeof compactMessages>[0];
-    if (!localBudget) return compactMessages(list, 320_000, 14);
+    const pinnedState = buildPinnedWorkingState({
+      checklist: requirementsChecklist,
+      modifiedPaths,
+      deadEnds: turnCheckpoint?.deadEnds,
+    });
+    if (!localBudget) return compactMessages(list, 320_000, 14, pinnedState);
     const cut = elideOldToolResults(list, {
       triggerChars: localBudget.compactChars,
       targetChars: localBudget.targetChars,
+      activePaths: modifiedPaths,
     });
     if (cut > 0) {
       // The cut results can no longer be seen above, so reading the same lines again must run, not say "Already read".
@@ -897,20 +968,11 @@ export async function runPoolTurn(
         text: `Shortened ${cut} old tool result${cut === 1 ? "" : "s"} to keep the chat inside the model's context window.`,
       });
     }
-    return compactMessages(list, localBudget.compactChars, localBudget.keepTail);
+    return compactMessages(list, localBudget.compactChars, localBudget.keepTail, pinnedState);
   };
   let latestPlanSteps: Array<{ title: string; status: string }> = [];
-  let nudged = false;
-  let turboBailoutNudged = false;
-  let continuationNudges = 0;
-  let patchRetry = false;
-  let dsmlRetries = 0;
   let xmlToolRetries = 0;
-  let buildPlanHallucinationNudged = false;
-  let buildPlanCheckoffNudges = 0;
   let emptyReplyNudges = 0;
-  let zeroToolNudged = false;
-  let claimNudged = false;
   let preTokenRetriesInARow = 0;
   let lastReasoningFallback = "";
   let consecutiveFailures = 0;
@@ -1025,10 +1087,34 @@ export async function runPoolTurn(
         failed: true,
       };
     }
-    if (name === "ask_owner") {
+    if (name === "ask_owner" || name === "ask_user") {
       const asked = await answerOwnerQuestion(args);
-      steps.push(`ask_owner: ${asked.failed ? "refused" : "answered"}`);
+      steps.push(`${name}: ${asked.failed ? "refused" : "answered"}`);
       return { id: call.id, ...asked };
+    }
+    if (name === "finish_turn") {
+      const checked = validateFinishTurn(args as unknown as Record<string, unknown>, {
+        checklist: requirementsChecklist,
+        modifiedPaths,
+        otherRepoEdits,
+        guardLedger,
+        requireAllMet: Boolean(opts?.turbo || opts?.goal),
+      });
+      requirementsChecklist = checked.updatedChecklist;
+      opts?.onEvent?.({ kind: "checklist", items: requirementsChecklist });
+      steps.push(`finish_turn: ${checked.ok ? "verified" : "rejected"}`);
+      if (!checked.ok) {
+        return {
+          id: call.id,
+          result: `finish_turn REJECTED by ledger check:\n- ${checked.violations.join("\n- ")}\nComplete the missing requirement(s) or run the verification command first.`,
+          failed: true,
+        };
+      }
+      return {
+        id: call.id,
+        result: `finish_turn ACCEPTED: ${checked.summary}. Now write a concise final answer for the user.`,
+        failed: false,
+      };
     }
     // An edit, write or delete to another repo is refused before anything asks the phone, when the bot may not edit it.
     const writeVerb = WRITE_VERBS[name];
@@ -1121,6 +1207,10 @@ export async function runPoolTurn(
           "Already read above (unchanged). Use edit_file / write_file directly instead of re-reading.";
       } else {
         seenReads.add(rkey);
+        if (args.path)
+          turnReadPaths.add(
+            String(args.path).replace(/\\/g, "/").replace(/^\.\//, "").toLowerCase(),
+          );
         result = await execPoolTool(name, args, workRoot);
         if (args.path && !args.repo) recordFileRead(resolve(workRoot, String(args.path)));
       }
@@ -1157,6 +1247,13 @@ export async function runPoolTurn(
       if (staleErr) {
         seenReads.clear();
         return { id: call.id, result: staleErr, failed: true };
+      }
+      if (localProfileActive && !process.env.VITEST && writeRoot === workRoot) {
+        const unreadWhy = enforceReadBeforeEdit(target, turnReadPaths);
+        if (unreadWhy) {
+          steps.push(`edit_file: refused (unread), ${target.slice(0, 100)}`);
+          return { id: call.id, result: unreadWhy, failed: true };
+        }
       }
       let rawEdits: unknown = (args as Record<string, unknown>).edits;
       if (typeof rawEdits === "string") {
@@ -1834,6 +1931,13 @@ export async function runPoolTurn(
   const stopCapWatch = opts?.turnLimit
     ? watchTurnLimit(opts.turnLimit.clock, opts.turnLimit.limitMs, () => controller.abort())
     : undefined;
+  const turnCheckpoint =
+    !opts?.readOnly && !opts?.chatOnly && depth === 0 && workRoot && !process.env.VITEST
+      ? await createTurnCheckpoint(
+          workRoot,
+          opts?.inflightId || `${String(opts?.chatKey || "main")}-${Date.now()}`,
+        ).catch(() => null)
+      : null;
   try {
     for (let step = 0; step < maxSteps; step += 1) {
       if (depth === 0) {
@@ -2003,150 +2107,53 @@ export async function runPoolTurn(
         }
       }
       if (!calls.length) {
-        if (hasMalformedTextToolCall(replyContent) && dsmlRetries < 2) {
-          dsmlRetries += 1;
-          messages.push({
-            role: "user",
-            content:
-              "Your last message emitted raw <DSML> / <tool_call> markup as plain text instead of a structured tool call. Call the tool using the JSON tool-calling API.",
-          });
-          step -= 1;
-          continue;
-        }
-        if (runState.steerQueue.length) {
-          messages.push({ role: "assistant", content: res.content });
-          continue;
-        }
-        const failed = steps.some((s) => s.startsWith("propose_patch: Patch failed"));
-        if (failed && !patchRetry) {
-          patchRetry = true;
-          messages.push({
-            role: "user",
-            content:
-              "The patch failed. Call edit_file or propose_patch once to complete the edit. Do not explain.",
-          });
-          step -= 1;
-          continue;
-        }
-        // Auto-verify modified code files. Turbo gets one self-heal pass. Goal mode (A-028) checks again after each fix,
-        // up to GOAL_VERIFY_ROUNDS checks, and stops at the first pass, or once no step has run since that pass.
         const goalTurn = Boolean(opts?.goal) && !opts?.chatOnly;
         const verifyBudget = goalTurn ? GOAL_VERIFY_ROUNDS : 1;
-        if (
-          (opts?.turbo || goalTurn) &&
-          depth === 0 &&
-          modifiedPaths.size > 0 &&
-          !ranVerifyCmd &&
-          verifyRounds < verifyBudget &&
-          verifiedAtStep !== steps.length
-        ) {
-          verifyRounds += 1;
-          const v = (await (opts?.verify ?? runAutoVerify)([...modifiedPaths], workRoot)) as {
-            ran: boolean;
-            ok: boolean;
-            command: string | null;
-            output: string;
-            screenshotPath?: string;
-          };
-          if (v.ran) {
-            opts?.onEvent?.({
-              kind: "note",
-              text: v.ok
-                ? `Auto-verify passed (${v.command}).${v.screenshotPath ? ` Screenshot: ${v.screenshotPath}` : ""}`
-                : `Auto-verify failed (${v.command}); running self-heal pass…`,
-            });
-            if (!v.ok) {
-              messages.push({ role: "assistant", content: res.content });
-              messages.push({
-                role: "user",
-                content: `Auto-verification (${v.command}) failed after your edits:\n${v.output.slice(0, 3000)}\n\nFix the errors now and verify again.`,
-              });
-              continue;
-            }
-            verifiedAtStep = steps.length;
-            // A passing check commits the files it covered, when the owner has turned auto-commit on (A-055).
-            if (opts?.autoCommit) await opts.autoCommit([...modifiedPaths]).catch(() => undefined);
+        const preCtx = {
+          prompt,
+          ask,
+          rawContent: res.content,
+          replyContent,
+          lastModel,
+          workRoot,
+          step,
+          maxSteps,
+          depth,
+          chatOnly: Boolean(opts?.chatOnly),
+          turbo: Boolean(opts?.turbo),
+          goal: Boolean(opts?.goal),
+          readOnly: Boolean(opts?.readOnly),
+          skipCompletionCheck: Boolean(process.env.VITEST),
+          steerPendingCount: runState.steerQueue.length,
+          steps,
+          modifiedPaths,
+          otherRepoEdits,
+          ranVerifyCmd,
+          verifyBudget,
+          latestPlanSteps,
+          turnCheckpoint,
+          counters: pipeCounters,
+          runVerify: async () =>
+            (await (opts?.verify ?? runAutoVerify)([...modifiedPaths], workRoot)) as {
+              ran: boolean;
+              ok: boolean;
+              command: string | null;
+              output: string;
+              screenshotPath?: string;
+            },
+          onAutoCommit: opts?.autoCommit ? () => opts.autoCommit!([...modifiedPaths]) : undefined,
+          onNote: (text: string) => opts?.onEvent?.({ kind: "note", text }),
+        };
+        const preVerdict = await runPreBodyPipeline(preCtx);
+        if (preVerdict.action === "throw") throw preVerdict.error;
+        if (preVerdict.action === "continue") {
+          if (preVerdict.appendAssistant !== undefined) {
+            messages.push({ role: "assistant", content: preVerdict.appendAssistant });
           }
-        }
-        if (!opts?.chatOnly && !process.env.VITEST) {
-          const completion = evaluateTurnCompletion({
-            replyText: res.content,
-            modifiedCount: modifiedPaths.size,
-            ranVerifyCmd,
-            hasCommandTool: !opts?.readOnly,
-            nudgesUsed: continuationNudges,
-            maxNudges: 16,
-          });
-          if (completion.action === "nudge") {
-            continuationNudges += 1;
-            messages.push({ role: "assistant", content: res.content });
-            messages.push({ role: "user", content: completion.message });
-            continue;
+          if (preVerdict.appendUser !== undefined) {
+            messages.push({ role: "user", content: preVerdict.appendUser });
           }
-        }
-        if (
-          opts?.chatOnly &&
-          !nudged &&
-          steps.length === 0 &&
-          /\b(add|column|update|edit|modify|file|spreadsheet|xlsx|xls|csv|json|pdf|chart|graph|save|write|table|calculate)\b/i.test(
-            prompt,
-          )
-        ) {
-          nudged = true;
-          messages.push({ role: "assistant", content: res.content });
-          messages.push({
-            role: "user",
-            content:
-              "You did not call any tool yet. Do NOT claim the file was updated or invent sandbox:/ links. Actually inspect and update the existing file in your workspace using list_files, read_file, edit_file, write_file, or propose_command now.",
-          });
-          continue;
-        }
-        if (
-          opts?.turbo &&
-          !opts?.chatOnly &&
-          !turboBailoutNudged &&
-          modifiedPaths.size === 0 &&
-          otherRepoEdits.size === 0 &&
-          steps.length > 0 &&
-          /(?:remaining recommendations|recommended next steps|files changed:\s*none|next steps:|would you like me to|want me to apply|not reached)/i.test(
-            res.content,
-          )
-        ) {
-          turboBailoutNudged = true;
-          messages.push({ role: "assistant", content: res.content });
-          messages.push({
-            role: "user",
-            content:
-              "You are in Turbo (YOLO) mode with full write and command access, and you edited zero files. Do NOT return recommendations—apply the fix now using edit_file or write_file, run the relevant check with propose_command, and then report what you changed.",
-          });
-          continue;
-        }
-        const pendingPlan = latestPlanSteps.filter(
-          (s) => s.status === "pending" || s.status === "in_progress",
-        );
-        if (
-          opts?.turbo &&
-          !opts?.chatOnly &&
-          continuationNudges < 16 &&
-          step < maxSteps - 4 &&
-          (pendingPlan.length > 0 ||
-            ((modifiedPaths.size > 0 || otherRepoEdits.size > 0) &&
-              /(?:remaining issues|remaining work|remaining tasks?|not yet fixed|not yet implemented|left to do|next steps|still needs?|still requires?|cannot be run)/i.test(
-                res.content,
-              )))
-        ) {
-          continuationNudges += 1;
-          const todoNames = pendingPlan
-            .map((s) => s.title)
-            .slice(0, 4)
-            .join("; ");
-          messages.push({ role: "assistant", content: res.content });
-          messages.push({
-            role: "user",
-            content: todoNames
-              ? `Keep executing in Turbo mode—these plan items are still unfinished: ${todoNames}. Complete them and verify before replying.`
-              : "Keep executing in Turbo mode—complete the remaining items you listed and verify them before replying.",
-          });
+          if (preVerdict.decrementStep) step -= 1;
           continue;
         }
         let replyBody = stripStrayToolMarkup(res.content);
@@ -2198,87 +2205,34 @@ export async function runPoolTurn(
             throw new Error(detail);
           }
         }
-        const looksActionPrompt =
-          /\b(complete|implement|fix|edit|update|write|create|build|test|smoke|sprint|move|archive|check off)\b/i.test(
-            ask,
-          );
-        const claimsWorkDone =
-          /\b(shipped|created|updated|modified|edited|archived|build successful|tests?\s+pass(?:ed)?|checks?\s+pass(?:ed)?|verified by)\b/i.test(
+        const postEarlyVerdict = await runPostBodyPipeline(
+          {
+            ...preCtx,
             replyBody,
-          );
-        if (!opts?.chatOnly && toolCallsAttempted === 0 && (looksActionPrompt || claimsWorkDone)) {
-          if (!zeroToolNudged && step < maxSteps - 1) {
-            zeroToolNudged = true;
-            opts?.onEvent?.({
-              kind: "note",
-              text: `${lastModel} replied without calling any tools; rejecting unverified summary and requiring tool execution.`,
-            });
-            messages.push({ role: "assistant", content: replyBody });
-            messages.push({
-              role: "user",
-              content:
-                "REJECTED: You called ZERO tools (0 reads, 0 edits, 0 commands) and cannot claim any files were changed or tests passed. Call read_file, list_files, edit_file, write_file, or propose_command now to inspect the repo and perform the real work.",
-            });
-            continue;
-          }
-          throw new Error(
-            `Model ${lastModel} claimed completion without executing any tools (0 tool calls).`,
-          );
-        }
-        if (
-          !opts?.chatOnly &&
-          !buildPlanHallucinationNudged &&
-          step < maxSteps - 1 &&
-          /\b(0\s+open|zero\s+open|no\s+open\s+items|all\s+(?:items\s+)?archived|board\s+is\s+(?:now\s+)?clean)\b/i.test(
-            replyBody,
-          )
-        ) {
-          const bpPath = join(workRoot, "BUILD_PLAN.md");
-          if (existsSync(bpPath)) {
-            const bpText = readFileSync(bpPath, "utf8");
-            // Rows only: the legend and the rules print the glyph too, and counting those rejected true claims.
-            const openRows = countOpenRows(bpText, ask);
-            if (openRows > 0) {
-              buildPlanHallucinationNudged = true;
+            toolCallsAttempted,
+            guardLedger,
+            checklist: requirementsChecklist,
+            poolModels: status.models,
+            onProofReceipt: (receipt) =>
               opts?.onEvent?.({
-                kind: "note",
-                text: `Rejected hallucinated "0 open" claim: BUILD_PLAN.md still has ${openRows} open 🔲 item(s).`,
-              });
-              messages.push({ role: "assistant", content: replyBody });
-              messages.push({
-                role: "user",
-                content: `REJECTED: You claimed BUILD_PLAN.md is clean / 0 open, but ${bpPath} on disk STILL has ${openRows} open 🔲 item(s). Read BUILD_PLAN.md, complete and verify any unfinished work, update the checkboxes from 🔲 to ✅ in BUILD_PLAN.md, and only then reply with the true status.`,
-              });
-              continue;
-            }
+                kind: "proof_receipt",
+                receipt,
+                checklist: requirementsChecklist,
+                turnId: turnCheckpoint?.turnId ?? turnSnapshot?.id ?? null,
+              }),
+          },
+          undefined,
+        );
+        if (postEarlyVerdict.action === "throw") throw postEarlyVerdict.error;
+        if (postEarlyVerdict.action === "continue") {
+          if (postEarlyVerdict.appendAssistant !== undefined) {
+            messages.push({ role: "assistant", content: postEarlyVerdict.appendAssistant });
           }
-        }
-        if (
-          !opts?.chatOnly &&
-          (opts?.turbo || opts?.goal) &&
-          buildPlanCheckoffNudges < 1 &&
-          step < maxSteps - 2 &&
-          /\b(build.?plan|sprint\s+\d+|\/build|open items?)\b/i.test(ask) &&
-          !modifiedPaths.has("BUILD_PLAN.md")
-        ) {
-          const bpPath = join(workRoot, "BUILD_PLAN.md");
-          if (existsSync(bpPath)) {
-            const bpText = readFileSync(bpPath, "utf8");
-            const openRows = countOpenRows(bpText, ask);
-            if (openRows > 0) {
-              buildPlanCheckoffNudges += 1;
-              opts?.onEvent?.({
-                kind: "note",
-                text: `BUILD_PLAN.md still has ${openRows} open 🔲 item(s) and was not updated; nudging model to finish and check off completed items.`,
-              });
-              messages.push({ role: "assistant", content: replyBody });
-              messages.push({
-                role: "user",
-                content: `You have not updated BUILD_PLAN.md yet, and ${openRows} item(s) are still marked 🔲 open. Continue completing and verifying the remaining open items, update BUILD_PLAN.md (change verified 🔲 items to ✅), and only then give your final summary.`,
-              });
-              continue;
-            }
+          if (postEarlyVerdict.appendUser !== undefined) {
+            messages.push({ role: "user", content: postEarlyVerdict.appendUser });
           }
+          if (postEarlyVerdict.decrementStep) step -= 1;
+          continue;
         }
         const diffWarnings =
           !opts?.chatOnly && modifiedPaths.size > 0
@@ -2291,23 +2245,7 @@ export async function runPoolTurn(
           distillPlaybookLesson(steps, [...modifiedPaths], workRoot);
         }
         recordHarnessScore(lastModel, !diffWarnings.length, steps.length, usage.costUsd);
-        // The report is checked against the ledger. A blocking claim gets one correction; anything left is noted in the reply.
-        const claims = checkClaims(replyBody, guardLedger);
-        const blocking = claims.filter((v) => v.severity === "block");
-        if (blocking.length && !opts?.chatOnly && !claimNudged && step < maxSteps - 1) {
-          claimNudged = true;
-          const why = blocking.map((v) => v.message).join(" ");
-          opts?.onEvent?.({ kind: "note", text: `Guardian rejected the report: ${why}` });
-          messages.push({ role: "assistant", content: replyBody });
-          messages.push({
-            role: "user",
-            content: `GUARDIAN REJECTED YOUR REPORT. ${why} Run the build or test now, quote its summary line exactly, and report only what that run shows.`,
-          });
-          continue;
-        }
-        const guardNote = claims.length
-          ? `\n\nGuardian note: ${claims.map((v) => v.message).join(" ")}`
-          : "";
+        const guardNote = postEarlyVerdict.guardianNote ?? "";
         const finalText = [replyBody, imageNote].filter(Boolean).join("\n") + guardNote;
         saveSessionTurn(opts?.chatKey, ask, finalText);
         recordRoutingSavings(lastModel, usage.costUsd, usage.outputTokens);
@@ -2449,6 +2387,25 @@ export async function runPoolTurn(
           ? loopTracker.recordError(firstErr.name, firstErr.result)
           : { escalate: false, reason: "", repeatCount: 0 };
         if (consecutiveFailures >= 2 || loopCheck.escalate) {
+          if (
+            turnCheckpoint &&
+            modifiedPaths.size > 0 &&
+            shouldSnapBackOnFailure({ consecutiveFailures, step })
+          ) {
+            const tombstone = await snapBackToGreen(
+              turnCheckpoint,
+              firstErr
+                ? `${firstErr.name}: ${firstErr.result.slice(0, 180)}`
+                : "3 consecutive tool failures",
+            ).catch(() => "");
+            if (tombstone) {
+              opts?.onEvent?.({ kind: "note", text: tombstone });
+              messages.push({
+                role: "user",
+                content: `${tombstone}\nWorktree restored to last verified green checkpoint. Try a different approach instead of repeating this dead end.`,
+              });
+            }
+          }
           const stronger = pickEscalationModel(model, status.models, triedModels);
           if (stronger) {
             opts?.onEvent?.({
@@ -2486,6 +2443,18 @@ export async function runPoolTurn(
         consecutiveReadSteps += 1;
       } else {
         consecutiveReadSteps = 0;
+      }
+      if (!opts?.chatOnly && !process.env.VITEST && step > 0 && step % 6 === 0) {
+        const stall = await evaluateMidTurnStallGate({
+          step,
+          recentSteps: steps,
+          modifiedCount: modifiedPaths.size,
+          consecutiveReadSteps,
+        }).catch(() => ({ stalled: false, probability: 1, guidance: "" }));
+        if (stall.stalled) {
+          opts?.onEvent?.({ kind: "note", text: stall.guidance });
+          messages.push({ role: "user", content: stall.guidance });
+        }
       }
       const readWarnAt = opts?.turbo || opts?.goal ? 12 : 8;
       const readBreakAt = opts?.turbo || opts?.goal ? 24 : 16;
@@ -2548,7 +2517,7 @@ export async function runPoolTurn(
         });
       }
       if (
-        !nudged &&
+        !pipeCounters.nudged &&
         ((!opts?.turbo && seenReads.size > 0) ||
           (opts?.turbo && !opts?.chatOnly && seenReads.size >= 4)) &&
         !steps.some(
@@ -2558,7 +2527,7 @@ export async function runPoolTurn(
             s.startsWith("write_file"),
         )
       ) {
-        nudged = true;
+        pipeCounters.nudged = true;
         messages.push({
           role: "user",
           content: readingNudge(prompt, Boolean(opts?.turbo)),

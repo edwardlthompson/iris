@@ -8,6 +8,7 @@ import {
   type SessionUpdate,
 } from "@iris/adapter-acp";
 import { needsPhoneApproval, type ApprovalLevel } from "./approval-ladder.js";
+import { needsFreshApproval } from "./cli-leg-escalation.js";
 import type { CliLegSpec } from "./cli-leg-specs.js";
 import { getGithubAuthEnv } from "./github-auth.js";
 
@@ -68,9 +69,13 @@ export function runCliLegTurn(input: CliLegRunInput): AcpTurnHandle {
     media: input.media ?? [],
     idleTimeoutMs: input.idleTimeoutMs ?? CLI_IDLE_TIMEOUT_MS,
     decide: async (request: PermissionRequest) => {
+      const fresh = needsFreshApproval(request, input.cwd);
       const current = input.levelNow ? await input.levelNow() : level;
-      if (!needsPhoneApproval(current, request.toolCall.kind)) return "allow";
-      return (await input.askPhone(summarizeRequest(request), request)) ? "allow" : "reject";
+      if (!fresh && !needsPhoneApproval(current, request.toolCall.kind)) return "allow";
+      const summary = fresh
+        ? `${fresh}: ${summarizeRequest(request)}`.slice(0, 300)
+        : summarizeRequest(request);
+      return (await input.askPhone(summary, request)) ? "allow" : "reject";
     },
     ...(input.onUpdate ? { onUpdate: input.onUpdate } : {}),
   });

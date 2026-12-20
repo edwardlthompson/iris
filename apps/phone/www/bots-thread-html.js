@@ -1,6 +1,7 @@
 import { escHtml as esc, fmtTime } from "./bots-tab-form.js";
 import { formatBytes } from "./bot-documents.js";
 import { renderRichMarkdown } from "./rich-markdown.js";
+import { isLoopbackUrl } from "./link-guard.js";
 import { renderStreamItem } from "./agent-stream.js";
 
 const FENCE_HTML_RE = /```(?:html|htm|svg)\s*\r?\n([\s\S]*?)```/gi;
@@ -22,7 +23,9 @@ function linkifyEscaped(text) {
   for (const m of String(text ?? "").matchAll(LINK_RE)) {
     const idx = m.index ?? 0;
     if (idx > last) out += esc(text.slice(last, idx));
-    if (m[1] && m[2]) {
+    if (isLoopbackUrl(m[2] || m[3])) {
+      out += esc(m[0]);
+    } else if (m[1] && m[2]) {
       const href = esc(m[2]);
       out += `<a class="botLink" href="${href}" target="_blank" rel="noopener noreferrer">${esc(m[1])}</a>`;
     } else if (m[3]) {

@@ -4,7 +4,9 @@ import { formatElapsed, normalizeRunners, runCountLabel, runTitle } from "./run-
 import { extractFailureSummary, failureCardHtml } from "./quick-chips.js";
 import { bindLongPressCopy } from "./message-copy.js";
 import { renderRichMarkdown } from "./rich-markdown.js";
+import { isLoopbackUrl } from "./link-guard.js";
 import { followUpChipsHtml } from "./chat-ux.js";
+import { proofReceiptHtml } from "./proof-receipt.js";
 
 const esc = (s) =>
   String(s ?? "").replace(
@@ -12,7 +14,29 @@ const esc = (s) =>
     (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
   );
 
-function parseLegacyHeader(raw) {
+/** Formats a prompt or turn timestamp with both calendar date and clock time, never containing " · ". */
+export function formatTurnDateTime(ts) {
+  const n = Number(ts);
+  if (!Number.isFinite(n) || n <= 0) return "";
+  try {
+    return new Date(n)
+      .toLocaleString("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+      })
+      .replace(/\s*·\s*/g, " ");
+  } catch {
+    return "";
+  }
+}
+
+const LEGACY_TIME_OR_DATETIME_RE =
+  /^(?:[A-Z][a-z]{2}\s+\d{1,2},\s*\d{4},?\s+)?\d{1,2}:\d{2}(?::\d{2})?(?:\s*[AP]M)?$|^\d{4}-\d{2}-\d{2}[T\s]\d{2}:\d{2}/i;
+
+export function parseLegacyHeader(raw) {
   const m = /^\[([^\]]+)\]\r?\n?([\s\S]*)$/.exec(String(raw || ""));
   if (!m) return { parts: [], body: String(raw || "") };
   return {
@@ -24,27 +48,29 @@ function parseLegacyHeader(raw) {
   };
 }
 
-function itemMeta(it) {
-  if (it.body !== undefined || it.program) {
+export function itemMeta(it) {
+  if (it.body !== undefined || it.program || (it.text !== undefined && it.t === undefined)) {
     return {
-      program: it.program || "",
+      program: it.program || (it.role === "user" ? "You" : ""),
       model: it.model || "",
       effort: it.effort || "",
-      time: it.time || "",
+      time: it.time || formatTurnDateTime(it.ts),
       snapshotId: it.snapshotId || "",
-      body: it.body !== undefined ? it.body : it.t || "",
+      body: it.body !== undefined ? it.body : it.text !== undefined ? it.text : it.t || "",
     };
   }
   const { parts, body } = parseLegacyHeader(it.t);
   let time = "";
-  if (parts.length && /\d{1,2}:\d{2}/.test(parts[parts.length - 1])) time = parts.pop();
+  if (parts.length && LEGACY_TIME_OR_DATETIME_RE.test(parts[parts.length - 1])) {
+    time = parts.pop();
+  }
   const program = parts.shift() || "";
   let effort = "";
   if (parts.length && /^(low|medium|high|xhigh|max|savings|balanced|performance)$/i.test(parts[parts.length - 1])) {
     effort = parts.pop();
   }
   const model = parts.join(" · ");
-  return { program, model, effort, time, snapshotId: it.snapshotId || "", body };
+  return { program, model, effort, time: time || formatTurnDateTime(it.ts), snapshotId: it.snapshotId || "", body };
 }
 
 function progClass(program) {
@@ -75,6 +101,7 @@ function renderMetaBar({ program, model, effort, time, snapshotId, onToggleConde
 /** Only allow links that cannot execute script: http(s), mailto, and relative paths. */
 function safeMdHref(raw) {
   const s = String(raw ?? "").trim();
+  if (isLoopbackUrl(s)) return "";
   if (/^(https?:\/\/|mailto:|\/|#|\.\/|\.\.\/)/i.test(s) && !/[\s"'<>]/.test(s)) return s;
   return "";
 }
@@ -324,7 +351,10 @@ export function renderChat(items, itemsEl, emptyEl, opts = {}) {
         ? `<button type="button" class="rewindTurnBtn" data-branch-from="${esc(it.branch.atMessageId)}" data-branch-leg="${esc(it.branch.leg)}" title="Branch this chat into a new one that starts from this reply">⑂ Branch</button>`
         : "";
       const chips = !busy && at === renderItems.length - 1 ? followUpChipsHtml() : "";
-      row.innerHTML = `${renderMetaBar({ ...meta, onToggleCondensed: opts.onToggleCondensed, condensed: opts.condensed })}<div class="assistant assistantBody">${renderAgentMarkdown(meta.body)}</div><div class="msgActions">${regenBtn}${branchBtn}${artBtn}</div>${chips}${at === escalateAt ? escalateButtonHtml() : ""}`;
+      const receiptData =
+        it.proofReceipt || (!busy && at === renderItems.length - 1 ? opts.latestProofReceipt : null);
+      const receiptCard = receiptData ? proofReceiptHtml(receiptData) : "";
+      row.innerHTML = `${renderMetaBar({ ...meta, onToggleCondensed: opts.onToggleCondensed, condensed: opts.condensed })}<div class="assistant assistantBody">${renderAgentMarkdown(meta.body)}</div>${receiptCard}<div class="msgActions">${regenBtn}${branchBtn}${artBtn}</div>${chips}${at === escalateAt ? escalateButtonHtml() : ""}`;
       row.dataset.rawBody = meta.body || "";
     }
     if (it.k !== "tool") bindMessageCopy(row, meta.body);

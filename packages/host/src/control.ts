@@ -70,7 +70,7 @@ import { CLI_CATALOG, type CliToolId } from "./cli-setup-catalog.js";
 const LIVE_STREAM_MAX = 200;
 import { ClaudeRunError, claudeFailureText } from "./claude-failure.js";
 import type { PairingService } from "./pairing.js";
-import { probeOllamaModels, snapshotLegs } from "./legs.js";
+import { fastInitialUsage, probeOllamaModels, snapshotLegs } from "./legs.js";
 import { keyLegReauthOutcome } from "./leg-auth-state.js";
 import { readVeniceKey } from "./venice-key.js";
 import {
@@ -377,7 +377,7 @@ import {
 import { readClaudeSessions, startClaudeActivityWatch } from "./claude-activity.js";
 import { startPermissionWatch } from "./permission-bridge.js";
 import { recordPairTiming } from "./pair-timing.js";
-import { listAllHistory, loadChatView } from "./unified-chat.js";
+import { fmtTime, listAllHistory, loadChatView } from "./unified-chat.js";
 
 export type ControlDeps = {
   pairing: PairingService;
@@ -673,6 +673,8 @@ type InMsg =
   | { type: "cost_leaderboard" }
   | { type: "reauth_leg"; leg?: string }
   | { type: "revert_turn"; id?: string }
+  | { type: "undo_turn"; turnId?: string }
+  | { type: "overrule_decision"; decisionId?: string; newChoice?: string; originalPrompt?: string }
   | { type: "channels_get" }
   | { type: "channels_save"; config?: unknown }
   | { type: "channels_test" }
@@ -1256,7 +1258,7 @@ export function createControlHandler(deps: ControlDeps) {
       bestLeg: snap?.bestLeg ?? null,
       legs: snap?.legs ?? [],
       models: snap?.models ?? [],
-      usage: snap?.usage ?? null,
+      usage: snap?.usage?.products?.length ? snap.usage : fastInitialUsage(),
       pickedModel: snap?.pickedModel ?? null,
       chatUsage: queryCostLeaderboard().chatUsage,
       uiSettings: readUiSettings(),
@@ -1282,7 +1284,9 @@ export function createControlHandler(deps: ControlDeps) {
           }),
         );
       })
-      .catch(() => undefined);
+      .catch((err) => {
+        console.warn("[iris:pair] background legsSnapshot failed:", err);
+      });
     pushChat(ws);
   };
 
@@ -1635,13 +1639,35 @@ export function createControlHandler(deps: ControlDeps) {
         send(ws, { type: "status", paired: false, fingerprint: deps.fingerprint });
         return;
       }
-      // The legs and the AA ladders are independent. Fetch them together, so the reply waits on the slower one only.
-      const [snap, ladderAa] = await Promise.all([
-        legsSnapshot(),
+      // The legs and the AA ladders are independent. Fetch them together, and never let a ladder stall or leg throw starve usage meters.
+      const ladderFast = Promise.race([
         liveLadders().then(
           (l) => l ?? undefined,
           () => undefined,
         ),
+        new Promise<undefined>((resolve) => {
+          const t = setTimeout(() => resolve(undefined), 2_500);
+          t.unref?.();
+        }),
+      ]);
+      const [snap, ladderAa] = await Promise.all([
+        legsSnapshot().catch((err) => {
+          console.warn("[iris:status] legsSnapshot failed; serving fallback usage:", err);
+          return {
+            legs: [],
+            bestLeg: null,
+            cursor: null as unknown as Awaited<ReturnType<typeof snapshotLegs>>["cursor"],
+            models: [],
+            poolModels: [],
+            ollamaModels: [],
+            ollamaAvailableModels: [],
+            usage: fastInitialUsage(),
+            antiGroups: { geminiLeft: null, claudeLeft: null },
+            pickedModel: "grok-4.7:medium",
+            githubAuth: { authenticated: false, authLost: false, ghInstalled: false },
+          } as Awaited<ReturnType<typeof snapshotLegs>>;
+        }),
+        ladderFast,
       ]);
       send(
         ws,
@@ -2514,6 +2540,28 @@ export function createControlHandler(deps: ControlDeps) {
       return;
     }
 
+    if (msg.type === "undo_turn") {
+      const { undoTurnToCheckpoint } = await import("./supervisor/checkpoint.js");
+      const turnId = String(msg.turnId || "");
+      const cpOut = await undoTurnToCheckpoint(lockedRepo().path, turnId);
+      const out = cpOut.ok ? cpOut : await revertTurnSnapshot(turnId);
+      send(ws, { type: "undo_turn_result", turnId: turnId || null, ...out });
+      if (out.ok) pushFilesRefresh();
+      return;
+    }
+
+    if (msg.type === "overrule_decision") {
+      const { overruleTurboDecision } = await import("./supervisor/decider.js");
+      const out = await overruleTurboDecision({
+        decisionId: String(msg.decisionId || ""),
+        newChoice: String(msg.newChoice || ""),
+        originalPrompt: msg.originalPrompt,
+      });
+      send(ws, { type: "overrule_decision_result", decisionId: msg.decisionId ?? null, ...out });
+      if (out.ok) pushFilesRefresh();
+      return;
+    }
+
     if (msg.type === "channels_get") {
       send(ws, { type: "channels_config", config: readChannelConfig() });
       return;
@@ -3262,7 +3310,7 @@ export function createControlHandler(deps: ControlDeps) {
           const snaps = listTurnSnapshots()
             .filter((s) => s.repoPath === repoPath)
             .slice(0, 8)
-            .map((s) => `- turn \`${s.id}\` (${new Date(s.createdAt).toLocaleTimeString()})`);
+            .map((s) => `- turn \`${s.id}\` (${fmtTime(s.createdAt)})`);
           const cps = (await listCheckpoints(repoPath))
             .slice(0, 8)
             .map((c) => `- checkpoint \`${c.id}\` ${c.label}`);
@@ -3900,6 +3948,13 @@ export function createControlHandler(deps: ControlDeps) {
                       broadcast({ type: "plan_update", steps: event.steps });
                       return;
                     }
+                    if (
+                      event.kind === "checklist" ||
+                      event.kind === "proof_receipt" ||
+                      event.kind === "turbo_decision"
+                    ) {
+                      broadcast({ type: "supervisor_receipt", ...event });
+                    }
                     streamLegStep(streamId, {
                       ...(event as Parameters<typeof streamLegStep>[1]),
                       at: Date.now(),
@@ -4078,6 +4133,13 @@ export function createControlHandler(deps: ControlDeps) {
                   runStarted = true;
                   if (event.kind === "tool" || event.kind === "edit" || event.kind === "result") {
                     ranTools = true;
+                  }
+                  if (
+                    event.kind === "checklist" ||
+                    event.kind === "proof_receipt" ||
+                    event.kind === "turbo_decision"
+                  ) {
+                    broadcast({ type: "supervisor_receipt", ...event });
                   }
                   streamLegStep(streamId, event);
                 },

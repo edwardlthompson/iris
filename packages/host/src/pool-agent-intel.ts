@@ -1,8 +1,20 @@
 const PASSIVE_ADVICE_RE =
   /\b(you can run|please run|next steps?:|recommended steps?:|to finish, run|run the following|you should run|i could not|unable to complete|cannot be run|cannot run|can't run|manually run|needs your decision|want your yes|tell me the intended|ask before|would you like me to|shall i|should i proceed|waiting for your decision|let me know|stopped before|left to do|not yet fixed|not yet implemented|remaining work|remaining issues|remaining tasks?|still needs?|still requires?|will be handled|outstanding items?|please confirm|confirm if you)\b/i;
 
-const TRUE_HUMAN_GATE_RE =
-  /\b(oauth|login|sign in|2fa|two-factor|captcha|payment|credit card|billing|api key|secret token|destructive|delete all)\b/i;
+const CONTEXTUAL_HUMAN_GATE_RE =
+  /\b(?:oauth(?:\s+login|\s+approval|\s+sign-?in)?\s+(?:is\s+)?required|(?:blocked\s+by|waiting\s+for(?:\s+your)?|requires?(?:\s+you\s+to)?|please\s+(?:enter|paste|complete|approve)|need\s+your\s+live)\s+[^.\n]{0,50}\b(?:oauth|2fa|two-factor|mfa|captcha|live\s+credit\s+card|secret\s+api\s+key|production\s+deploy))\b/i;
+
+/**
+ * Contextual human-only gate check (#103): distinguishes real external MFA/OAuth/CAPTCHA
+ * blockers from ordinary code mentions like `src/billing.ts`, `login.tsx`, or `apiKey`.
+ */
+export function isContextualHumanGate(text: string): boolean {
+  const scrubbed = String(text || "").replace(
+    /\b[\w./\\-]+\.(?:ts|tsx|js|jsx|py|go|rs|java|kt|json|md)\b/gi,
+    "[file]",
+  );
+  return CONTEXTUAL_HUMAN_GATE_RE.test(scrubbed);
+}
 
 export type CompletionDecision =
   | { action: "accept" }
@@ -37,7 +49,7 @@ export function evaluateTurnCompletion(opts: {
   }
 
   const text = String(opts.replyText || "");
-  if (opts.hasCommandTool && PASSIVE_ADVICE_RE.test(text) && !TRUE_HUMAN_GATE_RE.test(text)) {
+  if (opts.hasCommandTool && PASSIVE_ADVICE_RE.test(text) && !isContextualHumanGate(text)) {
     return {
       action: "nudge",
       reason: "unattempted_recommendations",

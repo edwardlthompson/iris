@@ -219,10 +219,15 @@ export async function activeDesktopWindow() {
  * Read-aloud through the phone's own text-to-speech engine (Android app only). Resolves when the speech ends, with
  * stopped true when it was stopped. Rejects when the engine is missing or fails.
  */
-export async function nativeSpeak({ text, channel, voice }) {
+export async function nativeSpeak({ text, channel, voice, rate }) {
   const p = plugin();
   if (!p) throw new Error("no native speech");
-  return p.speak({ text, channel, voice });
+  return p.speak({
+    text,
+    channel,
+    voice,
+    ...(rate !== undefined && rate !== 1 ? { rate } : {}),
+  });
 }
 
 /** Stops the phone's speech now. A no-op outside the Android app. */

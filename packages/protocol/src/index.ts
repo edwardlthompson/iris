@@ -69,3 +69,13 @@ export {
   type ImageCategory,
   type ImageBenchRow,
 } from "./image-bench.js";
+export {
+  ProofRequirementSchema,
+  ProofDecisionSchema,
+  ProofAdversaryStampSchema,
+  ProofReceiptSchema,
+  type ProofRequirement,
+  type ProofDecision,
+  type ProofAdversaryStamp,
+  type ProofReceipt,
+} from "./proof-receipt.js";

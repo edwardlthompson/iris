@@ -148,9 +148,18 @@ export function cronLabel(cron) {
 }
 
 export function fmtTime(ts) {
-  if (!ts) return "";
+  const n = Number(ts);
+  if (!Number.isFinite(n) || n <= 0) return "";
   try {
-    return new Date(ts).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    return new Date(n)
+      .toLocaleString("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+      })
+      .replace(/\s*·\s*/g, " ");
   } catch {
     return "";
   }

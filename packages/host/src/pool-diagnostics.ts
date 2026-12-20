@@ -1,7 +1,11 @@
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join, relative, resolve } from "node:path";
 import { promisify } from "node:util";
+import type * as tsTypes from "typescript";
+
+const ts = createRequire(import.meta.url)("typescript") as typeof tsTypes;
 
 const execFileAsync = promisify(execFile);
 
@@ -133,10 +137,36 @@ export async function runPostEditDiagnostics(
     return "";
   }
 
-  if (/\.(?:ts|tsx|mts|cts)$/i.test(absPath) && !/\.test\.ts$/i.test(absPath)) {
+  if (/\.(?:ts|tsx|mts|cts)$/i.test(absPath)) {
+    const isTestFile = /\.(?:test|spec)\.(?:ts|tsx|mts|cts)$/i.test(absPath);
     const tsc = jsEntry(absRoot, "typescript", "tsc");
     const cfg = findNearestTsconfig(absPath, absRoot);
     const normRel = relPath.replace(/\\/g, "/");
+    if (isTestFile) {
+      const src = readFileSync(absPath, "utf8");
+      const transpiled = ts.transpileModule(src, {
+        fileName: absPath,
+        reportDiagnostics: true,
+        compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
+      });
+      const syntErrors = (transpiled.diagnostics ?? []).map((d) => {
+        const msg = ts.flattenDiagnosticMessageText(d.messageText, "\n");
+        const ln =
+          d.file && d.start !== undefined
+            ? d.file.getLineAndCharacterOfPosition(d.start).line + 1
+            : 1;
+        return `${normRel}(${ln}): error TS${d.code}: ${msg}`;
+      });
+      if (syntErrors.length > 0)
+        return `\n⚠ TypeScript test diagnostics:\n${syntErrors.slice(0, 10).join("\n")}`;
+      if (!tsc || !cfg) return "";
+      const run = await runTsc(tsc, cfg, absRoot);
+      if (!run.finished || !listsFile(run.listing, absPath)) return "";
+      const lines = run.output
+        .split(/\r?\n/)
+        .filter((l) => l.includes("error TS") && l.replace(/\\/g, "/").includes(normRel));
+      return lines.length ? `\n⚠ TypeScript diagnostics:\n${lines.slice(0, 12).join("\n")}` : "";
+    }
     // Each skip says so, so a clean result is never mistaken for a checked file.
     if (!tsc) return "\n⚠ TypeScript check skipped: TypeScript is not installed in this repo.";
     if (!cfg) return `\n⚠ TypeScript check skipped: no tsconfig.json above ${normRel}.`;

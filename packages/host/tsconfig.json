@@ -6,7 +6,7 @@
     "composite": true,
     "types": ["node"]
   },
-  "include": ["src/**/*.ts"],
+  "include": ["src/**/*.ts", "src/**/*.json"],
   "references": [
     { "path": "../protocol" },
     { "path": "../relay-core" },

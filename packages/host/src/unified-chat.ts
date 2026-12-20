@@ -21,10 +21,18 @@ function normKey(k: string, text: string): string {
   return `${k}:${text.replace(/\s+/g, " ").trim().toLowerCase().slice(0, 120)}`;
 }
 
-function fmtTime(ts: number): string {
+export function fmtTime(ts: number): string {
   if (!Number.isFinite(ts) || ts <= 0) return "";
   try {
-    return new Date(ts).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+    return new Date(ts)
+      .toLocaleString("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+      })
+      .replace(/\s*·\s*/g, " ");
   } catch {
     return "";
   }

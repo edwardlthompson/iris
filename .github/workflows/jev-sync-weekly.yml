@@ -1,0 +1,36 @@
+name: JEV SystemOne weekly sync
+
+on:
+  schedule:
+    - cron: "15 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  sync-jev:
+    name: Refresh jev-capabilities.json and NEWS_INBOX
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24.24.0"
+      - name: Sync JEV upstream capabilities
+        run: node scripts/refresh-jev.mjs
+      - name: Run JEV parser & snapshot tests
+        run: node --test scripts/refresh-jev.test.mjs
+      - name: Open or update PR when capabilities changed
+        uses: peter-evans/create-pull-request@v8
+        with:
+          commit-message: "chore(jev): sync upstream SystemOne capabilities"
+          title: "chore(jev): sync upstream SystemOne capabilities"
+          body: |
+            Weekly upstream sync from `jevmodel.org` (`llms.txt`, `models.md`, `api.md`, `mcp.md`, `changelog`).
+            Updates `packages/host/src/supervisor/jev-capabilities.json` and appends actionable `[AGENT][LOCAL]` items to `docs/NEWS_INBOX.md`.
+          branch: chore/jev-capabilities-weekly
+          add-paths: |
+            packages/host/src/supervisor/jev-capabilities.json
+            docs/NEWS_INBOX.md

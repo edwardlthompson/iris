@@ -58,7 +58,10 @@ const TTS_ON_KEY = "iris.liveTts";
 /** Smooth stream (typewriter reveal) is on by default on this device. Null until first read. */
 let smoothOn = null;
 const SMOOTH_STREAM_KEY = "iris.liveSmoothStream";
-const speechQueue = createSpeechQueue();
+/** Keep up with text speeds Live view speech up (1x-3x) when lines queue up. Off by default. */
+let catchUpTts = null;
+const CATCH_UP_KEY = "iris.liveTtsCatchUp";
+const speechQueue = createSpeechQueue({ catchUp: () => catchUpOn() });
 /** The narrator turns the stream into spoken lines. Made again when read aloud is turned on. */
 let narrator = null;
 let voicesWatched = false;
@@ -163,6 +166,26 @@ function setSmoothStreamOn(on) {
   }
 }
 
+function catchUpOn() {
+  if (catchUpTts === null) {
+    try {
+      catchUpTts = globalThis.localStorage?.getItem(CATCH_UP_KEY) === "on";
+    } catch {
+      catchUpTts = false;
+    }
+  }
+  return catchUpTts;
+}
+
+function setCatchUpOn(on) {
+  catchUpTts = Boolean(on);
+  try {
+    globalThis.localStorage?.setItem(CATCH_UP_KEY, catchUpTts ? "on" : "off");
+  } catch {
+    /* storage unavailable: the choice lasts until the page reloads */
+  }
+}
+
 /** Whether the Live view reads aloud. Storage that cannot be read means off. */
 function speakOn() {
   if (ttsOn === null) {
@@ -231,7 +254,13 @@ function checkedCategories(el) {
 /** The filter panel. It stays in the pane, and is shown or hidden by the head's button. */
 function panelHtml(enabled) {
   const smooth = smoothStreamOn();
-  const speech = speechPanelHtml({ on: speakOn(), settings: ttsSettings(), deviceVoices: deviceVoices(), native: isNativeApp() });
+  const speech = speechPanelHtml({
+    on: speakOn(),
+    catchUp: catchUpOn(),
+    settings: ttsSettings(),
+    deviceVoices: deviceVoices(),
+    native: isNativeApp(),
+  });
   const pacing =
     `<div class="leSpeech" role="group" aria-label="Stream pacing">` +
     `<label class="leFilterRow"><input type="checkbox" data-le-smooth${smooth ? " checked" : ""}>` +
@@ -355,6 +384,7 @@ export function renderLiveEditPane(el, data, opts = {}) {
       renderLiveEditPane(el, null);
     }
     if (t.matches?.("[data-le-tts-on]")) setSpeakOn(t.checked);
+    if (t.matches?.("[data-le-tts-catchup]")) setCatchUpOn(t.checked);
     if (t.matches?.("[data-le-tts-quality]")) {
       saveTtsSettings(withNeuralDefaults({ ...ttsSettings(), quality: t.value === "neural" ? "neural" : "device" }));
       refreshVoices(el);

@@ -852,18 +852,12 @@ function appMark(key) {
   return `<span class="uMark" aria-hidden="true"><svg viewBox="0 0 24 24">${body}</svg></span>`;
 }
 
-export function renderUsageBar(el, usage, { onOpen } = {}) {
+export function renderUsageBar(el, usage, { onOpen, paired = false, statusError = "" } = {}) {
   if (!el) return;
-  const products = usage?.products;
-  if (!products?.length) {
-    el.hidden = true;
-    el.replaceChildren();
-    return;
-  }
-  el.hidden = false;
+  const products = Array.isArray(usage?.products) ? usage.products : [];
   const groups = [];
   for (const p of products) {
-    if (p.hidden) continue;
+    if (!p || p.hidden) continue;
     // Antigravity: a dial for each model family (Gemini, Claude). Its other figures stay in the sheet only.
     const ag = p.program === "antigravity" || p.program === "antigravity-cli";
     const single = p.id === "agy-cli";
@@ -877,7 +871,24 @@ export function renderUsageBar(el, usage, { onOpen } = {}) {
     }
     g.items.push(p);
   }
-  lastBar = { el, usage, onOpen };
+  if (!groups.length) {
+    if (!paired && !statusError) {
+      el.hidden = true;
+      el.replaceChildren();
+      return;
+    }
+    el.hidden = false;
+    lastBar = { el, usage, onOpen, paired, statusError };
+    const sub = statusError ? "Tap to retry" : "Syncing…";
+    const tip = statusError ? `Usage meters unavailable (${statusError}). Tap to retry.` : "Syncing usage meters from host…";
+    el.innerHTML = `<button type="button" class="uChip uFallback" data-usage-chip="sync" title="${esc(tip)}" aria-label="${esc(tip)}">${quotaRingSvg(null, null, true)}<span class="uMeta"><span class="uName">Usage</span><span class="uNums"><span class="uSep">${esc(sub)}</span></span></span></button>`;
+    el.onclick = (ev) => {
+      if (ev.target.closest("[data-usage-chip]")) onOpen?.(usage, "sync");
+    };
+    return;
+  }
+  el.hidden = false;
+  lastBar = { el, usage, onOpen, paired, statusError };
   const repOf = (g) => g.items.slice().sort((a, b) => (a.d7Left ?? 101) - (b.d7Left ?? 101))[0];
   const ordered = sortPrograms(groups, loadProgramSort(), {
     label: (g) => g.label,
@@ -938,7 +949,13 @@ function onProgramSortClick(ev) {
   const btn = ev.target.closest?.("[data-program-sort]");
   if (!btn) return;
   saveProgramSort(btn.getAttribute("data-program-sort"));
-  if (lastBar) renderUsageBar(lastBar.el, lastBar.usage, { onOpen: lastBar.onOpen });
+  if (lastBar) {
+    renderUsageBar(lastBar.el, lastBar.usage, {
+      onOpen: lastBar.onOpen,
+      paired: lastBar.paired,
+      statusError: lastBar.statusError,
+    });
+  }
   if (lastUsageForSort) showUsageSheet(lastUsageForSort);
 }
 
@@ -947,8 +964,15 @@ export function showUsageSheet(usage, opts = {}) {
   // The usage sheet fills the window on every screen, like every other popup.
   lastUsageForSort = usage;
   if (!products.length) {
-    openSheet(`<p class="hint">No usage data yet. Pair with the host.</p>${closeButtonHtml()}`);
-    document.getElementById("sheet")?.classList.add("full");
+    const msg = opts.statusError
+      ? `Could not read usage meters (${esc(opts.statusError)}).`
+      : "Syncing usage meters from the host…";
+    openSheet(
+      `<h3>Usage meters</h3><p class="hint">${msg}</p><div class="row" style="margin-top:12px"><button type="button" class="primary" data-usage-refresh>Refresh usage</button></div>${closeButtonHtml()}`,
+    );
+    const sheet = document.getElementById("sheet");
+    sheet?.classList.add("full");
+    sheet?.querySelector("[data-usage-refresh]")?.addEventListener("click", () => opts.onRefresh?.());
     return;
   }
   const mode = loadProgramSort();

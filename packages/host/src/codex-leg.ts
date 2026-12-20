@@ -1,8 +1,8 @@
-import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ApprovalLevel } from "./approval-ladder.js";
+import { execCliSafe } from "./exec-cli-safe.js";
 
 export type CodexProvider = "openai" | "bedrock" | "vertex";
 
@@ -130,12 +130,9 @@ export async function probeCodexStatus(): Promise<{
   defaultModel: string;
 }> {
   const bin = process.platform === "win32" ? "codex.cmd" : "codex";
-  const version = await new Promise<string | null>((resolve) => {
-    execFile(bin, ["--version"], { timeout: 2500, windowsHide: true }, (err, stdout, stderr) => {
-      if (err) return resolve(null);
-      resolve(`${stdout ?? ""}\n${stderr ?? ""}`.trim() || "");
-    });
-  });
+  const res = await execCliSafe(bin, ["--version"], { timeoutMs: 2_500 });
+  const out = `${res.stdout}\n${res.stderr}`.trim();
+  const version = !res.timedOut && !res.error && res.code === 0 ? out : null;
   const hasAuth = existsSync(join(homedir(), ".codex", "auth.json"));
   const provider = detectCodexProvider(process.env, hasAuth);
   return {

@@ -1,9 +1,9 @@
-import { execFile } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { minimalEnv } from "@iris/adapter-acp";
 import { z } from "zod";
+import { execCliSafe } from "./exec-cli-safe.js";
 
 /**
  * Antigravity's own quota, read with its CLI: `agy -p "/usage"`. The command makes no model call, and the
@@ -118,21 +118,19 @@ export function parseUsageOutput(stdout: string, now: number): Parsed {
   return { ok: true, groups };
 }
 
-/** Runs the command with a scratch folder, the CLI's own login, and no shell. */
-export const runAgy: RunAgy = (agy, args) =>
-  new Promise((resolve) => {
-    const cwd = join(tmpdir(), "iris-agy-quota");
-    mkdirSync(cwd, { recursive: true });
-    execFile(
-      agy,
-      args,
-      { cwd, env: minimalEnv(), windowsHide: true, timeout: 60_000, maxBuffer: 1_000_000 },
-      (err, stdout) => {
-        const code = err ? (typeof err.code === "number" ? err.code : 1) : 0;
-        resolve({ code, stdout: String(stdout ?? "") });
-      },
-    );
+/** Runs the command with a scratch folder and the CLI's own login, safely wrapping Windows .cmd shims. */
+export const runAgy: RunAgy = async (agy, args) => {
+  const cwd = join(tmpdir(), "iris-agy-quota");
+  mkdirSync(cwd, { recursive: true });
+  const res = await execCliSafe(agy, args, {
+    cwd,
+    env: minimalEnv(),
+    timeoutMs: 25_000,
+    maxChars: 1_000_000,
   });
+  const code = res.timedOut || res.error ? 1 : (res.code ?? 1);
+  return { code, stdout: res.stdout };
+};
 
 export function createAntigravityQuota(opts: { run: RunAgy; now?: () => number; ttlMs?: number }) {
   const now = opts.now ?? Date.now;

@@ -16,7 +16,7 @@ const esc = (s) =>
 
 /** Settings groups. The top menu lists them; each opens a sub menu with its rows. */
 const SETTINGS_GROUPS = [
-  { id: "models", label: "Models", hint: "model, ladders, budget, leaderboard" },
+  { id: "models", label: "Models", hint: "model, ladders, usage meters, budget, leaderboard" },
   { id: "agents", label: "Agents", hint: "legs, autonomy, cloud mode, plugins, MCP, bots" },
   { id: "look", label: "Look", hint: "theme, text size, read-aloud voices" },
   { id: "tools", label: "Tools", hint: "tasks, shell, quick capture, search, schedules" },
@@ -37,6 +37,8 @@ function settingsRows(opts) {
     themeName = "Cyberpunk",
     onLadder,
     onRoutingLadder,
+    onUsageMeters,
+    usageMetersValue = "",
     onBudget,
     costsValue = "",
     onLeaderboard,
@@ -82,6 +84,7 @@ function settingsRows(opts) {
     ["Model", "the model a manual route uses", "models", Boolean(now(manual)), "model", row("model", "Model", modelName)],
     ["Model ladder", "75 models by score and cost", "models", Boolean(onLadder), "ladder", row("ladder", "Model ladder")],
     ["Routing ladder", "models by tier and task", "models", Boolean(onRoutingLadder), "routing-ladder", row("routing-ladder", "Routing ladder")],
+    ["Usage meters", "live quota rings and reset windows", "models", Boolean(onUsageMeters), "usage-meters", row("usage-meters", "Usage meters", now(usageMetersValue))],
     ["Budget", "monthly cap, cloud cap, quiet hours", "models", Boolean(onBudget), "budget", row("budget", "Budget", costsValue || "Set a cap")],
     ["Leaderboard", "spend and usage by repo, chat and bot", "models", Boolean(onLeaderboard), "leaderboard", row("leaderboard", "Leaderboard")],
     ["Autonomy", "heartbeat, channels, SOUL, skills", "agents", Boolean(onAutonomy), "autonomy", row("autonomy", "Autonomy")],
@@ -126,6 +129,7 @@ function settingsHandlers(opts) {
     theme: () => showThemeSheet(now(o.themeId), o.onTheme),
     ladder: o.onLadder,
     "routing-ladder": o.onRoutingLadder,
+    "usage-meters": o.onUsageMeters,
     budget: o.onBudget,
     leaderboard: o.onLeaderboard,
     autonomy: o.onAutonomy,

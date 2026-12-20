@@ -1,4 +1,5 @@
 import { loadQueue, saveQueue } from "./queue-store.js";
+import { createProofReceiptStore } from "./proof-receipt.js";
 import { createVoiceEngines } from "./voice-engines-controller.js";
 import {
   bindShell,
@@ -155,7 +156,7 @@ import {
   withTunnelRung,
 } from "./tunnel-address.js";
 import { escalatePayload } from "./escalate-ui.js";
-import { renderChat, setRunBusy, setRunStage } from "./chat-ui.js";
+import { formatTurnDateTime, renderChat, setRunBusy, setRunStage } from "./chat-ui.js";
 import { markUnseenDivider } from "./chat-new-line.js";
 import { firstUnseenIndex, loadChatSeen, markChatSeen, saveChatSeen } from "./chat-unseen.js";
 import { bindVoice } from "./voice-ui.js";
@@ -201,6 +202,12 @@ import {
   showRepoSheet,
   showUsageSheet,
 } from "./tools-ui.js";
+import {
+  hasVisibleUsageProducts,
+  loadCachedUsage,
+  saveCachedUsage,
+  summarizeUsageMeters,
+} from "./usage-cache.js";
 import { createCelebrator } from "./celebrate.js";
 import { showUserProfileSheet } from "./profile-sheet.js";
 import { createLadder } from "./ladder-view.js";
@@ -865,7 +872,8 @@ let chatPoll = null;
 let usagePoll = null;
 let legs = [];
 let models = [];
-let usage = null;
+let usage = loadCachedUsage(localStorage);
+let usageStatusError = "";
 let pickedModel = localStorage.getItem("iris.model") || "grok-4.7:medium";
 let preset = (() => {
   const p = localStorage.getItem("iris.preset");
@@ -981,9 +989,13 @@ let pendingHistory = false;
 // The -----New----- line in the open chat. Where it goes is fixed when the chat is first drawn, so later items do not move it.
 let chatSeen = loadChatSeen(localStorage);
 let newLineSession = { chat: null, at: -1 };
+const proofReceiptStore = createProofReceiptStore();
 /** Draws the chat, puts the New line above the first item the person has not seen, and marks every item seen. */
 function drawChat(items, itemsEl, emptyEl, opts) {
-  renderChat(items, itemsEl, emptyEl, opts);
+  renderChat(items, itemsEl, emptyEl, {
+    ...(opts || {}),
+    latestProofReceipt: proofReceiptStore.latest(),
+  });
   const key = activeChatId || "unified";
   if (newLineSession.chat !== key) {
     newLineSession = { chat: key, at: firstUnseenIndex(chatSeen[key], items.length) };
@@ -1098,19 +1110,37 @@ function activeModelId() {
 
 function syncChips() {}
 
-function refreshUsage() {
-  renderUsageBar(usageBar, usage, {
-    onOpen: (data, chipId) => {
-      usageSheetOpen = true;
-      showUsageSheet(data, { onLeaderboard: () => openCostsSheet("leaderboard") });
+function openUsageMetersSheet() {
+  usageSheetOpen = true;
+  showUsageSheet(usage, {
+    statusError: usageStatusError,
+    onLeaderboard: () => openCostsSheet("leaderboard"),
+    onRefresh: () => {
       ws?.send(JSON.stringify({ type: "status" }));
-  ws?.send(JSON.stringify({ type: "github_auth_status" }));
+      ws?.send(JSON.stringify({ type: "github_auth_status" }));
     },
+  });
+  ws?.send(JSON.stringify({ type: "status" }));
+  ws?.send(JSON.stringify({ type: "github_auth_status" }));
+}
+
+function refreshUsage() {
+  const isPaired =
+    Boolean(ws && ws.readyState === WebSocket.OPEN) ||
+    Boolean(localStorage.getItem("iris.deviceToken"));
+  renderUsageBar(usageBar, usage, {
+    paired: isPaired,
+    statusError: usageStatusError,
+    onOpen: () => openUsageMetersSheet(),
   });
   // Auto-repaint the usage sheet when fresh status arrives and it is still open
   if (usageSheetOpen) {
-    if (document.querySelector("#sheet.open .uSheetCard")) {
-      showUsageSheet(usage, { onLeaderboard: () => openCostsSheet("leaderboard") });
+    if (document.querySelector("#sheet.open .uSheetCard, #sheet.open [data-usage-refresh]")) {
+      showUsageSheet(usage, {
+        statusError: usageStatusError,
+        onLeaderboard: () => openCostsSheet("leaderboard"),
+        onRefresh: () => ws?.send(JSON.stringify({ type: "status" })),
+      });
     } else {
       usageSheetOpen = false;
     }
@@ -1216,7 +1246,11 @@ function applySnap(payload) {
   // The routing ladder page and the model ladder chart show what was open when they were drawn, so repaint them now.
   repaintLadderPlanSheet(ladderPlan);
   ladder.refresh();
-  if (payload.usage) usage = payload.usage;
+  if (hasVisibleUsageProducts(payload.usage)) {
+    usage = payload.usage;
+    usageStatusError = "";
+    saveCachedUsage(localStorage, usage);
+  }
   // Do not let host credit-best overwrite the tier→model mapping.
   if (payload.pickedModel && isManual(preset)) pickedModel = payload.pickedModel;
   syncChips();
@@ -1453,7 +1487,8 @@ showAppLockGate();
   if (!wsOpen && (cloudMode === "cloud" || cloudMode === "auto")) {
     void (async () => {
       const chatItems = Array.isArray(lastChatMsg?.items) ? [...lastChatMsg.items] : [];
-      chatItems.push({ role: "user", text, ts: Date.now() });
+      const nowTs = Date.now();
+      chatItems.push({ k: "human", role: "user", program: "You", body: text, text, time: formatTurnDateTime(nowTs), ts: nowTs });
       lastChatMsg = { ...(lastChatMsg || { id: activeChatId || "unified", activeLabel: "Cloud Direct" }), items: chatItems };
       drawChat(chatItems, itemsEl, emptyEl, chatRenderOptions(lastChatMsg));
       setRunStage("Calling cloud API directly…");
@@ -1476,13 +1511,31 @@ showAppLockGate();
           chatId: activeChatId || "unified",
         };
         appendOfflineCloudTurn(localStorage, turn);
-        chatItems.push({ role: "assistant", text: res.text, model: `${res.provider}/${res.model}`, ts: turn.ts });
+        chatItems.push({
+          k: "assistant",
+          role: "assistant",
+          program: "Cloud Direct",
+          body: res.text,
+          text: res.text,
+          model: `${res.provider}/${res.model}`,
+          time: formatTurnDateTime(turn.ts),
+          ts: turn.ts,
+        });
         lastChatMsg = { ...lastChatMsg, activeLabel: `${res.provider}/${res.model}`, items: chatItems };
         drawChat(chatItems, itemsEl, emptyEl, chatRenderOptions(lastChatMsg));
         setStatusMsg(`Offline Cloud · ${res.provider}/${res.model}`);
       } catch (err) {
         const errMsg = err instanceof Error ? err.message : String(err);
-        chatItems.push({ role: "assistant", text: `⚠️ Offline Cloud error: ${errMsg}`, ts: Date.now() });
+        const failTs = Date.now();
+        chatItems.push({
+          k: "assistant",
+          role: "assistant",
+          program: "Cloud Direct",
+          body: `⚠️ Offline Cloud error: ${errMsg}`,
+          text: `⚠️ Offline Cloud error: ${errMsg}`,
+          time: formatTurnDateTime(failTs),
+          ts: failTs,
+        });
         lastChatMsg = { ...lastChatMsg, items: chatItems };
         drawChat(chatItems, itemsEl, emptyEl, chatRenderOptions(lastChatMsg));
         setStatusMsg(`Offline Cloud failed`);
@@ -2527,8 +2580,10 @@ showAppLockGate();
         syncChips();
 showAppLockGate();
       }
-      if (msg.usage) {
+      if (hasVisibleUsageProducts(msg.usage)) {
         usage = msg.usage;
+        usageStatusError = "";
+        saveCachedUsage(localStorage, usage);
         refreshUsage();
       }
       if (msg.stopReason !== "submitted" && (msg.turnUsage || msg.text || msg.detail)) {
@@ -2597,12 +2652,25 @@ showAppLockGate();
       ws.send(JSON.stringify({ type: "changes" }));
     } else if (msg.type === "sandbox_discarded") {
       setStatusMsg("Discarded sandbox diff.");
-    } else if (msg.type === "revert_turn_result") {
-      setStatusMsg(msg.message || (msg.ok ? "Reverted last turn." : "Revert failed."), !msg.ok);
+    } else if (msg.type === "revert_turn_result" || msg.type === "undo_turn_result") {
+      setStatusMsg(msg.message || (msg.ok ? "Restored pre-turn checkpoint." : "Undo failed."), !msg.ok);
       if (msg.ok) {
         lastSnapshotId = null;
+        proofReceiptStore.clear();
         refreshRevertTurnBtn();
         ws.send(JSON.stringify({ type: "changes" }));
+      }
+    } else if (msg.type === "overrule_decision_result") {
+      setStatusMsg(msg.message || (msg.ok ? "Decision overruled." : "Overrule failed."), !msg.ok);
+      if (msg.ok && msg.rerunPrompt && promptBox) {
+        promptBox.value = msg.rerunPrompt;
+        document.getElementById("send")?.click();
+      }
+    } else if (msg.type === "supervisor_receipt") {
+      proofReceiptStore.ingest(msg);
+      if (msg.receipt && lastChatMsg && Array.isArray(lastChatMsg.items) && lastChatMsg.items.length > 0) {
+        itemsEl.dataset.sig = "";
+        drawChat(lastChatMsg.items, itemsEl, emptyEl, chatRenderOptions(lastChatMsg));
       }
     } else if (msg.type === "lsp_query_result") {
       deliverCodeIntelResult(msg);
@@ -3036,6 +3104,10 @@ showAppLockGate();
         paintQueue();
         setGateOpen(true);
       }
+      if (msg.reason === "host_error" && !hasVisibleUsageProducts(usage)) {
+        usageStatusError = msg.detail || msg.reason || "host error";
+        refreshUsage();
+      }
       setStatusMsg(msg.detail || msg.reason || "error", true);
       // Host failures used to leave the queue stuck with no turn_complete. Flush unless Stop is holding it.
       if (!userStopped) flushQueue();
@@ -3289,6 +3361,8 @@ async function openSettings() {
       openLadderPlanSheet(ladderPlan);
       ws?.send(JSON.stringify({ type: "github_auth_status" }));
     },
+    onUsageMeters: () => openUsageMetersSheet(),
+    usageMetersValue: () => summarizeUsageMeters(usage),
     onBudget: () => openCostsSheet("budget"),
     onLeaderboard: () => openCostsSheet("leaderboard"),
     costsValue: () => budgetRowValue(lastBudgetSummary) || "Set a cap",
@@ -4590,6 +4664,27 @@ document.addEventListener("click", (ev) => {
       }
       rewindCpBtn.textContent = "↺ Rewound";
       setStatusMsg("Rewound files & marked chat from here ✓");
+    }
+    return;
+  }
+  const undoTurnBtn = ev.target?.closest?.("[data-undo-turn]");
+  if (undoTurnBtn) {
+    ev.stopPropagation();
+    const turnId = undoTurnBtn.getAttribute("data-undo-turn");
+    if (turnId && ws?.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: "undo_turn", turnId }));
+      setStatusMsg(`Undoing turn ${turnId}…`);
+    }
+    return;
+  }
+  const overruleBtn = ev.target?.closest?.("[data-overrule-decision]");
+  if (overruleBtn) {
+    ev.stopPropagation();
+    const decisionId = overruleBtn.getAttribute("data-overrule-decision");
+    const newChoice = overruleBtn.getAttribute("data-overrule-choice") || "";
+    if (decisionId && ws?.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: "overrule_decision", decisionId, newChoice }));
+      setStatusMsg(`Overruling Turbo choice → ${newChoice}…`);
     }
     return;
   }

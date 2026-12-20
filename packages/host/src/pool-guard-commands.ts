@@ -12,8 +12,10 @@ const SYSTEM_CHANGE = /\b(?:reg\s+delete|sc\s+delete|schtasks\s+\/delete|diskpar
 const IRIS_STOP = /\b(?:taskkill|Stop-Process|pkill|killall|kill)\b[^|;&\n]*\biris/i;
 const RECURSIVE_DELETE =
   /\b(?:Remove-Item|ri|rm|del|erase|rmdir|rd|unlink)\b[^|;&\n]*?(?:-Recurse\b|\s-(?=[a-z]{1,3}\b)[a-z]*r[a-z]*\b|\/s\b)|\brmtree\b|\brmSync\s*\([^)]*recursive/i;
+const WILDCARD_DESTRUCTIVE =
+  /\b(?:Remove-Item|ri|rm|del|erase|shred|truncate)\b[^|;&\n]*[*?]|\btruncate\s+-s\s*0\b/i;
 const GIT_CHANGE =
-  /\bgit\b[^|;&\n]*\s(?:reset|checkout|restore|clean|stash|rm|mv|commit|push|merge|rebase|switch|revert|cherry-pick|tag|am|apply|pull|add)\b/i;
+  /\bgit\b(?:[^|;&\n]*?\s)(?:reset|checkout|restore|clean|stash|rm|mv|commit|push|merge|rebase|switch|revert|cherry-pick|tag|am|apply|pull|add|update-ref)\b|\bgit\b[^|;&\n]*\bbranch\s+-[dD]\b/i;
 const WRITE_VERB =
   /\b(?:Remove-Item|ri|rm|del|erase|rmdir|rd|unlink|shred|Move-Item|mv|move|ren|Rename-Item|Set-Content|Add-Content|Out-File|Clear-Content|Copy-Item|cp|copy|xcopy|Tee-Object|tee|truncate)\b|\bsed\s+-i\b|\bWriteAll(?:Text|Bytes)\b|\bwriteFile(?:Sync)?\b|\bappendFile(?:Sync)?\b|\brenameSync\b|\brmSync\b|\.Delete\(|\bos\.(?:remove|rename)\b|\bshutil\.|\bwrite_text\b|\brmtree\b/i;
 const REDIRECT = /(?:^|[^2&>])>{1,2}\s*"?([^\s"&|;<>]+)/g;
@@ -45,6 +47,9 @@ export function commandGuardReason(
   }
   if (RECURSIVE_DELETE.test(cmd)) {
     return "Refused: recursive delete is not allowed in worker runs. Delete only single files this run created, or leave them for the owner.";
+  }
+  if (WILDCARD_DESTRUCTIVE.test(cmd)) {
+    return "Refused: wildcard file deletion or zero-byte truncation is not allowed in worker runs.";
   }
   if (GIT_CHANGE.test(cmd)) {
     return "Refused: git commands that change the work tree, the index or the history are not allowed in worker runs. Read-only git (status, diff, log, ls-files) is fine.";

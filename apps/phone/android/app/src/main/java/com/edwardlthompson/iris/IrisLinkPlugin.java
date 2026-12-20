@@ -349,11 +349,16 @@ public class IrisLinkPlugin extends Plugin {
       call.reject("nothing to say");
       return;
     }
+    Double rawRate = call.getDouble("rate", 1.0);
+    float rate = (rawRate != null && !rawRate.isNaN() && !rawRate.isInfinite())
+        ? Math.max(0.5f, Math.min(3.0f, rawRate.floatValue()))
+        : 1.0f;
     speaker()
         .speak(
             text,
             call.getString("channel", "media"),
             call.getString("voice", ""),
+            rate,
             error -> {
               if (error == null) {
                 call.resolve();

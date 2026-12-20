@@ -677,3 +677,10 @@ _Seed template ADR: `docs/adr/0000-template-baseline.md`. Child repos use `docs/
 - Archived Feedback usage/Stop/parity ✅ row from BUILD_PLAN local lane → COMPLETED_TASKS.
 - Noted Medium: examples/* golden-path lint without install; Low: Dependabot/CodeQL 403.
 - Validated: validate-bootstrap --quick, check-repo-hygiene, check-readme-health, pnpm typecheck/lint.
+
+## 2026-12-20 — Iris Agent Supervisor, SystemOne, Permanent Usage Meters & Live TTS (#94–#110)
+
+- What: Shipped rows `#94`–`#110`: indestructible usage meters (Windows `.cmd` `execCliSafe`, per-probe `safeProbe`, `fastInitialUsage()`, `iris.lastUsage` + `#usageBar` fallback chip), date+time turn headers, `packages/host/src/supervisor/` architecture (ordered `pipeline`, opt-in FOSS `SystemOneClient` + `refresh-jev.mjs` snapshot sync, calibrated triage/routing, `GIT_INDEX_FILE` base+green restore points + deletion guard + `undo_turn`, `R1..Rn` checklist + `finish_turn`, non-cheating Cross-Model Adversary + `.iris/guardrails.md`, Turbo `ask_user` decider + overrule hook, CLI leg supervisor wrapper, Pre-Flight X-ray + LSP blast-radius + `<working_state>`, local/small-model profile, Phone Proof Receipt card, 8-trap + 60-case `pnpm eval:agents`), and Live view **Keep up with text** adaptive speech rate (`1x–3x` + skip-ahead across browser, Android native, and neural TTS).
+- Validated: `pnpm typecheck` (18/18), `pnpm lint` (0 errors/warnings), `pnpm test` (624/624 files, 4,600 tests + node script suites), `pnpm eval:agents` (8/8 traps + 60 routing cases), `cap copy android`, `check-repo-hygiene`, `watch-agent-gates`, `validate-template-index.sh`, and `tests.test_agent_venue`.
+- Deferred: Optional opt-in `JEVMODEL_API_KEY` stays unset until owner configures it (pool/deterministic fallback active by default); physical Android phone smoke for `IrisSpeaker.setSpeechRate` (#110) awaits owner device check.
+

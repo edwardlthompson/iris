@@ -10,13 +10,19 @@ const STEP_MARKER = /\b(?:INCREMENT|STEP)\s+[A-Z0-9]\b/;
 const LONG_BRIEF = 1200;
 
 /** True when the brief asks for changes to files, not only an answer. */
-export function isEditRun(brief: string): boolean {
+export function isEditRun(brief: string, calibratedProb?: number): boolean {
+  if (typeof calibratedProb === "number" && Number.isFinite(calibratedProb)) {
+    if (calibratedProb >= 0.55) return true;
+    if (calibratedProb < 0.35) return false;
+  }
   return EDIT_VERB.test(brief);
 }
 
 /** True when an edit brief is long or has numbered steps: the local rung is kept off these runs. */
-export function codingFloorApplies(brief: string): boolean {
-  return isEditRun(brief) && (brief.length >= LONG_BRIEF || STEP_MARKER.test(brief));
+export function codingFloorApplies(brief: string, calibratedProb?: number): boolean {
+  return (
+    isEditRun(brief, calibratedProb) && (brief.length >= LONG_BRIEF || STEP_MARKER.test(brief))
+  );
 }
 
 /**
@@ -39,8 +45,11 @@ export function dropLocalForFloor<T extends { leg: string }>(
   models: T[],
   brief: string,
   floorOn: boolean,
+  calibratedEditProb?: number,
 ): T[] {
-  return floorOn && codingFloorApplies(brief) ? models.filter((m) => m.leg !== LOCAL_LEG) : models;
+  return floorOn && codingFloorApplies(brief, calibratedEditProb)
+    ? models.filter((m) => m.leg !== LOCAL_LEG)
+    : models;
 }
 
 /** An edit run keeps the start level and the richer levels; cheaper levels are dropped. Lower rank = richer. */

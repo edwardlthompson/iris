@@ -7,6 +7,8 @@ import {
 } from "./benchmark-ladder.js";
 import { aaPriceOf } from "./aa-tier.js";
 import { DIFFICULTY_FOR_TIER, tierForDifficulty, type Tier } from "./tier-shift.js";
+import type { SystemOneClient } from "./supervisor/systemone.js";
+import { triageWithSystemOne } from "./supervisor/triage-systemone.js";
 
 export type TriageTier = Tier;
 
@@ -24,6 +26,14 @@ export type SmartTriageResult = {
   reason: string;
   usedLlm: boolean;
   triageModel?: string;
+  /** Calibrated choice confidence in [0, 1] when evaluated via SystemOne. */
+  confidence?: number;
+  /** Calibrated [0, 1] probability that deep multi-step reasoning is required. */
+  needsDeepReasoningProb?: number;
+  /** Calibrated [0, 1] probability that the brief modifies repository files. */
+  isEditProb?: number;
+  /** +1 safety-rung shift when confidence < 0.60 or needsDeepReasoningProb >= 0.70. */
+  safetyRungShift?: 0 | 1;
 };
 
 const VALID_CATEGORIES = new Set<AaRoutingCategory>([
@@ -173,9 +183,20 @@ export async function smartTriagePrompt(opts: {
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
   turbo?: boolean | undefined;
+  systemOne?: SystemOneClient | undefined;
+  jevApiKey?: string | null | undefined;
 }): Promise<SmartTriageResult> {
   const fast = fastPathTriage(opts.text);
   if (fast) return fast;
+
+  if (opts.text.trim().length >= 6 && (opts.systemOne || opts.jevApiKey)) {
+    const s1 = await triageWithSystemOne({
+      text: opts.text,
+      ...(opts.systemOne ? { client: opts.systemOne } : {}),
+      ...(opts.jevApiKey !== undefined ? { jevApiKey: opts.jevApiKey } : {}),
+    }).catch(() => null);
+    if (s1) return s1;
+  }
 
   const local = classifyPromptForAA(opts.text);
   const fallback: SmartTriageResult = {

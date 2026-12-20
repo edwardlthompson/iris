@@ -5,6 +5,7 @@
  */
 
 import { isNativeApp, nativeSpeak, nativeStopSpeaking, nativeVoices } from "./native-link.js";
+import { backlogCharCount, catchUpRate, trimBacklog } from "./speech-pace.js";
 import { dictationActive, startDictation, stopDictation, voiceSupported } from "./voice.js";
 import {
   desktopDictationAvailable,
@@ -116,12 +117,13 @@ export function isSpeaking() {
  * over, so the person can be told why the voice changed. onFail("native") runs when the Android app's own engine
  * could not speak at all (no engine, or it failed); there is no voice to fall back to then.
  */
-export function speakText(text, { onDone, onFail } = {}) {
+export function speakText(text, { onDone, onFail, rate = 1.0 } = {}) {
   const clean = cleanForSpeech(text);
   if (!clean) {
     onDone?.();
     return false;
   }
+  const safeRate = Number.isFinite(rate) ? Math.max(0.5, Math.min(3.0, Number(rate))) : 1.0;
   stopSpeaking();
   const gen = speechGen;
   const current = () => gen === speechGen;
@@ -130,7 +132,7 @@ export function speakText(text, { onDone, onFail } = {}) {
   };
   const settings = ttsSettings();
   if (isNativeApp()) {
-    return speakNative(clean, settings, { current, done, onFail });
+    return speakNative(clean, settings, safeRate, { current, done, onFail });
   }
   const url = speechUrlOk(settings.url);
   if (settings.quality === "neural" && !url) {
@@ -139,17 +141,34 @@ export function speakText(text, { onDone, onFail } = {}) {
   if (settings.quality === "neural" && url && typeof fetch === "function" && typeof Audio === "function") {
     const ctrl = new AbortController();
     activeFetch = ctrl;
-    void fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ input: clean, voice: settings.neuralVoice, response_format: "wav" }),
-      signal: ctrl.signal,
-    })
-      .then((res) => (res.ok ? res.blob() : Promise.reject(new Error("tts"))))
-      .then((blob) => {
+    const postSpeech = (withSpeed) =>
+      fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          input: clean,
+          voice: settings.neuralVoice,
+          response_format: "wav",
+          ...(withSpeed && safeRate !== 1 ? { speed: safeRate } : {}),
+        }),
+        signal: ctrl.signal,
+      });
+    void postSpeech(true)
+      .then(async (res) => {
+        if (!res.ok && safeRate !== 1 && (res.status === 400 || res.status === 422)) {
+          const retry = await postSpeech(false);
+          if (!retry.ok) throw new Error("tts");
+          return { blob: await retry.blob(), clientRate: safeRate };
+        }
+        if (!res.ok) throw new Error("tts");
+        const ignored = res.headers?.get?.("x-speech-speed-ignored") === "true";
+        return { blob: await res.blob(), clientRate: ignored ? safeRate : 1.0 };
+      })
+      .then(({ blob, clientRate }) => {
         if (!current()) return undefined;
         const objUrl = URL.createObjectURL(blob);
         const audio = new Audio(objUrl);
+        if (clientRate !== 1.0) audio.playbackRate = clientRate;
         activeAudio = audio;
         audio.onended = () => {
           URL.revokeObjectURL(objUrl);
@@ -163,21 +182,26 @@ export function speakText(text, { onDone, onFail } = {}) {
         // A stop is not a failure, so the device voice does not take over from it.
         if (current()) {
           onFail?.("server");
-          speakBrowser(clean, settings.deviceVoice, done);
+          speakBrowser(clean, settings.deviceVoice, done, safeRate);
         }
       });
     return true;
   }
-  return speakBrowser(clean, settings.deviceVoice, done);
+  return speakBrowser(clean, settings.deviceVoice, done, safeRate);
 }
 
 /**
  * Speaks through the Android app's engine on the chosen channel. A stop bumps the generation, so a stopped
  * utterance never calls done. A failure is reported, then the queue moves on.
  */
-function speakNative(clean, settings, { current, done, onFail }) {
+function speakNative(clean, settings, rate, { current, done, onFail }) {
   nativeBusy = true;
-  nativeSpeak({ text: clean, channel: settings.channel, voice: settings.deviceVoice })
+  nativeSpeak({
+    text: clean,
+    channel: settings.channel,
+    voice: settings.deviceVoice,
+    ...(rate !== 1 ? { rate } : {}),
+  })
     .then(() => {
       // A stop from this page bumps the generation first, so only a stop the phone made itself gets here.
       if (!current()) return;
@@ -193,7 +217,7 @@ function speakNative(clean, settings, { current, done, onFail }) {
   return true;
 }
 
-function speakBrowser(clean, voiceName = "", onDone) {
+function speakBrowser(clean, voiceName = "", onDone, rate = 1.0) {
   const synth = globalThis.speechSynthesis;
   if (!synth) {
     onDone?.();
@@ -202,7 +226,7 @@ function speakBrowser(clean, voiceName = "", onDone) {
   try {
     synth.cancel();
     const utt = new SpeechSynthesisUtterance(clean);
-    utt.rate = 1.0;
+    utt.rate = rate;
     utt.onend = () => onDone?.();
     utt.onerror = () => onDone?.();
     const voices = synth.getVoices?.() || [];
@@ -219,17 +243,24 @@ function speakBrowser(clean, voiceName = "", onDone) {
 
 /**
  * Reads lines one after another, so a spoken line never talks over the one before it. clear() drops the lines
- * still waiting and stops the speech now.
+ * still waiting and stops the speech now. When `catchUp()` returns true, trims runaway backlogs and adjusts
+ * playback rate (1x..3x) based on waiting characters.
  */
-export function createSpeechQueue() {
+export function createSpeechQueue({ catchUp = () => false } = {}) {
   const waiting = [];
   let busy = false;
   const next = () => {
-    if (busy) return;
+    if (busy || waiting.length === 0) return;
+    if (catchUp()) {
+      const trimmed = trimBacklog(waiting);
+      waiting.splice(0, waiting.length, ...trimmed);
+    }
     const line = waiting.shift();
     if (line === undefined) return;
+    const rate = catchUp() ? catchUpRate(backlogCharCount(waiting)) : 1.0;
     busy = true;
     const started = speakText(line, {
+      rate,
       onDone: () => {
         busy = false;
         next();
@@ -242,8 +273,9 @@ export function createSpeechQueue() {
   };
   return {
     add(text) {
-      if (!cleanForSpeech(text)) return;
-      waiting.push(text);
+      const clean = cleanForSpeech(text);
+      if (!clean) return;
+      waiting.push(clean);
       next();
     },
     clear() {

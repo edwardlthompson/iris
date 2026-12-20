@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 import { retryTransient } from "./fs-transient.js";
 import { applyEditPairs, silentRemovals, type EditPair } from "./pool-edit-match.js";
 import { runPostEditDiagnostics } from "./pool-diagnostics.js";
+import { computeExportBlastRadiusCard } from "./supervisor/blast-radius.js";
 import { lockedRepo } from "./workspace-lock.js";
 
 const execFileAsync = promisify(execFile);
@@ -137,9 +138,17 @@ export async function editLockedFileEdits(
     const outcome = applyEditPairs(src, edits);
     if (!outcome.ok) return editFailure(outcome, loc.clean, src, edits);
     await retryTransient(() => writeFile(loc.abs, outcome.text, "utf8"));
-    const diag = await runPostEditDiagnostics(loc.clean, loc.abs, root);
+    const [diag, blastCard] = await Promise.all([
+      runPostEditDiagnostics(loc.clean, loc.abs, root),
+      computeExportBlastRadiusCard({
+        relPath: loc.clean,
+        beforeContent: src,
+        afterContent: outcome.text,
+        repoRoot: root,
+      }).catch(() => ""),
+    ]);
     const n = outcome.replacements;
-    return `Edited ${loc.clean} (${n} replacement${n === 1 ? "" : "s"}).${diag}${droppedNote(edits, outcome.text, loc.clean)}`;
+    return `Edited ${loc.clean} (${n} replacement${n === 1 ? "" : "s"}).${diag}${blastCard}${droppedNote(edits, outcome.text, loc.clean)}`;
   } catch (err) {
     return `Edit failed: ${err instanceof Error ? err.message : String(err)}`.slice(0, 500);
   }

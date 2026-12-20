@@ -1,3 +1,5 @@
+import { scoreToolResultRelevance } from "./supervisor/working-memory.js";
+
 export type CompactableMessage = {
   role: "system" | "user" | "assistant" | "tool";
   content?: string | Array<{ type: string; [k: string]: unknown }>;
@@ -34,7 +36,13 @@ function elide(text: string, keep: number): string {
  */
 export function elideOldToolResults(
   messages: CompactableMessage[],
-  opts: { triggerChars: number; targetChars: number; keepRecent?: number; keepChars?: number },
+  opts: {
+    triggerChars: number;
+    targetChars: number;
+    keepRecent?: number;
+    keepChars?: number;
+    activePaths?: ReadonlySet<string>;
+  },
 ): number {
   let total = messageChars(messages);
   if (total <= opts.triggerChars) return 0;
@@ -43,7 +51,15 @@ export function elideOldToolResults(
   messages.forEach((m, i) => {
     if (m.role === "tool") toolAt.push(i);
   });
-  const eligible = toolAt.slice(0, Math.max(0, toolAt.length - (opts.keepRecent ?? 2)));
+  const eligible = toolAt
+    .slice(0, Math.max(0, toolAt.length - (opts.keepRecent ?? 2)))
+    .sort((a, b) => {
+      const ca = typeof messages[a]?.content === "string" ? (messages[a]!.content as string) : "";
+      const cb = typeof messages[b]?.content === "string" ? (messages[b]!.content as string) : "";
+      const sa = scoreToolResultRelevance(ca, opts.activePaths);
+      const sb = scoreToolResultRelevance(cb, opts.activePaths);
+      return sa !== sb ? sa - sb : a - b;
+    });
   let changed = 0;
   for (const i of eligible) {
     if (total <= opts.targetChars) break;
@@ -67,6 +83,7 @@ export function compactMessages(
   messages: CompactableMessage[],
   maxChars = 320_000,
   keepTail = 14,
+  pinnedWorkingState?: string,
 ): boolean {
   const total = messages.reduce((sum, m) => sum + msgLen(m), 0);
   if (total <= maxChars || messages.length <= keepTail + 3) return false;
@@ -79,6 +96,10 @@ export function compactMessages(
 
   for (const m of middle) {
     const text = typeof m.content === "string" ? m.content : "";
+    if (!pinnedWorkingState && text.includes("<working_state>")) {
+      const wsMatch = /<working_state>[\s\S]*?<\/working_state>/.exec(text);
+      if (wsMatch) pinnedWorkingState = wsMatch[0];
+    }
     for (const hit of text.matchAll(/(?:Edited|Wrote|Applied)\s+([^\s(]+)/g)) {
       if (hit[1]) edited.add(hit[1]);
     }
@@ -91,6 +112,7 @@ export function compactMessages(
   }
 
   const summary = [
+    pinnedWorkingState || "",
     `[Compacted ${middle.length} earlier messages to preserve context budget]`,
     edited.size ? `Files modified: ${[...edited].join(", ")}` : "Files modified: none yet",
     read.size ? `Files read: ${[...read].slice(0, 25).join(", ")}` : "",

@@ -41,7 +41,13 @@ export type RunAgy = (
 
 const defaultRun: RunAgy = async (agy, args) => {
   try {
-    const { stdout } = await execFileAsync(agy, args, {
+    const trimmed = agy.trim();
+    const lower = trimmed.toLowerCase();
+    const useCmd =
+      process.platform === "win32" && !lower.endsWith(".exe") && !lower.endsWith(".com");
+    const file = useCmd ? "cmd.exe" : trimmed;
+    const callArgs = useCmd ? ["/d", "/c", trimmed, ...args] : args;
+    const { stdout } = await execFileAsync(file, callArgs, {
       windowsHide: true,
       encoding: "utf8",
       timeout: 20_000,

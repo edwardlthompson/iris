@@ -8,12 +8,21 @@ const ROOT = join(import.meta.dirname, "..", "..", "..");
 
 /** The installed Antigravity CLI's version output, or "" when agy cannot run. Waits at most five seconds. */
 function agyVersionText(): string {
-  const res = spawnSync("agy", ["--version"], {
-    encoding: "utf8",
-    timeout: 5_000,
-    windowsHide: true,
-  });
-  return res.status === 0 ? String(res.stdout) : "";
+  try {
+    const isWin = process.platform === "win32";
+    const res = spawnSync(
+      isWin ? "cmd.exe" : "agy",
+      isWin ? ["/d", "/c", "agy", "--version"] : ["--version"],
+      {
+        encoding: "utf8",
+        timeout: 5_000,
+        windowsHide: true,
+      },
+    );
+    return res.status === 0 ? String(res.stdout) : "";
+  } catch {
+    return "";
+  }
 }
 
 function ps1(name: string): string {

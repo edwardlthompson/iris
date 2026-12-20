@@ -1,6 +1,6 @@
 import type { AaCategoryLadders } from "./benchmark-ladder.js";
 import { buildLadderPlan } from "./ladder-plan.js";
-import type { snapshotLegs } from "./legs.js";
+import { fastInitialUsage, type snapshotLegs } from "./legs.js";
 
 /** The legs, models and usage the host knows at one moment, as a status reply carries them. */
 export type StatusSnapshot = Pick<
@@ -33,7 +33,7 @@ export function statusReply(opts: StatusReplyOpts) {
     models: opts.snap.models,
     poolModels: opts.snap.poolModels,
     ladderPlan: buildLadderPlan(opts.snap.models, opts.ladderAa),
-    usage: opts.snap.usage,
+    usage: opts.snap.usage?.products?.length ? opts.snap.usage : fastInitialUsage(),
     pickedModel: opts.snap.pickedModel,
     githubAuth: opts.snap.githubAuth,
     remoteAccess: opts.remoteAccess,

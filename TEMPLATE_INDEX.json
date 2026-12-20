@@ -286,6 +286,13 @@
       "owner": "maintainer"
     },
     {
+      "path": ".github/workflows/jev-sync-weekly.yml",
+      "purpose": "Weekly JEV SystemOne capabilities snapshot sync workflow",
+      "read_when": "release",
+      "update_when": "milestone_boundary",
+      "owner": "maintainer"
+    },
+    {
       "path": ".github/workflows/release-please-automerge.yml",
       "purpose": "Queue auto-merge for release-please PR branches",
       "read_when": "release",

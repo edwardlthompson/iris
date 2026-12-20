@@ -1,6 +1,7 @@
 /**
  * Shared rich Markdown + exotic media renderer for Code chats, Chatbots, and Scheduled Bots.
  */
+import { isLoopbackUrl } from "./link-guard.js";
 
 export function esc(s) {
   return String(s ?? "")
@@ -109,11 +110,15 @@ export function inlineMd(s) {
     hold(`<img class="mdInlineImg" src="${esc(safeHref(url))}" alt="${alt}" loading="lazy" />`),
   );
   out = out.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label, url) =>
-    hold(`<a class="mdLink" href="${esc(safeHref(url))}" target="_blank" rel="noopener">${label}</a>`),
+    isLoopbackUrl(url)
+      ? hold(`${label} (${url})`)
+      : hold(`<a class="mdLink" href="${esc(safeHref(url))}" target="_blank" rel="noopener">${label}</a>`),
   );
   // A trailing sentence mark stays out of the link: "see https://x.com/data." links to https://x.com/data.
   out = out.replace(/(^|[\s(])(https?:\/\/[^\s<)]*[^\s<).,;:!?])/g, (_, pre, url) =>
-    `${pre}${hold(`<a class="mdLink" href="${esc(safeHref(url))}" target="_blank" rel="noopener">${url}</a>`)}`,
+    isLoopbackUrl(url)
+      ? `${pre}${hold(url)}`
+      : `${pre}${hold(`<a class="mdLink" href="${esc(safeHref(url))}" target="_blank" rel="noopener">${url}</a>`)}`,
   );
   out = out.replace(/\*\*\*([^*\n]+)\*\*\*/g, "<strong><em>$1</em></strong>");
   out = out.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");

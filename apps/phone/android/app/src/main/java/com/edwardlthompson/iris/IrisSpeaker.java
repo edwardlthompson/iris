@@ -138,8 +138,13 @@ final class IrisSpeaker {
         });
   }
 
-  /** Speaks text on the given channel with the named voice (or the engine's default when empty). */
+  /** Speaks text on the given channel with the named voice and speech rate (1.0f default). */
   void speak(String text, String channel, String voiceName, Done done) {
+    speak(text, channel, voiceName, 1.0f, done);
+  }
+
+  void speak(String text, String channel, String voiceName, float rate, Done done) {
+    float safeRate = (Float.isNaN(rate) || Float.isInfinite(rate)) ? 1.0f : Math.max(0.5f, Math.min(3.0f, rate));
     onMain(
         () ->
             withEngine(
@@ -150,6 +155,7 @@ final class IrisSpeaker {
                   }
                   tts.setAudioAttributes(attributesFor(channel));
                   setVoice(voiceName);
+                  tts.setSpeechRate(safeRate);
                   String id = "iris-" + (++seq);
                   pending.put(id, done);
                   if (tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, id) != TextToSpeech.SUCCESS) {

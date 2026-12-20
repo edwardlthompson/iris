@@ -146,15 +146,20 @@ export function createNarrator(isOn) {
 }
 
 /** The Read aloud controls, shown under the filter checkboxes. Voices are the device's, or the neural ones. */
-export function speechPanelHtml({ on, settings, deviceVoices = [], native = false }) {
+export function speechPanelHtml({ on, catchUp = false, settings, deviceVoices = [], native = false }) {
   // On the Android app there is one choice: the device's own voice. Quality, the server address and the
   // Voices sheet only appear on the desktop.
   const quality = !native && settings.quality === "neural" ? "neural" : "device";
+  const catchUpHtml =
+    `<label class="leFilterRow"><input type="checkbox" data-le-tts-catchup${catchUp ? " checked" : ""}>` +
+    `<span class="leFilterName">Keep up with text</span></label>` +
+    `<p class="leSpeechHint">Speeds the voice up to stay near the text. It may sound rushed.</p>`;
   if (native) {
     return (
       `<div class="leSpeech" data-le-speech role="group" aria-label="Read aloud">` +
       `<label class="leFilterRow leSpeechOn"><input type="checkbox" data-le-tts-on${on ? " checked" : ""}>` +
       `<span class="leFilterName">Read aloud</span></label>` +
+      catchUpHtml +
       `<div data-le-tts-pick>${voicePickHtml(quality, settings, deviceVoices)}</div>` +
       `<label class="leSpeechField"><span>Channel</span><select data-le-tts-channel>${channelOptionsHtml(settings.channel)}</select></label>` +
       `<div class="leFilterTop"><button type="button" class="leFilterLink" data-le-tts-test>Test voice</button></div>` +
@@ -169,6 +174,7 @@ export function speechPanelHtml({ on, settings, deviceVoices = [], native = fals
     `<div class="leSpeech" data-le-speech role="group" aria-label="Read aloud">` +
     `<label class="leFilterRow leSpeechOn"><input type="checkbox" data-le-tts-on${on ? " checked" : ""}>` +
     `<span class="leFilterName">Read aloud</span></label>` +
+    catchUpHtml +
     `<label class="leSpeechField"><span>Quality</span><select data-le-tts-quality>${qualityOpts}</select></label>` +
     `<div data-le-tts-pick>${voicePickHtml(quality, settings, deviceVoices)}</div>` +
     `<label class="leSpeechField"><span>Local speech server</span>` +

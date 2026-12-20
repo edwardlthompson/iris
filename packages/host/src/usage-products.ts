@@ -118,3 +118,29 @@ export function describeCliMeter(input: CliMeterInput): CliMeter {
     asOf: hasReading ? (seen?.at ?? null) : null,
   };
 }
+
+export function jevUsageProduct(
+  telemetry: {
+    tokensRemaining: number | null;
+    tokensLimit: number | null;
+    pinnedModel: string | null;
+  } | null,
+) {
+  const limit =
+    telemetry?.tokensLimit && telemetry.tokensLimit > 0 ? telemetry.tokensLimit : 100_000;
+  const rem = telemetry?.tokensRemaining ?? null;
+  const d7Left = rem === null ? null : Math.max(0, Math.min(100, Math.round((rem / limit) * 100)));
+  const modelNote = telemetry?.pinnedModel || "System One";
+  return {
+    id: "jev",
+    program: "jev",
+    label: "Jev S1",
+    name: "JevModel System One",
+    models:
+      rem === null ? `${modelNote} · configured` : `${modelNote} · ${fmtTokens(rem)} tokens left`,
+    h5Left: null,
+    d7Left,
+    reset7d: "tokens",
+    h5Disabled: true,
+  };
+}

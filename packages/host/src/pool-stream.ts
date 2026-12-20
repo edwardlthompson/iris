@@ -1,4 +1,9 @@
 import { CHAT_ONLY_TOOLS, POOL_TOOLS, selectScopedTools } from "./pool-tools.js";
+import {
+  buildOllamaStrictTools,
+  clampLocalTemperature,
+  isSmallOrLocalModel,
+} from "./supervisor/local-profile.js";
 
 export type StreamToolCall = {
   id: string;
@@ -97,6 +102,7 @@ export async function postPoolStream(opts: {
   /** Tool names left out of this call, such as the web tools when a bot's web search is off. */
   omitTools?: readonly string[] | undefined;
   reasoningEffort?: "low" | "medium" | "high" | undefined;
+  temperature?: number | undefined;
   abortSignal?: AbortSignal | undefined;
   /** Override pre-first-chunk stall timeout (defaults to 90_000 ms). */
   preTokenTimeoutMs?: number | undefined;
@@ -113,9 +119,12 @@ export async function postPoolStream(opts: {
   const activeTools = [...baseTools, ...(opts.extraTools ?? [])].filter(
     (tool) => !omit.has(toolName(tool)),
   );
+  const isLocalProfile = isSmallOrLocalModel(opts.model);
+  const preparedTools = isLocalProfile ? buildOllamaStrictTools(activeTools) : activeTools;
+  const effectiveTemp = isLocalProfile ? clampLocalTemperature(opts.temperature) : opts.temperature;
   let res!: Response;
-  let useReasoning = Boolean(opts.reasoningEffort);
-  let useCacheControl = true;
+  let useReasoning = Boolean(opts.reasoningEffort) && !isLocalProfile;
+  let useCacheControl = !opts.model.toLowerCase().startsWith("ollama/");
   const PRE_TOKEN_IDLE_MS = opts.preTokenTimeoutMs ?? 90_000;
   const STREAM_IDLE_MS = opts.streamIdleMs ?? 300_000;
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -151,8 +160,8 @@ export async function postPoolStream(opts: {
         ? AbortSignal.any([opts.abortSignal, idleCtrl.signal])
         : idleCtrl.signal;
       const payload = useCacheControl
-        ? withPrefixCache(opts.messages, activeTools)
-        : { messages: opts.messages, tools: activeTools };
+        ? withPrefixCache(opts.messages, preparedTools)
+        : { messages: opts.messages, tools: preparedTools };
       res = await fetch(`${opts.base}/v1/chat/completions`, {
         method: "POST",
         signal,
@@ -165,6 +174,7 @@ export async function postPoolStream(opts: {
           messages: payload.messages,
           stream: true,
           stream_options: { include_usage: true },
+          ...(effectiveTemp !== undefined ? { temperature: effectiveTemp } : {}),
           ...(useReasoning && opts.reasoningEffort
             ? { reasoning_effort: opts.reasoningEffort }
             : {}),

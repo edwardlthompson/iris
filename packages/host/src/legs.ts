@@ -22,8 +22,12 @@ import { CLAUDE_USAGE_EVERY_MS, createUsageRefresher } from "./usage-refresher.j
 import { antigravityGroups } from "./antigravity-meters.js";
 import { readAntigravityQuota, type AgQuotaResult } from "./antigravity-quota.js";
 import { applyCliMeters, cursorAccountBase } from "./cli-meters.js";
+import { jevUsageProduct } from "./usage-products.js";
+import { getLatestJevTelemetry, readJevApiKey } from "./supervisor/systemone.js";
 import { cliLegReadiness } from "./cli-leg-shared.js";
 import { probeCodexStatus } from "./codex-leg.js";
+import { safeProbe } from "./exec-cli-safe.js";
+import { signInLost } from "./leg-signin-memory.js";
 import { ladderInventory, ladderLabel } from "./model-ladder.js";
 import { listFeasibleLocalModels } from "./local-llm-catalog.js";
 import { defaultRunner, probeHardware, type HardwareReport } from "./image-hardware.js";
@@ -127,6 +131,7 @@ export async function listProcessNames(): Promise<string[]> {
     const { stdout } = await execFileAsync("tasklist", ["/FO", "CSV", "/NH"], {
       windowsHide: true,
       encoding: "utf8",
+      timeout: 2_500,
     });
     return stdout
       .split(/\r?\n/)
@@ -245,34 +250,125 @@ async function cachedHardware(): Promise<HardwareReport | null> {
   return report;
 }
 
-export async function snapshotLegs() {
+export type SnapshotLegsOverrides = {
+  probeTimeoutMs?: number;
+  probeCodex?: typeof probeCodexStatus;
+  readCli?: typeof cliLegReadiness;
+  probeOllama?: typeof probeOllamaModels;
+  readActions?: typeof readActionsMinutes;
+  probeGithub?: typeof probeGithubAuth;
+};
+
+/**
+ * Builds an immediate, zero-wait usage snapshot from already-cached host readings and local config
+ * so cold `paired` replies and fallback `status` replies always carry non-empty `usage.products`.
+ */
+export function fastInitialUsage(now = Date.now()) {
+  const usageNow = usageReadings.last()?.value ?? EMPTY_USAGE_READING;
+  const base = cursorAccountBase(usageNow.live, usageNow.cursorQuota);
+  const usage = { ...base, products: base.products.map((p) => ({ ...p })) };
+  for (const product of usageNow.anti) usage.products.push(product);
+  const claudeUse = cachedClaudeUsage();
+  const claudeAuthed = Boolean(hasClaudeCredentials() || claudeUse);
+  const claudeRow = claudeUsageRow({
+    reading: claudeUse,
+    claudeAuthed,
+    holds: Object.entries(creditHolds(now))
+      .filter(([id]) => id.startsWith("claude:"))
+      .map(([id, minutes]) => `${ladderLabel(id)} out of credits, retry in ${minutes} min`),
+    now,
+  });
+  if (claudeRow) usage.products.push(claudeRow);
+  const veniceKey = readVeniceKey();
+  if (veniceKey) {
+    const meter = veniceMeterFromBalance(null);
+    usage.products.push({
+      id: "venice",
+      program: "venice",
+      label: "Venice",
+      name: "Venice",
+      models: meter.models,
+      h5Left: null,
+      d7Left: meter.d7Left,
+      reset7d: "prepaid",
+      h5Disabled: true,
+      remainingUsd: meter.remainingUsd,
+    });
+  }
+  if (readJevApiKey()) {
+    usage.products.push(jevUsageProduct(getLatestJevTelemetry()));
+  }
+  applyCliMeters({
+    usage,
+    live: usageNow.live,
+    cursorReady: false,
+    antigravityReady: Boolean(usageInputs.agyPath || usageInputs.antiUp),
+    antigravityVersion: null,
+    antigravityContextPct: legContextPct("antigravity"),
+    grokReady: usageInputs.grokReady,
+    antiProducts: usageNow.anti,
+    agyQuota: usageNow.agy,
+    cursorQuota: usageNow.cursorQuota,
+    grokQuota: usageNow.grokQuota,
+    now,
+  });
+  usage.source = usage.products.length > 1 ? "chip" : usage.source;
+  const holds = applyUsageHolds(usage.products, now);
+  for (const product of usage.products) {
+    const note = holds.find((hold) => hold.quota === familyOf(product.id))?.note;
+    if (note) product.models = `${product.models} · ${note}`;
+  }
+  return usage;
+}
+
+export async function snapshotLegs(overrides: SnapshotLegsOverrides = {}) {
+  const capMs = overrides.probeTimeoutMs ?? 3_000;
+  const readCli = overrides.readCli ?? cliLegReadiness;
   const ide = processNameProbe(listProcessNames);
   // Actions minutes and GitHub login do not depend on the rest, so they start now and are awaited where used.
-  const actionsP = readActionsMinutes().catch(() => null);
-  const githubP = probeGithubAuth().catch(() => ({
-    authenticated: false,
-    authLost: false,
-    ghInstalled: false,
-  }));
+  const actionsP = safeProbe(
+    "actions-minutes",
+    () => (overrides.readActions ?? readActionsMinutes)(),
+    capMs,
+    null,
+  );
+  const githubP = safeProbe(
+    "github-auth",
+    () => (overrides.probeGithub ?? probeGithubAuth)(),
+    capMs,
+    { authenticated: false, authLost: false, ghInstalled: false },
+  );
   // Antigravity and the Claude CLI read do not depend on each other, so they run together.
-  const antiUpCheck = antigravityReachable();
+  const antiUpCheck = safeProbe("antigravity-http", () => antigravityReachable(), 1_600, false);
   const [antiUp, antiModel, claude] = await Promise.all([
     antiUpCheck,
-    antiUpCheck.then((up) => (up ? readAntigravityActiveModel().catch(() => null) : null)),
-    claudeCliStatus().catch(() => ({
+    antiUpCheck.then((up) =>
+      up ? safeProbe("antigravity-model", () => readAntigravityActiveModel(), 2_000, null) : null,
+    ),
+    safeProbe("claude-cli-status", () => claudeCliStatus(), capMs, {
       installed: hasClaudeCredentials(),
       loggedIn: hasClaudeCredentials(),
-    })),
+    }),
   ]);
   // Claude usage: answer with the last reading at once, and refresh behind this reply. The refresh is throttled to
   // one live request a minute, so a slow Anthropic usage endpoint never holds up a status reply.
   const claudeUse = cachedClaudeUsage();
   void claudeOauthUsage().catch(() => null);
   const claudeAuthed = Boolean(claude.loggedIn || hasClaudeCredentials() || claudeUse);
-  const cursor = await probeCursorLeg(ide, cursorCredits());
+  const cursor = await safeProbe("cursor-leg", () => probeCursorLeg(ide, cursorCredits()), capMs, {
+    enabled: false,
+    reason: "timeout",
+  });
   const flags = candidacyFlags(cursor);
-  const credits = await cursorCredits().snapshot();
+  const credits = await safeProbe("cursor-credits", () => cursorCredits().snapshot(), 1_000, {
+    remainingPct: 1,
+    bestModel: pickForPreset("balanced").id,
+    models: [],
+  });
   const veniceKey = readVeniceKey();
+  const notReadyCli = { ready: false, authLost: false, tool: null } as Awaited<
+    ReturnType<typeof cliLegReadiness>
+  >;
   // Cursor and Antigravity answer through their command-line tools now. An open window is not needed.
   const [
     cursorCli,
@@ -286,16 +382,23 @@ export async function snapshotLegs() {
     aiderBin,
     clineBin,
   ] = await Promise.all([
-    cliLegReadiness("cursor"),
-    cliLegReadiness("antigravity"),
-    cliLegReadiness("grok"),
-    probeCodexStatus(),
-    probeOllamaModels(),
-    veniceKey ? fetchVeniceLiveInventory(veniceKey).catch(() => null) : Promise.resolve(null),
-    veniceKey ? probeLiteLlm() : Promise.resolve(false),
-    commandExists("opencode"),
-    commandExists("aider"),
-    commandExists("cline"),
+    safeProbe("cli-cursor", () => readCli("cursor"), capMs, notReadyCli),
+    safeProbe("cli-antigravity", () => readCli("antigravity"), capMs, notReadyCli),
+    safeProbe("cli-grok", () => readCli("grok"), capMs, notReadyCli),
+    safeProbe("codex-status", () => (overrides.probeCodex ?? probeCodexStatus)(), capMs, {
+      installed: false,
+      version: null,
+      provider: null,
+      defaultModel: "GPT-6.3 Astra",
+    }),
+    safeProbe("ollama-models", () => (overrides.probeOllama ?? probeOllamaModels)(), 1_800, []),
+    veniceKey
+      ? safeProbe("venice-live", () => fetchVeniceLiveInventory(veniceKey), capMs, null)
+      : Promise.resolve(null),
+    veniceKey ? safeProbe("litellm", () => probeLiteLlm(), 2_000, false) : Promise.resolve(false),
+    safeProbe("bin-opencode", () => commandExists("opencode"), 1_000, false),
+    safeProbe("bin-aider", () => commandExists("aider"), 1_000, false),
+    safeProbe("bin-cline", () => commandExists("cline"), 1_000, false),
   ]);
   const veniceHasBalance =
     veniceLive == null || (veniceLive.usdBalance ?? 0) > 0 || (veniceLive.diemBalance ?? 0) > 0;
@@ -382,7 +485,7 @@ export async function snapshotLegs() {
     }
     if (meta.id === "codex") {
       const on = codexStatus.provider !== null;
-      const authLost = !on && codexStatus.installed;
+      const authLost = signInLost("codex", on, codexStatus.installed);
       return {
         id: meta.id,
         label: meta.label,
@@ -539,6 +642,9 @@ export async function snapshotLegs() {
       remainingUsd: meter.remainingUsd,
     });
   }
+  if (readJevApiKey()) {
+    usage.products.push(jevUsageProduct(getLatestJevTelemetry()));
+  }
   applyCliMeters({
     usage,
     live,
@@ -578,7 +684,10 @@ export async function snapshotLegs() {
   }
   const cursorLeft = usage.products.find((p) => p.id === "cursor")?.d7Left ?? null;
   const antiGroups = antigravityGroups(usage.products, agyQuota?.ok ? agyQuota.quota : null);
-  const hw = await cachedHardware();
+  const hw = await safeProbe("hardware", () => cachedHardware(), 2_500, null);
+  if (!usage.products.length) {
+    usage.products.push(...fastInitialUsage(now).products);
+  }
   const ollamaAvailableModels = hw
     ? listFeasibleLocalModels(hw, false)
         .filter((m) => Boolean(m.aaKey))

@@ -982,6 +982,52 @@ export const POOL_TOOLS = [
       },
     },
   },
+  {
+    type: "function",
+    function: {
+      name: "ask_user",
+      description:
+        "Ask a structured multiple-choice decision question (2 to 4 choices). In interactive mode the owner answers; in Turbo mode the SystemOne Decider answers grounded in AGENT.md and docs/DECISIONS.md.",
+      parameters: {
+        type: "object",
+        properties: {
+          question: { type: "string" },
+          choices: { type: "array", items: { type: "string" } },
+        },
+        required: ["question", "choices"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "finish_turn",
+      description:
+        "Submit ledger-backed completion proof for multi-requirement turns (R1..Rn). List each requirement id, status ('met' or 'deferred'), actual filesChanged paths, and verificationCmd run.",
+      parameters: {
+        type: "object",
+        properties: {
+          summary: { type: "string" },
+          items: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                id: { type: "string" },
+                status: { type: "string", enum: ["met", "deferred"] },
+                filesChanged: { type: "array", items: { type: "string" } },
+                verificationCmd: { type: "string" },
+                note: { type: "string" },
+              },
+              required: ["id", "status"],
+            },
+          },
+          openRisks: { type: "array", items: { type: "string" } },
+        },
+        required: ["summary", "items"],
+      },
+    },
+  },
 ];
 
 /** Safe tool subset for Chat / Grok bots (web lookup, browser, skills, memory, and sandboxed per-bot PC workspace + commands). */
@@ -1015,6 +1061,8 @@ const CORE_CODING_TOOL_NAMES = new Set([
   "web_search",
   "web_fetch",
   "update_plan",
+  "ask_user",
+  "finish_turn",
 ]);
 
 /** A prompt that asks for an app to be driven on a connected desktop, tablet or phone. */
