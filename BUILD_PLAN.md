@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 28 · LOCAL 28 · CLOUD 0 · AUTO 0 · HUMAN 7 · ADB 1 · **36 open**
+**Remaining:** AGENT 27 · LOCAL 27 · CLOUD 0 · AUTO 0 · HUMAN 7 · ADB 1 · **35 open**
 <!-- /remaining-tally -->
 
 **Sprint state:** [`docs/STATE.md`](docs/STATE.md) · **Decisions:** [`docs/DECISIONS.md`](docs/DECISIONS.md)
@@ -145,9 +145,12 @@ Everything still open after the 2026-12-20 merge into main: the live GitHub stat
 - 🔲 [AGENT][LOCAL] **#58** `bot-fail-fast`: a chat turn that runs past 240 s is stopped, but a fallback still runs after the stop (the test expects 1 model call, gets 3). A behavior bug, not a flaky timeout. — scope: packages/host/src/bot-fail-fast.test.ts, packages/host/src/bot-*.ts
 - 🔲 [AGENT][LOCAL] **#59** Eleven test files fail at load with `ReferenceError: window is not defined`: 10 phone files and `sprint-c`. One environment setting is probably the cause. — scope: apps/phone (vitest config), packages/host/src/sprint-c.test.ts
 - 🔲 [AGENT][LOCAL] **#60** Six phone tests assert old code or old source text: bots-layout-model (tier count 3 vs 4), ladder-plan-model (leg names), command-palette-sheet, ladder-chart-mobile, ladder-chart-shading, ladder-page-bars. For each, decide whether the code or the test is right, and record why. — scope: apps/phone/src/{bots-layout-model,ladder-plan-model,command-palette-sheet,ladder-chart-mobile,ladder-chart-shading,ladder-page-bars}.test.ts
-- 🔲 [AGENT][LOCAL] **#61** `pnpm typecheck` is `tsc -b`, which writes into `packages/host/dist`; it overwrote the bundled host entry on 2026-12-12. Make it check without writing. — scope: package.json, packages/host/tsconfig.json
-- 🔲 [AGENT][LOCAL] **#62** `pnpm lint` fails (`eslint . && prettier --check .`): two unused imports in `packages/host/src/control.ts` (`openCursorRepoNewChat`, `openAntigravityRepoNewChat`), and Prettier flags several host files. Make it green. — scope: packages/host/src
+- ✅ [AGENT][LOCAL] **#61** `pnpm typecheck` is `tsc -b`, which writes into `packages/host/dist`; it overwrote the bundled host entry on 2026-12-12. Make it check without writing. Done 2026-12-20 in d850184: `pnpm typecheck` runs `scripts/typecheck.mjs`, which does `tsc --noEmit -p` on each of the 18 references; no dist file changes. — scope: package.json, scripts/typecheck.mjs
+- ✅ [AGENT][LOCAL] **#62** `pnpm lint` fails (`eslint . && prettier --check .`): two unused imports in `packages/host/src/control.ts` (`openCursorRepoNewChat`, `openAntigravityRepoNewChat`), and Prettier flags several host files. Make it green. Done 2026-12-20 in 2b22550: removed the three unused symbols; prettier wrote the 106 flagged files; eslint and prettier --check pass. — scope: packages/host/src
 - 🔲 [AGENT][LOCAL] **#63** `pnpm test` should isolate `IRIS_HOME` itself. `pool-tools` and `pool-features` read the shared workspace lock, so a clean run needs an empty folder set by hand. — scope: vitest config, package.json (test)
+
+- ✅ [AGENT][LOCAL] **#92** Packaging LiteLLM floor had drifted: packages/pool moved to 1.113.4 in 1022a55, but the Linux and Windows recipes and the packaging test still named 1.113.3. Aligned to 1.113.4 in 1da9992; verify-artifacts passes. — scope: packaging/
+- 🔲 [AGENT][LOCAL] **#93** `lsp-references` and `lsp-servers` (pyright) fail in the full vitest run and pass when run alone (8 pass, 2 skip). Probably a wait for the language server under load. Make the wait deterministic. — scope: packages/host/src/lsp-references.test.ts, packages/host/src/lsp-servers.test.ts
 
 ### Guardian and host
 
@@ -219,7 +222,7 @@ Checked before any branch was retired. Remote branches are still on origin: dele
 <!-- open-items-sync:begin -->
 ## Open items (GitHub sync 2026-12-20)
 
-Source: `edwardlthompson/iris`, read live with `gh` on 2026-12-20 after the merge into main. Counts: **0** issues · **1** PR (#65) · **0** open Dependabot alerts. Finished rows move to `COMPLETED_TASKS.md`.
+Source: `edwardlthompson/iris`, read live with `gh` on 2026-12-20 after the merge into main. Counts: **0** issues · **1** PR (#65) · **0** open Dependabot alerts. Finished rows are marked ✅ in place.
 
 Legend: 🔲 todo · ✅ done · ❌ blocked. `[AGENT][LOCAL]` = the agent can fix it in this repo. `[HUMAN]` = needs your decision, a merge, or a GitHub setting.
 
