@@ -330,7 +330,7 @@ Catch-up for Nov 17–18 (the daily brief did not run those mornings).
 
 **Tasks for the planning agent**
 
-- [ ] Let the Antigravity ACP leg send audio, video and PDF attachments as ACP prompt resources when `agy`'s `initialize` reply advertises them, instead of Iris's own extraction, and surface `-32602` media rejections in the run card — Antigravity CLI 1.5.27 accepts these resources natively in `agy acp`, which gives the model the real file and saves Iris a pre-processing step. Label: `[AGENT][LOCAL]` · Priority: P3 · https://github.com/google-antigravity/antigravity-cli/releases/tag/1.5.27
+- [x] Let the Antigravity ACP leg send audio, video and PDF attachments as ACP prompt resources when `agy`'s `initialize` reply advertises them, instead of Iris's own extraction, and surface `-32602` media rejections in the run card — Antigravity CLI 1.5.27 accepts these resources natively in `agy acp`, which gives the model the real file and saves Iris a pre-processing step. Label: `[AGENT][LOCAL]` · Priority: P3 · https://github.com/google-antigravity/antigravity-cli/releases/tag/1.5.27 (done as #17)
 
 ## 2026-12-10
 
@@ -361,9 +361,9 @@ Catch-up for Nov 17–18 (the daily brief did not run those mornings).
 **Tasks for the planning agent**
 - [x] Bump the Gradle wrapper 8.14.8 (apps/phone/android), 9.9.3 (examples/android) → 8.14.9 for apps/phone/android and 9.9.4 for examples/android and commit the regenerated wrapper jar and distributionSha256Sum (Critical Kotlin DSL plugin-accessor code injection, High includeModule regex filter) — It closes a Critical build-time code-injection hole and a dependency-filter bypass in every Gradle build of this repo. Label: [AGENT][LOCAL] · Priority: P1 · https://docs.gradle.org/9.9.4/release-notes.html (synced to BUILD_PLAN)
 - [x] Raise .cursor/mcp-allowlist.json pins to mcp-server-fetch 2026.12.11 and @modelcontextprotocol/server-filesystem 2.4.3 (mcp-server-git 2026.12.11 if listed) — The current fetch and filesystem pins predate the v2.8.0 security fixes. Label: [AGENT][LOCAL] · Priority: P2 · https://github.com/modelcontextprotocol/servers/releases/tag/v2.8.0 (synced to BUILD_PLAN)
-- [ ] On Antigravity CLI 1.5.29 or newer, do not send sign-in, sign-out, or plan changes over Remote Control, and reject remote-agent inline attachments above 8 MiB before upload. — Label: [AGENT][LOCAL] · Priority: P2 · https://github.com/google-antigravity/antigravity-cli/releases/tag/1.5.29
-- [ ] When Claude Code 2.1.345 or newer asks a question, drop the other actions it planned in that same reply until it decides again with the answer. — Label: [AGENT][LOCAL] · Priority: P2 · https://code.claude.com/docs/en/changelog
-- [ ] Treat Codex 0.176.0 and newer as sending approval requests to the user by default, and keep the live reply when the phone switches Codex threads (0.177.0). — Label: [AGENT][LOCAL] · Priority: P2 · https://github.com/openai/codex/releases/tag/rust-v0.176.0
+- [x] On Antigravity CLI 1.5.29 or newer, do not send sign-in, sign-out, or plan changes over Remote Control, and reject remote-agent inline attachments above 8 MiB before upload. — Label: [AGENT][LOCAL] · Priority: P2 · https://github.com/google-antigravity/antigravity-cli/releases/tag/1.5.29 (done as #86)
+- [x] When Claude Code 2.1.345 or newer asks a question, drop the other actions it planned in that same reply until it decides again with the answer. — Label: [AGENT][LOCAL] · Priority: P2 · https://code.claude.com/docs/en/changelog (done as #87)
+- [x] Treat Codex 0.176.0 and newer as sending approval requests to the user by default, and keep the live reply when the phone switches Codex threads (0.177.0). — Label: [AGENT][LOCAL] · Priority: P2 · https://github.com/openai/codex/releases/tag/rust-v0.176.0 (done as #88)
 
 ## 2026-12-12
 
@@ -417,13 +417,13 @@ Catch-up for Nov 17–18 (the daily brief did not run those mornings).
 
 **Tasks for the planning agent**
 
-- [ ] Evaluate pnpm 13 Alpha migration path: test `pnpm install` with `--package-manager pnpm@13.0.0-alpha.0` on a worktree, measure lockfile diff, and document breaking changes for the monorepo. — Label: [AGENT][LOCAL] · Priority: P3 · https://github.com/pnpm/pnpm/releases/tag/v13.0.0-alpha.0
-- [ ] Raise LiteLLM floor from 1.113.3 to 1.113.4 if spend-ledger thread fix improves Iris's cost-tracking accuracy under retry backlogs. — Label: [AGENT][LOCAL] · Priority: P3 · https://github.com/BerriAI/litellm/releases/tag/v1.113.4
-- [ ] Pin Tauri to `2.13.1` in `apps/desktop/src-tauri/Cargo.toml` and rebuild to pick up the MSI registry fix and glib chain update. — Label: [AGENT][LOCAL] · Priority: P2 · https://github.com/tauri-apps/tauri/releases/tag/tauri-v2.13.1
-- [ ] Study Obsidian 1.16's Markdown Gamepad and native mobile UX patterns for potential Iris knowledge-base or agent-note features. — Label: [HUMAN] · Priority: P3 · https://obsidian.md/changelog/
-- [ ] Track Google Messages Web RCS group controls and @mentions for parity planning in `Google-Messages-For-Desktop`. — Label: [AGENT][LOCAL] · Priority: P3 · https://www.androidauthority.com/google-messages-web-new-ui-rcs-group-controls-3742511/
-- [ ] Evaluate Thunderbird 162's Microsoft Graph / delegated mailbox support for `prism-mail` enterprise connector planning. — Label: [HUMAN] · Priority: P3 · https://www.thunderbird.net/en-US/thunderbird/162.0/releasenotes/
-- [ ] Plan Android 18 lock-screen shortcut expansion and Camera1 turndown impact for `QRaft` and `Lineage Lens`. — Label: [AGENT][LOCAL] · Priority: P3 · https://developer.android.com/about/versions/18/release-notes
+- [x] Evaluate pnpm 13 Alpha migration path: test `pnpm install` with `--package-manager pnpm@13.0.0-alpha.0` on a worktree, measure lockfile diff, and document breaking changes for the monorepo. — Label: [AGENT][LOCAL] · Priority: P3 · https://github.com/pnpm/pnpm/releases/tag/v13.0.0-alpha.0 (tracked in BUILD_PLAN News Bot to-dos)
+- [x] Raise LiteLLM floor from 1.113.3 to 1.113.4 if spend-ledger thread fix improves Iris's cost-tracking accuracy under retry backlogs. — Label: [AGENT][LOCAL] · Priority: P3 · https://github.com/BerriAI/litellm/releases/tag/v1.113.4 (done as #92)
+- [x] Pin Tauri to `2.13.1` in `apps/desktop/src-tauri/Cargo.toml` and rebuild to pick up the MSI registry fix and glib chain update. — Label: [AGENT][LOCAL] · Priority: P2 · https://github.com/tauri-apps/tauri/releases/tag/tauri-v2.13.1 (tracked as #78, blocked)
+- [x] Study Obsidian 1.16's Markdown Gamepad and native mobile UX patterns for potential Iris knowledge-base or agent-note features. — Label: [HUMAN] · Priority: P3 · https://obsidian.md/changelog/ (tracked as #79)
+- [x] Track Google Messages Web RCS group controls and @mentions for parity planning in `Google-Messages-For-Desktop`. — Label: [AGENT][LOCAL] · Priority: P3 · https://www.androidauthority.com/google-messages-web-new-ui-rcs-group-controls-3742511/ (tracked as #80)
+- [x] Evaluate Thunderbird 162's Microsoft Graph / delegated mailbox support for `prism-mail` enterprise connector planning. — Label: [HUMAN] · Priority: P3 · https://www.thunderbird.net/en-US/thunderbird/162.0/releasenotes/ (tracked as #81)
+- [x] Plan Android 18 lock-screen shortcut expansion and Camera1 turndown impact for `QRaft` and `Lineage Lens`. — Label: [AGENT][LOCAL] · Priority: P3 · https://developer.android.com/about/versions/18/release-notes (tracked as #82)
 
 ## 2026-12-15
 
@@ -433,7 +433,7 @@ Catch-up for Nov 17–18 (the daily brief did not run those mornings).
 
 **Tasks for the planning agent**
 
-- [ ] Upgrade Node.js runtime and CI images to 26.15.0 / 24.24.0 / 22.24.0 (Dec 9 security release, incl. CVE-2026-143941 HTTP/2 UAF) — Label: [AGENT][LOCAL] · Priority: P1 · https://nodejs.org/blog/vulnerability/december-2026-security-releases
+- [x] Upgrade Node.js runtime and CI images to 26.15.0 / 24.24.0 / 22.24.0 (Dec 9 security release, incl. CVE-2026-143941 HTTP/2 UAF) — Label: [AGENT][LOCAL] · Priority: P1 · https://nodejs.org/blog/vulnerability/december-2026-security-releases (done: Node CI pin 24.24.0)
 
 
 ## 2026-12-16
