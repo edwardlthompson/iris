@@ -2,7 +2,7 @@
 // ladder-model.js holds the cards and the scales; ladder-view.js draws what these return.
 import { servedVendors } from "./ladder-model.js";
 
-export const BAND_COLOR = { Expensive: "#ffb400", Balanced: "#2ec4b6", Savings: "#9b5de5" };
+export const BAND_COLOR = { Expensive: "#ffb400", Balanced: "#2ec4b6", Savings: "#9b5de5", Free: "#00bcd4" };
 /** Colours for the Company view, handed out to vendors in alphabetical order. */
 const VENDOR_PALETTE = [
   "#ff6b6b", "#2ec4b6", "#ffd166", "#4ea8de", "#c77dff", "#80ed99", "#ff9f1c",
@@ -58,7 +58,7 @@ export function accessOf(card, legs, poolModels = []) {
 
 // Matching a benchmark card to a host model. The host's canonicalModelKey and the AA price key use the same rules, so a
 // name like "Anthropic: Claude Opus 5.5" and a host label like "Antigravity · Claude Opus 5.5 High" meet on one key.
-const PROVIDER_PREFIX = /^(venice|openrouter|antigravity|grok\s+build|litellm\s+pool)\s*·\s*/i;
+const PROVIDER_PREFIX = /^(venice|openrouter|antigravity|grok\s+build|litellm\s+pool|local|ollama)\s*·\s*/i;
 const VENDOR_PREFIX =
   /^(?:(venice|openrouter|pool|claude|ag|cursor|grok|openai|anthropic|google|deepseek|meta|qwen|z-ai|mistralai|moonshotai|minimax)[/:]\s*)+/i;
 // Venice writes its vendor with a hyphen ("z-ai-glm-5-3"); the same rule is in canonicalModelKey() on the host.

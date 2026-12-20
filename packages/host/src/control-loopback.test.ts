@@ -58,9 +58,13 @@ function opened(frames: Buffer[], key: Uint8Array): Array<Record<string, unknown
 describe("control plane over a real socket", () => {
   let root: string;
   let relay: RelayServer;
+  let savedHome: string | undefined;
 
   beforeEach(async () => {
     root = mkdtempSync(join(tmpdir(), "iris-loopback-"));
+    // Pairings append to pair-timing.jsonl under IRIS_HOME. Keep those writes out of the live Iris folder.
+    savedHome = process.env.IRIS_HOME;
+    process.env.IRIS_HOME = root;
     const pairing = {
       pair: (code: string) =>
         code === CODE
@@ -79,6 +83,8 @@ describe("control plane over a real socket", () => {
 
   afterEach(async () => {
     await relay.stop();
+    if (savedHome === undefined) delete process.env.IRIS_HOME;
+    else process.env.IRIS_HOME = savedHome;
     rmSync(root, { recursive: true, force: true });
   }, 30_000);
 

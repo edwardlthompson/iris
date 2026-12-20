@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { parsePeriodUsage, resetCursorQuotaCache } from "./cursor.js";
+import { CURSOR_QUOTA_TTL_MS, parsePeriodUsage, resetCursorQuotaCache } from "./cursor.js";
 import { leftFromUsedPct } from "./types.js";
+
+describe("the Grok Build (Cursor) reading", () => {
+  it("is kept no longer than a minute, so the dial never reads more than a minute old", () => {
+    expect(CURSOR_QUOTA_TTL_MS).toBeLessThanOrEqual(60_000);
+  });
+});
 
 describe("leftFromUsedPct", () => {
   it("maps used percent to remaining", () => {

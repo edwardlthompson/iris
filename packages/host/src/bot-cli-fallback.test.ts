@@ -8,6 +8,13 @@ vi.mock("./cli-leg-registry.js", () => ({
   resolveCliSpec: (...a: unknown[]) => resolveCliSpec(...a),
 }));
 vi.mock("./cli-leg-shared.js", () => ({ cliLegReadiness: {} }));
+const claudeRun = vi.hoisted(() => vi.fn());
+vi.mock("@iris/adapter-claude", () => ({
+  createCliClaudeRuntime: () => ({}),
+  ClaudeSession: class {
+    run = claudeRun;
+  },
+}));
 
 const NOTICE =
   "Profiling all 36 local repositories in read-only mode. Once they are collected, I will search for news.\n\n⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 74h30m6s.";
@@ -15,6 +22,9 @@ const NOTICE =
 describe("the CLI fallback and quota notices", () => {
   beforeEach(() => {
     vi.resetModules();
+    // Claude is not ready in these tests unless a test says so: the existing legs keep their order.
+    claudeRun.mockReset();
+    claudeRun.mockRejectedValue(new Error("claude not ready"));
     runCliPrompt.mockReset();
     resolveCliSpec.mockReset();
     resolveCliSpec.mockResolvedValue({ id: "antigravity" });
@@ -35,6 +45,72 @@ describe("the CLI fallback and quota notices", () => {
     expect(out).toBeNull();
     expect(attempts.some((a) => a.model === "antigravity/cli" && a.ok === false)).toBe(true);
     expect(attempts.some((a) => a.ok === true)).toBe(false);
+  });
+
+  it("does not take an executor error as the answer, forgets that leg's session, and tries the next", async () => {
+    const err =
+      "⚠ agent executor error: expected tool step at index 388, got CORTEX_STEP_TYPE_PLANNER_RESPONSE";
+    runCliPrompt.mockResolvedValueOnce({ stopReason: "end_turn", text: err, usage: {} });
+    runCliPrompt.mockResolvedValueOnce({
+      stopReason: "end_turn",
+      text: "A real answer.",
+      usage: {},
+    });
+    const { tryBotCliFallback } = await import("./bot-cli-fallback.js");
+    const attempts: Array<{ model: string; ok: boolean }> = [];
+    const out = await tryBotCliFallback({
+      botId: "b2",
+      prompt: "news",
+      cwd: "C:/tmp",
+      level: "turbo",
+      askPhone: async () => false,
+      onAttempt: (a) => attempts.push(a),
+    });
+    expect(attempts[0]).toMatchObject({ ok: false });
+    expect(out?.text).toBe("A real answer.");
+  });
+
+  it("treats a billing wall as an unusable leg, holds it, and tries the next one", async () => {
+    runCliPrompt.mockResolvedValueOnce({
+      stopReason: "end_turn",
+      text: "Add a payment method to continue.",
+      usage: {},
+    });
+    runCliPrompt.mockResolvedValueOnce({
+      stopReason: "end_turn",
+      text: "Funded answer.",
+      usage: {},
+    });
+    const { tryBotCliFallback } = await import("./bot-cli-fallback.js");
+    const out = await tryBotCliFallback({
+      botId: "b3",
+      prompt: "news",
+      cwd: "C:/tmp",
+      level: "turbo",
+      askPhone: async () => false,
+      onAttempt: () => undefined,
+    });
+    expect(out?.text).toBe("Funded answer.");
+  });
+
+  it("answers from Claude first when Claude is ready, and does not fall to Ollama or the other legs", async () => {
+    claudeRun.mockResolvedValueOnce({
+      stopReason: "end_turn",
+      texts: ["Claude answer."],
+      usage: { inputTokens: 1, outputTokens: 2 },
+    });
+    const { tryBotCliFallback } = await import("./bot-cli-fallback.js");
+    const out = await tryBotCliFallback({
+      botId: "b4",
+      prompt: "argus",
+      cwd: "C:/tmp",
+      level: "turbo",
+      tier: "balanced",
+      askPhone: async () => false,
+    });
+    expect(out?.model).toBe("claude-sonnet-5-5");
+    expect(out?.text).toBe("Claude answer.");
+    expect(runCliPrompt).not.toHaveBeenCalled();
   });
 
   it("skips a leg that is still held on its next call", async () => {
@@ -89,7 +165,7 @@ describe("the ladder order for CLI legs", () => {
 
   it("keeps the fixed order when no ladder inputs are set", async () => {
     const { botCliLegOrder } = await import("./bot-cli-fallback.js");
-    expect(await botCliLegOrder("balanced")).toEqual(["antigravity", "cursor", "grok"]);
+    expect(await botCliLegOrder("balanced")).toEqual(["claude", "antigravity", "cursor", "grok"]);
   });
 
   it("puts a funded leg from the ladder first, and keeps spent legs last rather than dropping them", async () => {
@@ -97,7 +173,7 @@ describe("the ladder order for CLI legs", () => {
     setBotLadderSource(async () => ({ quota: funded }));
     const order = await botCliLegOrder("balanced");
     expect(order[0]).toBe("cursor");
-    expect(order.slice().sort()).toEqual(["antigravity", "cursor", "grok"]);
+    expect(order.slice().sort()).toEqual(["antigravity", "claude", "cursor", "grok"]);
     expect(order).not.toContain("codex");
   });
 

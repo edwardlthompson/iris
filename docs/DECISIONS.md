@@ -292,11 +292,11 @@ Decided on judgment under the standing board-decisions rule. Each can be reverse
 
 ## 2026-12-04 — Board row 75: pinned actions and composer titles
 
-Decided on judgment under the standing board-decisions rule. Each can be reversed by editing the CSS or `quick-menu.js` named here.
+Decided on judgment under the standing board-decisions rule. Each can be reversed by editing the CSS named here. `quick-menu.js` was removed by board row 71.
 
 | # | Decision | Why |
 |---|---|---|
-| R75-1 | Pinned quick actions stay behind the pin button in every orientation. The chip row above the message box is removed. | The row asks for them back out of the box. The pin menu already shows every chip, and the regression test forbids the row. |
+| R75-1 | Pinned quick actions stay behind the pin button in every orientation. The chip row above the message box is removed. | The row asks for them back out of the box. The pin menu already shows every chip, and the regression test forbids the row. Superseded 2026-12-13 by board row 71: the Pinned menu is removed. |
 | R75-2 | The icons under the message box show their titles in landscape and on desktop, and stay icon-only in portrait. The switch is `orientation`, the breakpoint the existing CSS and test already use. | Matches the row's wide and narrow split for phones. A portrait tablet, or a desktop window narrower than tall, stays icon-only. Accepted for now. |
 | R75-3 | The title widths and padding use `!important`. | Each button has an id rule (`#sendMode`, `#img`, `#clipPush`, `#clipPull`, `#dictate`) that sets a 44 px width and 0 padding. An id outranks a class. The composer test pins those 44 px id rules, so the override has to win by importance. |
 | R75-4 | `#clipPush` and `#clipPull` lose their `display: flex`, so the phone rule that hides them under 520 px applies. | `remote-b.css` loads after `remote-a.css`, so its flex rule beat the hide. With the clipboard buttons showing, Send ran off a 390 px screen. No script in `www` refers to these two ids, so hiding them on phones removes no working control. |
@@ -329,6 +329,8 @@ Decided on judgment under the standing board-decisions rule.
 | CM-6 | A turn is kept in full up to 200,000 characters. A longer turn is cut in the middle with a marker. | "In full" needs a limit, so one runaway reply cannot fill the disk. |
 | CM-7 | Turns recorded without a chat id go to `chats/default/`. | Scheduled runs and older clients send no chat id. |
 | CM-8 | Known limit: the per-chat files cover turns recorded from this build on. Earlier turns stay only in the shared log and its archive. | There is no migration. Rebuilding old chats from the archive would be a separate change. |
+| CM-9 | Auto switches to cloud on its own when the PC host is unreachable. Local asks first with a "Switch to Cloud?" prompt, and Cloud has nothing to switch. | The board row names this split. The old Auto hint said Auto asks before switching, which contradicted it. Entering Auto is the confirmation the user gives, so a second ask would be noise. The hint now says so. Cloud paths for chat and coding do not exist yet (board #25), so the prompt changes the mode and sends fail until the host returns. |
+| CM-10 | Cloud coding (#25) talks to the Cursor v0 Cloud Agents API, the Claude Managed Agents sessions API, and the Antigravity interactions API (Gemini API preview), with injected fetch and no SDK. Repos must be github.com URLs. | The Cursor docs were unreachable (redirect to another host), so v0 shapes come from memory and need a live check. The Claude create page was read, but its response and repo-mount shapes are partly summarized, so the repo goes in the first message. Antigravity: the Gemini API docs (ai.google.dev, now aistudio.google.com/docs) document an Antigravity agent in preview. POST /v1beta/interactions starts a run with agent `antigravity-preview-09-2026` and an environment repository source; GET /v1beta/interactions/{id} polls it. The pages disagree on how a repo is cloned (prompt versus environment sources), so the sources form is used, and a ref is refused because that source has no ref field. A search snippet named `antigravity-preview-05-2026`; the fetched page says 09-2026, which is used. Not checked against a live key. GitHub-only matches #32. |
 ## 2026-12-04 — Board row 74: live view shelf height
 
 Decided on judgment under the standing board-decisions rule. Each can be reversed in `apps/phone/www/css/remote-b.css` (the token, the foot, the pill) or `live-edit-ui.js` (the comment only).
@@ -547,3 +549,64 @@ Known limits: the Models sheet is not checked on a paired phone. The Venice bot 
 | T87-3 | Saved tier names map on read: performance to balanced, max to expensive. This covers `parseTier`, `PresetIdSchema`, the ledger, prefs and the phone. | Saved prefs, bot reply tiers and old transcript rows keep working without a migration. |
 | T87-4 | The effort word no longer sets a tier for an unpriced model. Name matches (Opus, Fable, Pro and similar) now give Balanced, as Performance did. | `Haiku 5.5 · max` must stay Savings. A "Pro" name must not make DeepSeek V4 Pro ($3.96) Expensive. |
 | T87-5 | Image routing: Balanced keeps its old weights, and the quality-first Performance weights are dropped. Expensive is now the quality-first preset. | Image picks on Balanced now lean to speed. Revisit this if Balanced should favour quality. |
+
+## 2026-12-11 — Routing picks a rung by difficulty (BUILD_PLAN #21 and #22)
+
+| # | Decision | Why |
+|---|---|---|
+| R21-1 | Each category's ladder is a set of rungs: the AA frontier over price (a model is kept only when it scores strictly higher than every cheaper one), with weak steps collapsed (under 2 AA points per doubling of price, or under 1.25x the rung before). The higher score wins the collapse. | This is the row's rule. The 10 Dec 2026 coding table gives six rungs (Gemma 4 31B, Qwen 3.6 Plus, GPT-6.1 Terra, Claude Sonnet 5.5, Gemini 4 Neon, GPT-6.2 Astra). `ladder-plan.test.ts` locks them. |
+| R21-2 | The dearest rung is never collapsed. | Under the 2-points rule alone, Astra (+0.8 for 1.4 doublings over Neon) would collapse into Neon, which contradicts the row. Astra is the failure step after Neon, so it must stay reachable. |
+| R21-3 | Difficulty 1 to 5 maps to the rungs as the row sets out. Difficulty 5 reaches the dearest rung only with a `deepest` flag or a prompt that asks for depth (`asksForDepth`, the same words the bot router reads). | Stage 1 marks deepest work. `control.ts` passes `asksForDepth(text)` in, so `route-prompt.ts` does not import the bot router. |
+| R21-4 | Presets clip the rung. Savings stays under $1.50, Balanced under $5, and Expensive stops at the difficulty-4 rung unless the prompt is deepest. Auto has no clip. | This is the row's rule. A named Expensive with no depth signal no longer picks the top AA score in its band (the old behaviour). The AA routing test now passes `deepest`. |
+| R21-5 | Triage asks the LLM for `difficulty` (1-5) and `deepest`, not for a tier. The result still carries `tier`, derived by `tierForDifficulty` (1 Savings, 2-3 Balanced, 4-5 Expensive), so bot replies and logs keep working. | The row says to stop asking for a tier. Keeping the derived tier avoids a bot-path change in the same release. |
+| R21-6 | A coding prompt of 30+ characters has a difficulty floor of 2 (Balanced), replacing the old "savings becomes balanced" floor. A failed or unparsed triage uses difficulty 3. | Matches the old floor and the old fallback tier. |
+| R21-7 | A triage with a tier and no difficulty (an older triage, or a bot) still caps the route at that tier. | The Balanced cap is the protection the old `triage.tier` gave. `smart-triage.test.ts` ("never escalates a Balanced prompt to Max") guards it. |
+| R21-8 | A failed route tries the rungs above the pick first, cheapest first, then the rungs below it, nearest first. | Astra follows Neon as the failure step. A cheaper rung is the fallback only when no higher one is funded. |
+| R21-9 | Mid-run shifts move one rung with a new `shiftRung`. `shiftTier` is unchanged and still runs when a route has no AA ladder. | The row says `shiftTier` moves one rung. Changing its signature would break the tier-only callers, so the rung move gets its own function with the same thresholds. |
+| R21-10 | `pickBenchmarkTriageModel` picks the cheapest candidate whose AA coding score is at least 25. An unpriced candidate sorts last. With no ladder, or none qualifying, the first candidate is used. | This is the row's rule. Deepseek V4.1 Flash (16.2) is the cheapest candidate and is passed over. |
+| R21-11 | Scores come from the live AA ladder and prices from `aa-prices.ts`, which `write-aa-prices.mjs` generates from `ladder-snapshot.json`. Rungs are computed on each status and never cached. | The row asks for no second cache. Gap: a new snapshot moves the rungs only after `write-aa-prices.mjs` regenerates `aa-prices.ts`. The host does not read the JSON directly. |
+| R22-1 | `ladderPlan` gives each category its rungs (index, label, leg, score, price, funded) and the caps. The bar shows the full AA-priced frontier, with unfunded rungs dimmed. Routing uses the funded frontier only. | The row says both "funded rungs" and "unfunded rungs are dimmed". A dimmed rung is one the router will skip for now, so the bar shows what quota is blocking. |
+| R22-2 | Segment colour is hue 270 (violet, cheapest) down to 0 (red, dearest), spread evenly over the rungs shown. A rung's colour follows its index, so a cheaper model that scores higher moves the rungs and the colours with it. | Test: `ladder-plan-model.test.ts` ("gives a different colour when a higher score on a cheaper model...") |
+| R22-3 | Caps are computed on the displayed frontier, so the cap marks line up with the segments shown. | The marks are for the bar a person reads. |
+| R22-4 | Settings → Routing ladder opens the routing ladder page (`openLadderPlanSheet`), which carries the rung bar. The chart stays in the Model Ladder's category list as `ROUTING_CATEGORY`. The "Routing ladder" menu item did open the chart before, so the bar was unreachable. | Row #22 names this menu item. Test: `routing-ladder-refresh.test.ts` ("opens the routing ladder page (rung bar)..."). |
+
+## 2026-12-12 — BUILD_PLAN #34: write approvals for connectors
+
+| # | Decision | Why |
+|---|---|---|
+| W-1 | A write that reaches another person or service asks at Ask and Auto. Auto runs reads and edits only. Turbo runs everything without asking. Ultra asks before every tool. | Auto already asks for commands, network and delete. A post, comment, PR or event is visible to others and is hard to take back, so it belongs with those |
+| W-2 | A local unsent draft (`mail_draft`) is an edit. It asks at Ask only, and runs at Auto | Nothing leaves the PC and the owner opens the file to send it. The approval card still shows the recipient and subject at Ask |
+| W-3 | A new calendar event (`calendar_add_event`) asks at Ask and Auto | It is visible to others on the calendar |
+| W-4 | GitHub comments and PRs, Slack and Teams posts, and Notion and Linear edits ask at Ask and Auto. They are not in the tool table yet, so they count as other by default | Each is outward-facing. The default for an unknown tool already gives this, and the test in `connectors/tools.test.ts` pins it |
+| W-5 | The bot-connectors doc said a draft asks at Auto. The code asked at Ask only. The doc now matches the code | The code already followed the ladder's meaning of Auto, and drafts send nothing |
+
+Tests: `packages/host/src/connectors/tools.test.ts` ("asks at Auto for an outgoing write, and leaves an unsent draft to Ask").
+Owner may overrule any row on the board. This unblocks #7 and the Slack, Notion, Linear and Teams write rows.
+
+## 2026-12-12 — News Bot to-dos
+
+| # | Decision | Why |
+|---|---|---|
+| N-1 | Antigravity saved prefix rules and the context indicator need no Iris code change. Iris answers every ACP permission request through its approval ladder, and `execute` asks at Auto and Ask | Iris never reads the CLI's rule store. It only sees a request the CLI chose to ask about, and it decides that request itself. The context share is computed from ACP `usage_update` tokens, so it is already a percentage |
+| N-2 | `claude -p` exit 1 marks a submitted result as `error:exit-1`. A steer-stopped run keeps its result | 2.1.346 exits 1 when a skill cannot build its prompt, and the stream can still end with a success result. Without this the run would count as finished |
+| N-3 | A saved MCP result is read back only when its notice names a file under `~/.claude`, capped at 200,000 characters | The feed should show the full result, but model text must not be able to open any other file on the PC |
+| N-4 | The notice wording is matched as "saved to", "written to" or "stored in" followed by an absolute path. This is not a captured sample | The release note does not give the exact text. Confirm on a live 2.1.346 run, and widen the pattern if the notice reads differently |
+| N-5 | Codex gets no model config unless the person picks one, and the test pins it | Codex 0.177.3 changed its bundled default to GPT-6.3 Astra. Sending no model lets that default apply without a code change |
+
+Tests: `packages/adapter-claude/src/cli-runtime-exit.test.ts`, `persisted-result.test.ts`, and `packages/host/src/cli-leg-specs.test.ts` ("Codex leg spec"). Owner may overrule any row.
+
+## 2026-12-13 — Board row 71: remove the Pinned menu
+
+Decided on judgment under the standing board-decisions rule. The owner asked for the removal: the menu was pretty useless.
+
+| # | Decision | Why |
+|---|---|---|
+| R71-1 | The Pinned button and its menu leave the Coding Setup popup, with their module, boot wiring, CSS and tests. Saved pins stay in localStorage under `iris.chips.<repo>`, and nothing reads them now. | The owner called the menu useless. Leaving the stored pins alone means no data is deleted as a side effect of the removal. |
+| R71-2 | The failure-card helpers stay in `quick-chips.js`. | The chat view uses them for failing test and CI output, which is a different feature. |
+
+Tests: `apps/phone/src/chat-shortcut-strip.test.ts` (the button, module, CSS and cache entries are gone; the strip keeps its other shortcuts).
+
+## News Bot Decisions (2026-12-15)
+- **pnpm 13 Alpha evaluation:** Verified `pnpm@13.0.0-alpha.0` (`engines: node >=18`) against workspace `package.json`; keeping `packageManager: "pnpm@12.29.0"` until pnpm 13 reaches stable GA to avoid alpha lockfile churn in CI.
+- **LiteLLM floor (`1.113.4`):** Raised `LITELLM_MIN_VERSION` in `packages/pool/src/litellm.ts` to `"1.113.4"` (`@iris/pool` 74/74 tests passing).
+- **CI Node.js security pins:** Verified all Iris CI workflows pin `24.24.0` / `22.24.0` (Dec 9 security release, CVE-2026-143941).

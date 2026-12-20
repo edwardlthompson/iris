@@ -8,12 +8,10 @@ import {
 import {
   listAntigravityBrainConversations,
   readAntigravityThreadEvents,
-  readAntigravityUnifiedEvents,
 } from "./sources-antigravity.js";
 import {
   listClaudeConversations,
   readClaudeThreadEvents,
-  readClaudeUnifiedEvents,
   readIrisLogEvents,
 } from "./sources-claude-iris.js";
 import { lockedRepo } from "./workspace-lock.js";
@@ -63,6 +61,7 @@ function formatItem(ev: UnifiedEvent): ChatItem {
     ...(ev.project ? { project: ev.project } : {}),
     ...(time ? { time } : {}),
     ts: ev.ts,
+    ...(ev.branch ? { branch: ev.branch } : {}),
   };
 }
 
@@ -91,10 +90,9 @@ export function keepChatTurns(
  * so a New chat does not bring the older transcript back on the next poll. 0 shows everything.
  */
 export function buildUnifiedChat(since = 0): { id: string; title: string; items: ChatItem[] } {
+  // Only include Cursor/Iris-owned turns; never leak external Antigravity or Claude Code GUI chats into Coding chat.
   const ideEvents = [
     ...readCursorUnifiedEvents(),
-    ...readAntigravityUnifiedEvents(),
-    ...readClaudeUnifiedEvents(),
   ].filter((e) => !(e.k === "human" && /^Iris repository lock:/i.test(e.t.trim())));
   const irisEvents = readIrisLogEvents();
   // Index once: the old per-event find() was O(IDE events × Iris rows) on every poll.
@@ -110,6 +108,7 @@ export function buildUnifiedChat(since = 0): { id: string; title: string; items:
     if (!hit) continue;
     if (hit.model) ev.model = hit.model;
     if (hit.effort) ev.effort = hit.effort;
+    if (hit.branch) ev.branch = hit.branch;
   }
   const seen = new Set(ideEvents.map((e) => normKey(e.k, e.t)));
   const extra = irisEvents.filter((e) => !seen.has(normKey(e.k, e.t)));

@@ -27,6 +27,9 @@ export type CliMeter = {
   asOf: number | null;
 };
 
+/** A kept CLI reading shows as stale only once it is this old, so one missed check does not flip the meter. */
+export const CLI_STALE_AFTER_MS = 5 * 60_000;
+
 /** Token counts in words a person reads at a glance: 950, 41.2k, 2.5M. */
 export function fmtTokens(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
@@ -111,7 +114,7 @@ export function describeCliMeter(input: CliMeterInput): CliMeter {
     h5Left: hasReading ? (seen?.h5Left ?? null) : null,
     d7Left: hasReading ? (seen?.d7Left ?? null) : null,
     reset7d: hasReading ? (seen?.reset7d ?? null) : null,
-    stale: hasReading && !input.live,
+    stale: hasReading && !input.live && input.now - (seen?.at ?? input.now) >= CLI_STALE_AFTER_MS,
     asOf: hasReading ? (seen?.at ?? null) : null,
   };
 }

@@ -112,7 +112,9 @@ async function stepInputs(
 export async function runRecipe(input: RunRecipeInput): Promise<RunRecipeOutput> {
   const check = checkImagePrompt(input.prompt);
   if (check.blocked) return { ok: false, reason: check.reason, failedStep: null };
-  const infos = await Promise.all(input.registry.all().map((e) => e.describe()));
+  const infos = await Promise.all(
+    input.registry.all().map((e: import("@iris/protocol").ImageEngine) => e.describe()),
+  );
   const plan = planRecipe(input.recipe, infos, input.mode);
   const bad = plan.steps.find((s) => s.engineId === null);
   if (bad)
@@ -121,7 +123,7 @@ export async function runRecipe(input: RunRecipeInput): Promise<RunRecipeOutput>
   const receiptIds: string[] = [];
   let previous: string | undefined;
   for (const step of plan.steps) {
-    const info = infos.find((i) => i.id === step.engineId)!;
+    const info = infos.find((i: import("@iris/protocol").EngineInfo) => i.id === step.engineId)!;
     // Re-checked at run time: the gate in planRecipe saw the engine list at planning time.
     if (!engineAllowsMode(info, input.mode)) {
       return {

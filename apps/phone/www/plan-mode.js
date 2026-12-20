@@ -29,6 +29,45 @@ export function parsePlanSteps(text) {
   return steps.slice(0, 20);
 }
 
+/** How many comments the owner may put on one plan step, and how long each may be (A-030, A-031). */
+export const NOTES_PER_STEP = 5;
+export const NOTE_MAX = 300;
+
+function cleanNote(text) {
+  return String(text ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, NOTE_MAX).trim();
+}
+
+/** A copy of the notes with one more comment on step `index`. Returns the same array when the comment is refused. */
+export function withStepNote(notes, index, text) {
+  const note = cleanNote(text);
+  const current = Array.isArray(notes[index]) ? notes[index] : [];
+  if (!note || current.length >= NOTES_PER_STEP) return notes;
+  const next = Array.from({ length: Math.max(notes.length, index + 1) }, (_, i) =>
+    Array.isArray(notes[i]) ? [...notes[i]] : [],
+  );
+  next[index] = [...current, note];
+  return next;
+}
+
+/** A copy of the notes without comment `n` on step `index`. */
+export function withoutStepNote(notes, index, n) {
+  return Array.from({ length: notes.length }, (_, i) => {
+    const list = Array.isArray(notes[i]) ? notes[i] : [];
+    return i === index ? list.filter((_, k) => k !== n) : [...list];
+  });
+}
+
+/**
+ * The prompt that runs plan step `index` (0-based). The owner's comments on that step follow the step, in order.
+ * A step with no comments gets the same prompt it always had.
+ */
+export function stepPrompt(index, steps, title, notes = []) {
+  const head = `Execute step ${index + 1}/${steps.length} of our approved plan (${title || "Plan"}): ${steps[index]}`;
+  const own = Array.isArray(notes[index]) ? notes[index] : [];
+  if (!own.length) return head;
+  return `${head}\n\nThe owner's comments on this step:\n${own.map((n) => `- ${n}`).join("\n")}`;
+}
+
 export function createChatModes({
   btnEl,
   barEl,
@@ -45,6 +84,8 @@ export function createChatModes({
   let draftTitle = "";
   let draftSteps = [];
   let nextIndex = 0;
+  let draftNotes = []; // draftNotes[i] = the owner's comments on step i
+  let editingNote = -1; // the step whose comment box is open, or -1
   let savedNote = "";
   let reviewSummary = "";
   let sandboxPatch = null; // { id, files, diff }
@@ -79,6 +120,29 @@ export function createChatModes({
     );
   }
 
+  function noteCount(i) {
+    return Array.isArray(draftNotes[i]) ? draftNotes[i].length : 0;
+  }
+
+  /** The owner's comments on one step, and the comment box when it is open. */
+  function notesHtml(i) {
+    const list = Array.isArray(draftNotes[i]) ? draftNotes[i] : [];
+    const rows = list
+      .map(
+        (n, k) =>
+          `<div class="planNote"><span>${esc(n)}</span>` +
+          `<button type="button" class="planChipBtn" data-pm="noteDel" data-i="${i}" data-n="${k}" aria-label="Remove comment">✕</button></div>`,
+      )
+      .join("");
+    const editor =
+      editingNote === i
+        ? `<div class="planNote edit"><input class="uxInput planNoteIn" maxlength="${NOTE_MAX}" placeholder="Comment on step ${i + 1}…">` +
+          `<button type="button" class="planChipBtn primary" data-pm="noteSave" data-i="${i}">Save</button>` +
+          `<button type="button" class="planChipBtn" data-pm="noteCancel">Cancel</button></div>`
+        : "";
+    return rows + editor;
+  }
+
   function renderCard() {
     if (sandboxPatch) {
       const files = sandboxPatch.files?.length ? sandboxPatch.files.join(", ") : "modified files";
@@ -101,7 +165,12 @@ export function createChatModes({
         .map(
           (s, i) =>
             `<div class="planStep${i < nextIndex ? " done" : i === nextIndex ? " next" : ""}">` +
-            `<span>${i < nextIndex ? "✅" : `${i + 1}.`}</span><span>${esc(s)}</span></div>`,
+            `<span>${i < nextIndex ? "✅" : `${i + 1}.`}</span><span>${esc(s)}</span>` +
+            (noteCount(i) < NOTES_PER_STEP
+              ? `<button type="button" class="planChipBtn" data-pm="noteAdd" data-i="${i}" aria-label="Comment on step ${i + 1}">💬</button>`
+              : "") +
+            `</div>` +
+            notesHtml(i),
         )
         .join("");
       return (
@@ -189,7 +258,24 @@ export function createChatModes({
       draftSteps = [];
       draftTitle = "";
       nextIndex = 0;
+      draftNotes = [];
+      editingNote = -1;
       savedNote = "";
+      render();
+    } else if (act === "noteAdd") {
+      editingNote = Number(btn.dataset.i);
+      render();
+      barEl.querySelector(".planNoteIn")?.focus();
+    } else if (act === "noteSave") {
+      const text = barEl.querySelector(".planNoteIn")?.value ?? "";
+      draftNotes = withStepNote(draftNotes, editingNote, text);
+      editingNote = -1;
+      render();
+    } else if (act === "noteCancel") {
+      editingNote = -1;
+      render();
+    } else if (act === "noteDel") {
+      draftNotes = withoutStepNote(draftNotes, Number(btn.dataset.i), Number(btn.dataset.n));
       render();
     } else if (act === "clearReview") {
       reviewSummary = "";
@@ -203,19 +289,17 @@ export function createChatModes({
       if (draftSteps.length) onSavePlan(draftTitle || "Brainstormed Plan", draftSteps);
     } else if (act === "next") {
       if (nextIndex >= draftSteps.length) return;
-      const stepNum = nextIndex + 1;
-      const stepText = draftSteps[nextIndex++];
+      const index = nextIndex++;
       setMode("agent");
-      onRunStep(`Execute step ${stepNum}/${draftSteps.length} of our approved plan (${draftTitle || "Plan"}): ${stepText}`);
+      onRunStep(stepPrompt(index, draftSteps, draftTitle, draftNotes));
       render();
     } else if (act === "all") {
-      const rest = draftSteps.slice(nextIndex);
-      if (!rest.length) return;
       const start = nextIndex;
+      if (start >= draftSteps.length) return;
       nextIndex = draftSteps.length;
       setMode("agent");
       onQueueSteps(
-        rest.map((step, i) => `Execute step ${start + i + 1}/${draftSteps.length} of our approved plan (${draftTitle || "Plan"}): ${step}`),
+        draftSteps.slice(start).map((_, i) => stepPrompt(start + i, draftSteps, draftTitle, draftNotes)),
       );
       render();
     } else if (act === "sbApply" && sandboxPatch) {
@@ -256,6 +340,8 @@ export function createChatModes({
         if (parsed.length >= 2) {
           draftSteps = parsed;
           nextIndex = 0;
+          draftNotes = [];
+          editingNote = -1;
           savedNote = "";
           render();
         }

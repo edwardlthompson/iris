@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 export type McpToolAnnotations = {
   readOnlyHint?: boolean;
@@ -102,20 +102,87 @@ export function buildOAuthAuthorizeUrl(
   return url.toString();
 }
 
-export function loadConnectorCredentials(): Record<
-  string,
-  { clientId?: string; accessToken?: string; mcpEndpoint?: string }
-> {
-  const file = join(process.env.IRIS_HOME || join(homedir(), ".iris"), "connectors.json");
+export type ConnectorCredential = {
+  clientId?: string;
+  accessToken?: string;
+  refreshToken?: string;
+  expiresAt?: string;
+  mcpEndpoint?: string;
+};
+
+function connectorsFile(): string {
+  return join(process.env.IRIS_HOME || join(homedir(), ".iris"), "connectors.json");
+}
+
+export function loadConnectorCredentials(): Record<string, ConnectorCredential> {
+  const file = connectorsFile();
   if (!existsSync(file)) return {};
   try {
     const raw = JSON.parse(readFileSync(file, "utf8")) as unknown;
-    return raw && typeof raw === "object"
-      ? (raw as Record<string, { clientId?: string; accessToken?: string; mcpEndpoint?: string }>)
-      : {};
+    return raw && typeof raw === "object" ? (raw as Record<string, ConnectorCredential>) : {};
   } catch {
     return {};
   }
+}
+
+export function saveConnectorCredential(id: string, patch: ConnectorCredential): void {
+  const file = connectorsFile();
+  mkdirSync(dirname(file), { recursive: true });
+  const cur = loadConnectorCredentials();
+  cur[id] = { ...(cur[id] || {}), ...patch };
+  writeFileSync(file, JSON.stringify(cur, null, 2), "utf8");
+}
+
+/** Exchanges an OAuth 2.1 PKCE authorization code for an access token and persists it to connectors.json. */
+export async function exchangeOAuthCode(
+  opts: {
+    connectorId: ConnectorTemplate["id"];
+    code: string;
+    codeVerifier: string;
+    clientId: string;
+    redirectUri: string;
+    clientSecret?: string;
+  },
+  fetchFn: typeof fetch = fetch,
+): Promise<{ ok: boolean; connectorId: string; expiresAt?: string; error?: string }> {
+  const tpl = CONNECTOR_TEMPLATES[opts.connectorId];
+  if (!tpl) return { ok: false, connectorId: opts.connectorId, error: `Unknown connector: ${opts.connectorId}` };
+  const params = new URLSearchParams({
+    grant_type: "authorization_code",
+    code: opts.code,
+    code_verifier: opts.codeVerifier,
+    client_id: opts.clientId,
+    redirect_uri: opts.redirectUri,
+  });
+  if (opts.clientSecret) params.set("client_secret", opts.clientSecret);
+  const res = await fetchFn(tpl.tokenUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+    body: params.toString(),
+  });
+  const json = (await res.json().catch(() => ({}))) as {
+    access_token?: string;
+    refresh_token?: string;
+    expires_in?: number;
+    error?: string;
+    error_description?: string;
+  };
+  if (!res.ok || !json.access_token) {
+    return {
+      ok: false,
+      connectorId: tpl.id,
+      error: json.error_description || json.error || `Token exchange failed (${res.status})`,
+    };
+  }
+  const expiresAt = json.expires_in ? new Date(Date.now() + json.expires_in * 1000).toISOString() : undefined;
+  saveConnectorCredential(tpl.id, {
+    clientId: opts.clientId,
+    accessToken: json.access_token,
+    ...(json.refresh_token ? { refreshToken: json.refresh_token } : {}),
+    ...(expiresAt ? { expiresAt } : {}),
+    mcpEndpoint: tpl.mcpEndpoint,
+  });
+  return { ok: true, connectorId: tpl.id, ...(expiresAt ? { expiresAt } : {}) };
 }
 
 /** Streamable HTTP + SSE MCP JSON-RPC 2.0 client. */

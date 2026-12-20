@@ -5,17 +5,25 @@ import { describe, expect, it } from "vitest";
 
 const www = join(dirname(fileURLToPath(import.meta.url)), "..", "www");
 const sheet = readFileSync(join(www, "settings-sheet.js"), "utf8");
+const about = readFileSync(join(www, "update-ui.js"), "utf8");
 const boot = readFileSync(join(www, "boot.js"), "utf8");
 
-describe("release watch as a Settings switch", () => {
-  it("shows a Release watch row, with the state in its hint", () => {
-    expect(sheet).toContain('row("release", "Release watch"');
-    expect(sheet).toContain("On · tap to turn off");
-    expect(sheet).toContain("Off · tap to turn on");
+describe("release watch as a switch in About", () => {
+  it("shows the Release watch row in About, with the state in its hint", () => {
+    expect(about).toContain('data-upd="release-watch"');
+    expect(about).toContain("On · tap to turn off");
+    expect(about).toContain("Off · tap to turn on");
   });
 
   it("sends the opposite of the current state when the row is tapped", () => {
-    expect(sheet).toMatch(/release: \(\) => onReleaseWatch\?\.\(releaseWatch\?\.on !== true\)/);
+    expect(about).toContain(
+      '"release-watch": () => aboutState.onReleaseWatch?.(aboutState.watchOn !== true)',
+    );
+  });
+
+  it("is no longer in Settings", () => {
+    expect(sheet).not.toContain("Release watch");
+    expect(sheet).not.toContain("release_watch");
   });
 
   it("sends the release_watch message with the chosen state, and keeps the host status", () => {

@@ -7,7 +7,10 @@ import { lockedRepo } from "./workspace-lock.js";
 export type ResolvedRepo = {
   root: string;
   name: string;
+  /** True when the repo is not the folder this turn works in. */
   external: boolean;
+  /** True for a GitHub repo cloned only for reading. It is never edited. */
+  remote?: boolean;
   error?: string;
 };
 
@@ -24,9 +27,14 @@ export async function resolveCatalogRepo(
     return { root: fallbackRoot, name: basename(fallbackRoot), external: false };
   }
   const lock = lockedRepo();
-  if (q.toLowerCase() === lock.name.toLowerCase() || resolve(q) === resolve(fallbackRoot)) {
-    if (!repoAccessAllows(lock.name)) return notAllowed(q, fallbackRoot);
-    return { root: fallbackRoot, name: lock.name, external: false };
+  // The locked repo, by its name or folder. A bot pinned to another repo works in that folder, so the lock's folder is a
+  // different repo from the bot's: naming it is external there, and it resolves to the lock's folder, not the pinned one.
+  const isLocked = q.toLowerCase() === lock.name.toLowerCase() || resolve(q) === resolve(lock.path);
+  if (isLocked || resolve(q) === resolve(fallbackRoot)) {
+    const root = isLocked ? lock.path : fallbackRoot;
+    const name = isLocked ? lock.name : basename(fallbackRoot);
+    if (!repoAccessAllows(name)) return notAllowed(q, fallbackRoot);
+    return { root, name, external: resolve(root) !== resolve(fallbackRoot) };
   }
   const rows = await listRepoCatalog(lock);
   const hit = rows.find(
@@ -48,7 +56,12 @@ export async function resolveCatalogRepo(
   if (remote?.slug) {
     if (!repoAccessAllows(remote.name)) return notAllowed(q, fallbackRoot);
     try {
-      return { root: await ensureRemoteClone(remote.slug), name: remote.name, external: true };
+      return {
+        root: await ensureRemoteClone(remote.slug),
+        name: remote.name,
+        external: true,
+        remote: true,
+      };
     } catch (e) {
       return {
         root: fallbackRoot,
@@ -78,11 +91,29 @@ export async function resolveCatalogRepo(
 }
 
 /**
- * The refusal for a write, delete or edit aimed at a repo other than the locked one. Other repos are read-only for every
- * bot, at every approval level, so nothing asks the phone for them.
+ * The refusal for a write, delete or edit aimed at a repo other than the locked one, when the bot may not edit other repos.
+ * Nothing asks the phone for it: the bot's setting decides, not an approval.
  */
 export function externalWriteRefusal(verb: string, target: string, repoName: string): string {
-  return `Permission denied: ${verb} "${target}" in repo "${repoName}" is not allowed. Only the locked repo (the one chosen in Iris) can be edited; other repos are read-only.`;
+  return `Permission denied: ${verb} "${target}" in repo "${repoName}" is not allowed. Only the locked repo (the one chosen in Iris) can be edited; other repos are read-only unless the owner allows edits to them for this bot.`;
+}
+
+/**
+ * Why an edit, write or delete aimed at `resolved` is refused, or null when it may go ahead. The folder the turn works in
+ * is always editable. A GitHub copy made for reading is never edited. Another local checkout is edited only when the bot
+ * may edit other repos.
+ */
+export function externalWriteBlock(
+  resolved: ResolvedRepo,
+  verb: string,
+  target: string,
+  mayEditOther: boolean,
+): string | null {
+  if (!resolved.external) return null;
+  if (resolved.remote) {
+    return `Permission denied: ${verb} "${target}" in repo "${resolved.name}" is not allowed. It is a read-only GitHub copy, not a checkout on this PC.`;
+  }
+  return mayEditOther ? null : externalWriteRefusal(verb, target, resolved.name);
 }
 
 /** A repo outside the running bot's repo list. Says so, so the bot can tell the user rather than retry. */

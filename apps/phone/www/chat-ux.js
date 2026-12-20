@@ -1,7 +1,6 @@
-/** Bot/Chat UX helpers: follow-up chips, global thread search, and duplex interruptible voice mode. */
+/** Bot/Chat UX helpers: follow-up chips and global thread search. */
 import { closeSheet, openSheet } from "./shell.js";
 import { closeButtonHtml } from "./close-button.js";
-import { stopSpeaking } from "./bot-voice.js";
 
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -25,7 +24,7 @@ export function showGlobalSearchSheet(threads = [], onSelect) {
     const hits = threads
       .filter((t) => {
         if (!needle) return true;
-        const hay = `${t.title || ""} ${t.name || ""} ${(t.messages || []).map((m) => m.text || m.t || "").join(" ")}`.toLowerCase();
+        const hay = `${t.title || ""} ${t.name || ""} ${t.snippet || ""} ${t.searchText || ""} ${(t.messages || []).map((m) => m.text || m.t || "").join(" ")}`.toLowerCase();
         return hay.includes(needle);
       })
       .slice(0, 20);
@@ -33,19 +32,22 @@ export function showGlobalSearchSheet(threads = [], onSelect) {
       ? hits
           .map(
             (t) =>
-              `<button type="button" class="opt" data-pick-thread="${esc(t.id)}">${esc(t.title || t.name || t.id)}</button>`,
+              `<button type="button" class="opt" data-pick-thread="${esc(t.id)}">${esc(t.title || t.name || t.id)}${t.snippet ? `<br><span class="hint">${esc(t.snippet)}</span>` : ""}</button>`,
           )
           .join("")
       : `<p class="hint">No matching threads.</p>`;
   };
-  const body = openSheet(
+  openSheet(
     `<h3>Search All Threads</h3>` +
       `<input id="globalSearchIn" class="uxInput" placeholder="Search code chats & bots…" aria-label="Search threads">` +
       `<div id="globalSearchList" class="setGuide" style="margin-top:8px">${renderResults("")}</div>` +
       closeButtonHtml(),
+    { key: "search", redraw: () => showGlobalSearchSheet(threads, onSelect) },
   );
-  const input = body.querySelector("#globalSearchIn");
-  const list = body.querySelector("#globalSearchList");
+  // openSheet returns nothing, so the search box and list are read from the sheet it just drew.
+  const body = document.getElementById("sheet");
+  const input = body?.querySelector("#globalSearchIn");
+  const list = body?.querySelector("#globalSearchList");
   const bindPicks = () =>
     list?.querySelectorAll("[data-pick-thread]").forEach((b) =>
       b.addEventListener("click", () => {
@@ -59,41 +61,4 @@ export function showGlobalSearchSheet(threads = [], onSelect) {
     if (list) list.innerHTML = renderResults(input.value);
     bindPicks();
   });
-  body.querySelector("[data-close]")?.addEventListener("click", closeSheet);
-}
-
-/** Start duplex interruptible voice mode: cancels ongoing TTS as soon as speech starts. */
-export function startDuplexVoice({ onTranscript, onStatus } = {}) {
-  const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!Rec) {
-    onStatus?.("Speech recognition unavailable on this browser.");
-    return () => {};
-  }
-  const rec = new Rec();
-  rec.continuous = true;
-  rec.interimResults = true;
-  rec.onstart = () => onStatus?.("Duplex voice active — speak to interrupt or send");
-  rec.onspeechstart = () => {
-    try {
-      stopSpeaking();
-    } catch {
-      /* ignore */
-    }
-  };
-  rec.onresult = (ev) => {
-    const last = ev.results[ev.results.length - 1];
-    if (last?.isFinal) {
-      const txt = String(last[0]?.transcript || "").trim();
-      if (txt) onTranscript?.(txt);
-    }
-  };
-  rec.onerror = (e) => onStatus?.(`Voice error: ${e.error || "unknown"}`);
-  rec.start();
-  return () => {
-    try {
-      rec.stop();
-    } catch {
-      /* ignore */
-    }
-  };
 }

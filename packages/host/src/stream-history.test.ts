@@ -84,6 +84,71 @@ describe("stream history", () => {
     expect(older).not.toBe(newer);
   });
 
+  describe("a leg's reply after its text was streamed", () => {
+    const linesOf = (turn: string) => {
+      const file = readdirSync(dir).find((f) => f.startsWith(turn))!;
+      return readFileSync(join(dir, file), "utf8")
+        .trim()
+        .split("\n")
+        .map((l) => JSON.parse(l));
+    };
+
+    it("is not recorded a second time", () => {
+      // The pool streams its text; the host then adds the whole reply as the turn's last step. On the run of
+      // 2026-12-18 the Live view showed the final answer twice, and typed it out twice.
+      const turn = beginStreamTurn("code chat", 9000).turn;
+      recordStreamEvent({ kind: "thought", part: "text", text: "All ", at: 1 });
+      recordStreamEvent({ kind: "thought", part: "text", text: "done.", at: 2 });
+      expect(
+        recordLegStep(turn, { kind: "thought", part: "text", text: "All done.", at: 3 }),
+      ).toBeNull();
+      recordLegStep(turn, { kind: "end", stopReason: "end_turn", at: 4 });
+      endLegTurn(turn);
+      const thoughts = linesOf(turn).filter((l) => l.kind === "thought");
+      expect(thoughts.map((l) => l.text)).toEqual(["All done."]);
+    });
+
+    it("is not recorded again when the streamed text differs only in trailing whitespace", () => {
+      const turn = beginStreamTurn("code chat", 9050).turn;
+      recordStreamEvent({ kind: "thought", part: "text", text: "All done.\n", at: 1 });
+      expect(
+        recordLegStep(turn, { kind: "thought", part: "text", text: "All done.", at: 2 }),
+      ).toBeNull();
+    });
+
+    it("is recorded when nothing was streamed", () => {
+      const turn = beginStreamTurn("ask cursor", 9100).turn;
+      expect(
+        recordLegStep(turn, { kind: "thought", part: "text", text: "Done.", at: 1 }),
+      ).toMatchObject({ kind: "thought", text: "Done." });
+    });
+
+    it("is recorded when it differs from the streamed text", () => {
+      const turn = beginStreamTurn("code chat", 9200).turn;
+      recordStreamEvent({ kind: "thought", part: "text", text: "Working on it", at: 1 });
+      expect(
+        recordLegStep(turn, { kind: "thought", part: "text", text: "Finished the work.", at: 2 }),
+      ).not.toBeNull();
+    });
+
+    it("is recorded when a tool step already closed off the same words", () => {
+      const turn = beginStreamTurn("code chat", 9300).turn;
+      recordStreamEvent({ kind: "thought", part: "text", text: "Done.", at: 1 });
+      recordStreamEvent({ kind: "tool", name: "read_file", detail: "a.ts", at: 2 });
+      expect(
+        recordLegStep(turn, { kind: "thought", part: "text", text: "Done.", at: 3 }),
+      ).not.toBeNull();
+    });
+
+    it("is not matched against thinking text", () => {
+      const turn = beginStreamTurn("code chat", 9400).turn;
+      recordStreamEvent({ kind: "thought", part: "thinking", text: "Done.", at: 1 });
+      expect(
+        recordLegStep(turn, { kind: "thought", part: "text", text: "Done.", at: 2 }),
+      ).not.toBeNull();
+    });
+  });
+
   it("keeps only the newest prompts on disk", () => {
     for (let i = 0; i < 35; i += 1) {
       beginStreamTurn(`p${i}`, 10_000 + i);

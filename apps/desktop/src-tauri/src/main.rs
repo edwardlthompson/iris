@@ -10,6 +10,99 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use tauri::{Emitter, Manager};
 use tauri::webview::PageLoadEvent;
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
+use tauri_plugin_notification::NotificationExt;
+
+mod iris_link;
+use iris_link::IrisLinkState;
+
+/// The tray icon's art at its native size, kept so the red-dot badge can be drawn from it.
+#[derive(Clone)]
+struct TrayBase {
+    rgba: Vec<u8>,
+    w: u32,
+    h: u32,
+}
+
+impl TrayBase {
+    fn image(&self) -> tauri::image::Image<'static> {
+        tauri::image::Image::new_owned(self.rgba.clone(), self.w, self.h)
+    }
+
+    /// The same icon with a red dot in the top-right corner. It shows when a reply finishes and clears on a click.
+    fn badged(&self) -> tauri::image::Image<'static> {
+        let mut px = self.rgba.clone();
+        let (w, h) = (self.w as i64, self.h as i64);
+        let r = (w as f64 * 0.19).round() as i64;
+        let (cx, cy) = (w - r - 1, r + 1);
+        for y in 0..h {
+            for x in 0..w {
+                let (dx, dy) = (x - cx, y - cy);
+                if dx * dx + dy * dy <= r * r {
+                    let i = ((y * w + x) * 4) as usize;
+                    px[i] = 255;
+                    px[i + 1] = 42;
+                    px[i + 2] = 42;
+                    px[i + 3] = 255;
+                }
+            }
+        }
+        tauri::image::Image::new_owned(px, self.w, self.h)
+    }
+}
+
+/// The pairing code the phone uses, from ~/.iris/pair-code.json.
+fn pair_code() -> String {
+    fs::read_to_string(iris_home().join("pair-code.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .and_then(|v| v["code"].as_str().map(|s| s.to_string()))
+        .unwrap_or_else(|| "------".to_string())
+}
+
+/// The latest turn notice from ~/.iris/notify.json: (written-at ms, title, body).
+fn read_notice() -> Option<(f64, String, String)> {
+    let text = fs::read_to_string(iris_home().join("notify.json")).ok()?;
+    let v: serde_json::Value = serde_json::from_str(&text).ok()?;
+    Some((
+        v["at"].as_f64().unwrap_or(0.0),
+        v["title"].as_str().unwrap_or("Iris").to_string(),
+        v["body"].as_str().unwrap_or("").to_string(),
+    ))
+}
+
+/// Keeps the one tray icon current: the pairing code and host state in its tooltip, a balloon and a red dot
+/// when a turn finishes. A notice already on disk at startup stays quiet.
+fn spawn_tray_status(app: tauri::AppHandle, base: Option<TrayBase>) {
+    std::thread::spawn(move || {
+        let mut seen = read_notice().map(|n| n.0).unwrap_or(0.0);
+        let mut last_tip = String::new();
+        loop {
+            std::thread::sleep(Duration::from_millis(1500));
+            let Some(tray) = app.tray_by_id("iris-tray") else {
+                continue;
+            };
+            let tip = format!(
+                "Iris {} · host {}",
+                pair_code(),
+                if host_running() { "running" } else { "stopped" }
+            );
+            if tip != last_tip {
+                let _ = tray.set_tooltip(Some(tip.clone()));
+                last_tip = tip;
+            }
+            if let Some((at, title, body)) = read_notice() {
+                if at > seen {
+                    seen = at;
+                    if let Some(b) = &base {
+                        let _ = tray.set_icon(Some(b.badged()));
+                    }
+                    let _ = app.notification().builder().title(title).body(body).show();
+                }
+            }
+        }
+    });
+}
 
 /// True when `dir` holds an Iris checkout with a built host.
 fn has_host(dir: &PathBuf) -> bool {
@@ -78,23 +171,12 @@ fn script(name: &str) -> PathBuf {
 /// The only scripts the webview may start. A name outside this list never reaches the filesystem.
 const LAUNCHABLE_SCRIPTS: [&str; 2] = ["start-cursor.ps1", "start-antigravity.ps1"];
 
+/// Legacy alias for the IrisLink `active_window` command. Kept so existing
+/// ACL permissions and any external callers keep working; the foreground-window
+/// implementation now lives in one place (`iris_link::active_window`).
 #[tauri::command]
 fn capture_active_window() -> Result<String, String> {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        let script = "$t=(Add-Type -MemberDefinition '[DllImport(\"user32.dll\")]public static extern IntPtr GetForegroundWindow();[DllImport(\"user32.dll\")]public static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int c);' -Name W -PassThru); $h=$t::GetForegroundWindow(); $sb=New-Object System.Text.StringBuilder 256; [void]$t::GetWindowText($h,$sb,256); $sb.ToString()";
-        let out = Command::new("powershell")
-            .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", script])
-            .creation_flags(0x0800_0000)
-            .output()
-            .map_err(|e| e.to_string())?;
-        return Ok(String::from_utf8_lossy(&out.stdout).trim().to_string());
-    }
-    #[cfg(not(windows))]
-    {
-        Ok(String::new())
-    }
+    iris_link::active_window()
 }
 
 #[cfg(windows)]
@@ -132,6 +214,95 @@ fn spawn_alt_space_hotkey(app: tauri::AppHandle) {
     });
 }
 
+#[cfg(not(windows))]
+fn spawn_alt_space_hotkey(app: tauri::AppHandle) {
+    // D-015: Cross-platform hotkey hook ready for macOS/Linux global shortcut registration.
+    let _ = app;
+}
+
+#[tauri::command]
+fn get_autostart() -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        if let Ok(out) = std::process::Command::new("reg")
+            .args(["query", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "Iris"])
+            .creation_flags(0x0800_0000)
+            .output()
+        {
+            return out.status.success();
+        }
+    }
+    false
+}
+
+#[tauri::command]
+fn set_autostart(enabled: bool) -> Result<bool, String> {
+    #[cfg(windows)]
+    {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let args: Vec<String> = if enabled {
+            vec![
+                "add".into(),
+                r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run".into(),
+                "/v".into(),
+                "Iris".into(),
+                "/t".into(),
+                "REG_SZ".into(),
+                "/d".into(),
+                format!("\"{}\"", exe.display()),
+                "/f".into(),
+            ]
+        } else {
+            vec![
+                "delete".into(),
+                r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run".into(),
+                "/v".into(),
+                "Iris".into(),
+                "/f".into(),
+            ]
+        };
+        use std::os::windows::process::CommandExt;
+        let out = std::process::Command::new("reg")
+            .args(&args)
+            .creation_flags(0x0800_0000)
+            .output()
+            .map_err(|e| e.to_string())?;
+        if enabled && !out.status.success() {
+            return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+        }
+        return Ok(enabled);
+    }
+    #[cfg(not(windows))]
+    Ok(false)
+}
+
+fn ensure_deep_link_protocol() {
+    #[cfg(windows)]
+    if let Ok(exe) = std::env::current_exe() {
+        use std::os::windows::process::CommandExt;
+        let _ = std::process::Command::new("reg")
+            .args(["add", r"HKCU\Software\Classes\iris", "/ve", "/d", "URL:Iris Protocol", "/f"])
+            .creation_flags(0x0800_0000)
+            .output();
+        let _ = std::process::Command::new("reg")
+            .args(["add", r"HKCU\Software\Classes\iris", "/v", "URL Protocol", "/d", "", "/f"])
+            .creation_flags(0x0800_0000)
+            .output();
+        let _ = std::process::Command::new("reg")
+            .args([
+                "add",
+                r"HKCU\Software\Classes\iris\shell\open\command",
+                "/ve",
+                "/d",
+                &format!("\"{}\" \"%1\"", exe.display()),
+                "/f",
+            ])
+            .creation_flags(0x0800_0000)
+            .output();
+    }
+}
+
 #[tauri::command]
 fn launch_script(name: String) -> Result<String, String> {
     if !LAUNCHABLE_SCRIPTS.contains(&name.as_str()) {
@@ -143,14 +314,18 @@ fn launch_script(name: String) -> Result<String, String> {
     }
     #[cfg(windows)]
     {
+        use std::os::windows::process::CommandExt;
         Command::new("powershell")
             .args([
                 "-NoProfile",
+                "-WindowStyle",
+                "Hidden",
                 "-ExecutionPolicy",
                 "Bypass",
                 "-File",
                 &path.display().to_string(),
             ])
+            .creation_flags(0x0800_0000)
             .spawn()
             .map_err(|e| e.to_string())?;
     }
@@ -208,7 +383,11 @@ fn open_external(url: String) -> Result<(), String> {
     #[cfg(windows)]
     let mut cmd = Command::new("rundll32");
     #[cfg(windows)]
-    cmd.args(["url.dll,FileProtocolHandler", &url]);
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.args(["url.dll,FileProtocolHandler", &url])
+            .creation_flags(0x0800_0000);
+    }
     #[cfg(not(windows))]
     let mut cmd = Command::new("xdg-open");
     #[cfg(not(windows))]
@@ -230,7 +409,11 @@ fn open_chat_url(url: String) -> Result<(), String> {
     #[cfg(windows)]
     let mut cmd = Command::new("rundll32");
     #[cfg(windows)]
-    cmd.args(["url.dll,FileProtocolHandler", &url]);
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.args(["url.dll,FileProtocolHandler", &url])
+            .creation_flags(0x0800_0000);
+    }
     #[cfg(target_os = "macos")]
     let mut cmd = {
         let mut c = Command::new("open");
@@ -449,6 +632,47 @@ fn decode_base64(input: &str) -> Result<Vec<u8>, String> {
 }
 
 #[tauri::command]
+fn notify_with_actions(title: String, body: String) -> Result<bool, String> {
+    #[cfg(target_os = "windows")]
+    {
+        let esc = |s: &str| {
+            s.replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;")
+                .replace('\'', "&apos;")
+                .replace('"', "&quot;")
+        };
+        let xml = format!(
+            "<toast><visual><binding template='ToastGeneric'><text>{}</text><text>{}</text></binding></visual><actions><action content='Open' activationType='protocol' arguments='iris://open'/><action content='Run now' activationType='protocol' arguments='iris://run-now'/><action content='Snooze 1h' activationType='protocol' arguments='iris://snooze'/></actions></toast>",
+            esc(&title),
+            esc(&body)
+        );
+        let script = format!(
+            "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null; \
+             [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null; \
+             $x = New-Object Windows.Data.Xml.Dom.XmlDocument; $x.LoadXml(@'\n{}\n'@); \
+             $t = [Windows.UI.Notifications.ToastNotification]::new($x); \
+             [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('Iris').Show($t)",
+            xml
+        );
+        let mut cmd = std::process::Command::new("powershell.exe");
+        cmd.args(["-NoProfile", "-NonInteractive", "-Command", &script]);
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x08000000);
+        }
+        let _ = cmd.spawn().map_err(|e| e.to_string())?;
+        return Ok(true);
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (title, body);
+        Ok(false)
+    }
+}
+
+#[tauri::command]
 async fn save_file_dialog(filename: String, base64: String) -> Result<String, String> {
     let bytes = decode_base64(&base64)?;
     let safe_name: String = std::path::Path::new(&filename)
@@ -626,14 +850,18 @@ fn live_ui_reachable() -> bool {
 
 fn main() {
     tauri::Builder::default()
-        // One desktop app at a time: a second launch focuses the window that is already open and exits.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        // One desktop app at a time: a second launch focuses the window that is already open and forwards deep links.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.show();
                 let _ = w.unminimize();
                 let _ = w.set_focus();
             }
+            if let Some(url) = args.iter().find(|a| a.starts_with("iris://")) {
+                let _ = app.emit("iris-deep-link", url.clone());
+            }
         }))
+        .plugin(tauri_plugin_notification::init())
         .on_page_load(|webview, payload| {
             if payload.event() != PageLoadEvent::Finished {
                 return;
@@ -646,6 +874,7 @@ fn main() {
                 }
             }
             let _ = webview.eval(pair_boot_js());
+            let _ = webview.eval(iris_link::iris_link_init_script());
         })
         .setup(|app| {
             use tauri::menu::{Menu, MenuItem};
@@ -656,7 +885,12 @@ fn main() {
             let host = MenuItem::with_id(app, "host", "Start host", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show, &cursor, &anti, &host, &quit])?;
-            let mut tray = TrayIconBuilder::new()
+            let base = app.default_window_icon().map(|i| TrayBase {
+                rgba: i.rgba().to_vec(),
+                w: i.width(),
+                h: i.height(),
+            });
+            let mut tray = TrayIconBuilder::with_id("iris-tray")
                 .menu(&menu)
                 .tooltip("Iris")
                 .on_menu_event(|app, event| {
@@ -676,31 +910,38 @@ fn main() {
                         app.exit(0);
                     }
                 });
-            if let Some(icon) = app.default_window_icon() {
-                tray = tray.icon(icon.clone());
+            if let Some(b) = &base {
+                tray = tray.icon(b.image());
             }
+            let click_base = base.clone();
+            tray = tray.on_tray_icon_event(move |tray, event| {
+                if let TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    ..
+                } = event
+                {
+                    if let Some(b) = &click_base {
+                        let _ = tray.set_icon(Some(b.image()));
+                    }
+                }
+            });
             let _ = tray.build(app);
             // Auto-start the Iris host silently in the background (no console window) if :7842 is not up,
             // and keep it alive via a lightweight background watchdog.
             spawn_host_silent();
             spawn_host_watchdog();
-            // Turn-finished balloons come from the Windows tray notifier. It exits at once if one is already running.
-            #[cfg(windows)]
-            {
-                use std::os::windows::process::CommandExt;
-                let notifier = script("iris-tray.ps1");
-                if notifier.exists() {
-                    let _ = Command::new("powershell")
-                        .args(["-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File"])
-                        .arg(notifier.display().to_string())
-                        .creation_flags(0x0800_0000)
-                        .spawn();
-                }
-                spawn_alt_space_hotkey(app.handle().clone());
+            // The pairing code, host state, turn balloons and red dot all live on this one tray icon.
+            spawn_tray_status(app.handle().clone(), base);
+            ensure_deep_link_protocol();
+            spawn_alt_space_hotkey(app.handle().clone());
+            if let Some(url) = std::env::args().find(|a| a.starts_with("iris://")) {
+                let _ = app.emit("iris-deep-link", url);
             }
             Ok(())
         })
         .manage(Dictation::default())
+        .manage(IrisLinkState::default())
         .invoke_handler(tauri::generate_handler![
             capture_active_window,
             launch_script,
@@ -711,7 +952,18 @@ fn main() {
             open_chat_url,
             open_local_file,
             install_update,
-            save_file_dialog
+            get_autostart,
+            set_autostart,
+            notify_with_actions,
+            save_file_dialog,
+            iris_link::start,
+            iris_link::status,
+            iris_link::stop,
+            iris_link::consume_pending_unpair,
+            iris_link::request_unpair,
+            iris_link::focus_window,
+            iris_link::active_window,
+            iris_link::is_remotely_operable,
         ])
         .run(tauri::generate_context!())
         .expect("iris desktop");
@@ -763,6 +1015,16 @@ mod tests {
             &format!("{BASE}a b-setup.exe"),
             "a b-setup.exe"
         ));
+    }
+
+    #[test]
+    fn badge_marks_only_the_top_right_corner() {
+        let base = super::TrayBase { rgba: vec![0; 16 * 16 * 4], w: 16, h: 16 };
+        let px = base.badged().rgba().to_vec();
+        let at = |x: usize, y: usize| (y * 16 + x) * 4;
+        assert_eq!(&px[at(13, 3)..at(13, 3) + 4], &[255, 42, 42, 255]);
+        assert_eq!(&px[at(0, 0)..at(0, 0) + 4], &[0, 0, 0, 0]);
+        assert_eq!(&px[at(13, 15)..at(13, 15) + 4], &[0, 0, 0, 0]);
     }
 
     #[test]

@@ -13,7 +13,7 @@ export function showMobileShellSheet({ output = "", onSend, onRefresh } = {}) {
     ["↑", "\u001b[A"],
     ["↓", "\u001b[B"],
   ];
-  const body = openSheet(
+  openSheet(
     `<h3>Mobile Shell / SSH</h3>` +
       `<pre id="mobShellOut" class="artifactCode" style="min-height:160px;max-height:40vh">${esc(output || "Ready.")}</pre>` +
       `<div class="followUpRow">${keys.map(([lbl, seq]) => `<button type="button" class="followChip" data-key="${esc(seq)}">${esc(lbl)}</button>`).join("")}</div>` +
@@ -24,6 +24,8 @@ export function showMobileShellSheet({ output = "", onSend, onRefresh } = {}) {
       `</div>` +
       closeButtonHtml(),
   );
+  const body = document.getElementById("sheet");
+  if (!body) return;
   body.querySelector("[data-close]")?.addEventListener("click", closeSheet);
   body.querySelector("#mobShellRef")?.addEventListener("click", () => onRefresh?.());
   body.querySelector("#mobShellRun")?.addEventListener("click", () => {
@@ -37,7 +39,7 @@ export function showMobileShellSheet({ output = "", onSend, onRefresh } = {}) {
 
 export function showCustomModeBuilderSheet(modes = [], { onSave } = {}) {
   const existing = modes.map((m) => `<div class="setGuide"><b>${esc(m.name)}</b> <small>${esc(m.allowedTools.join(", "))}</small></div>`).join("");
-  const body = openSheet(
+  openSheet(
     `<h3>Custom Code Modes</h3>${existing}` +
       `<input id="cmName" class="uxInput" placeholder="Mode name (e.g. Security Auditor)">` +
       `<textarea id="cmPrompt" class="uxInput" rows="3" placeholder="System instructions…" style="margin-top:6px"></textarea>` +
@@ -45,6 +47,8 @@ export function showCustomModeBuilderSheet(modes = [], { onSave } = {}) {
       `<button type="button" class="opt" id="cmSave" style="margin-top:8px">Save Mode</button>` +
       closeButtonHtml(),
   );
+  const body = document.getElementById("sheet");
+  if (!body) return;
   body.querySelector("[data-close]")?.addEventListener("click", closeSheet);
   body.querySelector("#cmSave")?.addEventListener("click", () => {
     const name = body.querySelector("#cmName")?.value?.trim();

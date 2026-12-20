@@ -3,8 +3,23 @@ import {
   WHY_FEATURED_HINTS,
   buildLiteLlmVeniceConfig,
   buildOpenCodeLiteLlmConfig,
+  dropRetiredVeniceModels,
   validateVeniceApiKey,
 } from "./venice-featured.js";
+
+describe("retired Venice models", () => {
+  it("drops MiniMax M2.5 from a saved list and keeps the rest in order", () => {
+    expect(dropRetiredVeniceModels(["minimax-m2-5", "minimax-m4", "qwen-3-8-max"])).toEqual([
+      "minimax-m4",
+      "qwen-3-8-max",
+    ]);
+  });
+
+  it("leaves a list with no retired model unchanged", () => {
+    const ids = ["minimax-m4", "claude-opus-5-5"];
+    expect(dropRetiredVeniceModels(ids)).toEqual(ids);
+  });
+});
 
 describe("venice-featured", () => {
   it("validates a Venice API key against /api/v1/models and returns model ids", async () => {

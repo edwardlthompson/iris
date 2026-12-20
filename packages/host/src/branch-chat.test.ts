@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { branchCaps, planBranch } from "./branch-chat.js";
+import { branchAtMessageId, branchCaps, planBranch } from "./branch-chat.js";
 
 const store = (fork: Record<string, boolean | null>, sessions: Record<string, string> = {}) => ({
   canFork: (leg: string) => fork[leg] ?? null,
@@ -25,5 +25,18 @@ describe("planBranch", () => {
   it("branches from the chat's own key when the leg can fork", () => {
     const plan = planBranch(store({ cursor: true }, { "cursor|c": "s1" }), "cursor", "c");
     expect(plan).toEqual({ ok: true, fromChatKey: "c" });
+  });
+});
+
+describe("branchAtMessageId", () => {
+  it("keeps a short id from the phone, trimmed", () => {
+    expect(branchAtMessageId("  msg_step_7 ")).toBe("msg_step_7");
+  });
+
+  it("treats anything that is not a short non-empty string as no id, so the whole chat is copied", () => {
+    expect(branchAtMessageId(undefined)).toBeNull();
+    expect(branchAtMessageId(42)).toBeNull();
+    expect(branchAtMessageId("   ")).toBeNull();
+    expect(branchAtMessageId("x".repeat(201))).toBeNull();
   });
 });

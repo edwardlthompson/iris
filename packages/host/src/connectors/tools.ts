@@ -1,21 +1,41 @@
 /**
- * The connector tools bots can call: mail (Thunderbird and Gmail), calendars (Google and Continuum)
- * and GitHub reads. Each runs headless and returns short text for the model. Reads run at any
- * approval level that allows reads. Writes (a draft, a new event) ask under the usual rules.
+ * The connector tools bots can call: mail (Thunderbird and Gmail), calendars (Google and Continuum),
+ * and GitHub reads and writes. Each runs headless and returns short text for the model. Reads run at
+ * any approval level that allows reads. Writes (a draft, a new event, a GitHub comment or PR) ask
+ * under the usual rules before they run.
  */
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { GithubConnector, type GithubItemKind, type GithubRunner } from "../github-connector.js";
+import {
+  GithubConnector,
+  type GithubItemKind,
+  type GithubOutcome,
+  type GithubRunner,
+} from "../github-connector.js";
 import { redactDiagnostic } from "../error-redact.js";
-import { eventsBetween, parseIcs, type IcsEvent } from "./ics.js";
+import { eventsBetween, expandIcsEvents, parseIcs, syncNote, type IcsEvent } from "./ics.js";
 import { calendarInsertEvent, calendarListEvents, gmailSearch, type FetchFn } from "./google.js";
+import { linearCommentIssue, linearCreateIssue, linearListIssues } from "./linear.js";
+import {
+  callMcpStreamableHttp,
+  readMcpOAuthTokens,
+  refreshMcpToken,
+  saveMcpOAuthToken,
+} from "./mcp-http.js";
+import { notionAppendPage, notionReadPage, notionSearch } from "./notion.js";
 import {
   irisHomeDir,
   readConnectorSettings,
   settingText,
   type ConnectorSettings,
 } from "./config.js";
-import { searchThunderbirdMail, thunderbirdMailRoots, writeMailDraft } from "./thunderbird.js";
+import {
+  searchThunderbirdMail,
+  thunderbirdCalendarFiles,
+  thunderbirdMailRoots,
+  thunderbirdSqliteEvents,
+  writeMailDraft,
+} from "./thunderbird.js";
 
 export type ConnectorDeps = {
   fetch?: FetchFn;
@@ -79,9 +99,9 @@ export const CONNECTOR_TOOLS = [
   ),
   fn(
     "calendar_events",
-    "List the owner's calendar events from the next few days. Sources: google, continuum, or both when omitted.",
+    "List the owner's calendar events from the next few days. Sources: google, continuum, thunderbird, or all when omitted.",
     {
-      source: { type: "string", enum: ["google", "continuum"] },
+      source: { type: "string", enum: ["google", "continuum", "thunderbird"] },
       days: { type: "number", description: "How many days ahead (1-31, default 7)" },
     },
   ),
@@ -102,6 +122,99 @@ export const CONNECTOR_TOOLS = [
     "List GitHub items for the owner: their PRs (prs), PRs awaiting their review (review_requests), issues (issues), or mentions (mentions).",
     { kind: { type: "string", enum: [...GITHUB_KINDS] } },
     ["kind"],
+  ),
+  fn(
+    "github_comment",
+    "Post a comment on a GitHub issue or pull request. The owner is asked first at Ask and Auto.",
+    {
+      kind: { type: "string", enum: ["pr", "issue"] },
+      repo: { type: "string", description: "owner/name, such as octo/app" },
+      number: { type: "number", description: "The issue or pull request number" },
+      body: { type: "string", description: "The comment text" },
+    },
+    ["kind", "repo", "number", "body"],
+  ),
+  fn(
+    "github_pr_create",
+    "Open a new GitHub pull request from a branch that already exists on GitHub. The owner is asked first at Ask and Auto.",
+    {
+      repo: { type: "string", description: "owner/name, such as octo/app" },
+      base: { type: "string", description: "Branch to merge into, such as main" },
+      head: { type: "string", description: "Branch that holds the change" },
+      title: { type: "string" },
+      body: { type: "string", description: "Pull request description" },
+    },
+    ["repo", "base", "head", "title", "body"],
+  ),
+  fn(
+    "linear_issues",
+    "List or search Linear issues using the owner's Personal API key.",
+    {
+      query: { type: "string", description: "Optional search query" },
+      limit: { type: "number", description: "How many to return (1-20, default 10)" },
+    },
+  ),
+  fn(
+    "linear_create_issue",
+    "Create a new Linear issue. The owner is asked first at Ask and Auto.",
+    {
+      title: { type: "string" },
+      description: { type: "string" },
+      teamId: { type: "string", description: "Optional Linear team ID (defaults to first team)" },
+    },
+    ["title"],
+  ),
+  fn(
+    "linear_comment",
+    "Post a comment on a Linear issue. The owner is asked first at Ask and Auto.",
+    {
+      issueId: { type: "string", description: "Linear issue ID" },
+      body: { type: "string" },
+    },
+    ["issueId", "body"],
+  ),
+  fn(
+    "notion_search",
+    "Search Notion pages and databases accessible to the owner's integration.",
+    {
+      query: { type: "string" },
+      limit: { type: "number", description: "How many to return (1-20, default 10)" },
+    },
+  ),
+  fn(
+    "notion_read_page",
+    "Read the plain text blocks of a Notion page.",
+    {
+      pageId: { type: "string" },
+    },
+    ["pageId"],
+  ),
+  fn(
+    "notion_append_page",
+    "Append a paragraph to a Notion page. The owner is asked first at Ask and Auto.",
+    {
+      pageId: { type: "string" },
+      text: { type: "string" },
+    },
+    ["pageId", "text"],
+  ),
+  fn(
+    "mcp_http_list_tools",
+    "List tools on a configured remote Streamable HTTP MCP server (with OAuth token if connected).",
+    {
+      server: { type: "string", description: "Server name under mcpServers in connectors.json" },
+    },
+    ["server"],
+  ),
+  fn(
+    "mcp_http_call",
+    "Call a tool on a configured remote Streamable HTTP MCP server. The owner is asked first at Ask and Auto.",
+    {
+      server: { type: "string", description: "Server name under mcpServers in connectors.json" },
+      tool: { type: "string", description: "Remote MCP tool name" },
+      arguments: { type: "object", description: "JSON arguments for the tool" },
+    },
+    ["server", "tool"],
   ),
 ];
 
@@ -162,6 +275,26 @@ async function dispatch(
       return calendarAdd(args, deps, settings);
     case "github_items":
       return githubItems(args, deps);
+    case "github_comment":
+      return githubComment(args, deps);
+    case "github_pr_create":
+      return githubPrCreate(args, deps);
+    case "linear_issues":
+      return linearIssuesTool(args, deps, settings);
+    case "linear_create_issue":
+      return linearCreateTool(args, deps, settings);
+    case "linear_comment":
+      return linearCommentTool(args, deps, settings);
+    case "notion_search":
+      return notionSearchTool(args, deps, settings);
+    case "notion_read_page":
+      return notionReadTool(args, deps, settings);
+    case "notion_append_page":
+      return notionAppendTool(args, deps, settings);
+    case "mcp_http_list_tools":
+      return mcpHttpListTools(args, deps, settings);
+    case "mcp_http_call":
+      return mcpHttpCallTool(args, deps, settings);
     default:
       return "Unknown connector tool.";
   }
@@ -195,6 +328,17 @@ async function gmailTool(
   return hits.map((h) => `- ${h.date} · ${h.from} · ${h.subject}\n  ${h.snippet}`).join("\n");
 }
 
+/** The sync sidecar Continuum writes next to its export: "<file>.ics.meta.json". Undefined when missing. */
+function readContinuumMeta(icsPath: string): string | undefined {
+  const file = `${icsPath}.meta.json`;
+  try {
+    if (statSync(file).size > 4096) return undefined;
+    return readFileSync(file, "utf8");
+  } catch {
+    return undefined;
+  }
+}
+
 function readContinuum(icsPath: string): IcsEvent[] {
   const size = statSync(icsPath).size;
   if (size > CONTINUUM_MAX_BYTES) throw new Error("the Continuum calendar file is too large");
@@ -215,7 +359,7 @@ async function calendarEvents(
   const googleToken = settingText(settings, "calendar", "accessToken");
   const icsPath = settingText(settings, "continuum", "icsPath");
 
-  if (want !== "continuum" && googleToken) {
+  if ((!want || want === "google") && googleToken) {
     const evs = await calendarListEvents(
       googleToken,
       new Date(from).toISOString(),
@@ -224,24 +368,50 @@ async function calendarEvents(
     );
     for (const e of evs) rows.push(eventRow(e, "google"));
   }
-  if (want !== "google" && icsPath) {
-    for (const e of eventsBetween(readContinuum(icsPath), from, to))
-      rows.push(eventRow(e, "continuum"));
+  let note: string | undefined;
+  if ((!want || want === "continuum") && icsPath) {
+    const evs = eventsBetween(expandIcsEvents(readContinuum(icsPath), from, to), from, to);
+    for (const e of evs) rows.push(eventRow(e, "continuum"));
+    note = syncNote(readContinuumMeta(icsPath), now);
   }
+  const tbCalFiles =
+    !want || want === "thunderbird"
+      ? thunderbirdCalendarFiles({ profileDir: settingText(settings, "thunderbird", "profileDir") })
+      : [];
+  for (const calFile of tbCalFiles) {
+    try {
+      const evs = eventsBetween(expandIcsEvents(readContinuum(calFile), from, to), from, to);
+      for (const e of evs) rows.push(eventRow(e, "thunderbird"));
+    } catch {
+      // ignore unreadable Thunderbird .ics cache
+    }
+  }
+  const tbSqliteEvs =
+    !want || want === "thunderbird"
+      ? await thunderbirdSqliteEvents({
+          profileDir: settingText(settings, "thunderbird", "profileDir"),
+          fromMs: from,
+          toMs: to,
+        })
+      : [];
+  for (const e of tbSqliteEvs) rows.push(eventRow(e, "thunderbird"));
+  const tail = note ? `\n${note}` : "";
   if (rows.length === 0) {
     if (want === "google" && !googleToken)
       return "Google Calendar is not connected. Add calendar.accessToken to connectors.json.";
     if (want === "continuum" && !icsPath)
       return "Continuum Calendar is not set up. Add continuum.icsPath to connectors.json.";
-    if (!googleToken && !icsPath) {
-      return "No calendar is connected. Add calendar.accessToken (Google) or continuum.icsPath to connectors.json.";
+    if (want === "thunderbird" && tbCalFiles.length === 0 && tbSqliteEvs.length === 0)
+      return "No Thunderbird calendar events were found for this window.";
+    if (!googleToken && !icsPath && tbCalFiles.length === 0) {
+      return "No calendar is connected. Add calendar.accessToken (Google), continuum.icsPath, or thunderbird.profileDir to connectors.json.";
     }
-    return `No events in the next ${days} day(s).`;
+    return `No events in the next ${days} day(s).${tail}`;
   }
-  return rows.join("\n");
+  return rows.join("\n") + tail;
 }
 
-function eventRow(e: IcsEvent, source: string): string {
+function eventRow(e: { summary: string; start: string; end: string; location?: string }, source: string): string {
   const where = e.location ? ` (${e.location})` : "";
   return `- ${e.start} to ${e.end} · ${e.summary}${where} [${source}]`;
 }
@@ -280,4 +450,223 @@ async function githubItems(args: Record<string, unknown>, deps: ConnectorDeps): 
   if (out.status !== "done") return out.status === "error" ? out.message : "Held for approval.";
   if (out.value.length === 0) return "Nothing here.";
   return out.value.map((i) => `- #${i.number} ${i.title} (${i.repo}) ${i.url}`).join("\n");
+}
+
+/**
+ * Runs one GitHub write the owner has already approved. pool-runtime asks at Ask and Auto before the tool
+ * runs, and Turbo runs without asking, so the connector's own hold is cleared here in the same call.
+ */
+async function githubWrite(
+  deps: ConnectorDeps,
+  start: (gh: GithubConnector) => Promise<GithubOutcome<string>>,
+  done: (url: string) => string,
+): Promise<string> {
+  const gh = new GithubConnector(deps.githubRunner ? { runner: deps.githubRunner } : {});
+  const held = await start(gh);
+  if (held.status !== "held") return held.status === "error" ? held.message : "Not run.";
+  const out = await gh.approve(held.id);
+  if (out.status === "error") return out.message;
+  if (out.status !== "done") return "Held for approval.";
+  return done(typeof out.value === "string" ? out.value.trim() : "");
+}
+
+async function githubComment(args: Record<string, unknown>, deps: ConnectorDeps): Promise<string> {
+  const kind = text(args, "kind");
+  if (kind !== "pr" && kind !== "issue") return "kind must be pr or issue.";
+  return githubWrite(
+    deps,
+    (gh) =>
+      gh.comment({
+        kind,
+        repo: text(args, "repo"),
+        number: Number(args.number),
+        body: String(args.body ?? ""),
+      }),
+    (url) => (url ? `Comment posted: ${url}` : "Comment posted."),
+  );
+}
+
+async function githubPrCreate(args: Record<string, unknown>, deps: ConnectorDeps): Promise<string> {
+  return githubWrite(
+    deps,
+    (gh) =>
+      gh.openPr({
+        repo: text(args, "repo"),
+        base: text(args, "base"),
+        head: text(args, "head"),
+        title: text(args, "title"),
+        body: String(args.body ?? ""),
+      }),
+    (url) => (url ? `Pull request opened: ${url}` : "Pull request opened."),
+  );
+}
+
+function linearApiKey(settings: ConnectorSettings): string | undefined {
+  return settingText(settings, "linear", "apiKey") || process.env.LINEAR_API_KEY?.trim() || undefined;
+}
+
+async function linearIssuesTool(
+  args: Record<string, unknown>,
+  deps: ConnectorDeps,
+  settings: ConnectorSettings,
+): Promise<string> {
+  const apiKey = linearApiKey(settings);
+  if (!apiKey) return "Linear is not connected. Add linear.apiKey to connectors.json (or LINEAR_API_KEY).";
+  const issues = await linearListIssues({
+    apiKey,
+    query: text(args, "query") || undefined,
+    limit: limitOf(args.limit),
+    fetch: deps.fetch,
+  });
+  if (issues.length === 0) return "No matching Linear issues.";
+  return issues.map((i) => `- [${i.identifier}] ${i.title} (${i.state}) · ${i.url}`).join("\n");
+}
+
+async function linearCreateTool(
+  args: Record<string, unknown>,
+  deps: ConnectorDeps,
+  settings: ConnectorSettings,
+): Promise<string> {
+  const apiKey = linearApiKey(settings);
+  if (!apiKey) return "Linear is not connected. Add linear.apiKey to connectors.json (or LINEAR_API_KEY).";
+  const created = await linearCreateIssue({
+    apiKey,
+    title: text(args, "title"),
+    description: text(args, "description") || undefined,
+    teamId: text(args, "teamId") || undefined,
+    fetch: deps.fetch,
+  });
+  return `Created ${created.identifier}: ${created.title} (${created.url})`;
+}
+
+async function linearCommentTool(
+  args: Record<string, unknown>,
+  deps: ConnectorDeps,
+  settings: ConnectorSettings,
+): Promise<string> {
+  const apiKey = linearApiKey(settings);
+  if (!apiKey) return "Linear is not connected. Add linear.apiKey to connectors.json (or LINEAR_API_KEY).";
+  const out = await linearCommentIssue({
+    apiKey,
+    issueId: text(args, "issueId"),
+    body: String(args.body ?? ""),
+    fetch: deps.fetch,
+  });
+  return `Linear comment posted (${out.id}).`;
+}
+
+function notionToken(settings: ConnectorSettings): string | undefined {
+  return settingText(settings, "notion", "token") || process.env.NOTION_TOKEN?.trim() || undefined;
+}
+
+async function notionSearchTool(
+  args: Record<string, unknown>,
+  deps: ConnectorDeps,
+  settings: ConnectorSettings,
+): Promise<string> {
+  const token = notionToken(settings);
+  if (!token) return "Notion is not connected. Add notion.token to connectors.json (or NOTION_TOKEN).";
+  const hits = await notionSearch({
+    token,
+    query: text(args, "query") || undefined,
+    limit: limitOf(args.limit),
+    fetch: deps.fetch,
+  });
+  if (hits.length === 0) return "No matching Notion pages.";
+  return hits.map((h) => `- ${h.title} (${h.object}, id: ${h.id}) · ${h.url}`).join("\n");
+}
+
+async function notionReadTool(
+  args: Record<string, unknown>,
+  deps: ConnectorDeps,
+  settings: ConnectorSettings,
+): Promise<string> {
+  const token = notionToken(settings);
+  if (!token) return "Notion is not connected. Add notion.token to connectors.json (or NOTION_TOKEN).";
+  const body = await notionReadPage({ token, pageId: text(args, "pageId"), fetch: deps.fetch });
+  return body || "(empty Notion page)";
+}
+
+async function notionAppendTool(
+  args: Record<string, unknown>,
+  deps: ConnectorDeps,
+  settings: ConnectorSettings,
+): Promise<string> {
+  const token = notionToken(settings);
+  if (!token) return "Notion is not connected. Add notion.token to connectors.json (or NOTION_TOKEN).";
+  const out = await notionAppendPage({
+    token,
+    pageId: text(args, "pageId"),
+    text: String(args.text ?? ""),
+    fetch: deps.fetch,
+  });
+  return `Appended ${out.blockCount} block(s) to Notion page.`;
+}
+
+async function resolveMcpServerAuth(
+  serverName: string,
+  settings: ConnectorSettings,
+  fetchFn?: FetchFn,
+): Promise<{ url: string; token?: string } | string> {
+  const servers = settings.mcpServers as Record<string, { url?: string; token?: string }> | undefined;
+  const entry = servers?.[serverName];
+  const url = typeof entry?.url === "string" ? entry.url.trim() : "";
+  if (!url) {
+    return `Remote MCP server '${serverName}' is not configured. Add mcpServers.${serverName}.url to connectors.json.`;
+  }
+  const staticToken = typeof entry?.token === "string" ? entry.token.trim() : "";
+  if (staticToken) return { url, token: staticToken };
+  const stored = readMcpOAuthTokens()[serverName];
+  if (!stored) return { url };
+  if (stored.expiresAt && stored.expiresAt < Date.now() + 60_000 && stored.refreshToken) {
+    const refreshed = await refreshMcpToken(stored, fetchFn);
+    if (refreshed) {
+      saveMcpOAuthToken(serverName, refreshed);
+      return { url, token: refreshed.accessToken };
+    }
+  }
+  return { url, token: stored.accessToken };
+}
+
+async function mcpHttpListTools(
+  args: Record<string, unknown>,
+  deps: ConnectorDeps,
+  settings: ConnectorSettings,
+): Promise<string> {
+  const server = text(args, "server");
+  const resolved = await resolveMcpServerAuth(server, settings, deps.fetch);
+  if (typeof resolved === "string") return resolved;
+  const res = await callMcpStreamableHttp<{ tools?: Array<{ name: string; description?: string }> }>({
+    url: resolved.url,
+    method: "tools/list",
+    token: resolved.token,
+    fetch: deps.fetch,
+  });
+  const tools = res.tools || [];
+  if (tools.length === 0) return `No tools exposed by ${server}.`;
+  return tools.map((t) => `- ${t.name}${t.description ? `: ${t.description}` : ""}`).join("\n");
+}
+
+async function mcpHttpCallTool(
+  args: Record<string, unknown>,
+  deps: ConnectorDeps,
+  settings: ConnectorSettings,
+): Promise<string> {
+  const server = text(args, "server");
+  const tool = text(args, "tool");
+  const resolved = await resolveMcpServerAuth(server, settings, deps.fetch);
+  if (typeof resolved === "string") return resolved;
+  const toolArgs =
+    args.arguments && typeof args.arguments === "object" && !Array.isArray(args.arguments)
+      ? (args.arguments as Record<string, unknown>)
+      : {};
+  const res = await callMcpStreamableHttp<{ content?: Array<{ text?: string }> }>({
+    url: resolved.url,
+    method: "tools/call",
+    params: { name: tool, arguments: toolArgs },
+    token: resolved.token,
+    fetch: deps.fetch,
+  });
+  const txt = (res.content || []).map((c) => c.text || "").filter(Boolean).join("\n");
+  return txt || JSON.stringify(res);
 }

@@ -31,7 +31,7 @@ A person on the phone opens Images, types a prompt and taps Generate. The host o
   };
   ```
 
-- `EngineInfo.ops` is a subset of `generate`, `img2img`, `inpaint`, `upscale`. `contentModes` is `["safe"]` or `["safe", "unrestricted"]`. Schemas are zod in `packages/protocol/`, next to `PoolSchema` and `ModelCardSchema`.
+- `EngineInfo.ops` is a subset of `generate`, `img2img`, `inpaint`, `upscale`, `style`. `contentModes` is `["safe"]` or `["safe", "unrestricted"]`. Schemas are zod in `packages/protocol/`, next to `PoolSchema` and `ModelCardSchema`.
 - First adapters: ComfyUI and the Automatic1111/Forge web API for local engines, and one OpenAI-style images endpoint for cloud engines reached through the existing pool. Cloud keys use the existing `keyRef` indirection. No key is stored in an engine record or sent to the phone.
 - Discovery: the host checks the usual local ports for known engines and lists what answers. The user can add an address by hand. Nothing is installed or started for them, except the model files the user asks for on the Models sheet (DECISIONS I83-4, I83-5).
 - An image pool is a named, ordered group of engines with a strategy: `first-healthy`, `cheapest`, `fastest` or `spread` (split a batch). Built-in pools: This computer, Draft (fast engines), and Unrestricted (only engines that allow it).
@@ -44,7 +44,8 @@ A person on the phone opens Images, types a prompt and taps Generate. The host o
   2. Mode gate: in Unrestricted, only engines whose `contentModes` include it are candidates. In practice that is local engines. A cloud engine counts only if its terms allow it and the user has marked it.
   3. Safe mode on a local engine uses the prompt check plus the engine's own safety checker where it has one.
 - No silent switch between modes. A Safe refusal never reroutes to an Unrestricted engine. Fallback, pools and Auto only move between engines allowed in the current mode.
-- An image made in Unrestricted mode is never uploaded to a Safe-only engine as input (img2img, inpaint, upscale). This also binds each step of a pipeline.
+- An image made in Unrestricted mode is never uploaded to a Safe-only engine as input (img2img, style, inpaint, upscale). This also binds each step of a pipeline.
+- A style reference (`op: style`) takes a stored picture and matches its look in a new image. It has no strength: the prompt still sets the content. Only ComfyUI declares the op, and only when a Flux checkpoint, `flux1-redux-dev.safetensors` and `sigclip_vision_patch14_384.safetensors` are installed. A style run needs a Flux checkpoint and never falls back to another engine. A recipe cannot take a style step yet.
 - Unrestricted results stay on the host and reach the phone only over the sealed control channel. Thumbnails are blurred in the gallery until tapped. Notifications and the lock screen say only "Image ready", following the existing lock-screen rule in `www/notify-text.js`.
 
 ### 4. Auto mode (`packages/router/`, `packages/ledger/`)

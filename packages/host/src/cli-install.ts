@@ -1,5 +1,5 @@
 import { CLI_CATALOG, type CliCatalogEntry, type CliToolId } from "./cli-setup-catalog.js";
-import type { CliToolStatus } from "./cli-setup.js";
+import { versionAtLeast, type CliToolStatus } from "./cli-setup.js";
 
 /**
  * The "Install all" plan and its runner. Each step is checked by the computer after it runs, so a
@@ -129,6 +129,14 @@ async function runOne(
   if (step.kind === "sign-in") {
     const status = await deps.probe(entry.id);
     if (!status.installed) return report(emit, step, false, "Install it first.");
+    if (entry.minVersion && !versionAtLeast(status.version, entry.minVersion)) {
+      return report(
+        emit,
+        step,
+        false,
+        `Update ${entry.name} to ${entry.minVersion} or newer, then try again.`,
+      );
+    }
     if (await deps.isSignedIn(entry, status)) return report(emit, step, true, "Already signed in.");
     const opened = await deps.openSignIn(entry, status);
     if (!opened.opened) return report(emit, step, false, opened.message);

@@ -15,6 +15,8 @@ export interface ChatMemoryRow {
   ts: number;
   model?: string | undefined;
   effort?: string | undefined;
+  /** The agent's id for the reply's last message. Set only on replies a chat can branch from. */
+  messageId?: string | undefined;
 }
 
 export interface ChatMemoryState {

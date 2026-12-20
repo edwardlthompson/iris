@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -22,9 +22,14 @@ const ESCALATION_LADDER = [
   "venice/deepseek-v4-pro",
   "venice/gemini-4-neon",
   "venice/claude-sonnet-5-5",
+  "venice/claude-opus-4-6",
+  "venice/claude-sonnet-4-6",
+  "venice/openai-gpt-5-4",
+  "venice/qwen3-coder-480b-a35b-instruct",
+  "venice/deepseek-v3.2",
 ];
 
-function irisDir(): string {
+export function irisDir(): string {
   return process.env.IRIS_HOME || join(homedir(), ".iris");
 }
 
@@ -71,6 +76,8 @@ export async function buildRepoContext(root = lockedRepo().path): Promise<string
       /* ignore */
     }
   }
+  const claudeRules = claudeRulesExcerpt(absRoot);
+  if (claudeRules) parts.push(claudeRules);
   const mem = readRepoMemory(absRoot);
   if (mem) parts.push(`Saved project memory:\n${mem}`);
   const profiles = readAgentProfiles({ repoRoot: absRoot });
@@ -90,6 +97,49 @@ export async function buildRepoContext(root = lockedRepo().path): Promise<string
   if (scopedRules) parts.push(`Scoped workspace rules (.iris/rules/*.mdc):\n${scopedRules}`);
   const ideFlow = await readIdeFlowContext().catch(() => "");
   if (ideFlow) parts.push(`Active IDE flow:\n${ideFlow}`);
+  return parts.join("\n\n");
+}
+
+/** Each Claude rule file is cut to this many characters, and the whole excerpt to CLAUDE_RULES_BUDGET (A-063). */
+const CLAUDE_RULE_CHARS = 2400;
+const CLAUDE_RULES_BUDGET = 6000;
+
+/**
+ * The rules a Claude Code repo keeps: CLAUDE.md, then the markdown files in .claude/rules, in name order (A-063).
+ * Each file is cut to CLAUDE_RULE_CHARS, and the excerpt stops at CLAUDE_RULES_BUDGET.
+ */
+export function claudeRulesExcerpt(absRoot: string): string {
+  const parts: string[] = [];
+  let budget = CLAUDE_RULES_BUDGET;
+  // The label, the colon and the separator after the part count against the budget too.
+  const add = (label: string, text: string) => {
+    const room = Math.min(CLAUDE_RULE_CHARS, budget - label.length - 6);
+    const cut = room > 0 ? text.trim().slice(0, room) : "";
+    if (!cut) return;
+    parts.push(`${label}:\n${cut}`);
+    budget -= label.length + cut.length + 6;
+  };
+  try {
+    const claudePath = join(absRoot, "CLAUDE.md");
+    if (existsSync(claudePath)) add("Repo rules (CLAUDE.md excerpt)", readFileSync(claudePath, "utf8"));
+  } catch {
+    /* ignore an unreadable file */
+  }
+  try {
+    const rulesDir = join(absRoot, ".claude", "rules");
+    if (existsSync(rulesDir)) {
+      const names = readdirSync(rulesDir)
+        .filter((n) => n.toLowerCase().endsWith(".md"))
+        .sort()
+        .slice(0, 20);
+      for (const name of names) {
+        if (budget <= 0) break;
+        add(`Repo rule (.claude/rules/${name})`, readFileSync(join(rulesDir, name), "utf8"));
+      }
+    }
+  } catch {
+    /* ignore an unreadable folder */
+  }
   return parts.join("\n\n");
 }
 

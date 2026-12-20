@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   openText,
+  pairFailureMessage,
   pairOver,
   pairReply,
   proofFor,
@@ -137,7 +138,7 @@ describe("pairing handshake on a socket", () => {
     const pending = pairOver(raw, { token }, 1000);
     raw.emit("message", challenge);
     raw.emit("message", { data: JSON.stringify({ type: "paired", token: "x" }) });
-    await expect(pending).resolves.toBeNull();
+    await expect(pending).resolves.toEqual({ failed: "bad_reply" });
     expect(raw.closed).toBe(true);
   });
 
@@ -146,7 +147,7 @@ describe("pairing handshake on a socket", () => {
     const pending = pairOver(raw, { token }, 1000);
     raw.emit("message", challenge);
     raw.emit("message", { data: JSON.stringify({ type: "error", reason: "proof_mismatch" }) });
-    await expect(pending).resolves.toBeNull();
+    await expect(pending).resolves.toEqual({ failed: "proof_mismatch" });
     expect(raw.closed).toBe(true);
   });
 
@@ -155,23 +156,42 @@ describe("pairing handshake on a socket", () => {
     const pending = pairOver(raw, { token }, 1000);
     raw.emit("message", challenge);
     raw.emit("message", { data: new Uint8Array(64).fill(7).buffer });
-    await expect(pending).resolves.toBeNull();
+    await expect(pending).resolves.toEqual({ failed: "bad_frame" });
 
     const other = new FakeSocket();
     const badNonce = pairOver(other, { token }, 1000);
     other.emit("message", { data: JSON.stringify({ type: "challenge", nonce: "not-hex" }) });
-    await expect(badNonce).resolves.toBeNull();
+    await expect(badNonce).resolves.toEqual({ failed: "bad_challenge" });
   });
 
   it("gives up when the host says nothing in time, or the socket closes first", async () => {
     const slow = new FakeSocket();
-    await expect(pairOver(slow, { token }, 20)).resolves.toBeNull();
+    await expect(pairOver(slow, { token }, 20)).resolves.toEqual({ failed: "timeout" });
     expect(slow.closed).toBe(true);
 
     const dropped = new FakeSocket();
     const pending = pairOver(dropped, { token }, 1000);
     dropped.emit("close", {});
-    await expect(pending).resolves.toBeNull();
+    await expect(pending).resolves.toEqual({ failed: "closed" });
+  });
+
+  it("keeps the reason a host gives for turning the phone away, so a busy host is not reported as a rejection", async () => {
+    const raw = new FakeSocket();
+    const pending = pairOver(raw, { code: "123456" }, 1000);
+    raw.emit("message", { data: JSON.stringify({ type: "error", reason: "too_many_pending" }) });
+    await expect(pending).resolves.toEqual({ failed: "too_many_pending" });
+    expect(raw.closed).toBe(true);
+  });
+});
+
+describe("pairing failure words", () => {
+  it("tells a busy host, a slow host and a code sent through the tunnel apart from a rejection", () => {
+    expect(pairFailureMessage("too_many_pending")).toMatch(/busy/);
+    expect(pairFailureMessage("timeout")).toMatch(/did not answer/);
+    expect(pairFailureMessage("code_needs_lan")).toMatch(/home network/);
+    expect(pairFailureMessage("fingerprint_mismatch")).toBe(
+      "Pairing rejected by host. Check the 6-digit code and host URL.",
+    );
   });
 });
 

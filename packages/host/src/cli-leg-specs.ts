@@ -41,7 +41,10 @@ export function antigravitySpec(command: string): CliLegSpec {
     command,
     args: ["acp"],
     authMethodId: null,
-    modeFor: (level) => (level === "ask" || level === "ultra" ? "plan" : "default"),
+    // Antigravity's modes (probed over ACP on 1.5.30): default = "Ask before edits and commands", accept-edits,
+    // auto, plan. Turbo must not use default, or the CLI asks before every edit even though Iris allows them.
+    modeFor: (level) =>
+      level === "ask" || level === "ultra" ? "plan" : level === "turbo" ? "auto" : "accept-edits",
     limits: {
       ask: "Plan mode: reads run and edits are refused. Shell commands still ask your phone.",
       ultra:

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node
 import { homedir } from "node:os";
 import { basename, delimiter, join } from "node:path";
 import { promisify } from "node:util";
-import { lockedRepo, type RepoLock } from "./workspace-lock.js";
+import { lockedRepo, recentRepoPaths, setLockedRepo, type RepoLock } from "./workspace-lock.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -18,7 +18,7 @@ export type RepoRow = {
 
 /** The catalog changes when repos are cloned, not on every tap. Five minutes is plenty. */
 export const REPO_CATALOG_TTL_MS = 5 * 60 * 1000;
-export const REPO_CATALOG_MAX_ROWS = 40;
+export const REPO_CATALOG_MAX_ROWS = 120;
 
 /** Branch name from a `.git/HEAD` file body, or null for a detached HEAD. Pure. */
 export function branchFromHead(head: string): string | null {
@@ -63,6 +63,9 @@ export function parseRepoRoots(raw: string | undefined): string[] {
 function scanParents(lock: RepoLock): string[] {
   return [
     join(lock.path, ".."),
+    homedir(),
+    join(homedir(), "Documents", "GitHub"),
+    join(homedir(), "GitHub"),
     join(homedir(), "Argus Runner"),
     join(homedir(), "source"),
     join(homedir(), "repos"),
@@ -88,6 +91,9 @@ async function localRoots(lock: RepoLock): Promise<RepoRow[]> {
   };
   const root = await gitRoot(lock.path);
   if (root) add(root, readBranch(root));
+  for (const recent of recentRepoPaths()) {
+    if (existsSync(join(recent, ".git"))) add(recent, readBranch(recent));
+  }
   for (const parent of scanParents(lock)) {
     if (!existsSync(parent)) continue;
     let names: string[] = [];
@@ -215,4 +221,62 @@ export async function listRepoCatalog(lock: RepoLock = lockedRepo()): Promise<Re
 /** Drop the cache, e.g. after a clone or a repo lock change. */
 export function invalidateRepoCatalog(): void {
   cache = null;
+}
+
+/** Default folder for cloning/creating new repos (GitHub Desktop's ~/Documents/GitHub if present). */
+export function defaultCloneParent(): string {
+  const override = (process.env.IRIS_CLONE_ROOT || "").trim();
+  if (override) return override;
+  const ghDesktop = join(homedir(), "Documents", "GitHub");
+  if (existsSync(ghDesktop)) return ghDesktop;
+  return homedir();
+}
+
+/** Full-clone a GitHub repo locally into defaultCloneParent() and lock Iris to it. */
+export async function cloneGithubRepo(slug: string): Promise<RepoLock> {
+  const clean = String(slug || "").trim();
+  if (!/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(clean)) {
+    throw new Error("Invalid GitHub repo slug (expected owner/name)");
+  }
+  const name = clean.split("/")[1]!;
+  const parent = defaultCloneParent();
+  mkdirSync(parent, { recursive: true });
+  const dir = join(parent, name);
+  if (!existsSync(join(dir, ".git"))) {
+    await execFileAsync("gh", ["repo", "clone", clean, dir], {
+      windowsHide: true,
+      timeout: 180_000,
+    });
+  }
+  invalidateRepoCatalog();
+  return setLockedRepo(dir);
+}
+
+/** Create a new GitHub repo, initialize & clone it into defaultCloneParent(), and lock Iris to it. */
+export async function createAndCloneRepo(opts: {
+  name: string;
+  description?: string;
+  isPrivate?: boolean;
+}): Promise<RepoLock> {
+  const name = String(opts.name || "").trim();
+  if (!/^[A-Za-z0-9._-]{1,100}$/.test(name)) {
+    throw new Error("Invalid repository name (use letters, numbers, -, _, or .)");
+  }
+  const parent = defaultCloneParent();
+  mkdirSync(parent, { recursive: true });
+  const dir = join(parent, name);
+  if (existsSync(dir)) {
+    throw new Error(`Folder already exists: ${dir}`);
+  }
+  const visibility = opts.isPrivate === false ? "--public" : "--private";
+  const args = ["repo", "create", name, visibility, "--add-readme", "--clone"];
+  const desc = String(opts.description || "").trim();
+  if (desc) args.push("--description", desc);
+  await execFileAsync("gh", args, {
+    cwd: parent,
+    windowsHide: true,
+    timeout: 60_000,
+  });
+  invalidateRepoCatalog();
+  return setLockedRepo(dir);
 }

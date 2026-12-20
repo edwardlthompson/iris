@@ -13,6 +13,7 @@ import {
   agentStreamItems,
   revealQueue,
   setHostBusy,
+  setInstantReveal,
   setStreamFilter,
   showAllThoughts,
   tokensPart,
@@ -133,6 +134,7 @@ describe("agent stream", () => {
   it("marks failed results and shows every line of them, none held back", () => {
     const text = Array.from({ length: 10 }, (_, i) => `line${i + 1}`).join("\n");
     applyAgentEvents([{ kind: "result", ok: false, text, at }]);
+    typeOut();
     const html = renderStreamItem(agentStreamItems()[0]);
     expect(html).toContain("as-res err");
     expect(html).toContain("line9");
@@ -143,6 +145,7 @@ describe("agent stream", () => {
   it("keeps a 5,000-line result whole, down to its last line", () => {
     const text = Array.from({ length: 5000 }, (_, i) => `row ${i + 1}`).join("\n");
     applyAgentEvents([{ kind: "result", ok: true, text, at }]);
+    showAllThoughts();
     const html = renderStreamItem(agentStreamItems()[0]);
     expect(html).toContain("row 5000");
     expect(html).not.toContain("more line");
@@ -459,11 +462,52 @@ describe("agent stream filter", () => {
     expect(visibleItems().map((it) => it.kind)).toEqual(["tool", "result", "edit"]);
   });
 
+  it("types a live tool and result action out slowly, holding later items until done", () => {
+    applyAgentEvents([
+      { kind: "tool", verb: "running", target: "npm run test:unit", name: "Bash", at },
+      { kind: "result", ok: true, text: "All tests passed", at },
+      { kind: "end", stopReason: "submitted", at },
+    ]);
+    const [tool, res] = agentStreamItems();
+    expect(tool.shown).toBe(0);
+    expect(res.shown).toBe(0);
+    expect(visibleItems().map((it) => it.kind)).toEqual(["tool"]);
+    expect(agentRevealPending()).toBe(true);
+
+    advanceAgentReveal(100);
+    expect(tool.shown).toBeGreaterThan(0);
+    expect(tool.shown).toBeLessThan("npm run test:unit".length);
+    expect(visibleItems().map((it) => it.kind)).toEqual(["tool"]);
+
+    for (let i = 0; i < 60 && visibleItems().length < 2; i++) advanceAgentReveal(16);
+    expect(visibleItems().map((it) => it.kind)).toEqual(["tool", "result"]);
+
+    typeOut();
+    expect(visibleItems().map((it) => it.kind)).toEqual(["tool", "result", "end"]);
+    expect(renderStreamItem(res)).toContain("All tests passed");
+  });
+
+  it("shows live thoughts and actions immediately when instant reveal is enabled", () => {
+    setInstantReveal(true);
+    try {
+      applyAgentEvents([
+        { kind: "thought", part: "text", text: "Checking build", at },
+        { kind: "tool", verb: "running", target: "npm test", name: "Bash", at },
+        { kind: "result", ok: true, text: "Passed", at },
+      ]);
+      expect(agentRevealPending()).toBe(false);
+      expect(visibleItems().map((it) => it.kind)).toEqual(["thought", "tool", "result"]);
+    } finally {
+      setInstantReveal(false);
+    }
+  });
+
   it("shows every item again when the filter is cleared", () => {
     applyAgentEvents([
       { kind: "tool", verb: "reading", target: "a.ts", name: "Read", at },
       { kind: "end", stopReason: "submitted", at },
     ]);
+    typeOut();
     setStreamFilter([]);
     expect(visibleItems()).toHaveLength(0);
     setStreamFilter(null);

@@ -47,6 +47,29 @@ export function engineAllowsMode(engine: EngineInfo, mode: ImageContentMode): bo
   return engine.kind === "local" || engine.userMarkedUnrestricted;
 }
 
+/**
+ * A prompt that asks for adult sexual content. Restricted engines refuse these, and only Unrestricted engines render them.
+ * Minors and real people are not judged here: checkImagePrompt blocks those in every mode first.
+ */
+export function isAdultPrompt(prompt: string): boolean {
+  return SEXUAL.test(prompt);
+}
+
+/**
+ * The content mode one picture is made in. Unrestricted must be switched on. A named engine keeps the Unrestricted
+ * mode that was asked for. Auto uses Unrestricted only for an adult prompt, so an ordinary prompt still gets the best
+ * Safe engine, and an adult prompt goes to an engine that renders it.
+ */
+export function resolveImageMode(input: {
+  unrestrictedOn: boolean;
+  engine: string;
+  prompt: string;
+}): ImageContentMode {
+  if (!input.unrestrictedOn) return "safe";
+  if (input.engine !== "auto") return "unrestricted";
+  return isAdultPrompt(input.prompt) ? "unrestricted" : "safe";
+}
+
 export type GateNeeds = {
   mode: ImageContentMode;
   op: ImageOp;

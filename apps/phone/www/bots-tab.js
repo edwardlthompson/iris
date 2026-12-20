@@ -4,26 +4,45 @@
  * with 1-thumb bot switcher pills, compact header + overflow sheet, and Voice Call overlay.
  */
 import { speakText, stopSpeaking, toggleBotMic } from "./bot-voice.js";
+import { joinDictation } from "./voice.js";
 import {
   BOT_TEMPLATES,
+  COMMUNITY_BOT_GALLERY,
   botSaveBundle,
   cronLabel,
+  decodeBotShareLink,
+  encodeBotShareLink,
   escHtml as esc,
   readRepoAccess,
   readSkillChoices,
   renderBotForm,
+  renderBotGalleryHtml,
   repoScopeForSave,
   routineInputFromForm,
   routinesPanelHtml,
 } from "./bots-tab-form.js";
-import { hydrateRichMedia, liveHtml, liveLabel, messageHtml } from "./bots-thread-html.js";
+import {
+  extractTemplateVars,
+  fillTemplateVars,
+  firstUnseenIndex,
+  formatBotThreadMarkdown,
+  hydrateRichMedia,
+  liveHtml,
+  liveLabel,
+  messageHtml,
+  precedingUserPrompt,
+  unseenDividerHtml,
+} from "./bots-thread-html.js";
+import { closeSheet, openSheet } from "./shell.js";
 import { openImagePreview } from "./image-preview.js";
 import { readPhoto } from "./photo-shrink.js";
 import { createVoiceOverlay } from "./bots-voice-overlay.js";
 import { botsDensitySwitchHtml, densityStorage, readBotsDensity, saveBotsDensity } from "./bots-density.js";
 import { botsBackStep } from "./back-nav.js";
 import { botTierRowsHtml } from "./bots-tier-checklist.js";
+import { bindLongPressCopy, copyText } from "./message-copy.js";
 import { syncSchedulePicker } from "./schedule-picker.js";
+import { composerKeyAction } from "./composer-keys.js";
 import { cleanDisabledTiers, toggleTier } from "./routing-tiers-model.js";
 import {
   dragWidth,
@@ -112,10 +131,15 @@ export function createBotsTab(rootEl, actions) {
   const threads = new Map();
   const filesByBot = new Map();
   let filesDrawerOpen = false;
+  let tempMode = false;
+  const prevSeenByBot = new Map();
   /** The reply each bot is writing now, shown in its thread until it is saved. */
   const liveByBot = new Map();
   /** Pictures picked for the next message to this bot. They go with the next send, and are then cleared. */
   let pendingPictures = [];
+  let pendingFiles = [];
+  let sourcesOnlyMode = false;
+  let deepResearchMode = false;
   let pendingSelectNew = false;
   let sortBy = (() => {
     try {
@@ -169,8 +193,11 @@ export function createBotsTab(rootEl, actions) {
           mode: bot.mode === "repo" ? "repo" : "chat",
           model: bot.model,
           approval: bot.approval || "ask",
-          replyTier: bot.replyTier || "balanced",
+          replyTier: bot.replyTier || "auto",
           webSearch: bot.webSearch !== false,
+          searchFocus: bot.searchFocus || "web",
+          folder: bot.folder || "",
+          pinned: Boolean(bot.pinned),
         },
         sched: s,
         cron: s?.cron || "",
@@ -203,8 +230,16 @@ export function createBotsTab(rootEl, actions) {
       `<button type="button" class="botsMoreItem" data-bt="edit">⚙ Bot settings</button>` +
       `<button type="button" class="botsMoreItem" data-bt="call">🎙 Call</button>` +
       `<button type="button" class="botsMoreItem" data-bt="voice">🔊 Auto-read replies: ${voiceMode ? "on" : "off"}</button>` +
+      `<button type="button" class="botsMoreItem" data-bt="toggleTemp">🕵 Temporary chat: ${tempMode ? "on" : "off"}</button>` +
+      `<button type="button" class="botsMoreItem" data-bt="togglePin">${bot.pinned ? "📌 Unpin bot" : "📌 Pin bot"}</button>` +
+      `<button type="button" class="botsMoreItem" data-bt="botMemory">🧠 Bot memory</button>` +
+      `<button type="button" class="botsMoreItem" data-bt="botSecrets">🔐 Bot secrets</button>` +
+      `<button type="button" class="botsMoreItem" data-bt="botKb">📚 Knowledge base</button>` +
+      `<button type="button" class="botsMoreItem" data-bt="audioOverview">🎧 Audio overview</button>` +
       `<button type="button" class="botsMoreItem" data-bt="toggleFiles">📁 Local files</button>` +
       (sched ? `<button type="button" class="botsMoreItem" data-bt="runNow">▶ Run scheduled task now</button>` : "") +
+      `<button type="button" class="botsMoreItem" data-bt="exportThread">📝 Export thread (.md)</button>` +
+      `<button type="button" class="botsMoreItem" data-bt="shareLink">🔗 Share bot link</button>` +
       `<button type="button" class="botsMoreItem" data-bt="export">⤓ Export bot JSON</button>` +
       `<button type="button" class="botsMoreItem danger" data-bt="del">🗑 Delete bot</button>` +
       `<button type="button" class="botsMoreItem" data-bt="closeMore">Cancel</button>` +
@@ -226,9 +261,15 @@ export function createBotsTab(rootEl, actions) {
     const highUsage = isHighBotUsage(botUsage);
     const modelInfo = ladderModels.find((m) => m.modelId === bot.model);
     const modelLabel = modelInfo ? `${modelInfo.name} (${modelInfo.score})` : bot.model || "Auto (best benchmark)";
+    const lastBotIdx = entries.reduce((acc, e, idx) => (e.role === "bot" && e.ok !== false ? idx : acc), -1);
+    const unseenAt = firstUnseenIndex(entries, prevSeenByBot.get(bot.id) || 0);
     const msgs = entries.length
       ? entries
-          .map((e, idx) => messageHtml(e, idx, bot, docImageUrls))
+          .map(
+            (e, idx) =>
+              (idx === unseenAt ? unseenDividerHtml() : "") +
+              messageHtml(e, idx, bot, docImageUrls, { isLatestBot: idx === lastBotIdx }),
+          )
           .join("")
       : `<p class="hint">Send a message below or tap <b>🎙 Call</b> for hands-free voice chat with <b>${esc(bot.name)}</b>.</p>`;
     // The reply being written takes the place of the "is thinking" line.
@@ -242,7 +283,7 @@ export function createBotsTab(rootEl, actions) {
     return (
       `<div class="botsHead">` +
       `<button type="button" class="botsBtn botsBackBtn" data-bt="back" aria-label="Back to bots">←</button>` +
-      `<div class="botsHeadMeta"><h3>${esc(bot.name)}</h3></div>` +
+      `<div class="botsHeadMeta"><h3>${esc(bot.name)}${tempMode ? ` <small class="botsTempTag">🕵 Temporary</small>` : ""}</h3></div>` +
       `<div class="botsHeadAct">` +
       `<button type="button" class="botsBtn botsMoreBtn${highUsage ? " high" : ""}" data-bt="more"` +
       ` title="Bot settings and actions" aria-label="Bot settings and actions">⚙</button>` +
@@ -250,30 +291,84 @@ export function createBotsTab(rootEl, actions) {
       `<div class="botsThread" id="botsThreadBody">${msgs}${thinking}</div>` +
       `<div class="botsPhotoStrip" id="botsPhotoStrip">${pictureStripHtml()}</div>` +
       `<form class="botsComposer" id="botsCompForm">` +
-      `<button type="button" class="botsMicBtn${micListening ? " live" : ""}" data-bt="mic" title="Voice input" aria-label="Voice input">🎤</button>` +
-      `<button type="button" class="botsPhotoBtn" data-bt="photo" title="Add picture" aria-label="Add picture">📷</button>` +
-      `<input id="botsCompInput" placeholder="Message ${esc(bot.name)}…" autocomplete="off">` +
+      `<textarea id="botsCompInput" rows="1" enterkeyhint="enter" placeholder="Message ${esc(bot.name)}…" autocomplete="off"></textarea>` +
+      `<div class="botsComposerActions">` +
+      `<button type="button" class="botsModePill${micListening ? " on live" : ""}" data-bt="mic" aria-pressed="${micListening ? "true" : "false"}" title="Voice dictation" aria-label="Voice dictation">🎙 ${micListening ? "Listening…" : "Dictate"}</button>` +
+      `<button type="button" class="botsModePill" data-bt="photo" title="Add picture" aria-label="Add picture">📷 Photo</button>` +
+      `<button type="button" class="botsModePill" data-bt="attachFile" title="Attach PDF, CSV, XLSX, or text file" aria-label="Attach file">📎 File</button>` +
+      `<button type="button" class="botsModePill${sourcesOnlyMode ? " on" : ""}" data-bt="toggleSourcesOnly" aria-pressed="${sourcesOnlyMode ? "true" : "false"}" title="Source binder: answer only from attached files & links">📚 Sources</button>` +
+      `<button type="button" class="botsModePill${deepResearchMode ? " on" : ""}" data-bt="toggleDeepResearch" aria-pressed="${deepResearchMode ? "true" : "false"}" title="Deep research: multi-step plan & cross-checks">🔬 Deep</button>` +
+      (busyBots.has(bot.id)
+        ? `<button type="button" class="botsStopBtn" id="botsStopBtn" data-bt="stop" aria-label="Stop reply">Stop</button>`
+        : "") +
       `<button type="submit" class="botsPrimaryBtn">Send</button>` +
+      `</div>` +
       `</form>` +
       `<input type="file" id="botsImgFile" accept="image/*" hidden>` +
+      `<input type="file" id="botsDocFile" accept=".pdf,.csv,.xlsx,.xls,.txt,.md,.json,text/*,application/pdf" hidden>` +
       renderMoreSheet(bot, sched, info)
     );
   }
 
-  /** The pictures picked for the next message, each with a button to take it back out. */
+  /** The pictures and files picked for the next message, each with a button to take it back out. */
   function pictureStripHtml() {
-    return pendingPictures
+    const pics = pendingPictures
       .map(
         (p, i) =>
           `<figure><img src="${esc(p.url)}" alt=""><button type="button" data-bt="dropPhoto" data-idx="${i}" aria-label="Remove picture">×</button></figure>`,
       )
       .join("");
+    const docs = pendingFiles
+      .map(
+        (f, i) =>
+          `<span class="botFileChip" style="display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:12px;border:1px solid var(--border,#334);font-size:12px">📄 ${esc(f.name)}<button type="button" data-bt="dropFile" data-idx="${i}" aria-label="Remove file" style="background:none;border:none;color:inherit;cursor:pointer">×</button></span>`,
+      )
+      .join("");
+    return pics + docs;
+  }
+
+  async function addDocFile(input) {
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    try {
+      const name = file.name || "attachment.txt";
+      const mime = file.type || "application/octet-stream";
+      const isText = /^text\/|json|csv|markdown/i.test(mime) || /\.(txt|md|csv|json|log)$/i.test(name);
+      if (isText) {
+        const text = await file.text();
+        pendingFiles.push({ name, mime, text: text.slice(0, 120000) });
+      } else {
+        const buf = await file.arrayBuffer();
+        const bytes = new Uint8Array(buf);
+        let bin = "";
+        for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
+        pendingFiles.push({ name, mime, dataBase64: btoa(bin) });
+      }
+      paintPictures();
+    } catch {
+      actions.onNotice("Couldn't read that file.", true);
+    }
   }
 
   /** Redraws the strip in place, so a picture added or taken back shows at once. */
   function paintPictures() {
     const strip = rootEl.querySelector("#botsPhotoStrip");
     if (strip) strip.innerHTML = pictureStripHtml();
+  }
+
+  /**
+   * Sizes the text box to what is typed: one line to start, then it grows upward to 42% of the screen and scrolls. If the
+   * thread was at its newest line, it stays there while the box grows and the thread gets shorter.
+   */
+  function fitBotsComposer(ta) {
+    if (!ta) return;
+    const thread = rootEl.querySelector("#botsThreadBody");
+    const atEnd = thread ? thread.scrollHeight - thread.scrollTop - thread.clientHeight < 80 : false;
+    ta.style.height = "0px";
+    const room = Math.round(window.innerHeight * 0.42);
+    ta.style.height = `${Math.min(Math.max(ta.scrollHeight, 34), room)}px`;
+    if (atEnd && thread) thread.scrollTop = thread.scrollHeight;
   }
 
   /** Shrinks a picture the file picker returned, and adds it to the next message. */
@@ -359,10 +454,11 @@ export function createBotsTab(rootEl, actions) {
     return (
       `<div class="botCard${b.id === selectedId && !editing && !routinesOpen ? " on" : ""}${high ? " highUsage" : ""}${unread ? " unread" : ""}" data-bt="pick" data-id="${esc(b.id)}">` +
       `<div class="botCardTop">` +
-      `<div class="bcName">${unread ? `<span class="botUnreadDot" title="Unread messages"></span>` : ""}${esc(b.name)}</div>` +
+      `<div class="bcName">${unread ? `<span class="botUnreadDot" title="Unread messages"></span>` : ""}${b.pinned ? "📌 " : ""}${esc(b.name)}</div>` +
       `<button type="button" class="botGearBtn" data-bt="editId" data-id="${esc(b.id)}" title="Bot settings" aria-label="Settings for ${esc(b.name)}">⚙</button>` +
       `</div>` +
       `<div class="bcMeta">` +
+      (b.folder ? `<span class="botHealthTag">${esc(b.folder)}</span>` : "") +
       (s ? `<span>⏰ ${esc(cronLabel(s.cron))}</span>` : "") +
       `<span class="botUsageTag${high ? " high" : ""}">${high ? "⚠ " : ""}${esc(formatBotUsage(u))}</span>` +
       healthTag +
@@ -386,9 +482,29 @@ export function createBotsTab(rootEl, actions) {
     const emptyText = onChat
       ? unreadOnly ? "No unread chatbots." : "No chatbots yet — tap <b>+</b> to start one."
       : unreadOnly ? "No unread scheduled bots." : "No scheduled bots yet — tap <b>+</b> to create one.";
-    const cards = shown.length
-      ? shown.map(renderCard).join("")
-      : `<p class="hint" style="margin:4px 0 6px">${emptyText}</p>`;
+    const hasFolders = shown.some((b) => Boolean(String(b.folder || "").trim()));
+    let cards = `<p class="hint" style="margin:4px 0 6px">${emptyText}</p>`;
+    if (shown.length) {
+      if (!hasFolders) {
+        cards = shown.map(renderCard).join("");
+      } else {
+        const groups = new Map();
+        for (const b of shown) {
+          const key = String(b.folder || "").trim() || "General";
+          if (!groups.has(key)) groups.set(key, []);
+          groups.get(key).push(b);
+        }
+        cards = Array.from(groups.entries())
+          .map(
+            ([folder, list]) =>
+              `<div class="botsProjectGroup" data-project="${esc(folder)}">` +
+              `<div class="botsProjectHead hint" style="margin:8px 0 4px;font-weight:600">📁 ${esc(folder)} (${list.length})</div>` +
+              list.map(renderCard).join("") +
+              `</div>`,
+          )
+          .join("");
+      }
+    }
     const counts = { chat: chatbots.length, schedule: schedBots.length };
     const tabs = RAIL_TABS.map(
       (t) =>
@@ -398,6 +514,7 @@ export function createBotsTab(rootEl, actions) {
     const menu = railMenuOpen
       ? `<div class="botsRailMenu" role="menu" aria-label="Bots settings">` +
         `<div class="botsRailMenuLabel">Density</div>${botsDensitySwitchHtml(density)}` +
+        `<button type="button" class="botsRailMenuItem" data-bt="gallery">🏛 Bot gallery</button>` +
         `<button type="button" class="botsRailMenuItem" data-bt="routines">Routines</button>` +
         `<button type="button" class="botsRailMenuItem" data-bt="import">Import bot</button>` +
         `</div>`
@@ -405,9 +522,11 @@ export function createBotsTab(rootEl, actions) {
     return (
       `<aside class="botsRail" aria-label="Bots list">` +
       `<div class="botsRailHead"><h3>Bots</h3>` +
+      `<div style="display:flex;align-items:center;gap:4px">` +
+      `<button type="button" class="botsBtn" data-bt="searchThreads" aria-label="Search bot threads" title="Search all threads & bots">🔍</button>` +
       `<div class="botsRailMenuWrap">` +
       `<button type="button" class="botsBtn botsRailGear${railMenuOpen ? " on" : ""}" data-bt="railMenu"` +
-      ` aria-expanded="${railMenuOpen}" aria-label="Bots settings" title="Bots settings">⚙</button>${menu}</div></div>` +
+      ` aria-expanded="${railMenuOpen}" aria-label="Bots settings" title="Bots settings">⚙</button>${menu}</div></div></div>` +
       `<div class="botsRailTabs" role="tablist" aria-label="Bot types">${tabs}</div>` +
       `<div class="botsControls">` +
       `<select id="botsSortSel" class="botsSortSel" aria-label="Sort bots">${sortOpts}</select>` +
@@ -460,6 +579,19 @@ export function createBotsTab(rootEl, actions) {
       `${rail}${handle("rail")}<section class="botsMain">${renderMain()}</section>` +
       (files ? `${handle("files")}${files}` : "");
     hydrateRichMedia(rootEl);
+    for (const msgEl of rootEl.querySelectorAll(".botMsg[data-idx]")) {
+      bindLongPressCopy(msgEl, {
+        getText: () => (threads.get(selectedId) || [])[Number(msgEl.dataset.idx)]?.text || "",
+        onCopied: (ok) => {
+          const btn = msgEl.querySelector('[data-bt="copy"]');
+          if (!btn || !ok) return;
+          btn.textContent = "✓";
+          setTimeout(() => {
+            if (btn.isConnected) btn.textContent = "📋";
+          }, 2500);
+        },
+      });
+    }
     if (existingOverlay) rootEl.appendChild(existingOverlay);
     const threadEl = rootEl.querySelector("#botsThreadBody");
     if (threadEl) threadEl.scrollTop = threadEl.scrollHeight;
@@ -541,6 +673,7 @@ export function createBotsTab(rootEl, actions) {
     const pickerRoot = ev.target.closest?.("[data-sp-root]");
     if (pickerRoot) syncSchedulePicker(pickerRoot);
     if (ev.target.id === "botsImgFile") addPicture(ev.target);
+    if (ev.target.id === "botsDocFile") void addDocFile(ev.target);
   });
 
   rootEl.addEventListener("submit", (ev) => {
@@ -560,14 +693,71 @@ export function createBotsTab(rootEl, actions) {
     ev.preventDefault();
     const inp = rootEl.querySelector("#botsCompInput");
     const text = inp?.value.trim();
-    if ((!text && !pendingPictures.length) || !selectedId) return;
+    if ((!text && !pendingPictures.length && !pendingFiles.length) || !selectedId) return;
     inp.value = "";
+    fitBotsComposer(inp);
     const images = pendingPictures.map(({ data, name, type }) => ({ data, name, type }));
+    const files = pendingFiles.slice();
     pendingPictures = [];
+    pendingFiles = [];
     paintPictures();
     if (text) maybeAutoNameBot(selectedId, text);
     markSeen(selectedId, Date.now());
-    actions.onRunBot(selectedId, text, images);
+    const vars = extractTemplateVars(text);
+    if (vars.length) {
+      const fields = vars
+        .map(
+          (v) =>
+            `<label style="display:block;margin:8px 0">${esc(v)}<input type="text" data-tpl-var="${esc(v)}" placeholder="Value for ${esc(v)}" style="width:100%;margin-top:4px;padding:6px 8px"></label>`,
+        )
+        .join("");
+      openSheet(
+        `<h3>Fill template variables</h3>${fields}` +
+          `<div style="display:flex;gap:8px;margin-top:10px">` +
+          `<button type="button" class="opt" data-tpl-go="1">Send</button>` +
+          `<button type="button" class="opt" data-tpl-cancel="1">Cancel</button></div>`,
+      );
+      const sheet = document.getElementById("sheet");
+      const onTpl = (tev) => {
+        const b = tev.target.closest?.("[data-tpl-go],[data-tpl-cancel]");
+        if (!b) return;
+        sheet?.removeEventListener("click", onTpl);
+        if (b.getAttribute("data-tpl-go")) {
+          const vals = {};
+          for (const inp2 of sheet.querySelectorAll("[data-tpl-var]")) {
+            vals[inp2.getAttribute("data-tpl-var")] = inp2.value;
+          }
+          closeSheet();
+          actions.onRunBot(selectedId, fillTemplateVars(text, vals), images, undefined, tempMode, {
+            files,
+            sourcesOnly: sourcesOnlyMode,
+            deepResearch: deepResearchMode,
+          });
+        } else {
+          closeSheet();
+        }
+      };
+      sheet?.addEventListener("click", onTpl);
+      return;
+    }
+    actions.onRunBot(selectedId, text || "Analyse the attached files.", images, undefined, tempMode, {
+      files,
+      sourcesOnly: sourcesOnlyMode,
+      deepResearch: deepResearchMode,
+    });
+  });
+
+  // Enter sends. Shift+Enter starts a new line, and so does Enter on a touch screen, where Send is the button.
+  rootEl.addEventListener("keydown", (ev) => {
+    if (ev.target.id !== "botsCompInput") return;
+    const touch = window.matchMedia?.("(pointer: coarse)").matches === true;
+    if (composerKeyAction(ev, { touch }) !== "send") return;
+    ev.preventDefault();
+    ev.target.form?.requestSubmit();
+  });
+
+  rootEl.addEventListener("input", (ev) => {
+    if (ev.target.id === "botsCompInput") fitBotsComposer(ev.target);
   });
 
   rootEl.addEventListener("click", (ev) => {
@@ -635,6 +825,7 @@ export function createBotsTab(rootEl, actions) {
       moreOpen = false;
       selectedId = el.dataset.id;
       showTabFor(selectedId);
+      if (!prevSeenByBot.has(selectedId)) prevSeenByBot.set(selectedId, Number(lastSeenMap[selectedId] || 0));
       markSeen(selectedId, Date.now());
       mobileView = "detail";
       actions.onSelectBot(selectedId);
@@ -702,6 +893,8 @@ export function createBotsTab(rootEl, actions) {
       if (routineEditing?.id === el.dataset.id) routineEditing = null;
       actions.onDeleteRoutine(el.dataset.id);
       render();
+    } else if (act === "connectors") {
+      actions.onMcpInspect?.();
     } else if (act === "cancel") {
       editing = null;
       if (!bots.length) mobileView = "list";
@@ -728,6 +921,8 @@ export function createBotsTab(rootEl, actions) {
       const approval = rootEl.querySelector("#btApproval")?.value || "ask";
       const replyTier = rootEl.querySelector("#btTier")?.value || "balanced";
       const webSearch = rootEl.querySelector("#btWeb")?.value !== "off";
+      const searchFocus = rootEl.querySelector("#btSearchFocus")?.value || "web";
+      const folder = rootEl.querySelector("#btFolder")?.value.trim() || "";
       const profile = rootEl.querySelector("#btProfile")?.value || "research";
       const skills = readSkillChoices(rootEl, editing.bot?.skills);
       const repoName = mode === "repo" ? rootEl.querySelector("#btRepo")?.value || "" : "";
@@ -735,6 +930,10 @@ export function createBotsTab(rootEl, actions) {
       const repoAccess = readRepoAccess(rootEl, editing.bot?.repoAccess);
       // A Repo Agent with every repo ticked and none pinned reaches every repo. Any other Repo Agent is locked to the repo chosen in Iris.
       const repoScope = repoScopeForSave({ mode, repoName, repoAccess });
+      // Only a Repo Agent can edit other repos, and only when the owner turned the switch on.
+      const editOtherRepos = mode === "repo" && Boolean(rootEl.querySelector("#btEditOther")?.checked);
+      // A scheduled run on cloud (BUILD_PLAN #27): the switch rides with the schedule. Off unless ticked.
+      const runOnCloud = Boolean(rootEl.querySelector("#btRunOnCloud")?.checked);
       const bundle = botSaveBundle({
         id: editing.isNew ? undefined : editing.bot.id,
         form: {
@@ -745,16 +944,21 @@ export function createBotsTab(rootEl, actions) {
           approval,
           replyTier,
           webSearch,
+          searchFocus,
+          folder: folder || undefined,
+          pinned: Boolean(editing.bot?.pinned),
           profile,
           skills,
           repoScope,
           repoName,
           repoAccess,
+          editOtherRepos,
         },
         sched: editing.sched,
         cron,
         taskPrompt,
         notifyOn,
+        runOnCloud,
       });
       editing = null;
       actions.onSaveBotWithSchedule(bundle);
@@ -787,6 +991,45 @@ export function createBotsTab(rootEl, actions) {
       }
       actions.onDeleteBot(targetId, s?.id || null);
       render();
+    } else if (act === "shareLink") {
+      moreOpen = false;
+      const bot = bots.find((b) => b.id === selectedId);
+      if (!bot) return;
+      const link = encodeBotShareLink(bot, schedFor(bot.id), globalThis.location?.href || "");
+      void copyText(link).then((ok) => {
+        actions.onNotice?.(ok ? "Shareable bot link copied ✓" : link, false);
+      });
+      render();
+    } else if (act === "gallery") {
+      railMenuOpen = false;
+      render();
+      const openGallery = (cat = "All") => {
+        const body = openSheet(renderBotGalleryHtml(cat), { key: "bot-gallery", redraw: () => openGallery(cat) });
+        body?.querySelector("[data-gal-close]")?.addEventListener("click", () => closeSheet());
+        body?.querySelectorAll("[data-gal-cat]").forEach((btn) =>
+          btn.addEventListener("click", () => openGallery(btn.dataset.galCat || "All")),
+        );
+        body?.querySelectorAll("[data-gal-add]").forEach((btn) =>
+          btn.addEventListener("click", () => {
+            const tpl = COMMUNITY_BOT_GALLERY.find((g) => g.id === btn.dataset.galAdd);
+            if (!tpl) return;
+            closeSheet();
+            actions.onSaveBotWithSchedule?.({
+              bot: {
+                name: tpl.name,
+                systemPrompt: tpl.systemPrompt,
+                mode: tpl.mode,
+                searchFocus: tpl.searchFocus,
+                folder: tpl.folder,
+                tier: "auto",
+              },
+              schedule: null,
+            });
+            actions.onNotice?.(`Added "${tpl.name}" from gallery ✓`, false);
+          }),
+        );
+      };
+      openGallery("All");
     } else if (act === "export") {
       moreOpen = false;
       const bot = bots.find((b) => b.id === selectedId);
@@ -878,24 +1121,163 @@ export function createBotsTab(rootEl, actions) {
           ? () => actions.onSaveDocument?.({ botId: el.dataset.bot, id: el.dataset.doc })
           : null,
       });
+    } else if (act === "copy") {
+      const entry = (threads.get(selectedId) || [])[Number(el.dataset.idx)];
+      if (entry?.text) {
+        void copyText(entry.text).then((ok) => {
+          if (!ok) return;
+          el.textContent = "✓";
+          setTimeout(() => {
+            if (el.isConnected) el.textContent = "📋";
+          }, 2500);
+        });
+      }
+    } else if (act === "exportReply") {
+      const bot = bots.find((b) => b.id === selectedId);
+      const entry = (threads.get(selectedId) || [])[Number(el.dataset.idx)];
+      if (bot && entry?.text) actions.onExportReply?.(bot, entry);
+    } else if (act === "searchThreads") {
+      actions.onSearchThreads?.();
     } else if (act === "speak") {
       const entry = (threads.get(selectedId) || [])[Number(el.dataset.idx)];
       if (entry?.text) speakText(entry.text);
+    } else if (act === "regen") {
+      if (busyBots.has(selectedId)) return;
+      const entries = threads.get(selectedId) || [];
+      const prompt = precedingUserPrompt(entries, Number(el.dataset.idx));
+      if (prompt) actions.onRunBot?.(selectedId, prompt);
+    } else if (act === "thumb") {
+      const idx = Number(el.dataset.idx);
+      const entries = threads.get(selectedId) || [];
+      const entry = entries[idx];
+      if (!entry) return;
+      const vote = el.dataset.vote === "up" ? "up" : "down";
+      const next = entry.vote === vote ? null : vote;
+      entry.vote = next || undefined;
+      render();
+      actions.onVoteBot?.(selectedId, idx, next);
+    } else if (act === "stop") {
+      if (selectedId) actions.onStopBot?.(selectedId);
+    } else if (act === "retryModel") {
+      if (busyBots.has(selectedId)) return;
+      const entries = threads.get(selectedId) || [];
+      const prompt = precedingUserPrompt(entries, Number(el.dataset.idx));
+      if (!prompt) return;
+      const optsHtml = ladderModels
+        .slice(0, 30)
+        .map(
+          (m) =>
+            `<button type="button" class="opt" data-retry-model="${esc(m.modelId)}">` +
+            `<span class="lbl">${esc(m.name)}<span class="hint">${esc(m.archetype)} · ${m.score}${m.costOutPerM != null ? ` · $${m.costOutPerM}/M` : ""}</span></span></button>`,
+        )
+        .join("");
+      openSheet(
+        `<h3>Retry with another model</h3>` +
+          (optsHtml || `<p class="hint">No models loaded yet.</p>`) +
+          `<button type="button" class="opt" data-retry-cancel="1">Cancel</button>`,
+      );
+      const sheet = document.getElementById("sheet");
+      const onPick = (sev) => {
+        const b = sev.target.closest?.("[data-retry-model],[data-retry-cancel]");
+        if (!b) return;
+        sheet?.removeEventListener("click", onPick);
+        closeSheet();
+        const model = b.getAttribute("data-retry-model");
+        if (model) actions.onRunBot?.(selectedId, prompt, [], model);
+      };
+      sheet?.addEventListener("click", onPick);
+    } else if (act === "editMsg") {
+      const entry = (threads.get(selectedId) || [])[Number(el.dataset.idx)];
+      const inp = rootEl.querySelector("#botsCompInput");
+      if (entry?.role === "user" && inp) {
+        inp.value = String(entry.text ?? "").replace(/\n\[\d+ images? attached\]$/, "").trim();
+        fitBotsComposer(inp);
+        inp.focus();
+      }
+    } else if (act === "exportThread") {
+      const bot = bots.find((b) => b.id === selectedId);
+      const entries = threads.get(selectedId) || [];
+      if (!bot) return;
+      moreOpen = false;
+      render();
+      const md = formatBotThreadMarkdown(bot, entries);
+      const fname = `${bot.name.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "bot"}-thread.md`;
+      const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = fname;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } else if (act === "toggleTemp") {
+      tempMode = !tempMode;
+      moreOpen = false;
+      render();
+    } else if (act === "togglePin") {
+      const bot = bots.find((b) => b.id === selectedId);
+      if (!bot) return;
+      moreOpen = false;
+      bot.pinned = !bot.pinned;
+      render();
+      actions.onSaveBotWithSchedule({ bot: { ...bot, pinned: bot.pinned }, sched: null });
+    } else if (act === "branchBot") {
+      if (selectedId) actions.onBranchBot?.(selectedId, Number(el.dataset.idx));
+    } else if (act === "botMemory") {
+      moreOpen = false;
+      render();
+      if (selectedId) actions.onOpenMemory?.(selectedId);
+    } else if (act === "botSecrets") {
+      moreOpen = false;
+      render();
+      if (selectedId) actions.onOpenSecrets?.(selectedId);
+    } else if (act === "botKb") {
+      moreOpen = false;
+      render();
+      if (selectedId) actions.onOpenKb?.(selectedId);
+    } else if (act === "audioOverview") {
+      moreOpen = false;
+      render();
+      if (selectedId && !busyBots.has(selectedId)) {
+        actions.onRunBot(
+          selectedId,
+          "Create a clear, engaging 2-minute Audio Overview script summarizing all sources, attached files, and key takeaways from our conversation so far. Write it for spoken listening without markdown tables or raw URLs.",
+          [],
+          undefined,
+          false,
+        );
+      }
+    } else if (act === "followup") {
+      if (busyBots.has(selectedId)) return;
+      const prompt = el.dataset.prompt || "";
+      if (prompt) actions.onRunBot?.(selectedId, prompt);
     } else if (act === "mic") {
+      // Like the coding chat's Dictate: update the mic pill in-place so render() never wipes #botsCompInput.
+      const inp0 = rootEl.querySelector("#botsCompInput");
+      let base = inp0?.value || "";
+      const updateMicButton = (on) => {
+        const micBtn = rootEl.querySelector('[data-bt="mic"]');
+        if (!micBtn) return;
+        micBtn.classList.toggle("on", on);
+        micBtn.classList.toggle("live", on);
+        micBtn.setAttribute("aria-pressed", String(on));
+        micBtn.textContent = on ? "🎙 Listening…" : "🎙 Dictate";
+      };
       const ok = toggleBotMic({
         onState: (on) => {
           micListening = on;
-          render();
+          updateMicButton(on);
         },
         onTranscript: (text, isFinal) => {
           const inp = rootEl.querySelector("#botsCompInput");
-          if (inp) inp.value = text;
-          if (isFinal && text.trim() && selectedId) {
-            if (inp) inp.value = "";
-            maybeAutoNameBot(selectedId, text.trim());
-            markSeen(selectedId, Date.now());
-            actions.onRunBot(selectedId, text.trim());
+          if (inp) {
+            inp.value = joinDictation(base, text);
+            if (isFinal) base = inp.value;
+            fitBotsComposer(inp);
           }
+        },
+        onError: (msg) => {
+          const inp = rootEl.querySelector("#botsCompInput");
+          if (inp && msg) inp.placeholder = msg;
         },
       });
       if (!ok) {
@@ -904,9 +1286,20 @@ export function createBotsTab(rootEl, actions) {
       }
     } else if (act === "photo") {
       rootEl.querySelector("#botsImgFile")?.click();
+    } else if (act === "attachFile") {
+      rootEl.querySelector("#botsDocFile")?.click();
     } else if (act === "dropPhoto") {
       pendingPictures.splice(Number(el.dataset.idx), 1);
       paintPictures();
+    } else if (act === "dropFile") {
+      pendingFiles.splice(Number(el.dataset.idx), 1);
+      paintPictures();
+    } else if (act === "toggleSourcesOnly") {
+      sourcesOnlyMode = !sourcesOnlyMode;
+      render();
+    } else if (act === "toggleDeepResearch") {
+      deepResearchMode = !deepResearchMode;
+      render();
     } else if (act === "toggleFiles") {
       moreOpen = false;
       filesDrawerOpen = !filesDrawerOpen;
@@ -1122,6 +1515,12 @@ export function createBotsTab(rootEl, actions) {
       if (botId === selectedId) voiceOverlay.setBusy(busy);
       render();
     },
+    appendTempEntry(botId, entry) {
+      if (!botId || !entry) return;
+      const list = [...(threads.get(botId) || []), entry];
+      threads.set(botId, list);
+      if (botId === selectedId && !editing && !routinesOpen) render();
+    },
     setThread(botId, entries, speak = false) {
       // The host stamps each entry with `at`; the view reads `ts`. A bot's reply has role "bot".
       const list = (Array.isArray(entries) ? entries : []).map((e) => ({ ...e, ts: e.ts ?? e.at }));
@@ -1168,13 +1567,27 @@ export function createBotsTab(rootEl, actions) {
       actions.onSelectBot(botId);
       render();
     },
+    importSharedLink(raw) {
+      const parsed = decodeBotShareLink(raw);
+      if (!parsed?.bot) return false;
+      editing = { isNew: true, bot: parsed.bot, schedule: parsed.schedule };
+      routinesOpen = false;
+      mobileView = "detail";
+      render();
+      return true;
+    },
     consumeBack,
   };
 }
 
-/** Shows the repo picker only for a repo bot. A codebot is locked to the one repo it is given. */
+/**
+ * Shows the repo picker, and the Edit other repos switch, only for a repo bot. A codebot is locked to the one repo it is
+ * given.
+ */
 function syncRepoPickWrap(rootEl) {
+  const repoBot = rootEl.querySelector("#btMode")?.value === "repo";
   const wrap = rootEl.querySelector("#btRepoWrap");
-  if (!wrap) return;
-  wrap.hidden = rootEl.querySelector("#btMode")?.value !== "repo";
+  if (wrap) wrap.hidden = !repoBot;
+  const editOther = rootEl.querySelector("#btEditOtherWrap");
+  if (editOther) editOther.hidden = !repoBot;
 }

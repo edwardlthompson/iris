@@ -3,10 +3,14 @@ import { listBotWorkspaceAndDocs } from "./bot-files.js";
 import { respondSpake2Server, verifySpake2Client, type Spake2ServerState } from "./spake2-pair.js";
 import { createLogger } from "./logger.js";
 import { killTree } from "@iris/adapter-acp";
-import { checkVeniceStackStatus, runVeniceAutomatedSetup } from "./venice-featured.js";
+import {
+  checkVeniceStackStatus,
+  fetchVeniceLiveInventory,
+  runVeniceAutomatedSetup,
+} from "./venice-featured.js";
 import { getLiveAaCategoryLadders } from "./benchmark-ladder.js";
 import { smartTriagePrompt } from "./smart-triage.js";
-import { queryCostLeaderboard, recordCostEntry } from "./cost-ledger.js";
+import { queryCostLeaderboard, recordCostEntry, turnCostEntries } from "./cost-ledger.js";
 import { applySelfBenchToLadders } from "./self-bench.js";
 import { summarizeBotHealth } from "./bot-health.js";
 import { getTurnSnapshot, listTurnSnapshots, revertTurnSnapshot } from "./turn-snapshot.js";
@@ -44,7 +48,7 @@ import { planQuotaSwitch, planQuotaSwitchFromError, type QuotaSwitch } from "./q
 import { runCliPrompt } from "./cli-leg-prompt.js";
 import { withReplyStyle } from "./reply-style.js";
 import { createCliSessionStore } from "./cli-sessions.js";
-import { branchCaps, planBranch } from "./branch-chat.js";
+import { branchAtMessageId, branchCaps, planBranch } from "./branch-chat.js";
 import {
   createImageService,
   defaultCloudImageEngines,
@@ -61,6 +65,7 @@ import {
 } from "./cli-leg-shared.js";
 import { createCliUsageStore } from "./cli-usage-store.js";
 import { limitFromTurn, normalizeCliUsage } from "./cli-usage.js";
+import { rememberLegContext } from "./cli-leg-context.js";
 import { hasActiveCliRun, stopCliRuns, trackCliRun } from "./cli-active-run.js";
 import { createCliRunRegistry, reapStaleCliRuns } from "./cli-run-registry.js";
 import { listProcessLines } from "./process-table.js";
@@ -76,6 +81,8 @@ const LIVE_STREAM_MAX = 200;
 import { ClaudeRunError, claudeFailureText } from "./claude-failure.js";
 import type { PairingService } from "./pairing.js";
 import { probeOllamaModels, snapshotLegs } from "./legs.js";
+import { keyLegReauthOutcome } from "./leg-auth-state.js";
+import { readVeniceKey } from "./venice-key.js";
 import {
   clearGithubToken,
   probeGithubAuth,
@@ -97,15 +104,49 @@ import { fetchDevPreview, probeDevPorts } from "./dev-preview.js";
 import { anyRepoTurnBusy, repoTurnBusy, repoTurnEnded, repoTurnStarted } from "./repo-turns.js";
 import { legFilter, pinnedLeg } from "./leg-scope.js";
 import { withHostErrorReply } from "./host-error.js";
-import { fallbackOrder, type LadderModel, type Quota } from "./model-ladder.js";
+import { fallbackOrder, ladderInventory, levelIndex, type LadderModel, type Quota } from "./model-ladder.js";
+import { atOrRicherThan, isEditRun, notCheaperThan, strictEditRungsOn } from "./pool-guard-intent.js";
+import { CloudChatPaths, isCodingCategory, lockCloudRoute } from "./cloud-route.js";
+import { rememberCloudCap, setScheduledCloudSource } from "./cloud-schedule.js";
+import { applyOfflineCloudTurns, readSyncedCloudKeys, type OfflineCloudTurn } from "./cloud-sync.js";
+import {
+  applyUserProfileUpdate,
+  emptyUserProfile,
+  formatUserProfilePrompt,
+  learnFromUserMessage,
+  listUserProfiles,
+  readEncryptedUserProfile,
+  saveEncryptedUserProfile,
+} from "./user-profile.js";
+import {
+  CLOUD_CODING_LABEL,
+  buildCloudCodingAdapter,
+  cloudCodingReply,
+  codingVendorFor,
+  githubRepoUrlOf,
+  interruptActiveCloudCoding,
+  originOf,
+  readCloudCodingConfig,
+  runCloudCoding,
+} from "./cloud-coding.js";
+import { cloudRemainingUsd } from "./pool-spend-day.js";
 import { setBotLadderSource } from "./bot-cli-fallback.js";
 import { aaScoresFor } from "./aa-order.js";
 import { statusReply } from "./status-reply.js";
 import { repoSignalsFrom } from "./repo-signals.js";
-import { insertAfter, parseDisabledTiers, parseTier, shiftTier, type Tier } from "./tier-shift.js";
+import {
+  insertAfter,
+  parseDisabledTiers,
+  parseTier,
+  shiftRung,
+  shiftTier,
+  type Tier,
+} from "./tier-shift.js";
+import { rungFailoverOrder } from "./ladder-plan.js";
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import {
   PHONE_APPROVAL_TIMEOUT_MS,
   requestPhoneApproval,
@@ -116,6 +157,7 @@ import {
 } from "./approvals.js";
 import { deviceTokenOk, issueDeviceToken, matchDeviceProof } from "./devices.js";
 import {
+  admitPendingSocket,
   clientAddress,
   createFailureLimiter,
   createPendingGate,
@@ -133,8 +175,10 @@ import {
   clearNewChat,
   markNewChat,
   readNewChatSince,
+  readRepoChatState,
   rememberTurn,
   rememberUserPrompt,
+  saveRepoChatState,
   withHandoff,
 } from "./thread-handoff.js";
 import { replyHitTokenLimit, type TokenHandoff } from "./token-handoff.js";
@@ -157,7 +201,12 @@ import { ensureStarterSkills } from "./starter-skills.js";
 import { readPrefs, savePrefs } from "./prefs.js";
 import { lockedRepo, setLockedRepo } from "./workspace-lock.js";
 import { resolveCatalogRepo } from "./cross-repo.js";
-import { listLocalRepoRows, listRepoCatalog } from "./repo-catalog.js";
+import {
+  cloneGithubRepo,
+  createAndCloneRepo,
+  listLocalRepoRows,
+  listRepoCatalog,
+} from "./repo-catalog.js";
 import { formatSweepReply, sweepRepos } from "./repo-sweep.js";
 import {
   listChanges,
@@ -170,6 +219,9 @@ import {
 import { readFilesRefresh } from "./files-refresh.js";
 import { openRouterPrivacyFrom } from "./pool-privacy.js";
 import {
+  getCurrentPoolDayPaths,
+  getCurrentPoolDaySpendUsd,
+  recordSpend,
   getCurrentPoolSpendUsd,
   interruptActivePool,
   probePoolStatus,
@@ -181,7 +233,7 @@ import { getBudgetSummary, readBudgetConfig, saveBudgetConfig } from "./budget-g
 import { resolveBrowserTakeover } from "./pool-browser.js";
 import { runAdversarialReview } from "./pool-best-of-n.js";
 import { exportReplyArtifact, type ExportFormat } from "./artifact-export.js";
-import { killShellSession, listShellSessions } from "./pool-shells.js";
+import { killShellSession, listShellSessionRows } from "./pool-shells.js";
 import { indexRagFolder, indexRagText, queryRag, synthesizeAudioBriefing } from "./rag-store.js";
 import { detectTailscaleMesh, sendWakeOnLan } from "./mesh-wol.js";
 import { listRunHistory, parseNaturalSchedule } from "./schedule-nl.js";
@@ -202,6 +254,7 @@ import {
 import { buildStudioPromptAndSize, validateComfyWorkflowJson } from "./image-studio.js";
 import { undoLastIrisCommit } from "./pool-atomic.js";
 import { parseAttachmentPayload } from "./attachment-parser.js";
+import { cliMediaFromPrompt } from "./cli-media.js";
 import {
   attachedImagesNote,
   chatAttachmentDir,
@@ -225,6 +278,7 @@ import {
   searchCivitaiModels,
 } from "./image-studio-pro.js";
 import {
+  findBetterLocalModelUpgrade,
   installLocalModel,
   listFeasibleLocalModels,
   uninstallLocalModel,
@@ -264,7 +318,7 @@ import {
   type RoutineTrigger,
 } from "./triggers/routines.js";
 import { routineRunner, startRoutineLoop } from "./triggers/production.js";
-import { rankVeniceBotModels } from "./bot-router.js";
+import { asksForDepth, rankVeniceBotModels } from "./bot-router.js";
 import {
   appendBotThread,
   noteScheduleRunStarted,
@@ -290,6 +344,7 @@ import { newBotCallBudget } from "./bot-peers.js";
 import { readBotDocument } from "./documents/serve.js";
 import { appendStepsToBuildPlan } from "./plan-mode.js";
 import { handleBotExtraMessage, type ExtraBotMsg } from "./control-bot-extras.js";
+import { handleCodeIntelMessage } from "./control-code-intel.js";
 import {
   applySandboxPatch,
   discardSandboxPatch,
@@ -344,9 +399,10 @@ export type ControlDeps = {
   hostRestart?: () => void;
 };
 
-/** The image router knows three presets. Auto and manual fall back to balanced. Old names map to their new tier. */
+/** The image router knows three presets. Free/Auto/Manual fall back to balanced or savings. Old names map to their new tier. */
 function imagePreset(value: unknown): "savings" | "balanced" | "expensive" {
-  return parseTier(value) ?? "balanced";
+  const t = parseTier(value);
+  return t === "free" ? "savings" : (t ?? "balanced");
 }
 
 function stateFile(dir: string | undefined, name: string): string | undefined {
@@ -480,6 +536,8 @@ type InMsg =
         skills?: string[];
         /** Repo names a chat or scheduled bot may reach. `null` means every repo. Left out, the saved list is kept. */
         repoAccess?: string[] | null;
+        /** A Repo Agent may edit files in other local repos. Left out, the saved setting is kept. Off by default. */
+        editOtherRepos?: boolean;
       };
       schedule?: {
         id?: string;
@@ -489,6 +547,8 @@ type InMsg =
         mode?: "chat" | "repo";
         notifyOn?: "always" | "error";
         enabled?: boolean;
+        /** Run on cloud (BUILD_PLAN #27): a run takes a Cloud-mode path. Left out, the saved setting is kept. */
+        runOnCloud?: boolean;
       } | null;
       deleteScheduleId?: string | null;
     }
@@ -504,6 +564,8 @@ type InMsg =
       mode?: "chat" | "repo";
       notifyOn?: "always" | "error";
       enabled?: boolean;
+      /** Run on cloud (BUILD_PLAN #27). Left out, the saved setting is kept. */
+      runOnCloud?: boolean;
     }
   | { type: "schedule_delete"; id: string }
   | { type: "schedule_run_now"; id: string }
@@ -528,6 +590,26 @@ type InMsg =
       quietHours?: { enabled: boolean; startHour: number; endHour: number };
     }
   | { type: "digest_flush" }
+  | { type: "cloud_keys_sync" }
+  | { type: "cloud_offline_sync"; turns?: OfflineCloudTurn[] }
+  | { type: "ui_settings_get" }
+  | { type: "ui_settings_save"; patch: Record<string, string> }
+  | { type: "repo_clone"; slug: string }
+  | { type: "repo_create"; name: string; description?: string; private?: boolean }
+  | { type: "user_profile_get"; userId?: string }
+  | {
+      type: "user_profile_save";
+      userId?: string;
+      displayName?: string;
+      mirrorMode?: string;
+      profanityAllowed?: boolean;
+      lifeNote?: string;
+      styleNote?: string;
+      codingGoal?: string;
+      note?: string;
+    }
+  | { type: "user_profile_forget"; userId?: string; section: string; index: number }
+  | { type: "user_profile_reset"; userId?: string }
   | { type: "cli_install"; confirmed?: boolean; tools?: string[] }
   | { type: "cli_signin"; confirmed?: boolean; tool: string }
   | { type: "file"; name: string; repo?: string }
@@ -536,7 +618,7 @@ type InMsg =
   | { type: "new_chat" }
   | { type: "branch_caps" }
   | ImageMessage
-  | { type: "branch_chat"; leg: string }
+  | { type: "branch_chat"; leg: string; atMessageId?: string }
   | { type: "file_index"; repo?: string }
   | { type: "diff"; name: string }
   | { type: "plan_save"; title: string; steps: string[] }
@@ -557,7 +639,13 @@ type InMsg =
       steer?: boolean;
       /** "Run on a stronger model": re-run the last prompt once on the next preset (escalate.ts). */
       escalate?: boolean;
+      /** "cloud" locks the prompt to one cloud path (cloud-route.ts). Local and Auto keep the normal route. */
+      cloudMode?: string;
+      /** Dollars the cloud paths may spend today. Absent when no daily cap is set. */
+      cloudDailyCapUsd?: number;
       images?: { data: string; name?: string; type?: string }[];
+      /** Audio, video and PDF files. Only the Antigravity leg takes them; they go as ACP prompt blocks. */
+      media?: { data: string; name?: string; type?: string }[];
     }
   | { type: "approval"; id?: string; decision: string }
   | {
@@ -698,7 +786,7 @@ const chatLog = createLogger();
 
 /** The cutoff for a socket's view: only the unified view is cut, and only after New chat (stored on disk). */
 function unifiedSince(_ws: WebSocket, id?: string): number {
-  return !id || id === "unified" ? readNewChatSince() : 0;
+  return !id || id === "unified" ? readNewChatSince(lockedRepo().path) : 0;
 }
 
 // Chat refreshes run fire-and-forget from many call sites. A failure is logged here instead of
@@ -714,6 +802,10 @@ async function pushChat(ws: WebSocket, id?: string): Promise<void> {
 }
 
 async function pushChatUnguarded(ws: WebSocket, id?: string): Promise<void> {
+  if (!id) {
+    const savedId = readRepoChatState(lockedRepo().path)?.activeChatId;
+    if (savedId) id = savedId;
+  }
   const agBusy = antigravityBrainBusy() || (await cdpAgentBusy(9000));
   const windows = await cdpBusyWindows(9222);
   const curBusy = windows.some((w) => w.busy);
@@ -747,7 +839,13 @@ async function pushChatUnguarded(ws: WebSocket, id?: string): Promise<void> {
       since: s.since,
     })),
   });
-  const split = splitTurns(view.items, irisBusy);
+  const splitBusy =
+    view.source === "antigravity"
+      ? agBusy
+      : view.source === "cursor"
+        ? curBusy
+        : turnsInFlight > 0;
+  const split = splitTurns(view.items, splitBusy);
   send(ws, {
     type: "chat",
     source: view.source,
@@ -799,6 +897,8 @@ export function createControlHandler(deps: ControlDeps) {
       poolLeft: poolProd?.d7Left ?? null,
       poolModel: veniceLeg?.model ?? poolLeg?.model ?? null,
       poolModels: snap.poolModels,
+      ollamaModels: snap.ollamaModels,
+      ollamaAvailableModels: snap.ollamaAvailableModels,
       poolPrivacy: openRouterPrivacyFrom(readPoolConfig()?.privacy),
       creditsOut: creditHolds(Date.now()),
     };
@@ -807,16 +907,33 @@ export function createControlHandler(deps: ControlDeps) {
   setBotLadderSource(async () => {
     const snap = await legsSnapshot();
     const aaLadders = applySelfBenchToLadders((await liveLadders().catch(() => null)) ?? undefined);
-    return { quota: ladderQuotaFrom(snap), aa: aaScoresFor(undefined, aaLadders) };
+    return { quota: ladderQuotaFrom(snap), aa: aaScoresFor(undefined, aaLadders), aaLadders };
+  });
+  // A scheduled run on cloud (BUILD_PLAN #27) reads the funded models, AA ladder and day spend a Cloud-mode prompt reads.
+  setScheduledCloudSource(async () => {
+    const snap = await legsSnapshot();
+    const aaLadders = applySelfBenchToLadders((await liveLadders().catch(() => null)) ?? undefined);
+    const disabled = parseDisabledTiers((await readPrefs(files.prefs)).disabledTiers);
+    return {
+      models: ladderInventory(ladderQuotaFrom(snap)).filter((m) => !disabled.includes(m.level)),
+      scoresFor: (category) => aaScoresFor(category, aaLadders),
+      spentTodayUsd: getCurrentPoolDaySpendUsd(),
+    };
   });
   const changesFor = keyedTtlSingleFlight((cwd: string) => listChanges(cwd), CHANGES_TTL_MS);
   const sockets = new Set<WebSocket>();
   const activeChat = new WeakMap<WebSocket, string | undefined>();
+  // The cloud path each chat is locked to (BUILD_PLAN #29). Released when a prompt is sent outside Cloud mode.
+  const cloudChatPaths = new CloudChatPaths();
   let pendingNewChat = false;
   let imageService: ReturnType<typeof createImageService> | undefined;
   /** Built on first use, so pairing and start-up never wait on image engines. */
   const imageServiceFor = (): ReturnType<typeof createImageService> => {
     imageService ??= createImageService({
+      cloudSpend: {
+        spentTodayUsd: getCurrentPoolDaySpendUsd,
+        record: (s) => recordSpend({ usd: s.usd, tokens: 0, model: s.model }),
+      },
       dir: imageHostDir(deps.stateDir),
       cloudEngines: () => defaultCloudImageEngines(deps.stateDir),
       preset: async () => imagePreset((await readPrefs(files.prefs)).preset),
@@ -825,9 +942,39 @@ export function createControlHandler(deps: ControlDeps) {
   };
   /** Set by branch_chat: the next prompt forks from this chat's session instead of starting empty. */
   let pendingBranchFrom: string | null = null;
+  /** Set by branch_chat with a reply id: the branch stops after that reply instead of copying the whole chat. */
+  let pendingBranchAt: string | null = null;
+  const uiSettingsPath = () => join(deps.stateDir || join(homedir(), ".iris"), "ui-settings.json");
+  const readUiSettings = (): Record<string, string> => {
+    try {
+      const raw = JSON.parse(readFileSync(uiSettingsPath(), "utf8")) as Record<string, unknown>;
+      const out: Record<string, string> = {};
+      for (const [k, v] of Object.entries(raw || {})) {
+        if (typeof v === "string") out[k] = v;
+      }
+      return out;
+    } catch {
+      return {};
+    }
+  };
+  const saveUiSettings = (patch: Record<string, unknown>): Record<string, string> => {
+    const cur = readUiSettings();
+    for (const [k, v] of Object.entries(patch || {})) {
+      if (typeof v === "string") cur[k] = v;
+    }
+    const p = uiSettingsPath();
+    mkdirSync(dirname(p), { recursive: true });
+    writeFileSync(p, JSON.stringify(cur, null, 2));
+    return cur;
+  };
   const broadcast = (obj: unknown) => {
     for (const sock of sockets) send(sock, obj);
   };
+  if (!process.env.VITEST && process.env.IRIS_NO_AUTO_COMFY !== "1") {
+    setImmediate(() => {
+      imageServiceFor().startComfyWatchdog((payload) => broadcast(payload));
+    });
+  }
   /**
    * A bot's step waits for the phone's Allow. The prompt goes to every open paired phone, so the one showing the Bots tab
    * sees it, not only the phone that sent the message. With no open phone there is nobody to answer, so the step is
@@ -1111,6 +1258,7 @@ export function createControlHandler(deps: ControlDeps) {
       usage: snap?.usage ?? null,
       pickedModel: snap?.pickedModel ?? null,
       chatUsage: queryCostLeaderboard().chatUsage,
+      uiSettings: readUiSettings(),
     });
     if (opts.sealWith && opts.token) setSessionKey(ws, opts.sealWith);
     deps.onPhonePaired?.(ws);
@@ -1147,13 +1295,19 @@ export function createControlHandler(deps: ControlDeps) {
       recordPairTiming({ reply: "error", reason, ms: Date.now() - startedAt, byToken });
       send(ws, { type: "error", reason });
     };
+    // A turn-away before any check is not a failed proof or code, but it is written down too: no refusal is silent.
+    const turnAway = (reason: string) => {
+      const byToken = typeof msg.proof === "string" || typeof msg.token === "string";
+      recordPairTiming({ reply: "refused", reason, ms: Date.now() - startedAt, byToken });
+      send(ws, { type: "error", reason });
+    };
     if (failures.blocked(remote)) {
-      send(ws, { type: "error", reason: "too_many_attempts" });
+      turnAway("too_many_attempts");
       return;
     }
     if (typeof msg.proof === "string") {
       if (!challenge) {
-        send(ws, { type: "error", reason: "no_challenge" });
+        turnAway("no_challenge");
         return;
       }
       const device = await matchDeviceProof(msg.proof, challenge.hex, files.devices);
@@ -1170,7 +1324,7 @@ export function createControlHandler(deps: ControlDeps) {
     }
     if (typeof msg.code === "string") {
       if (viaTunnel(challenge?.info.headers ?? {})) {
-        send(ws, { type: "error", reason: "code_needs_lan" });
+        turnAway("code_needs_lan");
         return;
       }
       const result = deps.pairing.pair(msg.code);
@@ -1179,7 +1333,7 @@ export function createControlHandler(deps: ControlDeps) {
         return;
       }
       if (!challenge) {
-        send(ws, { type: "error", reason: "no_challenge" });
+        turnAway("no_challenge");
         return;
       }
       failures.clear(remote);
@@ -1194,7 +1348,7 @@ export function createControlHandler(deps: ControlDeps) {
     if (typeof msg.token === "string") {
       // Legacy: a plaintext token. Refused unless IRIS_LEGACY_PLAINTEXT_PAIR=1, because the token would cross the wire.
       if (!legacyPlainPair) {
-        send(ws, { type: "error", reason: "legacy_pair_disabled" });
+        turnAway("legacy_pair_disabled");
         return;
       }
       if (!(await deviceTokenOk(msg.token, files.devices))) {
@@ -1205,7 +1359,7 @@ export function createControlHandler(deps: ControlDeps) {
       await admitPhone(ws, startedAt, { byToken: true, token: msg.token });
       return;
     }
-    send(ws, { type: "error", reason: "bad_pair" });
+    turnAway("bad_pair");
   };
 
   // A message that fails inside is answered with host_error (see host-error.ts), never left to reject.
@@ -1480,8 +1634,14 @@ export function createControlHandler(deps: ControlDeps) {
         send(ws, { type: "status", paired: false, fingerprint: deps.fingerprint });
         return;
       }
-      const snap = await legsSnapshot();
-      const ladderAa = (await liveLadders().catch(() => null)) ?? undefined;
+      // The legs and the AA ladders are independent. Fetch them together, so the reply waits on the slower one only.
+      const [snap, ladderAa] = await Promise.all([
+        legsSnapshot(),
+        liveLadders().then(
+          (l) => l ?? undefined,
+          () => undefined,
+        ),
+      ]);
       send(
         ws,
         statusReply({
@@ -1522,7 +1682,8 @@ export function createControlHandler(deps: ControlDeps) {
 
     if (msg.type === "live_edit") {
       const snap = await readLiveEditSnapshot(msg.file);
-      const events = liveFeedSince(Number(msg.since) || 0);
+      const repoSince = readNewChatSince(lockedRepo().path);
+      const events = liveFeedSince(Math.max(Number(msg.since) || 0, repoSince));
       const view = loadChatView(activeChat.get(ws), unifiedSince(ws, activeChat.get(ws)));
       const busyNow = await isAnyIdeBusy();
       // The live stream gets every step of the turn in progress; the chat only gets prompts and replies.
@@ -1546,6 +1707,7 @@ export function createControlHandler(deps: ControlDeps) {
     }
 
     if (typeof msg.type === "string" && msg.type.startsWith("image_")) {
+      rememberCloudCap(msg);
       try {
         await imageServiceFor().handle(msg as ImageMessage, (reply) => send(ws, reply));
       } catch (err) {
@@ -1566,6 +1728,7 @@ export function createControlHandler(deps: ControlDeps) {
         return;
       }
       pendingBranchFrom = plan.fromChatKey;
+      pendingBranchAt = branchAtMessageId(msg.atMessageId);
       pendingNewChat = true;
       activeChat.delete(ws);
       send(ws, { type: "branch_chat_ack", ok: true, repo: lockedRepo().name });
@@ -1574,11 +1737,13 @@ export function createControlHandler(deps: ControlDeps) {
 
     if (msg.type === "new_chat") {
       pendingBranchFrom = null;
+      pendingBranchAt = null;
       pendingNewChat = true;
       activeChat.delete(ws);
-      markNewChat();
       const lock = lockedRepo();
+      markNewChat(Date.now(), lock.path);
       send(ws, { type: "new_chat_ack", repo: lock.name });
+      await pushChat(ws);
       return;
     }
 
@@ -1651,30 +1816,82 @@ export function createControlHandler(deps: ControlDeps) {
         const prev = lockedRepo().path;
         const lock = setLockedRepo(msg.path);
         if (prev !== lock.path) {
-          pendingNewChat = true;
-          activeChat.delete(ws);
-          void (async () => {
-            if (!(await cdpAgentBusy(9222))) {
-              await openCursorRepoNewChat({ repoPath: lock.path, repoName: lock.name }).catch(
-                () => null,
-              );
-            }
-            if (!(await cdpAgentBusy(9000)) && !antigravityBrainBusy()) {
-              await openAntigravityRepoNewChat({ repoPath: lock.path, repoName: lock.name }).catch(
-                () => null,
-              );
-            }
-          })();
+          const saved = readRepoChatState(lock.path);
+          if (saved?.activeChatId) {
+            activeChat.set(ws, saved.activeChatId);
+          } else if (saved && typeof saved.since === "number" && saved.since > 0) {
+            activeChat.delete(ws);
+          } else {
+            pendingNewChat = true;
+            activeChat.delete(ws);
+            saveRepoChatState(lock.path, { activeChatId: null, since: Date.now() });
+          }
         }
         const rows = (await listRepoCatalog(lock)).map((r) => ({
           ...r,
           busy: Boolean(r.path && repoTurnBusy(r.path)),
         }));
-        send(ws, { type: "repos", lock, repos: rows });
+        broadcast({ type: "repos", lock, repos: rows });
+        for (const sock of sockets) {
+          if (prev !== lock.path) {
+            const saved = readRepoChatState(lock.path);
+            if (saved?.activeChatId) activeChat.set(sock, saved.activeChatId);
+            else activeChat.delete(sock);
+          }
+          void pushChat(sock, activeChat.get(sock));
+        }
       } catch (err) {
         send(ws, {
           type: "error",
           reason: "repo_lock",
+          detail: err instanceof Error ? err.message : String(err),
+        });
+      }
+      return;
+    }
+
+    if (msg.type === "repo_clone") {
+      try {
+        const lock = await cloneGithubRepo(msg.slug);
+        pendingNewChat = true;
+        activeChat.delete(ws);
+        saveRepoChatState(lock.path, { activeChatId: null, since: Date.now() });
+        const rows = (await listRepoCatalog(lock)).map((r) => ({
+          ...r,
+          busy: Boolean(r.path && repoTurnBusy(r.path)),
+        }));
+        send(ws, { type: "repos", lock, repos: rows });
+        await pushChat(ws);
+      } catch (err) {
+        send(ws, {
+          type: "error",
+          reason: "repo_clone",
+          detail: err instanceof Error ? err.message : String(err),
+        });
+      }
+      return;
+    }
+
+    if (msg.type === "repo_create") {
+      try {
+        const lock = await createAndCloneRepo({
+          name: msg.name,
+          ...(msg.description ? { description: msg.description } : {}),
+          ...(typeof msg.private === "boolean" ? { isPrivate: msg.private } : {}),
+        });
+        pendingNewChat = true;
+        activeChat.delete(ws);
+        saveRepoChatState(lock.path, { activeChatId: null, since: Date.now() });
+        const rows = (await listRepoCatalog(lock)).map((r) => ({
+          ...r,
+          busy: Boolean(r.path && repoTurnBusy(r.path)),
+        }));
+        send(ws, { type: "repos", lock, repos: rows });
+        await pushChat(ws);
+      } catch (err) {
+        send(ws, {
+          type: "error",
+          reason: "repo_create",
           detail: err instanceof Error ? err.message : String(err),
         });
       }
@@ -1700,7 +1917,11 @@ export function createControlHandler(deps: ControlDeps) {
     }
 
     if (msg.type === "stream_history") {
-      send(ws, { type: "stream_history", turns: recentStreamTurns(Number(msg.limit) || 5) });
+      const repoSince = readNewChatSince(lockedRepo().path);
+      const turns = recentStreamTurns(Number(msg.limit) || 5).filter(
+        (t) => !repoSince || t.at >= repoSince,
+      );
+      send(ws, { type: "stream_history", turns });
       return;
     }
 
@@ -1709,16 +1930,22 @@ export function createControlHandler(deps: ControlDeps) {
       if (msg.id === "unified") clearNewChat();
       if (!msg.id || msg.id === "unified") activeChat.delete(ws);
       else activeChat.set(ws, msg.id);
+      if (msg.id) {
+        saveRepoChatState(lockedRepo().path, {
+          activeChatId: msg.id === "unified" ? null : msg.id,
+        });
+      }
       await pushChat(ws, activeChat.get(ws));
       return;
     }
 
     if (msg.type === "stop") {
-      // The phone's Stop ends the command-line run, Claude run, and Venice pool run in progress.
+      // The phone's Stop ends the command-line run, Claude run, Venice pool run, and cloud coding run in progress.
       denyAllPending("Deny");
       stopCliRuns();
       interruptActiveClaude();
       interruptActivePool();
+      interruptActiveCloudCoding();
       setPromptStage(null);
       broadcast({ type: "plan_update", steps: [] });
       // Tell the phone the card can drop now; turnsInFlight still drains in the prompt finally block.
@@ -1826,7 +2053,7 @@ export function createControlHandler(deps: ControlDeps) {
     }
 
     if (msg.type === "tasks_list") {
-      send(ws, { type: "tasks_list_result", tasks: listShellSessions() });
+      send(ws, { type: "tasks_list_result", tasks: listShellSessionRows() });
       return;
     }
 
@@ -2016,18 +2243,16 @@ export function createControlHandler(deps: ControlDeps) {
         legId === "cline"
       ) {
         const pool = await probePoolStatus({ fresh: true }).catch(() => ({ connected: false }));
-        const hasDeepseek = Boolean(process.env.DEEPSEEK_API_KEY?.trim());
-        const ok = pool.connected || (legId !== "venice" && hasDeepseek);
-        res = ok
-          ? {
-              ok: true,
-              detail: `Reconnected ${legId} via ${pool.connected ? "LiteLLM/Venice" : "DeepSeek"}.`,
-            }
-          : {
-              ok: false,
-              openSetup: true,
-              detail: "LiteLLM / Venice or DeepSeek key needs setup or recharge.",
-            };
+        const veniceKey = legId === "venice" ? readVeniceKey() : "";
+        const veniceLive = veniceKey
+          ? await fetchVeniceLiveInventory(veniceKey).catch(() => null)
+          : null;
+        res = keyLegReauthOutcome({
+          legId,
+          keyRejected: veniceLive?.keyRejected === true,
+          poolConnected: pool.connected,
+          hasDeepseek: Boolean(process.env.DEEPSEEK_API_KEY?.trim()),
+        });
       } else if (legId === "ollama") {
         const tags = await probeOllamaModels().catch(() => []);
         res = tags.length
@@ -2059,7 +2284,7 @@ export function createControlHandler(deps: ControlDeps) {
     }
 
     if (msg.type === "local_models_list") {
-      const [hw, installedTags] = await Promise.all([
+      const [hw, installedTags, aaLadders] = await Promise.all([
         probeHardware({ run: defaultRunner }).catch(() => ({
           gpu: null,
           ramMb: 16384,
@@ -2070,14 +2295,41 @@ export function createControlHandler(deps: ControlDeps) {
           probedAt: Date.now(),
         })),
         probeOllamaModels().catch(() => []),
+        liveLadders().catch(() => null),
       ]);
+      const aaCoding = aaLadders?.aa_coding_agent;
       const installedSet = new Set(installedTags.map((t) => t.toLowerCase()));
       // Include models that do not fit, so an installed one that is too big can still be removed.
-      const models = listFeasibleLocalModels(hw, true).map((m) => ({
+      const models = listFeasibleLocalModels(hw, true, aaCoding).map((m) => ({
         ...m,
         installed: installedSet.has(m.id.toLowerCase()),
       }));
-      send(ws, { type: "local_models_result", models });
+      const upgrade = findBetterLocalModelUpgrade(hw, installedTags, aaCoding);
+      if (upgrade) {
+        const seenPath = join(homedir(), ".iris", "local-upgrade-seen.json");
+        let lastSeenId = "";
+        try {
+          lastSeenId = JSON.parse(readFileSync(seenPath, "utf8"))?.id || "";
+        } catch {
+          /* first check */
+        }
+        if (lastSeenId !== upgrade.recommended.id) {
+          try {
+            writeFileSync(seenPath, JSON.stringify({ id: upgrade.recommended.id, at: Date.now() }));
+          } catch {
+            /* best effort */
+          }
+          const scoreTxt =
+            upgrade.recommended.aaScore != null
+              ? `AA ${upgrade.recommended.aaScore}`
+              : `Score ${upgrade.recommended.backrestScore}`;
+          publishTurnNotice(
+            "Iris · Better Local Model Available",
+            `${upgrade.recommended.label} (${scoreTxt}) fits your PC and beats ${upgrade.currentBest?.label || "your current local model"}. Open Legs to install & enable it.`,
+          );
+        }
+      }
+      send(ws, { type: "local_models_result", models, ...(upgrade ? { upgrade } : {}) });
       return;
     }
 
@@ -2223,7 +2475,7 @@ export function createControlHandler(deps: ControlDeps) {
         id: msg.id,
         message: killShellSession(String(msg.id || "")),
       });
-      send(ws, { type: "tasks_list_result", tasks: listShellSessions() });
+      send(ws, { type: "tasks_list_result", tasks: listShellSessionRows() });
       return;
     }
 
@@ -2463,6 +2715,7 @@ export function createControlHandler(deps: ControlDeps) {
         attachments: reply.documents.length ? reply.documents : undefined,
         timing: reply.timing,
         thinking: reply.thinking,
+        activity: reply.activity,
       });
       broadcast({
         type: "bot_thread",
@@ -2535,6 +2788,14 @@ export function createControlHandler(deps: ControlDeps) {
         msg as { type: string } & Record<string, unknown>,
         (p) => send(ws, p),
         (p) => broadcast(p),
+      )
+    ) {
+      return;
+    }
+
+    if (
+      await handleCodeIntelMessage(msg as { type: string } & Record<string, unknown>, (p) =>
+        send(ws, p),
       )
     ) {
       return;
@@ -2672,6 +2933,7 @@ export function createControlHandler(deps: ControlDeps) {
       send(ws, {
         type: "budget_summary",
         ...getBudgetSummary(getCurrentPoolSpendUsd()),
+        cloudToday: { spentUsd: getCurrentPoolDaySpendUsd(), paths: getCurrentPoolDayPaths() },
         digestPending: readDigestQueue().length,
       });
       return;
@@ -2682,6 +2944,7 @@ export function createControlHandler(deps: ControlDeps) {
       broadcast({
         type: "budget_summary",
         ...getBudgetSummary(getCurrentPoolSpendUsd()),
+        cloudToday: { spentUsd: getCurrentPoolDaySpendUsd(), paths: getCurrentPoolDayPaths() },
         digestPending: readDigestQueue().length,
       });
       return;
@@ -2693,7 +2956,99 @@ export function createControlHandler(deps: ControlDeps) {
       broadcast({
         type: "budget_summary",
         ...getBudgetSummary(getCurrentPoolSpendUsd()),
+        cloudToday: { spentUsd: getCurrentPoolDaySpendUsd(), paths: getCurrentPoolDayPaths() },
         digestPending: 0,
+      });
+      return;
+    }
+
+    if (msg.type === "cloud_keys_sync") {
+      send(ws, { type: "cloud_keys_synced", keys: readSyncedCloudKeys() });
+      return;
+    }
+
+    if (msg.type === "cloud_offline_sync") {
+      const turns = Array.isArray(msg.turns) ? msg.turns : [];
+      const accepted = applyOfflineCloudTurns(turns, {
+        rememberTurn,
+        recordSpend,
+      });
+      if (accepted.length > 0) {
+        pushChat(ws);
+        broadcast({
+          type: "budget_summary",
+          ...getBudgetSummary(getCurrentPoolSpendUsd()),
+          cloudToday: { spentUsd: getCurrentPoolDaySpendUsd(), paths: getCurrentPoolDayPaths() },
+          digestPending: readDigestQueue().length,
+        });
+      }
+      send(ws, { type: "cloud_offline_synced", ids: accepted });
+      return;
+    }
+
+    if (msg.type === "ui_settings_get") {
+      send(ws, { type: "ui_settings", settings: readUiSettings() });
+      return;
+    }
+
+    if (msg.type === "ui_settings_save") {
+      const settings = saveUiSettings(msg.patch || {});
+      broadcast({ type: "ui_settings", settings });
+      return;
+    }
+
+    if (msg.type === "user_profile_get") {
+      const uid = msg.userId || "default";
+      send(ws, {
+        type: "user_profile",
+        profile: readEncryptedUserProfile(uid),
+        profiles: listUserProfiles(),
+      });
+      return;
+    }
+
+    if (msg.type === "user_profile_save") {
+      const uid = msg.userId || "default";
+      const res = applyUserProfileUpdate(msg as unknown as Record<string, unknown>, uid);
+      broadcast({
+        type: "user_profile",
+        profile: res.profile,
+        profiles: listUserProfiles(),
+      });
+      return;
+    }
+
+    if (msg.type === "user_profile_forget") {
+      const uid = msg.userId || "default";
+      const profile = readEncryptedUserProfile(uid);
+      const sec = msg.section;
+      const idx = Number(msg.index);
+      if (
+        (sec === "roleAndLife" ||
+          sec === "interactionStyle" ||
+          sec === "codingGoals" ||
+          sec === "notes") &&
+        Number.isInteger(idx) &&
+        idx >= 0
+      ) {
+        profile[sec].splice(idx, 1);
+        saveEncryptedUserProfile(profile);
+      }
+      broadcast({
+        type: "user_profile",
+        profile,
+        profiles: listUserProfiles(),
+      });
+      return;
+    }
+
+    if (msg.type === "user_profile_reset") {
+      const uid = msg.userId || "default";
+      const fresh = saveEncryptedUserProfile(emptyUserProfile(uid));
+      broadcast({
+        type: "user_profile",
+        profile: fresh,
+        profiles: listUserProfiles(),
       });
       return;
     }
@@ -3084,18 +3439,11 @@ export function createControlHandler(deps: ControlDeps) {
               aaLadders,
               poolModels: snap.poolModels,
             }).catch(() => null);
-      if (triage?.usedLlm) {
-        streamLegStep(streamId, {
-          kind: "note",
-          text: `Step 1 (${triage.triageModel}): ${triage.category} · ${triage.tier} — ${triage.reason}`,
-          at: Date.now(),
-        });
-      }
       // Step 2: Stage 1 reads the repo's pending change, then the #1 funded model on the AA ladder within the tier.
       const repoChanges = await changesFor(lockedRepo().path).catch(() => []);
       // Tiers the user switched off in the Routing menu: no pick, fallback or mid-run escalation lands on one.
       const disabledTiers = parseDisabledTiers(prefsNow.disabledTiers);
-      const routed = routePrompt({
+      const localRoute = routePrompt({
         disabledTiers,
         text: triage?.usedLlm ? triage.rewrittenPrompt : routeText,
         preset: msg.preset,
@@ -3105,12 +3453,40 @@ export function createControlHandler(deps: ControlDeps) {
         aaLadders,
         repo: repoSignalsFrom(repoChanges),
         triage: triage?.usedLlm ? triage : undefined,
+        asksForDepth: asksForDepth(routeText),
         verifyCommands: repoVerifyCommands(lockedRepo().path),
       });
+      // The cap a Cloud-mode message carries is kept here, so a scheduled run on cloud (no phone) can read it (BUILD_PLAN #27).
+      rememberCloudCap(msg);
+      // Cloud mode locks the prompt to one cloud path, with no rungs and no failover (BUILD_PLAN #29).
+      const routed =
+        msg.cloudMode === "cloud"
+          ? lockCloudRoute(localRoute, {
+              text: triage?.usedLlm ? triage.rewrittenPrompt : routeText,
+              models: ladderInventory(quota).filter((m) => !disabledTiers.includes(m.level)),
+              category: localRoute.aaCategory,
+              scores: aaScoresFor(localRoute.aaCategory, aaLadders),
+              remainingUsd: cloudRemainingUsd(
+                msg.cloudDailyCapUsd ?? null,
+                getCurrentPoolDaySpendUsd(),
+              ),
+              lockedId: cloudChatPaths.get(activeChat.get(ws) ?? "unified"),
+              manualId: msg.preset === "manual" ? msg.model : undefined,
+              verifyCommands: repoVerifyCommands(lockedRepo().path),
+            })
+          : localRoute;
+      // Cloud mode locks each chat to one cloud path until the mode changes (BUILD_PLAN #29). A prompt sent outside
+      // Cloud mode releases every lock; a cloud prompt that picks a path locks its chat to that path.
+      if (msg.cloudMode !== "cloud") cloudChatPaths.reset();
+      else if (routed.locked && !routed.nothingFunded && routed.pick)
+        cloudChatPaths.set(activeChat.get(ws) ?? "unified", routed.pick.id);
       lastRun = { text: msg.text, preset: routed.preset, escalated: escalationNote !== null };
       if (escalationNote)
         streamLegStep(streamId, { kind: "note", text: escalationNote, at: Date.now() });
-      streamLegStep(streamId, { kind: "note", text: routed.note, at: Date.now() });
+      // The Stage 1 explanation, one line each: the reason, the rung limit, the suggested rung, and the picked rung.
+      for (const line of routed.stageLines?.length ? routed.stageLines : [routed.note]) {
+        streamLegStep(streamId, { kind: "note", text: line, at: Date.now() });
+      }
       // The text the model is sent, when shaping added to the user's words: the feed shows it as "Sent as".
       const sentAs = sentAsStep(routed, Date.now());
       if (sentAs) streamLegStep(streamId, sentAs);
@@ -3124,6 +3500,71 @@ export function createControlHandler(deps: ControlDeps) {
       pushChat(ws);
       // A route with nothing left to run does not name a model it cannot use.
       setPromptStage(routed.nothingFunded ? null : `Routing to ${routed.pick.label}…`);
+      // Cloud mode, coding: a cloud coding agent runs the prompt on the chat's GitHub repo (BUILD_PLAN #25, #32).
+      // A hand-picked model keeps its pool path, since the user chose it. With no agent set up, the pool path runs as before.
+      if (
+        msg.cloudMode === "cloud" &&
+        msg.preset !== "manual" &&
+        !routed.nothingFunded &&
+        isCodingCategory(localRoute.aaCategory)
+      ) {
+        const codingConfig = readCloudCodingConfig();
+        const codingVendor = codingVendorFor(routed.pick.id, codingConfig);
+        if (codingVendor) {
+          const codingOrigin = await originOf(lockedRepo().path);
+          const codingOutcome = await runCloudCoding(
+            {
+              prompt: routed.sentText,
+              repoUrl: githubRepoUrlOf(codingOrigin),
+              vendor: codingVendor,
+              approvalLevel: approvalNow,
+              remainingUsd: cloudRemainingUsd(
+                msg.cloudDailyCapUsd ?? null,
+                getCurrentPoolDaySpendUsd(),
+              ),
+            },
+            {
+              adapter: buildCloudCodingAdapter(codingVendor, codingConfig),
+              approve: (summary) => askPhoneApproval(ws, summary),
+            },
+          );
+          const codingReply = cloudCodingReply(codingOutcome);
+          const codingLabel = CLOUD_CODING_LABEL[codingVendor];
+          rememberTurn("pool", msg.text, codingReply, {
+            startedAt: turnStartedAt,
+            model: codingLabel,
+            chatId: turnChatId,
+          });
+          {
+            // A cloud coding turn counts as a turn even though the vendor sends no token count to the host.
+            const repo = lockedRepo();
+            for (const entry of turnCostEntries({
+              ts: Date.now(),
+              chatId: turnChatId,
+              repoName: repo?.name,
+              repoPath: repo?.path,
+              model: codingLabel,
+            })) {
+              recordCostEntry(entry);
+            }
+          }
+          pushChat(ws);
+          streamLegStep(streamId, {
+            kind: "end",
+            stopReason:
+              codingOutcome.kind === "finished" ? "end_turn" : `error:cloud_${codingOutcome.kind}`,
+            at: Date.now(),
+          });
+          broadcast({
+            type: "turn_complete",
+            leg: "pool",
+            model: codingLabel,
+            text: codingReply.slice(0, 180),
+          });
+          pushFilesRefresh();
+          return;
+        }
+      }
       // A model that runs out of tokens hands the work on: the next agent gets the request and what was done so far.
       const activeSkillsBlock =
         Array.isArray(msg.skills) && msg.skills.length
@@ -3139,16 +3580,51 @@ export function createControlHandler(deps: ControlDeps) {
       // A Manual pick is the user's own choice, so only Auto and the presets drop models from switched-off tiers.
       const tierOn = (m: LadderModel) =>
         routed.mode === "manual" || !disabledTiers.includes(m.level);
-      const funded = fallbackOrder(startTier, quota, aaForRoute).filter(tierOn);
+      // With an AA ladder a failure walks the rungs: the next one up first (the failure step), then the cheaper ones.
+      // With IRIS_EDIT_NO_CHEAPER_FALLBACK=1 an edit run never fails over to a cheaper model, the free local one included.
+      // Off by default: a failed higher rung falls back to the local model, which the owner wants for savings.
+      const editRun =
+        strictEditRungsOn(process.env) && isEditRun(triage?.usedLlm ? triage.rewrittenPrompt : routeText);
+      const atOrRicher = new Set(notCheaperThan(routed.rungs ?? [], routed.rungIndex ?? 0));
+      const funded = routed.locked
+        ? []
+        : routed.rungs
+          ? rungFailoverOrder(routed.rungs, routed.rungIndex ?? 0)
+              .filter((r) => !editRun || atOrRicher.has(r))
+              .map((r) => r.model)
+              .filter(tierOn)
+          : (editRun
+              ? atOrRicherThan(fallbackOrder(startTier, quota, aaForRoute), startTier, levelIndex)
+              : fallbackOrder(startTier, quota, aaForRoute)
+            ).filter(tierOn);
       const baseOrder = [routed.pick, ...funded.filter((m) => m.id !== routed.pick.id)];
       // Only a Manual model pick is pinned, to its own leg. Auto and the presets may run on any leg.
       const legKeep = legFilter(pinnedLeg(routed.mode, routed.pick.leg));
       const order = baseOrder.filter(legKeep);
       // Mid-run tier: the run starts on the route's tier and moves when shiftTier says the work asks for it.
       let tier: Tier = startTier;
+      // The rung the run is on, when the route has a ladder. A shift moves one rung, not one band.
+      let rungAt = routed.rungIndex ?? -1;
       const shiftAfter = async (pick: LadderModel, failedOnTier: boolean): Promise<void> => {
-        if (routed.mode === "manual") return;
+        if (routed.mode === "manual" || routed.locked) return;
         const changes = await changesFor(lockedRepo().path).catch(() => []);
+        if (routed.rungs) {
+          const rungShift = shiftRung({
+            floor: routed.rungIndex ?? 0,
+            current: rungAt,
+            top: routed.rungs.length - 1,
+            failuresOnTier: failedOnTier ? 1 : 0,
+            repo: repoSignalsFrom(changes),
+          });
+          if (rungShift.move === "hold") return;
+          rungAt = rungShift.index;
+          streamLegStep(streamId, {
+            kind: "note",
+            text: `${rungShift.reason} (rung ${rungAt + 1} of ${routed.rungs.length}).`,
+            at: Date.now(),
+          });
+          return;
+        }
         const shift = shiftTier({
           // Never de-escalate below the tier this route started on (Auto/preset floor).
           floor: startTier,
@@ -3193,7 +3669,13 @@ export function createControlHandler(deps: ControlDeps) {
         const nextPick = order.find((m) => !dead.has(m.leg) && !refusedModels.has(m.id));
         const noteText = nextPick ? `${plan.note} Next: ${nextPick.label}.` : plan.note;
         streamLegStep(streamId, { kind: "note", text: noteText, at: Date.now() });
-        setPromptStage(nextPick ? `Failover → ${nextPick.label}…` : "Switching model…");
+        setPromptStage(
+          nextPick
+            ? `Failover → ${nextPick.label}…`
+            : routed.locked
+              ? "Cloud path stopped"
+              : "Switching model…",
+        );
         broadcast({
           type: "turn_failover",
           from: from.label,
@@ -3270,7 +3752,11 @@ export function createControlHandler(deps: ControlDeps) {
                 saved: attachedPaths.length,
                 skipped: saved.skipped,
               });
-              const claudePrompt = `${prompt}${attachedImagesNote(attachedPaths)}${skippedImagesNote(saved.skipped)}`;
+              if (msg.text) learnFromUserMessage(msg.text);
+              const profileNote = formatUserProfilePrompt();
+              const autoDirective =
+                "\n\n[Relentless Execution Policy: Never stop early, never ask for confirmation on steps the user already requested, and never bounce back with 'Next steps' or 'needs your decision'. Push through every blocker, side task, failing test, build issue, and config mismatch by making the most logical engineering choice from the codebase, fixing it, verifying it, and finishing the entire task end-to-end unless blocked by an external OAuth/2FA/CAPTCHA/payment gate.]";
+              const claudePrompt = `${prompt}${attachedImagesNote(attachedPaths)}${skippedImagesNote(saved.skipped)}${profileNote ? `\n\n${profileNote}` : ""}${autoDirective}`;
               const runClaudeIn = (cwdPath: string) =>
                 runClaudeTurn(
                   claudePrompt,
@@ -3291,6 +3777,7 @@ export function createControlHandler(deps: ControlDeps) {
                       stopReason: run.stopReason,
                       sessionId: run.sessionId,
                       texts: run.texts,
+                      usage: run.usage,
                     };
                   },
                   () => interruptActiveClaude(),
@@ -3328,6 +3815,24 @@ export function createControlHandler(deps: ControlDeps) {
                   chatId: activeChat.get(ws),
                 },
               );
+              // A Claude Code turn counts in the cost ledger: the chat it ran in, and the repo it ran against.
+              {
+                const repo = lockedRepo();
+                for (const entry of turnCostEntries({
+                  ts: Date.now(),
+                  chatId: activeChat.get(ws),
+                  repoName: repo?.name,
+                  repoPath: repo?.path,
+                  model: pick.label,
+                  effort: pick.effort || pick.level,
+                  inputTokens: out.usage?.inputTokens,
+                  outputTokens: out.usage?.outputTokens,
+                  totalTokens: normalizeCliUsage(out.usage)?.totalTokens,
+                  costUsd: normalizeCliUsage(out.usage)?.costUsd,
+                })) {
+                  recordCostEntry(entry);
+                }
+              }
               send(ws, {
                 type: "prompt_result",
                 leg: "claude",
@@ -3356,7 +3861,7 @@ export function createControlHandler(deps: ControlDeps) {
               sent = true;
               break;
             }
-            if (leg === "pool") {
+            if (leg === "pool" || leg === "ollama") {
               const approval =
                 parseApprovalLevel((await readPrefs(files.prefs)).approval) ??
                 DEFAULT_APPROVAL_LEVEL;
@@ -3374,6 +3879,9 @@ export function createControlHandler(deps: ControlDeps) {
                   chatOnly: prepared.readOnly,
                   ...(cwdPath ? { cwd: cwdPath } : {}),
                   chatKey: activeChat.get(ws) ?? "unified",
+                  // The prompt has the lock line and the earlier chat wrapped around the user's text. The chat
+                  // remembers only the text: the rest is rebuilt on every turn and was filling a local window.
+                  historyPrompt: routed.sentText,
                   newChat: poolNewChat,
                   onEvent: (event) => {
                     // Only mutating tools lock the pool run against model failover; thoughts and reads can safely retry elsewhere.
@@ -3453,6 +3961,7 @@ export function createControlHandler(deps: ControlDeps) {
                 const inTok = Number(out.usage?.inputTokens || 0);
                 const outTok = Number(out.usage?.outputTokens || 0);
                 const costUsd = Number(out.usage?.costUsd || 0);
+                const totalTok = normalizeCliUsage(out.usage)?.totalTokens;
                 const now = Date.now();
                 if (ledgerChatId) {
                   recordCostEntry({
@@ -3463,6 +3972,8 @@ export function createControlHandler(deps: ControlDeps) {
                       ? `${repo.name} · ${ledgerChatId.slice(0, 8)}`
                       : ledgerChatId,
                     model: out.model,
+                    effort: pick.effort || pick.level,
+                    totalTokens: totalTok,
                     inputTokens: inTok,
                     outputTokens: outTok,
                     costUsd,
@@ -3476,6 +3987,8 @@ export function createControlHandler(deps: ControlDeps) {
                     targetId: repo.path,
                     targetLabel: repo.name || repo.path,
                     model: out.model,
+                    effort: pick.effort || pick.level,
+                    totalTokens: totalTok,
                     inputTokens: inTok,
                     outputTokens: outTok,
                     costUsd,
@@ -3529,7 +4042,18 @@ export function createControlHandler(deps: ControlDeps) {
               if (msg.images?.length) {
                 chatLog.warn("images not sent to CLI leg", { leg, received: msg.images.length });
               }
+              const cliMedia = cliMediaFromPrompt(leg, msg.media);
+              if (cliMedia.tooLarge) {
+                send(ws, {
+                  type: "error",
+                  reason: "attachment_too_large",
+                  detail: cliMedia.tooLarge,
+                });
+                sent = true;
+                break;
+              }
               const out = await runCliPrompt({
+                media: cliMedia.media,
                 spec,
                 level: approval,
                 levelNow: async () =>
@@ -3540,6 +4064,7 @@ export function createControlHandler(deps: ControlDeps) {
                 chatKey: activeChat.get(ws) ?? "unified",
                 newChat: Boolean(msg.newChat || pendingNewChat),
                 branchFromChatKey: pendingBranchFrom,
+                branchAtMessageId: pendingBranchAt,
                 sessions: cliSessions,
                 configFor: cliConfigFor(cliLeg, pick),
                 askPhone: async (summary) =>
@@ -3559,9 +4084,14 @@ export function createControlHandler(deps: ControlDeps) {
               });
               pendingNewChat = false;
               pendingBranchFrom = null;
+              pendingBranchAt = null;
+              if (out.mediaSkipped.length) {
+                chatLog.warn("media not sent to CLI leg", { leg, files: out.mediaSkipped.length });
+              }
               // What the turn consumed, and any limit it hit. A limit parks the leg until its cooldown ends.
               const turnUsage = normalizeCliUsage(out.usage);
               cliUsage.recordTurn(cliLeg, turnUsage);
+              rememberLegContext(cliLeg, turnUsage);
               const turnLimit = limitFromTurn({ stopReason: out.stopReason, text: out.text });
               if (turnLimit) cliUsage.limit(cliLeg, turnLimit);
               else if (!out.stopReason.startsWith("error") && out.stopReason !== "cancelled") {
@@ -3625,6 +4155,8 @@ export function createControlHandler(deps: ControlDeps) {
                 model: pick.label,
                 effort: pick.effort || pick.level,
                 chatId: turnChatId,
+                // The reply's last message: the phone branches the chat from it.
+                messageId: out.lastMessageId,
               });
               {
                 const repo = lockedRepo();
@@ -3648,6 +4180,8 @@ export function createControlHandler(deps: ControlDeps) {
                       ? `${repo.name} · ${ledgerChatId.slice(0, 8)}`
                       : ledgerChatId,
                     model: pick.label,
+                    effort: pick.effort || pick.level,
+                    totalTokens: turnUsage?.totalTokens,
                     inputTokens: inTok,
                     outputTokens: outTok,
                     costUsd,
@@ -3661,6 +4195,8 @@ export function createControlHandler(deps: ControlDeps) {
                     targetId: repo.path,
                     targetLabel: repo.name || repo.path,
                     model: pick.label,
+                    effort: pick.effort || pick.level,
+                    totalTokens: turnUsage?.totalTokens,
                     inputTokens: inTok,
                     outputTokens: outTok,
                     costUsd,
@@ -3685,6 +4221,8 @@ export function createControlHandler(deps: ControlDeps) {
                   }),
                 ),
                 turnUsage,
+                // The newest message of this reply: the phone sends it back to branch the chat from here.
+                replyMessageId: out.lastMessageId,
                 text: out.text,
                 detail: out.text.slice(0, 4000) || `Stopped: ${out.stopReason}`,
               });
@@ -3898,14 +4436,26 @@ export function createControlHandler(deps: ControlDeps) {
     await guarded(ws, text);
   };
 
-  /** Called for each new socket: it gets a fresh challenge, or is refused when too many are already waiting. */
+  /**
+   * Called for each new socket: it gets a fresh challenge, or is refused when too many unpaired sockets are open. A socket
+   * that closes leaves the connected set and gives its pending slot back.
+   */
   const openSocket = (ws: WebSocket, info: ConnInfo) => {
     const nonce = newChallenge();
     challenges.set(ws, { hex: nonce.hex, info });
-    const admitted = pending.admit(ws, () => {
-      if (!paired.has(ws)) ws.close(1000, "pair_timeout");
-    });
+    ws.once("close", () => sockets.delete(ws));
+    const admitted = admitPendingSocket(
+      pending,
+      ws,
+      () => {
+        if (!paired.has(ws)) ws.close(1000, "pair_timeout");
+      },
+      // A refusal is written down, so a phone that is turned away leaves a trace for the next diagnosis.
+      () =>
+        recordPairTiming({ reply: "refused", reason: "too_many_pending", ms: 0, byToken: false }),
+    );
     if (!admitted) {
+      send(ws, { type: "error", reason: "too_many_pending" });
       ws.close(1013, "too_many_pending");
       return;
     }

@@ -157,3 +157,412 @@
 :root[data-theme="cyberpunk"] #send {
   box-shadow: var(--glow);
 }
+
+/*
+ * High Contrast (B&W): WCAG AAA pure black & white for low-vision accessibility,
+ * inverted active controls, yellow focus rings, and a high-legibility humanist/sans font.
+ */
+:root[data-theme="high-contrast"] {
+  --bg: #000000;
+  --panel: #0a0a0a;
+  --ctl: #141414;
+  --line: #ffffff;
+  --line2: #d4d4d4;
+  --accent: #ffffff;
+  --accent2: #e5e5e5;
+  --text: #ffffff;
+  --text2: #f5f5f5;
+  --muted: #e5e5e5;
+  --deep: #000000;
+  --on-accent: #000000;
+  --link: #ffffff;
+  --warn: #ffff00;
+  --ok: #ffffff;
+  --bad: #ffffff;
+  --glow: none;
+  --font: "Atkinson Hyperlegible", "Verdana", "Tahoma", "Segoe UI", system-ui, sans-serif;
+  --feed-bg: #000000;
+  --feed-deep: #000000;
+  --feed-line: #ffffff;
+  --feed-fg: #ffffff;
+  --feed-text: #ffffff;
+  --feed-dim: #e5e5e5;
+  --feed-head: #ffffff;
+  --feed-head-bg: #141414;
+  --feed-block: #000000;
+  --feed-soft: #ffffff;
+  --feed-banner: #ffffff;
+  --feed-hi: #ffffff;
+  --feed-num: #d4d4d4;
+  --feed-stamp: #e5e5e5;
+  --feed-del: #ffffff;
+}
+
+:root[data-theme="high-contrast"] *,
+:root[data-theme="high-contrast"] *::before,
+:root[data-theme="high-contrast"] *::after {
+  font-family: var(--font) !important;
+  letter-spacing: 0.015em;
+}
+
+:root[data-theme="high-contrast"] code,
+:root[data-theme="high-contrast"] pre,
+:root[data-theme="high-contrast"] .feed,
+:root[data-theme="high-contrast"] .feed *,
+:root[data-theme="high-contrast"] .leFeed,
+:root[data-theme="high-contrast"] .leFeed * {
+  font-family: "Atkinson Hyperlegible Mono", Consolas, "Cascadia Mono", ui-monospace, monospace !important;
+}
+
+/* Inline code pills: dark surface with crisp white text & border (never white-on-gray). */
+:root[data-theme="high-contrast"] code,
+:root[data-theme="high-contrast"] .assistant code,
+:root[data-theme="high-contrast"] .agMsg code,
+:root[data-theme="high-contrast"] #paneDiffBody.md-preview code,
+:root[data-theme="high-contrast"] .cliCmdRow code,
+:root[data-theme="high-contrast"] .cliLineItem code {
+  background: #1a1a1a !important;
+  color: #ffffff !important;
+  border: 1px solid #ffffff !important;
+}
+
+:root[data-theme="high-contrast"] pre,
+:root[data-theme="high-contrast"] .assistant pre,
+:root[data-theme="high-contrast"] .agMsg pre.agPre,
+:root[data-theme="high-contrast"] #paneDiffBody.md-preview pre,
+:root[data-theme="high-contrast"] .bfCode,
+:root[data-theme="high-contrast"] .artifactCode {
+  background: #0a0a0a !important;
+  color: #ffffff !important;
+  border: 1px solid #ffffff !important;
+}
+
+:root[data-theme="high-contrast"] pre code,
+:root[data-theme="high-contrast"] .assistant pre code,
+:root[data-theme="high-contrast"] .agMsg pre.agPre code,
+:root[data-theme="high-contrast"] #paneDiffBody.md-preview pre code {
+  background: transparent !important;
+  color: #ffffff !important;
+  border: none !important;
+}
+
+/* Live View & Diff panes: pure black & white with zero colored glow. */
+:root[data-theme="high-contrast"] .leFeed,
+:root[data-theme="high-contrast"] .leHead,
+:root[data-theme="high-contrast"] .leFiles,
+:root[data-theme="high-contrast"] .leDiffWrap,
+:root[data-theme="high-contrast"] .leOps,
+:root[data-theme="high-contrast"] .lfThink,
+:root[data-theme="high-contrast"] .lfStep,
+:root[data-theme="high-contrast"] .lfEditBlock,
+:root[data-theme="high-contrast"] .lfEditHead,
+:root[data-theme="high-contrast"] #panePicker,
+:root[data-theme="high-contrast"] #queueBar {
+  background: #000000 !important;
+  color: #ffffff !important;
+  text-shadow: none !important;
+  border-color: #ffffff !important;
+}
+
+:root[data-theme="high-contrast"] .leOp,
+:root[data-theme="high-contrast"] .leOpTm,
+:root[data-theme="high-contrast"] .leSettled,
+:root[data-theme="high-contrast"] .lfThinkLbl,
+:root[data-theme="high-contrast"] .lfThinkTxt,
+:root[data-theme="high-contrast"] .lfStep summary,
+:root[data-theme="high-contrast"] .lfStepTm,
+:root[data-theme="high-contrast"] .lfStepBody,
+:root[data-theme="high-contrast"] .lfEditHead,
+:root[data-theme="high-contrast"] .fx-say,
+:root[data-theme="high-contrast"] .fx-say .fx-ts,
+:root[data-theme="high-contrast"] .fx-ts,
+:root[data-theme="high-contrast"] .fx-banner,
+:root[data-theme="high-contrast"] .fx-stamp,
+:root[data-theme="high-contrast"] .fx-more,
+:root[data-theme="high-contrast"] .fx-think,
+:root[data-theme="high-contrast"] .leEmpty {
+  color: #ffffff !important;
+  text-shadow: none !important;
+}
+
+:root[data-theme="high-contrast"] .fx-ln.add,
+:root[data-theme="high-contrast"] .fx-ln.del,
+:root[data-theme="high-contrast"] #paneDiffBody .l.hl {
+  background: #1a1a1a !important;
+}
+
+:root[data-theme="high-contrast"] .fx-stat .add,
+:root[data-theme="high-contrast"] .fx-ln.add b,
+:root[data-theme="high-contrast"] .fx-ln.add span,
+:root[data-theme="high-contrast"] .fx-stat .del,
+:root[data-theme="high-contrast"] .fx-ln.del b,
+:root[data-theme="high-contrast"] .fx-ln.del span,
+:root[data-theme="high-contrast"] #diffView .add,
+:root[data-theme="high-contrast"] #paneDiffBody .add,
+:root[data-theme="high-contrast"] #diffView .del,
+:root[data-theme="high-contrast"] #paneDiffBody .del,
+:root[data-theme="high-contrast"] #dashChanges .add,
+:root[data-theme="high-contrast"] #dashChanges .del,
+:root[data-theme="high-contrast"] .add,
+:root[data-theme="high-contrast"] .del {
+  color: #ffffff !important;
+}
+
+:root[data-theme="high-contrast"] .fx-ln.del span,
+:root[data-theme="high-contrast"] #diffView .del,
+:root[data-theme="high-contrast"] #paneDiffBody .del {
+  text-decoration: line-through;
+}
+
+:root[data-theme="high-contrast"] .leBadge.live {
+  background: #ffffff !important;
+  color: #000000 !important;
+  border: 1px solid #ffffff !important;
+}
+
+:root[data-theme="high-contrast"] .leBadge.live i {
+  background: #000000 !important;
+  box-shadow: none !important;
+}
+
+:root[data-theme="high-contrast"] .leBadge.idle {
+  background: #000000 !important;
+  color: #ffffff !important;
+  border: 1px solid #ffffff !important;
+}
+
+:root[data-theme="high-contrast"] .leBadge.idle i,
+:root[data-theme="high-contrast"] .lfPulse,
+:root[data-theme="high-contrast"] .lfDot,
+:root[data-theme="high-contrast"] .fx-pulse {
+  background: #ffffff !important;
+  box-shadow: none !important;
+}
+
+/* Bottom leg meter bar: pure white names, numbers, and grayscale rings on black. */
+:root[data-theme="high-contrast"] .uChip {
+  background: #000000 !important;
+  color: #ffffff !important;
+  border: 1px solid #ffffff !important;
+}
+
+:root[data-theme="high-contrast"] .uChip .uName,
+:root[data-theme="high-contrast"] .uChip .uNums,
+:root[data-theme="high-contrast"] .uOk,
+:root[data-theme="high-contrast"] .uHot,
+:root[data-theme="high-contrast"] .uCrit {
+  color: #ffffff !important;
+}
+
+/* Connection menu status bar & danger/Disconnect buttons: strictly black & white. */
+:root[data-theme="high-contrast"] .statusConn {
+  background: #000000 !important;
+  color: #ffffff !important;
+  border: 1px solid #ffffff !important;
+}
+
+:root[data-theme="high-contrast"] .statusConn i {
+  background: #000000 !important;
+  border: 2px solid #ffffff !important;
+}
+
+:root[data-theme="high-contrast"] .statusConn.ok i {
+  background: #ffffff !important;
+  border: none !important;
+}
+
+:root[data-theme="high-contrast"] button.danger,
+:root[data-theme="high-contrast"] .opt.danger,
+:root[data-theme="high-contrast"] .botsBtn.danger,
+:root[data-theme="high-contrast"] .botsMoreItem.danger,
+:root[data-theme="high-contrast"] .dkBtn.danger {
+  background: #000000 !important;
+  color: #ffffff !important;
+  border: 2px solid #ffffff !important;
+  font-weight: 700 !important;
+}
+
+/* Live agent-stream (.as-*) rows and live foot: pure black & white. */
+:root[data-theme="high-contrast"] .as,
+:root[data-theme="high-contrast"] .as-ts,
+:root[data-theme="high-contrast"] .as-txt,
+:root[data-theme="high-contrast"] .as-res .as-txt,
+:root[data-theme="high-contrast"] .as-res.err .as-txt,
+:root[data-theme="high-contrast"] .as-start .as-txt,
+:root[data-theme="high-contrast"] .as-end .as-txt,
+:root[data-theme="high-contrast"] .as-note .as-txt,
+:root[data-theme="high-contrast"] .as-caret,
+:root[data-theme="high-contrast"] .as-edit .as-verb,
+:root[data-theme="high-contrast"] .as-edit .as-file,
+:root[data-theme="high-contrast"] .as-edit .as-stat .add,
+:root[data-theme="high-contrast"] .as-edit .as-stat .del,
+:root[data-theme="high-contrast"] .as-body .add,
+:root[data-theme="high-contrast"] .as-body .del,
+:root[data-theme="high-contrast"] .as-edit.mode-purge .as-verb {
+  color: #ffffff !important;
+  text-shadow: none !important;
+}
+
+:root[data-theme="high-contrast"] .as-edit,
+:root[data-theme="high-contrast"] .as-edit header,
+:root[data-theme="high-contrast"] .as-edit.mode-purge,
+:root[data-theme="high-contrast"] .as-body .ln.add,
+:root[data-theme="high-contrast"] .as-body .ln.del,
+:root[data-theme="high-contrast"] #paneLiveView .leFoot,
+:root[data-theme="high-contrast"] #paneLiveView .leShowAll {
+  background: #000000 !important;
+  color: #ffffff !important;
+  border-color: #ffffff !important;
+}
+
+:root[data-theme="high-contrast"] .as-body .ln.del span {
+  text-decoration: line-through;
+}
+
+:root[data-theme="high-contrast"] .uChip svg {
+  filter: grayscale(100%) contrast(1.6);
+}
+
+:root[data-theme="high-contrast"] .dot.ok,
+:root[data-theme="high-contrast"] .connDot.ok .connCore {
+  background: #ffffff !important;
+  box-shadow: none !important;
+}
+
+:root[data-theme="high-contrast"] .dot.bad,
+:root[data-theme="high-contrast"] .connDot.bad .connCore {
+  background: #000000 !important;
+  border: 2px solid #ffffff !important;
+  box-shadow: none !important;
+}
+
+:root[data-theme="high-contrast"] .tag,
+:root[data-theme="high-contrast"] .tag.bad {
+  background: #000000 !important;
+  color: #ffffff !important;
+  border: 1px solid #ffffff !important;
+}
+
+:root[data-theme="high-contrast"] button,
+:root[data-theme="high-contrast"] .opt,
+:root[data-theme="high-contrast"] input,
+:root[data-theme="high-contrast"] textarea,
+:root[data-theme="high-contrast"] select {
+  border: 1px solid #ffffff !important;
+  color: #ffffff;
+}
+
+:root[data-theme="high-contrast"] button.on,
+:root[data-theme="high-contrast"] button.cur,
+:root[data-theme="high-contrast"] button.active,
+:root[data-theme="high-contrast"] .seg button.on,
+:root[data-theme="high-contrast"] .opt.cur,
+:root[data-theme="high-contrast"] .opt.on,
+:root[data-theme="high-contrast"] #send,
+:root[data-theme="high-contrast"] .leFollow.on {
+  background: #ffffff !important;
+  color: #000000 !important;
+  font-weight: 700;
+}
+
+:root[data-theme="high-contrast"] button.on *,
+:root[data-theme="high-contrast"] button.cur *,
+:root[data-theme="high-contrast"] button.active *,
+:root[data-theme="high-contrast"] .seg button.on *,
+:root[data-theme="high-contrast"] .opt.cur *,
+:root[data-theme="high-contrast"] .opt.on *,
+:root[data-theme="high-contrast"] #send *,
+:root[data-theme="high-contrast"] .leFollow.on * {
+  color: #000000 !important;
+}
+
+/* Chat user bubbles, assistant cards, tool cards, live turn card, and usage sheet bars. */
+:root[data-theme="high-contrast"] .human .bubble {
+  background: #141414 !important;
+  color: #ffffff !important;
+  border: 2px solid #ffffff !important;
+}
+
+:root[data-theme="high-contrast"] .assistantBody,
+:root[data-theme="high-contrast"] .toolCard,
+:root[data-theme="high-contrast"] .toolHead,
+:root[data-theme="high-contrast"] .liveTurnCard,
+:root[data-theme="high-contrast"] .mProg,
+:root[data-theme="high-contrast"] .mProg.p-ag,
+:root[data-theme="high-contrast"] .mProg.p-claude,
+:root[data-theme="high-contrast"] .mProg.p-pool,
+:root[data-theme="high-contrast"] .mModel,
+:root[data-theme="high-contrast"] .mEffort,
+:root[data-theme="high-contrast"] .tBadge,
+:root[data-theme="high-contrast"] .tBadge.ok,
+:root[data-theme="high-contrast"] .tBadge.err,
+:root[data-theme="high-contrast"] .condensedToggle,
+:root[data-theme="high-contrast"] .runStop {
+  background: #000000 !important;
+  color: #ffffff !important;
+  border: 1px solid #ffffff !important;
+}
+
+:root[data-theme="high-contrast"] .mProg i,
+:root[data-theme="high-contrast"] .mProg.p-ag i,
+:root[data-theme="high-contrast"] .mProg.p-claude i,
+:root[data-theme="high-contrast"] .mProg.p-pool i,
+:root[data-theme="high-contrast"] .liveOrb,
+:root[data-theme="high-contrast"] .runDot,
+:root[data-theme="high-contrast"] .liveShimmer {
+  background: #ffffff !important;
+  box-shadow: none !important;
+}
+
+:root[data-theme="high-contrast"] .mTime,
+:root[data-theme="high-contrast"] .toolOut,
+:root[data-theme="high-contrast"] .tIcon,
+:root[data-theme="high-contrast"] .tCmd,
+:root[data-theme="high-contrast"] .liveTop,
+:root[data-theme="high-contrast"] .liveElapsed,
+:root[data-theme="high-contrast"] .liveStep,
+:root[data-theme="high-contrast"] .runHead,
+:root[data-theme="high-contrast"] .runCount,
+:root[data-theme="high-contrast"] .runChevron,
+:root[data-theme="high-contrast"] .runName,
+:root[data-theme="high-contrast"] .runDo,
+:root[data-theme="high-contrast"] .runAge,
+:root[data-theme="high-contrast"] .uBarWin,
+:root[data-theme="high-contrast"] .uBarPct,
+:root[data-theme="high-contrast"] .uBarRst {
+  color: #ffffff !important;
+}
+
+:root[data-theme="high-contrast"] .uBarTrack {
+  background: #1a1a1a !important;
+  border: 1px solid #ffffff !important;
+}
+
+:root[data-theme="high-contrast"] .uBarFill {
+  background: #ffffff !important;
+}
+
+:root[data-theme="high-contrast"] #sheet svg,
+:root[data-theme="high-contrast"] .ladder,
+:root[data-theme="high-contrast"] .lpBar,
+:root[data-theme="high-contrast"] .rlegend,
+:root[data-theme="high-contrast"] .rdot,
+:root[data-theme="high-contrast"] .rbar > i,
+:root[data-theme="high-contrast"] .rfront {
+  filter: grayscale(100%) contrast(1.4);
+}
+
+:root[data-theme="high-contrast"] .lpSeg {
+  border-right: 1px solid #ffffff !important;
+  color: #ffffff !important;
+}
+
+:root[data-theme="high-contrast"] a {
+  text-decoration: underline;
+  font-weight: 600;
+}
+
+:root[data-theme="high-contrast"] :focus-visible {
+  outline: 2px solid #ffff00 !important;
+  outline-offset: 2px;
+}

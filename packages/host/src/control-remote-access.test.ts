@@ -68,12 +68,19 @@ describe("control handler: the remote access switch (Sprint 26, row 20)", () => 
   let root: string;
   let devices: string;
 
+  let savedHome: string | undefined;
+
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), "iris-remote-ctl-"));
     devices = join(root, "devices.json");
+    // Pairings append to pair-timing.jsonl under IRIS_HOME. Keep those writes out of the live Iris folder.
+    savedHome = process.env.IRIS_HOME;
+    process.env.IRIS_HOME = root;
   });
 
   afterEach(() => {
+    if (savedHome === undefined) delete process.env.IRIS_HOME;
+    else process.env.IRIS_HOME = savedHome;
     rmSync(root, { recursive: true, force: true });
   });
 

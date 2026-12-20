@@ -171,7 +171,13 @@ export function buildClaudeArgs(
   prompt: string,
   model?: string,
   resume?: string,
-  opts?: { viaStdin?: boolean; permissionMode?: string; addDirs?: string[] },
+  opts?: {
+    viaStdin?: boolean;
+    permissionMode?: string;
+    addDirs?: string[];
+    mcpConfig?: string;
+    allowedTools?: string[];
+  },
 ): string[] {
   const args = [
     "-p",
@@ -187,6 +193,9 @@ export function buildClaudeArgs(
   if (resume) args.push("--resume", resume);
   // Extra folders Claude may read, such as the chat's attached images, which live outside the repo.
   for (const dir of opts?.addDirs ?? []) args.push("--add-dir", dir);
+  // MCP servers for this run (the device tool). Last, so the variadic flags end before the next flag.
+  if (opts?.mcpConfig) args.push("--mcp-config", opts.mcpConfig);
+  if (opts?.allowedTools?.length) args.push("--allowedTools", ...opts.allowedTools);
   return args;
 }
 
@@ -288,6 +297,22 @@ export function runToEnd(
   });
 }
 
+/**
+ * Claude Code 2.1.346 and later exit 1 when a skill or custom command cannot build its prompt. Such a run is a
+ * failure even when its stream still ends with a success result, so that result is marked as an error. A run that
+ * was stopped on purpose for a steer keeps its result.
+ */
+export function markExitOneFailure(
+  messages: ClaudeMessage[],
+  code: number | null,
+  interrupted: boolean,
+): ClaudeMessage[] {
+  if (code !== 1 || interrupted) return messages;
+  return messages.map((m) =>
+    m.type === "result" && m.stopReason === "submitted" ? { ...m, stopReason: "error:exit-1" } : m,
+  );
+}
+
 /** Headless `claude -p`. Uses the signed-in claude.ai account, not ANTHROPIC_API_KEY. */
 export function createCliClaudeRuntime(): ClaudeRuntime {
   return {
@@ -296,6 +321,8 @@ export function createCliClaudeRuntime(): ClaudeRuntime {
         viaStdin: true,
         ...(options?.permissionMode ? { permissionMode: options.permissionMode } : {}),
         ...(options?.addDirs?.length ? { addDirs: options.addDirs } : {}),
+        ...(options?.mcpConfig ? { mcpConfig: options.mcpConfig } : {}),
+        ...(options?.allowedTools?.length ? { allowedTools: options.allowedTools } : {}),
       });
       const parser = createAgentParser();
       const { stdout, stderr, code, interrupted, stalled } = await runToEnd(
@@ -330,7 +357,7 @@ export function createCliClaudeRuntime(): ClaudeRuntime {
           `Claude Code exited ${code ?? "without a code"} before it finished${tail ? `: ${tail}` : ""}`,
         );
       }
-      for (const m of messages) yield m;
+      for (const m of markExitOneFailure(messages, code, interrupted)) yield m;
     },
   };
 }

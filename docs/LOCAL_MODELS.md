@@ -69,6 +69,16 @@ export OLLAMA_CONTEXT_LENGTH=65536
 | Windows | System Properties → Environment Variables for the user that runs Ollama, then restart the Ollama service/app |
 **Verify:** restart Ollama, load the custom model, check `ollama ps` and server logs for Flash Attention / KV cache type. If layers spill to CPU, lower `num_ctx` or use a smaller quant.
 
+### How Iris fits a chat into the model's window
+
+A local model runs with a fixed window, 32,768 tokens unless `OLLAMA_CONTEXT_LENGTH` or the Modelfile says otherwise. Iris sends the 36 tool definitions (about 15,600 characters, roughly 5,000 tokens) with every request. With room kept for the reply, that leaves about 23,000 tokens for the chat itself.
+
+- Iris asks Ollama which window the model was loaded with (`GET /api/ps`, `context_length`) and sizes the earlier chat, and the point where old tool output is cut down, to it. A model that is not loaded yet gets 32,768.
+- Set `IRIS_OLLAMA_CTX` (tokens, at least 2048) in the host's environment to tell Iris the window when `/api/ps` cannot, for example behind a proxy. It does not change what Ollama loads: that is `OLLAMA_CONTEXT_LENGTH` or `num_ctx`.
+- When the chat nears the window, Iris cuts the oldest tool results to their first and last lines, down to half of the limit, so the cache of a model that can reuse it is kept for the steps that follow. A file read can then run again.
+- A chat remembers what the user typed and what the model answered. The lock line and the earlier chat Iris adds to every prompt are not kept.
+- On a hybrid model such as Qwen 3.5, Ollama cannot reuse part of its cache: when the start of the prompt changes, or the window is full, the whole prompt is read again (13–35 s for a 32K prompt in the server log on the reference machine). A larger window (`OLLAMA_CONTEXT_LENGTH=65536`) leaves more room, but its cache takes more VRAM: check `ollama ps` and the server log after changing it.
+
 ### Cursor Settings (GUI)
 
 1. Cursor Settings → Models.
@@ -91,6 +101,8 @@ See [`docs/help/LOCAL_AGENT.md`](help/LOCAL_AGENT.md): Provider = Ollama, model 
 ## LM Studio (optional)
 
 Same GUI steps with base URL `http://127.0.0.1:1234/v1` and the same GUI dummy string.
+
+Use **LM Studio >= 0.4.16**. Earlier builds are affected by [CVE-2026-133995](https://nvd.nist.gov/vuln/detail/CVE-2026-133995) (CVSS 9.8): an unvalidated MCP tool schema can lead to remote code execution. Keep the server on loopback only.
 
 ## Never
 

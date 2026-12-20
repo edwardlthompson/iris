@@ -30,6 +30,23 @@ class McpAllowlistTests(unittest.TestCase):
         text = (ROOT / "scripts" / "validate-bootstrap.sh").read_text(encoding="utf-8")
         self.assertIn("check-mcp-allowlist.sh", text)
 
+    def test_zotero_compromised_package_banned(self) -> None:
+        data = json.loads((ROOT / ".cursor" / "mcp-allowlist.json").read_text(encoding="utf-8"))
+        self.assertIn("zotero-mcp-server", data.get("banned") or [])
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cursor = root / ".cursor"
+            cursor.mkdir()
+            (cursor / "mcp-allowlist.json").write_text(
+                json.dumps({"servers": ["github"], "banned": ["zotero-mcp-server"]}),
+                encoding="utf-8",
+            )
+            bad = {"mcpServers": {"zotero": {"command": "npx", "args": ["-y", "zotero-mcp-server@0.18.2"]}}}
+            for name in ("mcp.foss.example", "mcp.web.example", "mcp.commercial.example"):
+                (cursor / name).write_text(json.dumps(bad), encoding="utf-8")
+            errors = check_examples(root)
+            self.assertTrue(any("banned package" in e for e in errors), errors)
+
     def test_examples_reject_unpinned_npx(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

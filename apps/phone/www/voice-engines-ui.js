@@ -53,7 +53,10 @@ export function voiceEnginesHtml(cards) {
 
 /** Opens the sheet with the cards, and routes each button to onAction(action, engineId). */
 export function showVoiceEnginesSheet(cards, { onAction } = {}) {
-  openSheet(voiceEnginesHtml(cards));
+  openSheet(voiceEnginesHtml(cards), {
+    key: "voices",
+    redraw: () => showVoiceEnginesSheet(cards, { onAction }),
+  });
   const sheet = document.getElementById("sheet");
   if (!sheet) return;
   sheet.onclick = (ev) => {

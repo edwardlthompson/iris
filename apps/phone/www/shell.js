@@ -1,6 +1,7 @@
 import { UI_VERSION } from "./app-version.js";
 import { fetchUiText, newerLiveOrigin, uiPage } from "./live-ui.js";
 import { closeButtonHtml } from "./close-button.js";
+import { createSheetLevels } from "./sheet-levels.js";
 /** Shell chrome: mode tabs, sheets, composer (no Screen). UI matches cursor-remote-lite. */
 /** The UI build shown in the chrome. Always app-version.js's UI_VERSION, so it can't fall behind. */
 export const UI_BUILD = UI_VERSION;
@@ -35,7 +36,7 @@ const store = {
 
 let mode = (() => {
   const m = store.get("mode");
-  return m === "pane" || m === "files" || m === "bots" || m === "images" ? m : "chat";
+  return m === "pane" || m === "files" || m === "bots" || m === "images" || m === "audio" ? m : "chat";
 })();
 /** The view that sits beside the chat in dual pane: Files, or Bots for a side chat while the agent codes. */
 let side = store.get("side") === "bots" ? "bots" : "files";
@@ -43,7 +44,8 @@ let side = store.get("side") === "bots" ? "bots" : "files";
 let single =
   store.get("single") === "files" ||
   store.get("single") === "bots" ||
-  store.get("single") === "images"
+  store.get("single") === "images" ||
+  store.get("single") === "audio"
     ? store.get("single")
     : "chat";
 /** Whether the user last turned dual pane on for Code. Kept across Bots and Images, so returning to Code restores it. */
@@ -53,32 +55,54 @@ if (store.get("composer") === "collapsed" && typeof document !== "undefined") {
 }
 
 function isLandscape() {
-  return window.matchMedia("(orientation: landscape)").matches;
+  return (
+    window.matchMedia("(orientation: landscape)").matches &&
+    (typeof window.innerWidth !== "number" || window.innerWidth >= 700)
+  );
 }
 
 export function applyViews() {
   const chat = $("chatView");
   const pane = $("paneView");
+  const livePane = $("paneLiveView");
+  const mainEl = document.querySelector("main");
   const bots = $("botsView");
   const images = $("imagesView");
-  const dual = mode === "pane";
-  const filesOn = mode === "files" || dual;
+  const audio = $("audioView");
+  const triple = mode === "triple" && isLandscape();
+  const dual = mode === "pane" || (mode === "triple" && !triple);
+  const filesOn = mode === "files" || dual || triple;
   const botsOn = mode === "bots";
   document.body.classList.toggle("tablet-dash", true);
   document.body.classList.toggle("dual-pane", dual);
+  document.body.classList.toggle("triple-pane", triple);
   document.body.classList.toggle("dual-bots", false);
   document.body.classList.toggle("files-only", mode === "files");
   document.body.classList.toggle("bots-only", mode === "bots");
   document.body.classList.toggle("images-only", mode === "images");
-  chat?.classList.toggle("active", mode === "chat" || dual);
+  document.body.classList.toggle("audio-only", mode === "audio");
+  if (livePane && mainEl && pane) {
+    if (triple) {
+      if (livePane.parentElement !== mainEl) mainEl.insertBefore(livePane, pane);
+      pane.classList.remove("live-mode");
+      window.dispatchEvent(new CustomEvent("iris-triple-enter"));
+    } else if (livePane.parentElement !== pane) {
+      const strip = $("paneTabStrip");
+      if (strip && strip.nextSibling) pane.insertBefore(livePane, strip.nextSibling);
+      else pane.appendChild(livePane);
+    }
+  }
+  chat?.classList.toggle("active", mode === "chat" || dual || triple);
   pane?.classList.toggle("active", filesOn);
   bots?.classList.toggle("active", botsOn);
   images?.classList.toggle("active", mode === "images");
+  audio?.classList.toggle("active", mode === "audio");
   for (const [id, on] of [
-    ["tabChat", mode === "chat" || dual],
+    ["tabChat", mode === "chat" || dual || triple],
     ["tabFiles", filesOn],
     ["tabBots", botsOn],
     ["tabImages", mode === "images"],
+    ["tabAudio", mode === "audio"],
   ]) {
     const el = $(id);
     if (!el) continue;
@@ -87,12 +111,18 @@ export function applyViews() {
   }
   const toggle = $("tabPane");
   if (toggle) {
-    toggle.classList.toggle("on", dual);
-    toggle.setAttribute("aria-pressed", dual ? "true" : "false");
-    const label = dual ? "Single pane" : "Dual pane";
+    toggle.classList.toggle("on", dual || triple);
+    toggle.setAttribute("aria-pressed", dual || triple ? "true" : "false");
+    const label = triple ? "View: Triple pane" : dual ? "View: Dual pane" : "View: Single pane";
     toggle.setAttribute(
       "aria-label",
-      dual ? "Dual pane on. Tap for single pane" : "Dual pane off. Tap for dual pane",
+      triple
+        ? "View: Triple pane. Tap for single pane"
+        : dual
+          ? isLandscape()
+            ? "View: Dual pane. Tap for triple pane"
+            : "View: Dual pane. Tap for single pane"
+          : "View: Single pane. Tap for dual pane",
     );
     toggle.title = label;
   }
@@ -221,8 +251,15 @@ function bindComposerGrow() {
  */
 export function setMode(next, _opts = {}) {
   mode =
-    next === "pane" || next === "files" || next === "bots" || next === "images" ? next : "chat";
-  if (mode === "pane") side = "files";
+    next === "pane" ||
+    next === "triple" ||
+    next === "files" ||
+    next === "bots" ||
+    next === "images" ||
+    next === "audio"
+      ? next
+      : "chat";
+  if (mode === "pane" || mode === "triple") side = "files";
   else single = mode;
   store.set("mode", mode);
   store.set("side", side);
@@ -232,12 +269,24 @@ export function setMode(next, _opts = {}) {
 }
 
 export function getMode() {
-  return { mode, side, dual: mode === "pane" };
+  return { mode, side, dual: mode === "pane", triple: mode === "triple" };
 }
 
-/** The dual pane icon: split the chat with Files, or go back to the single view. */
+/** The pane icon: cycles Single -> Dual -> (Triple on landscape) -> Single. */
 export function toggleDual() {
   if (mode === "pane") {
+    if (isLandscape()) {
+      codeDual = "2";
+      store.set("codeDual", "2");
+      setMode("triple", { side: "files" });
+      return;
+    }
+    codeDual = false;
+    store.set("codeDual", "0");
+    setMode(single);
+    return;
+  }
+  if (mode === "triple") {
     codeDual = false;
     store.set("codeDual", "0");
     setMode(single);
@@ -248,21 +297,22 @@ export function toggleDual() {
   setMode("pane", { side: "files" });
 }
 
-/** The Code tab: comes back in dual pane if the user last had it on, otherwise the single chat. */
+/** The Code tab: comes back in dual/triple pane if the user last had it on, otherwise the single chat. */
 export function openCode() {
-  if (codeDual) setMode("pane", { side: "files" });
+  if (store.get("codeDual") === "2" && isLandscape()) setMode("triple", { side: "files" });
+  else if (codeDual) setMode("pane", { side: "files" });
   else setMode("chat");
 }
 
-/** Make sure the Files view is on screen: keeps dual pane or opens it. */
+/** Make sure the Files view is on screen: keeps dual/triple pane or opens dual pane. */
 export function showFiles() {
-  if (mode === "files" || mode === "pane") return;
+  if (mode === "files" || mode === "pane" || mode === "triple") return;
   setMode("pane", { side: "files" });
 }
 
-/** A side tab (Files or Bots): dual pane is strictly Coding Chat + Files, so Bots always opens full screen. */
+/** A side tab (Files or Bots): dual/triple pane is strictly Coding Chat + (Live) + Files, so Bots always opens full screen. */
 function pickSide(next) {
-  if (mode === "pane" && next === "files") setMode("pane", { side: "files" });
+  if ((mode === "pane" || mode === "triple") && next === "files") setMode(mode, { side: "files" });
   else setMode(next);
 }
 
@@ -285,15 +335,30 @@ function saveRepoState(patch) {
   localStorage.setItem("iris.workspace", JSON.stringify(all));
 }
 
-// The open sheet owns one history entry. The Android back button and desktop back navigation then close
-// the sheet, the same as its close button, instead of leaving the app.
+// The open sheet owns one history entry, kept for as long as any of its menu levels is open. The Android back
+// button and desktop back navigation step down one level, the same as its Close button, instead of leaving the app.
 let sheetOpen = false;
 let entryOnStack = false;
+// The menu levels: the one on screen and the ones it was opened from (sheet-levels.js).
+const levels = createSheetLevels();
+// True while Back draws the level underneath again, so that drawing it does not stack it a second time.
+let restoringLevel = false;
 
-export function openSheet(html) {
+/**
+ * Open a sheet. `key` names the menu: a sheet opened over a different menu keeps that menu for Back, and a redraw of
+ * the same menu replaces it. `redraw` draws this menu again, which is how Back returns to it.
+ */
+export function openSheet(html, { key = null, redraw = null } = {}) {
   const sheet = $("sheet");
   const shade = $("shade");
   if (!sheet || !shade) return;
+  levels.show(
+    { key, redraw },
+    {
+      restoring: restoringLevel,
+      snapshot: () => ({ html: sheet.innerHTML, onclick: sheet.onclick }),
+    },
+  );
   sheet.classList.remove("top", "full");
   sheet.innerHTML = html;
   // Every popup fills the available window and scrolls inside itself.
@@ -316,7 +381,9 @@ function hideSheet() {
   $("shade")?.classList.remove("open");
 }
 
+/** Close the sheet and every menu under it. An action that finishes the menu uses this. */
 export function closeSheet() {
+  levels.dismiss();
   hideSheet();
   sheetOpen = false;
   if (!entryOnStack) return;
@@ -332,26 +399,73 @@ export function closeSheet() {
   }, 0);
 }
 
+/**
+ * Back, and Close on a menu: step down one level, to the menu the sheet was opened from. At the top level this closes
+ * the sheet, which drops its history entry.
+ */
+export function backSheet() {
+  if (!sheetOpen) return;
+  const parent = levels.back();
+  if (!parent) {
+    closeSheet();
+    return;
+  }
+  if (parent.redraw) {
+    restoringLevel = true;
+    try {
+      parent.redraw();
+    } finally {
+      restoringLevel = false;
+    }
+    return;
+  }
+  // A level that gave no redraw: put back the page it drew and the handler it had.
+  const sheet = $("sheet");
+  if (sheet) {
+    sheet.innerHTML = parent.html;
+    sheet.onclick = parent.onclick;
+    sheet.scrollTop = 0;
+  }
+}
+
+/** Draws the menu on screen again when it is the one named by `key` (a Settings group, say), so a changed value shows. */
+export function redrawMenu(key) {
+  const top = levels.current();
+  if (top?.key === key && top.redraw) top.redraw();
+}
+
 if (typeof window !== "undefined") {
-  // Back on Android, or back navigation on the desktop app, pops the sheet's entry: that closes the sheet.
+  // Back on Android, or back navigation on the desktop app, pops the sheet's entry: that steps down one level,
+  // and at the top level closes the sheet.
   window.addEventListener("popstate", () => {
     // Our own history.back() lands here after its entry is already cleared, so it is ignored.
     if (!entryOnStack) return;
+    if (levels.depth() > 0) {
+      // The back step took the entry, so keep one for the menu it returns to.
+      try {
+        history.pushState({ irisSheet: true }, "");
+      } catch {
+        /* no history API: the menus still step down */
+      }
+      backSheet();
+      return;
+    }
     entryOnStack = false;
     sheetOpen = false;
+    levels.dismiss();
     hideSheet();
   });
 
-  // Escape closes an open sheet on the desktop app.
+  // Escape steps back on the desktop app: one menu level, or closes the sheet at the top.
   document.addEventListener("keydown", (ev) => {
-    if (ev.key === "Escape" && sheetOpen) closeSheet();
+    if (ev.key === "Escape" && sheetOpen) backSheet();
   });
 
-  // The Android back button asks the page first (MainActivity). An open sheet closes and this answers true.
+  // The Android back button asks the page first (MainActivity). An open sheet steps back and this answers true.
   // With no sheet open it answers false, and the app leaves as it did before.
   window.irisBack = () => {
     if (!sheetOpen) return false;
-    closeSheet();
+    backSheet();
     return true;
   };
 }
@@ -394,6 +508,7 @@ function showMainMenu(onUnpair, info, onRestartHost) {
   openSheet(
     `<h3>Iris</h3><div class="statusConn ${connected ? "ok" : ""}"><i></i><span>${connected ? "Connected" : "Disconnected"}</span></div>` +
       `<p class="hint">${esc(info?.host || "No host")}</p><p class="hint">Legs: ${legs}</p><p class="hint">UI ${UI_BUILD}</p>` +
+      `<button type="button" class="opt" data-act="cloud-mode"><span class="lbl">Connection mode (Local / Cloud)</span></button>` +
       `<button type="button" class="opt" data-act="report"><span class="lbl">Report an error</span></button>` +
       `<button type="button" class="opt" data-act="reload-session"><span class="lbl">Reload session</span></button>` +
       `<button type="button" class="opt" data-act="restart-host"><span class="lbl">Restart Host</span></button>` +
@@ -407,7 +522,10 @@ function showMainMenu(onUnpair, info, onRestartHost) {
     const t = ev.target.closest("[data-act],[data-close]");
     if (!t) return;
     if (t.hasAttribute("data-close")) closeSheet();
-    else if (t.dataset.act === "report") {
+    else if (t.dataset.act === "cloud-mode") {
+      closeSheet();
+      document.dispatchEvent(new CustomEvent("iris:cloud-mode"));
+    } else if (t.dataset.act === "report") {
       closeSheet();
       document.dispatchEvent(new CustomEvent("iris:report-error"));
     } else if (t.dataset.act === "reload-session") {
@@ -454,6 +572,7 @@ export function bindShell({
   onSettings,
   onBotsTab,
   onImagesTab,
+  onAudioTab,
 } = {}) {
   const build = $("uiBuild");
   if (build) build.textContent = `UI ${UI_BUILD}`;
@@ -474,10 +593,22 @@ export function bindShell({
     setMode("images");
     onImagesTab?.();
   });
-  $("shade")?.addEventListener("click", closeSheet);
-  $("sheet")?.addEventListener("click", (ev) => {
-    if (ev.target.closest("[data-close]")) closeSheet();
+  $("tabAudio")?.addEventListener("click", () => {
+    setMode("audio");
+    onAudioTab?.();
   });
+  $("shade")?.addEventListener("click", backSheet);
+  // Close and Back on any menu step down one level. The click stops here, so the menu's own close handler
+  // does not step down a second time.
+  $("sheet")?.addEventListener(
+    "click",
+    (ev) => {
+      if (!ev.target.closest("[data-close]")) return;
+      ev.stopPropagation();
+      backSheet();
+    },
+    true,
+  );
   const overflow = () => getOverflow?.() || { connected: getConn?.() ?? false, host: "", legs: [] };
   $("settingsBtn")?.addEventListener("click", () => onSettings?.());
   $("connDot")?.addEventListener("click", () => {
@@ -507,4 +638,6 @@ export function bindShell({
   }
 }
 
+window.addEventListener("resize", () => applyViews());
+window.addEventListener("orientationchange", () => applyViews());
 globalThis.__IRIS_SHELL__ = { setMode, toggleDual, openCode, showFiles, getMode, applyViews, UI_BUILD };

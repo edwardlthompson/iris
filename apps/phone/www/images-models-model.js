@@ -48,8 +48,12 @@ export function modelRowView(row, active, engines) {
         ? `Score ${row.score}${elo}`
         : "";
   const disabled = row.disabled === true;
+  const presetText = row.preset
+    ? `Default: ${row.preset.steps} steps · CFG ${row.preset.cfg}`
+    : "";
   const base = {
     id: row.id,
+    presetText,
     label: row.label,
     rankBadge,
     censored: row.censored === true,

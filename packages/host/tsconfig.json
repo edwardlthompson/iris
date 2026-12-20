@@ -13,6 +13,7 @@
     { "path": "../adapter-acp" },
     { "path": "../adapter-antigravity" },
     { "path": "../adapter-claude" },
+    { "path": "../adapter-cloud" },
     { "path": "../adapter-cursor" },
     { "path": "../router" },
     { "path": "../pool" },

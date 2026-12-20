@@ -1,12 +1,12 @@
 /** Composer tool sheets: Legs, History, Preset, Model, Usage. */
-import { agDialLabel } from "./ag-dial.js";
+import { agDialIndicators, agDialLabel } from "./ag-dial.js";
 import { closeButtonHtml } from "./close-button.js";
 import { manualModels } from "./model-picker.js";
 import { cleanDisabledTiers, tierChecklist, toggleTier } from "./routing-tiers-model.js";
 import { closeSheet, openSheet } from "./shell.js";
 import { staleLabel, staleTooltip } from "./usage-stale.js";
 import { historySheetHtml } from "./history-handoff.js";
-import { repoSwitcherHtml, toggleFavoriteRepo } from "./repo-switcher.js";
+import { repoMenuHtml, repoSwitcherHtml, toggleFavoriteRepo } from "./repo-switcher.js";
 import {
   PROGRAM_SORT_OPTIONS,
   loadProgramSort,
@@ -100,10 +100,37 @@ export function autoModelForPreset(preset, lastAuto, _activeLeg, models) {
   return PRESET_MODEL[preset] || PRESET_MODEL.balanced;
 }
 
+let localSortCol = "aa";
+let localSortDir = "desc";
+
+function sortLocalModels(models, col, dir) {
+  const mul = dir === "asc" ? 1 : -1;
+  const rankStatus = (m) => (m.installed ? 2 : m.feasible ? 1 : 0);
+  return [...models].sort((a, b) => {
+    if (col === "model") return mul * String(a.label || "").localeCompare(String(b.label || ""));
+    if (col === "aa") {
+      const av = a.aaScore ?? -1;
+      const bv = b.aaScore ?? -1;
+      if (av !== bv) return mul * (av - bv);
+      return mul * ((a.backrestScore ?? 0) - (b.backrestScore ?? 0));
+    }
+    if (col === "est") return mul * ((a.backrestScore ?? 0) - (b.backrestScore ?? 0));
+    if (col === "vram") return mul * ((a.vramGb ?? 0) - (b.vramGb ?? 0));
+    if (col === "disk") return mul * ((a.diskGb ?? 0) - (b.diskGb ?? 0));
+    if (col === "status") return mul * (rankStatus(a) - rankStatus(b));
+    return 0;
+  });
+}
+
 export function showLegsSheet(
   legs,
   { activeLeg, preset = "auto", localModels = [], onAdd, onInstallLocal, onUninstallLocal } = {},
 ) {
+  const sheetBefore = document.getElementById("sheet");
+  const prevScroll =
+    sheetBefore?.classList.contains("open") && sheetBefore.querySelector("[data-leg]")
+      ? sheetBefore.scrollTop
+      : 0;
   const autoMode = preset !== "manual";
   const rows = sortAlpha(legs || [], (l) => l.label || l.id)
     .map((l) => {
@@ -124,26 +151,76 @@ export function showLegsSheet(
       return `<button type="button" class="opt${isCur ? " cur" : ""}" data-leg="${esc(l.id)}"><span class="dot${on ? " ok" : " bad"}"></span><span class="lbl">${esc(l.label || l.id)}<span class="sub">${esc(sub)}</span></span>${tag}</button>`;
     })
     .join("");
-  const localHtml = localModels.length
-    ? `<div class="uxSectionHead">Local LLMs (Backrest Ranked)</div>` +
+  const arrow = (col) =>
+    localSortCol === col ? (localSortDir === "asc" ? " ▲" : " ▼") : "";
+  const thStyle =
+    "text-align:left;padding:6px 8px;font-size:11px;font-weight:700;cursor:pointer;user-select:none;border-bottom:1px solid rgba(148,163,184,.28);white-space:nowrap;background:rgba(15,23,42,.55);color:#cbd5e1";
+  const tdStyle =
+    "padding:7px 8px;font-size:12px;border-bottom:1px solid rgba(148,163,184,.12);vertical-align:middle";
+  const sortedLocals = sortLocalModels(localModels, localSortCol, localSortDir);
+  const localHtml = sortedLocals.length
+    ? `<div class="uxSectionHead">Local LLMs (Click Column Headers to Sort)</div>` +
       `<div id="localModelProg" class="hint" hidden></div>` +
-      localModels
-        .map(
-          (m) =>
-            `<div class="uxSplitRow">` +
-            `<span class="uxTrunc">${m.installed ? '<span class="dot ok" style="display:inline-block;margin-right:6px;vertical-align:middle"></span>' : ""}<b>${esc(m.label)}</b> <small>Score ${esc(m.backrestScore)} · ${esc(m.vramGb)}GB VRAM${m.isBestFallback ? " · Best Fallback" : ""}</small></span>` +
-            (m.installed
-              ? `<span class="tag" style="color:#4ade80;border-color:rgba(74,222,128,.45)">Installed ✓</span>` +
-                `<button type="button" class="opt uxInlineBtn" data-uninstall-local="${esc(m.id)}">Uninstall</button>`
-              : m.feasible
-                ? `<button type="button" class="opt uxInlineBtn" data-install-local="${esc(m.id)}">Install</button>`
-                : `<span class="tag bad">Too big for this card</span>`) +
-            `</div>`,
-        )
-        .join("")
+      `<div style="overflow-x:auto;border:1px solid rgba(148,163,184,.22);border-radius:10px;margin-top:6px">` +
+      `<table style="width:100%;border-collapse:collapse">` +
+      `<thead><tr>` +
+      `<th style="${thStyle}" data-local-sort="model">Model${arrow("model")}</th>` +
+      `<th style="${thStyle}" data-local-sort="aa">AA${arrow("aa")}</th>` +
+      `<th style="${thStyle}" data-local-sort="est">Est${arrow("est")}</th>` +
+      `<th style="${thStyle}" data-local-sort="vram">VRAM${arrow("vram")}</th>` +
+      `<th style="${thStyle}" data-local-sort="disk">Disk${arrow("disk")}</th>` +
+      `<th style="${thStyle}" data-local-sort="status">Action${arrow("status")}</th>` +
+      `</tr></thead><tbody>` +
+      sortedLocals
+        .map((m) => {
+          const redBadge = m.uncensored
+            ? ` <span class="tag bad" style="font-size:10px;padding:1px 5px;color:#f87171;border-color:rgba(248,113,113,.6);background:rgba(248,113,113,.12)">${esc(m.uncensored)}</span>`
+            : "";
+          const srcBadge =
+            m.source === "huggingface"
+              ? ` <span class="tag" style="font-size:10px;padding:1px 5px">HF GGUF</span>`
+              : "";
+          const bestBadge = m.isBestFallback
+            ? ` <span class="tag" style="font-size:10px;padding:1px 5px">Best Fallback</span>`
+            : "";
+          const actionCell = m.installed
+            ? `<span class="tag" style="color:#4ade80;border-color:rgba(74,222,128,.45);margin-right:4px">Installed ✓</span>` +
+              `<button type="button" class="opt uxInlineBtn" data-uninstall-local="${esc(m.id)}">Uninstall</button>`
+            : m.feasible
+              ? `<button type="button" class="opt uxInlineBtn" data-install-local="${esc(m.id)}">Install</button>`
+              : `<span class="tag bad">Too big</span>`;
+          return (
+            `<tr>` +
+            `<td style="${tdStyle}">${m.installed ? '<span class="dot ok" style="display:inline-block;margin-right:5px"></span>' : ""}<b>${esc(m.label)}</b>${redBadge}${srcBadge}${bestBadge}</td>` +
+            `<td style="${tdStyle};font-weight:700;white-space:nowrap">${m.aaScore != null ? esc(m.aaScore) : "—"}</td>` +
+            `<td style="${tdStyle};white-space:nowrap">${esc(m.backrestScore)}</td>` +
+            `<td style="${tdStyle};white-space:nowrap">${esc(m.vramGb)} GB</td>` +
+            `<td style="${tdStyle};white-space:nowrap">${m.diskGb != null ? `${esc(m.diskGb)} GB` : "—"}</td>` +
+            `<td style="${tdStyle};white-space:nowrap">${actionCell}</td>` +
+            `</tr>`
+          );
+        })
+        .join("") +
+      `</tbody></table></div>`
     : "";
   openSheet(`<h3>Legs</h3>${rows || "<p class='hint'>No legs</p>"}${localHtml}${closeButtonHtml()}`);
+  if (prevScroll > 0) {
+    const s = document.getElementById("sheet");
+    if (s) s.scrollTop = prevScroll;
+  }
   bindSheet("data-leg", onAdd);
+  document.getElementById("sheet")?.querySelectorAll("[data-local-sort]").forEach((th) =>
+    th.addEventListener("click", () => {
+      const col = th.getAttribute("data-local-sort");
+      if (!col) return;
+      if (localSortCol === col) localSortDir = localSortDir === "desc" ? "asc" : "desc";
+      else {
+        localSortCol = col;
+        localSortDir = "desc";
+      }
+      showLegsSheet(legs, { activeLeg, preset, localModels, onAdd, onInstallLocal, onUninstallLocal });
+    }),
+  );
   document.getElementById("sheet")?.querySelectorAll("[data-install-local]").forEach((b) =>
     b.addEventListener("click", () => onInstallLocal?.(b.getAttribute("data-install-local"))),
   );
@@ -479,6 +556,14 @@ export function showHistorySheet(conversations, activeId, { onPick, loading = fa
         return;
       }
       if (ev.target.closest("[data-close]")) return closeSheet();
+      const repoAct = ev.target.closest("[data-repo-act]");
+      if (repoAct) {
+        const act = repoAct.getAttribute("data-repo-act");
+        sheet.removeEventListener("click", h);
+        closeSheet();
+        if (act) onRepoAction?.(act);
+        return;
+      }
       const row = ev.target.closest("[data-id]");
       if (!row || row.disabled) return;
       sheet.removeEventListener("click", h);
@@ -491,13 +576,37 @@ export function showHistorySheet(conversations, activeId, { onPick, loading = fa
   paint();
 }
 
-export function showRepoSheet(repos, currentPath, { onPick } = {}) {
+export function showRepoSheet(repos, currentPath, { onPick, onClone, onCreate, onRepoAction } = {}) {
+  let view = "menu";
   const paint = () => {
-    openSheet(repoSwitcherHtml(repos, currentPath));
+    openSheet(
+      view === "list"
+        ? repoSwitcherHtml(repos, currentPath, { showBack: true })
+        : repoMenuHtml(repos, currentPath),
+    );
     const sheet = document.getElementById("sheet");
     if (!sheet) return;
     if (sheet._irisPick) sheet.removeEventListener("click", sheet._irisPick);
+    const filterInput = sheet.querySelector("#repoFilterInput");
+    filterInput?.addEventListener("input", () => {
+      const q = filterInput.value.trim().toLowerCase();
+      sheet.querySelectorAll(".uxRepoRow").forEach((el) => {
+        const name = el.getAttribute("data-repo-name") || "";
+        el.hidden = Boolean(q && !name.includes(q));
+      });
+    });
     const h = (ev) => {
+      if (ev.target.closest("#repoOpenListBtn")) {
+        view = "list";
+        paint();
+        sheet.querySelector("#repoFilterInput")?.focus();
+        return;
+      }
+      if (ev.target.closest("#repoBackBtn")) {
+        view = "menu";
+        paint();
+        return;
+      }
       const fav = ev.target.closest("[data-fav-repo]");
       if (fav) {
         ev.stopPropagation();
@@ -505,7 +614,46 @@ export function showRepoSheet(repos, currentPath, { onPick } = {}) {
         paint();
         return;
       }
+      if (ev.target.closest("#repoNewBtn")) {
+        const form = sheet.querySelector("#repoCreateForm");
+        if (form) {
+          form.hidden = !form.hidden;
+          if (!form.hidden) sheet.querySelector("#repoCreateName")?.focus();
+        }
+        return;
+      }
+      if (ev.target.closest("#repoCreateCancel")) {
+        const form = sheet.querySelector("#repoCreateForm");
+        if (form) form.hidden = true;
+        return;
+      }
+      if (ev.target.closest("#repoCreateSubmit")) {
+        const name = sheet.querySelector("#repoCreateName")?.value?.trim();
+        if (!name) return;
+        const description = sheet.querySelector("#repoCreateDesc")?.value?.trim() || "";
+        const isPrivate = sheet.querySelector("#repoCreatePrivate")?.checked !== false;
+        sheet.removeEventListener("click", h);
+        closeSheet();
+        onCreate?.({ name, description, private: isPrivate });
+        return;
+      }
       if (ev.target.closest("[data-close]")) return closeSheet();
+      const repoAct = ev.target.closest("[data-repo-act]");
+      if (repoAct) {
+        const act = repoAct.getAttribute("data-repo-act");
+        sheet.removeEventListener("click", h);
+        closeSheet();
+        if (act) onRepoAction?.(act);
+        return;
+      }
+      const cloneBtn = ev.target.closest("[data-clone-slug]");
+      if (cloneBtn) {
+        const slug = cloneBtn.getAttribute("data-clone-slug");
+        sheet.removeEventListener("click", h);
+        closeSheet();
+        if (slug) onClone?.(slug);
+        return;
+      }
       const row = ev.target.closest("[data-path]");
       if (!row || row.disabled) return;
       sheet.removeEventListener("click", h);
@@ -525,12 +673,10 @@ export function showRepoSheet(repos, currentPath, { onPick } = {}) {
 export function showPresetSheet(current, { onPick, disabledTiers = [], onTiers } = {}) {
   let off = cleanDisabledTiers(disabledTiers);
   const paint = () => {
-    const modes = PRESETS.filter((p) => p.id === "auto" || p.id === "manual")
-      .map((p) => {
-        const cur = p.id === current ? " cur" : "";
-        return `<button type="button" class="opt${cur}" data-preset="${p.id}"><span class="lbl">${p.label}<span class="sub">${p.hint}</span></span></button>`;
-      })
-      .join("");
+    const modes = PRESETS.map((p) => {
+      const cur = p.id === current ? " cur" : "";
+      return `<button type="button" class="opt${cur}" data-preset="${p.id}"><span class="lbl">${p.label}<span class="sub">${p.hint}</span></span></button>`;
+    }).join("");
     const tiers = tierChecklist(off)
       .map((t) => {
         const note = t.last ? `${t.hint} · keep at least one on` : t.hint;
@@ -763,6 +909,7 @@ export function renderUsageBar(el, usage, { onOpen } = {}) {
         : n7 == null
           ? `${p.name || p.label}: no meter`
           : `${p.name || p.label}: ${n7}% left`;
+      const tip = [title, ...agDialIndicators(p)].join("\n");
       const nums = kept
         ? esc(staleLabel(p.asOf, Date.now()))
         : usd != null
@@ -774,7 +921,7 @@ export function renderUsageBar(el, usage, { onOpen } = {}) {
           ? `<span class="uSep">—</span><span class="uSep">/</span><span class="${c7.cls}">${n7}</span>`
           : `<span class="${c5.cls}">${n5}</span><span class="uSep">/</span><span class="${c7.cls}">${n7}</span>`
         : `<span class="${c7.cls}">${n7}%</span>`;
-      return `<button type="button" class="uChip${p.stale ? " uStale ringStale" : ""}" data-usage-chip="${esc(g.key)}" title="${esc(title)}" aria-label="${esc(title)}">${appMark(g.mark)}${quotaRingSvg(n5, n7, h5Dis)}<span class="uMeta"><span class="uName">${esc(g.label)}</span><span class="uNums">${nums}</span></span></button>`;
+      return `<button type="button" class="uChip${p.stale ? " uStale ringStale" : ""}" data-usage-chip="${esc(g.key)}" title="${esc(tip)}" aria-label="${esc(tip)}">${appMark(g.mark)}${quotaRingSvg(n5, n7, h5Dis)}<span class="uMeta"><span class="uName">${esc(g.label)}</span><span class="uNums">${nums}</span></span></button>`;
     })
     .join("");
   el.onclick = (ev) => {

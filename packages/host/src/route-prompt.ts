@@ -13,14 +13,26 @@ import {
   classifyPromptForAA,
   type AaCategoryLadders,
   type AaRoutingCategory,
+  computePromptComplexity,
 } from "./benchmark-ladder.js";
 import { aaScoreOf, aaScoresFor } from "./aa-order.js";
 import { routeNote } from "./route-note.js";
-import { snapTier, type Tier } from "./tier-shift.js";
+import { DIFFICULTY_FOR_TIER, snapTier, type Tier } from "./tier-shift.js";
+import {
+  complexityIndex,
+  difficultyIndex,
+  frontierRungs,
+  presetCeiling,
+  rungCandidates,
+  type DepthSignals,
+  type Rung,
+  type RungCandidate,
+} from "./ladder-plan.js";
 import { familyOf } from "./prompt-shape/family.js";
 import { shapePrompt, type ShapeRecord } from "./prompt-shape/shape.js";
+import { dropLocalForFloor } from "./pool-guard-intent.js";
 
-const TIERS_SET = new Set<string>(["savings", "balanced", "expensive"]);
+const TIERS_SET = new Set<string>(["free", "savings", "balanced", "expensive"]);
 
 export type QuotaInput = {
   cursorLeft: number | null;
@@ -62,7 +74,93 @@ export type PromptRoute = {
   category?: LlmBenchmarkCategory;
   /** Artificial Analysis benchmark category chosen by the weighted classifier. */
   aaCategory?: AaRoutingCategory;
+  /**
+   * The rungs of the route's AA category over the funded, switched-on models, cheapest first. Set only when the route
+   * picked by difficulty (an AA ladder exists). A failed route tries these in rungFailoverOrder.
+   */
+  rungs?: Rung<RoutedRungCandidate>[];
+  /** The index in `rungs` the route picked. */
+  rungIndex?: number;
+  /**
+   * Cloud mode locked this route to one cloud path (cloud-route.ts). A locked route has no rungs and no fallback, and
+   * it stops on a quota hit instead of moving to another model.
+   */
+  locked?: boolean;
+  /**
+   * The Stage 1 explanation as feed lines: the reason, the rung limit, the rung suggested for the prompt, and the rung
+   * picked, with why it differs. Unset when the route has no AA rungs (then `note` is the whole explanation).
+   */
+  stageLines?: string[];
 };
+
+/** The facts the Stage 1 explanation is built from. */
+export type RungExplainInput = {
+  baseNote: string;
+  difficulty: number;
+  deepest: boolean;
+  named: string | null;
+  category: string;
+  /** Funded rungs the route picks from. */
+  fundedCount: number;
+  /** Index of the rung the tier limit allows (0-based, among the funded rungs). */
+  cap: number;
+  limit: { label: string; price: number } | null;
+  picked: { label: string; score: number; price: number; leg: string; index: number };
+  pickLeg: string;
+  /** The funded rung the difficulty suggests, before the limit. */
+  suggestedFundedIndex: number;
+  /** The rung the prompt suggests on the full ladder, funded or not. */
+  ideal: {
+    label: string;
+    score: number;
+    price: number;
+    index: number;
+    total: number;
+    funded: boolean;
+    heldMinutes: number | null;
+  } | null;
+};
+
+/**
+ * The Stage 1 explanation as feed lines: why the start was set, the rung limit and its reason, the rung suggested for
+ * the prompt, and the rung picked, with the reason it differs (funding, the limit, or a funded CLI for the same model).
+ */
+export function explainRungs(x: RungExplainInput): string[] {
+  const usd = (n: number) => `$${Number(n).toFixed(2)}/M`;
+  const tierLabel =
+    x.picked.price === 0
+      ? "Free"
+      : x.picked.price >= 5
+        ? "Expensive"
+        : x.picked.price >= 1.5
+          ? "Balanced"
+          : "Savings";
+  const capName =
+    x.named === "free"
+      ? "Free"
+      : x.named === "savings"
+        ? "Savings"
+        : x.named === "balanced"
+          ? "Balanced"
+          : x.named === "expensive"
+            ? "Expensive"
+            : "Auto";
+  let why: string;
+  if (x.ideal && !x.ideal.funded) {
+    why = `${x.ideal.label} is ${x.ideal.heldMinutes != null ? `paused (${x.ideal.heldMinutes}m)` : "out of quota"}, so using the best available option`;
+  } else if (x.suggestedFundedIndex > x.cap) {
+    why = `kept within your ${capName} budget`;
+  } else if (x.pickLeg !== x.picked.leg) {
+    why = `using your ${x.pickLeg} plan`;
+  } else {
+    why = "best match for this task";
+  }
+  const rungLabel = `rung ${x.picked.index + 1} of ${x.fundedCount}`;
+  return [`Using ${x.picked.label} (${rungLabel} · ${usd(x.picked.price)} · ${tierLabel}) — ${why}.`];
+}
+
+/** A rung candidate that still carries the ladder model it was built from. */
+export type RoutedRungCandidate = RungCandidate & { model: LadderModel };
 
 function isBetterCandidate(
   score: number,
@@ -124,11 +222,16 @@ export function routePrompt(opts: {
   aaLadders?: Partial<AaCategoryLadders> | undefined;
   /** Tiers the user switched off. No model from one is picked, and a route aimed at one moves to the nearest tier left on. */
   disabledTiers?: readonly Tier[] | undefined;
-  /** Optional Step-1 LLM triage override (category + tier + reason). */
+  /** The prompt asks for depth (for example "in depth" or "be thorough"). Lets difficulty 5 reach the dearest rung. */
+  asksForDepth?: boolean | undefined;
+  /** Optional Step-1 LLM triage override (category, difficulty, deepest flag, and the tier that difficulty stands for). */
   triage?:
     | {
         category?: AaRoutingCategory;
-        tier?: "savings" | "balanced" | "expensive";
+        difficulty?: number;
+        complexity?: number;
+        deepest?: boolean;
+        tier?: "free" | "savings" | "balanced" | "expensive";
         reason?: string;
       }
     | undefined;
@@ -160,7 +263,7 @@ export function routePrompt(opts: {
     };
   }
 
-  const named = ["savings", "balanced", "expensive"].includes(opts.preset ?? "")
+  const named = ["free", "savings", "balanced", "expensive"].includes(opts.preset ?? "")
     ? (opts.preset as string)
     : null;
   const ceiling = opts.preset === "auto" || !named ? "expensive" : named;
@@ -177,8 +280,109 @@ export function routePrompt(opts: {
   const tierOn = (m: LadderModel) => !off.includes(m.level);
   // Primary source of truth: Artificial Analysis per-category ladder (canonical model matching).
   const aaScores = aaScoresFor(aaClass.category, opts.aaLadders);
+  // With an AA ladder the route picks a rung by difficulty; the preset clips it. Without one, the tier path below runs.
+  const depth: DepthSignals = {
+    deepest: opts.triage?.deepest === true,
+    asksForDepth: opts.asksForDepth === true,
+  };
+  const fundedOnRungs = ladderInventory(quota).filter((m) => m.remainingPct > 0 && tierOn(m));
+  // The local floor (off unless IRIS_LOCAL_CODING_FLOOR=1) keeps the local leg off long or multi-step edit briefs.
+  const rungs = aaScores
+    ? frontierRungs(
+        rungCandidates(
+          dropLocalForFloor(fundedOnRungs, opts.text, process.env.IRIS_LOCAL_CODING_FLOOR === "1"),
+          aaScores,
+        ),
+        { collapse: false, includeFree: true },
+      )
+    : [];
+  if (rungs.length) {
+    const difficulty =
+      opts.triage?.difficulty ?? DIFFICULTY_FOR_TIER[(opts.triage?.tier ?? start) as Tier];
+    const complexity = opts.triage?.complexity ?? computePromptComplexity(opts.text);
+    // A tier-only triage (no difficulty, from an older triage or a bot) still caps the route at its tier.
+    const tierOnly = opts.triage?.difficulty === undefined ? opts.triage?.tier : undefined;
+    const cap = Math.min(
+      presetCeiling(
+        rungs,
+        (named ?? "auto") as "free" | "savings" | "balanced" | "expensive" | "auto",
+        depth,
+      ),
+      tierOnly ? presetCeiling(rungs, tierOnly, depth) : Number.POSITIVE_INFINITY,
+    );
+    const rawIdx =
+      opts.triage?.complexity !== undefined || opts.triage?.difficulty === undefined
+        ? complexityIndex(rungs, complexity, depth)
+        : difficultyIndex(rungs, difficulty, depth);
+    const index = Math.max(0, Math.min(rawIdx, cap));
+    const picked = rungs[index]!;
+    const pick = preferNativeCli(picked.model, fundedOnRungs);
+    const rungNote = `difficulty ${difficulty}, rung ${index + 1} of ${rungs.length}`;
+    const baseNote = routeNote({
+      mode: "auto",
+      named,
+      preset: pick.level,
+      stage1,
+      pickLabel: pick.label,
+      skipped: null,
+    });
+    const note = `${baseNote} · ${rungNote} · AA ${aaClass.category} (${picked.score}%)`;
+    // The full ladder, funded or not, so a suggested rung that is held or out of quota can be named.
+    const everyRung = frontierRungs(
+      rungCandidates(ladderInventory({ ...quota, creditsOut: {} }).filter(tierOn), aaScores),
+      { collapse: false, includeFree: true },
+    );
+    const ideal = everyRung.length ? difficultyIndex(everyRung, difficulty, depth) : -1;
+    const idealRung = ideal >= 0 ? everyRung[ideal] : undefined;
+    const limitIndex = Math.max(0, cap);
+    const limitRung = rungs[limitIndex];
+    const stageLines = explainRungs({
+      baseNote,
+      difficulty,
+      deepest: depth.deepest,
+      named,
+      category: aaClass.category,
+      fundedCount: rungs.length,
+      cap: limitIndex,
+      limit: limitRung ? { label: limitRung.label, price: limitRung.price } : null,
+      picked: {
+        label: picked.label,
+        score: picked.score,
+        price: picked.price,
+        leg: picked.leg,
+        index,
+      },
+      pickLeg: pick.leg,
+      suggestedFundedIndex: difficultyIndex(rungs, difficulty, depth),
+      ideal: idealRung
+        ? {
+            label: idealRung.label,
+            score: idealRung.score,
+            price: idealRung.price,
+            index: ideal,
+            total: everyRung.length,
+            funded: idealRung.funded && holds[idealRung.model.id] === undefined,
+            heldMinutes: holds[idealRung.model.id] ?? null,
+          }
+        : null,
+    });
+    return {
+      mode: "auto",
+      preset: pick.level,
+      pick,
+      stage1,
+      category,
+      aaCategory: aaClass.category,
+      nothingFunded: pick.remainingPct <= 0,
+      ...sent(opts.text, pick, opts.verifyCommands),
+      note,
+      rungs,
+      rungIndex: index,
+      stageLines,
+    };
+  }
   let pick = pickDownLadder(preset, quota, tierOn, aaScores);
-  const TIER_ORDER = ["savings", "balanced", "expensive"];
+  const TIER_ORDER = ["free", "savings", "balanced", "expensive"];
   // Strictly enforce the chosen preset tier and Pareto-dominance: never pick a higher-band model with a lower AA score than a lower band.
   const maxTierIdx = TIER_ORDER.indexOf(preset);
   const fundedOn = ladderInventory(quota).filter(

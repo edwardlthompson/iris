@@ -1,4 +1,4 @@
-"""Pinned Node 24.22.3+ after Nov 2026 security releases."""
+"""Pinned Node 24.24.0+ after Nov 2026 security releases."""
 from __future__ import annotations
 
 import json
@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PIN = "24.22.3"
+PIN = "24.24.0"
 
 
 class NodePinTests(unittest.TestCase):

@@ -4,13 +4,7 @@ import { hunkCardHtml } from "../www/diff-deck-model.js";
 import { importSheetHtml } from "../www/import-sheet.js";
 import { filterHistoryBySource, historySheetHtml, threadSource } from "../www/history-handoff.js";
 import { resolveClientSlash } from "../www/slash-preview.js";
-import {
-  extractFailureSummary,
-  failureCardHtml,
-  loadRepoChips,
-  removeRepoChip,
-  saveRepoChip,
-} from "../www/quick-chips.js";
+import { extractFailureSummary, failureCardHtml } from "../www/quick-chips.js";
 import { budgetSheetHtml } from "../www/costs-sheet.js";
 import { briefingCardHtml, shouldAlertTurnEvent } from "../www/briefing-card.js";
 import { previewToolbarHtml } from "../www/preview-ui.js";
@@ -86,15 +80,7 @@ describe("P1–P8 phone UX & UI elements", () => {
     expect(resolveClientSlash("hello")).toBeNull();
   });
 
-  it("P5: pins per-repo quick chips and renders test/CI failure fix cards", () => {
-    const store = memStorage();
-    const afterSave = saveRepoChip("Iris", " Lint ", "pnpm lint", store);
-    const custom = afterSave.find((c) => c.prompt === "pnpm lint")!;
-    expect(custom.label).toBe("Lint");
-    const afterRm = removeRepoChip("Iris", custom.id, store);
-    expect(afterRm.some((c) => c.prompt === "pnpm lint")).toBe(false);
-    expect(loadRepoChips("Iris", store).length).toBeGreaterThanOrEqual(4);
-
+  it("P5: renders test/CI failure fix cards", () => {
     const fail = extractFailureSummary(
       "RUN v5\n FAIL src/app.test.ts > breaks\nAssertionError: expected 1 to be 2",
     );

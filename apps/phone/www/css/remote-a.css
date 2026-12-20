@@ -22,8 +22,9 @@
   .iconBtn { flex: none; width: 44px; height: 44px; padding: 0; display: flex; align-items: center; justify-content: center; color: var(--muted, #bbb); background: transparent; border: none; border-radius: 8px; position: relative; }
   .iconBtn:active { background: var(--line, #333); }
   .connDot.unread::after { content: ""; position: absolute; top: 4px; right: 4px; width: 9px; height: 9px; border-radius: 50%; background: #ff2a2a; box-shadow: 0 0 0 2px var(--deep, #111); }
-  .seg { display: flex; flex: 1; min-width: 0; border: 1px solid var(--line, #3c3c3c); border-radius: 8px; overflow: hidden; justify-content: stretch; }
-  .seg button { border: none; border-radius: 0; padding: 5px 7px; background: var(--ctl, #2d2d2d); font-size: 12.5px; flex: 1; }
+  .seg { display: flex; flex: 1; min-width: 0; border: 1px solid var(--line, #3c3c3c); border-radius: 8px; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; scrollbar-width: none; justify-content: stretch; }
+  .seg::-webkit-scrollbar { display: none; }
+  .seg button { border: none; border-radius: 0; padding: 5px 10px; background: var(--ctl, #2d2d2d); font-size: 12.5px; flex: 1 0 auto; white-space: nowrap; }
   .seg button.on { background: var(--accent, #0e639c); }
   #sendMode[data-mode="steer"] { color: var(--ok, #7ee787); border-color: #2ea043; }
   /* Slash preview: the command's description above the text box (row 79). */
@@ -222,7 +223,8 @@
   #composerToggle { flex: none; width: 44px; height: 44px; padding: 0; display: flex; align-items: center; justify-content: center; color: var(--muted, #bbb); border-radius: 8px; }
   #composerToggle[aria-expanded="true"] { color: var(--link, #9cc8ff); }
   /* Chat settings popup menu */
-  .chatSettingsMenu { position: fixed; bottom: 80px; right: 10px; z-index: 200; background: var(--panel, #252526); border: 1px solid var(--line, #3c3c3c); border-radius: 12px; padding: 16px; min-width: 280px; max-width: 340px; max-height: 75dvh; overflow-y: auto; box-shadow: 0 8px 32px rgba(0,0,0,0.4); }
+  /* Coding Setup fills the whole screen so every control has room; it scrolls inside itself if it runs long. */
+  .chatSettingsMenu { position: fixed; inset: 0; z-index: 200; box-sizing: border-box; width: auto; height: auto; min-width: 0; max-width: none; max-height: none; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; background: var(--panel, #252526); border: 0; border-radius: 0; padding: calc(12px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left)); box-shadow: none; }
   .dot.bad { background: #ef4444 !important; box-shadow: 0 0 6px rgba(239, 68, 68, 0.7); }
   .tag.bad { color: #fca5a5; border-color: rgba(239, 68, 68, 0.5); background: rgba(239, 68, 68, 0.14); }
   .legAuthBanner { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 8px 12px; margin: 4px 8px 0; border-radius: 8px; background: rgba(127, 29, 29, 0.92); border: 1px solid rgba(248, 113, 113, 0.6); color: #fee2e2; font-size: 12px; }

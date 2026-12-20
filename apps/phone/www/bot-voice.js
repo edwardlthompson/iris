@@ -5,6 +5,14 @@
  */
 
 import { isNativeApp, nativeSpeak, nativeStopSpeaking, nativeVoices } from "./native-link.js";
+import { dictationActive, startDictation, stopDictation, voiceSupported } from "./voice.js";
+import {
+  desktopDictationAvailable,
+  recordingNow,
+  savedMic,
+  startDesktopDictation,
+  stopDesktopDictation,
+} from "./voice-desktop.js";
 import {
   deviceOnly,
   rankVoices,
@@ -13,8 +21,6 @@ import {
   ttsSettingsJson,
   voiceChoices,
 } from "./tts-voices.js";
-
-let activeRec = null;
 
 export function hasSpeechInput() {
   return Boolean(globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition);
@@ -269,57 +275,56 @@ export function stopSpeaking() {
   }
 }
 
-/** Toggle microphone dictation. Calls onTranscript(text, isFinal) and onState(listening). */
+/**
+ * Toggle microphone dictation for a bot. It uses the same engine as the coding chat's Dictate button (voice.js):
+ * the Android app's recognizer, the desktop app's chosen microphone, or the browser's speech recognition.
+ * Calls onTranscript(text, isFinal), onState(listening) and onError(message). Returns false only when listening could
+ * not start; a tap that stops listening returns true.
+ */
 export function toggleBotMic({ onTranscript, onState, onError } = {}) {
-  if (activeRec) {
-    try {
-      activeRec.stop();
-    } catch {
-      /* ignore */
-    }
-    activeRec = null;
-    onState?.(false);
-    return false;
+  if (desktopDictationAvailable()) return toggleDesktopMic({ onTranscript, onState, onError });
+  // A tap while listening stops it. That is handled, not a failure, so the caller must not report it.
+  if (dictationActive()) {
+    stopDictation();
+    return true;
   }
-  const Rec = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
-  if (!Rec) {
+  if (!voiceSupported()) {
     onError?.("Voice input is not supported in this browser.");
     return false;
   }
   stopSpeaking();
-  const rec = new Rec();
-  rec.lang = "en-US";
-  rec.interimResults = true;
-  rec.continuous = false;
-  let finalText = "";
-  rec.onstart = () => onState?.(true);
-  rec.onresult = (ev) => {
-    let interim = "";
-    for (let i = ev.resultIndex; i < ev.results.length; i += 1) {
-      const chunk = ev.results[i][0]?.transcript || "";
-      if (ev.results[i].isFinal) finalText += chunk;
-      else interim += chunk;
-    }
-    onTranscript?.((finalText + interim).trim(), false);
-  };
-  rec.onerror = (ev) => {
-    activeRec = null;
-    onState?.(false);
-    if (ev.error && ev.error !== "no-speech") onError?.(`Mic error: ${ev.error}`);
-  };
-  rec.onend = () => {
-    activeRec = null;
-    onState?.(false);
-    if (finalText.trim()) onTranscript?.(finalText.trim(), true);
-  };
-  activeRec = rec;
-  try {
-    rec.start();
+  let heard = "";
+  onState?.(true);
+  void startDictation({
+    onPartial: (text) => {
+      heard = text;
+      onTranscript?.(text.trim(), false);
+    },
+    onFinal: (text) => {
+      const last = (text || heard).trim();
+      if (last) onTranscript?.(last, true);
+    },
+    onError: (msg) => onError?.(msg),
+  }).finally(() => onState?.(false));
+  return true;
+}
+
+/** The desktop app's dictation: a tap starts the chosen microphone, a second tap recognizes what it heard. */
+function toggleDesktopMic({ onTranscript, onState, onError }) {
+  if (recordingNow()) {
+    void stopDesktopDictation()
+      .then((text) => {
+        if (text?.trim()) onTranscript?.(text.trim(), true);
+      })
+      .catch((err) => onError?.(String(err?.message || err)))
+      .finally(() => onState?.(false));
     return true;
-  } catch (err) {
-    activeRec = null;
-    onState?.(false);
-    onError?.(err instanceof Error ? err.message : "Could not start mic");
-    return false;
   }
+  stopSpeaking();
+  onState?.(true);
+  startDesktopDictation({ deviceId: savedMic()?.id || null }).catch((err) => {
+    onState?.(false);
+    onError?.(String(err?.message || err));
+  });
+  return true;
 }

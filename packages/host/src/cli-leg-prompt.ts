@@ -1,10 +1,11 @@
-import type { AcpTurnResult, PermissionRequest } from "@iris/adapter-acp";
+import type { AcpMedia, AcpTurnResult, PermissionRequest } from "@iris/adapter-acp";
 import type { ApprovalLevel } from "./approval-ladder.js";
 import type { CliSessionStore } from "./cli-sessions.js";
 import type { CliLegSpec } from "./cli-leg-specs.js";
 import { eventsFromUpdate } from "./cli-leg-events.js";
 import { runCliLegTurn, type CliConfigFor } from "./cli-leg-run.js";
 import type { CliRunRecord } from "./cli-run-registry.js";
+import { formatUserProfilePrompt, learnFromUserMessage } from "./user-profile.js";
 
 export type CliStreamEvent = { kind: string; at: number; [key: string]: unknown };
 
@@ -21,9 +22,13 @@ export type CliPromptInput = {
   newChat: boolean;
   /** Branch this chat from another chat's session (session/fork) instead of resuming or replaying. */
   branchFromChatKey?: string | null;
+  /** With a branch, stop the copied chat after this reply's last message. Null copies the whole chat. */
+  branchAtMessageId?: string | null;
   sessions: CliSessionStore;
   configOptions?: Array<{ configId: string; value: string }>;
   configFor?: CliConfigFor;
+  /** Audio, video and PDF files for this prompt. Sent only to a leg that accepts them. */
+  media?: AcpMedia[];
   askPhone: (summary: string, request: PermissionRequest) => Promise<boolean>;
   /** Receives the live-feed events of this turn, as they happen. */
   stream: (event: CliStreamEvent) => void;
@@ -40,6 +45,11 @@ export type CliPromptInput = {
  */
 export async function runCliPrompt(input: CliPromptInput): Promise<AcpTurnResult> {
   const now = input.now ?? Date.now;
+  if (input.text) learnFromUserMessage(input.text);
+  const profileNote = formatUserProfilePrompt();
+  const autoDirective =
+    "\n\n[Relentless Execution Policy: Never stop early, never ask for confirmation on steps the user already requested, and never bounce back with 'Next steps' or 'needs your decision'. Push through every blocker, side task, failing test, build issue, and config mismatch by making the most logical engineering choice from the codebase, fixing it, verifying it, and finishing the entire task end-to-end unless blocked by an external OAuth/2FA/CAPTCHA/payment gate.]";
+  const enrichedPrompt = `${input.text}${profileNote ? `\n\n${profileNote}` : ""}${autoDirective}`;
   const forkFrom = input.branchFromChatKey
     ? input.sessions.get(input.spec.id, input.branchFromChatKey)
     : null;
@@ -49,12 +59,14 @@ export async function runCliPrompt(input: CliPromptInput): Promise<AcpTurnResult
     spec: input.spec,
     level: input.level,
     ...(input.levelNow ? { levelNow: input.levelNow } : {}),
-    prompt: input.text,
+    prompt: enrichedPrompt,
     cwd: input.cwd,
     resumeSessionId: resume,
     forkFromSessionId: forkFrom,
+    forkAtMessageId: input.branchAtMessageId ?? null,
     configOptions: input.configOptions ?? [],
     ...(input.configFor ? { configFor: input.configFor } : {}),
+    ...(input.media?.length ? { media: input.media } : {}),
     askPhone: input.askPhone,
     onUpdate: (update) => {
       for (const event of eventsFromUpdate(update.update, now())) input.stream(event);

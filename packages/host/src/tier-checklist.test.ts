@@ -20,14 +20,15 @@ const BIG_PROMPT = "refactor the entire authentication architecture and migrate 
 describe("tier checklist: pure helpers", () => {
   it("parses only known tiers and refuses to switch every tier off", () => {
     expect(parseDisabledTiers(["expensive", "nope"])).toEqual(["expensive"]);
-    expect(parseDisabledTiers(["savings", "balanced", "balanced", "expensive"])).toEqual([]);
+    expect(parseDisabledTiers(["free", "savings", "balanced", "balanced", "expensive"])).toEqual([]);
     expect(parseDisabledTiers("expensive")).toEqual([]);
   });
 
   it("snaps a switched-off tier to the nearest one that is on", () => {
     expect(snapTier("expensive", ["expensive"])).toBe("balanced");
     expect(snapTier("expensive", ["expensive", "balanced"])).toBe("savings");
-    expect(snapTier("savings", ["savings"])).toBe("balanced");
+    expect(snapTier("savings", ["savings"])).toBe("free");
+    expect(snapTier("savings", ["free", "savings"])).toBe("balanced");
     expect(snapTier("balanced", [])).toBe("balanced");
   });
 
@@ -115,7 +116,7 @@ describe("tier checklist: saved prefs", () => {
   });
 
   it("will not save a list that switches every tier off", async () => {
-    await savePrefs({ disabledTiers: ["savings", "balanced", "balanced", "expensive"] }, file);
+    await savePrefs({ disabledTiers: ["free", "savings", "balanced", "balanced", "expensive"] }, file);
     expect((await readPrefs(file)).disabledTiers).toEqual([]);
   });
 });

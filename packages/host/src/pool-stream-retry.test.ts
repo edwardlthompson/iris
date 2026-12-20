@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import { describe, expect, it } from "vitest";
-import { postPoolStream } from "./pool-stream.js";
+import { PoolStreamTimeoutError, postPoolStream } from "./pool-stream.js";
 
 const sse = (chunks: unknown[]) =>
   chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`).join("") + "data: [DONE]\n\n";
@@ -77,5 +77,34 @@ describe("a pool call retries an upstream 500", () => {
       expect(res.status).toBe(400);
       expect(hits()).toBe(2);
     });
+  });
+
+  it("raises PoolStreamTimeoutError(preToken=true) when a silent server never sends the first chunk", async () => {
+    const sockets = new Set<import("node:net").Socket>();
+    const srv = createServer((req) => {
+      req.resume();
+      // Intentionally hold open without headers/chunks.
+    });
+    srv.on("connection", (s) => {
+      sockets.add(s);
+      s.on("close", () => sockets.delete(s));
+    });
+    await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", () => resolve()));
+    const port = (srv.address() as { port: number }).port;
+    try {
+      const err = await postPoolStream({
+        base: `http://127.0.0.1:${port}`,
+        key: "",
+        model: "venice/test",
+        messages: [],
+        tools: false,
+        preTokenTimeoutMs: 120,
+      }).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(PoolStreamTimeoutError);
+      expect((err as PoolStreamTimeoutError).preToken).toBe(true);
+    } finally {
+      for (const s of sockets) s.destroy();
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+    }
   });
 });

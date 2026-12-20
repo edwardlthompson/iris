@@ -4,6 +4,7 @@
  * and the desktop, so the Live view can show the run as it goes.
  */
 
+import { readPersistedResult } from "./persisted-result.js";
 import { parseTokenUsage, sumTokenUsage, type TokenUsage } from "./usage.js";
 
 export type AgentEvent =
@@ -267,11 +268,13 @@ export function createAgentParser(now: () => number = Date.now): AgentParser {
         const out: AgentEvent[] = [];
         for (const block of asArr(asObj(d.message).content)) {
           if (block.type !== "tool_result") continue;
+          const raw = resultText(block.content);
+          // A background MCP result over 50,000 characters is written to a file. Show the file, not the notice.
           out.push({
             kind: "result",
             id: asStr(block.tool_use_id),
             ok: !block.is_error,
-            text: resultLines(resultText(block.content)),
+            text: resultLines(readPersistedResult(raw) ?? raw),
             at,
           });
         }

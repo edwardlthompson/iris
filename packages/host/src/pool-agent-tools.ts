@@ -2,6 +2,8 @@ import { execFile } from "node:child_process";
 import { readdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 import { promisify } from "node:util";
+import { retryTransient } from "./fs-transient.js";
+import { applyEditPairs, silentRemovals, type EditPair } from "./pool-edit-match.js";
 import { runPostEditDiagnostics } from "./pool-diagnostics.js";
 import { lockedRepo } from "./workspace-lock.js";
 
@@ -34,6 +36,31 @@ export function resolveLockedPath(
   return { clean, abs };
 }
 
+/**
+ * The tool result for a path that `resolveLockedPath` refused, saying which rule it broke. A model whose call lost its
+ * path believes it sent one, so "must stay inside the repo" sends it chasing the wrong fix; "no file path was given"
+ * does not.
+ */
+export function rejectedPathMessage(relPath: string): string {
+  const clean = String(relPath || "")
+    .trim()
+    .replace(/\\/g, "/")
+    .replace(/^\.\//, "");
+  if (!clean) {
+    return 'Rejected: no file path was given. Send "path" as its own field: a path relative to the repo root, such as src/main.kt.';
+  }
+  if (clean.startsWith("/") || /^[A-Za-z]:/.test(clean)) {
+    return `Rejected: file path "${clean}" is absolute. Use a path relative to the repo root.`;
+  }
+  if (clean.split("/").includes("..")) {
+    return `Rejected: file path "${clean}" leaves the repo. Use a path inside the repo root.`;
+  }
+  if (clean === ".git" || clean.startsWith(".git/")) {
+    return `Rejected: file path "${clean}" is inside .git, which the file tools do not touch.`;
+  }
+  return `Rejected: file path "${clean}" must stay inside the locked repo.`;
+}
+
 function findClosestSnippet(src: string, target: string): string {
   const probe = target
     .split(/\r?\n/)
@@ -62,33 +89,34 @@ function findClosestSnippet(src: string, target: string): string {
     .join("\n");
 }
 
-/** Find a unique contiguous line block matching target when trimmed line-by-line. */
-function findUniqueTrimmedMatch(src: string, target: string): string | null {
-  const tLines = target
-    .replace(/\r\n/g, "\n")
-    .split("\n")
-    .map((l) => l.trim());
-  if (tLines.length < 2 || tLines.every((l) => !l)) return null;
-  const sLines = src.split(/\r?\n/);
-  const matches: string[] = [];
-  for (let i = 0; i <= sLines.length - tLines.length; i += 1) {
-    let ok = true;
-    for (let j = 0; j < tLines.length; j += 1) {
-      if ((sLines[i + j] ?? "").trim() !== tLines[j]) {
-        ok = false;
-        break;
-      }
-    }
-    if (ok) {
-      const eol = src.includes("\r\n") ? "\r\n" : "\n";
-      matches.push(sLines.slice(i, i + tLines.length).join(eol));
-      if (matches.length > 1) return null;
-    }
-  }
-  return matches.length === 1 ? matches[0]! : null;
+export type { EditPair };
+
+/** The failure text for a refused edit. A missing target names the edit and shows the closest lines. */
+function editFailure(
+  outcome: { message: string; index?: number },
+  clean: string,
+  src: string,
+  edits: EditPair[],
+): string {
+  if (!outcome.message.includes("was not found")) return outcome.message;
+  const n = outcome.index ?? 1;
+  const hint = findClosestSnippet(src, String(edits[n - 1]?.target ?? ""));
+  const ctx = hint ? `\nClosest match in ${clean}:\n${hint}` : "";
+  return `Edit failed: target text not found in ${clean} for edit(s) #${n}. Re-read the exact lines with read_file and retry.${ctx}`;
 }
 
-export type EditPair = { target: string; replacement: string };
+/** Names an edit drops from the file entirely, so a lost call or field is seen after the edit, not assumed. */
+function droppedNote(edits: EditPair[], next: string, clean: string): string {
+  const gone = silentRemovals(
+    edits.map((e) => e.target).join("\n"),
+    edits.map((e) => e.replacement).join("\n"),
+  )
+    .filter((name) => name.length >= 4 && !next.includes(name))
+    .slice(0, 8);
+  return gone.length
+    ? `\nNote: this edit removed ${gone.join(", ")} from ${clean}. If that was not intended, restore it.`
+    : "";
+}
 
 /** Atomic multi-hunk search-and-replace edit inside the locked repo. */
 export async function editLockedFileEdits(
@@ -97,44 +125,21 @@ export async function editLockedFileEdits(
   root = lockedRepo().path,
 ): Promise<string> {
   const loc = resolveLockedPath(relPath, root);
-  if (!loc) return "Rejected: file path must stay inside the locked repo.";
+  if (!loc) return rejectedPathMessage(relPath);
   if (!Array.isArray(edits) || edits.length === 0) {
     return "Rejected: edits cannot be empty.";
   }
   try {
-    let src = await readFile(loc.abs, "utf8");
-    const resolvedTargets: string[] = [];
-    const missing: number[] = [];
-    let hint = "";
-    for (let i = 0; i < edits.length; i += 1) {
-      const t = String(edits[i]?.target ?? "");
-      if (!t) return `Rejected: edit #${i + 1} target text cannot be empty.`;
-      if (src.includes(t)) {
-        resolvedTargets.push(t);
-      } else {
-        const trimmedHit = findUniqueTrimmedMatch(src, t);
-        if (trimmedHit) {
-          resolvedTargets.push(trimmedHit);
-        } else {
-          missing.push(i + 1);
-          if (!hint) hint = findClosestSnippet(src, t);
-        }
-      }
-    }
-    if (missing.length) {
-      const ctx = hint ? `\nClosest match in ${loc.clean}:\n${hint}` : "";
-      return `Edit failed: target text not found in ${loc.clean} for edit(s) #${missing.join(", #")}. Re-read the exact lines with read_file and retry.${ctx}`;
-    }
-    let total = 0;
-    for (let i = 0; i < edits.length; i += 1) {
-      const exactTarget = resolvedTargets[i]!;
-      const count = src.split(exactTarget).length - 1;
-      total += count;
-      src = src.replaceAll(exactTarget, edits[i]!.replacement);
-    }
-    await writeFile(loc.abs, src, "utf8");
+    const src = await retryTransient(() => readFile(loc.abs, "utf8"));
+    const emptyAt = edits.findIndex((e) => !e.target);
+    if (emptyAt >= 0) return `Rejected: edit #${emptyAt + 1} target text cannot be empty.`;
+    // Each target must match exactly once; the matcher refuses a target that matches several places.
+    const outcome = applyEditPairs(src, edits);
+    if (!outcome.ok) return editFailure(outcome, loc.clean, src, edits);
+    await retryTransient(() => writeFile(loc.abs, outcome.text, "utf8"));
     const diag = await runPostEditDiagnostics(loc.clean, loc.abs, root);
-    return `Edited ${loc.clean} (${total} replacement${total === 1 ? "" : "s"}).${diag}`;
+    const n = outcome.replacements;
+    return `Edited ${loc.clean} (${n} replacement${n === 1 ? "" : "s"}).${diag}${droppedNote(edits, outcome.text, loc.clean)}`;
   } catch (err) {
     return `Edit failed: ${err instanceof Error ? err.message : String(err)}`.slice(0, 500);
   }
@@ -153,9 +158,9 @@ export async function editLockedFile(
 /** Delete a file strictly inside the locked repo. */
 export async function deleteLockedFile(relPath: string, root = lockedRepo().path): Promise<string> {
   const loc = resolveLockedPath(relPath, root);
-  if (!loc) return "Rejected: file path must stay inside the locked repo.";
+  if (!loc) return rejectedPathMessage(relPath);
   try {
-    await unlink(loc.abs);
+    await retryTransient(() => unlink(loc.abs));
     return `Deleted ${loc.clean}`;
   } catch (err) {
     return `Delete failed: ${err instanceof Error ? err.message : String(err)}`.slice(0, 500);

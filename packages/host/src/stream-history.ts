@@ -135,7 +135,24 @@ export function recordLegStep(
   event: { kind: string; at: number; [key: string]: unknown },
 ): TaggedEvent | null {
   if (current?.id !== turnId) return null;
+  if (event.kind === "thought" && event.part === "text" && replyAlreadyStreamed(event.text)) {
+    return null;
+  }
   return recordStreamEvent(event);
+}
+
+/**
+ * True when the text still waiting to be written already ends with this reply. A leg that streams its text (the
+ * pool) is also handed the whole reply at the end of the turn; recording it again showed the answer twice in the
+ * Live view, and typed it out twice.
+ */
+function replyAlreadyStreamed(reply: unknown): boolean {
+  const text = String(reply ?? "").trim();
+  const pending = current?.pending;
+  if (!text || !pending || pending.part !== "text") return false;
+  return String(pending.text ?? "")
+    .trimEnd()
+    .endsWith(text);
 }
 
 /** Ends a turn's history, if it is still the running one. */

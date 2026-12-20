@@ -4,13 +4,28 @@ import { parseSlashCall, slashPrompt, needsApproval, type SlashCall } from "./sl
 
 /** The command files a repo keeps in `.claude/commands`, by command name. Empty when it keeps none. */
 export function repoCommandFiles(repoPath: string): Map<string, string> {
-  const dir = join(repoPath, ".claude", "commands");
   const files = new Map<string, string>();
-  if (!existsSync(dir)) return files;
-  for (const file of readdirSync(dir)) {
-    if (file.endsWith(".md")) files.set(file.slice(0, -3), readFileSync(join(dir, file), "utf8"));
+  for (const dir of [join(repoPath, ".cursor", "commands"), join(repoPath, ".claude", "commands")]) {
+    if (!existsSync(dir)) continue;
+    for (const file of readdirSync(dir)) {
+      if (file.endsWith(".md")) files.set(file.slice(0, -3), readFileSync(join(dir, file), "utf8"));
+    }
   }
   return files;
+}
+
+/**
+ * A prompt that names a skill by its slash name (A-073): `/release-notes v2` asks Iris to load that SKILL.md and follow
+ * it for the rest of the text. Returns null when the name is not one of the skills.
+ */
+export function skillSlashPrompt(text: string, skills: ReadonlyArray<{ name: string }>): string | null {
+  const m = /^\/([a-z0-9][a-z0-9-]*)(?:\s+([\s\S]*))?$/i.exec(String(text ?? "").trim());
+  if (!m) return null;
+  const wanted = (m[1] ?? "").toLowerCase();
+  const skill = skills.find((s) => s.name.toLowerCase() === wanted);
+  if (!skill) return null;
+  const task = (m[2] ?? "").trim();
+  return `Use the skill "${skill.name}": read its SKILL.md with load_skill, then follow it${task ? ` for this task: ${task}` : "."}`;
 }
 
 export type SlashResolution =

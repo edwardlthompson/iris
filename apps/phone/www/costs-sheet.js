@@ -1,7 +1,9 @@
-/** Costs sheet: Budget guardrails and the Spend & Usage Leaderboard in one Settings menu. */
+/** Two Settings menus, each its own sheet: Budget (guardrails, savings, quiet hours) and Leaderboard (spend and usage). */
 import { closeSheet, openSheet } from "./shell.js";
 import { closeButtonHtml } from "./close-button.js";
 import { esc } from "./rich-markdown.js";
+import { breakdownHtml } from "./cost-breakdown-html.js";
+import { cleanDailyCap, cloudPathMeters, cloudSpendState, stopAndSwitchNotice } from "./cloud-budget-model.js";
 
 const WINDOWS = [
   { key: "daily", label: "Daily" },
@@ -31,12 +33,71 @@ const CAT_TITLES = {
   bench: "Iris Self-Benchmarking (Empirical Pass Rate & Avg Cost)",
 };
 
+/** The title of each menu. Budget and Leaderboard are separate sheets, opened from Settings. */
+const MENU_TITLES = { budget: "Budget", leaderboard: "Leaderboard" };
+
 const fmtUsd = (n) => `$${Number(n || 0).toFixed(Number(n || 0) < 1 && Number(n || 0) > 0 ? 3 : 2)}`;
 const fmtInt = (n) => Number(n || 0).toLocaleString("en-US");
 const fmtPct = (n) => `${Number(n || 0).toFixed(1)}%`;
 
+/** The daily cloud cap buttons. Zero means no cap. */
+const CLOUD_CAP_CHOICES = [0, 1, 5, 10, 25];
+
+/**
+ * The cloud part of the Budget tab (BUILD_PLAN #30): today's cloud spend, one meter per cloud path, the near-cap notice
+ * with Switch to Local (only while Cloud mode is on), and the daily cap. The cap is saved on this phone.
+ */
+function cloudSectionHtml(summary, cloud) {
+  const today = summary.cloudToday || {};
+  const spent = Math.max(0, Number(today.spentUsd) || 0);
+  const cap = cleanDailyCap(cloud.capUsd);
+  const state = cloudSpendState({ spentUsd: spent, capUsd: cap });
+  const notice = cloud.modeOn === true ? stopAndSwitchNotice({ spentUsd: spent, capUsd: cap }) : { show: false };
+  const paths = cloudPathMeters(today.paths, cap);
+  const head =
+    cap === null
+      ? `<b>Cloud today</b> ${fmtUsd(spent)} · no daily cap`
+      : `<b>Cloud today</b> ${fmtUsd(spent)} of $${cap} (${state.pct}%)`;
+  const capMeter =
+    cap === null
+      ? ""
+      : `<div class="uxMeter" role="progressbar" aria-label="Share of today's cloud cap used" aria-valuenow="${state.pct}" aria-valuemin="0" aria-valuemax="100"><span style="width:${state.pct}%"></span></div>`;
+  const pathRows = paths.length
+    ? paths
+        .map((p) => {
+          const width = cap === null ? p.sharePct : p.pct;
+          const share = cap === null ? `${p.sharePct}% of cloud spend` : `${p.pct}% of cap`;
+          return (
+            `<div class="setLine"><b>${esc(p.label)}</b> ${fmtUsd(p.usd)} · ${fmtInt(p.tokens)} tokens · ${share}</div>` +
+            `<div class="uxMeter" role="progressbar" aria-label="${esc(p.label)}" aria-valuenow="${width}" aria-valuemin="0" aria-valuemax="100"><span style="width:${width}%"></span></div>`
+          );
+        })
+        .join("")
+    : `<div class="setLine">No cloud spend today.</div>`;
+  const noticeBox = notice.show
+    ? `<div class="uxNotice" role="status"><p class="hint">${esc(notice.text)}</p>` +
+      `<button type="button" class="opt uxInlineBtn" data-cloud-local>Switch to Local</button></div>`
+    : "";
+  const capBtns = CLOUD_CAP_CHOICES.map((n) => {
+    const on = cap === null ? n === 0 : cap === n;
+    return `<button type="button" class="opt uxInlineBtn${on ? " on" : ""}" data-cloud-cap="${n}">${n === 0 ? "No cap" : `$${n}`}</button>`;
+  }).join("");
+  return (
+    `<div class="uxSectionHead">Cloud today</div>` +
+    `<div class="setGuide">` +
+    `<div class="setLine">${head}</div>` +
+    capMeter +
+    noticeBox +
+    pathRows +
+    `</div>` +
+    `<div class="uxSectionHead">Daily cloud cap</div>` +
+    `<p class="hint">Cloud prompts stop once today's cloud spend reaches this cap. The cap is saved on this phone and sent with each cloud prompt.</p>` +
+    `<div class="uxCapRow">${capBtns}</div>`
+  );
+}
+
 /** Budget guardrails section (formerly the standalone Budget sheet). */
-export function budgetSectionHtml(summary = {}, replay = null) {
+export function budgetSectionHtml(summary = {}, replay = null, cloud = {}) {
   const cfg = summary.config || {
     monthlyCapUsd: 25,
     softThrottlePct: 80,
@@ -75,6 +136,7 @@ export function budgetSectionHtml(summary = {}, replay = null) {
     `<div class="uxMeter" role="progressbar" aria-valuenow="${pctUsed}" aria-valuemin="0" aria-valuemax="100"><span style="width:${pctUsed}%"></span></div>` +
     (summary.throttled ? `<div class="setLine"><b>Budget saver ON</b> Auto is using Savings models</div>` : "") +
     `</div>` +
+    cloudSectionHtml(summary, cloud || {}) +
     `<div class="uxSectionHead">Monthly spend cap</div>` +
     `<p class="hint">Tap a cap. At ${cfg.softThrottlePct}% of it, Auto switches to the cheapest good models until the month resets.</p>` +
     `<div class="uxCapRow">${capBtns}</div>` +
@@ -112,7 +174,7 @@ function windowTotals(report, win) {
   return {
     costUsd: Number(t.costUsd || 0),
     turns: Number(t.turns || 0),
-    tokens: Number(t.inputTokens || 0) + Number(t.outputTokens || 0),
+    tokens: t.tokens ?? (Number(t.inputTokens || 0) + Number(t.outputTokens || 0)),
   };
 }
 
@@ -152,7 +214,7 @@ function categoryTableHtml(report, win, cat) {
   }
   const body = rows
     .map((r) => {
-      const tokens = Number(r.inputTokens || 0) + Number(r.outputTokens || 0);
+      const tokens = r.tokens ?? (Number(r.inputTokens || 0) + Number(r.outputTokens || 0));
       const models = Array.isArray(r.models) && r.models.length ? `<div class="hint">${esc(r.models.slice(0, 3).join(", "))}</div>` : "";
       return `<tr><td>${esc(r.targetLabel || r.targetId || "")}${models}</td><td class="num">${esc(fmtUsd(r.costUsd))}</td><td class="num">${esc(fmtInt(r.turns))}</td><td class="num">${esc(fmtInt(tokens))}</td></tr>`;
     })
@@ -173,62 +235,51 @@ export function leaderboardSectionHtml(report, win, cat) {
     statsHtml(report, win) +
     `<div class="costLbSubTabs">${catTabs}</div>` +
     `<div class="uxSectionHead">${esc(CAT_TITLES[cat] || "Leaderboard")}</div>` +
-    categoryTableHtml(report, win, cat)
+    categoryTableHtml(report, win, cat) +
+    breakdownHtml(report?.windows?.[win], { esc, fmtUsd, fmtInt })
   );
 }
 
-/**
- * One Costs sheet with two top-level tabs: Budget (guardrails, savings, quiet hours) and Leaderboard
- * (spend/usage breakdowns). Both live in the Settings menu; the coding chat strip no longer has a Costs entry.
- */
+/** Opens one menu: the Budget sheet or the Leaderboard sheet. Each has its own key, so Back returns to Settings. */
 export function showCostsSheet(
   summary = {},
   report = null,
-  { activeTab = "budget", win = "weekly", cat = "repos", actions = {}, onRefresh, onStateChange } = {},
+  { activeTab = "budget", win = "weekly", cat = "repos", actions = {}, onRefresh, onStateChange, cloud = {} } = {},
 ) {
   const replay = actions.replay || null;
-  const tabs = [
-    ["budget", "Budget"],
-    ["leaderboard", "Leaderboard"],
-  ]
-    .map(([k, label]) => `<button type="button" class="costLbTab${activeTab === k ? " on" : ""}" data-costs-tab="${k}">${esc(label)}</button>`)
-    .join("");
-  const body =
-    activeTab === "leaderboard"
-      ? leaderboardSectionHtml(report, win, cat)
-      : `<p class="hint">Budget keeps paid model spend in check. Iris tracks what this month's runs cost, eases off before the cap, and shows what routing saved.</p>` +
-        budgetSectionHtml(summary, replay);
+  const isLeaderboard = activeTab === "leaderboard";
+  const body = isLeaderboard
+    ? leaderboardSectionHtml(report, win, cat)
+    : `<p class="hint">Budget keeps paid model spend in check. Iris tracks what this month's runs cost, eases off before the cap, and shows what routing saved.</p>` +
+      budgetSectionHtml(summary, replay, cloud);
   openSheet(
-    `<h3>Costs</h3>` +
-      `<div class="costLbTabs" id="costsRoot">${tabs}</div>` +
-      body +
+    `<h3>${MENU_TITLES[isLeaderboard ? "leaderboard" : "budget"]}</h3>` +
+      `<div id="costsRoot">${body}</div>` +
       closeButtonHtml(),
+    { key: activeTab },
   );
   const sheet = document.getElementById("sheet");
   if (!sheet) return;
   sheet.onclick = (ev) => {
     const t = ev.target.closest(
-      "[data-costs-tab],[data-win],[data-cat],[data-costs-refresh],[data-cap],[data-qh-toggle],[data-flush],[data-onboard],[data-import-open],[data-cost-replay],[data-close]",
+      "[data-win],[data-cat],[data-costs-refresh],[data-cap],[data-cloud-cap],[data-cloud-local],[data-qh-toggle],[data-flush],[data-onboard],[data-import-open],[data-cost-replay],[data-close]",
     );
     if (!t) return;
     if (t.hasAttribute("data-close")) return closeSheet();
-    if (t.dataset.costsTab) {
-      const next = { activeTab: t.dataset.costsTab, win, cat };
-      onStateChange?.(next);
-      return showCostsSheet(summary, report, { ...next, actions, onRefresh, onStateChange });
-    }
     if (t.dataset.win) {
       const next = { activeTab: "leaderboard", win: t.dataset.win, cat };
       onStateChange?.(next);
-      return showCostsSheet(summary, report, { ...next, actions, onRefresh, onStateChange });
+      return showCostsSheet(summary, report, { ...next, actions, onRefresh, onStateChange, cloud });
     }
     if (t.dataset.cat) {
       const next = { activeTab: "leaderboard", win, cat: t.dataset.cat };
       onStateChange?.(next);
-      return showCostsSheet(summary, report, { ...next, actions, onRefresh, onStateChange });
+      return showCostsSheet(summary, report, { ...next, actions, onRefresh, onStateChange, cloud });
     }
     if (t.hasAttribute("data-costs-refresh")) return onRefresh?.();
     if (t.dataset.cap != null) return actions.onSave?.({ monthlyCapUsd: Number(t.dataset.cap) });
+    if (t.dataset.cloudCap != null) return actions.onCloudCap?.(Number(t.dataset.cloudCap));
+    if (t.hasAttribute("data-cloud-local")) return actions.onCloudLocal?.();
     if (t.hasAttribute("data-qh-toggle")) {
       const cfg = summary.config || {};
       const qh = cfg.quietHours || { enabled: false, startHour: 23, endHour: 7 };

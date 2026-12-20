@@ -49,6 +49,7 @@ type Hit = {
 
 /** The switch for a finished reply, or null when the reply is a real answer. */
 export function planQuotaSwitch(input: QuotaSwitchInput): QuotaSwitch | null {
+  if (input.pick.leg === "ollama") return null;
   const notice = checkCliReply({
     text: input.text,
     ranTools: input.ranTools,
@@ -89,6 +90,7 @@ export function planQuotaSwitchFromError(
   err: unknown,
   input: Omit<QuotaSwitchInput, "text" | "stopReason" | "ranTools">,
 ): QuotaSwitch | null {
+  if (input.pick.leg === "ollama") return null;
   const fail = quotaFailureFromError(err);
   if (!fail) return null;
   // Claude and the pool report how many tools ran. Any other error does not, so the next model

@@ -138,6 +138,22 @@ describe("@iris/adapter-acp session", () => {
     agent.close();
   });
 
+  it("branches after a chosen step when a messageId is given", async () => {
+    const { client, agent } = pair({ streamDelayMs: 1 });
+    await client.initialize();
+    const original = await client.newSession(process.cwd());
+
+    await client.forkSession(original, process.cwd(), "msg_step_7");
+    expect(agent.lastForkedFrom).toBe(original);
+    expect(agent.lastForkMessageId).toBe("msg_step_7");
+
+    await client.forkSession(original, process.cwd());
+    expect(agent.lastForkMessageId).toBeNull();
+
+    client.close();
+    agent.close();
+  });
+
   it("does not report fork support when the agent does not advertise it", async () => {
     const { client, agent } = pair({ streamDelayMs: 1, fork: false });
     await client.initialize();

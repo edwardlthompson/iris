@@ -73,7 +73,8 @@ afterEach(() => {
 });
 
 describe("pool-runtime read-loop breaker", () => {
-  it("breaks out of a 12-step consecutive read-only loop in Turbo mode", async () => {
+  // Turbo warns at 12 read steps and stops at 24 (raised from 12 in e8613c7).
+  it("breaks out of a 24-step consecutive read-only loop in Turbo mode", async () => {
     hoisted.repoDir = fs.mkdtempSync(path.join(os.tmpdir(), "iris-read-loop-"));
     fs.writeFileSync(path.join(hoisted.repoDir, "README.md"), "# Test\n", "utf8");
     hoisted.calls = 0;
@@ -95,10 +96,10 @@ describe("pool-runtime read-loop breaker", () => {
     });
 
     vi.unstubAllGlobals();
-    expect(out.steps).toHaveLength(12);
+    expect(out.steps).toHaveLength(24);
     expect(out.text).toContain("Stopped after read-only loop");
     expect(
-      notes.some((n) => n.includes("Stopped read-only loop after 12 consecutive read steps")),
+      notes.some((n) => n.includes("Stopped read-only loop after 24 consecutive read steps")),
     ).toBe(true);
   });
 });

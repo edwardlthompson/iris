@@ -34,14 +34,16 @@ function fmtTok(n) {
 
 function renderInner(report) {
   const win = report?.windows?.[activeWin] || {
-    totals: { costUsd: 0, turns: 0, inputTokens: 0, outputTokens: 0 },
+    totals: { costUsd: 0, turns: 0, inputTokens: 0, outputTokens: 0, tokens: 0 },
+    byModel: [],
+    byEffort: [],
     repos: [],
     chats: [],
     bots: [],
     images: [],
   };
   const rows = win[activeCat] || [];
-  const totTok = (win.totals?.inputTokens || 0) + (win.totals?.outputTokens || 0);
+  const totTok = win.totals?.tokens ?? ((win.totals?.inputTokens || 0) + (win.totals?.outputTokens || 0));
 
   const winTabs = WINDOWS.map(
     (w) =>

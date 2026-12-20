@@ -1,6 +1,7 @@
 package com.edwardlthompson.iris;
 
 import android.app.AlarmManager;
+import android.app.KeyguardManager;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
@@ -15,6 +16,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.os.SystemClock;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
@@ -52,25 +54,33 @@ public class IrisLinkService extends Service {
   static final String ACTION_DISCONNECT = "com.edwardlthompson.iris.link.DISCONNECT";
   /** Notification quick action: Allow or Deny a pending tool approval. */
   static final String ACTION_APPROVAL = "com.edwardlthompson.iris.link.APPROVAL";
+  static final String ACTION_TURN_CMD = "com.edwardlthompson.iris.link.TURN_CMD";
+  static final String ACTION_WATCHDOG = "com.edwardlthompson.iris.link.WATCHDOG";
   static final String EXTRA_URLS = "urls";
   static final String EXTRA_TOKEN = "token";
   static final String EXTRA_GIST = "gist";
   static final String EXTRA_APPROVAL_ID = "approvalId";
   static final String EXTRA_APPROVAL_DECISION = "approvalDecision";
+  static final String EXTRA_TURN_CMD = "turnCmd";
   static final String PREFS = "iris_link";
   /** Set when Disconnect comes from the shade so the WebView can clear iris.deviceToken. */
   static final String KEY_PENDING_UNPAIR = "pending_unpair";
   static final String CH_LINK = "iris-link";
-  static final String CH_TURNS = "iris-turns";
+  static final String CH_TURNS = "iris-turns-v2";
   static final String CH_APPROVALS = "iris-approvals";
   static final int NOTE_LINK = 7001;
   static final int NOTE_TURN = 7002;
   static final int NOTE_APPROVAL = 7003;
   static final int REQ_REARM = 7101;
+  static final int REQ_WATCHDOG = 7102;
   static final long PAIR_TIMEOUT_MS = 10_000L;
   static final long WATCHDOG_MS = 30_000L;
+  /** The watchdog alarm: the link is checked this often while paired, even if the process was stopped. */
+  static final long WATCHDOG_ALARM_MS = 10 * 60_000L;
   /** After a dataSync six-hour timeout, try again shortly so the link is not dead until the next open. */
   static final long REARM_AFTER_TIMEOUT_MS = 60_000L;
+  /** The link notice before the host has paired. A start command repeats the text last shown, so this is the first one. */
+  static final String LINK_CONNECTING = "Connecting to host…";
 
   private static volatile boolean appForeground = false;
   private static volatile IrisLinkService instance;
@@ -87,6 +97,8 @@ public class IrisLinkService extends Service {
   private int generation = 0;
   private boolean running = false;
   private boolean connected = false;
+  /** The text the link notice shows now. A start command re-posts it, so the notice does not revert while linked. */
+  private String linkText = LINK_CONNECTING;
   private boolean retryPending = false;
   private Network lastNetwork = null;
   private ConnectivityManager.NetworkCallback networkCallback;
@@ -173,6 +185,38 @@ public class IrisLinkService extends Service {
   }
 
   /**
+   * Arms the watchdog alarm for the next check while the link is paired. The alarm is inexact and allowed while idle,
+   * so it needs no exact-alarm permission. Unlike the in-process watchdog, it still fires after the process was stopped.
+   */
+  static void armWatchdog(Context context) {
+    if (!hasSavedConfig(context)) return;
+    AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+    if (am == null) return;
+    PendingIntent pi = watchdogIntent(context, PendingIntent.FLAG_UPDATE_CURRENT);
+    try {
+      am.setAndAllowWhileIdle(
+          AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + WATCHDOG_ALARM_MS, pi);
+    } catch (RuntimeException e) {
+      Log.w(TAG, "could not arm the watchdog", e);
+    }
+  }
+
+  /** Cancels the watchdog alarm. Disconnect calls this, so nothing restarts the link afterwards. */
+  static void disarmWatchdog(Context context) {
+    PendingIntent pi = watchdogIntent(context, PendingIntent.FLAG_NO_CREATE);
+    if (pi == null) return;
+    AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+    if (am != null) am.cancel(pi);
+    pi.cancel();
+  }
+
+  private static PendingIntent watchdogIntent(Context context, int mode) {
+    Intent intent = new Intent(context, LinkWatchdogReceiver.class).setAction(ACTION_WATCHDOG);
+    return PendingIntent.getBroadcast(
+        context, REQ_WATCHDOG, intent, mode | PendingIntent.FLAG_IMMUTABLE);
+  }
+
+  /**
    * Consumes a shade-Disconnect flag so the WebView can clear {@code iris.deviceToken}.
    * Returns true once, then clears the flag.
    */
@@ -206,6 +250,7 @@ public class IrisLinkService extends Service {
       if (fromShade) ed.putBoolean(KEY_PENDING_UNPAIR, true);
       ed.apply();
       cancelRearm();
+      disarmWatchdog(this);
       shutdown();
       stopForeground(true);
       if (fromShade) {
@@ -227,6 +272,21 @@ public class IrisLinkService extends Service {
       boolean sent = id != null && decision != null && sendApprovalDecision(id, decision);
       if (sent) NotificationManagerCompat.from(this).cancel("iris-approval", NOTE_APPROVAL);
       // Keep the foreground link service running; do not rebuild the socket from a tap.
+      return running ? START_STICKY : START_NOT_STICKY;
+    }
+    if (intent != null && ACTION_TURN_CMD.equals(intent.getAction())) {
+      String cmd = intent.getStringExtra(EXTRA_TURN_CMD);
+      if (cmd != null && !cmd.isEmpty() && socket != null && sessionKey != null && connected) {
+        try {
+          JSONObject msg = new JSONObject().put("type", cmd);
+          if ("schedule_snooze".equals(cmd)) msg.put("minutes", 60);
+          if ("schedule_mute".equals(cmd)) msg.put("muted", true);
+          socket.send(ByteString.of(ControlCrypto.seal(sessionKey, msg.toString())));
+        } catch (Exception ignored) {
+          /* best effort */
+        }
+      }
+      NotificationManagerCompat.from(this).cancel("iris-turn", NOTE_TURN);
       return running ? START_STICKY : START_NOT_STICKY;
     }
     // Remember the running configuration: a start with the same config must not drop a live socket.
@@ -253,6 +313,7 @@ public class IrisLinkService extends Service {
     }
     startAsForeground();
     cancelRearm();
+    armWatchdog(this);
     registerNetworkCallback();
     handler.removeCallbacks(watchdog);
     handler.postDelayed(watchdog, WATCHDOG_MS);
@@ -263,6 +324,7 @@ public class IrisLinkService extends Service {
       failures = 0;
       retryPending = false;
       handler.removeCallbacks(retryRunnable);
+      updateLinkNote(LINK_CONNECTING);
       connect();
     }
     return START_STICKY;
@@ -285,6 +347,7 @@ public class IrisLinkService extends Service {
   private void shutdown() {
     running = false;
     connected = false;
+    linkText = LINK_CONNECTING;
     retryPending = false;
     handler.removeCallbacks(retryRunnable);
     dropSocket();
@@ -585,17 +648,28 @@ public class IrisLinkService extends Service {
         break;
       }
       case "turn_complete": {
-        // Always notify: the reply is ready, whether or not the app is open on screen.
+        // Always notify on Android (even when the app is open), because WebView cannot post shade popups.
+        pulseWakeLock();
         String leg = msg.optString("leg", "");
         // Lock-screen rule: the reply text never leaves the host notice; show only "<model> replied".
         String model = msg.optString("model", "");
         String who = model.isEmpty() ? legLabel(leg) : model;
-        notifyTurn("Iris · " + legLabel(leg) + " replied", who + " replied");
+        notifyTurn("Iris · " + legLabel(leg) + " replied", who + " replied", "schedule".equals(leg));
+        break;
+      }
+      case "bot_unread": {
+        // Failed bot runs emit bot_unread without turn_complete; notify for failures too.
+        String title = msg.optString("title", "");
+        if (title.contains("(failed)")) {
+          pulseWakeLock();
+          notifyTurn(title, "Bot run failed — tap to inspect", false);
+        }
         break;
       }
       case "tool_approval":
       case "needs_you": {
         // The agent is waiting for an answer from the user.
+        pulseWakeLock();
         String waitText = msg.optString("summary", msg.optString("text", ""));
         String id = msg.optString("id", "");
         notifyApproval(
@@ -762,10 +836,14 @@ public class IrisLinkService extends Service {
     if (Build.VERSION.SDK_INT < 26) return;
     NotificationManager nm = getSystemService(NotificationManager.class);
     if (nm == null) return;
+    nm.deleteNotificationChannel("iris-turns");
     nm.createNotificationChannel(
         new NotificationChannel(CH_LINK, "Host connection", NotificationManager.IMPORTANCE_LOW));
-    nm.createNotificationChannel(
-        new NotificationChannel(CH_TURNS, "Turn finished", NotificationManager.IMPORTANCE_HIGH));
+    NotificationChannel turns =
+        new NotificationChannel(CH_TURNS, "Turn finished", NotificationManager.IMPORTANCE_HIGH);
+    turns.enableVibration(true);
+    turns.setVibrationPattern(new long[] {0, 150, 80, 150});
+    nm.createNotificationChannel(turns);
     NotificationChannel approvals =
         new NotificationChannel(CH_APPROVALS, "Approvals", NotificationManager.IMPORTANCE_HIGH);
     approvals.enableVibration(true);
@@ -774,7 +852,7 @@ public class IrisLinkService extends Service {
   }
 
   private void startAsForeground() {
-    android.app.Notification note = linkBuilder("Connecting to host…").build();
+    android.app.Notification note = linkBuilder(linkText).build();
     int type = foregroundTypeFor(Build.VERSION.SDK_INT);
     if (type == 0) startForeground(NOTE_LINK, note);
     else startForeground(NOTE_LINK, note, type);
@@ -800,6 +878,7 @@ public class IrisLinkService extends Service {
   }
 
   private void updateLinkNote(String text) {
+    linkText = text;
     if (!running) return;
     try {
       NotificationManagerCompat.from(this).notify(NOTE_LINK, linkBuilder(text).build());
@@ -808,12 +887,26 @@ public class IrisLinkService extends Service {
     }
   }
 
-  private void notifyTurn(String title, String body) {
-    // The web app shows its own notice while it is in view. Posting here too would show the same reply twice.
-    if (appForeground) {
-      Log.i(TAG, "turn notice skipped: app in foreground");
-      return;
+  private void pulseWakeLock() {
+    try {
+      PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+      if (pm == null) return;
+      PowerManager.WakeLock wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, TAG + ":Pulse");
+      wl.setReferenceCounted(false);
+      wl.acquire(15_000L);
+    } catch (RuntimeException ignored) {
+      /* best effort */
     }
+  }
+
+  private boolean isScreenInteractiveAndUnlocked() {
+    PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+    if (pm != null && !pm.isInteractive()) return false;
+    KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+    return km == null || !km.isKeyguardLocked();
+  }
+
+  private void notifyTurn(String title, String body, boolean isSchedule) {
     NotificationManagerCompat nm = NotificationManagerCompat.from(this);
     Log.i(TAG, "notify " + title + " enabled=" + nm.areNotificationsEnabled());
     if (!nm.areNotificationsEnabled()) return;
@@ -824,8 +917,15 @@ public class IrisLinkService extends Service {
         .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
         .setContentIntent(openAppIntent())
         .setAutoCancel(true)
+        .setDefaults(NotificationCompat.DEFAULT_ALL)
+        .setCategory(NotificationCompat.CATEGORY_MESSAGE)
         .setPriority(NotificationCompat.PRIORITY_HIGH)
         .setVisibility(NotificationCompat.VISIBILITY_PRIVATE);
+    if (isSchedule) {
+      b.addAction(0, "Run now", turnCmdIntent("schedule_run_now", 21))
+          .addAction(0, "Snooze 1h", turnCmdIntent("schedule_snooze", 22))
+          .addAction(0, "Mute", turnCmdIntent("schedule_mute", 23));
+    }
     try {
       nm.notify("iris-turn", NOTE_TURN, b.build());
     } catch (SecurityException ignored) {
@@ -868,6 +968,13 @@ public class IrisLinkService extends Service {
     Intent intent = new Intent(this, IrisLinkService.class).setAction(ACTION_APPROVAL);
     intent.putExtra(EXTRA_APPROVAL_ID, id);
     intent.putExtra(EXTRA_APPROVAL_DECISION, decision);
+    int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+    return PendingIntent.getService(this, requestCode, intent, flags);
+  }
+
+  private PendingIntent turnCmdIntent(String cmd, int requestCode) {
+    Intent intent = new Intent(this, IrisLinkService.class).setAction(ACTION_TURN_CMD);
+    intent.putExtra(EXTRA_TURN_CMD, cmd);
     int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
     return PendingIntent.getService(this, requestCode, intent, flags);
   }

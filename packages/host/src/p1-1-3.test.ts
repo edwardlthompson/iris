@@ -80,7 +80,8 @@ describe("P1-1 to P1-3 tools", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  });
+    // Cold TypeScript loading plus LSP and repo-map work take more than the 5 s default on this PC.
+  }, 60_000);
 
   it("enforces glob-scoped .iris/rules/*.mdc, stale-mtime guard, line-range edits, and atomic cross-file rollback", async () => {
     const dir = mkdtempSync(join(tmpdir(), "iris-p1-rules-"));

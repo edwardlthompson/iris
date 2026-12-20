@@ -1,12 +1,18 @@
 import { execFile, spawn } from "node:child_process";
-import { appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
+import { StringDecoder } from "node:string_decoder";
 import { promisify } from "node:util";
+import { retryTransient } from "./fs-transient.js";
 import { runPostEditDiagnostics } from "./pool-diagnostics.js";
+import { clipOutput, OutputCapture } from "./pool-output.js";
+import { formatCommandDiagnostic, timeoutMessage } from "./pool-tool-repair.js";
+import { newFolderTypo, shrinkNote } from "./pool-write-guards.js";
 import { lockedRepo } from "./workspace-lock.js";
 import { listReadableRepos, resolveCatalogRepo } from "./cross-repo.js";
 import { readDiff, readNamedFile } from "./workspace-file.js";
+import { runOsSandboxedCommand } from "./os-sandbox.js";
 
 function killPidTree(pid: number): void {
   if (process.platform === "win32") {
@@ -60,7 +66,10 @@ function runChildWithAbort(
       windowsHide: true,
       stdio: ["ignore", "pipe", "pipe"],
     });
-    let out = "";
+    const capture = new OutputCapture();
+    // One decoder per stream, so a character whose bytes arrive in two chunks is not broken in two.
+    const outDecoder = new StringDecoder("utf8");
+    const errDecoder = new StringDecoder("utf8");
     let settled = false;
     const finish = (text: string) => {
       if (settled) return;
@@ -84,21 +93,35 @@ function runChildWithAbort(
     opts.signal?.addEventListener("abort", onAbort, { once: true });
     const timer = setTimeout(() => {
       killNow();
-      finish(`Command failed: Timed out after ${Math.round((opts.timeoutMs ?? 120_000) / 1000)}s.`);
+      finish(timeoutMessage(opts.timeoutMs ?? 120_000));
     }, opts.timeoutMs ?? 120_000);
 
-    const append = (chunk: Buffer) => {
-      const s = chunk.toString("utf8");
-      if (out.length < 16_000) out += s;
+    const append = (decoder: StringDecoder) => (chunk: Buffer) => {
+      const s = decoder.write(chunk);
+      if (!s) return;
+      capture.push(s);
       opts.onOutputChunk?.(s);
     };
-    child.stdout?.on("data", append);
-    child.stderr?.on("data", append);
+    const startedAt = Date.now();
+    child.stdout?.on("data", append(outDecoder));
+    child.stderr?.on("data", append(errDecoder));
     child.on("error", (err) => finish(`Command failed: ${err.message}`.slice(0, 4000)));
     child.on("close", (code) => {
-      const clean = out.trim();
-      if (code === 0) finish(clean.slice(0, 8000) || "(no output)");
-      else finish(`Command failed: ${clean || `exit ${code ?? "null"}`}`.slice(0, 4000));
+      const rest = outDecoder.end() + errDecoder.end();
+      if (rest) capture.push(rest);
+      const clean = capture.text().trim();
+      if (code === 0) finish(clipOutput(clean, 8000) || "(no output)");
+      else {
+        const diag = formatCommandDiagnostic({
+          cmd: command,
+          cwd: opts.cwd,
+          exitCode: code ?? 1,
+          durationMs: Date.now() - startedAt,
+          stdout: clean,
+          stderr: "",
+        });
+        finish(`Command failed: ${diag}`.slice(0, 6000));
+      }
     });
   });
 }
@@ -173,12 +196,24 @@ export async function runLockedCommand(
   opts?: {
     turbo?: boolean | undefined;
     allowWorktree?: boolean | undefined;
+    sandbox?: boolean | undefined;
+    maxMemoryMb?: number | undefined;
     signal?: AbortSignal | undefined;
     onOutputChunk?: ((chunk: string) => void) | undefined;
   },
 ): Promise<string> {
   if (!opts?.allowWorktree && resolve(root) !== resolve(lockedRepo().path))
     return "Rejected: command root is not the lock.";
+  if (opts?.sandbox) {
+    const trimmed = cmd.trim();
+    if (!trimmed) return "Rejected: empty command.";
+    if (!opts?.turbo && !matchCommand(cmd)) return "Rejected: command is not allowlisted.";
+    return runOsSandboxedCommand(trimmed, root, {
+      maxMemoryMb: opts.maxMemoryMb,
+      signal: opts.signal,
+      onOutputChunk: opts.onOutputChunk,
+    });
+  }
   if (opts?.turbo) {
     const trimmed = cmd.trim();
     if (!trimmed) return "Rejected: empty command.";
@@ -208,15 +243,17 @@ export async function writeLockedFile(
   const clean = String(relPath || "")
     .trim()
     .replace(/\\/g, "/");
+  if (!clean) {
+    return "Rejected: missing or empty 'path' argument. Pass a repo-relative file path like \"BUILD_PLAN.md\".";
+  }
   if (
-    !clean ||
     clean.startsWith("/") ||
     /^[A-Za-z]:/.test(clean) ||
     clean.split("/").includes("..") ||
     clean === ".git" ||
     clean.startsWith(".git/")
   ) {
-    return "Rejected: file path must stay inside the locked repo.";
+    return `Rejected: file path "${clean}" must stay inside the locked repo.`;
   }
   const absRoot = resolve(root);
   const absTarget = resolve(absRoot, clean);
@@ -225,16 +262,28 @@ export async function writeLockedFile(
     return "Rejected: file path escapes the locked repo.";
   }
   try {
-    await mkdir(dirname(absTarget), { recursive: true });
     const lines = content.split(/\r?\n/).length;
     if (mode === "append") {
+      await mkdir(dirname(absTarget), { recursive: true });
       // Adds to the end and keeps what is there, so an append-only file such as docs/NEWS_INBOX.md is never rewritten.
-      await appendFile(absTarget, content, "utf8");
+      await retryTransient(() => appendFile(absTarget, content, "utf8"));
       return `Appended ${lines} lines to ${clean}`;
     }
-    await writeFile(absTarget, content, "utf8");
+    const typo = await newFolderTypo(absRoot, absTarget);
+    const before = await readFile(absTarget, "utf8").catch(() => null);
+    if (before !== null && before === content) {
+      // A model stuck on one error rewrites the same file again and again. Say that nothing changed, so it looks elsewhere.
+      return `Rejected: no change. ${clean} already holds exactly this content (${lines} lines), so writing it again fixes nothing. Look at the line the error or failing check names, and change that line.`;
+    }
+    await mkdir(dirname(absTarget), { recursive: true });
+    await retryTransient(() => writeFile(absTarget, content, "utf8"));
+    const notes =
+      (before === null ? "" : shrinkNote(clean, before, content)) +
+      (typo
+        ? `\nNote: this created the new folder "${typo.made}", next to the existing "${typo.near}". If that was a typo, delete the new file and write it under "${typo.near}" instead.`
+        : "");
     const diag = await runPostEditDiagnostics(clean, absTarget, root);
-    return `Wrote ${clean} (${lines} lines)${diag}`;
+    return `Wrote ${clean} (${lines} lines)${notes}${diag}`;
   } catch (err) {
     return `Write failed: ${err instanceof Error ? err.message : String(err)}`.slice(0, 500);
   }
@@ -283,7 +332,7 @@ export const POOL_TOOLS = [
     function: {
       name: "list_repos",
       description:
-        "List the git repos available for read-only inspection: local checkouts (name, path, branch, and which repo is locked for editing) and GitHub repos not cloned here (remote: true, path null). Pass a repo name to read_file or git_diff to read one; a GitHub repo is cloned read-only on first use. Only the locked repo can be edited.",
+        "List the git repos available for read-only inspection: local checkouts (name, path, branch, and which repo is locked for editing) and GitHub repos not cloned here (remote: true, path null). Pass a repo name to read_file or git_diff to read one; a GitHub repo is cloned read-only on first use. The locked repo is edited by default; another local repo is edited only when the owner allows it for this bot.",
       parameters: { type: "object", properties: {} },
     },
   },
@@ -355,7 +404,8 @@ export const POOL_TOOLS = [
           path: { type: "string" },
           repo: {
             type: "string",
-            description: "Optional external repo (requires explicit user permission)",
+            description:
+              "Optional other local repo to edit. Refused unless the owner allows edits to other repos for this bot.",
           },
           target: { type: "string" },
           replacement: { type: "string" },
@@ -387,7 +437,8 @@ export const POOL_TOOLS = [
           path: { type: "string" },
           repo: {
             type: "string",
-            description: "Optional external repo (requires explicit user permission)",
+            description:
+              "Optional other local repo to write. Refused unless the owner allows edits to other repos for this bot.",
           },
           content: { type: "string" },
           mode: {
@@ -412,7 +463,8 @@ export const POOL_TOOLS = [
           path: { type: "string" },
           repo: {
             type: "string",
-            description: "Optional external repo (requires explicit user permission)",
+            description:
+              "Optional other local repo to delete from. Refused unless the owner allows edits to other repos for this bot.",
           },
         },
         required: ["path"],
@@ -473,15 +525,19 @@ export const POOL_TOOLS = [
     function: {
       name: "lsp_symbol",
       description:
-        "TypeScript/JS Language Server queries: hover type/signature, go_to_definition, or rename_symbol across the locked repo.",
+        "TypeScript/JS Language Server queries: hover type/signature, go_to_definition, rename_symbol across the locked repo, code_actions (quick fixes and auto-imports at a position; index 0 lists them, and a number from the list applies that fix), or find_references (every use of a symbol across the locked repo, up to 100 listed).",
       parameters: {
         type: "object",
         properties: {
-          action: { type: "string", enum: ["hover", "go_to_definition", "rename_symbol"] },
+          action: {
+            type: "string",
+            enum: ["hover", "go_to_definition", "rename_symbol", "code_actions", "find_references"],
+          },
           path: { type: "string" },
           line: { type: "number" },
           column: { type: "number" },
           newName: { type: "string" },
+          index: { type: "number" },
         },
         required: ["action", "path", "line", "column"],
       },
@@ -534,16 +590,35 @@ export const POOL_TOOLS = [
   {
     type: "function",
     function: {
-      name: "git_helper",
+      name: "ast_rewrite",
       description:
-        "Git commit, create GitHub PR (`create_pr`), or list merge conflicts (`conflicts`).",
+        "Structural TypeScript or JavaScript rewrite: renames the callee of every call to `callee` in one file, by syntax tree, so strings, comments and other names are untouched. Previews unless apply is true.",
       parameters: {
         type: "object",
         properties: {
-          action: { type: "string", enum: ["commit", "create_pr", "conflicts"] },
+          path: { type: "string" },
+          callee: { type: "string", description: "The call to rename, e.g. console.log" },
+          replacement: { type: "string", description: "The new callee, e.g. logger.info" },
+          apply: { type: "boolean", description: "Write the rewrite. Omit or false to preview." },
+        },
+        required: ["path", "callee", "replacement"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "git_helper",
+      description:
+        "Git commit, create GitHub PR (`create_pr`) or GitLab MR (`create_mr`), list merge conflicts (`conflicts`), or read the review comments on the branch's pull request (`review_comments`, read only).",
+      parameters: {
+        type: "object",
+        properties: {
+          action: { type: "string", enum: ["commit", "create_pr", "create_mr", "conflicts", "review_comments"] },
           message: { type: "string" },
           title: { type: "string" },
           body: { type: "string" },
+          targetBranch: { type: "string" },
           files: { type: "array", items: { type: "string" } },
         },
         required: ["action"],
@@ -572,11 +647,11 @@ export const POOL_TOOLS = [
     function: {
       name: "notebook_edit",
       description:
-        "Read, edit, add, or delete cells in a `.ipynb` Jupyter Notebook inside the locked repo.",
+        "Read, edit, add, delete, or execute cells in a `.ipynb` Jupyter Notebook inside the locked repo.",
       parameters: {
         type: "object",
         properties: {
-          action: { type: "string", enum: ["read", "edit_cell", "add_cell", "delete_cell"] },
+          action: { type: "string", enum: ["read", "edit_cell", "add_cell", "delete_cell", "execute"] },
           path: { type: "string" },
           cellIndex: { type: "number" },
           cellType: { type: "string", enum: ["code", "markdown"] },
@@ -619,11 +694,12 @@ export const POOL_TOOLS = [
     function: {
       name: "spawn_subagents",
       description:
-        "Run up to 4 independent subagents in parallel to inspect, audit, edit, or verify different areas of the repo concurrently. Set worktree=true to isolate each worker in its own temporary git worktree.",
+        "Run up to 4 independent subagents in parallel to inspect, audit, edit, or verify different areas of the repo concurrently. Set worktree=true to isolate each worker in its own temporary git worktree. A role of explore or plan makes the worker read-only: it cannot change files or run commands. Any other role keeps every tool.",
       parameters: {
         type: "object",
         properties: {
           worktree: { type: "boolean" },
+          background: { type: "boolean" },
           tasks: {
             type: "array",
             items: {
@@ -639,6 +715,19 @@ export const POOL_TOOLS = [
           },
         },
         required: ["tasks"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "subagent_status",
+      description:
+        "Check a background subagent started by spawn_subagents with background=true, by its id (for example bg-3). Returns that it is still running, or its answer once it has finished.",
+      parameters: {
+        type: "object",
+        properties: { id: { type: "string" } },
+        required: ["id"],
       },
     },
   },
@@ -801,13 +890,29 @@ export const POOL_TOOLS = [
     function: {
       name: "device_action",
       description:
-        "Invoke an action on the user's connected Desktop/Android device (clipboard_read, open_url, notify).",
+        "Remotely control the user's connected Desktop/Android device without screenshots. Use node_capabilities to discover a node, then ui_snapshot/ui_click/ui_fill/ui_extract to drive its UI by CSS selector. target selects which node answers (android, desktop, any).",
       parameters: {
         type: "object",
         properties: {
-          action: { type: "string", enum: ["clipboard_read", "open_url", "notify"] },
+          action: {
+            type: "string",
+            enum: [
+              "clipboard_read",
+              "open_url",
+              "notify",
+              "focus_window",
+              "active_window",
+              "node_capabilities",
+              "ui_click",
+              "ui_fill",
+              "ui_extract",
+              "ui_snapshot",
+            ],
+          },
+          target: { type: "string", enum: ["android", "desktop", "any"] },
           url: { type: "string" },
-          text: { type: "string" },
+          text: { type: "string", description: "Text for notify / ui_fill" },
+          selector: { type: "string", description: "CSS selector for ui_* actions" },
         },
         required: ["action"],
       },
@@ -816,16 +921,50 @@ export const POOL_TOOLS = [
   {
     type: "function",
     function: {
-      name: "shell_session",
+      name: "ask_owner",
       description:
-        "Manage persistent background shell sessions (start, read, send_input, kill, list) for dev servers, watchers, or interactive commands.",
+        "Ask the owner a question and wait for the answer, when a choice is theirs to make. Give two to four short choices. The last choice is used if the owner does not answer within two minutes, so make it the safe one. In Turbo mode nothing is asked: decide and say what you chose.",
       parameters: {
         type: "object",
         properties: {
-          action: { type: "string", enum: ["start", "read", "send_input", "kill", "list"] },
+          question: { type: "string" },
+          choices: { type: "array", items: { type: "string" } },
+        },
+        required: ["question", "choices"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "shell_session",
+      description:
+        "Manage persistent background shell sessions (start, read, send_input, kill, list, watch) for dev servers, watchers, or interactive commands. start returns a session id: pass it back as sessionId for read, send_input, watch and kill. On Windows the command runs in PowerShell, not cmd: write `Set-Location 'D:/app'; ./gradlew.bat run` instead of `cd /d D:/app && gradlew.bat run`, and use `;` instead of `&&`. watch sends the owner's phone a notice for each new output line that holds the pattern (case-insensitive), and one when the session ends.",
+      parameters: {
+        type: "object",
+        properties: {
+          action: { type: "string", enum: ["start", "read", "send_input", "kill", "list", "watch"] },
           command: { type: "string" },
           sessionId: { type: "string" },
           input: { type: "string" },
+          pattern: { type: "string" },
+        },
+        required: ["action"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "subagent_message",
+      description:
+        "Send a message to another parallel coding subagent in this batch (`send`) or read messages sent to you (`read`).",
+      parameters: {
+        type: "object",
+        properties: {
+          action: { type: "string", enum: ["send", "read"] },
+          to: { type: "string", description: "Target subagent role label (e.g. 'Worker 2' or 'all')." },
+          text: { type: "string" },
         },
         required: ["action"],
       },
@@ -853,3 +992,70 @@ export const CHAT_ONLY_TOOLS = POOL_TOOLS.filter((t) =>
     "propose_command",
   ].includes(t.function.name),
 );
+
+const CORE_CODING_TOOL_NAMES = new Set([
+  "read_file",
+  "edit_file",
+  "write_file",
+  "list_files",
+  "grep_search",
+  "propose_command",
+  "web_search",
+  "web_fetch",
+  "update_plan",
+]);
+
+/** A prompt that asks for an app to be driven on a connected desktop, tablet or phone. */
+const DEVICE_PROMPT_RE =
+  /\b(?:desktop app|android app|(?:iris|device|desktop|android) remote|on (?:the |my )?(?:phone|tablet|android|desktop)|device[_ ]action|node_capabilities|ui_(?:snapshot|click|fill|extract))\b/i;
+
+/** A prompt that needs a server, watcher or app to keep running while the agent checks it. */
+const LONG_PROCESS_PROMPT_RE =
+  /\b(?:dev server|watch mode|watcher|long[- ]running|keeps? running|in the background|(?:launch|start|run) the (?:desktop |android )?(?:app|server))\b/i;
+
+/**
+ * Task-scoped core toolset (#58): keeps a lean ~9 core toolset by default so mid-tier API models
+ * don't misfire on 25+ overlapping tools, attaching specialized tools only when relevant.
+ */
+export function selectScopedTools<T extends { function: { name: string } }>(
+  tools: readonly T[],
+  opts: { prompt?: string; chatOnly?: boolean } = {},
+): T[] {
+  if (opts.chatOnly) return [...tools];
+  const p = String(opts.prompt || "");
+  const extra = new Set<string>();
+  if (/\b(image|logo|diagram|illustration|art|picture|png|svg)\b/i.test(p)) extra.add("generate_image");
+  if (/\b(pdf|docx|xlsx|pptx|spreadsheet|document|notebook|ipynb)\b/i.test(p)) {
+    extra.add("inspect_document");
+    extra.add("notebook_edit");
+  }
+  if (/\b(symbol|definition|references|rename|lsp|refactor|ast)\b/i.test(p)) {
+    extra.add("lsp_symbol");
+    extra.add("find_references");
+    extra.add("ast_rewrite");
+  }
+  if (/\b(parallel|subagent|worker|worktree|fan.?out)\b/i.test(p)) {
+    extra.add("spawn_subagents");
+    extra.add("subagent_status");
+    extra.add("subagent_message");
+  }
+  if (/\b(git|diff|commit|branch|other repo|cross-repo)\b/i.test(p)) {
+    extra.add("git_diff");
+    extra.add("git_helper");
+    extra.add("list_repos");
+  }
+  if (/\b(memory|remember|skill|browser|screenshot|ui)\b/i.test(p)) {
+    extra.add("save_memory");
+    extra.add("load_skill");
+    extra.add("save_skill");
+    extra.add("browser_action");
+  }
+  // The remote. Without this the model never saw device_action on a normal Code-chat turn: a run told to launch the
+  // desktop app and check it on Android had no way to do either, and said it was done (2026-12-18).
+  if (DEVICE_PROMPT_RE.test(p)) extra.add("device_action");
+  // A process that has to keep running: propose_command stops at 120 seconds.
+  if (LONG_PROCESS_PROMPT_RE.test(p)) extra.add("shell_session");
+  return tools.filter(
+    (t) => CORE_CODING_TOOL_NAMES.has(t.function.name) || extra.has(t.function.name),
+  );
+}

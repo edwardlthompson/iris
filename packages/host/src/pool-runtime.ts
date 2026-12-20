@@ -19,12 +19,15 @@ import {
   persistPoolSessions,
   pickEscalationModel,
 } from "./pool-context.js";
-import { postPoolStream } from "./pool-stream.js";
-import { compactMessages } from "./pool-compact.js";
+import { PoolStreamTimeoutError, postPoolStream } from "./pool-stream.js";
+import { outOfTokens } from "./token-handoff.js";
+import { compactMessages, elideOldToolResults } from "./pool-compact.js";
+import { countOpenRows } from "./pool-build-plan.js";
+import { localContextBudget, ollamaWindowTokens } from "./pool-local-context.js";
 import { compressToolOutput } from "./pool-output.js";
 import { findReferencesInRepo } from "./pool-symbols.js";
 import { runLspTool, type LspInput } from "./pool-lsp.js";
-import { runNotebookTool, type NotebookInput } from "./pool-notebook.js";
+import { runNotebookToolAsync, type NotebookInput } from "./pool-notebook.js";
 import { inspectDocumentTool } from "./pool-doc-inspect.js";
 import {
   atomicCrossFileEdit,
@@ -32,7 +35,27 @@ import {
   runGitHelper,
   type AtomicFileOp,
 } from "./pool-atomic.js";
+import { astRewriteTool } from "./pool-ast-rewrite.js";
+import { evaluateTurnCompletion, StuckLoopTracker } from "./pool-agent-intel.js";
+import { buildProjectToolchainCard } from "./pool-toolchain.js";
+import {
+  countsAsVerification,
+  hasMalformedTextToolCall,
+  missingPathMessage,
+  nearestMatchHint,
+  parseTextToolCalls,
+  repairToolCallArguments,
+  stripStrayToolMarkup,
+} from "./pool-tool-repair.js";
+import { formatUserProfilePrompt, learnFromUserMessage } from "./user-profile.js";
 import { checkFileGuard, recordFileRead } from "./pool-rules.js";
+import { commandGuardReason, deleteFileGuardReason, writeFileGuardReason } from "./pool-guard-commands.js";
+import { unnamedControlFileReason } from "./pool-guard-control.js";
+import { checkClaims, type GuardEntry } from "./pool-guard-evidence.js";
+import { GUARDIAN_RULES } from "./pool-guard-intent.js";
+import { ledgerEntries } from "./pool-guard-ledger.js";
+import { repeatedFailureNote } from "./pool-guard-repeat.js";
+import { protectedNames } from "./pool-guard-tracked.js";
 import { captureStepSnapshot } from "./turn-snapshot.js";
 import { detectTypographyRoute, enhanceImagePrompt } from "./image-studio-pro.js";
 import { outlineLockedFile } from "./pool-outline.js";
@@ -43,20 +66,35 @@ import { inspectEndOfTurnDiff } from "./pool-sanity.js";
 import { distillPlaybookLesson } from "./pool-playbook.js";
 import { compactBotHistory } from "./bot-compact.js";
 import { READ_ONLY_OMIT } from "./bot-profiles.js";
+import { resolveSubagentRole } from "./pool-subagent-roles.js";
+import { backgroundSubagentStatus, startBackgroundSubagent } from "./pool-subagent-background.js";
 import { recordHarnessScore } from "./self-bench.js";
 import { runBrowserAction, type BrowserActionInput } from "./pool-browser.js";
 import { loadSkillContent, saveSkillPackage } from "./skill-loader.js";
 import { requestNodeAction, type NodeActionKind } from "./node-actions.js";
+import { readingNudge } from "./pool-nudge.js";
+import { canRetryPreToken, preTokenRetryNote } from "./pool-pretoken.js";
 import {
   killShellSession,
   listShellSessions,
   readShellSession,
   sendShellInput,
+  shellSessionIdFromArgs,
   startShellSession,
+  watchShellSession,
 } from "./pool-shells.js";
-import { evaluateCommandPolicy, runLifecycleHook } from "./pool-policy.js";
+import {
+  evaluateCommandPolicy,
+  evaluateToolPolicy,
+  isOwnerRulesPath,
+  RULED_TOOLS,
+  runLifecycleHook,
+  toolRuleTarget,
+  browserUrlDenial,
+} from "./pool-policy.js";
 import { classifyQuotaText, QuotaLimitError } from "./quota-failure.js";
 import { runAutoVerify } from "./pool-verify.js";
+import { clearInflightRun, saveInflightRun } from "./inflight-runs.js";
 import { webFetchUrl, webSearchDocs } from "./pool-web.js";
 import { withTempWorktree } from "./pool-worktree.js";
 import { callMcpTool, listMcpTools } from "./pool-mcp.js";
@@ -66,7 +104,8 @@ import { readBotThread } from "./bot-threads.js";
 import { appendRepoMemory } from "./repo-memory.js";
 import { findSymbolInRepo, prefetchRelevantContext } from "./symbol-index.js";
 import { lockedRepo } from "./workspace-lock.js";
-import { externalWriteRefusal } from "./cross-repo.js";
+import { externalWriteBlock } from "./cross-repo.js";
+import { editOtherReposAllowed } from "./repo-access.js";
 import { BOT_TOOLS, BOT_TOOL_NOTE } from "./bot-tool-defs.js";
 import { botToolKind, needsPhoneApproval, type ApprovalLevel } from "./approval-ladder.js";
 import { BOT_TOOL_NAMES, runBotToolCall, type BotToolContext } from "./bot-peer-tools.js";
@@ -75,6 +114,14 @@ import { fetchVeniceLiveInventory, veniceMeterFromBalance } from "./venice-featu
 import { readVeniceKey } from "./venice-key.js";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import {
+  addPoolSpend,
+  emptyPoolSpend,
+  normalizePoolSpend,
+  poolDaySpendUsd,
+  poolPathSpend,
+  type PoolSpendRecord,
+} from "./pool-spend-day.js";
 
 export type PoolConfigFile = {
   enabled?: boolean;
@@ -130,21 +177,14 @@ export function readPoolMasterKey(): string {
   return process.env.LITELLM_MASTER_KEY?.trim() || "";
 }
 
-function currentMonth(): string {
-  return new Date().toISOString().slice(0, 7);
-}
-
-function readSpend(): { month: string; spentUsd: number } {
+/** The stored pool spend for `now`. A new month or day starts from zero (pool-spend-day.ts, BUILD_PLAN #30). */
+function readSpend(now: Date = new Date()): PoolSpendRecord {
   const file = join(irisDir(), "pool-spend.json");
-  const month = currentMonth();
-  if (!existsSync(file)) return { month, spentUsd: 0 };
+  if (!existsSync(file)) return emptyPoolSpend(now);
   try {
-    const raw = JSON.parse(readFileSync(file, "utf8")) as { month?: string; spentUsd?: number };
-    return raw.month === month && typeof raw.spentUsd === "number"
-      ? { month, spentUsd: raw.spentUsd }
-      : { month, spentUsd: 0 };
+    return normalizePoolSpend(JSON.parse(readFileSync(file, "utf8")), now);
   } catch {
-    return { month, spentUsd: 0 };
+    return emptyPoolSpend(now);
   }
 }
 
@@ -153,13 +193,20 @@ export function getCurrentPoolSpendUsd(): number {
   return readSpend().spentUsd;
 }
 
-function recordSpend(deltaUsd: number): void {
-  if (!Number.isFinite(deltaUsd) || deltaUsd <= 0) return;
-  const cur = readSpend();
-  const next = {
-    month: cur.month,
-    spentUsd: Math.round((cur.spentUsd + deltaUsd) * 1_000_000) / 1_000_000,
-  };
+/** Today's Venice/LiteLLM spend in USD, on the host's local day. The daily cloud cap is read against it. */
+export function getCurrentPoolDaySpendUsd(): number {
+  return poolDaySpendUsd(readSpend(), new Date());
+}
+
+/** Today's spend per cloud model, for the phone's per-path meters. */
+export function getCurrentPoolDayPaths(): { id: string; usd: number; tokens: number }[] {
+  return poolPathSpend(readSpend(), new Date());
+}
+
+export function recordSpend(spend: { usd: number; tokens: number; model: string }): void {
+  if (!Number.isFinite(spend.usd) || spend.usd <= 0) return;
+  const now = new Date();
+  const next = addPoolSpend(readSpend(now), spend, now);
   mkdirSync(irisDir(), { recursive: true });
   writeFileSync(join(irisDir(), "pool-spend.json"), JSON.stringify(next, null, 2));
 }
@@ -168,6 +215,8 @@ let poolStatusCache: { key: string; at: number; status: PoolStatus; ttlMs: numbe
 const POOL_STATUS_TTL_MS = 5 * 60 * 1000;
 /** A failed probe is kept this long, so each turn does not wait again on a proxy that is down. */
 const POOL_FAILED_TTL_MS = 30 * 1000;
+/** Goal mode (A-028): the most checks one turn runs, each after a fix, before the turn ends with the check still failing. */
+const GOAL_VERIFY_ROUNDS = 3;
 
 export async function probePoolStatus(opts?: { fresh?: boolean }): Promise<PoolStatus> {
   const cfg = readPoolConfig();
@@ -364,6 +413,13 @@ function saveSessionTurn(
   persistPoolSessions(s);
 }
 
+/** The verb a write tool's refusal names, for the tools that change a repo's files. */
+const WRITE_VERBS: Record<string, string> = {
+  edit_file: "editing",
+  write_file: "writing",
+  delete_file: "deleting",
+};
+
 /** One line for the phone, saying what a tool request would do. */
 function describeToolCall(name: string, args: Record<string, string>): string {
   // A bot's question and a file's title are what the owner needs to see before allowing them.
@@ -385,7 +441,12 @@ function describeToolCall(name: string, args: Record<string, string>): string {
   if (name === "calendar_add_event")
     return `Add calendar event: ${args.title || "untitled"} (${args.start || "?"})`.slice(0, 160);
   const detail = toolDetail(args);
-  return detail ? `${name}: ${detail.slice(0, 160)}` : name;
+  // An edit, write or delete names the repo it goes to, so the owner sees an edit to another repo before allowing it.
+  const repo =
+    args.repo && ["edit_file", "write_file", "delete_file"].includes(name)
+      ? ` in ${args.repo}`
+      : "";
+  return detail ? `${name}${repo}: ${detail.slice(0, 160)}` : `${name}${repo}`;
 }
 
 /** The whole text of a tool request, for the phone's sheet: the full question, command, path or link. */
@@ -447,6 +508,26 @@ export class PoolHttpError extends Error {
   }
 }
 
+/**
+ * The choices of an ask_owner call (A-036): two to four short strings. The model may send a JSON array or a
+ * string holding one. Anything else is refused, so a question always has a safe last choice.
+ */
+export function parseOwnerChoices(raw: unknown): string[] | null {
+  let list: unknown = raw;
+  if (typeof raw === "string") {
+    try {
+      list = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  if (!Array.isArray(list)) return null;
+  const choices = list.map((c) => (typeof c === "string" ? c.trim() : ""));
+  if (choices.length < 2 || choices.length > 4) return null;
+  if (choices.some((c) => c.length === 0 || c.length > 60)) return null;
+  return choices;
+}
+
 export async function runPoolTurn(
   prompt: string,
   modelId?: string,
@@ -466,11 +547,27 @@ export async function runPoolTurn(
     skipRepoContext?: boolean | undefined;
     /** Asks the owner about one step. `summary` is one line; `detail` is the step's whole text, for the sheet. */
     onApproval?: ((summary: string, detail?: string) => Promise<boolean>) | undefined;
+    /**
+     * Asks the owner a question the model put with ask_owner (A-036). Resolves to the chosen label. The
+     * caller decides the timeout and returns the safe last choice when no one answers.
+     */
+    onQuestion?: ((question: string, choices: string[]) => Promise<string>) | undefined;
     onEvent?: ((event: Record<string, unknown>) => void) | undefined;
     /** Set for a bot turn: adds list_bots, ask_bot and create_document. */
     botTools?: BotToolContext | undefined;
     /** A bot turn's approval level. The tools it asks about wait for onApproval. Turbo asks about none. */
     approval?: ApprovalLevel | undefined;
+    /** Goal mode (A-028): after a turn that changed files, run the repo's check and send the model back on each failure. */
+    goal?: boolean | undefined;
+    /** Commits the files a passing check covered (A-055). Set only when the owner turned auto-commit on. */
+    autoCommit?: ((paths: string[]) => Promise<unknown>) | undefined;
+    /** Runs the repo's check. Tests inject one; unset means runAutoVerify. */
+    verify?:
+      | ((
+          changedPaths: string[],
+          root: string,
+        ) => Promise<{ ran: boolean; ok: boolean; command: string | null; output: string }>)
+      | undefined;
     /** False removes the web tools, web_search and web_fetch, from this turn. Unset counts as on. */
     webTools?: boolean | undefined;
     /** True removes every tool that changes files, runs a command or acts outside Iris. Reading tools stay. */
@@ -485,6 +582,12 @@ export async function runPoolTurn(
     historyLimit?: number | undefined;
     /** The most tool steps this turn may make. Unset keeps the default. */
     maxToolSteps?: number | undefined;
+    maxTurnCostUsd?: number | undefined;
+    /** Shared message bus for parallel coding subagents (A-040). */
+    peerBus?: Array<{ from: string; to: string; text: string; at: number }> | undefined;
+    peerRole?: string | undefined;
+    /** Optional in-flight run id for persistence (A-058). */
+    inflightId?: string | undefined;
     /**
      * Stops the turn once it has been working for limitMs. Time held for the owner's approval or another bot's answer
      * does not count. The turn then reports itself as cancelled.
@@ -492,6 +595,11 @@ export async function runPoolTurn(
     turnLimit?: { clock: TurnClock; limitMs: number } | undefined;
     /** Abandons a model call that sends no token in this many milliseconds. Set only when another candidate is left. */
     noTokenMs?: number | undefined;
+    /**
+     * What the user asked, without the lock line and the earlier chat the caller wraps around it. The chat remembers
+     * this, and the checks that read the request look at it. Unset means the whole prompt.
+     */
+    historyPrompt?: string | undefined;
   },
 ): Promise<{
   text: string;
@@ -504,16 +612,21 @@ export async function runPoolTurn(
   /** Pre-turn git tree snapshot id when files were modified, enabling 1-tap revert. */
   snapshotId?: string;
 }> {
-  const cfg = readPoolConfig();
+  const isOllama = (modelId || "").trim().startsWith("ollama:");
+  const cfg = isOllama
+    ? { enabled: true, proxyUrl: process.env.OLLAMA_HOST || "http://127.0.0.1:11434", monthlyCapUsd: 0 }
+    : readPoolConfig();
   if (!cfg || cfg.enabled === false) throw new Error("LiteLLM pool is not configured");
   const base = (cfg.proxyUrl || "http://127.0.0.1:4000").replace(/\/$/, "");
-  const key = readPoolMasterKey();
-  const status = await probePoolStatus();
-  const rawModel = (modelId || "").replace(/^pool:/, "").trim();
+  const key = isOllama ? "ollama" : readPoolMasterKey();
+  const rawModel = (modelId || "").replace(/^(?:pool|ollama):/, "").trim();
+  const status = isOllama
+    ? { enabled: true, proxyUrl: base, monthlyCapUsd: 0, defaultModel: rawModel, models: [rawModel] }
+    : await probePoolStatus();
   const validModelId = rawModel && rawModel !== "default" && !/\s/.test(rawModel);
   let model = validModelId ? rawModel : status.defaultModel || status.models[0] || "venice/default";
   const veniceKey = readVeniceKey(irisDir());
-  const useLiveVenice = Boolean(veniceKey) && !model.startsWith("openrouter/");
+  const useLiveVenice = !isOllama && Boolean(veniceKey) && !model.startsWith("openrouter/");
   if (useLiveVenice) {
     const live = await fetchVeniceLiveInventory(veniceKey).catch(() => null);
     if (live) {
@@ -542,7 +655,16 @@ export async function runPoolTurn(
     sessions.delete(opts.chatKey);
     persistPoolSessions(sessions);
   }
-  const MAX_HISTORY_CHARS = 140_000;
+  // What the user asked. The prompt the caller sends has the lock line and the earlier chat around it, and words in
+  // those ("edit only", "sprint", "build") made a plain question look like an action to the checks below.
+  // A blank one (a picture sent with no text) falls back to the whole prompt, so no empty message is saved.
+  const historyPrompt = opts?.historyPrompt;
+  const ask = historyPrompt && historyPrompt.trim() ? historyPrompt : prompt;
+  // A local model has a window of 32K tokens, not the 128K and more that the limits below were written for.
+  const localBudget = isOllama
+    ? localContextBudget(await ollamaWindowTokens(base, rawModel))
+    : null;
+  const MAX_HISTORY_CHARS = localBudget ? Math.min(140_000, localBudget.historyChars) : 140_000;
 
   function fitHistoryWithDigest(msgs: ChatMessage[]): { prior: ChatMessage[]; digest: string } {
     const kept: ChatMessage[] = [];
@@ -619,6 +741,35 @@ export async function runPoolTurn(
   const approve = askOwner
     ? (summary: string, detail?: string) => holdTurn(() => askOwner(summary, detail))
     : undefined;
+  const askQuestion = opts?.onQuestion;
+  // ask_owner (A-036): Turbo decides for itself; with no one to ask, the model is told so and goes on.
+  const answerOwnerQuestion = async (
+    args: Record<string, unknown>,
+  ): Promise<{ result: string; failed: boolean }> => {
+    const question = typeof args.question === "string" ? args.question.trim() : "";
+    const choices = parseOwnerChoices(args.choices);
+    if (!question || question.length > 300 || !choices) {
+      return {
+        result: "Rejected: ask_owner needs a question and two to four choices.",
+        failed: true,
+      };
+    }
+    if (opts?.turbo === true || opts?.approval === "turbo") {
+      return {
+        result: "Turbo does not ask questions. Decide the answer yourself, and say what you chose.",
+        failed: false,
+      };
+    }
+    if (!askQuestion || opts?.holdForApproval) {
+      return {
+        result: "No one can answer right now. Decide the answer yourself, and say what you chose.",
+        failed: false,
+      };
+    }
+    const picked = await holdTurn(() => askQuestion(question, choices));
+    const last = choices[choices.length - 1] ?? "";
+    return { result: `Owner answered: ${choices.includes(picked) ? picked : last}`, failed: false };
+  };
   const extraTools = botTools ? BOT_TOOLS : undefined;
   const approvalNote =
     opts?.approval && opts.approval !== "turbo"
@@ -662,12 +813,25 @@ export async function runPoolTurn(
       /* ignore */
     }
   }
+  if (!process.env.VITEST) {
+    try {
+      learnFromUserMessage(prompt);
+    } catch {
+      // ignore profile write errors
+    }
+  }
+  const userProfileBlock = !process.env.VITEST ? formatUserProfilePrompt() : "";
+  const toolchainCard =
+    !opts?.chatOnly && !process.env.VITEST ? buildProjectToolchainCard(workRoot) : "";
   const system =
     (webOff ? toolPrompt.replace("web_search, web_fetch, ", "") : toolPrompt) +
     approvalNote +
     readOnlyNote +
+    (opts?.readOnly ? "" : `\n\n${GUARDIAN_RULES}`) +
     memoryNote +
     filesNote +
+    (userProfileBlock ? `\n\n${userProfileBlock}` : "") +
+    (toolchainCard ? `\n\n${toolchainCard}` : "") +
     historyDigest;
   const messages: ChatMessage[] = [
     { role: "system", content: repoCtx ? `${system}\n\n${repoCtx}` : system },
@@ -675,26 +839,75 @@ export async function runPoolTurn(
     { role: "user", content: userContent(prompt, opts?.images) },
   ];
   const steps: string[] = [];
+  let toolCallsAttempted = 0;
   const modifiedPaths = new Set<string>();
+  // Edits to another local repo, as `repo:path`. Kept apart from modifiedPaths, which the locked repo's checks read.
+  const otherRepoEdits = new Set<string>();
   let ranVerifyCmd = false;
-  let autoVerified = false;
+  // The Turbo self-heal pass and goal mode share these: how many checks have run, and the step count at the last pass.
+  let verifyRounds = 0;
+  let verifiedAtStep = -1;
   let imageNote = "";
   let lastModel = model;
   let tools = true;
   let heldFor: string | undefined;
   const seenReads = new Set<string>();
+  // Guardian state for this run: the evidence ledger, the names that existed when it began, and the files it created.
+  const guardLedger: GuardEntry[] = [];
+  // Failing calls seen in this run, by name and input: the third identical failure is named to the model.
+  const repeatCounts = new Map<string, number>();
+  // Started now and awaited at the first command check, so the first model call does not wait for git.
+  const protectedAtStart = protectedNames(workRoot);
+  const createdThisRun = new Set<string>();
+  const guardCommand = async (cmd: string) => {
+    const why = commandGuardReason(cmd, await protectedAtStart);
+    return why ? { decision: "deny" as const, reason: why } : evaluateCommandPolicy(cmd, workRoot);
+  };
+  /**
+   * Keeps the conversation inside the model's window. A cloud model summarizes the middle once it is very long. A local
+   * model first has its old tool output cut down, and then may read those files again. Returns true when the middle was
+   * summarized, so the caller can add a summary from a second model.
+   */
+  const fitWindow = (): boolean => {
+    const list = messages as Parameters<typeof compactMessages>[0];
+    if (!localBudget) return compactMessages(list, 320_000, 14);
+    const cut = elideOldToolResults(list, {
+      triggerChars: localBudget.compactChars,
+      targetChars: localBudget.targetChars,
+    });
+    if (cut > 0) {
+      // The cut results can no longer be seen above, so reading the same lines again must run, not say "Already read".
+      seenReads.clear();
+      opts?.onEvent?.({
+        kind: "note",
+        text: `Shortened ${cut} old tool result${cut === 1 ? "" : "s"} to keep the chat inside the model's context window.`,
+      });
+    }
+    return compactMessages(list, localBudget.compactChars, localBudget.keepTail);
+  };
   let latestPlanSteps: Array<{ title: string; status: string }> = [];
   let nudged = false;
   let turboBailoutNudged = false;
   let continuationNudges = 0;
   let patchRetry = false;
+  let dsmlRetries = 0;
+  let xmlToolRetries = 0;
+  let buildPlanHallucinationNudged = false;
+  let buildPlanCheckoffNudges = 0;
+  let emptyReplyNudges = 0;
+  let zeroToolNudged = false;
+  let claimNudged = false;
+  let preTokenRetriesInARow = 0;
+  let lastReasoningFallback = "";
   let consecutiveFailures = 0;
   let consecutiveReadSteps = 0;
   let readLoopEscalated = false;
   let costGuardWarned = false;
+  const loopTracker = new StuckLoopTracker();
   const triedModels = new Set<string>([model]);
   const usage: PoolTurnUsage = { inputTokens: 0, outputTokens: 0, costUsd: 0 };
-  const maxSteps = opts?.maxToolSteps ?? (depth > 0 ? 12 : opts?.turbo ? 60 : 12);
+  const maxSteps =
+    opts?.maxToolSteps ?? (depth > 0 ? 24 : opts?.goal || opts?.turbo || isOllama ? 500 : 30);
   const controller = new AbortController();
   const runState: PoolRunState = { controller, steerQueue: [], depth };
   activePools.add(runState);
@@ -740,16 +953,33 @@ export async function runPoolTurn(
     opts?.onEvent?.({ kind: "thought", part: kind === "thought" ? "thinking" : "text", text });
   };
 
+  /**
+   * The folder an edit, write or delete goes to: the folder this turn works in by default. Another local checkout only when
+   * the bot may edit other repos. A GitHub copy made for reading is never edited. `repo` is set when that repo is not the
+   * folder this turn works in.
+   */
+  const writeTargetFor = async (
+    repoArg: string | undefined,
+    verb: string,
+    target: string,
+  ): Promise<{ root: string; repo: string } | { refusal: string }> => {
+    if (!repoArg) return { root: workRoot, repo: "" };
+    const { resolveCatalogRepo } = await import("./cross-repo.js");
+    const resolved = await resolveCatalogRepo(repoArg, workRoot);
+    if (resolved.error) return { refusal: resolved.error };
+    const refusal = externalWriteBlock(resolved, verb, target, editOtherReposAllowed());
+    if (refusal) return { refusal };
+    return resolved.external
+      ? { root: resolved.root, repo: resolved.name }
+      : { root: workRoot, repo: "" };
+  };
+
   const runOneTool = async (
     call: ToolCall,
   ): Promise<{ id: string; result: string; failed: boolean }> => {
     const name = call.function?.name || "";
     let args: Record<string, string> = {};
-    try {
-      args = JSON.parse(call.function?.arguments || "{}") as Record<string, string>;
-    } catch {
-      /* empty args */
-    }
+    args = repairToolCallArguments(call.function?.arguments || "{}") as Record<string, string>;
     let result = "";
     let failed = false;
     // A bot with web search off never reaches the web. This is checked before anything asks the phone.
@@ -771,8 +1001,70 @@ export async function runPoolTurn(
         "delete_file",
         "propose_command",
       ].includes(name);
+    // A read-only turn (a read-only bot, or an explore or plan worker) may not run a tool that changes files or acts
+    // outside Iris, even when the model asks for one. The model is also not offered these tools.
+    if (opts?.readOnly && READ_ONLY_OMIT.includes(name)) {
+      steps.push(`${name}: refused, read-only turn`);
+      return {
+        id: call.id,
+        result: `Rejected: this turn is read-only, so ${name} is not allowed. Read and search only.`,
+        failed: true,
+      };
+    }
+    if (name === "ask_owner") {
+      const asked = await answerOwnerQuestion(args);
+      steps.push(`ask_owner: ${asked.failed ? "refused" : "answered"}`);
+      return { id: call.id, ...asked };
+    }
+    // An edit, write or delete to another repo is refused before anything asks the phone, when the bot may not edit it.
+    const writeVerb = WRITE_VERBS[name];
+    if (writeVerb && args.repo) {
+      const pre = await writeTargetFor(args.repo, writeVerb, String(args.path || ""));
+      if ("refusal" in pre) return { id: call.id, result: pre.refusal, failed: true };
+    }
+    // The rules in .iris/permissions.json and the PreToolUse hook in .iris/hooks.json also cover the edit tools and MCP calls.
+    const ruled = (RULED_TOOLS as readonly string[]).includes(name);
+    // The agent may not change the owner's rule files, by a write, an edit, an AST rewrite or a patch.
+    const touchesOwnerRules =
+      name === "propose_patch"
+        ? [...String(args.diff || "").matchAll(/^(?:\+\+\+|---) [ab]\/(.+)$/gm)].some((m) =>
+            isOwnerRulesPath(m[1] ?? ""),
+          )
+        : ["write_file", "edit_file", "delete_file", "ast_rewrite"].includes(name) &&
+          isOwnerRulesPath(toolRuleTarget(name, args));
+    if (touchesOwnerRules) {
+      steps.push(`${name}: refused, owner rules`);
+      return {
+        id: call.id,
+        result:
+          "Rejected: the rules in .iris/permissions.json and .iris/hooks.json belong to the owner. Change them from the phone's Repo rules sheet.",
+        failed: true,
+      };
+    }
+    const rulePolicy = ruled ? evaluateToolPolicy(name, toolRuleTarget(name, args), workRoot) : null;
+    if (rulePolicy?.decision === "deny") {
+      steps.push(`${name}: refused by rule`);
+      opts?.onEvent?.({ kind: "note", text: `${name} was refused by a rule in .iris/permissions.json.` });
+      return { id: call.id, result: `Rejected: ${rulePolicy.reason}`, failed: true };
+    }
+    if (ruled) {
+      const hook = await runLifecycleHook(
+        "PreToolUse",
+        { tool: name, target: toolRuleTarget(name, args) },
+        workRoot,
+      );
+      if (hook.blocked) {
+        steps.push(`${name}: blocked by hook`);
+        return { id: call.id, result: `Blocked by PreToolUse hook: ${hook.message || "policy"}`, failed: true };
+      }
+      if (hook.updatedArgs) Object.assign(args, hook.updatedArgs);
+      if (hook.additionalContext) {
+        messages.push({ role: "user", content: `[Hook context] ${hook.additionalContext}` });
+      }
+    }
     if (
       !chatWorkspaceTool &&
+      rulePolicy?.decision !== "allow" &&
       opts?.approval !== undefined &&
       needsPhoneApproval(opts.approval, botToolKind(name))
     ) {
@@ -816,20 +1108,25 @@ export async function runPoolTurn(
       result = await outlineLockedFile(target, workRoot);
       steps.push(`get_outline: ${target.slice(0, 120)}`);
     } else if (name === "edit_file") {
-      const target = String(args.path || "");
-      const writeRoot = workRoot;
-      if (args.repo) {
-        const { resolveCatalogRepo } = await import("./cross-repo.js");
-        const resolved = await resolveCatalogRepo(String(args.repo), workRoot);
-        if (resolved.error) return { id: call.id, result: resolved.error, failed: true };
-        if (resolved.external) {
-          return {
-            id: call.id,
-            result: externalWriteRefusal("editing", target, resolved.name),
-            failed: true,
-          };
-        }
+      // A call that lost its path is answered with what did arrive. Five rejections that only say "must stay inside the
+      // repo" ended a whole turn once, because the model kept fixing a path it believed it had sent.
+      const lost = missingPathMessage(name, args, call.function?.arguments);
+      if (lost) {
+        opts?.onEvent?.({ kind: "result", name: "edit_file", text: lost.slice(0, 300) });
+        steps.push(`${name}: arrived without a path`);
+        return { id: call.id, result: lost, failed: true };
       }
+      const target = String(args.path || "");
+      // A control file (the build plan, AGENTS.md, CLAUDE.md) changes only when the brief names it.
+      const controlWhy = unnamedControlFileReason(target, prompt);
+      if (controlWhy) {
+        steps.push(`edit_file: refused, ${target.slice(0, 120)}`);
+        return { id: call.id, result: controlWhy, failed: true };
+      }
+      const write = await writeTargetFor(args.repo, "editing", target);
+      if ("refusal" in write) return { id: call.id, result: write.refusal, failed: true };
+      const { root: writeRoot, repo: writeRepo } = write;
+      const shownFile = writeRepo ? `${writeRepo}/${target}` : target;
       const staleErr =
         writeRoot === workRoot
           ? checkFileGuard(resolve(workRoot, target), { root: workRoot })
@@ -858,7 +1155,7 @@ export async function runPoolTurn(
         opts?.onEvent?.({
           kind: "edit",
           name: "edit_file",
-          file: target,
+          file: shownFile,
           mode: "rewrite",
           removed: pairs.flatMap((p) => clipLines(p.target)).slice(0, 24),
           added: pairs.flatMap((p) => clipLines(p.replacement)).slice(0, 24),
@@ -872,7 +1169,7 @@ export async function runPoolTurn(
         opts?.onEvent?.({
           kind: "edit",
           name: "edit_file",
-          file: target,
+          file: shownFile,
           mode: "rewrite",
           removed: [],
           added: clipLines(args.replacement),
@@ -889,7 +1186,7 @@ export async function runPoolTurn(
         opts?.onEvent?.({
           kind: "edit",
           name: "edit_file",
-          file: target,
+          file: shownFile,
           mode: "rewrite",
           removed: clipLines(args.target),
           added: clipLines(args.replacement),
@@ -903,12 +1200,19 @@ export async function runPoolTurn(
         );
       }
       failed = result.startsWith("Edit failed:") || result.startsWith("Rejected:");
+      if (failed && result.startsWith("Edit failed:") && target && args.target) {
+        result += nearestMatchHint(path.resolve(writeRoot, target), String(args.target));
+      }
       if (!failed && target) {
-        modifiedPaths.add(target);
+        if (writeRepo) otherRepoEdits.add(`${writeRepo}:${target}`);
+        else modifiedPaths.add(target);
         for (const k of seenReads) {
           if (k.startsWith(`${target}|`)) seenReads.delete(k);
         }
-        void captureStepSnapshot(workRoot, steps.length, "edit_file");
+        // The model's own edit is now the file's state, so refresh its mtime: its next edit is not called stale.
+        if (!writeRepo) recordFileRead(resolve(writeRoot, target));
+        // A step snapshot writes into the repo's git store, so it is taken only in the folder this turn works in.
+        if (!writeRepo) void captureStepSnapshot(workRoot, steps.length, "edit_file");
       }
       opts?.onEvent?.({ kind: "result", name: "edit_file", text: result.slice(0, 300) });
       steps.push(`${name}: ${result.split("\n")[0]}`);
@@ -928,6 +1232,16 @@ export async function runPoolTurn(
         .filter((l) => l.startsWith("+") && !l.startsWith("+++"))
         .map((l) => l.slice(1))
         .slice(0, 24);
+      // A patch that names a control file is refused unless the brief names that file.
+      const patchControlWhy =
+        diffLines
+          .filter((l) => l.startsWith("+++ b/"))
+          .map((l) => unnamedControlFileReason(l.slice(6).trim(), prompt))
+          .find((why) => why !== null) ?? null;
+      if (patchControlWhy) {
+        steps.push(`propose_patch: refused, ${fileMatch.slice(0, 120)}`);
+        return { id: call.id, result: patchControlWhy, failed: true };
+      }
       opts?.onEvent?.({
         kind: "edit",
         name: "propose_patch",
@@ -946,26 +1260,38 @@ export async function runPoolTurn(
       opts?.onEvent?.({ kind: "result", name: "propose_patch", text: result.slice(0, 300) });
       steps.push(`${name}: ${result.split("\n")[0]}`);
     } else if (name === "write_file") {
+      const lost = missingPathMessage(name, args, call.function?.arguments);
+      if (lost) {
+        opts?.onEvent?.({ kind: "result", name: "write_file", text: lost.slice(0, 300) });
+        steps.push(`${name}: arrived without a path`);
+        return { id: call.id, result: lost, failed: true };
+      }
       const target = String(args.path || "");
       const contentStr = String(args.content ?? "");
+      const controlWhy = unnamedControlFileReason(target, prompt);
+      if (controlWhy) {
+        steps.push(`write_file: refused, ${target.slice(0, 120)}`);
+        return { id: call.id, result: controlWhy, failed: true };
+      }
       const writeMode = String(args.mode || "") === "append" ? "append" : "overwrite";
-      const writeRoot = workRoot;
-      if (args.repo) {
-        const { resolveCatalogRepo } = await import("./cross-repo.js");
-        const resolved = await resolveCatalogRepo(String(args.repo), workRoot);
-        if (resolved.error) return { id: call.id, result: resolved.error, failed: true };
-        if (resolved.external) {
-          return {
-            id: call.id,
-            result: externalWriteRefusal("writing", target, resolved.name),
-            failed: true,
-          };
-        }
+      const write = await writeTargetFor(args.repo, "writing", target);
+      if ("refusal" in write) return { id: call.id, result: write.refusal, failed: true };
+      const { root: writeRoot, repo: writeRepo } = write;
+      // write_file may create a file or append to one; it never replaces a file that existed before this run.
+      const writeAbs = resolve(writeRoot, target);
+      const existedBefore = existsSync(writeAbs);
+      const writeWhy = writeFileGuardReason(target, {
+        existedBefore: existedBefore && !createdThisRun.has(writeAbs),
+        mode: writeMode,
+      });
+      if (writeWhy) {
+        steps.push(`write_file: refused, ${target.slice(0, 120)}`);
+        return { id: call.id, result: writeWhy, failed: true };
       }
       opts?.onEvent?.({
         kind: "edit",
         name: "write_file",
-        file: target,
+        file: writeRepo ? `${writeRepo}/${target}` : target,
         mode: writeMode,
         removed: [],
         added: contentStr.split(/\r?\n/).slice(0, 24),
@@ -974,33 +1300,36 @@ export async function runPoolTurn(
       result = await writeLockedFile(target, contentStr, writeRoot, writeMode);
       failed = result.startsWith("Write failed:") || result.startsWith("Rejected:");
       if (!failed && target) {
-        modifiedPaths.add(target);
+        if (writeRepo) otherRepoEdits.add(`${writeRepo}:${target}`);
+        else modifiedPaths.add(target);
         for (const k of seenReads) {
           if (k.startsWith(`${target}|`)) seenReads.delete(k);
         }
-        void captureStepSnapshot(writeRoot, steps.length, "edit_file");
+        if (!existedBefore) createdThisRun.add(writeAbs);
+        if (!writeRepo) recordFileRead(writeAbs);
+        if (!writeRepo) void captureStepSnapshot(writeRoot, steps.length, "edit_file");
       }
       opts?.onEvent?.({ kind: "result", name: "write_file", text: result.slice(0, 300) });
       steps.push(`${name}: ${result.split("\n")[0]}`);
     } else if (name === "delete_file") {
       const target = String(args.path || "");
-      const writeRoot = workRoot;
-      if (args.repo) {
-        const { resolveCatalogRepo } = await import("./cross-repo.js");
-        const resolved = await resolveCatalogRepo(String(args.repo), workRoot);
-        if (resolved.error) return { id: call.id, result: resolved.error, failed: true };
-        if (resolved.external) {
-          return {
-            id: call.id,
-            result: externalWriteRefusal("deleting", target, resolved.name),
-            failed: true,
-          };
-        }
+      const write = await writeTargetFor(args.repo, "deleting", target);
+      if ("refusal" in write) return { id: call.id, result: write.refusal, failed: true };
+      const { root: writeRoot, repo: writeRepo } = write;
+      // A deletion is allowed for a file this run created, or for a file no git repo or source name protects.
+      const delAbs = resolve(writeRoot, target);
+      const deleteWhy = deleteFileGuardReason(target, {
+        createdThisRun:
+          createdThisRun.has(delAbs) || !(await protectedNames(writeRoot)).has(path.basename(target).toLowerCase()),
+      });
+      if (deleteWhy) {
+        steps.push(`delete_file: refused, ${target.slice(0, 120)}`);
+        return { id: call.id, result: deleteWhy, failed: true };
       }
       opts?.onEvent?.({
         kind: "edit",
         name: "delete_file",
-        file: target,
+        file: writeRepo ? `${writeRepo}/${target}` : target,
         mode: "purge",
         removed: target ? [target] : [],
         added: [],
@@ -1080,12 +1409,30 @@ export async function runPoolTurn(
       result = res.message;
       failed = !res.ok;
       steps.push(`atomic_edit: ${res.ok ? "ok" : "rollback"}`);
+    } else if (name === "ast_rewrite") {
+      const astPath = String(args.path || "");
+      opts?.onEvent?.({ kind: "tool", name: "ast_rewrite", detail: astPath });
+      result = await astRewriteTool(
+        {
+          path: astPath,
+          callee: String(args.callee || ""),
+          replacement: String(args.replacement || ""),
+          apply: String(args.apply) === "true",
+        },
+        workRoot,
+      );
+      steps.push(`ast_rewrite: ${astPath}`);
     } else if (name === "git_helper") {
-      const action = String(args.action || "conflicts") as "commit" | "create_pr" | "conflicts";
+      const action = String(args.action || "conflicts") as
+        | "commit"
+        | "create_pr"
+        | "create_mr"
+        | "conflicts"
+        | "review_comments";
       opts?.onEvent?.({ kind: "tool", name: "git_helper", detail: action });
       result = await runGitHelper(
         action,
-        args as unknown as { message?: string; title?: string; body?: string; files?: string[] },
+        args as unknown as { message?: string; title?: string; body?: string; files?: string[]; targetBranch?: string },
         workRoot,
       ).catch((e) => `git_helper failed: ${e instanceof Error ? e.message : String(e)}`);
       steps.push(`git_helper: ${action}`);
@@ -1121,7 +1468,7 @@ export async function runPoolTurn(
         name: "notebook_edit",
         detail: `${nbArgs.action} ${nbArgs.path}`,
       });
-      result = runNotebookTool(nbArgs, workRoot);
+      result = await runNotebookToolAsync(nbArgs, workRoot);
       steps.push(`notebook_edit: ${nbArgs.action} ${nbArgs.path}`);
     } else if (name === "semantic_search") {
       const q = String(args.query || "");
@@ -1148,10 +1495,21 @@ export async function runPoolTurn(
         name: "browser_action",
         detail: `${bArgs.action} ${bArgs.url || bArgs.selector || ""}`,
       });
-      result = await runBrowserAction(bArgs);
+      // A page the agent opens must be on the repo's network allowlist, the list commands follow (A-095).
+      const pageDenial =
+        (bArgs.action === "navigate" || bArgs.action === "verify_ui") && bArgs.url
+          ? browserUrlDenial(String(bArgs.url), workRoot)
+          : null;
+      result = pageDenial ? `Denied: ${pageDenial}` : await runBrowserAction(bArgs);
       steps.push(`browser_action: ${bArgs.action}`);
     } else if (name === "device_action") {
-      const dArgs = args as unknown as { action: NodeActionKind; url?: string; text?: string };
+      const dArgs = args as unknown as {
+        action: NodeActionKind;
+        url?: string;
+        text?: string;
+        selector?: string;
+        target?: "android" | "desktop" | "any";
+      };
       opts?.onEvent?.({ kind: "tool", name: "device_action", detail: dArgs.action });
       const res = await requestNodeAction(dArgs);
       result = res.ok ? res.data || "Done" : `Device action failed: ${res.error || "unavailable"}`;
@@ -1204,7 +1562,7 @@ export async function runPoolTurn(
       steps.push(`update_plan: ${planSteps.length} steps`);
     } else if (name === "propose_command") {
       const cmdStr = String(args.command || "");
-      const policy = evaluateCommandPolicy(cmdStr, workRoot);
+      const policy = await guardCommand(cmdStr);
       if (policy.decision === "deny") {
         result = `Rejected: ${policy.reason || "Command blocked by policy."}`;
         failed = true;
@@ -1232,6 +1590,7 @@ export async function runPoolTurn(
             : await runLockedCommand(cmdStr, workRoot, {
                 turbo: opts?.turbo,
                 allowWorktree: isWorktree,
+                sandbox: Boolean((args as Record<string, unknown>).sandbox) || isWorktree,
                 signal: controller.signal,
                 onOutputChunk: (chunk) => {
                   const clean = chunk.trim();
@@ -1239,72 +1598,124 @@ export async function runPoolTurn(
                     opts?.onEvent?.({
                       kind: "result",
                       name: "propose_command",
-                      text: clean.slice(0, 240),
+                      text: clean.slice(0, 1000),
+                      append: true,
                     });
                 },
               });
           failed = result.startsWith("Command failed:");
           if (allowed) {
+            // A command may have rewritten any file, a build log most of all, so reading one again must run.
+            seenReads.clear();
             void runLifecycleHook("PostToolUse", { tool: name, command: cmdStr, failed }, workRoot);
           }
         }
       }
-      if (!failed && /typecheck|test|lint|verify|check/i.test(cmdStr)) ranVerifyCmd = true;
+      if (countsAsVerification(cmdStr, result, failed)) ranVerifyCmd = true;
       opts?.onEvent?.({ kind: "result", name: "propose_command", text: result.slice(0, 300) });
       steps.push(`${name}: ${result.split("\n")[0]}`);
     } else if (name === "shell_session") {
       const act = String(args.action || "");
-      const sid = String((args as Record<string, unknown>).sessionId || "");
+      const sid = shellSessionIdFromArgs(args as Record<string, unknown>);
+      // The other tools tell the stream what they are doing. A session call said nothing, so the owner's phone and the run
+      // monitor could not see that a program had been started or why its output could not be read.
+      opts?.onEvent?.({
+        kind: "tool",
+        name: "shell_session",
+        detail: act === "start" ? `start: ${String(args.command || "").slice(0, 200)}` : `${act} ${sid}`.trim(),
+      });
       if (act === "start") {
         const cmd = String(args.command || "");
-        const pol = evaluateCommandPolicy(cmd, workRoot);
+        const pol = await guardCommand(cmd);
         if (pol.decision === "deny") {
           result = `Rejected: ${pol.reason}`;
           failed = true;
         } else {
+          // A background program may rewrite files, so reads made before it started are no longer current.
+          seenReads.clear();
           const started = startShellSession(cmd, workRoot);
-          result = `Started shell session ${started.id} (pid ${started.pid ?? "?"}).`;
+          result = `Started shell session ${started.id} (pid ${started.pid ?? "?"}). Pass sessionId "${started.id}" to read, send_input, watch or kill it.`;
         }
       } else if (act === "read") {
         result = readShellSession(sid);
       } else if (act === "send_input") {
+        seenReads.clear();
         result = sendShellInput(sid, String((args as Record<string, unknown>).input ?? ""));
       } else if (act === "kill") {
         result = killShellSession(sid);
       } else if (act === "list") {
         result = listShellSessions();
+      } else if (act === "watch") {
+        const pattern = String((args as Record<string, unknown>).pattern ?? "");
+        const watched = watchShellSession(sid, pattern);
+        result = watched.ok
+          ? `Watching ${sid} for "${pattern.trim()}". Each new output line that holds it goes to the owner's phone.`
+          : `Rejected: ${watched.reason}`;
+        failed = !watched.ok;
       } else {
         result = "Rejected: unknown shell_session action.";
       }
+      opts?.onEvent?.({ kind: "result", name: "shell_session", text: result.slice(0, 300) });
       steps.push(`shell_session: ${act}`);
+    } else if (name === "subagent_status") {
+      const id = String(args.id ?? "");
+      const worker = backgroundSubagentStatus(id);
+      if (!worker) {
+        result = `Rejected: no background subagent with the id ${id}.`;
+        failed = true;
+      } else if (worker.status === "running") {
+        result = `${worker.id} (${worker.role}) is still running. Check again later.`;
+      } else if (worker.status === "error") {
+        result = `${worker.id} (${worker.role}) failed: ${worker.output}`;
+        failed = true;
+      } else {
+        result = `${worker.id} (${worker.role}) finished:\n${worker.output}`;
+      }
+      steps.push(`subagent_status: ${id}`);
     } else if (name === "spawn_subagents") {
       if (depth > 0) {
         result = "Rejected: subagents cannot recursively spawn more subagents.";
       } else {
         const parsed = args as unknown as {
           worktree?: boolean;
+          background?: boolean;
           tasks?: Array<{ role?: string; prompt?: string; model?: string; worktree?: boolean }>;
         };
         const tasks = Array.isArray(parsed.tasks) ? parsed.tasks.slice(0, 4) : [];
         if (!tasks.length) {
           result = "Rejected: provide 1 to 4 tasks with { role, prompt }.";
         } else {
-          const roles = tasks.map((t, i) => t.role || `Worker ${i + 1}`).join(", ");
+          const roles = tasks.map((t, i) => resolveSubagentRole(t.role, i).label).join(", ");
           opts?.onEvent?.({
             kind: "note",
             text: `Launching ${tasks.length} parallel subagent${tasks.length === 1 ? "" : "s"}: ${roles}`,
           });
-          const reports = await Promise.all(
-            tasks.map(async (t, i) => {
-              const role = t.role || `Worker ${i + 1}`;
-              const subPrompt = `Role: ${role}\n\n${String(t.prompt || "")}`;
+          const addUsage = (u: { inputTokens: number; outputTokens: number; costUsd: number }) => {
+            usage.inputTokens += u.inputTokens;
+            usage.outputTokens += u.outputTokens;
+            usage.costUsd = Math.round((usage.costUsd + u.costUsd) * 10000) / 10000;
+          };
+          const peerBus: Array<{ from: string; to: string; text: string; at: number }> = [];
+          // One worker's run. A background worker's usage is not added to this turn, which has ended by the time it finishes.
+          const runWorker = async (
+            t: { role?: string; prompt?: string; model?: string; worktree?: boolean },
+            i: number,
+            counted: boolean,
+          ): Promise<string> => {
+              const spec = resolveSubagentRole(t.role, i);
+              const role = spec.label;
+              const subPrompt = `Role: ${role}${spec.guide ? ` (${spec.guide})` : ""}\n\n${String(t.prompt || "")}`;
               const useWt = Boolean(t.worktree ?? parsed.worktree);
+              // A worker works in the same folder as the turn that started it, unless it has its own worktree.
               const execSub = async (subCwd?: string) =>
                 runPoolTurn(subPrompt, t.model || model, {
                   turbo: opts?.turbo,
                   depth: depth + 1,
                   approval: opts?.approval,
-                  cwd: subCwd,
+                  cwd: subCwd ?? workRoot,
+                  readOnly: spec.readOnly,
+                  peerBus,
+                  peerRole: role,
                   onApproval: approve,
                   onEvent: (ev) => {
                     if (ev.kind === "tool" || ev.kind === "edit") {
@@ -1315,10 +1726,7 @@ export async function runPoolTurn(
               try {
                 if (useWt) {
                   const wt = await withTempWorktree((wtPath) => execSub(wtPath), workRoot);
-                  usage.inputTokens += wt.result.usage.inputTokens;
-                  usage.outputTokens += wt.result.usage.outputTokens;
-                  usage.costUsd =
-                    Math.round((usage.costUsd + wt.result.usage.costUsd) * 10000) / 10000;
+                  if (counted) addUsage(wt.result.usage);
                   opts?.onEvent?.({
                     kind: "note",
                     text: `Subagent [${role}] finished (${wt.result.steps.length} steps, isolated worktree)`,
@@ -1327,28 +1735,65 @@ export async function runPoolTurn(
                   return `### Subagent: ${role} (${wt.result.model}, isolated worktree)\n${wt.result.text}${diffPart}`;
                 }
                 const sub = await execSub(undefined);
-                usage.inputTokens += sub.usage.inputTokens;
-                usage.outputTokens += sub.usage.outputTokens;
-                usage.costUsd = Math.round((usage.costUsd + sub.usage.costUsd) * 10000) / 10000;
+                if (counted) addUsage(sub.usage);
                 return `### Subagent: ${role} (${sub.model})\n${sub.text}`;
               } catch (err) {
                 return `### Subagent: ${role} (error)\n${err instanceof Error ? err.message : String(err)}`;
               }
-            }),
-          );
-          result = reports.join("\n\n");
-          opts?.onEvent?.({
-            kind: "result",
-            name: "spawn_subagents",
-            text: `Completed ${tasks.length} parallel subagents (${roles}).`,
-          });
+          };
+          if (parsed.background === true) {
+            // The workers run on after this turn returns. Each id is checked with subagent_status (A-043).
+            const ids = tasks.map((t, i) => {
+              const role = resolveSubagentRole(t.role, i).label;
+              return `${startBackgroundSubagent(role, () => runWorker(t, i, false))} (${role})`;
+            });
+            result = `Started ${tasks.length} background subagent${tasks.length === 1 ? "" : "s"}: ${ids.join(", ")}. This turn does not wait for them. Check one with subagent_status and its id.`;
+          } else {
+            const reports = await Promise.all(tasks.map((t, i) => runWorker(t, i, true)));
+            result = reports.join("\n\n");
+            opts?.onEvent?.({
+              kind: "result",
+              name: "spawn_subagents",
+              text: `Completed ${tasks.length} parallel subagents (${roles}).`,
+            });
+          }
           steps.push(`spawn_subagents: ${roles}`);
         }
       }
+    } else if (name === "subagent_message") {
+      const bus = opts?.peerBus;
+      const myRole = opts?.peerRole || "Coordinator";
+      const act = String(args.action || "read");
+      if (!bus) {
+        result = "No active subagent peer bus for this turn.";
+      } else if (act === "send") {
+        const to = String(args.to || "all").trim() || "all";
+        const text = String(args.text || "").trim();
+        if (!text) result = "Rejected: text required.";
+        else {
+          bus.push({ from: myRole, to, text, at: Date.now() });
+          result = `Sent message to ${to}.`;
+        }
+      } else {
+        const mine = bus.filter((m) => m.to.toLowerCase() === "all" || m.to.toLowerCase() === myRole.toLowerCase());
+        result = mine.length
+          ? mine.map((m) => `[${m.from} -> ${m.to}] ${m.text}`).join("\n")
+          : "No messages.";
+      }
+      steps.push(`subagent_message: ${act}`);
     } else {
       opts?.onEvent?.({ kind: "tool", name, detail: String(args.path || "") });
       result = await execPoolTool(name, args, workRoot);
       steps.push(`${name}: ${String(args.path || "").slice(0, 120)}`);
+    }
+    if (ruled) {
+      const postHook = await runLifecycleHook(
+        "PostToolUse",
+        { tool: name, target: toolRuleTarget(name, args), failed, output: result.slice(0, 1000) },
+        workRoot,
+      );
+      if (typeof postHook.updatedOutput === "string") result = postHook.updatedOutput;
+      if (postHook.additionalContext) result = `${result}\n[Hook context] ${postHook.additionalContext}`;
     }
     return { id: call.id, result, failed };
   };
@@ -1359,6 +1804,16 @@ export async function runPoolTurn(
     : undefined;
   try {
     for (let step = 0; step < maxSteps; step += 1) {
+      if (depth === 0) {
+        saveInflightRun({
+          id: opts?.inflightId || String(opts?.chatKey || "main"),
+          chatKey: String(opts?.chatKey || "main"),
+          repoPath: workRoot,
+          prompt: prompt.slice(0, 1200),
+          stepsCompleted: steps.slice(-20),
+          updatedAt: new Date().toISOString(),
+        });
+      }
       if (controller.signal.aborted) {
         return { text: "Stopped.", model: lastModel, stopReason: "cancelled", steps, usage };
       }
@@ -1367,7 +1822,7 @@ export async function runPoolTurn(
         opts?.onEvent?.({ kind: "note", text: `Steered: ${steer.slice(0, 120)}` });
         messages.push({ role: "user", content: steer });
       }
-      if (compactMessages(messages as Parameters<typeof compactMessages>[0], 320_000, 14)) {
+      if (fitWindow()) {
         const compactedNode = messages[2];
         if (compactedNode && typeof compactedNode.content === "string") {
           const sidecarNote = await summarizeWithSidecar({
@@ -1381,19 +1836,49 @@ export async function runPoolTurn(
             compactedNode.content = `${compactedNode.content}\n\nSidecar summary:\n${sidecarNote}`;
         }
       }
-      let res = await callModel({
-        base,
-        key,
-        model,
-        messages,
-        tools,
-        chatOnly: opts?.chatOnly,
-        extraTools,
-        omitTools,
-        reasoningEffort: readLoopEscalated ? "high" : "medium",
-        abortSignal: controller.signal,
-        onDelta,
-      });
+      let res!: Awaited<ReturnType<typeof callModel>>;
+      try {
+        res = await callModel({
+          base,
+          key,
+          model,
+          messages,
+          tools,
+          chatOnly: opts?.chatOnly,
+          scopedPrompt: prompt,
+          extraTools,
+          omitTools,
+          reasoningEffort: readLoopEscalated ? "high" : "medium",
+          abortSignal: controller.signal,
+          onDelta,
+        });
+      } catch (err) {
+        if (err instanceof PoolStreamTimeoutError && err.preToken && !controller.signal.aborted) {
+          const stronger = pickEscalationModel(model, status.models, triedModels);
+          if (stronger) {
+            opts?.onEvent?.({
+              kind: "note",
+              text: `${model} stalled before first token; failing over to ${stronger}.`,
+            });
+            opts?.onEvent?.({ kind: "start", model: stronger });
+            model = stronger;
+            triedModels.add(stronger);
+            step -= 1;
+            continue;
+          }
+          if (canRetryPreToken(preTokenRetriesInARow)) {
+            preTokenRetriesInARow += 1;
+            opts?.onEvent?.({
+              kind: "note",
+              text: preTokenRetryNote(model, preTokenRetriesInARow),
+            });
+            step -= 1;
+            continue;
+          }
+        }
+        throw err;
+      }
+      preTokenRetriesInARow = 0;
       if (!res.ok && res.status === 400 && tools) {
         tools = false;
         res = await callModel({
@@ -1426,20 +1911,76 @@ export async function runPoolTurn(
         // The body is kept longer than the message shows, so the thread and the log can show what the proxy said.
         const body = redact(res.errorText).slice(0, 600);
         const detail = body.slice(0, 240);
+        // Local Ollama models have no spend/quota limits; if context length is exceeded, trim older history and retry.
+        if (isOllama && outOfTokens(detail) && messages.length > 2) {
+          const sys = messages[0]?.role === "system" ? [messages[0]] : [];
+          const tail = messages.slice(Math.max(sys.length, messages.length - 4));
+          if (sys.length + tail.length < messages.length) {
+            messages.length = 0;
+            messages.push(...sys, ...tail);
+            opts?.onEvent?.({
+              kind: "note",
+              text: `${model} context window full; trimmed older history and continuing locally.`,
+            });
+            step -= 1;
+            continue;
+          }
+        }
+        // Ollama's server-side XML tool parser can return 502 when a local model emits malformed <function>/<parameter> tags.
+        if (
+          isOllama &&
+          res.status === 502 &&
+          /xml syntax error|element <function>|<\/parameter>|tool/i.test(body) &&
+          xmlToolRetries < 2
+        ) {
+          xmlToolRetries += 1;
+          opts?.onEvent?.({
+            kind: "note",
+            text: `${model} emitted malformed tool-call XML (502); retrying cleanly.`,
+          });
+          messages.push({
+            role: "user",
+            content:
+              "Your last tool call failed XML parsing on the local runner. Emit one valid JSON tool call with properly escaped arguments, or reply in plain text if you are done.",
+          });
+          step -= 1;
+          continue;
+        }
         const message = `LiteLLM pool error (${res.status}): ${detail}`;
-        const quota = classifyQuotaText(detail, String(res.status));
+        const quota = isOllama ? null : classifyQuotaText(detail, String(res.status));
         if (quota) throw new QuotaLimitError(quota.kind, message, steps.length, quota.retryAt);
         throw new PoolHttpError(res.status, message, body);
       }
-      const est = res.costUsd > 0 ? res.costUsd : (res.inputTokens + res.outputTokens) * 0.000002;
-      const stepCost = est > 0 ? est : 0.0005;
-      recordSpend(stepCost);
+      const stepCost = isOllama ? 0 : res.costUsd > 0 ? res.costUsd : 0;
+      recordSpend({
+        usd: stepCost,
+        tokens: res.inputTokens + res.outputTokens,
+        model: res.model || model,
+      });
       usage.inputTokens += res.inputTokens;
       usage.outputTokens += res.outputTokens;
       usage.costUsd = Math.round((usage.costUsd + stepCost) * 10000) / 10000;
       lastModel = res.model || model;
-      const calls = res.toolCalls;
+      let calls = res.toolCalls;
+      let replyContent = res.content;
+      if (!calls.length && replyContent) {
+        const parsed = parseTextToolCalls(replyContent);
+        if (parsed.calls.length) {
+          calls = parsed.calls;
+          replyContent = parsed.stripped;
+        }
+      }
       if (!calls.length) {
+        if (hasMalformedTextToolCall(replyContent) && dsmlRetries < 2) {
+          dsmlRetries += 1;
+          messages.push({
+            role: "user",
+            content:
+              "Your last message emitted raw <DSML> / <tool_call> markup as plain text instead of a structured tool call. Call the tool using the JSON tool-calling API.",
+          });
+          step -= 1;
+          continue;
+        }
         if (runState.steerQueue.length) {
           messages.push({ role: "assistant", content: res.content });
           continue;
@@ -1455,21 +1996,31 @@ export async function runPoolTurn(
           step -= 1;
           continue;
         }
-        // Auto-verify modified code files in Turbo mode and allow one self-heal pass before notifying the user.
+        // Auto-verify modified code files. Turbo gets one self-heal pass. Goal mode (A-028) checks again after each fix,
+        // up to GOAL_VERIFY_ROUNDS checks, and stops at the first pass, or once no step has run since that pass.
+        const goalTurn = Boolean(opts?.goal) && !opts?.chatOnly;
+        const verifyBudget = goalTurn ? GOAL_VERIFY_ROUNDS : 1;
         if (
-          opts?.turbo &&
+          (opts?.turbo || goalTurn) &&
           depth === 0 &&
           modifiedPaths.size > 0 &&
           !ranVerifyCmd &&
-          !autoVerified
+          verifyRounds < verifyBudget &&
+          verifiedAtStep !== steps.length
         ) {
-          autoVerified = true;
-          const v = await runAutoVerify([...modifiedPaths], workRoot);
+          verifyRounds += 1;
+          const v = await (opts?.verify ?? runAutoVerify)([...modifiedPaths], workRoot) as {
+            ran: boolean;
+            ok: boolean;
+            command: string | null;
+            output: string;
+            screenshotPath?: string;
+          };
           if (v.ran) {
             opts?.onEvent?.({
               kind: "note",
               text: v.ok
-                ? `Auto-verify passed (${v.command}).`
+                ? `Auto-verify passed (${v.command}).${v.screenshotPath ? ` Screenshot: ${v.screenshotPath}` : ""}`
                 : `Auto-verify failed (${v.command}); running self-heal pass…`,
             });
             if (!v.ok) {
@@ -1480,6 +2031,25 @@ export async function runPoolTurn(
               });
               continue;
             }
+            verifiedAtStep = steps.length;
+            // A passing check commits the files it covered, when the owner has turned auto-commit on (A-055).
+            if (opts?.autoCommit) await opts.autoCommit([...modifiedPaths]).catch(() => undefined);
+          }
+        }
+        if (!opts?.chatOnly && !process.env.VITEST) {
+          const completion = evaluateTurnCompletion({
+            replyText: res.content,
+            modifiedCount: modifiedPaths.size,
+            ranVerifyCmd,
+            hasCommandTool: !opts?.readOnly,
+            nudgesUsed: continuationNudges,
+            maxNudges: 16,
+          });
+          if (completion.action === "nudge") {
+            continuationNudges += 1;
+            messages.push({ role: "assistant", content: res.content });
+            messages.push({ role: "user", content: completion.message });
+            continue;
           }
         }
         if (
@@ -1504,6 +2074,7 @@ export async function runPoolTurn(
           !opts?.chatOnly &&
           !turboBailoutNudged &&
           modifiedPaths.size === 0 &&
+          otherRepoEdits.size === 0 &&
           steps.length > 0 &&
           /(?:remaining recommendations|recommended next steps|files changed:\s*none|next steps:|would you like me to|want me to apply|not reached)/i.test(
             res.content,
@@ -1524,11 +2095,11 @@ export async function runPoolTurn(
         if (
           opts?.turbo &&
           !opts?.chatOnly &&
-          continuationNudges < 2 &&
+          continuationNudges < 16 &&
           step < maxSteps - 4 &&
           (pendingPlan.length > 0 ||
-            (modifiedPaths.size > 0 &&
-              /(?:remaining issues|remaining work|not yet fixed|left to do|next steps)/i.test(
+            ((modifiedPaths.size > 0 || otherRepoEdits.size > 0) &&
+              /(?:remaining issues|remaining work|remaining tasks?|not yet fixed|not yet implemented|left to do|next steps|still needs?|still requires?|cannot be run)/i.test(
                 res.content,
               )))
         ) {
@@ -1546,12 +2117,136 @@ export async function runPoolTurn(
           });
           continue;
         }
-        if (!res.content.trim()) {
-          // An empty reply is a failed turn, not an answer: surface the real reason so the caller can fail over.
+        let replyBody = stripStrayToolMarkup(res.content);
+        if (!replyBody) {
           const reason = res.finishReason || "none reported";
-          const detail = `Model ${lastModel} returned no reply text (finish_reason: ${reason}${res.usageMissing ? ", no usage reported" : ""}).`;
-          if (reason === "length") throw new QuotaLimitError("tokens", detail, steps.length);
-          throw new Error(detail);
+          const isNormalStop = res.finishReason === "stop";
+          const reasoningFallback = res.reasoningContent?.trim() || lastReasoningFallback;
+          if (reason === "length" && !isOllama) {
+            const detail = `Model ${lastModel} returned no reply text (finish_reason: ${reason}${res.usageMissing ? ", no usage reported" : ""}).`;
+            throw new QuotaLimitError("tokens", detail, steps.length);
+          }
+          const maxEmptyNudges = isOllama ? 2 : 1;
+          if (
+            emptyReplyNudges < maxEmptyNudges &&
+            step < maxSteps - 1 &&
+            (isNormalStop || isOllama) &&
+            (reasoningFallback || steps.length > 0 || reason === "length")
+          ) {
+            emptyReplyNudges += 1;
+            if (reasoningFallback) lastReasoningFallback = reasoningFallback;
+            if (isOllama && reason === "length" && messages.length > 3) {
+              const sys = messages[0]?.role === "system" ? [messages[0]] : [];
+              const tail = messages.slice(Math.max(sys.length, messages.length - 2));
+              messages.length = 0;
+              messages.push(...sys, ...tail);
+            }
+            opts?.onEvent?.({
+              kind: "note",
+              text: `${lastModel} returned empty reply text (finish_reason: ${reason}); prompting for final response.`,
+            });
+            messages.push({
+              role: "user",
+              content:
+                isOllama && reason === "length"
+                  ? "Your previous turn hit the output length limit before producing a visible reply. Continue any unfinished work (or call tools now), and output a concise plain-text summary once all requested items are done."
+                  : "Your previous turn produced no visible reply text (only internal reasoning or an empty stop). Continue any unfinished work or output your final response directly as normal assistant message text.",
+            });
+            continue;
+          }
+          if ((isNormalStop || isOllama) && reasoningFallback) {
+            replyBody = reasoningFallback;
+            opts?.onEvent?.({
+              kind: "note",
+              text: `${lastModel} omitted visible reply text; recovered response from reasoning output.`,
+            });
+          } else {
+            // An empty reply is a failed turn, not an answer: surface the real reason so the caller can fail over.
+            const detail = `Model ${lastModel} returned no reply text (finish_reason: ${reason}${res.usageMissing ? ", no usage reported" : ""}).`;
+            throw new Error(detail);
+          }
+        }
+        const looksActionPrompt =
+          /\b(complete|implement|fix|edit|update|write|create|build|test|smoke|sprint|move|archive|check off)\b/i.test(
+            ask,
+          );
+        const claimsWorkDone =
+          /\b(shipped|created|updated|modified|edited|archived|build successful|tests?\s+pass(?:ed)?|checks?\s+pass(?:ed)?|verified by)\b/i.test(
+            replyBody,
+          );
+        if (!opts?.chatOnly && toolCallsAttempted === 0 && (looksActionPrompt || claimsWorkDone)) {
+          if (!zeroToolNudged && step < maxSteps - 1) {
+            zeroToolNudged = true;
+            opts?.onEvent?.({
+              kind: "note",
+              text: `${lastModel} replied without calling any tools; rejecting unverified summary and requiring tool execution.`,
+            });
+            messages.push({ role: "assistant", content: replyBody });
+            messages.push({
+              role: "user",
+              content:
+                "REJECTED: You called ZERO tools (0 reads, 0 edits, 0 commands) and cannot claim any files were changed or tests passed. Call read_file, list_files, edit_file, write_file, or propose_command now to inspect the repo and perform the real work.",
+            });
+            continue;
+          }
+          throw new Error(
+            `Model ${lastModel} claimed completion without executing any tools (0 tool calls).`,
+          );
+        }
+        if (
+          !opts?.chatOnly &&
+          !buildPlanHallucinationNudged &&
+          step < maxSteps - 1 &&
+          /\b(0\s+open|zero\s+open|no\s+open\s+items|all\s+(?:items\s+)?archived|board\s+is\s+(?:now\s+)?clean)\b/i.test(
+            replyBody,
+          )
+        ) {
+          const bpPath = join(workRoot, "BUILD_PLAN.md");
+          if (existsSync(bpPath)) {
+            const bpText = readFileSync(bpPath, "utf8");
+            // Rows only: the legend and the rules print the glyph too, and counting those rejected true claims.
+            const openRows = countOpenRows(bpText, ask);
+            if (openRows > 0) {
+              buildPlanHallucinationNudged = true;
+              opts?.onEvent?.({
+                kind: "note",
+                text: `Rejected hallucinated "0 open" claim: BUILD_PLAN.md still has ${openRows} open 🔲 item(s).`,
+              });
+              messages.push({ role: "assistant", content: replyBody });
+              messages.push({
+                role: "user",
+                content: `REJECTED: You claimed BUILD_PLAN.md is clean / 0 open, but ${bpPath} on disk STILL has ${openRows} open 🔲 item(s). Read BUILD_PLAN.md, complete and verify any unfinished work, update the checkboxes from 🔲 to ✅ in BUILD_PLAN.md, and only then reply with the true status.`,
+              });
+              continue;
+            }
+          }
+        }
+        if (
+          !opts?.chatOnly &&
+          (opts?.turbo || opts?.goal) &&
+          buildPlanCheckoffNudges < 1 &&
+          step < maxSteps - 2 &&
+          /\b(build.?plan|sprint\s+\d+|\/build|open items?)\b/i.test(ask) &&
+          !modifiedPaths.has("BUILD_PLAN.md")
+        ) {
+          const bpPath = join(workRoot, "BUILD_PLAN.md");
+          if (existsSync(bpPath)) {
+            const bpText = readFileSync(bpPath, "utf8");
+            const openRows = countOpenRows(bpText, ask);
+            if (openRows > 0) {
+              buildPlanCheckoffNudges += 1;
+              opts?.onEvent?.({
+                kind: "note",
+                text: `BUILD_PLAN.md still has ${openRows} open 🔲 item(s) and was not updated; nudging model to finish and check off completed items.`,
+              });
+              messages.push({ role: "assistant", content: replyBody });
+              messages.push({
+                role: "user",
+                content: `You have not updated BUILD_PLAN.md yet, and ${openRows} item(s) are still marked 🔲 open. Continue completing and verifying the remaining open items, update BUILD_PLAN.md (change verified 🔲 items to ✅), and only then give your final summary.`,
+              });
+              continue;
+            }
+          }
         }
         const diffWarnings =
           !opts?.chatOnly && modifiedPaths.size > 0
@@ -1564,9 +2259,26 @@ export async function runPoolTurn(
           distillPlaybookLesson(steps, [...modifiedPaths], workRoot);
         }
         recordHarnessScore(lastModel, !diffWarnings.length, steps.length, usage.costUsd);
-        const finalText = [res.content.trim(), imageNote].filter(Boolean).join("\n");
-        saveSessionTurn(opts?.chatKey, prompt, finalText);
+        // The report is checked against the ledger. A blocking claim gets one correction; anything left is noted in the reply.
+        const claims = checkClaims(replyBody, guardLedger);
+        const blocking = claims.filter((v) => v.severity === "block");
+        if (blocking.length && !opts?.chatOnly && !claimNudged && step < maxSteps - 1) {
+          claimNudged = true;
+          const why = blocking.map((v) => v.message).join(" ");
+          opts?.onEvent?.({ kind: "note", text: `Guardian rejected the report: ${why}` });
+          messages.push({ role: "assistant", content: replyBody });
+          messages.push({
+            role: "user",
+            content: `GUARDIAN REJECTED YOUR REPORT. ${why} Run the build or test now, quote its summary line exactly, and report only what that run shows.`,
+          });
+          continue;
+        }
+        const guardNote = claims.length ? `\n\nGuardian note: ${claims.map((v) => v.message).join(" ")}` : "";
+        const finalText = [replyBody, imageNote].filter(Boolean).join("\n") + guardNote;
+        saveSessionTurn(opts?.chatKey, ask, finalText);
         recordRoutingSavings(lastModel, usage.costUsd, usage.outputTokens);
+        // The Stop hook runs once the main turn is done. It cannot change the answer (A-080).
+        if (depth === 0) await runLifecycleHook("Stop", { steps: steps.length }, workRoot);
         return {
           text: finalText,
           model: lastModel,
@@ -1576,9 +2288,10 @@ export async function runPoolTurn(
           ...(modifiedPaths.size > 0 && turnSnapshot ? { snapshotId: turnSnapshot.id } : {}),
         };
       }
+      toolCallsAttempted += calls.length;
       messages.push({
         role: "assistant",
-        ...(res.content ? { content: res.content } : {}),
+        ...(replyContent ? { content: replyContent } : {}),
         tool_calls: calls.map((c) => ({ ...c, type: c.type || "function" })),
       });
       // Read-only calls run together, as do edits/writes targeting distinct file paths.
@@ -1624,7 +2337,21 @@ export async function runPoolTurn(
           heldFor,
         };
       }
-      if (opts?.chatOnly && step >= 3 && modifiedPaths.size === 0) {
+      // The evidence ledger: what each call changed or ran, in call order. The final report is checked against it.
+      outcomes.forEach((o, idx) => {
+        const call = calls[idx];
+        if (!call) return;
+        for (const entry of ledgerEntries(guardLedger.length + 1, call.function?.name || "", call.function?.arguments, o)) {
+          guardLedger.push(entry);
+        }
+      });
+      // After the ledger, so the ledger reads the raw output. The model is told when the same call keeps failing.
+      outcomes.forEach((o, idx) => {
+        const call = calls[idx];
+        if (!call) return;
+        o.result += repeatedFailureNote(repeatCounts, call.function?.name || "", call.function?.arguments, o.failed === true);
+      });
+      if (opts?.chatOnly && step >= 3 && modifiedPaths.size === 0 && otherRepoEdits.size === 0) {
         messages.push(
           ...outcomes.map((o, idx) => ({
             role: "tool" as const,
@@ -1650,21 +2377,49 @@ export async function runPoolTurn(
       }
       if (anyFailed) {
         consecutiveFailures += 1;
-        if (consecutiveFailures >= 2) {
+        const firstFailedIdx = outcomes.findIndex((o) => o.failed);
+        const firstErr =
+          firstFailedIdx >= 0
+            ? {
+                name: calls[firstFailedIdx]?.function?.name || "",
+                result: outcomes[firstFailedIdx]!.result,
+              }
+            : undefined;
+        const loopCheck = firstErr
+          ? loopTracker.recordError(firstErr.name, firstErr.result)
+          : { escalate: false, reason: "", repeatCount: 0 };
+        if (consecutiveFailures >= 2 || loopCheck.escalate) {
           const stronger = pickEscalationModel(model, status.models, triedModels);
           if (stronger) {
             opts?.onEvent?.({
               kind: "note",
-              text: `Escalating mid-turn from ${model} → ${stronger} after ${consecutiveFailures} consecutive tool failures.`,
+              text: `Escalating mid-turn from ${model} → ${stronger} after ${loopCheck.reason || `${consecutiveFailures} consecutive tool failures`}.`,
             });
             opts?.onEvent?.({ kind: "start", model: stronger });
             model = stronger;
             triedModels.add(stronger);
             consecutiveFailures = 0;
           }
+          if (loopCheck.repeatCount >= 5 && firstErr) {
+            tools = false;
+            opts?.onEvent?.({
+              kind: "note",
+              text: `Loop breaker triggered after ${loopCheck.repeatCount} identical failures on ${firstErr.name}; stopping retries.`,
+            });
+            messages.push({
+              role: "user",
+              content: `[System: Loop breaker triggered after ${loopCheck.repeatCount} identical failures on ${firstErr.name}. Do not call more tools. Concisely report what was completed and where ${firstErr.name} got stuck.]`,
+            });
+          } else if (loopCheck.escalate && firstErr) {
+            messages.push({
+              role: "user",
+              content: `[System: ${loopCheck.reason}. STOP repeating the exact same ${firstErr.name} arguments. Re-read the exact lines with read_file first, or use a different tool/approach.]`,
+            });
+          }
         }
       } else {
         consecutiveFailures = 0;
+        loopTracker.recordSuccess();
       }
       const allReadOnlyStep = calls.every((c) => READ_ONLY_TOOLS.has(c.function?.name || ""));
       if (allReadOnlyStep) {
@@ -1672,7 +2427,9 @@ export async function runPoolTurn(
       } else {
         consecutiveReadSteps = 0;
       }
-      if (!opts?.chatOnly && consecutiveReadSteps === 8 && !readLoopEscalated) {
+      const readWarnAt = opts?.turbo || opts?.goal ? 12 : 8;
+      const readBreakAt = opts?.turbo || opts?.goal ? 24 : 16;
+      if (!opts?.chatOnly && consecutiveReadSteps === readWarnAt && !readLoopEscalated) {
         readLoopEscalated = true;
         const stronger = pickEscalationModel(model, status.models, triedModels);
         if (stronger) {
@@ -1687,9 +2444,15 @@ export async function runPoolTurn(
         messages.push({
           role: "user",
           content:
-            "READ-LOOP BREAKER: You have spent 8 consecutive steps reading without editing any files. Stop reading—apply your first concrete edit_file or write_file NOW.",
+            `READ-LOOP BREAKER: You have spent ${consecutiveReadSteps} consecutive steps reading without editing any files. Stop reading—apply your next edit_file, write_file, or propose_command NOW.`,
         });
-      } else if (!opts?.chatOnly && consecutiveReadSteps >= 12) {
+      } else if (!opts?.chatOnly && consecutiveReadSteps === Math.floor((readWarnAt + readBreakAt) / 2)) {
+        messages.push({
+          role: "user",
+          content:
+            "STOP READING: Apply the next code change or run your verification command immediately before continuing.",
+        });
+      } else if (!opts?.chatOnly && consecutiveReadSteps >= readBreakAt) {
         opts?.onEvent?.({
           kind: "note",
           text: `Stopped read-only loop after ${consecutiveReadSteps} consecutive read steps without any edits.`,
@@ -1697,12 +2460,13 @@ export async function runPoolTurn(
         messages.push({
           role: "user",
           content:
-            "READ-LOOP BREAKER TRIGGERED: 12 consecutive read-only steps with zero edits. Stop calling tools and summarize what you found and what blocked editing.",
+            `READ-LOOP BREAKER TRIGGERED: ${consecutiveReadSteps} consecutive read-only steps with zero edits. Stop calling tools and summarize what you found and what blocked editing.`,
         });
         break;
       }
-      const turnCapUsd = (opts as { maxTurnCostUsd?: number } | undefined)?.maxTurnCostUsd ?? 5.0;
-      if (!opts?.chatOnly && usage.costUsd >= turnCapUsd) {
+      const defaultTurnCap = opts?.goal ? 100 : opts?.turbo ? 50 : 10;
+      const turnCapUsd = opts?.maxTurnCostUsd ?? defaultTurnCap;
+      if (!isOllama && !opts?.chatOnly && usage.costUsd >= turnCapUsd) {
         opts?.onEvent?.({
           kind: "note",
           text: `Stopped at $${usage.costUsd.toFixed(2)} per-turn spend guard (cap $${turnCapUsd.toFixed(2)}) to prevent runaway token burn.`,
@@ -1715,7 +2479,7 @@ export async function runPoolTurn(
         break;
       }
       const warnUsd = Math.max(1.25, turnCapUsd * 0.7);
-      if (!opts?.chatOnly && !costGuardWarned && usage.costUsd >= warnUsd) {
+      if (!isOllama && !opts?.chatOnly && !costGuardWarned && usage.costUsd >= warnUsd) {
         costGuardWarned = true;
         messages.push({
           role: "user",
@@ -1736,9 +2500,7 @@ export async function runPoolTurn(
         nudged = true;
         messages.push({
           role: "user",
-          content: opts?.turbo
-            ? "You have read the relevant files. Stop researching—apply the fix decisively with edit_file or write_file now and verify with propose_command."
-            : "You have the lines. Call edit_file or write_file now. Do not read again.",
+          content: readingNudge(prompt, Boolean(opts?.turbo)),
         });
       }
     }
@@ -1749,7 +2511,7 @@ export async function runPoolTurn(
     });
     let summaryText = "";
     try {
-      if (compactMessages(messages as Parameters<typeof compactMessages>[0], 320_000, 14)) {
+      if (fitWindow()) {
         const compactedNode = messages[2];
         if (compactedNode && typeof compactedNode.content === "string") {
           const sidecarNote = await summarizeWithSidecar({
@@ -1783,8 +2545,12 @@ export async function runPoolTurn(
     const fallback = steps.length
       ? `Reached the ${maxSteps}-step limit after ${steps.length} tool steps: ${steps.slice(-5).join("; ")}.`
       : "Could not finish that edit. No patch was applied.";
-    const finalText = [summaryText || fallback, imageNote].filter(Boolean).join("\n");
-    saveSessionTurn(opts?.chatKey, prompt, finalText);
+    const endClaims = checkClaims(summaryText, guardLedger);
+    const endNote = endClaims.length ? `\n\nGuardian note: ${endClaims.map((v) => v.message).join(" ")}` : "";
+    const finalText = [summaryText || fallback, imageNote].filter(Boolean).join("\n") + endNote;
+    saveSessionTurn(opts?.chatKey, ask, finalText);
+    // The Stop hook runs once the main turn is done. It cannot change the answer (A-080).
+    if (depth === 0) await runLifecycleHook("Stop", { steps: steps.length }, workRoot);
     return { text: finalText, model: lastModel, stopReason: "end_turn", steps, usage };
   } catch (err) {
     if (controller.signal.aborted) {
@@ -1792,6 +2558,7 @@ export async function runPoolTurn(
     }
     throw err;
   } finally {
+    if (depth === 0) clearInflightRun(opts?.inflightId || String(opts?.chatKey || "main"));
     stopCapWatch?.();
     activePools.delete(runState);
   }

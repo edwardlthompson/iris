@@ -17,12 +17,17 @@ export function isFollowing(feed, slack = FOLLOW_SLACK_PX) {
  */
 export function paintKeepingPlace(feed, paint) {
   const following = isFollowing(feed);
-  paint();
-  if (following) {
+  const forceEnd = paint() === true;
+  if (following || forceEnd) {
     feed.scrollTop = feed.scrollHeight;
     if (typeof requestAnimationFrame === "function") {
       requestAnimationFrame(() => {
         feed.scrollTop = feed.scrollHeight;
+        if (forceEnd && typeof setTimeout === "function") {
+          setTimeout(() => {
+            feed.scrollTop = feed.scrollHeight;
+          }, 0);
+        }
       });
     }
   }

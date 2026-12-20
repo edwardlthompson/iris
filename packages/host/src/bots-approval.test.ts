@@ -21,10 +21,10 @@ afterEach(() => {
 });
 
 describe("bot approval level and reply tier", () => {
-  it("a new bot starts at Ask and Balanced", () => {
+  it("a new bot starts at Ask and Auto", () => {
     const bot = saveBot({ name: "Helper", systemPrompt: "Be brief." });
     expect(bot.approval).toBe("ask");
-    expect(bot.replyTier).toBe("balanced");
+    expect(bot.replyTier).toBe("auto");
   });
 
   it("keeps a valid level and tier, and falls back on unknown values", () => {
@@ -41,13 +41,13 @@ describe("bot approval level and reply tier", () => {
       approval: "yolo" as never,
       replyTier: "huge" as never,
     });
-    expect(bad).toMatchObject({ approval: "ask", replyTier: "balanced" });
+    expect(bad).toMatchObject({ approval: "ask", replyTier: "auto" });
   });
 
   it("an edit that does not send a level keeps the saved one", () => {
     const first = saveBot({ name: "Helper", systemPrompt: "Be brief.", approval: "auto" });
     const edited = saveBot({ id: first.id, name: "Helper", systemPrompt: "Be briefer." });
-    expect(edited).toMatchObject({ approval: "auto", replyTier: "balanced" });
+    expect(edited).toMatchObject({ approval: "auto", replyTier: "auto" });
   });
 
   it("a bot saved before these settings existed reads as Ask and Balanced", () => {

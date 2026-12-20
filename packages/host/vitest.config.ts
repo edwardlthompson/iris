@@ -8,6 +8,7 @@ export default defineConfig({
   resolve: {
     alias: {
       "@iris/usage": path.join(root, "packages/usage/src/index.ts"),
+      "@iris/adapter-cloud": path.join(root, "packages/adapter-cloud/src/index.ts"),
     },
   },
   test: {

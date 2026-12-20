@@ -35,6 +35,10 @@ export type QueryOptions = {
   permissionMode?: string | undefined;
   /** Extra folders the Claude CLI may read (`--add-dir`), such as the chat's attached images. */
   addDirs?: string[] | undefined;
+  /** MCP config file for this run (`--mcp-config`), such as the device tool's server. */
+  mcpConfig?: string | undefined;
+  /** Tool names this run may use without asking (`--allowedTools`). */
+  allowedTools?: string[] | undefined;
 };
 
 /**

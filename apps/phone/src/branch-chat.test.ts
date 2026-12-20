@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { branchStatus, canBranch } from "../www/branch-chat.js";
+import { branchStatus, branchTargetOf, canBranch } from "../www/branch-chat.js";
 import { resolveClientSlash } from "../www/slash-preview.js";
 
 describe("branch this chat", () => {
@@ -23,5 +23,24 @@ describe("branch this chat", () => {
       "Send a message first.",
     );
     expect(branchStatus(null, "iris")).toBe("This agent cannot branch a chat.");
+  });
+});
+
+describe("branch from a reply", () => {
+  it("targets a reply only when the host said its leg can branch and the reply has a message id", () => {
+    const item = { k: "assistant", t: "x", branch: { leg: "antigravity", atMessageId: "m-9" } };
+    expect(branchTargetOf(item, { antigravity: true })).toEqual({
+      leg: "antigravity",
+      atMessageId: "m-9",
+    });
+    expect(branchTargetOf(item, { antigravity: false })).toBeNull();
+    expect(branchTargetOf(item, null)).toBeNull();
+    expect(branchTargetOf({ k: "assistant", t: "x" }, { antigravity: true })).toBeNull();
+    expect(
+      branchTargetOf(
+        { ...item, branch: { leg: "antigravity", atMessageId: "" } },
+        { antigravity: true },
+      ),
+    ).toBeNull();
   });
 });

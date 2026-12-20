@@ -88,3 +88,42 @@ export function listIrisPlugins(): string[] {
   if (!existsSync(dir)) return [];
   return readdirSync(dir).filter((f) => f.endsWith(".iris-plugin.json"));
 }
+
+export type IrisPluginInfo = { name: string; file: string; version: string; enabled: boolean };
+
+export function listPluginStates(): IrisPluginInfo[] {
+  const dir = join(process.env.IRIS_HOME || join(homedir(), ".iris"), "plugins");
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir)
+    .filter((f) => f.endsWith(".iris-plugin.json"))
+    .map((f) => {
+      try {
+        const raw = JSON.parse(readFileSync(join(dir, f), "utf8"));
+        return {
+          name: String(raw?.name || f.replace(/\.iris-plugin\.json$/, "")),
+          file: f,
+          version: String(raw?.version || "1.0.0"),
+          enabled: raw?.enabled !== false,
+        };
+      } catch {
+        return { name: f.replace(/\.iris-plugin\.json$/, ""), file: f, version: "1.0.0", enabled: true };
+      }
+    });
+}
+
+export function toggleIrisPlugin(name: string, enabled: boolean): IrisPluginInfo[] {
+  const dir = join(process.env.IRIS_HOME || join(homedir(), ".iris"), "plugins");
+  if (!existsSync(dir)) return [];
+  const safe = name.replace(/[^a-z0-9_-]+/gi, "-").toLowerCase();
+  const file = join(dir, `${safe}.iris-plugin.json`);
+  if (existsSync(file)) {
+    try {
+      const raw = JSON.parse(readFileSync(file, "utf8"));
+      raw.enabled = enabled;
+      writeFileSync(file, JSON.stringify(raw, null, 2), "utf8");
+    } catch {
+      /* ignore */
+    }
+  }
+  return listPluginStates();
+}

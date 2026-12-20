@@ -1,0 +1,41 @@
+# Remote agent link permissions for the Iris desktop app.
+
+[[permission]]
+identifier = "allow-iris-link-start"
+description = "Enables the start command for the IrisLink remote agent bridge."
+commands.allow = ["start"]
+
+[[permission]]
+identifier = "allow-iris-link-stop"
+description = "Enables the stop command for the IrisLink remote agent bridge."
+commands.allow = ["stop"]
+
+[[permission]]
+identifier = "allow-iris-link-status"
+description = "Enables the status command for the IrisLink remote agent bridge."
+commands.allow = ["status"]
+
+[[permission]]
+identifier = "allow-iris-link-consume-pending-unpair"
+description = "Enables the consume_pending_unpair command for the IrisLink remote agent bridge."
+commands.allow = ["consume_pending_unpair"]
+
+[[permission]]
+identifier = "allow-iris-link-request-unpair"
+description = "Enables the request_unpair command for the IrisLink remote agent bridge."
+commands.allow = ["request_unpair"]
+
+[[permission]]
+identifier = "allow-iris-link-focus-window"
+description = "Enables the focus_window command for the IrisLink remote agent bridge."
+commands.allow = ["focus_window"]
+
+[[permission]]
+identifier = "allow-iris-link-active-window"
+description = "Enables the active_window command for the IrisLink remote agent bridge."
+commands.allow = ["active_window"]
+
+[[permission]]
+identifier = "allow-iris-link-is-remotely-operable"
+description = "Enables the is_remotely_operable command for the IrisLink remote agent bridge."
+commands.allow = ["is_remotely_operable"]

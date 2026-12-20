@@ -1,12 +1,25 @@
 import { homedir } from "node:os";
 import { newTurnClock } from "./turn-clock.js";
 import type { BotAttachment, BotAttempt, BotTiming } from "./bot-threads.js";
-import { botFilesDir } from "./bot-memory.js";
+import {
+  botFilesDir,
+  formatBotConversationHistory,
+  readBotMemory,
+  recordBotTurnMemory,
+} from "./bot-memory.js";
+import { readBotThread } from "./bot-threads.js";
 import { saveBotReplyFiles } from "./bot-file-saves.js";
 import { createLogger } from "./logger.js";
 import { resolveBotChatPolicy } from "./bot-chat-prefs.js";
-import { botApproval } from "./bots-schedules.js";
+import { botApproval, saveBot } from "./bots-schedules.js";
+import { autoPermitBotForTurn } from "./bot-self-permit.js";
+import { runConnectorTool } from "./connectors/tools.js";
+import { formatUserProfilePrompt, learnFromUserMessage } from "./user-profile.js";
 import { smartTriagePrompt } from "./smart-triage.js";
+import { classifyStage1 } from "@iris/router";
+import { botRouteTier } from "./bot-route.js";
+import { listChanges } from "./workspace-file.js";
+import { repoSignalsFrom } from "./repo-signals.js";
 import {
   asksForDepth,
   noteFirstToken,
@@ -19,8 +32,8 @@ import { askVeniceDirect } from "./venice-direct.js";
 import { askCliLegs, askOllamaDirect } from "./bot-fallback-legs.js";
 import { explicitLockPath } from "./workspace-lock.js";
 import { listLocalReadableRepos, resolveCatalogRepo } from "./cross-repo.js";
-import { runWithRepoAccess } from "./repo-access.js";
-import { modelCandidates } from "./bot-run-candidates.js";
+import { runWithEditOtherRepos, runWithRepoAccess } from "./repo-access.js";
+import { modelCandidates, VENICE_LAST_RESORT } from "./bot-run-candidates.js";
 import {
   isProviderExhausted,
   isProviderHeld,
@@ -28,12 +41,17 @@ import {
   providerOf,
 } from "./bot-provider-holds.js";
 import { filterLocalModels, isBotOverCap, recordBotSpend } from "./bot-multimodel.js";
-import { tryBotCliFallback } from "./bot-cli-fallback.js";
+import { botLadderInputs, tryBotCliFallback } from "./bot-cli-fallback.js";
+import { routePrompt, type PromptRoute } from "./route-prompt.js";
+import { sentAsStep } from "./sent-as.js";
+import { botSteps, botStepLabel, claudeAliasOf, type BotStep } from "./bot-steps.js";
+import type { BotActivityItem } from "./bot-run-types.js";
 import { recordCostEntry } from "./cost-ledger.js";
 import { appendVerifiedCitations } from "./bot-citations.js";
 import { resolveBotProfileTools } from "./bot-profiles.js";
 import {
   appendThinking,
+  botMayEditOtherRepos,
   botNeedsLockedRepo,
   botPrompt,
   botRunsFree,
@@ -61,11 +79,50 @@ export const NO_REPO_REASON =
  * route that answers (the pool, Venice, the subscription legs and Ollama) gets it the same way.
  */
 export async function runBotTurn(opts: BotTurnOpts): Promise<BotTurnResult> {
+  const effectiveBot = opts.askedBy
+    ? opts.bot
+    : autoPermitBotForTurn(opts.bot, opts.text, (updated) => {
+        try {
+          saveBot(updated);
+        } catch {
+          // ignore persistence errors during unit tests with synthetic bot ids
+        }
+      });
+  const effectiveOpts: BotTurnOpts = { ...opts, bot: effectiveBot };
   // A free bot reaches only the repos ticked in its settings (all of them when none were saved). A codebot is not filtered
   // here: it is already locked to its one repo.
-  const repoList = botRunsFree(opts.bot, Boolean(opts.scheduled)) ? opts.bot.repoAccess : undefined;
-  const result = await runWithRepoAccess(repoList, () => runBotTurnOnce(opts));
-  if (!result.ok) return result;
+  const repoList = botRunsFree(effectiveBot, Boolean(opts.scheduled))
+    ? effectiveBot.repoAccess
+    : undefined;
+  // A Repo Agent edits another local repo only when its "Edit other repos" setting is on. Every other turn keeps the lock.
+  const editOther = botMayEditOtherRepos(effectiveBot);
+  const activity: BotActivityItem[] = [];
+  const raw = await runWithRepoAccess(repoList, () =>
+    runWithEditOtherRepos(editOther, () => runBotTurnOnce(effectiveOpts, activity)),
+  );
+  if (!raw.ok) return raw;
+  // The feed ends with the same turn-complete line the coding chat shows.
+  const reply = raw.reply;
+  const result = {
+    ok: true as const,
+    reply: {
+      ...reply,
+      activity: [
+        ...activity,
+        {
+          kind: "end" as const,
+          stopReason: "submitted",
+          at: Date.now(),
+          elapsedMs: reply.timing.totalMs,
+          usage: {
+            inputTokens: reply.usage.inputTokens,
+            outputTokens: reply.usage.outputTokens,
+            totalTokens: reply.usage.inputTokens + reply.usage.outputTokens,
+          },
+        },
+      ],
+    },
+  };
   const saved = saveBotReplyFiles({
     userText: opts.text,
     text: result.reply.text,
@@ -76,7 +133,10 @@ export async function runBotTurn(opts: BotTurnOpts): Promise<BotTurnResult> {
 }
 
 /** Runs one bot turn: picks a model, tries candidates with failover, and falls back to Venice direct. */
-async function runBotTurnOnce(opts: BotTurnOpts): Promise<BotTurnResult> {
+async function runBotTurnOnce(
+  opts: BotTurnOpts,
+  activity: BotActivityItem[],
+): Promise<BotTurnResult> {
   const { bot } = opts;
   const scheduled = Boolean(opts.scheduled);
   const peer = Boolean(opts.askedBy);
@@ -102,16 +162,95 @@ async function runBotTurnOnce(opts: BotTurnOpts): Promise<BotTurnResult> {
   const readRepos = await listLocalReadableRepos().catch(() => []);
   // A free bot runs at its own saved level, never Chat's: Chat's Turbo must not unlock a bot saved as Ask.
   // A bot that answers another bot only ever asks, so it never writes. A codebot keeps Chat's level as before.
-  const { approval, tier: baseTier, disabledTiers } = resolveBotChatPolicy(bot);
-  const botLevel = free ? (peer ? "ask" : botApproval(bot)) : approval;
-  const promptText = botPrompt(bot, opts.text, opts.askedBy, readRepos, botLevel === "turbo");
+  const { approval, named, disabledTiers } = resolveBotChatPolicy(bot);
+  const botLevel = free
+    ? peer
+      ? "ask"
+      : botApproval(bot)
+    : !peer && bot.approval === "turbo"
+      ? "turbo"
+      : approval;
   // The folder a CLI leg runs in. A free bot runs where every repo it reaches can be reached, or the home folder.
   const cliCwd = free
     ? (repoRootFor(readRepos.map((r) => r.path)) ?? homedir())
     : (pinned?.root ?? explicitLockPath() ?? process.cwd());
-  const triage = !bot.model ? await smartTriagePrompt({ text: opts.text }).catch(() => null) : null;
-  const tier =
-    triage?.usedLlm && triage.tier && !disabledTiers.includes(triage.tier) ? triage.tier : baseTier;
+  // A cloud run makes no call outside its path, so its triage is skipped (BUILD_PLAN #27).
+  const triage =
+    !bot.model && !opts.cloudPath
+      ? await smartTriagePrompt({ text: opts.text }).catch(() => null)
+      : null;
+  // Stage 1 runs on every bot turn, pinned or not, as it does for chat. The same local classifier sets where the turn
+  // starts, the LLM triage refines that, and a tier the owner named is the ceiling. A codebot also reads its repo.
+  const repoChanges = free ? [] : await listChanges(cliCwd).catch(() => []);
+  // The coding route picks the model: Stage 1 and the AA rung on the funded legs, the same as the coding chat.
+  // A pinned bot keeps its model, and a local-only bot stays on local models.
+  const ladder = bot.model || bot.localOnly || opts.cloudPath ? null : await botLadderInputs();
+  const coding: PromptRoute | null = ladder
+    ? routePrompt({
+        text: triage?.usedLlm ? triage.rewrittenPrompt : opts.text,
+        preset: named ?? "auto",
+        quota: ladder.quota,
+        ...(ladder.aaLadders ? { aaLadders: ladder.aaLadders } : {}),
+        repo: repoSignalsFrom(repoChanges),
+        triage: triage?.usedLlm ? triage : undefined,
+        asksForDepth: asksForDepth(opts.text),
+        disabledTiers,
+      })
+    : null;
+  let promptText = botPrompt(
+    bot,
+    coding ? coding.sentText : opts.text,
+    opts.askedBy,
+    readRepos,
+    botLevel === "turbo",
+  );
+  if (!opts.askedBy && !process.env.VITEST) {
+    if (!opts.scheduled) {
+      try {
+        learnFromUserMessage(opts.text);
+      } catch {
+        // ignore profile write errors
+      }
+    }
+    const profileBlock = formatUserProfilePrompt();
+    const historyBlock = formatBotConversationHistory(readBotThread(bot.id, 40), opts.text);
+    const memoryBlock = readBotMemory(bot.id);
+    const ctxParts: string[] = [profileBlock];
+    if (memoryBlock) ctxParts.push(`[Persistent Bot Memory (${bot.id})]\n${memoryBlock}`);
+    if (historyBlock) ctxParts.push(`[Recent Conversation & Schedule History]\n${historyBlock}`);
+    if (ctxParts.length > 0) {
+      promptText = `${ctxParts.join("\n\n")}\n\n[Current Request]\n${promptText}`;
+    }
+  }
+  if (
+    /\b(thunderbird|mail_search|calendar_events)\b/i.test(`${bot.systemPrompt || ""}\n${opts.text}`) &&
+    !process.env.VITEST
+  ) {
+    const [tbCal, tbMail] = await Promise.all([
+      runConnectorTool("calendar_events", { source: "thunderbird", days: 7 }).catch(() => ""),
+      runConnectorTool("mail_search", { query: "", limit: 10 }).catch(() => ""),
+    ]);
+    promptText += `\n\n[Live Thunderbird Snapshot]\nCalendar (next 7 days):\n${tbCal || "(none)"}\n\nRecent Thunderbird Mail (newest first):\n${tbMail || "(none)"}`;
+  }
+  if (coding) {
+    // The Stage 1 explanation, one line each, as the coding chat shows it.
+    for (const line of coding.stageLines?.length ? coding.stageLines : [coding.note]) {
+      activity.push({ kind: "note", text: line, at: turnStart });
+    }
+    const sent = sentAsStep(coding, turnStart);
+    if (sent) activity.push(sent);
+  }
+  const route = botRouteTier({
+    named,
+    triageTier: triage?.usedLlm ? triage.tier : undefined,
+    stage1: classifyStage1({
+      prompt: opts.text,
+      ...(repoChanges.length ? { repo: repoSignalsFrom(repoChanges) } : {}),
+    }),
+    disabled: disabledTiers,
+  });
+  const tier = route.tier;
+  botLog.info(`${bot.name}: ${route.reason}`);
   const picked = await selectBestBotModel({
     prompt: opts.text,
     pinnedModel: bot.model,
@@ -154,13 +293,35 @@ async function runBotTurnOnce(opts: BotTurnOpts): Promise<BotTurnResult> {
   const isLocalCand = (c: string) => filterLocalModels([c]).length > 0;
   const cloudCands = rawCandidates.filter((c) => !isLocalCand(c));
   const localCands = rawCandidates.filter((c) => isLocalCand(c));
-  const candidates = [...cloudCands, ...localCands];
+  // A scheduled run on cloud uses its one cloud path and no other model (BUILD_PLAN #27).
+  const rawSteps = botSteps({
+    cloudPath: opts.cloudPath?.id,
+    rungs: coding?.rungs,
+    rungIndex: coding?.rungIndex,
+    localCands,
+    otherCands: [...cloudCands],
+    venice: VENICE_LAST_RESORT,
+  });
+  const needsConnectorTools =
+    bot.mode === "chat" &&
+    /\b(calendar_events|mail_search|thunderbird|gmail_search|linear_|notion_|mcp_http_|bot_configure_self)\b/i.test(
+      `${bot.systemPrompt || ""}\n${opts.text}`,
+    );
+  const steps = needsConnectorTools
+    ? [
+        ...rawSteps.filter((st) => st.kind !== "cli" && !(st.kind === "pool" && isLocalCand(st.cand))),
+        ...rawSteps.filter((st) => st.kind === "cli"),
+        ...rawSteps.filter((st) => st.kind === "pool" && isLocalCand(st.cand)),
+      ]
+    : rawSteps;
+  const cliInSteps = steps.some((st) => st.kind === "cli");
+  const stepLabel = (st: BotStep): string => botStepLabel(st);
   // Show the model before the first call goes out, so the phone can name it while routing and the first call start.
   report({
     phase: "waiting",
     since: turnStart,
     text: "",
-    model: (candidates[0] ?? "").replace(/^pool:/, ""),
+    model: steps[0] ? stepLabel(steps[0]) : "",
     thinking: "",
   });
   const askPeer: BotToolContext["ask"] = async (target, message, chain) => {
@@ -186,21 +347,25 @@ async function runBotTurnOnce(opts: BotTurnOpts): Promise<BotTurnResult> {
     ask: askPeer,
   };
   const capMs = bot.mode === "chat" ? CHAT_TURN_CAP_MS : undefined;
-  let cliTried = false;
-  for (const [index, cand] of candidates.entries()) {
+  for (const [index, step] of steps.entries()) {
     const capLeft = capMs === undefined ? undefined : capMs - clock.activeMs();
     if (capLeft !== undefined && capLeft <= 0) break;
-    // Before dropping to slow local models, try ready funded CLI legs (Antigravity, Cursor, Grok).
-    if (isLocalCand(cand) && !cliTried && !bot.localOnly && !bot.model) {
-      cliTried = true;
+    if (step.kind === "cli") {
+      // A local-only bot never reaches a CLI leg, and the route only lists ready legs.
+      if (bot.localOnly) continue;
+      const alias = step.leg === "claude" ? claudeAliasOf(step.model) : undefined;
+      activity.push({ kind: "start", model: stepLabel(step), at: Date.now() });
+      const cliPrompt = `${promptText}\n\n[Iris Connector CLI Bridge: To run calendar_events, mail_search, linear_issues, notion_search, or other Iris connector tools from this CLI session, execute: node "C:/Users/edwar/Iris/packages/host/dist/connector-cli.js" <toolName> '<jsonArgs>']`;
       const cliOut = await tryBotCliFallback({
         botId: bot.id,
-        prompt: promptText,
+        prompt: cliPrompt,
         cwd: cliCwd,
         level: botLevel,
         tier,
         askPhone: (summary) => askPhone(summary, summary),
         onAttempt: (a) => attempts.push(a),
+        onlyLeg: step.leg,
+        ...(alias ? { claudeAlias: alias } : {}),
       });
       if (cliOut) {
         out = {
@@ -212,16 +377,20 @@ async function runBotTurnOnce(opts: BotTurnOpts): Promise<BotTurnResult> {
         } as unknown as Awaited<ReturnType<typeof runPoolTurn>>;
         break;
       }
+      continue;
     }
+    const cand = step.cand;
     // A provider that ran out during this turn is skipped for the rest of it, not tried again.
     if (isProviderHeld(providerOf(cand))) continue;
     const attemptStart = Date.now();
     const model = cand.replace(/^pool:/, "");
+    activity.push({ kind: "start", model, at: attemptStart });
     let attemptFirst: number | undefined;
+    if (opts.signal?.aborted) return { ok: false, error: "Stopped." };
     try {
       // A free bot has the full toolset, so its profile does not narrow it. A bot answering another bot stays chat-only.
       const prof = resolveBotProfileTools(free && !peer ? "full" : bot.profile, bot.webSearch);
-      out = await runPoolTurn(promptText, cand, {
+      const turnPromise = runPoolTurn(promptText, cand, {
         // Turbo acts without asking, at the bot's own level. A bot answering another bot never runs in it.
         turbo: botLevel === "turbo" && !peer,
         approval: botLevel,
@@ -232,7 +401,11 @@ async function runBotTurnOnce(opts: BotTurnOpts): Promise<BotTurnResult> {
         repoRoot: pinned?.root,
         webTools: bot.webSearch !== false,
         chatKey: opts.askedBy ? undefined : `bot:${bot.id}`,
-        botMemoryId: bot.mode === "chat" ? bot.id : undefined,
+        // The prompt has the persona, the profile, the memory and the recent thread around the user's text. The
+        // zero-tool check read their words ("write", "update", "create") as the request, so a plain answer from a
+        // bot with tools was rejected as work claimed without tools. The chat also kept all of it on every turn.
+        historyPrompt: coding ? coding.sentText : opts.text,
+        botMemoryId: bot.id,
         holdForApproval: opts.holdForApproval,
         botTools,
         images: opts.images,
@@ -261,12 +434,22 @@ async function runBotTurnOnce(opts: BotTurnOpts): Promise<BotTurnResult> {
         historyLimit: bot.mode === "chat" ? CHAT_HISTORY_MESSAGES : undefined,
         maxToolSteps: bot.mode === "chat" ? CHAT_TOOL_STEPS : undefined,
         turnLimit: capMs === undefined ? undefined : { clock, limitMs: capMs },
-        noTokenMs: index < candidates.length - 1 ? NO_TOKEN_MS : undefined,
+        noTokenMs: index < steps.length - 1 ? NO_TOKEN_MS : undefined,
       });
+      out = opts.signal
+        ? await Promise.race([
+            turnPromise,
+            new Promise<never>((_, rej) => {
+              if (opts.signal!.aborted) rej(new Error("Stopped."));
+              else opts.signal!.addEventListener("abort", () => rej(new Error("Stopped.")), { once: true });
+            }),
+          ])
+        : await turnPromise;
       attempts.push({ model, ok: true, ms: Date.now() - attemptStart });
       if (attemptFirst !== undefined) noteFirstToken(model, attemptFirst);
       break;
     } catch (err) {
+      if (opts.signal?.aborted) return { ok: false, error: "Stopped." };
       lastErr = err instanceof Error ? err.message : String(err);
       const refusal = err instanceof PoolHttpError ? err : null;
       attempts.push({
@@ -289,10 +472,11 @@ async function runBotTurnOnce(opts: BotTurnOpts): Promise<BotTurnResult> {
         });
     }
   }
-  if (!out && !cliTried && !bot.localOnly && !bot.model) {
+  if (!out && !bot.localOnly && !bot.model && !opts.cloudPath) {
+    const cliPrompt = `${promptText}\n\n[Iris Connector CLI Bridge: To run calendar_events, mail_search, linear_issues, notion_search, or other Iris connector tools from this CLI session, execute: node "C:/Users/edwar/Iris/packages/host/dist/connector-cli.js" <toolName> '<jsonArgs>']`;
     const cliOut = await tryBotCliFallback({
       botId: bot.id,
-      prompt: promptText,
+      prompt: cliPrompt,
       cwd: cliCwd,
       level: botLevel,
       tier,
@@ -327,6 +511,17 @@ async function runBotTurnOnce(opts: BotTurnOpts): Promise<BotTurnResult> {
   }
   if (out) {
     const citedText = appendVerifiedCitations(out.text, out.steps);
+    if (!opts.askedBy && !process.env.VITEST) {
+      try {
+        recordBotTurnMemory(bot.id, {
+          prompt: opts.text,
+          reply: citedText,
+          model: out.model,
+        });
+      } catch {
+        // ignore memory write failures
+      }
+    }
     recordBotSpend(bot.id, out.usage.costUsd);
     recordCostEntry({
       ts: Date.now(),
@@ -344,7 +539,7 @@ async function runBotTurnOnce(opts: BotTurnOpts): Promise<BotTurnResult> {
       reply: {
         text: citedText,
         model: out.model,
-        why: picked.reason,
+        why: opts.cloudPath ? opts.cloudPath.reason : picked.reason,
         usage: out.usage,
         stopReason: out.stopReason,
         heldFor: out.heldFor,
@@ -353,6 +548,14 @@ async function runBotTurnOnce(opts: BotTurnOpts): Promise<BotTurnResult> {
         documents,
         timing: timingNow(out.model, out.steps.length),
       },
+    };
+  }
+  // A cloud run stops with its path's reason: no Venice, subscription leg or local model answers for it (BUILD_PLAN #27).
+  if (opts.cloudPath) {
+    return {
+      ok: false,
+      error: `Cloud run stopped: ${lastErr || "the cloud model gave no reply"}.`,
+      timing: timingNow(undefined, 0),
     };
   }
   // A local-only bot never leaves the computer, so Venice and the subscriptions are not asked for it.

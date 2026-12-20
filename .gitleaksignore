@@ -26,3 +26,6 @@ packages/relay-core/test/vectors.json:generic-api-key:40
 packages/relay-core/test/vectors.json:generic-api-key:51
 packages/relay-core/test/vectors.json:generic-api-key:57
 packages/relay-core/test/vectors.json:generic-api-key:59
+# cloud-coding unit-test fixtures: a synthetic sk- key and placeholder config lines (not live credentials).
+packages/host/src/cloud-coding.test.ts:generic-api-key:50
+packages/host/src/cloud-coding.test.ts:generic-api-key:541

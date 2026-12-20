@@ -37,4 +37,12 @@ export {
   type RouterQuotaView,
 } from "./quota.js";
 export { NdjsonRpc, type JsonRpcMessage, type JsonRpcId } from "./rpc.js";
+export {
+  ACP_MEDIA_MAX_BYTES,
+  decodedBytes,
+  mediaPromptBlocks,
+  type AcpMedia,
+  type PromptBlock,
+  type PromptCapabilities,
+} from "./media.js";
 export { extractAutoReview, formatAutoReviewLabel, type AutoReviewMeta } from "./autoreview.js";

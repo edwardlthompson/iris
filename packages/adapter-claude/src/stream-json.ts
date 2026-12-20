@@ -3,6 +3,9 @@ import { parseTokenUsage } from "./usage.js";
 
 type Block = { type?: string; text?: unknown; id?: unknown; name?: unknown; input?: unknown };
 
+/** The Claude Code tool that asks the person a question and waits for the answer. */
+const QUESTION_TOOL = "AskUserQuestion";
+
 /** Parse one NDJSON line from `claude -p --output-format stream-json --verbose`. */
 export function parseStreamLine(line: string): ClaudeMessage[] {
   const trimmed = line.trim();
@@ -27,10 +30,15 @@ export function parseStreamLine(line: string): ClaudeMessage[] {
   }
   if (d.type === "assistant") {
     const out: ClaudeMessage[] = [];
-    for (const block of d.message?.content ?? []) {
+    const blocks = d.message?.content ?? [];
+    // Once Claude asks a question, the other actions it planned in this same reply wait for the
+    // answer. The next reply, after the answer, may plan actions again.
+    const asksQuestion = blocks.some((b) => b?.type === "tool_use" && b.name === QUESTION_TOOL);
+    for (const block of blocks) {
       if (block?.type === "text" && typeof block.text === "string" && block.text) {
         out.push({ type: "assistant", text: block.text });
       } else if (block?.type === "tool_use") {
+        if (asksQuestion && block.name !== QUESTION_TOOL) continue;
         out.push({
           type: "tool_use",
           toolUseID: String(block.id ?? ""),

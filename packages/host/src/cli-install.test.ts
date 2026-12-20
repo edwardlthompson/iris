@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CLI_CATALOG } from "./cli-setup-catalog.js";
-import type { CliToolStatus } from "./cli-setup.js";
+import { versionAtLeast, type CliToolStatus } from "./cli-setup.js";
 import {
   planInstallAll,
   runInstallSteps,
@@ -13,7 +13,7 @@ const status = (id: CliToolStatus["id"], installed: boolean): CliToolStatus => (
   id,
   installed,
   path: installed ? `C:\\tools\\${id}.exe` : null,
-  version: installed ? "1.0.0" : null,
+  version: installed ? (id === "antigravity" ? "agy 1.5.28" : "1.0.0") : null,
   warning: null,
 });
 
@@ -66,6 +66,27 @@ function fakeDeps(
 
 const cursor = CLI_CATALOG.find((e) => e.id === "cursor")!;
 const agy = CLI_CATALOG.find((e) => e.id === "antigravity")!;
+
+describe("Antigravity sign-in check", () => {
+  it("reads the exit code of agy login --status, not an ACP handshake", () => {
+    expect(agy.signInCheck).toEqual({ kind: "exit", args: ["login", "--status"] });
+    expect(agy.signInArgs).toEqual(["login"]);
+    expect(agy.minVersion).toBe("1.5.28");
+  });
+});
+
+describe("versionAtLeast", () => {
+  it("compares the first x.y.z in a version line", () => {
+    expect(versionAtLeast("agy 1.5.28", "1.5.28")).toBe(true);
+    expect(versionAtLeast("agy 1.5.29", "1.5.28")).toBe(true);
+    expect(versionAtLeast("agy 1.6.0", "1.5.28")).toBe(true);
+    expect(versionAtLeast("agy 2.0.0", "1.5.28")).toBe(true);
+    expect(versionAtLeast("agy 1.5.27", "1.5.28")).toBe(false);
+    expect(versionAtLeast("agy 1.4.99", "1.5.28")).toBe(false);
+    expect(versionAtLeast(null, "1.5.28")).toBe(false);
+    expect(versionAtLeast("no version here", "1.5.28")).toBe(false);
+  });
+});
 
 describe("planInstallAll", () => {
   it("plans only what is missing, then sign-in and the ACP check for each tool that has them", () => {
@@ -139,6 +160,21 @@ describe("runInstallSteps", () => {
     expect(results[1]?.message).toMatch(/did not finish/i);
     expect(calls.some((c) => c.startsWith("acp:"))).toBe(false);
     expect(calls.some((c) => c.startsWith("open-sign-in:"))).toBe(false);
+  });
+
+  it("asks for an update instead of opening sign-in when Antigravity is older than 1.5.28", async () => {
+    const { deps, calls } = fakeDeps({
+      probe: async (id) => ({ ...status(id, true), version: "agy 1.5.27" }),
+    });
+    const results = await runInstallSteps(
+      [{ tool: "antigravity", kind: "sign-in", label: "Sign in" }],
+      deps,
+      () => {},
+      [agy],
+    );
+    expect(results[0]).toMatchObject({ ok: false });
+    expect(results[0]?.message).toMatch(/Update Antigravity CLI to 1\.5\.28 or newer/);
+    expect(calls).not.toContain("open-sign-in:antigravity");
   });
 
   it("gives up on sign-in after the timeout and says how to try again", async () => {

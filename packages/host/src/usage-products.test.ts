@@ -37,6 +37,25 @@ describe("describeCliMeter", () => {
     expect(meter.models).toMatch(/4 turns, 41\.2k tokens in the last 7 d\./);
   });
 
+  it("keeps a reading a few minutes old unmarked, and marks it stale once it is five minutes old", () => {
+    const base = { now, iris5h: none, iris7d: none, sinceLastSeen: null, parked: null };
+    const seenMinutesAgo = (minutes: number) => ({
+      at: now - minutes * 60_000,
+      h5Left: null,
+      d7Left: 55,
+      reset5h: null,
+      reset7d: "period",
+    });
+    expect(describeCliMeter({ ...base, lastSeen: seenMinutesAgo(2) })).toMatchObject({
+      d7Left: 55,
+      stale: false,
+    });
+    expect(describeCliMeter({ ...base, lastSeen: seenMinutesAgo(6) })).toMatchObject({
+      d7Left: 55,
+      stale: true,
+    });
+  });
+
   it("names a parked leg and when it tries again", () => {
     const meter = describeCliMeter({
       now,

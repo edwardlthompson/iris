@@ -7,8 +7,8 @@ import {
 } from "../www/routing-tiers-model.js";
 
 describe("routing tier checklist", () => {
-  it("starts with all three tiers on", () => {
-    expect(tierChecklist([]).map((t) => t.on)).toEqual([true, true, true]);
+  it("starts with all four tiers on", () => {
+    expect(tierChecklist([]).map((t) => t.on)).toEqual([true, true, true, true]);
   });
 
   it("switches Expensive off and back on", () => {
@@ -19,15 +19,15 @@ describe("routing tier checklist", () => {
   });
 
   it("will not switch off the last tier that is on", () => {
-    const two = ["savings", "balanced"];
-    expect(toggleTier(two, "expensive")).toEqual(two);
-    const last = tierChecklist(two).find((t) => t.id === "expensive");
+    const three = ["free", "savings", "balanced"];
+    expect(toggleTier(three, "expensive")).toEqual(three);
+    const last = tierChecklist(three).find((t) => t.id === "expensive");
     expect(last).toMatchObject({ on: true, last: true });
   });
 
   it("drops unknown names and an all-off list", () => {
     expect(cleanDisabledTiers(["expensive", "bogus"])).toEqual(["expensive"]);
-    expect(cleanDisabledTiers(["savings", "balanced", "expensive"])).toEqual([]);
+    expect(cleanDisabledTiers(["free", "savings", "balanced", "expensive"])).toEqual([]);
     expect(cleanDisabledTiers(undefined)).toEqual([]);
   });
 

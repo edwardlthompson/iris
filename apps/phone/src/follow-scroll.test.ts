@@ -36,4 +36,13 @@ describe("a feed moves with new text only for a reader at its end", () => {
     expect(following).toBe(true);
     expect(f.scrollTop).toBe(110_000);
   });
+
+  it("jumps to the bottom whenever a code edit is shown (paint returns true)", () => {
+    const f = feed(200, 1000);
+    paintKeepingPlace(f, () => {
+      f.scrollHeight = 5000;
+      return true;
+    });
+    expect(f.scrollTop).toBe(5000);
+  });
 });

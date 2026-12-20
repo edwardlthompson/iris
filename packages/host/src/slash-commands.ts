@@ -64,12 +64,25 @@ export function needsApproval(call: SlashCall): boolean {
   return call.name === "update-deps" && /(^|\s)--apply(\s|$)/.test(call.args);
 }
 
-/** The description a command file gives in its front matter, or "" when it gives none. */
+/** The description a command file gives in its front matter, or its first summary line when none is set. */
 export function commandDescription(file: string): string {
   const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(file)?.[1] ?? "";
   const line = /^description:[ \t]*(.*)$/m.exec(front);
-  if (!line) return "";
-  return (line[1] ?? "").trim().replace(/^(["'])([\s\S]*)\1$/, "$2");
+  if (line) return (line[1] ?? "").trim().replace(/^(["'])([\s\S]*)\1$/, "$2");
+
+  const body = stripFrontMatter(file);
+  for (const raw of body.split(/\r?\n/)) {
+    const t = raw.trim();
+    if (!t || t.startsWith("#") || t.startsWith(">") || t.startsWith("```") || t === "---") continue;
+    const clean = t
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+      .replace(/[*_`]/g, "")
+      .replace(/^\d+\.\s+/, "")
+      .replace(/^[-*]\s+/, "")
+      .trim();
+    if (clean) return clean.length > 140 ? `${clean.slice(0, 137)}...` : clean;
+  }
+  return "";
 }
 
 /** Every command the repo has, by name, with its description: what the phone's preview and glossary show. */

@@ -45,8 +45,7 @@ async function withServer<T>(
     res.writeHead(404);
     res.end();
   });
-  await new Promise<void>((r) => srv.listen(0, "127.0.0.1", () => r()));
-  const port = (srv.address() as { port: number }).port;
+  const port = await listenOnReachablePort(srv);
   writeFileSync(join(root, "litellm.env"), "LITELLM_MASTER_KEY=sk-iris-testkey99\n");
   writeFileSync(
     join(root, "pool.json"),
@@ -62,6 +61,26 @@ async function withServer<T>(
   } finally {
     await new Promise<void>((r) => srv.close(() => r()));
   }
+}
+
+/** Ports that fetch refuses outright ("bad port"), per the Fetch standard's blocked list. */
+const FETCH_BAD_PORTS = new Set([
+  1, 7, 9, 11, 13, 15, 17, 19, 20, 21, 22, 23, 25, 37, 42, 43, 53, 69, 77, 79, 87, 95, 101, 102,
+  103, 104, 109, 110, 111, 113, 115, 117, 119, 123, 135, 137, 139, 143, 161, 179, 389, 427, 465,
+  512, 513, 514, 515, 526, 530, 531, 532, 540, 548, 554, 556, 563, 587, 601, 636, 989, 990, 993,
+  995, 1719, 1720, 1723, 2049, 3659, 4045, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669,
+  6697, 10080,
+]);
+
+/** Listens on an OS-picked port that fetch will reach, so a test server never lands on a refused one. */
+async function listenOnReachablePort(srv: import("node:http").Server): Promise<number> {
+  for (let tries = 0; tries < 50; tries++) {
+    await new Promise<void>((r) => srv.listen(0, "127.0.0.1", () => r()));
+    const port = (srv.address() as { port: number }).port;
+    if (!FETCH_BAD_PORTS.has(port)) return port;
+    await new Promise<void>((r) => srv.close(() => r()));
+  }
+  throw new Error("no reachable port for the test server");
 }
 
 const reasoningOnly = sse([
@@ -107,6 +126,23 @@ describe("empty pool replies", () => {
       const err = await runPoolTurn("go", "pool:venice/test").catch((e: unknown) => e);
       expect(err).toBeInstanceOf(QuotaLimitError);
       expect((err as QuotaLimitError).kind).toBe("tokens");
+    });
+  });
+
+  it("recovers reasoning_content when finish_reason is stop and content is empty", async () => {
+    const body = sse([
+      {
+        model: "venice/deepseek-v3.2",
+        // A reply that claims finished work with no tool call is refused for a coding turn, so the recovered
+        // text must not claim any.
+        choices: [{ delta: { reasoning_content: "**Answer.** The cache holds three entries." } }],
+      },
+      { choices: [{ delta: {}, finish_reason: "stop" }] },
+      { choices: [], usage: { prompt_tokens: 10, completion_tokens: 20 } },
+    ]);
+    await withServer(body, async () => {
+      const res = await runPoolTurn("go", "pool:venice/test");
+      expect(res.text).toBe("**Answer.** The cache holds three entries.");
     });
   });
 });

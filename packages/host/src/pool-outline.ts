@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { resolveLockedPath } from "./pool-agent-tools.js";
+import { rejectedPathMessage, resolveLockedPath } from "./pool-agent-tools.js";
 import { lockedRepo } from "./workspace-lock.js";
 
 const OUTLINE_RE =
@@ -11,7 +11,7 @@ export async function outlineLockedFile(
   root = lockedRepo().path,
 ): Promise<string> {
   const loc = resolveLockedPath(relPath, root);
-  if (!loc) return "Rejected: file path must stay inside the locked repo.";
+  if (!loc) return rejectedPathMessage(relPath);
   try {
     const text = await readFile(loc.abs, "utf8");
     const lines = text.split(/\r?\n/);

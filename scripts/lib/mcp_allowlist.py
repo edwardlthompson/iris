@@ -1,16 +1,10 @@
 """beforeMCPExecution server allowlist + pin checks (fail-open if config missing)."""
 from __future__ import annotations
-
-import json
-import re
+import json, re
 from pathlib import Path
 
 ALLOWLIST = Path(".cursor") / "mcp-allowlist.json"
-EXAMPLES = (
-    Path(".cursor") / "mcp.foss.example",
-    Path(".cursor") / "mcp.web.example",
-    Path(".cursor") / "mcp.commercial.example",
-)
+EXAMPLES = (Path(".cursor") / "mcp.foss.example", Path(".cursor") / "mcp.web.example", Path(".cursor") / "mcp.commercial.example")
 # npm package with @version, or docker image with :tag (not :latest)
 NPX_PIN = re.compile(r"^(?:@[^\s]+\/[^\s]+|[^\s@]+)@\d")
 IMAGE_PIN = re.compile(r"^[^:\s]+:(?!latest$)[^\s]+$")
@@ -119,6 +113,7 @@ def check_repo(root: Path) -> list[str]:
         if name not in allowed:
             errors.append(f"allowlist must include {name}")
     data = load_allowlist(root)
+    banned = {str(x).lower() for x in data.get("banned") or []}
     if "depsonar" not in (data.get("packages") or {}):
         errors.append("allowlist packages must pin depsonar")
     if "ghcr.io/github/github-mcp-server" not in (data.get("images") or {}):
@@ -127,8 +122,10 @@ def check_repo(root: Path) -> list[str]:
     for pkg in ("@modelcontextprotocol/server-filesystem", "mcp-server-git", "mcp-server-fetch"):
         if pkg not in optional:
             errors.append(f"optional_min_pins must include {pkg}")
-    if "decide" not in (root / ".cursor" / "hooks" / "mcp_audit.py").read_text(encoding="utf-8"):
-        errors.append("mcp_audit.py must enforce the allowlist")
+    if "zotero-mcp-server" not in banned:
+        errors.append("banned must include compromised zotero-mcp-server (MAL-2026-21771)")
+    hook = root / ".cursor" / "hooks" / "mcp_audit.py"
+    if "decide" not in hook.read_text(encoding="utf-8"): errors.append("mcp_audit.py must enforce the allowlist")
     errors.extend(check_examples(root))
     return errors
 

@@ -8,7 +8,7 @@ import type tsType from "typescript";
 const ts = createRequire(import.meta.url)("typescript") as typeof tsType;
 
 const execFileAsync = promisify(execFile);
-const CODE_EXTS = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".py"]);
+const CODE_EXTS = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".py", ".go", ".rs"]);
 
 interface FileGraphNode {
   path: string;
@@ -57,6 +57,43 @@ function extractPyInfo(content: string): { imports: string[]; symbols: string[] 
   return { imports, symbols };
 }
 
+/** Exported Go functions, methods and types at column 0 (unexported names are left out, as Python's underscore names are). */
+function extractGoInfo(content: string): { imports: string[]; symbols: string[] } {
+  const symbols: string[] = [];
+  for (const line of content.split(/\r?\n/)) {
+    const sym = /^(?:func\s+(?:\([^)]*\)\s*)?|type\s+)([A-Z]\w*)/.exec(line);
+    if (sym?.[1]) symbols.push(sym[1]);
+  }
+  // Go imports are module paths, not files in this repo, so they add no map edges.
+  return { imports: [], symbols };
+}
+
+/** Public top-level Rust items. An item indented inside an impl or mod block is not listed. */
+function extractRustInfo(content: string): { imports: string[]; symbols: string[] } {
+  const symbols: string[] = [];
+  for (const line of content.split(/\r?\n/)) {
+    const sym =
+      /^pub(?:\([^)]*\))?\s+(?:async\s+|unsafe\s+|const\s+)?(?:fn|struct|enum|trait|type|mod|const|static)\s+([A-Za-z_]\w*)/.exec(
+        line,
+      );
+    if (sym?.[1]) symbols.push(sym[1]);
+  }
+  return { imports: [], symbols };
+}
+
+function extractInfo(rel: string, raw: string): { imports: string[]; symbols: string[] } {
+  switch (extname(rel)) {
+    case ".py":
+      return extractPyInfo(raw);
+    case ".go":
+      return extractGoInfo(raw);
+    case ".rs":
+      return extractRustInfo(raw);
+    default:
+      return extractTsInfo(rel, raw);
+  }
+}
+
 function resolveRelImport(fromFile: string, spec: string, trackedSet: Set<string>): string | null {
   if (!spec.startsWith(".")) return null;
   const base = join(dirname(fromFile), spec).replace(/\\/g, "/").replace(/\.js$/, "");
@@ -93,7 +130,7 @@ export async function buildRepoMap(root: string, maxFiles = 20): Promise<string>
     const abs = join(absRoot, rel);
     if (!existsSync(abs)) continue;
     const raw = readFileSync(abs, "utf8").slice(0, 40_000);
-    const info = extname(rel) === ".py" ? extractPyInfo(raw) : extractTsInfo(rel, raw);
+    const info = extractInfo(rel, raw);
     const resolved = info.imports
       .map((s) => resolveRelImport(rel, s, trackedSet))
       .filter((x): x is string => Boolean(x));

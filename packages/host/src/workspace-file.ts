@@ -1,10 +1,11 @@
 import { execFile } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 import { lockedRepo } from "./workspace-lock.js";
 
 const execFileAsync = promisify(execFile);
+const gitRootCache = new Map<string, string | null>();
 
 export function lockPath(): string {
   try {
@@ -15,13 +16,16 @@ export function lockPath(): string {
 }
 
 async function gitRoot(cwd: string): Promise<string | null> {
+  const hit = gitRootCache.get(cwd);
+  if (hit !== undefined) return hit;
   try {
     const top = await execFileAsync("git", ["rev-parse", "--show-toplevel"], {
       cwd,
       windowsHide: true,
-      shell: process.platform === "win32",
     });
-    return top.stdout.trim();
+    const root = top.stdout.trim() || null;
+    gitRootCache.set(cwd, root);
+    return root;
   } catch {
     return null;
   }
@@ -32,28 +36,28 @@ export async function readNamedFile(
   name: string,
   cwd = lockPath(),
 ): Promise<{ path: string; text: string } | null> {
+  const norm = name.replace(/\\/g, "/").replace(/^\/+/, "");
+  if (norm && !norm.includes("..")) {
+    const baseRoot = resolve(cwd);
+    const direct = resolve(baseRoot, norm);
+    if (direct.startsWith(baseRoot)) {
+      try {
+        const st = await stat(direct);
+        if (st.isFile()) {
+          const buf = await readFile(direct);
+          return { path: norm, text: buf.toString("utf8").slice(0, 200_000) };
+        }
+      } catch {
+        /* fall through to indexed leaf lookup */
+      }
+    }
+  }
   const base = name.split(/[/\\]/).pop() || name;
   const baseLower = base.toLowerCase();
-  const gitOpts = {
-    cwd,
-    windowsHide: true,
-    shell: process.platform === "win32",
-    maxBuffer: 8_000_000,
-  };
-  let files: string[] = [];
   const root = await gitRoot(cwd);
   if (!root) return null;
-  try {
-    const listed = await execFileAsync("git", ["ls-files", "-z", "-co", "--exclude-standard"], {
-      ...gitOpts,
-      cwd: root,
-    });
-    files = listed.stdout.split("\0").filter(Boolean);
-  } catch {
-    return null;
-  }
+  const files = await listRepoFiles(root);
   const leaf = (f: string) => (f.split(/[/\\]/).pop() || f).toLowerCase();
-  const norm = name.replace(/\\/g, "/");
   const same = files.filter((f) => leaf(f) === baseLower);
   const hit =
     same.find((f) => f.replace(/\\/g, "/") === norm) ??
@@ -86,7 +90,6 @@ export async function listRepoFiles(cwd = lockPath()): Promise<string[]> {
     const listed = await execFileAsync("git", ["ls-files", "-z", "-co", "--exclude-standard"], {
       cwd: root,
       windowsHide: true,
-      shell: process.platform === "win32",
       maxBuffer: 16_000_000,
     });
     const files = listed.stdout

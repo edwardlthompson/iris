@@ -19,6 +19,7 @@ import android.speech.SpeechRecognizer;
 import android.speech.tts.Voice;
 import android.util.Base64;
 import android.view.HapticFeedbackConstants;
+import android.view.WindowManager;
 import androidx.activity.result.ActivityResult;
 import androidx.core.app.ActivityCompat;
 import androidx.core.app.NotificationManagerCompat;
@@ -105,6 +106,40 @@ public class IrisLinkPlugin extends Plugin {
     out.put("running", IrisLinkService.isRunning());
     out.put("connected", IrisLinkService.isConnected());
     out.put("url", IrisLinkService.currentUrl());
+    call.resolve(out);
+  }
+
+  /** Brings the Iris activity to the foreground so an agent's next UI action is visible. */
+  @PluginMethod
+  public void focusWindow(PluginCall call) {
+    Activity activity = getActivity();
+    if (activity == null) {
+      call.reject("no activity");
+      return;
+    }
+    activity.runOnUiThread(() -> {
+      Intent bring = new Intent(getContext(), MainActivity.class);
+      bring.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+      getContext().startActivity(bring);
+      activity.getWindow().getDecorView().bringToFront();
+      call.resolve();
+    });
+  }
+
+  /** The title of the Iris window, for parity with the desktop activeWindow command. */
+  @PluginMethod
+  public void activeWindow(PluginCall call) {
+    JSObject out = new JSObject();
+    out.put("title", getContext().getString(R.string.app_name));
+    call.resolve(out);
+  }
+
+  /** Capability probe: agents use this to confirm the Android shell is remotely operable. */
+  @PluginMethod
+  public void isRemotelyOperable(PluginCall call) {
+    JSObject out = new JSObject();
+    out.put("operable", true);
+    out.put("platform", "android");
     call.resolve(out);
   }
 
@@ -662,6 +697,21 @@ public class IrisLinkPlugin extends Plugin {
     } catch (Exception e) {
       call.reject("Failed to apply OTA UI: " + e.getMessage());
     }
+  }
+
+  @PluginMethod
+  public void setSecureScreen(PluginCall call) {
+    boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", true));
+    Activity act = getActivity();
+    if (act == null) {
+      call.resolve(new JSObject().put("secure", false));
+      return;
+    }
+    act.runOnUiThread(() -> {
+      if (enabled) act.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+      else act.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+      call.resolve(new JSObject().put("secure", enabled));
+    });
   }
 
   private boolean batteryUnrestricted() {

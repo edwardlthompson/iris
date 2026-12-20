@@ -10,8 +10,10 @@ import {
   applyAgentEvents,
   applyStreamHistory,
   paintAgentStream,
+  resetAgentStream,
   revealQueue,
   setHostBusy,
+  setInstantReveal,
   setStreamFilter,
   showAllThoughts,
 } from "./agent-stream.js";
@@ -53,6 +55,9 @@ const FILTER_KEY = "iris.liveFilter";
 /** Read aloud is off until it is turned on on this device. Null until first read. */
 let ttsOn = null;
 const TTS_ON_KEY = "iris.liveTts";
+/** Smooth stream (typewriter reveal) is on by default on this device. Null until first read. */
+let smoothOn = null;
+const SMOOTH_STREAM_KEY = "iris.liveSmoothStream";
 const speechQueue = createSpeechQueue();
 /** The narrator turns the stream into spoken lines. Made again when read aloud is turned on. */
 let narrator = null;
@@ -81,6 +86,7 @@ function runReveal(el) {
     const feedEl = el.querySelector(".leFeed");
     if (!feedEl || !feedEl.isConnected || feedEl.offsetParent === null) return;
     paintFeed(feedEl);
+    syncJumpToEnd(el);
     if (agentRevealPending()) revealFrame = requestAnimationFrame(frame);
     else renderLiveEditPane(el, null);
   };
@@ -132,6 +138,29 @@ function currentFilter() {
     setStreamFilter(filterActive(filterOn) ? filterOn : null);
   }
   return filterOn;
+}
+
+/** Whether Live view reveals thoughts and actions smoothly line by line (default on). */
+function smoothStreamOn() {
+  if (smoothOn === null) {
+    try {
+      smoothOn = globalThis.localStorage?.getItem(SMOOTH_STREAM_KEY) !== "off";
+    } catch {
+      smoothOn = true;
+    }
+    setInstantReveal(!smoothOn);
+  }
+  return smoothOn;
+}
+
+function setSmoothStreamOn(on) {
+  smoothOn = Boolean(on);
+  setInstantReveal(!smoothOn);
+  try {
+    globalThis.localStorage?.setItem(SMOOTH_STREAM_KEY, smoothOn ? "on" : "off");
+  } catch {
+    /* storage unavailable: the choice lasts until the page reloads */
+  }
 }
 
 /** Whether the Live view reads aloud. Storage that cannot be read means off. */
@@ -201,8 +230,15 @@ function checkedCategories(el) {
 
 /** The filter panel. It stays in the pane, and is shown or hidden by the head's button. */
 function panelHtml(enabled) {
+  const smooth = smoothStreamOn();
   const speech = speechPanelHtml({ on: speakOn(), settings: ttsSettings(), deviceVoices: deviceVoices(), native: isNativeApp() });
-  return `<div class="leFilter" id="leFilter" role="group" aria-label="Show in the Live view"${filterOpen ? "" : " hidden"}>${filterPanelHtml(enabled)}${speech}</div>`;
+  const pacing =
+    `<div class="leSpeech" role="group" aria-label="Stream pacing">` +
+    `<label class="leFilterRow"><input type="checkbox" data-le-smooth${smooth ? " checked" : ""}>` +
+    `<span class="leFilterName">Smooth stream</span></label>` +
+    `<p class="leSpeechHint">Reveals thoughts and actions line by line. Turn off for instant output.</p>` +
+    `</div>`;
+  return `<div class="leFilter" id="leFilter" role="group" aria-label="Show in the Live view"${filterOpen ? "" : " hidden"}>${filterPanelHtml(enabled)}${pacing}${speech}</div>`;
 }
 
 function footHtml() {
@@ -250,7 +286,9 @@ export function renderLiveEditPane(el, data, opts = {}) {
   setHostBusy(Boolean(d.busy));
   const active = d.activeFile || "";
   const enabled = currentFilter();
-  if (!el.querySelector(".leFeed")) {
+  const prevFeed = el.querySelector(".leFeed");
+  const wasFollowing = prevFeed ? isFollowing(prevFeed) : true;
+  if (!prevFeed) {
     el.innerHTML = `${headHtml(d, active, enabled)}${panelHtml(enabled)}<div class="leFeed" role="log" aria-live="off"></div><button type="button" class="leToEnd" data-le-end aria-label="Jump to the end of the Live view" hidden>↓</button><div class="leFoot">${footHtml(d)}</div>`;
     el.querySelector(".leFeed").onscroll = () => syncJumpToEnd(el);
     if (!voicesWatched) {
@@ -264,9 +302,17 @@ export function renderLiveEditPane(el, data, opts = {}) {
     el.querySelector(".leFoot").innerHTML = footHtml(d);
   }
   const feedEl = el.querySelector(".leFeed");
-  paintFeed(feedEl);
-  placeSettledLine(feedEl, d);
+  let sawEdit = false;
+  paintKeepingPlace(feedEl, () => {
+    sawEdit = paintAgentStream(feedEl) === true;
+    placeSettledLine(feedEl, d);
+    return sawEdit || wasFollowing;
+  });
+  if (sawEdit && feedEl) feedEl.scrollTop = feedEl.scrollHeight;
   syncJumpToEnd(el);
+  if ((sawEdit || wasFollowing) && typeof requestAnimationFrame === "function") {
+    requestAnimationFrame(() => syncJumpToEnd(el));
+  }
   if (agentRevealPending()) runReveal(el);
   el.onclick = (ev) => {
     const oBtn = ev.target.closest("[data-le-open]");
@@ -304,6 +350,10 @@ export function renderLiveEditPane(el, data, opts = {}) {
   el.onchange = (ev) => {
     const t = ev.target;
     if (t.matches?.("[data-le-cat]")) setCategories(el, checkedCategories(el));
+    if (t.matches?.("[data-le-smooth]")) {
+      setSmoothStreamOn(t.checked);
+      renderLiveEditPane(el, null);
+    }
     if (t.matches?.("[data-le-tts-on]")) setSpeakOn(t.checked);
     if (t.matches?.("[data-le-tts-quality]")) {
       saveTtsSettings(withNeuralDefaults({ ...ttsSettings(), quality: t.value === "neural" ? "neural" : "device" }));
@@ -361,6 +411,13 @@ export function pushAgentEvents(events) {
 /** A device that joins mid-prompt gets the recent prompts from the host, and can scroll back through them. */
 export function showStreamHistory(turns) {
   applyStreamHistory(turns);
+  const el = document.getElementById("paneLiveView");
+  if (el && el.offsetParent !== null) renderLiveEditPane(el, null);
+}
+
+/** Clears both live stream items and history (used when switching repositories). */
+export function clearLiveStream() {
+  resetAgentStream();
   const el = document.getElementById("paneLiveView");
   if (el && el.offsetParent !== null) renderLiveEditPane(el, null);
 }

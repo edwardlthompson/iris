@@ -13,6 +13,12 @@ export type UiPrefs = {
   approval?: string | undefined;
   /** Routing tiers the user switched off (savings, balanced, expensive). Auto never picks a model from one. */
   disabledTiers?: string[] | undefined;
+  /** Keep going until the repo's check passes (goal mode, A-028). Off unless the owner turns it on. */
+  goal?: boolean | undefined;
+  /** Commit each file set a passing check covered (A-055). Off unless the owner turns it on. */
+  autoCommit?: boolean | undefined;
+  /** Use a model's fast variant where the model list has one (A-098). Off unless the owner turns it on. */
+  fast?: boolean | undefined;
 };
 
 const MODES = new Set(["auto", "manual", "savings", "balanced", "expensive"]);
@@ -74,6 +80,9 @@ export async function savePrefs(patch: UiPrefs, file?: string): Promise<UiPrefs>
   // The whole list is replaced, so re-checking a tier removes it. An empty list turns every tier back on.
   if (Array.isArray(patch.disabledTiers))
     next.disabledTiers = parseDisabledTiers(patch.disabledTiers);
+  if (typeof patch.goal === "boolean") next.goal = patch.goal;
+  if (typeof patch.autoCommit === "boolean") next.autoCommit = patch.autoCommit;
+  if (typeof patch.fast === "boolean") next.fast = patch.fast;
   await mkdir(dirname(path), { recursive: true });
   const temp = `${path}.${process.pid}.${randomUUID()}.tmp`;
   try {

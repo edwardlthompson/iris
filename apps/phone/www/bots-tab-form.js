@@ -67,11 +67,23 @@ export const APPROVAL_OPTIONS = [
   { value: "ultra", label: "Ultra safe" },
 ];
 
-/** The reply tiers: the benchmark band a bot's replies come from. */
+/**
+ * A bot's highest tier. Auto (the default) lets Stage 1 pick by how hard the prompt is, using any tier switched on in
+ * the checklist below. A named tier is a limit: a harder prompt still gets the best model in that tier, no higher.
+ */
 export const REPLY_TIER_OPTIONS = [
-  { value: "savings", label: "Savings" },
-  { value: "balanced", label: "Balanced" },
-  { value: "expensive", label: "Expensive" },
+  { value: "auto", label: "Auto — pick by difficulty (any tier checked below)" },
+  { value: "savings", label: "Savings only — cheapest models, even for hard prompts" },
+  { value: "balanced", label: "Up to Balanced — never Expensive" },
+  { value: "expensive", label: "Expensive — always start with the top models" },
+];
+
+export const SEARCH_FOCUS_OPTIONS = [
+  { value: "web", label: "Web (general)" },
+  { value: "academic", label: "Academic (papers & docs)" },
+  { value: "finance", label: "Finance (filings & markets)" },
+  { value: "social", label: "Social (forums & discussions)" },
+  { value: "code", label: "Code (repos & API docs)" },
 ];
 
 export const BOT_TEMPLATES = [
@@ -113,10 +125,19 @@ export const BOT_TEMPLATES = [
  * The bot_save_bundle message for the create/edit form. `schedule` is null for a manual bot. `deleteScheduleId`
  * names the schedule to remove when the schedule was switched off. The host needs a name on every schedule.
  */
-export function botSaveBundle({ id, form, sched, cron, taskPrompt, notifyOn }) {
+export function botSaveBundle({ id, form, sched, cron, taskPrompt, notifyOn, runOnCloud }) {
   const bot = { ...(id ? { id } : {}), ...form };
   const schedule = cron
-    ? { ...(sched?.id ? { id: sched.id } : {}), name: form.name, cron, prompt: taskPrompt, notifyOn, enabled: true }
+    ? {
+        ...(sched?.id ? { id: sched.id } : {}),
+        name: form.name,
+        cron,
+        prompt: taskPrompt,
+        notifyOn,
+        enabled: true,
+        // Run on cloud rides with the schedule (BUILD_PLAN #27). Off unless the box is ticked.
+        runOnCloud: runOnCloud === true,
+      }
     : null;
   return { bot, schedule, deleteScheduleId: sched?.id && !cron ? sched.id : null };
 }
@@ -242,6 +263,32 @@ export function repoPickOptionsHtml(repoNames = [], pinned = "") {
   );
 }
 
+/**
+ * The Edit other repos switch of a Repo Agent. Off keeps every edit in the repo chosen above. On lets the bot edit any
+ * other repo on this PC, still under its approval level. Hidden for a chat bot, which never edits.
+ */
+function editOtherReposFieldHtml(bot) {
+  return (
+    `<div class="btEditOtherField" id="btEditOtherWrap"${bot.mode === "repo" ? "" : " hidden"}>` +
+    `<label class="btSkillChip"><input type="checkbox" id="btEditOther"${bot.editOtherRepos === true ? " checked" : ""}> Edit other repos too</label>` +
+    `<p class="botsFormHint">Off, this Repo Agent edits only the repo chosen above. On, it can also edit any other repo on this PC, under its approval level.</p>` +
+    `</div>`
+  );
+}
+
+/**
+ * The Run on cloud switch of a schedule (BUILD_PLAN #27). On, a scheduled run takes a Cloud-mode path: the same route,
+ * lock and daily cap as a Cloud prompt. Off, it runs as it always has. Only a scheduled bot uses it.
+ */
+function runOnCloudFieldHtml(sched) {
+  return (
+    `<div class="btRunOnCloudField">` +
+    `<label class="btSkillChip"><input type="checkbox" id="btRunOnCloud"${sched?.runOnCloud === true ? " checked" : ""}> Run on cloud</label>` +
+    `<p class="botsFormHint">Scheduled runs only. On, this run takes a Cloud mode path, under the same daily cap as a Cloud prompt. Off, it runs on this PC as before.</p>` +
+    `</div>`
+  );
+}
+
 export function renderBotForm(editing, ladderModels, availableSkills = [], disabledTiers = [], repoNames = []) {
   const b = editing.bot;
   const s = editing.sched;
@@ -263,7 +310,7 @@ export function renderBotForm(editing, ladderModels, availableSkills = [], disab
   ).join("");
   const tierOpts = REPLY_TIER_OPTIONS.map(
     (o) =>
-      `<option value="${o.value}"${(b.replyTier || "balanced") === o.value ? " selected" : ""}>${escHtml(o.label)}</option>`,
+      `<option value="${o.value}"${(b.replyTier || "auto") === o.value ? " selected" : ""}>${escHtml(o.label)}</option>`,
   ).join("");
   return (
     `<div class="botsForm">` +
@@ -274,19 +321,23 @@ export function renderBotForm(editing, ladderModels, availableSkills = [], disab
     `</div>` +
     `<div class="botsFormBody">` +
     `<label>Name<input id="btName" value="${escHtml(b.name || "")}" placeholder="e.g. Morning AI Brief"></label>` +
+    `<label>Folder (optional)<input id="btFolder" value="${escHtml(b.folder || "")}" placeholder="e.g. Work, Trading, Research"></label>` +
     `<label>Persona / Instructions<textarea id="btSys" rows="3" placeholder="How should this bot behave?">${escHtml(b.systemPrompt || "")}</textarea></label>` +
     `<label>Model<select id="btModel">${modelOpts}</select></label>` +
     `<label>Mode<select id="btMode"><option value="chat"${b.mode !== "repo" ? " selected" : ""}>Chat & Web Search (no repo access)</option><option value="repo"${b.mode === "repo" ? " selected" : ""}>Repo Agent (can read/edit/run tools)</option></select></label>` +
     `<label id="btRepoWrap"${b.mode === "repo" ? "" : " hidden"}>Which repo (a Repo Agent works only here)<select id="btRepo">` +
     repoPickOptionsHtml(repoNames, b.repoName) +
     `</select></label>` +
+    editOtherReposFieldHtml(b) +
     `<p class="botsFormHint">Chat and scheduled bots reach only the repos ticked here. A Repo Agent in chat stays on its one repo.</p>` +
     botRepoAccessFieldHtml(repoNames, b.repoAccess) +
     `<label>Approval (Chat tab wins when set)<select id="btApproval">${approvalOpts}</select></label>` +
     `<p class="botsFormHint">Bots follow Chat's Turbo/Ask and Routing. Where Chat sets a value, it wins over this bot's.</p>` +
-    `<label>Reply tier (used when Chat is Auto)<select id="btTier">${tierOpts}</select></label>` +
+    `<label>Highest tier this bot may use<select id="btTier">${tierOpts}</select></label>` +
+    `<p class="botsFormHint">Iris rates each prompt's difficulty, then picks the best-scoring model that fits. This setting is the most it may spend: a hard prompt on "Savings only" still gets a Savings model. Each reply says which model ran and why.</p>` +
     botTierChecklistHtml(disabledTiers) +
     `<label>Web search<select id="btWeb"><option value="on"${b.webSearch === false ? "" : " selected"}>On</option><option value="off"${b.webSearch === false ? " selected" : ""}>Off</option></select></label>` +
+    `<label>Search focus<select id="btSearchFocus">${SEARCH_FOCUS_OPTIONS.map((o) => `<option value="${o.value}"${(b.searchFocus || "web") === o.value ? " selected" : ""}>${escHtml(o.label)}</option>`).join("")}</select></label>` +
     botSkillsFieldHtml(availableSkills, b.skills) +
     `<label>Capability profile<select id="btProfile">` +
     `<option value="research"${!b.profile || b.profile === "research" ? " selected" : ""}>Research &amp; Docs</option>` +
@@ -303,6 +354,7 @@ export function renderBotForm(editing, ladderModels, availableSkills = [], disab
     }) +
     `<label id="btCustomWrap" ${isCustom ? "" : "hidden"}>Advanced cron code (only for patterns the picker can't show)<input id="btCron" value="${escHtml(isCustom ? currentCron : "")}" placeholder="0 7 * * *"></label>` +
     `<label>Scheduled task prompt (if scheduled)<input id="btTask" value="${escHtml(s?.prompt || "")}" placeholder="What should it run on schedule?"></label>` +
+    runOnCloudFieldHtml(s) +
     `<label>Notify<select id="btNotify">` +
     `<option value="always"${!s?.notifyOn || s?.notifyOn === "always" ? " selected" : ""}>Always notify when done</option>` +
     `<option value="change"${s?.notifyOn === "change" ? " selected" : ""}>Only notify if output changed</option>` +
@@ -311,6 +363,7 @@ export function renderBotForm(editing, ladderModels, availableSkills = [], disab
     `</div>` +
     `<div class="botsFormFoot">` +
     `<button type="button" class="botsPrimaryBtn" data-bt="save">Save Bot</button>` +
+    `<button type="button" class="botsBtn" data-bt="connectors">🔌 Connectors &amp; MCP</button>` +
     (!editing.isNew && b.id
       ? `<button type="button" class="botsBtn danger" data-bt="delEditing" data-id="${escHtml(b.id)}">Delete Bot</button>`
       : "") +
@@ -510,4 +563,139 @@ export function routineInputFromForm(values = {}) {
   const id = field("id");
   if (id) routine.id = id;
   return { routine };
+}
+
+export const COMMUNITY_BOT_GALLERY = [
+  {
+    id: "gal-code-reviewer",
+    category: "Coding",
+    name: "PR & Diff Reviewer",
+    tagline: "Finds bugs, race conditions, and missing tests in diffs.",
+    mode: "repo",
+    searchFocus: "code",
+    folder: "Engineering",
+    systemPrompt: "You are a senior staff engineer. Review code changes for correctness, edge cases, security, and test coverage. Be concise and cite exact lines.",
+  },
+  {
+    id: "gal-paper-reader",
+    category: "Research",
+    name: "Academic Paper Analyst",
+    tagline: "Breaks down arXiv papers, methods, and limitations.",
+    mode: "chat",
+    searchFocus: "academic",
+    folder: "Research",
+    systemPrompt: "You are a research scientist. Summarize methodology, key claims, empirical evidence, and limitations clearly with citations.",
+  },
+  {
+    id: "gal-market-brief",
+    category: "Finance",
+    name: "Earnings & Filings Analyst",
+    tagline: "Reads 10-Ks, earnings calls, and macro catalysts.",
+    mode: "chat",
+    searchFocus: "finance",
+    folder: "Finance",
+    systemPrompt: "You are an institutional equity analyst. Focus on unit economics, cash flow, guidance changes, and risk factors.",
+  },
+  {
+    id: "gal-writing-editor",
+    category: "Writing",
+    name: "Crisp Prose Editor",
+    tagline: "Tightens drafts, removes fluff, sharpens structure.",
+    mode: "chat",
+    searchFocus: "web",
+    folder: "Writing",
+    systemPrompt: "You are an editor. Preserve the author's voice while cutting wordiness, fixing flow, and highlighting weak claims.",
+  },
+  {
+    id: "gal-sql-data",
+    category: "Coding",
+    name: "SQL & Data Analyst",
+    tagline: "Writes clean SQL, schema designs, and query plans.",
+    mode: "chat",
+    searchFocus: "code",
+    folder: "Engineering",
+    systemPrompt: "You are a data engineer. Write idiomatic SQL, explain index/join trade-offs, and include edge-case checks.",
+  },
+  {
+    id: "gal-lang-tutor",
+    category: "Learning",
+    name: "Language Immersion Tutor",
+    tagline: "Conversational practice with gentle grammar notes.",
+    mode: "chat",
+    searchFocus: "web",
+    folder: "Learning",
+    systemPrompt: "You are a patient language tutor. Reply naturally in the target language, then give brief corrections in English.",
+  },
+];
+
+/** Encode a bot (+ optional schedule) into a compact shareable URL. */
+export function encodeBotShareLink(bot, schedule = null, originUrl = "") {
+  const payload = {
+    v: 1,
+    bot: {
+      name: String(bot?.name || "Shared Bot"),
+      systemPrompt: String(bot?.systemPrompt || ""),
+      mode: bot?.mode === "repo" ? "repo" : "chat",
+      tier: bot?.tier || "auto",
+      searchFocus: bot?.searchFocus || "web",
+      folder: bot?.folder || "",
+      skills: Array.isArray(bot?.skills) ? bot.skills : [],
+    },
+    schedule: schedule?.cron ? { cron: schedule.cron, prompt: schedule.prompt || "" } : null,
+  };
+  const json = JSON.stringify(payload);
+  const bytes = new TextEncoder().encode(json);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
+  const b64 = btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const base = originUrl && /^https?:/i.test(originUrl) ? originUrl.split("#")[0].split("?")[0] : "iris://bot";
+  return base.startsWith("iris://") ? `${base}?data=${b64}` : `${base}#bot=${b64}`;
+}
+
+/** Decode a shared bot URL or hash fragment back into { bot, schedule }, or null if invalid. */
+export function decodeBotShareLink(raw) {
+  try {
+    const s = String(raw || "").trim();
+    const m = s.match(/(?:[#?&](?:bot|data)=)([A-Za-z0-9_-]+)/);
+    const token = m ? m[1] : /^[A-Za-z0-9_-]{16,}$/.test(s) ? s : "";
+    if (!token) return null;
+    const pad = token.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((token.length + 3) % 4);
+    const bin = atob(pad);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+    const parsed = JSON.parse(new TextDecoder().decode(bytes));
+    if (!parsed?.bot?.name) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+/** Render the Community Bot Gallery modal body. */
+export function renderBotGalleryHtml(category = "All") {
+  const cats = ["All", "Coding", "Research", "Finance", "Writing", "Learning"];
+  const pills = cats
+    .map(
+      (c) =>
+        `<button type="button" class="botsBtn${category === c ? " on" : ""}" data-gal-cat="${escHtml(c)}">${escHtml(c)}</button>`,
+    )
+    .join("");
+  const items = COMMUNITY_BOT_GALLERY.filter((b) => category === "All" || b.category === category)
+    .map(
+      (b) =>
+        `<div class="botGalCard" style="border:1px solid var(--border,#334);border-radius:8px;padding:10px;margin:8px 0">` +
+        `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px">` +
+        `<strong>${escHtml(b.name)}</strong>` +
+        `<button type="button" class="botsBtn" data-gal-add="${escHtml(b.id)}">+ Add</button>` +
+        `</div>` +
+        `<div class="hint" style="margin-top:4px">${escHtml(b.category)} · ${escHtml(b.tagline)}</div>` +
+        `</div>`,
+    )
+    .join("");
+  return (
+    `<h3>🏛 Community Bot Gallery</h3>` +
+    `<div style="display:flex;flex-wrap:wrap;gap:6px;margin:8px 0">${pills}</div>` +
+    `<div id="botGalList" style="max-height:55vh;overflow:auto">${items}</div>` +
+    `<button type="button" class="opt sheetCloseBtn" data-gal-close style="margin-top:10px">Close</button>`
+  );
 }

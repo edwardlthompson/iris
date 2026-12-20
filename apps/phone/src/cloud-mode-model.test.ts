@@ -7,8 +7,13 @@ import {
   cloudModeBadge,
   cloudModeHint,
   loadCloudMode,
+  UNREACHABLE_PROMPT,
+  cloudBannerText,
+  cloudImageFields,
+  cloudPromptFields,
   needsCloudConfirm,
   saveCloudMode,
+  unreachableAction,
 } from "../www/cloud-mode-model.js";
 
 describe("cloud mode default", () => {
@@ -123,5 +128,66 @@ describe("cloud mode persistence", () => {
     expect(loadCloudMode(broken)).toBe("local");
     expect(saveCloudMode(broken, "cloud")).toBe("cloud");
     expect(loadCloudMode(undefined)).toBe("local");
+  });
+});
+
+describe("host unreachable action (#24)", () => {
+  it("prompts Switch to Cloud in Local, switches on its own only in Auto, and does nothing in Cloud", () => {
+    expect(unreachableAction("local")).toBe("prompt");
+    expect(unreachableAction("auto")).toBe("cloud");
+    expect(unreachableAction("cloud")).toBe("none");
+  });
+
+  it("treats a bad mode as Local, so it prompts and never switches on its own", () => {
+    expect(unreachableAction("bogus")).toBe("prompt");
+    expect(unreachableAction(undefined)).toBe("prompt");
+  });
+
+  it("gives the prompt text the row asks for", () => {
+    expect(UNREACHABLE_PROMPT).toBe("Host unreachable. Switch to Cloud?");
+  });
+});
+
+describe("persistent cloud banner (#23)", () => {
+  it("shows nothing in Local and a warning line in Cloud and Auto", () => {
+    expect(cloudBannerText("local")).toBe("");
+    expect(cloudBannerText("cloud")).toMatch(/Cloud mode/);
+    expect(cloudBannerText("cloud")).toMatch(/bills/);
+    expect(cloudBannerText("auto")).toMatch(/Auto/);
+  });
+});
+
+describe("cloud prompt fields", () => {
+  // BUILD_PLAN #29 and #30: Cloud mode asks the host to lock the prompt to one cloud path, with the daily cap when one
+  // is set. Local and Auto add nothing, so the host routes as it does today.
+  it("adds nothing in Local or Auto", () => {
+    expect(cloudPromptFields("local", 5)).toEqual({});
+    expect(cloudPromptFields("auto", 5)).toEqual({});
+    expect(cloudPromptFields(undefined, null)).toEqual({});
+  });
+
+  it("tells the host to lock the prompt to a cloud path", () => {
+    expect(cloudPromptFields("cloud", null)).toEqual({ cloudMode: "cloud" });
+  });
+
+  it("adds the daily cap only when it is a positive number", () => {
+    expect(cloudPromptFields("cloud", 5)).toEqual({ cloudMode: "cloud", cloudDailyCapUsd: 5 });
+    expect(cloudPromptFields("cloud", 0)).toEqual({ cloudMode: "cloud" });
+    expect(cloudPromptFields("cloud", -3)).toEqual({ cloudMode: "cloud" });
+    expect(cloudPromptFields("cloud", "x")).toEqual({ cloudMode: "cloud" });
+  });
+});
+
+describe("cloud image fields (BUILD_PLAN #28)", () => {
+  it("adds the cloud flag to an image request only in Cloud mode", () => {
+    expect(cloudImageFields("cloud")).toEqual({ cloudMode: "cloud" });
+    expect(cloudImageFields("local")).toEqual({});
+    expect(cloudImageFields("auto")).toEqual({});
+    expect(cloudImageFields("bogus")).toEqual({});
+  });
+
+  it("carries the daily cap with a picture, as it does with a prompt", () => {
+    expect(cloudImageFields("cloud", 5)).toEqual({ cloudMode: "cloud", cloudDailyCapUsd: 5 });
+    expect(cloudImageFields("cloud", 0)).toEqual({ cloudMode: "cloud" });
   });
 });

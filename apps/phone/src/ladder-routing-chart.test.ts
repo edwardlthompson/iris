@@ -3,7 +3,11 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
+  barPercent,
   drawRoutingPng,
+  ROUTING_CSS,
+  ROUTING_ROW_CSS,
+  routingBarRowsHtml,
   routingChartHtml,
   routingChartTiers,
   routingFlatRows,
@@ -43,10 +47,10 @@ const plan = {
 };
 
 describe("routingChartTiers", () => {
-  it("lists the three tiers, cheapest first, in the router's order", () => {
+  it("lists the four tiers, cheapest first, in the router's order", () => {
     const tiers = routingChartTiers(plan);
-    expect(tiers.map((t) => t.tier)).toEqual(["savings", "balanced", "expensive"]);
-    expect(tiers[0]!.rows.map((r) => r.label)).toEqual([
+    expect(tiers.map((t) => t.tier)).toEqual(["free", "savings", "balanced", "expensive"]);
+    expect(tiers[1]!.rows.map((r) => r.label)).toEqual([
       "Tencent: Hy4",
       "DeepSeek V3.2",
       "Some <Model>",
@@ -54,13 +58,13 @@ describe("routingChartTiers", () => {
   });
 
   it("marks the first row of a tier as the first choice, with Hy4 first in Savings", () => {
-    const savings = routingChartTiers(plan)[0]!;
+    const savings = routingChartTiers(plan)[1]!;
     expect(savings.rows[0]!.first).toBe(true);
     expect(savings.rows.slice(1).every((r) => !r.first)).toBe(true);
   });
 
   it("scales bars to the plan's highest AA score, and gives unscored models no bar", () => {
-    const [savings, balanced] = routingChartTiers(plan);
+    const [, savings, balanced] = routingChartTiers(plan);
     expect(balanced!.rows[0]!.barPct).toBe(100);
     expect(savings!.rows[0]!.barPct).toBeCloseTo((34.3 / 52.8) * 100, 1);
     expect(savings!.rows[2]!.barPct).toBe(0);
@@ -68,7 +72,7 @@ describe("routingChartTiers", () => {
   });
 
   it("names the leg in words a person knows", () => {
-    const savings = routingChartTiers(plan)[0]!;
+    const savings = routingChartTiers(plan)[1]!;
     expect(savings.rows[0]!.leg).toBe("Venice pool");
   });
 });
@@ -93,6 +97,14 @@ describe("routingChartHtml", () => {
     const html = routingChartHtml(plan);
     expect(html).toContain('<i class="rdot" style="background:#2196f3" title="Balanced">');
     expect(html).toContain('<i class="rdot" style="background:#4caf50" title="Savings">');
+  });
+
+  it("colours each bar by its tier and gives the leg its own cell, as the saved PNG does", () => {
+    const html = routingChartHtml(plan);
+    expect(html).toContain('<i style="width:100%;background:#2196f3"></i>');
+    expect(html).toContain('background:#4caf50"></i>');
+    expect(html).toContain('<span class="rleg">Venice pool</span>');
+    expect(html).toContain('<span class="rnm">Tencent: Hy4</span>');
   });
 
   it("escapes model labels", () => {
@@ -123,17 +135,18 @@ describe("routingChartHtml", () => {
     expect(routingFlatRows(plan).map((r) => r.position)).toEqual([1, 2, 3, 4]);
   });
 
-  it("hides the bars when the Lines toggle is off, and keeps the names and scores", () => {
-    const html = routingChartHtml(plan, { bars: false });
-    expect(html).not.toContain('<i style="width:');
-    expect(html).toContain('class="rbar" hidden');
+  it("always draws every bar, with no option to hide them, and keeps the names and scores", () => {
+    const html = routingChartHtml(plan);
+    expect(html.match(/class="rbar"/g)?.length).toBe(4);
+    expect(html).not.toContain('class="rbar" hidden');
+    expect(routingChartHtml(plan, { bars: false })).not.toContain('class="rbar" hidden');
     expect(html).toContain("Tencent: Hy4");
     expect(html).toContain("34.3%");
   });
 
   it("explains the fallback when AA is not available", () => {
     const html = routingChartHtml({ ...plan, aaAvailable: false });
-    expect(html).toContain("tier order and no bars are drawn");
+    expect(html).toContain("tier order, and the bars fill once the scores load");
   });
 
   it("hides untested models when the Hide untested filter is on, and says how many", () => {
@@ -147,13 +160,108 @@ describe("routingChartHtml", () => {
     expect(routingChartHtml(plan)).toContain("Some &lt;Model&gt;");
     expect(routingChartHtml(plan)).not.toContain("untested hidden");
   });
+
+  it("ignores Hide untested when no model has an AA score, so the list is not emptied", () => {
+    const noScores = {
+      aaAvailable: false,
+      tiers: [
+        {
+          tier: "savings",
+          models: [{ id: "a", label: "Alpha", leg: "claude", tier: "savings", aaScore: null }],
+        },
+        { tier: "balanced", models: [] },
+        { tier: "expensive", models: [] },
+      ],
+      complications: [],
+    };
+    const html = routingChartHtml(noScores, { scoredOnly: true });
+    expect(html).toContain("Alpha");
+    expect(html).not.toContain("No funded models to list.");
+    expect(html).not.toContain("untested hidden");
+  });
 });
 
 describe("routingChartTiers with scoredOnly", () => {
   it("drops unscored models and keeps the router's order of the rest", () => {
-    const savings = routingChartTiers(plan, { scoredOnly: true })[0]!;
+    const savings = routingChartTiers(plan, { scoredOnly: true })[1]!;
     expect(savings.rows.map((r) => r.label)).toEqual(["Tencent: Hy4", "DeepSeek V3.2"]);
     expect(savings.hidden).toBe(1);
+  });
+});
+
+describe("barPercent", () => {
+  it("is a share of the scale to one decimal, and never more than a full bar", () => {
+    expect(barPercent(50, 50)).toBe(100);
+    expect(barPercent(25, 50)).toBe(50);
+    expect(barPercent(60, 50)).toBe(100);
+    expect(barPercent(33.333, 100)).toBe(33.3);
+  });
+
+  it("is an empty bar with no score or no scale", () => {
+    expect(barPercent(null, 50)).toBe(0);
+    expect(barPercent(30, 0)).toBe(0);
+  });
+});
+
+describe("routingBarRowsHtml, the settings page's lists", () => {
+  const row = (over: Record<string, unknown>) => ({
+    label: "Model",
+    leg: "Claude Code",
+    score: "AA 50%",
+    value: 50,
+    tier: "savings",
+    first: false,
+    ...over,
+  });
+
+  it("draws one bar per row, each to its share of the list's scale, in the tier's colour", () => {
+    const html = routingBarRowsHtml(
+      [row({ label: "Top", first: true }), row({ label: "Half", value: 25, score: "AA 25%" })],
+      { scale: 50 },
+    );
+    expect(html).toContain('<i style="width:100%;background:#4caf50"></i>');
+    expect(html).toContain('<i style="width:50%;background:#4caf50"></i>');
+  });
+
+  it("leaves a model with no AA score an empty bar", () => {
+    const html = routingBarRowsHtml(
+      [row({ label: "New", value: null, score: "no AA score", tier: "balanced" })],
+      { scale: 50 },
+    );
+    expect(html).toContain('<i style="width:0%;background:#2196f3"></i>');
+    expect(html).toContain("no AA score");
+  });
+
+  it("marks the router's first choice as tried first when the page asks, and only that row", () => {
+    const html = routingBarRowsHtml([row({ label: "A", first: true }), row({ label: "B" })], {
+      scale: 50,
+      tried: true,
+    });
+    expect(html.match(/tried first/g)?.length).toBe(1);
+    expect(html.match(/class="rrow first"/g)?.length).toBe(1);
+  });
+
+  it("shows the first choice in bold alone on the chart, with no 'tried first' text", () => {
+    const html = routingBarRowsHtml([row({ label: "A", first: true })], { scale: 50 });
+    expect(html).toContain('class="rrow first"');
+    expect(html).not.toContain("tried first");
+  });
+
+  it("numbers the rows in the order given, and escapes names", () => {
+    const html = routingBarRowsHtml([row({ label: "<b>x</b>" }), row({ label: "y" })], {
+      scale: 50,
+    });
+    expect(html.indexOf('class="rrk">1.')).toBeLessThan(html.indexOf('class="rrk">2.'));
+    expect(html).toContain("&lt;b&gt;x&lt;/b&gt;");
+  });
+
+  it("says so for an empty list", () => {
+    expect(routingBarRowsHtml([], { scale: 50 })).toContain("No funded models to list.");
+  });
+
+  it("keeps the row styles inside the chart's styles, so the overlay and the page draw the same rows", () => {
+    expect(ROUTING_CSS).toContain(ROUTING_ROW_CSS);
+    expect(ROUTING_ROW_CSS).toContain(".rbar{");
   });
 });
 
@@ -220,7 +328,7 @@ describe("the Model Ladder offers the routing chart", () => {
   it("keeps the Routing menu as the host's bar list", () => {
     expect(ladder).toContain("const routingBody =");
     expect(ladder).toContain(
-      "routingChartHtml(getRoutingPlan(), { bars: showLines, scoredOnly: hideUntested })",
+      "routingChartHtml(getRoutingPlan(), { scoredOnly: hideUntested, legend: false, frontierOnly })",
     );
     expect(ladder).toMatch(
       /category === ROUTING_CATEGORY && routingList \? routingMarkup\(\) : benchmarkMarkup\(mode\)/,
@@ -235,7 +343,7 @@ describe("the Model Ladder offers the routing chart", () => {
     expect(ladder).toContain(
       'const source = requested === ROUTING_CATEGORY ? "aa_coding_agent" : requested;',
     );
-    expect(ladder).toContain("setCards(snapshot.byCategory[source], false)");
+    expect(ladder).toContain("setCards(snapshot.byCategory[source], false, source)");
     expect(ladder).toContain("if (requested !== ROUTING_CATEGORY) routingList = false;");
     expect(ladder).toContain("const plotted = fundedCards()");
     expect(ladder).toContain(
@@ -253,16 +361,42 @@ describe("the Model Ladder offers the routing chart", () => {
     expect(ladder).toContain('savePng(canvas, "iris-routing-ladder.png");');
   });
 
-  it("offers a Hide untested filter on the routing list, saved with the other toggles", () => {
+  it("offers a Hide untested and Ladder rungs only filter on the routing list, saved with the other toggles", () => {
     expect(ladder).toContain('id="lHideUntested"');
+    expect(ladder).toContain('id="lFrontierOnly"');
     expect(ladder).toContain("scoredOnly: hideUntested");
     expect(ladder).toContain(
-      "writeJson(PREFS_KEY, { category, showNames, showLines, hideUntested });",
+      "writeJson(PREFS_KEY, { category, showNames, showLines, hideUntested, frontierOnly, showLegend });",
     );
   });
 
-  it("repaints the routing list when Lines is toggled", () => {
-    expect(ladder).toContain("if (category === ROUTING_CATEGORY && routingList) repaint();");
+  it("filters Save PNG to frontier + top local models when frontierOnly is active", () => {
+    const mixed = {
+      aaAvailable: true,
+      tiers: [
+        {
+          tier: "free",
+          models: [
+            { id: "ollama:qwen35", label: "Local · Qwen 3.5 27B", leg: "ollama", tier: "free", aaScore: 32.2 },
+            { id: "ollama:small", label: "Local · Small 7B", leg: "ollama", tier: "free", aaScore: 10.0 },
+          ],
+        },
+        {
+          tier: "savings",
+          models: [
+            { id: "v:mid", label: "Mid Paid", leg: "pool", tier: "savings", aaScore: 25.0, frontier: true },
+            { id: "v:weak", label: "Weak Paid", leg: "pool", tier: "savings", aaScore: 20.0, frontier: false },
+          ],
+        },
+      ],
+    };
+    const layout = routingPngLayout(mixed, { frontierOnly: true });
+    expect(layout.rows.map((r) => r.label)).toEqual(["Local · Qwen 3.5 27B", "Mid Paid"]);
+  });
+
+  it("gives the routing list no Lines toggle, since its bars are always drawn", () => {
+    expect(ladder).toMatch(/isRouting \? "" : `<label class="ltog/);
+    expect(ladder).not.toContain("if (category === ROUTING_CATEGORY && routingList) repaint();");
   });
 
   it("precaches the routing chart module for offline use", () => {

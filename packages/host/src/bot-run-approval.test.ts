@@ -146,10 +146,11 @@ describe("a bot turn passes its approval level and reply tier", () => {
     expect(vi.mocked(selectBestBotModel)).toHaveBeenLastCalledWith(
       expect.objectContaining({ tier: "expensive", disabledTiers: [] }),
     );
+    // A bot with no named tier is Auto: Stage 1 reads "Be brief." as unsure, so the turn starts on Savings (as the coding chat does).
     const plain = saveBot({ name: "Plain", systemPrompt: "Be brief." });
     await runBotTurn(turnOpts(plain));
     expect(vi.mocked(selectBestBotModel)).toHaveBeenLastCalledWith(
-      expect.objectContaining({ tier: "balanced", disabledTiers: [] }),
+      expect.objectContaining({ tier: "savings", disabledTiers: [] }),
     );
   });
 

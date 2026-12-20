@@ -364,3 +364,89 @@ Catch-up for Nov 17–18 (the daily brief did not run those mornings).
 - [ ] On Antigravity CLI 1.5.29 or newer, do not send sign-in, sign-out, or plan changes over Remote Control, and reject remote-agent inline attachments above 8 MiB before upload. — Label: [AGENT][LOCAL] · Priority: P2 · https://github.com/google-antigravity/antigravity-cli/releases/tag/1.5.29
 - [ ] When Claude Code 2.1.345 or newer asks a question, drop the other actions it planned in that same reply until it decides again with the answer. — Label: [AGENT][LOCAL] · Priority: P2 · https://code.claude.com/docs/en/changelog
 - [ ] Treat Codex 0.176.0 and newer as sending approval requests to the user by default, and keep the live reply when the phone switches Codex threads (0.177.0). — Label: [AGENT][LOCAL] · Priority: P2 · https://github.com/openai/codex/releases/tag/rust-v0.176.0
+
+## 2026-12-12
+
+**News and updates**
+
+- Vite [CVE-2026-140097](https://www.cve.org/CVERecord?id=CVE-2026-140097) ([GHSA-p4f5-76q4-ffq7](https://github.com/vitejs/vite/security/advisories/GHSA-p4f5-76q4-ffq7)) was added to the CISA known-exploited list on 11 December 2026. A dev server that is exposed with `--host` or `server.host` can be made to read local files and run code. Production builds that are not that dev server are outside the advisory. The fix shipped earlier: 6.4.6 on 9 November, and 7.3.8, 8.1.7, 8.2.5, and 8.3.7 on the other lines. The CVE record is dated 30 November. 8.4.x is not in the affected ranges. This repo's root lock is already vite 6.4.6, and examples/web declares ^8.4.0, which is outside the affected ranges. No bump.
+- Antigravity CLI [1.5.30](https://github.com/google-antigravity/antigravity-cli/releases/tag/1.5.30) (12 December 2026) no longer treats a saved prefix allow rule as approval when a shell command sets `PATH`, `HOME`, `LD_*`, `DYLD_*`, `NODE_OPTIONS`, `PYTHONPATH`, `GIT_CONFIG*`, or `GIT_SSH_COMMAND`. The opt-in context-window indicator is now a rounded percentage, not a raw token count. Browser launch rejects non-http(s) URLs, embedded credentials, and unencoded shell characters. Local MCP servers in first-party plugins can fall back to the CLI's bundled Python when no usable interpreter is on `PATH`.
+- Claude Code [2.1.346](https://github.com/anthropics/claude-code/releases/tag/v2.1.346) (11 December 2026, 19:54 UTC; 12 December in Japan) makes `claude -p` exit 1, not 0, when a skill or custom command cannot build its prompt. Background MCP tool results over 50,000 characters are written to a file instead of returned inline. On Linux the sandbox starts the system `bwrap` and `socat` even when others come first on `PATH`. `claude mcp get` redacts secret header values.
+- Codex CLI [0.177.3](https://github.com/openai/codex/releases/tag/rust-v0.177.3) (11 December 2026) makes GPT-6.3 Astra the default model in the bundled catalog, including on Amazon Bedrock and Google Vertex. 0.177.2, published the same day, has no feature notes. 0.178 remains a pre-release.
+- pnpm [12.29.0](https://github.com/pnpm/pnpm/releases/tag/v12.29.0) (10 December 2026) is the current 12.x after 12.28.0. It keeps the RUSTSEC-2026-0650 fix and fails an install whose lockfile integrity field is empty, instead of crashing. This repo's packageManager is already pnpm@12.28.0.
+
+**Tasks for the planning agent**
+
+- [x] On Antigravity CLI 1.5.30 or newer, do not treat a saved prefix allow rule as approval for a shell command that sets PATH, HOME, LD_*, DYLD_*, NODE_OPTIONS, PYTHONPATH, GIT_CONFIG*, or GIT_SSH_COMMAND, and read the context-window indicator as a percentage. — Label: [AGENT][LOCAL] · Priority: P2 · https://github.com/google-antigravity/antigravity-cli/releases/tag/1.5.30
+  Outcome: Done, no code change. Iris answers every ACP permission request through its own approval ladder and never reads a saved prefix rule, and `execute` asks at Auto and Ask (`approval-ladder.test.ts`). The context share is already a percentage of the window, computed from the ACP `usage_update` (`cli-leg-context.test.ts`).
+- [x] On Claude Code 2.1.346 or newer, treat a claude -p exit of 1 as a failed skill prompt, and read a background MCP result over 50,000 characters from the file path instead of inline text. — Label: [AGENT][LOCAL] · Priority: P2 · https://github.com/anthropics/claude-code/releases/tag/v2.1.346
+  Outcome: Done. `markExitOneFailure` turns a submitted result into `error:exit-1` when `claude -p` exits 1 (`cli-runtime-exit.test.ts`). A saved MCP result is read from `~/.claude` when the notice names it (`persisted-result.test.ts`). The notice wording is from the release note, not a captured sample, so check it on a live run.
+- [x] Treat Codex 0.177.3 or newer as defaulting the bundled catalog to GPT-6.3 Astra, including on Bedrock and Vertex. — Label: [AGENT][LOCAL] · Priority: P2 · https://github.com/openai/codex/releases/tag/rust-v0.177.3
+  Outcome: Done, test only. Iris sends no model unless the person picks one, so the CLI default applies (GPT-6.3 Astra on 0.177.3 and later, Bedrock and Vertex included). Pinned in `cli-leg-specs.test.ts`.
+- [x] Move packageManager from pnpm 12.28.0 to 12.29.0. 12.29.0 keeps the RUSTSEC-2026-0650 fix and rejects an empty integrity field. — Label: [AGENT][LOCAL] · Priority: P3 · https://github.com/pnpm/pnpm/releases/tag/v12.29.0
+  Outcome: Done. `package.json` and the `ci.yml` pnpm pin are 12.29.0, and `pnpm-lock.yaml` was regenerated with pnpm 12.29.0 (only the `@pnpm/exe.*` integrity hashes changed).
+
+
+## 2026-12-13
+
+**News and updates**
+
+- LiteLLM [v1.113.3](https://docs.litellm.ai/release_notes) (12 December 2026) replaces `orjson` with `meteorjson` in the proxy extra and imports `meteorjson` at startup, so a plain `pip install litellm==1.113.3` without `[proxy]` fails at startup with `ModuleNotFoundError: No module named 'meteorjson'` (install must use `'litellm[proxy]==1.113.3'`). It also fixes a spend-tracking bug present since `v1.111.0` (affecting Iris's `LITELLM_MIN_VERSION = "1.112.2"` floor in `packages/pool/src/litellm.ts`) where key/team/user spend metrics fall behind during delivery retry backlogs, and speeds up MCP `tools/list` by up to ~1 s. Separately, [CVE-2026-145672](https://nvd.nist.gov/vuln/detail/CVE-2026-145672) (CVSS 10.0, arbitrary file read of `LITELLM_MASTER_KEY`) affects Enterprise-licensed LiteLLM proxies below `1.106.5` only, so Iris's open-source local pool at `1.112.2+` is outside that range.
+- `uv` [0.13.15](https://github.com/astral-sh/uv/releases/tag/0.13.15) (12 December 2026) scopes `--allow-insecure-host` strictly to the named host during `uv publish` and attestation signing, and revalidates cached downloads with weak ETags; [0.13.14](https://github.com/astral-sh/uv/releases/tag/0.13.14) (10 December 2026) rejects tar members that are hard links to files or directory lookalikes during archive extraction. `.github/workflows/ci.yml` still pins `astral-sh/setup-uv@v7` to `0.13.10`.
+- MCP ecosystem supply-chain & host advisories (10–12 December 2026): PyPI package `zotero-mcp-server` versions `0.18.1` and `0.18.2` were compromised via a hijacked maintainer workflow (`MAL-2026-21771`) with valid PyPI provenance, dropping macOS AppleScript and Windows implants on startup ([StepSecurity](https://www.stepsecurity.io/blog/) · [Endor Labs](https://www.endorlabs.com/)). Separately, LM Studio disclosed [CVE-2026-133995](https://nvd.nist.gov/vuln/detail/CVE-2026-133995) (CVSS 9.8, RCE via unvalidated MCP tool schemas, fixed in LM Studio `0.4.16`). Iris maintains `.cursor/mcp-allowlist.json` (`banned` list) and references LM Studio in `docs/LOCAL_MODELS.md`.
+- RustSec published `serde_json` advisories ([RUSTSEC-2026-0649 / 0650 / 0659](https://rustsec.org/advisories/), 7–8 December 2026) covering untrusted-input stack overflow and deserialization edge cases. The Tauri desktop shell (`apps/desktop/src-tauri/Cargo.toml`) depends on `serde_json = "1"`; audit `apps/desktop/src-tauri/Cargo.lock` and bump if a patched release applies.
+- Claude Code release notes warn that Claude Desktop stops accepting legacy config keys (such as `chatTabEnabled`) on 17 December 2026 ([changelog](https://github.com/anthropics/claude-code/releases)). News only for Iris's CLI leg.
+
+**Tasks for the planning agent**
+
+- [x] Audit `apps/desktop/src-tauri/Cargo.lock` against `RUSTSEC-2026-0649` / `0650` / `0659` (`serde_json`) and update the lockfile to a patched `serde_json` release if affected. — Label: [AGENT][LOCAL] · Priority: P1 · https://rustsec.org/advisories/ (done 2026-12-14: serde_json 1.0.154 → 1.0.157 via cargo update; patched for RUSTSEC-2026-0649)
+- [x] Ensure LiteLLM install/upgrade hints and packaging scripts use `litellm[proxy]` (not bare `litellm`) for `>=1.113.3` so startup does not fail on missing `meteorjson`, and evaluate raising `LITELLM_MIN_VERSION` from `1.112.2` to `1.113.3` for the spend-backlog fix. — Label: [AGENT][LOCAL] · Priority: P2 · https://docs.litellm.ai/release_notes (done 2026-12-14: floor raised to 1.113.3 everywhere; all install hints already use `litellm[proxy]`)
+- [x] Bump the `astral-sh/setup-uv` pin in `.github/workflows/ci.yml` from `0.13.10` to `0.13.15` for tar hard-link extraction hardening (0.13.14) and scoped `--allow-insecure-host` (0.13.15). — Label: [AGENT][LOCAL] · Priority: P2 · https://github.com/astral-sh/uv/releases/tag/0.13.15 (done 2026-12-14: all three setup-uv pins now 0.13.15)
+- [x] Add `zotero-mcp-server` (`0.18.1`/`0.18.2`, `MAL-2026-21771`) to the MCP denylist guidance and document `LM Studio >= 0.4.16` in `docs/LOCAL_MODELS.md` for `CVE-2026-133995` (CVSS 9.8 MCP schema RCE). — Label: [AGENT][LOCAL] · Priority: P2 · https://nvd.nist.gov/vuln/detail/CVE-2026-133995 (done 2026-12-14: banned list + check_repo enforcement + MCP_RECIPES + LOCAL_MODELS)
+## 2026-12-14
+
+**News and updates**
+
+- pnpm 13 Alpha 0 ([release](https://github.com/pnpm/pnpm/releases/tag/v13.0.0-alpha.0), 11 December 2026) introduces the global virtual store and `v13` lockfile format by default, with peer dependencies sourced only from the declaring project. Breaking change for monorepos; requires `packageManager` bump and lockfile migration. Iris is on pnpm 12.29.0.
+- LiteLLM [v1.113.4](https://github.com/BerriAI/litellm/releases/tag/v1.113.4) / [v1.112.6](https://github.com/BerriAI/litellm/releases/tag/v1.112.6) (13 December 2026) changes spend ledger delivery to run on a separate thread and updates cost tracking for OpenRouter/Bedrock. Iris's floor is `1.113.3`; no breaking change but worth tracking for cost-accuracy improvements.
+- Tauri [v2.13.1](https://github.com/tauri-apps/tauri/releases/tag/tauri-v2.13.1) (12 December 2026) fixes MSI installer registry writes and seals `IsMenuItem`. MSRV raised to 1.92; `gtk > glib` chain updated from 2.13.0. Iris desktop shell pins `tauri = "2"`.
+- Obsidian 1.16 ([desktop](https://obsidian.md/changelog/2026-12-09-desktop-v1.16.1/) · [mobile](https://obsidian.md/changelog/2026-12-09-mobile-v1.16.1/), 9 December 2026) ships a native mobile interface with Markdown Gamepad input, date/time picker with format settings, tag renaming, searchable Quick Switcher file menus, and faster startup. Strong UX patterns for any local-first note or knowledge-base features.
+- Google Messages for Web is testing a redesigned UI with RCS group controls (remove members, rename groups up to 100 chars), @mentions, and emoji shortcuts ([Android Authority](https://www.androidauthority.com/google-messages-web-new-ui-rcs-group-controls-3742511/)). Relevant for `Google-Messages-For-Desktop` and `TakeIn-SMS` repos.
+- Thunderbird 162.0 ([release notes](https://www.thunderbird.net/en-US/thunderbird/162.0/releasenotes/), 8 December 2026) adds Microsoft Graph account support and delegated shared mailboxes. The team is designing a new Android calendar experience for 2027 ([Thunderbird Blog](https://blog.thunderbird.net/2026/12/user-feedback-on-the-new-thunderbird-desktop-settings-prototype/)). Relevant for `prism-mail`.
+- Android 18 Beta 1 ([release notes](https://developer.android.com/about/versions/18/release-notes), 3 December 2026) expands lock-screen app shortcuts beyond two slots, adds a unified lock-screen wallpaper editor, and begins AV2 codec groundwork. Camera1 API turndown enforced for `targetSdkVersion 38+`. Relevant for `QRaft`, `Lineage Lens`, and `Screen Wakelock Detector`.
+
+**Tasks for the planning agent**
+
+- [ ] Evaluate pnpm 13 Alpha migration path: test `pnpm install` with `--package-manager pnpm@13.0.0-alpha.0` on a worktree, measure lockfile diff, and document breaking changes for the monorepo. — Label: [AGENT][LOCAL] · Priority: P3 · https://github.com/pnpm/pnpm/releases/tag/v13.0.0-alpha.0
+- [ ] Raise LiteLLM floor from 1.113.3 to 1.113.4 if spend-ledger thread fix improves Iris's cost-tracking accuracy under retry backlogs. — Label: [AGENT][LOCAL] · Priority: P3 · https://github.com/BerriAI/litellm/releases/tag/v1.113.4
+- [ ] Pin Tauri to `2.13.1` in `apps/desktop/src-tauri/Cargo.toml` and rebuild to pick up the MSI registry fix and glib chain update. — Label: [AGENT][LOCAL] · Priority: P2 · https://github.com/tauri-apps/tauri/releases/tag/tauri-v2.13.1
+- [ ] Study Obsidian 1.16's Markdown Gamepad and native mobile UX patterns for potential Iris knowledge-base or agent-note features. — Label: [HUMAN] · Priority: P3 · https://obsidian.md/changelog/
+- [ ] Track Google Messages Web RCS group controls and @mentions for parity planning in `Google-Messages-For-Desktop`. — Label: [AGENT][LOCAL] · Priority: P3 · https://www.androidauthority.com/google-messages-web-new-ui-rcs-group-controls-3742511/
+- [ ] Evaluate Thunderbird 162's Microsoft Graph / delegated mailbox support for `prism-mail` enterprise connector planning. — Label: [HUMAN] · Priority: P3 · https://www.thunderbird.net/en-US/thunderbird/162.0/releasenotes/
+- [ ] Plan Android 18 lock-screen shortcut expansion and Camera1 turndown impact for `QRaft` and `Lineage Lens`. — Label: [AGENT][LOCAL] · Priority: P3 · https://developer.android.com/about/versions/18/release-notes
+
+## 2026-12-15
+
+**Security & stack updates**
+
+- **P1 (carry-over, released 9 Dec — just outside the 3-day window):** Node.js security release fixes 17 CVEs, including CVE-2026-143941 (HTTP/2 use-after-free; one reset frame can crash `respondWithFD()` servers). Upgrade to **26.15.0 / 24.24.0 / 22.24.0** ([advisory](https://nodejs.org/blog/vulnerability/december-2026-security-releases)).
+
+**Tasks for the planning agent**
+
+- [ ] Upgrade Node.js runtime and CI images to 26.15.0 / 24.24.0 / 22.24.0 (Dec 9 security release, incl. CVE-2026-143941 HTTP/2 UAF) — Label: [AGENT][LOCAL] · Priority: P1 · https://nodejs.org/blog/vulnerability/december-2026-security-releases
+
+
+## 2026-12-16
+
+**Security & stack updates**
+
+- Sweep window 13–16 Dec: no new CVEs or advisories found for the repo's declared stack beyond items already tracked (Node.js 26.15.0 / 24.24.0 / 22.24.0 from Dec 9; Gradle 9.9.4 / Kotlin DSL accessor advisory GRADLE-2026-0014; Vite CVE-2026-140097 patch lines).
+- Tauri 2.13.1 (Dec 12) is a Windows release-build fix. Relevant only to repos using Tauri; see below.
+
+**Product, competitor & hardware inspiration**
+
+- No new competitor items this window that were verified by search. Undated Start11 / Fences updates were not added.
+
+**Tasks for the planning agent**
+
+- No new actionable items from this sweep beyond the carry-over rows already in BUILD_PLAN.

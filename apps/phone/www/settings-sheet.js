@@ -4,6 +4,7 @@ import { closeButtonHtml } from "./close-button.js";
 import { sortAlpha } from "./list-sort.js";
 import { approvalRows } from "./approval-model.js";
 import { hapticKindFor, playHaptic } from "./haptics.js";
+import { CLOUD_MODES, needsCloudConfirm } from "./cloud-mode-model.js";
 
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -13,120 +14,202 @@ const esc = (s) =>
  * Reload session is the reload button on the message box, Bots have their own tab, and Diff review lives on the Files tab.
  */
 
-export function showSettingsSheet(opts) {
+/** Settings groups. The top menu lists them; each opens a sub menu with its rows. */
+const SETTINGS_GROUPS = [
+  { id: "models", label: "Models", hint: "model, ladders, budget, leaderboard" },
+  { id: "agents", label: "Agents", hint: "legs, autonomy, cloud mode, plugins, MCP, bots" },
+  { id: "look", label: "Look", hint: "theme, text size, read-aloud voices" },
+  { id: "tools", label: "Tools", hint: "tasks, shell, quick capture, search, schedules" },
+  { id: "system", label: "System", hint: "remote access, hosts, QR, security, diagnostics, about" },
+];
+
+/** A Settings value is a plain value or a function that reads it now, so a menu redrawn after a change shows the change. */
+const now = (v) => (typeof v === "function" ? v() : v);
+
+/**
+ * Every Settings row as [name, guide line, group, shown now, act, html]. A sub menu lists the guide lines of its rows
+ * above them. The flags say which rows this app can run right now.
+ */
+function settingsRows(opts) {
   const {
     manual = false,
     modelName = "",
-    onLegs,
-    onModel,
-    themeId = "cyberpunk",
     themeName = "Cyberpunk",
-    onTheme,
-    onPermissions,
-    remote = null,
-    onRemoteAccess,
-    releaseWatch = null,
-    onReleaseWatch,
-    vpnNote = null,
     onLadder,
     onRoutingLadder,
-    onCosts,
+    onBudget,
     costsValue = "",
+    onLeaderboard,
     onAutonomy,
-    onTasks,
-    onSearch,
-    onVoice,
-    onVoices,
-    voicesValue = "",
+    onCloudMode,
+    cloudModeValue = "",
     onImport,
     importValue = "",
-    onBriefing,
+    onVoices,
+    voicesValue = "",
+    onTasks,
+    onSearch,
     onGlossary,
-    aboutValue = "",
+    onRemoteAccess,
+    remote = null,
+    onPermissions,
     onAbout,
+    aboutValue = "",
+    onTextSize,
+    onPlugins,
+    onMcpOAuth,
+    onBotSecrets,
+    onBotMemory,
+    onUserProfile,
+    onScheduleBuilder,
+    onScheduleHistory,
+    onWorkflowCanvas,
+    onMobileShell,
+    onQuickCapture,
+    onConnectionDoctor,
+    onMeshStatus,
+    onWakeOnLan,
+    onSavedHosts,
+    onScanQr,
+    onStartWithWindows,
+    onAppLock,
+    onAuditExport,
   } = opts || {};
-  // One line per row: the label and its current value. What each row does sits in the guide block above them.
-  const row = (act, label, value = "") =>
-    `<button type="button" class="opt setRow" data-act="${act}"><span class="lbl">${esc(label)}</span>${value ? `<span class="val">${esc(value)}</span>` : ""}</button>`;
-  const guide = [
-    ["Legs", "agent sources and status", true],
-    ["Theme", "the colours of the app", true],
-    ["Model ladder", "75 models by score and cost", Boolean(onLadder)],
-    ["Routing ladder", "models by tier and task", Boolean(onRoutingLadder)],
-    ["Costs", "leaderboard, cap, savings", Boolean(onCosts)],
-    ["Autonomy", "heartbeat, channels, SOUL, skills", Boolean(onAutonomy)],
-    ["Tasks", "background shells and workers", Boolean(onTasks)],
-    ["Search", "search all code and bot threads", Boolean(onSearch)],
-    ["Voice", "duplex interruptible voice mode", Boolean(onVoice)],
-    ["Voices", "local read-aloud voices", Boolean(onVoices)],
-    ["Import", "pull CLIs, rules, MCP into Iris", Boolean(onImport)],
-    ["Briefing", "workspace summary, diffs and checks", Boolean(onBriefing)],
-    ["Glossary", "what each slash command does", Boolean(onGlossary)],
-    ["Remote access", "reach this PC off the Wi-Fi", Boolean(onRemoteAccess)],
-    ["Release watch", "a GitHub release, celebrated once", Boolean(onReleaseWatch)],
-    ["Permissions", "notifications and background", Boolean(onPermissions)],
-    ["Model", "the model a manual route uses", Boolean(manual)],
-    ["About", "version, changelog, updates, donate", Boolean(onAbout)],
+  const remoteNow = now(remote);
+  return [
+    ["Legs", "agent sources and status", "agents", true, "legs", row("legs", "Legs")],
+    ["Theme", "the colours of the app", "look", true, "theme", row("theme", "Theme", themeName)],
+    ["Model", "the model a manual route uses", "models", Boolean(now(manual)), "model", row("model", "Model", modelName)],
+    ["Model ladder", "75 models by score and cost", "models", Boolean(onLadder), "ladder", row("ladder", "Model ladder")],
+    ["Routing ladder", "models by tier and task", "models", Boolean(onRoutingLadder), "routing-ladder", row("routing-ladder", "Routing ladder")],
+    ["Budget", "monthly cap, cloud cap, quiet hours", "models", Boolean(onBudget), "budget", row("budget", "Budget", costsValue || "Set a cap")],
+    ["Leaderboard", "spend and usage by repo, chat and bot", "models", Boolean(onLeaderboard), "leaderboard", row("leaderboard", "Leaderboard")],
+    ["Autonomy", "heartbeat, channels, SOUL, skills", "agents", Boolean(onAutonomy), "autonomy", row("autonomy", "Autonomy")],
+    ["Cloud mode", "PC host, cloud or auto", "agents", Boolean(onCloudMode), "cloudmode", row("cloudmode", "Cloud mode", cloudModeValue)],
+    ["Import", "pull CLIs, rules, MCP into Iris", "agents", Boolean(onImport), "import", row("import", "Import", importValue || "Scan this PC")],
+    ["Plugins", "enable or disable Iris plugins", "agents", Boolean(onPlugins), "plugins", row("plugins", "Plugins")],
+    ["MCP OAuth", "inspect lazy MCP tools & OAuth PKCE", "agents", Boolean(onMcpOAuth), "mcp-oauth", row("mcp-oauth", "MCP OAuth")],
+    ["Bot Secrets", "per-bot saved credentials", "agents", Boolean(onBotSecrets), "bot-secrets", row("bot-secrets", "Bot Secrets")],
+    ["Bot Memory", "inspect & edit bot memory", "agents", Boolean(onBotMemory), "bot-memory", row("bot-memory", "Bot Memory")],
+    ["My Profile", "personality mirroring & learned context", "agents", Boolean(onUserProfile), "user-profile", row("user-profile", "My Profile")],
+    ["Voices", "local read-aloud voices", "look", Boolean(onVoices), "voices", row("voices", "Voices", voicesValue || "Device voice")],
+    ["Text Size", "accessibility font scaling", "look", Boolean(onTextSize), "text-size", row("text-size", "Text Size")],
+    ["Tasks", "background shell sessions", "tools", Boolean(onTasks), "tasks", row("tasks", "Tasks")],
+    ["Mobile Shell", "run quick commands on host", "tools", Boolean(onMobileShell), "mobile-shell", row("mobile-shell", "Mobile Shell")],
+    ["Quick Capture", "send clipboard or screenshot", "tools", Boolean(onQuickCapture), "quick-capture", row("quick-capture", "Quick Capture")],
+    ["Schedule Builder", "create schedules in natural language", "tools", Boolean(onScheduleBuilder), "schedule-builder", row("schedule-builder", "Schedule Builder")],
+    ["Schedule History", "calendar & past runs", "tools", Boolean(onScheduleHistory), "schedule-history", row("schedule-history", "Schedule History")],
+    ["Workflow Canvas", "visual automation flows", "tools", Boolean(onWorkflowCanvas), "workflow-canvas", row("workflow-canvas", "Workflow Canvas")],
+    ["Search", "find chats by title", "tools", Boolean(onSearch), "search", row("search", "Search")],
+    ["Glossary", "what each slash command does", "tools", Boolean(onGlossary), "glossary", row("glossary", "Glossary")],
+    ["Remote access", "reach this PC off the Wi-Fi", "system", Boolean(onRemoteAccess), "remote", row("remote", "Remote access", remoteNow?.hint || "Checking…")],
+    ["Saved Hosts", "switch between paired PCs", "system", Boolean(onSavedHosts), "saved-hosts", row("saved-hosts", "Saved Hosts")],
+    ["QR Pair", "pair via camera QR code", "system", Boolean(onScanQr), "scan-qr", row("scan-qr", "QR Pair")],
+    ["Connection Doctor", "diagnose host & network health", "system", Boolean(onConnectionDoctor), "conn-doctor", row("conn-doctor", "Connection Doctor")],
+    ["Mesh Status", "inspect Tailscale mesh nodes", "system", Boolean(onMeshStatus), "mesh-status", row("mesh-status", "Mesh Status")],
+    ["Wake-on-LAN", "wake sleeping PC via magic packet", "system", Boolean(onWakeOnLan), "wol", row("wol", "Wake-on-LAN")],
+    ["App Lock", "PIN lock & FLAG_SECURE screenshots", "system", Boolean(onAppLock), "app-lock", row("app-lock", "App Lock")],
+    ["Windows Autostart", "launch Iris Desktop at sign-in", "system", Boolean(onStartWithWindows), "autostart", row("autostart", "Windows Autostart")],
+    ["Audit Log", "download CSV audit trail", "system", Boolean(onAuditExport), "audit-export", row("audit-export", "Audit Log")],
+    ["Permissions", "notifications and background", "system", Boolean(onPermissions), "perms", row("perms", "Permissions")],
+    ["About", "version, changelog, updates, donate", "system", Boolean(onAbout), "about", row("about", "About", aboutValue)],
   ];
-  const lines = guide
-    .filter(([, , shown]) => shown)
-    .map(([name, what]) => `<div class="setLine"><b>${esc(name)}</b> ${esc(what)}</div>`)
-    .join("");
-  openSheet(
-    `<h3>Settings</h3>` +
-      (vpnNote ? `<p class="hint">${esc(vpnNote)}</p>` : "") +
-      `<div class="setGuide">${lines}</div>` +
-      row("legs", "Legs") +
-      row("theme", "Theme", themeName) +
-      (onLadder ? row("ladder", "Model ladder") : "") +
-      (onRoutingLadder ? row("routing-ladder", "Routing ladder") : "") +
-      (onCosts ? row("costs", "Costs", costsValue || "Set a cap") : "") +
-      (onAutonomy ? row("autonomy", "Autonomy") : "") +
-      (onTasks ? row("tasks", "Tasks") : "") +
-      (onSearch ? row("search", "Search") : "") +
-      (onVoice ? row("voice", "Voice") : "") +
-      (onVoices ? row("voices", "Voices", voicesValue || "Device voice") : "") +
-      (onImport ? row("import", "Import", importValue || "Scan this PC") : "") +
-      (onBriefing ? row("briefing", "Workspace briefing") : "") +
-      (onGlossary ? row("glossary", "Glossary") : "") +
-      (onRemoteAccess ? row("remote", "Remote access", remote?.hint || "Checking…") : "") +
-      (onReleaseWatch ? row("release", "Release watch", releaseWatch?.on ? "On · tap to turn off" : "Off · tap to turn on") : "") +
-      (onPermissions ? row("perms", "Permissions") : "") +
-      (manual ? row("model", "Model", modelName) : "") +
-      (onAbout ? row("about", "About", aboutValue) : "") +
-      `${closeButtonHtml()}`,
-  );
+}
+
+/** What each Settings row does. A group's key opens its sub menu. */
+function settingsHandlers(opts) {
+  const o = opts || {};
+  const { onGlossary, onAbout } = o;
+  const handlers = {
+    legs: o.onLegs,
+    model: o.onModel,
+    theme: () => showThemeSheet(now(o.themeId), o.onTheme),
+    ladder: o.onLadder,
+    "routing-ladder": o.onRoutingLadder,
+    budget: o.onBudget,
+    leaderboard: o.onLeaderboard,
+    autonomy: o.onAutonomy,
+    tasks: o.onTasks,
+    search: o.onSearch,
+    voices: o.onVoices,
+    import: o.onImport,
+    glossary: () => onGlossary?.(),
+    perms: o.onPermissions,
+    // The row turns remote access on when it is off, and off when it is on.
+    remote: () => o.onRemoteAccess?.(now(o.remote)?.on !== true),
+    about: onAbout,
+    cloudmode: o.onCloudMode,
+    plugins: o.onPlugins,
+    "mcp-oauth": o.onMcpOAuth,
+    "bot-secrets": o.onBotSecrets,
+    "bot-memory": o.onBotMemory,
+    "user-profile": o.onUserProfile,
+    "text-size": o.onTextSize,
+    "mobile-shell": o.onMobileShell,
+    "quick-capture": o.onQuickCapture,
+    "schedule-builder": o.onScheduleBuilder,
+    "schedule-history": o.onScheduleHistory,
+    "workflow-canvas": o.onWorkflowCanvas,
+    "saved-hosts": o.onSavedHosts,
+    "scan-qr": o.onScanQr,
+    "conn-doctor": o.onConnectionDoctor,
+    "mesh-status": o.onMeshStatus,
+    wol: o.onWakeOnLan,
+    "app-lock": o.onAppLock,
+    autostart: o.onStartWithWindows,
+    "audit-export": o.onAuditExport,
+  };
+  for (const g of SETTINGS_GROUPS) handlers[g.id] = () => showSettingsGroup(g.id, opts);
+  return handlers;
+}
+
+/** Routes taps on the open Settings menu or sub menu. The sheet stays open: the person backs out with Back or Esc (row 74). */
+function bindSettingsTaps(opts) {
   const sheet = document.getElementById("sheet");
   if (!sheet) return;
   sheet.onclick = (ev) => {
     const t = ev.target.closest("[data-act],[data-close]");
     if (!t) return;
     if (t.hasAttribute("data-close")) return closeSheet();
-    const handlers = {
-      legs: onLegs,
-      model: onModel,
-      theme: () => showThemeSheet(themeId, onTheme),
-      ladder: onLadder,
-      "routing-ladder": onRoutingLadder,
-      costs: onCosts,
-      autonomy: onAutonomy,
-      tasks: onTasks,
-      search: onSearch,
-      voice: onVoice,
-      voices: onVoices,
-      import: onImport,
-      briefing: onBriefing,
-      glossary: () => onGlossary?.(),
-      perms: onPermissions,
-      // The row turns remote access on when it is off, and off when it is on.
-      remote: () => onRemoteAccess?.(remote?.on !== true),
-      // The release watch asks GitHub about this PC's repos, so it is a switch the owner turns on (row 52).
-      release: () => onReleaseWatch?.(releaseWatch?.on !== true),
-      about: onAbout,
-    };
-    // The sheet stays open: the person backs out with Back or Esc (row 74).
+    const handlers = settingsHandlers(opts);
     handlers[t.dataset.act]?.();
   };
+}
+
+/** One Settings row: its label, and its value when there is one. */
+const row = (act, label, value = "") => {
+  const text = now(value);
+  return `<button type="button" class="opt setRow" data-act="${act}"><span class="lbl">${esc(label)}</span>${text ? `<span class="val">${esc(text)}</span>` : ""}</button>`;
+};
+
+/** The top Settings menu: one row for each group that has something to show, with a guide line for each. */
+export function showSettingsSheet(opts) {
+  const vpnNote = opts?.vpnNote || null;
+  const groups = SETTINGS_GROUPS.filter((g) => settingsRows(opts).some(([, , group, on]) => group === g.id && on));
+  openSheet(
+    `<h3>Settings</h3>` +
+      (vpnNote ? `<p class="hint">${esc(vpnNote)}</p>` : "") +
+      `<div class="setGuide">${groups.map((g) => `<div class="setLine"><b>${esc(g.label)}</b> ${esc(g.hint)}</div>`).join("")}</div>` +
+      groups.map((g) => row(g.id, g.label)).join("") +
+      closeButtonHtml(),
+    { key: "settings", redraw: () => showSettingsSheet(opts) },
+  );
+  bindSettingsTaps(opts);
+}
+
+/** One group as a sub menu: a guide line for each row it shows, then the rows. Back returns to the top menu. */
+export function showSettingsGroup(groupId, opts) {
+  const group = SETTINGS_GROUPS.find((g) => g.id === groupId);
+  if (!group) return;
+  const rows = settingsRows(opts).filter(([, , g, on]) => g === groupId && on);
+  const guide = rows.map(([name, what]) => `<div class="setLine"><b>${esc(name)}</b> ${esc(what)}</div>`).join("");
+  openSheet(
+    `<h3>${esc(group.label)}</h3><div class="setGuide">${guide}</div>` +
+      rows.map(([, , , , , html]) => html).join("") +
+      closeButtonHtml(),
+    { key: `settings-${groupId}`, redraw: () => showSettingsGroup(groupId, opts) },
+  );
+  bindSettingsTaps(opts);
 }
 
 /** The approval ladder for the chosen leg. Each rung shows what that leg cannot ask about. */
@@ -143,7 +226,10 @@ export function showApprovalSheet(current, leg, onPick) {
         `<button type="button" class="opt${r.on ? " on" : ""}" data-level="${r.level}" ${stacked}><span class="lbl" style="flex:none">${esc(r.label)}${r.on ? " ✓" : ""}</span><span class="hint" style="display:block;margin-top:4px">${esc(r.hint)}</span>${r.limit ? `<span class="hint" style="display:block;margin-top:4px">${esc(r.limit)}</span>` : ""}</button>`,
     )
     .join("");
-  openSheet(`<h3>Approvals</h3>${note}${rows}${closeButtonHtml()}`);
+  openSheet(`<h3>Approvals</h3>${note}${rows}${closeButtonHtml()}`, {
+    key: "approvals",
+    redraw: () => showApprovalSheet(current, leg, onPick),
+  });
   const sheet = document.getElementById("sheet");
   if (!sheet) return;
   sheet.onclick = (ev) => {
@@ -169,7 +255,10 @@ export function showSendModeSheet(current, onPick) {
         `<button type="button" class="opt${id === current ? " on" : ""}" data-mode="${id}"><span class="lbl">${esc(m.label)}${id === current ? " ✓" : ""}</span><span class="hint">${esc(m.hint)}</span></button>`,
     )
     .join("");
-  openSheet(`<h3>While the agent is running</h3>${rows}${closeButtonHtml()}`);
+  openSheet(`<h3>While the agent is running</h3>${rows}${closeButtonHtml()}`, {
+    key: "send-mode",
+    redraw: () => showSendModeSheet(current, onPick),
+  });
   const sheet = document.getElementById("sheet");
   if (!sheet) return;
   sheet.onclick = (ev) => {
@@ -186,6 +275,10 @@ export function showSendModeSheet(current, onPick) {
 export const THEMES = {
   cyberpunk: { label: "Cyberpunk", hint: "Neon blue and purple, yellow accents, monospace everywhere." },
   hacker: { label: "Hacker", hint: "Green on black, the live-feed terminal look." },
+  "high-contrast": {
+    label: "High Contrast (B&W)",
+    hint: "Pure black & white, crisp borders, and high-legibility font for accessibility.",
+  },
   professional: { label: "Professional", hint: "Plain dark, the VS Code palette, no glow." },
 };
 
@@ -196,7 +289,10 @@ export function showThemeSheet(current, onPick) {
         `<button type="button" class="opt${id === current ? " on" : ""}" data-theme-pick="${id}"><span class="lbl">${esc(t.label)}${id === current ? " ✓" : ""}</span><span class="hint">${esc(t.hint)}</span></button>`,
     )
     .join("");
-  openSheet(`<h3>Theme</h3>${rows}${closeButtonHtml()}`);
+  openSheet(`<h3>Theme</h3>${rows}${closeButtonHtml()}`, {
+    key: "theme",
+    redraw: () => showThemeSheet(current, onPick),
+  });
   const sheet = document.getElementById("sheet");
   if (!sheet) return;
   sheet.onclick = (ev) => {
@@ -206,5 +302,50 @@ export function showThemeSheet(current, onPick) {
     void playHaptic(hapticKindFor("select"));
     onPick?.(t.dataset.themePick);
     showThemeSheet(t.dataset.themePick, onPick);
+  };
+}
+
+/**
+ * Cloud mode picker. Entering Cloud or Auto from Local asks first, because those modes spend cloud provider tokens.
+ * `onPick(mode)` runs only once the mode is confirmed (or needs no confirmation).
+ */
+export function showCloudModeSheet(current, onPick, confirmEveryTime = false, syncOpts = null) {
+  const rows = CLOUD_MODES.map(
+    (m) =>
+      `<button type="button" class="opt${m.id === current ? " on" : ""}" data-mode="${m.id}" style="flex-direction:column;align-items:stretch;text-align:left"><span class="lbl" style="flex:none">${esc(m.label)}${m.id === current ? " ✓" : ""}</span><span class="hint" style="display:block;margin-top:4px">${esc(m.hint)}</span></button>`,
+  ).join("");
+  const syncRow = syncOpts
+    ? `<button type="button" class="opt${syncOpts.enabled ? " on" : ""}" data-sync-keys="1" style="margin-top:8px;flex-direction:column;align-items:stretch;text-align:left"><span class="lbl" style="flex:none">Sync cloud keys to this device (${syncOpts.enabled ? "On ✓" : "Off"})</span><span class="hint" style="display:block;margin-top:4px">Keeps a local copy of PC provider keys so Cloud/Auto chat works offline and syncs back on reconnect (${syncOpts.keyCount || 0} synced).</span></button>`
+    : "";
+  openSheet(`<h3>Cloud mode</h3><p class="hint">Where coding and chat work runs. Local never uses cloud agents or cloud APIs.</p>${rows}${syncRow}${closeButtonHtml()}`, {
+    key: "cloudmode",
+    redraw: () => showCloudModeSheet(current, onPick, confirmEveryTime, syncOpts),
+  });
+  const sheet = document.getElementById("sheet");
+  if (!sheet) return;
+  sheet.onclick = (ev) => {
+    const t = ev.target.closest("[data-mode],[data-confirm],[data-close],[data-sync-keys]");
+    if (!t) return;
+    if (t.hasAttribute("data-close")) return closeSheet();
+    if (t.hasAttribute("data-sync-keys") && syncOpts?.onToggle) {
+      const nextSync = syncOpts.onToggle();
+      return showCloudModeSheet(current, onPick, confirmEveryTime, { ...syncOpts, ...nextSync });
+    }
+    if (t.dataset.confirm === "no") return showCloudModeSheet(current, onPick, confirmEveryTime, syncOpts);
+    if (t.dataset.confirm === "yes") {
+      onPick?.(t.dataset.target);
+      return showCloudModeSheet(t.dataset.target, onPick, confirmEveryTime, syncOpts);
+    }
+    const next = t.dataset.mode;
+    if (needsCloudConfirm(current, next, confirmEveryTime)) {
+      openSheet(
+        `<h3>Turn on ${esc(CLOUD_MODES.find((m) => m.id === next).label)} mode?</h3><p class="hint">Cloud and Auto spend your cloud provider tokens. Each turn bills your cloud accounts, not the PC host.</p><button type="button" class="opt on" data-confirm="yes" data-target="${next}">Turn on</button><button type="button" class="opt" data-confirm="no">Keep ${esc(CLOUD_MODES.find((m) => m.id === current).label)}</button>`,
+        { key: "cloudmode-confirm", redraw: () => showCloudModeSheet(current, onPick, confirmEveryTime, syncOpts) },
+      );
+      return;
+    }
+    void playHaptic(hapticKindFor("select"));
+    onPick?.(next);
+    showCloudModeSheet(next, onPick, confirmEveryTime, syncOpts);
   };
 }

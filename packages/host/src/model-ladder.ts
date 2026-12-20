@@ -1,5 +1,6 @@
 import type { PoolPrivacy } from "@iris/protocol";
 import { buildPoolLadderModels, formatPoolLabel } from "./pool-models.js";
+import { findLocalCatalogEntry } from "./local-llm-catalog.js";
 import { aaPriceOf, aaStaticScoreOf, tierForModel } from "./aa-tier.js";
 import { aaScoreOf, type AaScores } from "./aa-order.js";
 
@@ -7,9 +8,9 @@ import { aaScoreOf, type AaScores } from "./aa-order.js";
 
 export type LadderModel = {
   id: string;
-  leg: "cursor" | "antigravity" | "claude" | "pool" | "grok";
-  /** The tier, from the model's AA output price (see aa-tier.ts). CursorBench plays no part. */
-  level: "expensive" | "balanced" | "savings";
+  leg: "cursor" | "antigravity" | "claude" | "pool" | "grok" | "ollama";
+  /** The tier, from the model's AA output price (see aa-tier.ts) or "free" for local models. */
+  level: "free" | "expensive" | "balanced" | "savings";
   label: string;
   quota: string;
   effort?: string;
@@ -183,7 +184,7 @@ const ROWS: Omit<LadderModel, "remainingPct" | "level" | "score">[] = [
   },
 ];
 
-const LEVELS = ["expensive", "balanced", "savings"] as const;
+const LEVELS = ["expensive", "balanced", "savings", "free"] as const;
 
 export type Quota = {
   cursorLeft: number | null;
@@ -196,6 +197,10 @@ export type Quota = {
   poolLeft?: number | null;
   poolModel?: string | null;
   poolModels?: string[];
+  /** Installed local Ollama / HF GGUF tags (at $0/M on the frontier ladder). */
+  ollamaModels?: string[];
+  /** Feasible uninstalled local models with AA scores, shown on the Routing Ladder as downloadable. */
+  ollamaAvailableModels?: string[];
   /** OpenRouter's retention setting, shown on its models in the picker. */
   poolPrivacy?: PoolPrivacy | undefined;
   /** Models on credit hold, with the minutes until each is tried again. */
@@ -251,6 +256,46 @@ export function ladderInventory(q: Quota): LadderModel[] {
       }),
     );
   }
+  const seenOllama = new Set<string>();
+  for (const rawTag of q.ollamaModels ?? []) {
+    const tag = rawTag.trim();
+    if (!tag) continue;
+    const cat = findLocalCatalogEntry(tag);
+    const id = tag.startsWith("ollama:") ? tag : `ollama:${tag}`;
+    seenOllama.add(id.toLowerCase());
+    const label = `Local · ${cat ? cat.label : tag.replace(/^hf\.co\/[^/]+\//i, "")}`;
+    const held = q.creditsOut?.[id];
+    const score = aaStaticScoreOf({ id, label });
+    base.push({
+      id,
+      leg: "ollama",
+      level: "free",
+      label,
+      quota: "ollama",
+      ...(score === undefined ? {} : { score }),
+      remainingPct: held !== undefined ? 0 : 100,
+      ...(held === undefined ? {} : { heldMinutes: held }),
+    });
+  }
+  for (const rawTag of q.ollamaAvailableModels ?? []) {
+    const tag = rawTag.trim();
+    if (!tag) continue;
+    const id = tag.startsWith("ollama:") ? tag : `ollama:${tag}`;
+    if (seenOllama.has(id.toLowerCase())) continue;
+    seenOllama.add(id.toLowerCase());
+    const cat = findLocalCatalogEntry(tag);
+    const label = `Local · ${cat ? cat.label : tag.replace(/^hf\.co\/[^/]+\//i, "")}`;
+    const score = aaStaticScoreOf({ id, label });
+    base.push({
+      id,
+      leg: "ollama",
+      level: "free",
+      label,
+      quota: "ollama",
+      ...(score === undefined ? {} : { score }),
+      remainingPct: 0,
+    });
+  }
   return base;
 }
 
@@ -258,6 +303,18 @@ export function findLadderModel(id: string, q: Quota): LadderModel {
   const inv = ladderInventory(q);
   const hit = inv.find((m) => m.id === id);
   if (hit) return hit;
+  if (id.startsWith("ollama:")) {
+    const tag = id.slice("ollama:".length);
+    const cat = findLocalCatalogEntry(tag);
+    return {
+      id,
+      leg: "ollama",
+      level: "free",
+      label: `Local · ${cat ? cat.label : tag}`,
+      quota: "ollama",
+      remainingPct: 100,
+    };
+  }
   if (id.startsWith("pool:")) {
     return {
       id,
@@ -271,7 +328,7 @@ export function findLadderModel(id: string, q: Quota): LadderModel {
   return inv.find((m) => m.id === "grok-4.7:medium")!;
 }
 
-function levelIndex(level: string): number {
+export function levelIndex(level: string): number {
   const i = LEVELS.indexOf(level as (typeof LEVELS)[number]);
   return i < 0 ? LEVELS.length - 1 : i;
 }

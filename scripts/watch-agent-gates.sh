@@ -99,7 +99,7 @@ resolve_scope() {
   fi
   if [ "$SCOPE" != "auto" ]; then
     GATE_MODE="full"
-    GATE_STACKS=""
+    GATE_STACKS="$($PY -c "import sys; sys.path.insert(0,'$ROOT/scripts/lib'); from local_resources import discover_stacks; from pathlib import Path; print(','.join(discover_stacks(Path('$ROOT'))) or 'none')" 2>/dev/null || echo '')"
     GATE_REASON="scope-${SCOPE}"
     unset FEATURE_GATE_ONLY || true
     return 0

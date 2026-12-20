@@ -119,3 +119,5 @@ apps/phone/www/pair-code.json
 
 # Chat mirror (readable copy of Claude Code sessions; may contain pasted secrets)
 .agent/chat-mirror/
+# generated icon options (not committed)
+out/

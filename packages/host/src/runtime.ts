@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { homedir, networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { LanDiscovery, RelayServer } from "@iris/relay-core";
@@ -14,9 +15,14 @@ import { createRemoteAccess, type RemoteAccess } from "./remote-access.js";
 import { createGistPublisher } from "./tunnel-publish.js";
 import { startUiOtaServer } from "./ui-ota.js";
 
+function isVirtualInterface(name: string): boolean {
+  return /vethernet|wsl|hyper-v|docker|vmware|virtualbox|vbox/i.test(name);
+}
+
 export function lanIpv4(): string {
   const nets = networkInterfaces();
-  for (const entries of Object.values(nets)) {
+  for (const [iface, entries] of Object.entries(nets)) {
+    if (isVirtualInterface(iface)) continue;
     for (const e of entries ?? []) {
       if (e.family === "IPv4" && !e.internal && isLanCandidate(e.address)) return e.address;
     }
@@ -64,7 +70,8 @@ export function listTransportRungs(
   opts: RungOpts = {},
 ): TransportRung[] {
   const rungs: TransportRung[] = [{ rung: "loopback", ws: `ws://127.0.0.1:${port}` }];
-  for (const entries of Object.values(opts.interfaces ?? networkInterfaces())) {
+  for (const [iface, entries] of Object.entries(opts.interfaces ?? networkInterfaces())) {
+    if (isVirtualInterface(iface)) continue;
     for (const e of entries ?? []) {
       if (e.family !== "IPv4" || e.internal || !isLanCandidate(e.address)) continue;
       const ws = `ws://${e.address}:${port}`;
@@ -175,7 +182,11 @@ export async function startHostRuntime(
   void startUiOtaServer(8787).catch(() => null);
   // The relay is listening now, so a tunnel that is saved as on can forward to it.
   remoteAccess.resume();
-  releaseWatch.resume();
+  if (!existsSync(join(home, "release-watch.json"))) {
+    void releaseWatch.set(true);
+  } else {
+    releaseWatch.resume();
+  }
   // The video memory probe is refreshed in the background, so the Images tab reads this start's card. Never waited on.
   void refreshHardwareCache(imageHostDir(undefined), () =>
     probeHardware({ run: defaultRunner }),

@@ -329,7 +329,7 @@ def _svg_fill_to_android_vector(mark_svg: str) -> str:
             primary = path.group(1)
             d = path.group(2)
         else:
-            d = "M16 40 L32 16 L48 40 Z"
+            raise ValueError("logo-mark.svg has no filled path; refusing to write the old triangle mark")
     else:
         d = path.group(1)
         primary = path.group(2)

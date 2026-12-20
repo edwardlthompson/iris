@@ -24,6 +24,8 @@ export interface ClaudeUsageReading extends ClaudeUsageSnapshot {
 }
 
 const USAGE_TTL_MS = 60_000;
+/** A kept reading shows as stale only once it is this old. The live request runs about once a minute, so one slow or failed request does not flip the dial. */
+export const USAGE_STALE_MS = 5 * 60_000;
 /** The version the usage request sends when the installed CLI cannot be read. Kept at the latest release. */
 export const FALLBACK_CLAUDE_CODE_VERSION = "2.1.337";
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T/;
@@ -236,6 +238,16 @@ export function refreshUsageUserAgent(): Promise<string> {
 }
 
 /**
+ * The last Claude usage reading, with no network call: the one in memory, or the one saved on disk across a restart.
+ * Marked stale only once it is five minutes old (USAGE_STALE_MS), so one slow or failed refresh does not flip the dial.
+ * Use `claudeOauthUsage()` to refresh it.
+ */
+export function cachedClaudeUsage(now = Date.now()): ClaudeUsageReading | null {
+  const kept = memCache ?? readDiskCache();
+  return kept ? { ...kept, stale: now - kept.fetchedAt >= USAGE_STALE_MS } : null;
+}
+
+/**
  * A usage ping: re-read the installed CLI version, then force one live usage request with that version.
  * Returns the fresh reading, or the last reading marked stale when the live request fails.
  */
@@ -247,7 +259,7 @@ export async function pingClaudeUsage(): Promise<ClaudeUsageReading | null> {
 /**
  * The plan's remaining allowance, read with Claude Code's OAuth login. Throttled to one request a minute.
  * When the live request fails, the last reading (kept in memory, or on disk across a restart) is returned
- * marked stale, with its time, so the meter shows its age rather than a number that looks current.
+ * marked stale once it is five minutes old, with its time, so the meter shows its age rather than a number that looks current.
  * The login is never refreshed here, and the credentials file is never written.
  * `force` skips the minute throttle so a manual refresh always hits the live endpoint.
  */
@@ -267,7 +279,7 @@ export async function claudeOauthUsage(opts?: {
           return { ...fresh, stale: false };
         }
         const kept = memCache ?? readDiskCache();
-        return kept ? { ...kept, stale: true } : null;
+        return kept ? { ...kept, stale: Date.now() - kept.fetchedAt >= USAGE_STALE_MS } : null;
       })
       .finally(() => {
         inflight = null;

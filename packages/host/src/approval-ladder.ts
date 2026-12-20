@@ -63,6 +63,7 @@ const BOT_TOOL_KINDS = new Map<string, ToolKind>([
   ["grep_search", "search"],
   ["find_symbol", "search"],
   ["edit_file", "edit"],
+  ["ast_rewrite", "edit"],
   ["write_file", "edit"],
   ["propose_patch", "edit"],
   ["create_document", "edit"],
@@ -84,7 +85,33 @@ const BOT_TOOL_KINDS = new Map<string, ToolKind>([
   ["github_items", "read"],
   ["mail_draft", "edit"],
   ["calendar_add_event", "other"],
+  // A GitHub comment or a new PR is visible to others, so it asks at Ask and Auto (BUILD_PLAN #7).
+  ["github_comment", "other"],
+  ["github_pr_create", "other"],
+  ["linear_issues", "read"],
+  ["linear_create_issue", "other"],
+  ["linear_comment", "other"],
+  ["notion_search", "read"],
+  ["notion_read_page", "read"],
+  ["notion_append_page", "other"],
+  ["mcp_http_list_tools", "read"],
+  ["mcp_http_call", "other"],
+  ["connector_read", "read"],
+  ["connector_list", "read"],
+  ["connector_send", "other"],
+  ["connector_draft", "edit"],
+  ["connector_create", "other"],
+  ["connector_delete", "delete"],
 ]);
+
+/** Per-action connector approval classification (B-056): reads run at Ask, drafts are edits, sends/mutations ask at Auto & Ask. */
+export function connectorActionApprovalKind(action: string): ToolKind {
+  const a = String(action || "").toLowerCase();
+  if (/^(read|list|search|get|fetch)/.test(a)) return "read";
+  if (/^(draft|update|edit)/.test(a)) return "edit";
+  if (/^(delete|remove)/.test(a)) return "delete";
+  return "other";
+}
 
 /** The tool kind of one bot tool, by name. A name the map does not know counts as other. */
 export function botToolKind(name: string | undefined | null): ToolKind {

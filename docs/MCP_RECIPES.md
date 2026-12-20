@@ -6,6 +6,7 @@ Copy examples into gitignored `.cursor/mcp.json` only after you choose servers. 
 
 - Never use unpinned `npx -y <package>` — always `@exact.version` (malware lure: [GHSA-72xc-q3v8-7grp](https://github.com/advisories/GHSA-72xc-q3v8-7grp)).
 - Do **not** install `mcp-server-github` or `@modelcontextprotocol/server-github` (deprecated / malware advisories). Use the official Docker image `ghcr.io/github/github-mcp-server:<tag>`.
+- Do **not** install `zotero-mcp-server` (`0.18.1` / `0.18.2`, [MAL-2026-21771](https://www.stepsecurity.io/blog/)): those releases were compromised via a hijacked maintainer workflow and dropped macOS/Windows implants on startup, despite valid PyPI provenance.
 - Keep pins in [`.cursor/mcp-allowlist.json`](../.cursor/mcp-allowlist.json) (`packages`, `images`, `banned`) in sync with the example files. Gate: `scripts/check-mcp-allowlist.sh`.
 
 ## FOSS baseline
@@ -33,9 +34,9 @@ Activation: [`CURSOR_INTEGRATIONS.md`](CURSOR_INTEGRATIONS.md). Requires Docker 
 
 | Package | Registry | Minimum pin | Advisories |
 |---------|----------|-------------|------------|
-| `@modelcontextprotocol/server-filesystem` | npm | `2.4.2` | [v2.7.0](https://github.com/modelcontextprotocol/servers/releases/tag/v2.7.0) (5 advisories, including `--read-only-dir` bypasses) + [v2.4.1](https://github.com/modelcontextprotocol/servers/releases/tag/v2.6.0) (Windows directory checks) + [v2.4.0](https://github.com/modelcontextprotocol/servers/releases/tag/v2.4.0) + [v2.5.0](https://github.com/modelcontextprotocol/servers/releases/tag/v2.5.0) |
-| `mcp-server-git` | PyPI | `2026.12.5` | [v2.7.0](https://github.com/modelcontextprotocol/servers/releases/tag/v2.7.0) (20 advisories, 5 critical) + [v2.6.0](https://github.com/modelcontextprotocol/servers/releases/tag/v2.6.0) (six more holes) + the earlier fixes |
-| `mcp-server-fetch` | PyPI | `2026.12.5` | [v2.7.0](https://github.com/modelcontextprotocol/servers/releases/tag/v2.7.0) (4 advisories: two memory blowups, a 16-minute hang, and robots.txt ignored when it starts with a UTF-8 BOM) + [v2.4.0](https://github.com/modelcontextprotocol/servers/releases/tag/v2.4.0) (SSRF/robots) + later fetch pins |
+| `@modelcontextprotocol/server-filesystem` | npm | `2.4.3` | [v2.7.0](https://github.com/modelcontextprotocol/servers/releases/tag/v2.7.0) (5 advisories, including `--read-only-dir` bypasses) + [v2.4.1](https://github.com/modelcontextprotocol/servers/releases/tag/v2.6.0) (Windows directory checks) + [v2.4.0](https://github.com/modelcontextprotocol/servers/releases/tag/v2.4.0) + [v2.5.0](https://github.com/modelcontextprotocol/servers/releases/tag/v2.5.0) |
+| `mcp-server-git` | PyPI | `2026.12.11` | [v2.7.0](https://github.com/modelcontextprotocol/servers/releases/tag/v2.7.0) (20 advisories, 5 critical) + [v2.6.0](https://github.com/modelcontextprotocol/servers/releases/tag/v2.6.0) (six more holes) + the earlier fixes |
+| `mcp-server-fetch` | PyPI | `2026.12.11` | [v2.7.0](https://github.com/modelcontextprotocol/servers/releases/tag/v2.7.0) (4 advisories: two memory blowups, a 16-minute hang, and robots.txt ignored when it starts with a UTF-8 BOM) + [v2.4.0](https://github.com/modelcontextprotocol/servers/releases/tag/v2.4.0) (SSRF/robots) + later fetch pins |
 | `@modelcontextprotocol/server-everything` | npm | `2.4.1` | [v2.7.0](https://github.com/modelcontextprotocol/servers/releases/tag/v2.7.0) (1 advisory: gzip memory DoS) + [v2.5.0](https://github.com/modelcontextprotocol/servers/releases/tag/v2.5.0) (NAT64) |
 
 Opt-in snippets (not on the FOSS allowlist — add only after review):
@@ -44,15 +45,15 @@ Opt-in snippets (not on the FOSS allowlist — add only after review):
 {
   "filesystem": {
     "command": "npx",
-    "args": ["-y", "@modelcontextprotocol/server-filesystem@2.4.2", "/absolute/allowed/dir"]
+    "args": ["-y", "@modelcontextprotocol/server-filesystem@2.4.3", "/absolute/allowed/dir"]
   },
   "git": {
     "command": "uvx",
-    "args": ["mcp-server-git==2026.12.5"]
+    "args": ["mcp-server-git==2026.12.11"]
   },
   "fetch": {
     "command": "uvx",
-    "args": ["mcp-server-fetch==2026.12.5"]
+    "args": ["mcp-server-fetch==2026.12.11"]
   }
 }
 ```
@@ -62,7 +63,7 @@ Opt-in snippets (not on the FOSS allowlist — add only after review):
 Add a pinned server with `claude mcp add-json` (same pin policy as above), for example:
 
 ```bash
-claude mcp add-json filesystem '{"command":"npx","args":["-y","@modelcontextprotocol/server-filesystem@2.4.2","/absolute/allowed/dir"]}'
+claude mcp add-json filesystem '{"command":"npx","args":["-y","@modelcontextprotocol/server-filesystem@2.4.3","/absolute/allowed/dir"]}'
 ```
 
 Project `.mcp.json` edits need Claude Code 2.1.327 or later. Earlier versions ignore the project file.

@@ -1,9 +1,20 @@
+import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { probePoolStatus, readPoolMasterKey, runPoolTurn } from "./pool-runtime.js";
+import { runWithEditOtherRepos } from "./repo-access.js";
+import { setLockedRepo } from "./workspace-lock.js";
 
 // The live Venice inventory is a network call. Tests set the balance they want here instead of reaching Venice.
 const venice = vi.hoisted(() => ({ live: null as null | Record<string, unknown> }));
@@ -33,7 +44,9 @@ afterEach(() => {
   else process.env.LITELLM_MASTER_KEY = savedKey;
   if (savedVeniceKey === undefined) delete process.env.VENICE_API_KEY;
   else process.env.VENICE_API_KEY = savedVeniceKey;
-  while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true });
+  // Windows can hold a file in the temp folder for a moment after a test ends; retry instead of failing the test on EPERM.
+  while (dirs.length)
+    rmSync(dirs.pop()!, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 describe("pool-runtime", () => {
@@ -292,6 +305,102 @@ describe("pool-runtime", () => {
     }
   });
 
+  it("edits another local repo only when the bot may edit other repos", async () => {
+    const base = realpathSync(mkdtempSync(join(tmpdir(), "iris-pool-xrepo-")));
+    dirs.push(base);
+    const irisHome = join(base, ".iris");
+    const mainRepo = join(base, "Iris");
+    const argusRepo = join(base, "Argus");
+    mkdirSync(irisHome, { recursive: true });
+    mkdirSync(mainRepo, { recursive: true });
+    mkdirSync(argusRepo, { recursive: true });
+    execFileSync("git", ["init"], { cwd: mainRepo, windowsHide: true });
+    execFileSync("git", ["init"], { cwd: argusRepo, windowsHide: true });
+    process.env.IRIS_HOME = irisHome;
+    setLockedRepo(mainRepo);
+    writeFileSync(join(irisHome, "litellm.env"), "LITELLM_MASTER_KEY=sk-iris-xrepo\n");
+
+    // The first reply asks to edit Argus. The second, sent after the tool result, ends the turn.
+    const requests: string[] = [];
+    const srv = createServer((req, res) => {
+      res.setHeader("connection", "close");
+      if (req.url === "/v1/models") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ data: [{ id: "venice/claude-sonnet-5-5" }] }));
+        return;
+      }
+      if (req.url === "/v1/chat/completions") {
+        let body = "";
+        req.on("data", (chunk) => {
+          body += chunk;
+        });
+        req.on("end", () => {
+          requests.push(body);
+          const message =
+            requests.length === 1
+              ? {
+                  tool_calls: [
+                    {
+                      id: "x1",
+                      type: "function",
+                      function: {
+                        name: "edit_file",
+                        arguments: JSON.stringify({
+                          path: "app.ts",
+                          repo: "Argus",
+                          target: "export const broken = true;",
+                          replacement: "export const broken = false;",
+                        }),
+                      },
+                    },
+                  ],
+                }
+              : { content: "Done." };
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(JSON.stringify({ model: "venice/claude-sonnet-5-5", choices: [{ message }] }));
+        });
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", () => resolve()));
+    const port = (srv.address() as { port: number }).port;
+    try {
+      writeFileSync(
+        join(irisHome, "pool.json"),
+        JSON.stringify({
+          enabled: true,
+          proxyUrl: `http://127.0.0.1:${port}`,
+          monthlyCapUsd: 10,
+          defaultModel: "venice/claude-sonnet-5-5",
+        }),
+      );
+      await probePoolStatus({ fresh: true });
+
+      // Allowed: the edit lands in Argus, and the locked repo is untouched.
+      writeFileSync(join(argusRepo, "app.ts"), "export const broken = true;\n");
+      requests.length = 0;
+      await runWithEditOtherRepos(true, () =>
+        runPoolTurn("Fix broken in Argus app.ts", "pool:venice/claude-sonnet-5-5", { turbo: true }),
+      );
+      expect(readFileSync(join(argusRepo, "app.ts"), "utf8")).toContain("broken = false");
+      expect(existsSync(join(mainRepo, "app.ts"))).toBe(false);
+
+      // Not allowed: the same edit is refused, and Argus keeps its text.
+      writeFileSync(join(argusRepo, "app.ts"), "export const broken = true;\n");
+      requests.length = 0;
+      await runWithEditOtherRepos(false, () =>
+        runPoolTurn("Fix broken in Argus app.ts", "pool:venice/claude-sonnet-5-5", { turbo: true }),
+      );
+      expect(readFileSync(join(argusRepo, "app.ts"), "utf8")).toContain("broken = true");
+      expect(requests[1]).toContain("Permission denied: editing");
+    } finally {
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+    }
+  }, 60_000);
+
   it("allows Venice turns when local monthlyCapUsd is exceeded because Venice is balance-based", async () => {
     const root = mkdtempSync(join(tmpdir(), "iris-pool-venice-"));
     dirs.push(root);
@@ -350,6 +459,62 @@ describe("pool-runtime", () => {
       const out = await runPoolTurn("hi", "pool:venice/claude-sonnet-5-5", { cwd: root });
       expect(out.text).toBe("venice ok");
       venice.live = null;
+    } finally {
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+    }
+  });
+
+  it("rejects a coding turn that hallucinates completion with zero tool calls", async () => {
+    const root = mkdtempSync(join(tmpdir(), "iris-pool-notools-"));
+    dirs.push(root);
+    process.env.IRIS_HOME = root;
+    let hits = 0;
+    const srv = createServer((req, res) => {
+      req.resume();
+      if (req.url === "/v1/models") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ data: [{ id: "venice/test" }] }));
+        return;
+      }
+      if (req.url === "/v1/chat/completions") {
+        hits += 1;
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            model: "venice/test",
+            choices: [
+              {
+                message: {
+                  content: "Sprint 84 complete. Created fixture files and BUILD SUCCESSFUL.",
+                },
+                finish_reason: "stop",
+              },
+            ],
+            usage: { prompt_tokens: 10, completion_tokens: 12 },
+          }),
+        );
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", () => resolve()));
+    const port = (srv.address() as { port: number }).port;
+    try {
+      writeFileSync(join(root, "litellm.env"), "LITELLM_MASTER_KEY=sk-iris-t\n");
+      writeFileSync(
+        join(root, "pool.json"),
+        JSON.stringify({
+          enabled: true,
+          proxyUrl: `http://127.0.0.1:${port}`,
+          monthlyCapUsd: 5,
+          defaultModel: "venice/test",
+        }),
+      );
+      await expect(
+        runPoolTurn("Complete all of Sprint 84 on the build plan.", "pool:venice/test", { cwd: root }),
+      ).rejects.toThrow(/without executing any tools/i);
+      expect(hits).toBe(2);
     } finally {
       await new Promise<void>((resolve) => srv.close(() => resolve()));
     }

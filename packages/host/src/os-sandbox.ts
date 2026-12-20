@@ -1,0 +1,161 @@
+import { spawn } from "node:child_process";
+import { resolve } from "node:path";
+
+const DEFAULT_MEMORY_MB = 2048;
+
+/**
+ * Builds a PowerShell script that creates a Windows Job Object with:
+ *  - `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` (0x2000) so the entire process tree dies when the job closes
+ *  - `JOB_OBJECT_LIMIT_JOB_MEMORY` (0x0200) to cap total committed memory across the job
+ * then starts `cmd.exe /d /s /c <command>`, assigns it to the job, waits, and propagates its exit code.
+ */
+export function buildWindowsJobWrapperScript(command: string, maxMemoryMb = DEFAULT_MEMORY_MB): string {
+  const bytes = Math.max(128, Math.floor(maxMemoryMb)) * 1024 * 1024;
+  const encodedCmd = Buffer.from(command, "utf8").toString("base64");
+  return `
+$ErrorActionPreference = 'Stop'
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class IrisJob {
+  [StructLayout(LayoutKind.Sequential)]
+  public struct IO_COUNTERS { public ulong ReadOperationCount, WriteOperationCount, OtherOperationCount, ReadTransferCount, WriteTransferCount, OtherTransferCount; }
+  [StructLayout(LayoutKind.Sequential)]
+  public struct JOBOBJECT_BASIC_LIMIT_INFORMATION {
+    public long PerProcessUserTimeLimit, PerJobUserTimeLimit;
+    public uint LimitFlags;
+    public UIntPtr MinimumWorkingSetSize, MaximumWorkingSetSize;
+    public uint ActiveProcessLimit;
+    public UIntPtr Affinity;
+    public uint PriorityClass, SchedulingClass;
+  }
+  [StructLayout(LayoutKind.Sequential)]
+  public struct JOBOBJECT_EXTENDED_LIMIT_INFORMATION {
+    public JOBOBJECT_BASIC_LIMIT_INFORMATION BasicLimitInformation;
+    public IO_COUNTERS IoInfo;
+    public UIntPtr ProcessMemoryLimit, JobMemoryLimit, PeakProcessMemoryUsed, PeakJobMemoryUsed;
+  }
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+  public static extern IntPtr CreateJobObjectW(IntPtr lpJobAttributes, string lpName);
+  [DllImport("kernel32.dll", SetLastError = true)]
+  public static extern bool SetInformationJobObject(IntPtr hJob, int infoClass, ref JOBOBJECT_EXTENDED_LIMIT_INFORMATION info, uint len);
+  [DllImport("kernel32.dll", SetLastError = true)]
+  public static extern bool AssignProcessToJobObject(IntPtr hJob, IntPtr hProcess);
+  [DllImport("kernel32.dll", SetLastError = true)]
+  public static extern bool CloseHandle(IntPtr hObject);
+}
+"@
+$job = [IrisJob]::CreateJobObjectW([IntPtr]::Zero, $null)
+if ($job -eq [IntPtr]::Zero) { throw "CreateJobObjectW failed" }
+$info = New-Object IrisJob+JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+$info.BasicLimitInformation.LimitFlags = 0x2200
+$info.JobMemoryLimit = [UIntPtr]::new([uint64]${bytes})
+$len = [uint32][System.Runtime.InteropServices.Marshal]::SizeOf($info)
+[void][IrisJob]::SetInformationJobObject($job, 9, [ref]$info, $len)
+$cmdText = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${encodedCmd}'))
+$psi = New-Object System.Diagnostics.ProcessStartInfo
+$psi.FileName = 'cmd.exe'
+$psi.Arguments = '/d /s /c ' + $cmdText
+$psi.UseShellExecute = $false
+$psi.RedirectStandardOutput = $true
+$psi.RedirectStandardError = $true
+$p = [System.Diagnostics.Process]::Start($psi)
+[void][IrisJob]::AssignProcessToJobObject($job, $p.Handle)
+$outTask = $p.StandardOutput.ReadToEndAsync()
+$errTask = $p.StandardError.ReadToEndAsync()
+$p.WaitForExit()
+[Console]::Out.Write($outTask.Result)
+[Console]::Error.Write($errTask.Result)
+$code = $p.ExitCode
+[void][IrisJob]::CloseHandle($job)
+exit $code
+`.trim();
+}
+
+/**
+ * Runs a command inside an OS-level sandbox:
+ * - Windows: Win32 Job Object (`KILL_ON_JOB_CLOSE` + `JOB_MEMORY` limit)
+ * - POSIX: `ulimit -v` memory cap + detached process group cleanup
+ */
+export function runOsSandboxedCommand(
+  command: string,
+  cwd: string,
+  opts?: {
+    maxMemoryMb?: number | undefined;
+    timeoutMs?: number | undefined;
+    signal?: AbortSignal | undefined;
+    onOutputChunk?: ((chunk: string) => void) | undefined;
+  },
+): Promise<string> {
+  const maxMb = opts?.maxMemoryMb ?? DEFAULT_MEMORY_MB;
+  const timeoutMs = opts?.timeoutMs ?? 90_000;
+
+  return new Promise((resolveDone) => {
+    const absCwd = resolve(cwd);
+    const child =
+      process.platform === "win32"
+        ? spawn(
+            "powershell.exe",
+            ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(buildWindowsJobWrapperScript(command, maxMb), "utf16le").toString("base64")],
+            { cwd: absCwd, windowsHide: true },
+          )
+        : spawn("sh", ["-c", `ulimit -v ${Math.floor(maxMb * 1024)} 2>/dev/null || true; exec sh -c "$1"`, "_", command], {
+            cwd: absCwd,
+            detached: true,
+          });
+
+    let out = "";
+    let err = "";
+    let settled = false;
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      try {
+        if (process.platform !== "win32" && child.pid) process.kill(-child.pid, "SIGKILL");
+        else child.kill("SIGKILL");
+      } catch {
+        /* ignore */
+      }
+      resolveDone("Command cancelled.");
+    };
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      try {
+        if (process.platform !== "win32" && child.pid) process.kill(-child.pid, "SIGKILL");
+        else child.kill("SIGKILL");
+      } catch {
+        /* ignore */
+      }
+      resolveDone(`Command timed out after ${Math.round(timeoutMs / 1000)}s (OS sandbox terminated tree).`);
+    }, timeoutMs);
+
+    opts?.signal?.addEventListener("abort", onAbort, { once: true });
+    child.stdout?.on("data", (d: Buffer) => {
+      const s = d.toString("utf8");
+      out += s;
+      opts?.onOutputChunk?.(s);
+    });
+    child.stderr?.on("data", (d: Buffer) => {
+      const s = d.toString("utf8");
+      err += s;
+      opts?.onOutputChunk?.(s);
+    });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      opts?.signal?.removeEventListener("abort", onAbort);
+      if (settled) return;
+      settled = true;
+      const body = `${out}\n${err}`.trim().slice(0, 12_000);
+      if (code === 0) resolveDone(body || "Done.");
+      else resolveDone(`Command failed: exit ${code}\n${body}`.trim());
+    });
+    child.on("error", (e) => {
+      clearTimeout(timer);
+      opts?.signal?.removeEventListener("abort", onAbort);
+      if (settled) return;
+      settled = true;
+      resolveDone(`Command failed: ${e.message}`);
+    });
+  });
+}

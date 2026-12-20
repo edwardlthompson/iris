@@ -165,13 +165,13 @@ describe("unified multi-source chat compilation", () => {
     expect(joined).toContain("$ pnpm test");
     expect(joined).toContain("exit 0");
     expect(joined).toContain("Cursor smoke OK.");
-    expect(joined).toContain("Check Claude session");
-    expect(joined).toContain("Claude reply.");
+    expect(joined).not.toContain("Check Claude session");
+    expect(joined).not.toContain("Claude reply.");
     expect(joined).not.toContain("<local-command-caveat>");
     expect(joined).not.toContain("<command-name>/usage</command-name>");
     expect(joined).toContain("Commit, push, and release.");
-    expect(joined).toContain("$ git status");
-    expect(joined).toContain("Released v1.20.0.");
+    expect(joined).not.toContain("$ git status");
+    expect(joined).not.toContain("Released v1.20.0.");
 
     // Duplicate Antigravity prompt from chat-log.jsonl should appear only once
     const commitMatches = unified.items.filter(
@@ -298,5 +298,37 @@ describe("unified chat after New chat", () => {
     expect(cut).not.toContain("Old question before the reset");
     expect(cut).toContain("Fresh question after the reset");
     invalidateChatView();
+  });
+});
+
+describe("unified chat branch points", () => {
+  it("marks a reply that has a message id with the leg and the id to branch from", () => {
+    const root = mkdtempSync(join(tmpdir(), "iris-unified-branch-"));
+    dirs.push(root);
+    process.env.IRIS_HOME = root;
+    process.env.CURSOR_PROJECTS_DIR = join(root, "none-cursor");
+    process.env.ANTIGRAVITY_BRAIN_DIR = join(root, "none-brain");
+    process.env.CLAUDE_PROJECTS_DIR = join(root, "none-claude");
+    mkdirSync(join(root, "chats", "default"), { recursive: true });
+    const ts = Date.parse("2026-12-05T18:00:00Z");
+    writeFileSync(
+      join(root, "chats", "default", "turns.jsonl"),
+      [
+        JSON.stringify({ leg: "antigravity", role: "user", text: "Plan it", ts }),
+        JSON.stringify({
+          leg: "antigravity",
+          role: "assistant",
+          text: "Plan ready",
+          ts: ts + 1,
+          messageId: "m-9",
+        }),
+        JSON.stringify({ leg: "claude", role: "assistant", text: "Other reply", ts: ts + 2 }),
+      ].join("\n") + "\n",
+    );
+    const items = buildUnifiedChat().items;
+    const reply = items.find((i) => i.body === "Plan ready")!;
+    expect(reply.branch).toEqual({ leg: "antigravity", atMessageId: "m-9" });
+    expect(items.find((i) => i.body === "Other reply")!.branch).toBeUndefined();
+    expect(items.find((i) => i.k === "human")!.branch).toBeUndefined();
   });
 });

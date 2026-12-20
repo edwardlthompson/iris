@@ -4,15 +4,20 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { ImageBenchLog } from "@iris/ledger";
 import { FakeImageEngine, type FetchLike } from "@iris/pool";
+import type { ImageJob, ImageProgress, ImageResult, ImageRunInput } from "@iris/protocol";
 import {
   createImageService,
   defaultCloudImageEngines,
   discoverLocalEngines,
 } from "./image-service.js";
 
-async function service(engines: FakeImageEngine[]) {
+async function service(
+  engines: FakeImageEngine[],
+  extra: Partial<Parameters<typeof createImageService>[0]> = {},
+) {
   const dir = await mkdtemp(path.join(tmpdir(), "iris-svc-"));
   const svc = createImageService({
+    ...extra,
     dir,
     discover: async () => engines,
     probe: async () => ({
@@ -111,6 +116,28 @@ describe("image service", () => {
     const sent: Array<Record<string, unknown>> = [];
     await again.handle({ type: "image_state" }, (r) => void sent.push(r));
     expect(sent[0]?.unrestricted).toBe(true);
+  });
+
+  it("sends the seed and negative prompt from the phone on to the engine", async () => {
+    const eng = new FakeImageEngine({ id: "fake" });
+    const seen: Array<{ seed: number | undefined; negativePrompt: string | undefined }> = [];
+    const run = eng.run.bind(eng);
+    eng.run = (job, ...rest) => {
+      seen.push({ seed: job.seed, negativePrompt: job.negativePrompt });
+      return run(job, ...rest);
+    };
+    const { svc, send } = await service([eng]);
+    await svc.handle(
+      {
+        type: "image_generate",
+        threadId: "t1",
+        prompt: "a fox",
+        seed: 1234,
+        negativePrompt: "blurry",
+      },
+      send,
+    );
+    expect(seen).toEqual([{ seed: 1234, negativePrompt: "blurry" }]);
   });
 
   it("generates, lists the gallery, and sends an image on request", async () => {
@@ -213,7 +240,7 @@ describe("image service", () => {
 
 describe("discoverLocalEngines", () => {
   it("lists only the engines that answer on their usual port", async () => {
-    const f: FetchLike = async (url) => {
+    const f: FetchLike = async (url: string) => {
       if (url.includes(":7860/")) return new Response("ok", { status: 200 });
       throw new Error("ECONNREFUSED");
     };
@@ -365,6 +392,34 @@ describe("image service: memory of the card", () => {
     expect(saved.memory.learned[FLUX]).toMatchObject({ precision: "fp16", resolutionCap: 512 });
   });
 
+  it("sends the next run at the remembered smaller size, not the size that ran out of memory", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "iris-svc-"));
+    // Fails the first run as ComfyUI does on a full card, then works, and records the size each run asked for.
+    class OomOnce extends FakeImageEngine {
+      widths: number[] = [];
+      override async run(
+        job: ImageJob,
+        onProgress: (p: ImageProgress) => void,
+        signal: AbortSignal,
+        input?: ImageRunInput,
+      ): Promise<ImageResult> {
+        this.widths.push(job.width);
+        if (this.widths.length === 1) throw new Error("CUDA out of memory");
+        return super.run(job, onProgress, signal, input);
+      }
+    }
+    const engine = new OomOnce({ id: "local", info: { models: [FLUX] } });
+    const svc = createImageService({
+      dir,
+      discover: async () => [engine],
+      probe: card({ totalMb: 24000 }),
+    });
+    const send = () => undefined;
+    await svc.handle({ type: "image_generate", threadId: "t", prompt: "a fox" }, send);
+    await svc.handle({ type: "image_generate", threadId: "t", prompt: "a fox" }, send);
+    expect(engine.widths).toEqual([1024, 512]);
+  });
+
   it("records the video memory a run used, when the card was idle before it", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "iris-svc-"));
     const engine = new FakeImageEngine({ id: "local", info: { models: [FLUX] } });
@@ -464,5 +519,175 @@ describe("image service: memory of the card", () => {
     );
     expect(sent.some((m) => m.type === "image_error")).toBe(false);
     expect(sent.some((m) => m.type === "image_done")).toBe(true);
+  });
+});
+
+describe("cloud image engines (BUILD_PLAN #28)", () => {
+  it("keeps a cloud engine's picture in the gallery, with the engine named", async () => {
+    const cloud = new FakeImageEngine({ id: "venice-fake", kind: "cloud" });
+    const { svc, sent, send } = await service([cloud]);
+    await svc.handle(
+      { type: "image_generate", threadId: "t1", prompt: "a fox", engine: "venice-fake" },
+      send,
+    );
+    const done = sent.find((m) => m.type === "image_done") as {
+      receipts: Array<Record<string, unknown>>;
+    };
+    expect(done.receipts).toHaveLength(1);
+    expect(done.receipts[0]).toMatchObject({ engineId: "venice-fake" });
+
+    await svc.handle({ type: "image_list", threadId: "t1" }, send);
+    const list = sent.find((m) => m.type === "image_list") as {
+      receipts: Array<Record<string, unknown>>;
+    };
+    expect(list.receipts).toHaveLength(1);
+    expect(list.receipts[0]).toMatchObject({ engineId: "venice-fake" });
+  });
+
+  it("in Cloud mode, runs on a cloud engine even when a local one is available", async () => {
+    const local = new FakeImageEngine({ id: "local-fake" });
+    const cloud = new FakeImageEngine({ id: "venice-fake", kind: "cloud" });
+    const { svc, sent, send } = await service([local, cloud]);
+    await svc.handle(
+      { type: "image_generate", threadId: "t1", prompt: "a fox", cloudMode: "cloud" },
+      send,
+    );
+    const done = sent.find((m) => m.type === "image_done") as {
+      receipts: Array<Record<string, unknown>>;
+    };
+    expect(done.receipts[0]).toMatchObject({ engineId: "venice-fake" });
+    expect(local.runs).toBe(0);
+  });
+
+  it("in Cloud mode, refuses a named local engine before anything runs", async () => {
+    const local = new FakeImageEngine({ id: "local-fake" });
+    const cloud = new FakeImageEngine({ id: "venice-fake", kind: "cloud" });
+    const { svc, sent, send } = await service([local, cloud]);
+    await svc.handle(
+      {
+        type: "image_generate",
+        threadId: "t1",
+        prompt: "a fox",
+        engine: "local-fake",
+        cloudMode: "cloud",
+      },
+      send,
+    );
+    const err = sent.find((m) => m.type === "image_error") as { reason: string };
+    expect(err.reason).toMatch(/cloud engines only/);
+    expect(local.runs).toBe(0);
+    expect(sent.some((m) => m.type === "image_done")).toBe(false);
+  });
+
+  it("in Cloud mode, says so when no cloud engine is keyed, and runs nothing", async () => {
+    const local = new FakeImageEngine({ id: "local-fake" });
+    const { svc, sent, send } = await service([local]);
+    await svc.handle(
+      { type: "image_generate", threadId: "t1", prompt: "a fox", cloudMode: "cloud" },
+      send,
+    );
+    const err = sent.find((m) => m.type === "image_error") as { reason: string };
+    expect(err.reason).toMatch(/needs a cloud image engine/);
+    expect(local.runs).toBe(0);
+  });
+});
+
+describe("cloud picture spend and the daily cap (BUILD_PLAN #28, #30)", () => {
+  it("records a cloud picture's cost, and records nothing for a local one", async () => {
+    const recorded: Array<{ usd: number; model: string }> = [];
+    const spend = {
+      spentTodayUsd: () => 0,
+      record: (s: { usd: number; model: string }) => void recorded.push(s),
+    };
+    const cloud = new FakeImageEngine({ id: "venice-fake", kind: "cloud" });
+    const first = await service([cloud], { cloudSpend: spend });
+    await first.svc.handle(
+      { type: "image_generate", threadId: "t1", prompt: "a fox", engine: "venice-fake" },
+      first.send,
+    );
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0]).toMatchObject({ model: "venice-fake" });
+    expect(recorded[0]!.usd).toBeGreaterThan(0);
+
+    const local = new FakeImageEngine({ id: "local-fake" });
+    const second = await service([local], { cloudSpend: spend });
+    await second.svc.handle(
+      { type: "image_generate", threadId: "t2", prompt: "a fox", engine: "local-fake" },
+      second.send,
+    );
+    expect(recorded).toHaveLength(1);
+  });
+
+  it("in Cloud mode, refuses a picture once today's cap is spent, and runs nothing", async () => {
+    const cloud = new FakeImageEngine({ id: "venice-fake", kind: "cloud" });
+    const { svc, sent, send } = await service([cloud], {
+      cloudSpend: { spentTodayUsd: () => 5, record: () => {} },
+    });
+    await svc.handle(
+      {
+        type: "image_generate",
+        threadId: "t1",
+        prompt: "a fox",
+        cloudMode: "cloud",
+        cloudDailyCapUsd: 5,
+      },
+      send,
+    );
+    const err = sent.find((m) => m.type === "image_error") as { reason: string };
+    expect(err.reason).toMatch(/cap is spent/);
+    expect(err.reason).toMatch(/midnight/);
+    expect(err.reason).not.toMatch(/UTC/);
+    expect(cloud.runs).toBe(0);
+  });
+
+  it("in Cloud mode, runs whatever was spent when no cap is set", async () => {
+    const cloud = new FakeImageEngine({ id: "venice-fake", kind: "cloud" });
+    const { svc, sent, send } = await service([cloud], {
+      cloudSpend: { spentTodayUsd: () => 999, record: () => {} },
+    });
+    await svc.handle(
+      { type: "image_generate", threadId: "t1", prompt: "a fox", cloudMode: "cloud" },
+      send,
+    );
+    expect(sent.some((m) => m.type === "image_done")).toBe(true);
+    expect(cloud.runs).toBe(1);
+  });
+
+  it("in Cloud mode, a cap of zero counts as no cap, so it does not block", async () => {
+    const cloud = new FakeImageEngine({ id: "venice-fake", kind: "cloud" });
+    const { svc, sent, send } = await service([cloud], {
+      cloudSpend: { spentTodayUsd: () => 999, record: () => {} },
+    });
+    await svc.handle(
+      {
+        type: "image_generate",
+        threadId: "t1",
+        prompt: "a fox",
+        cloudMode: "cloud",
+        cloudDailyCapUsd: 0,
+      },
+      send,
+    );
+    expect(sent.some((m) => m.type === "image_error")).toBe(false);
+    expect(cloud.runs).toBe(1);
+  });
+
+  it("in Cloud mode, runs while the cap has room left", async () => {
+    const cloud = new FakeImageEngine({ id: "venice-fake", kind: "cloud" });
+    const { svc, sent, send } = await service([cloud], {
+      cloudSpend: { spentTodayUsd: () => 1, record: () => {} },
+    });
+    await svc.handle(
+      {
+        type: "image_generate",
+        threadId: "t1",
+        prompt: "a fox",
+        cloudMode: "cloud",
+        cloudDailyCapUsd: 5,
+      },
+      send,
+    );
+    expect(sent.some((m) => m.type === "image_done")).toBe(true);
+    expect(cloud.runs).toBe(1);
   });
 });

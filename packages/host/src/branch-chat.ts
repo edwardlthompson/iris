@@ -11,6 +11,13 @@ export function branchCaps(
   return caps;
 }
 
+/** The message id a branch stops after, from the phone. Anything that is not a short id is no id, so the branch copies the whole chat. */
+export function branchAtMessageId(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const id = value.trim();
+  return id.length > 0 && id.length <= 200 ? id : null;
+}
+
 export type BranchPlan = { ok: true; fromChatKey: string } | { ok: false; reason: string };
 
 /** Decides whether a chat can be branched on this leg. A leg that has not advertised fork is refused. */

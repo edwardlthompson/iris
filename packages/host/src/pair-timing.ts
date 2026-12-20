@@ -3,7 +3,8 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 export interface PairTiming {
-  reply: "paired" | "error";
+  /** "refused": turned away before any check (a full gate, a blocked address, a missing challenge). */
+  reply: "paired" | "error" | "refused";
   ms: number;
   byToken: boolean;
   reason?: string;

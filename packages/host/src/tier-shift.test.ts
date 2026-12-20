@@ -88,3 +88,56 @@ describe("shiftTier (mid-run escalation and de-escalation)", () => {
     expect(s).toMatchObject({ tier: "balanced", move: "hold" });
   });
 });
+
+import { shiftRung } from "./tier-shift.js";
+
+describe("shiftRung (mid-run move one rung, not one band)", () => {
+  const rungCount = 6;
+  it("escalates one rung when the model failed on its rung", () => {
+    const s = shiftRung({
+      floor: 1,
+      current: 1,
+      top: rungCount - 1,
+      failuresOnTier: 1,
+      repo: calm,
+    });
+    expect(s).toMatchObject({ index: 2, move: "up" });
+  });
+
+  it("escalates one rung when the pending change is large", () => {
+    const s = shiftRung({
+      floor: 0,
+      current: 3,
+      top: rungCount - 1,
+      failuresOnTier: 0,
+      repo: { diffLines: 500, diffFileCount: 3 },
+    });
+    expect(s).toMatchObject({ index: 4, move: "up" });
+  });
+
+  it("holds at the top rung", () => {
+    const s = shiftRung({ floor: 0, current: 5, top: 5, failuresOnTier: 2, repo: calm });
+    expect(s).toMatchObject({ index: 5, move: "hold" });
+  });
+
+  it("steps down one rung when the change is small and the run is above its floor", () => {
+    const s = shiftRung({
+      floor: 0,
+      current: 4,
+      top: 5,
+      failuresOnTier: 0,
+      repo: { diffLines: 12, diffFileCount: 1 },
+    });
+    expect(s).toMatchObject({ index: 3, move: "down" });
+  });
+
+  it("never steps below the route's floor rung", () => {
+    const s = shiftRung({ floor: 2, current: 2, top: 5, failuresOnTier: 0, repo: calm });
+    expect(s).toMatchObject({ index: 2, move: "hold" });
+  });
+
+  it("holds on an empty ladder", () => {
+    const s = shiftRung({ floor: 0, current: 0, top: -1, failuresOnTier: 1, repo: calm });
+    expect(s).toMatchObject({ index: 0, move: "hold" });
+  });
+});

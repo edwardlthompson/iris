@@ -3,6 +3,9 @@
  * Preserves per-source provenance (source, metric, version, effort, date, sourceUrl)
  * without collapsing disparate sources into an opaque average.
  */
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 
 export type ProvenanceScore = {
   source: string;
@@ -206,7 +209,7 @@ const AA_CATEGORY_METRICS: Record<AaRoutingCategory, Set<string>> = {
   ]),
   aa_math: new Set(["aa_aime_2025", "matharena_expected_performance"]),
   aa_knowledge: new Set(["aa_gpqa", "aa_mmlu_pro", "aa_ifbench"]),
-  aa_agentic: new Set(["aa_terminal_bench_4", "toolathlon_verified_pass1"]),
+  aa_agentic: new Set(["aa_terminal_bench_4", "toolathlon_verified_pass1", "aa_tau2"]),
   design: new Set(["design_code_overall_elo", "webdev_elo"]),
 };
 
@@ -215,7 +218,8 @@ export function canonicalModelKey(name: string): string {
   return (
     String(name || "")
       .toLowerCase()
-      .replace(/^(venice|openrouter|antigravity|grok\s+build|litellm\s+pool)\s*·\s*/i, "")
+      .replace(/^(venice|openrouter|antigravity|grok\s+build|litellm\s+pool|local|ollama)\s*·\s*/i, "")
+      .replace(/\s*\((?:cloudroom\s+gguf|gguf|uncensored|abliterated)\)/gi, "")
       .replace(
         /^(?:(venice|openrouter|pool|claude|ag|cursor|grok|openai|anthropic|google|deepseek|meta|qwen|z-ai|mistralai|moonshotai|minimax)[/:]\s*)+/i,
         "",
@@ -303,6 +307,30 @@ const SIGNAL_RULES: Array<{ cat: AaRoutingCategory; weight: number; re: RegExp; 
   },
 ];
 
+/** Continuous 0-100 complexity score so every rung on an N-model frontier is addressable. */
+export function computePromptComplexity(text: string): number {
+  const t = String(text || "").trim();
+  if (!t) return 10;
+  const words = t.split(/\s+/).length;
+  let score = 20;
+  if (words <= 6 && !/\b(fix|debug|refactor|implement|build|architect|security|migrate)\b/i.test(t)) {
+    return 8;
+  }
+  if (/\b(say ok|hello|hi|thanks|status|what is|who is|define|typo|rename)\b/i.test(t) && words <= 18) {
+    return 12;
+  }
+  if (/\b(architect|cryptograph|security|race condition|deadlock|prove|theorem|novel|distributed|multi-repo)\b/i.test(t)) {
+    score = 84;
+  } else if (/\b(refactor|debug|failing test|multi-file|pipeline|workflow|orchestrat|end-to-end|implement)\b/i.test(t)) {
+    score = 56;
+  } else if (/\b(fix|update|add|edit|css|docs|readme|button|style|summarize)\b/i.test(t)) {
+    score = 32;
+  }
+  if (words > 80) score += 12;
+  else if (words > 35) score += 6;
+  return Math.max(0, Math.min(100, score));
+}
+
 /** Weighted multi-signal prompt classifier targeting Artificial Analysis benchmark categories. */
 export function classifyPromptForAA(text: string): PromptClassification {
   const scores: Record<AaRoutingCategory, number> = {
@@ -374,26 +402,97 @@ export function buildAaCategoryLadders(dataset: RawDataset): AaCategoryLadders {
   return out;
 }
 
-let cachedAaLadders: { at: number; ladders: AaCategoryLadders } | null = null;
+type AaLadderCache = { at: number; ladders: AaCategoryLadders };
 
-/** Fetch and cache live AA per-category ladders from LLMBenchmark.ai /v1/export (6h TTL). */
+const AA_EXPORT_URL = "https://api.llmbenchmark.ai/v1/export";
+/** The export is about 31 MB, so it gets a generous timeout. A slow fetch must not stall a status reply for long. */
+const AA_EXPORT_TIMEOUT_MS = 30_000;
+const AA_LADDER_TTL_MS = 6 * 60 * 60 * 1000;
+/** After a failed fetch, do not try again for this long. Callers get the last good copy, or null, meanwhile. */
+const AA_RETRY_AFTER_FAILURE_MS = 60_000;
+
+let cachedAaLadders: AaLadderCache | null = null;
+let diskCacheLoaded = false;
+let inflightAaFetch: Promise<AaCategoryLadders | null> | null = null;
+let lastAaFailureAt = 0;
+
+/** Last good ladders, kept beside the other Iris state, so a failed fetch never empties every score. */
+function aaLadderCachePath(): string {
+  const base = process.env.IRIS_HOME?.trim() || path.join(os.homedir(), ".iris");
+  return path.join(base, "aa-ladders-cache.json");
+}
+
+function readDiskAaLadders(): AaLadderCache | null {
+  try {
+    const parsed = JSON.parse(
+      fs.readFileSync(aaLadderCachePath(), "utf8"),
+    ) as Partial<AaLadderCache>;
+    if (typeof parsed.at !== "number" || !parsed.ladders || typeof parsed.ladders !== "object") {
+      return null;
+    }
+    return { at: parsed.at, ladders: parsed.ladders as AaCategoryLadders };
+  } catch {
+    return null;
+  }
+}
+
+function writeDiskAaLadders(entry: AaLadderCache): void {
+  try {
+    fs.mkdirSync(path.dirname(aaLadderCachePath()), { recursive: true });
+    fs.writeFileSync(aaLadderCachePath(), JSON.stringify(entry));
+  } catch {
+    // Best effort: the in-memory copy still serves this run.
+  }
+}
+
+async function fetchAaLadders(fetchImpl: typeof fetch): Promise<AaCategoryLadders | null> {
+  try {
+    const res = await fetchImpl(AA_EXPORT_URL, {
+      signal: AbortSignal.timeout(AA_EXPORT_TIMEOUT_MS),
+    });
+    const json = res.ok ? ((await res.json()) as { dataset?: RawDataset }) : null;
+    if (!json?.dataset) return null;
+    const ladders = buildAaCategoryLadders(json.dataset);
+    cachedAaLadders = { at: Date.now(), ladders };
+    // Only the real endpoint is written to disk, so a test with a stub fetch never touches the home folder.
+    if (fetchImpl === fetch) writeDiskAaLadders(cachedAaLadders);
+    return ladders;
+  } catch {
+    return null;
+  }
+}
+
+/** One fetch at a time. Failures start the retry backoff. Resolves to null when nothing could be fetched. */
+function refreshAaLadders(fetchImpl: typeof fetch): Promise<AaCategoryLadders | null> {
+  inflightAaFetch ??= fetchAaLadders(fetchImpl).then((ladders) => {
+    if (!ladders) lastAaFailureAt = Date.now();
+    inflightAaFetch = null;
+    return ladders;
+  });
+  return inflightAaFetch;
+}
+
+/**
+ * The live AA per-category ladders from LLMBenchmark.ai /v1/export.
+ * Fresh (under 6h) answers come from memory. A stale copy answers at once and refreshes in the background, so a
+ * status reply never waits on the 31 MB export once any copy exists. The last good copy survives a restart on disk.
+ * With no copy at all, the first fetch is awaited, and a failed fetch is not retried for a minute.
+ */
 export async function getLiveAaCategoryLadders(
   fetchImpl: typeof fetch = fetch,
 ): Promise<AaCategoryLadders | null> {
-  if (cachedAaLadders && Date.now() - cachedAaLadders.at < 6 * 60 * 60 * 1000) {
-    return cachedAaLadders.ladders;
+  if (!diskCacheLoaded) {
+    diskCacheLoaded = true;
+    cachedAaLadders ??= readDiskAaLadders();
   }
-  try {
-    const res = await fetchImpl("https://api.llmbenchmark.ai/v1/export");
-    if (!res.ok) return cachedAaLadders?.ladders ?? null;
-    const json = (await res.json()) as { dataset?: RawDataset };
-    if (!json.dataset) return cachedAaLadders?.ladders ?? null;
-    const ladders = buildAaCategoryLadders(json.dataset);
-    cachedAaLadders = { at: Date.now(), ladders };
-    return ladders;
-  } catch {
-    return cachedAaLadders?.ladders ?? null;
+  const cached = cachedAaLadders;
+  if (cached && Date.now() - cached.at < AA_LADDER_TTL_MS) return cached.ladders;
+  if (cached) {
+    void refreshAaLadders(fetchImpl);
+    return cached.ladders;
   }
+  if (Date.now() - lastAaFailureAt < AA_RETRY_AFTER_FAILURE_MS) return null;
+  return refreshAaLadders(fetchImpl);
 }
 
 /** Sort rows in-place by primary AA index or any user-selected override key. */

@@ -21,7 +21,7 @@ describe("bots page on a phone is compact", () => {
   it("keeps 44px touch targets for the header actions and the composer", () => {
     expect(mobile).toMatch(/\.botsHeadAct \.botsBtn \{[^}]*min-height: 44px;/);
     expect(mobile).toMatch(
-      /\.botsComposer input,\s*\.botsMicBtn,\s*\.botsComposer \.botsPrimaryBtn \{[^}]*min-height: 44px;/,
+      /\.botsComposer textarea,\s*\.botsMicBtn,\s*\.botsComposer \.botsPrimaryBtn \{[^}]*min-height: 44px;/,
     );
   });
 

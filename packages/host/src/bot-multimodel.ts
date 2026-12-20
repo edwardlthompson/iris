@@ -9,8 +9,9 @@ function spendFile(): string {
   return join(dir, "bot-spend.json");
 }
 
-function monthKey(): string {
-  return new Date().toISOString().slice(0, 7);
+/** The month a bot's spend cap runs over: YYYY-MM in local time, so the cap resets on the user's first of the month. */
+export function monthKey(now: Date = new Date()): string {
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
 }
 
 function readSpendMap(): Record<string, Record<string, number>> {

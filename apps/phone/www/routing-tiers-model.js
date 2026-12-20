@@ -2,6 +2,7 @@
 // tiers Auto may use. The host keeps the same list (prefs.disabledTiers) and never routes into an off tier.
 
 export const TIER_ROWS = [
+  { id: "free", label: "Free", hint: "$0 · Local models on this PC" },
   { id: "savings", label: "Savings", hint: "Through $1.58" },
   { id: "balanced", label: "Balanced", hint: "Through $4.99" },
   { id: "expensive", label: "Expensive", hint: "Above $4.99 · the most expensive models" },

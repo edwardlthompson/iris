@@ -20,6 +20,10 @@ export type UsageProduct = {
   hidden?: boolean | undefined;
   /** Prepaid dollar balance left (Venice). Chip shows dollars instead of a plan %. */
   remainingUsd?: number | null | undefined;
+  /** The Antigravity CLI version the reading came from. The dial shows its indicators from 1.5.28. */
+  cliVersion?: string | null | undefined;
+  /** Share of the context window the last turn left in use, 0 to 100. The dial shows it from 1.5.28. */
+  contextPct?: number | null | undefined;
 };
 
 export type UsageSnapshot = {

@@ -15,6 +15,7 @@ const ENDS_MESSAGE = new Set([
 export class MessageText {
   private readonly finished: string[] = [];
   private current: { id: string | null; text: string } | null = null;
+  private lastId: string | null = null;
 
   /** Feeds one session update, in the order the agent sent it. Updates with no reply text are ignored. */
   add(update: Record<string, unknown>): void {
@@ -28,10 +29,16 @@ export class MessageText {
       }
       if (!this.current) this.current = { id, text: "" };
       if (this.current.id === null) this.current.id = id;
+      if (id !== null) this.lastId = id;
       this.current.text += chunk;
       return;
     }
     if (ENDS_MESSAGE.has(kind)) this.endMessage();
+  }
+
+  /** The id of the newest message the agent wrote this turn: where a branch from this reply stops. Null when none. */
+  messageId(): string | null {
+    return this.lastId;
   }
 
   /** The reply so far. Paragraphs that are only whitespace are left out. */

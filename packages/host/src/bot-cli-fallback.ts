@@ -4,7 +4,9 @@ import type { ApprovalLevel } from "./approval-ladder.js";
 import { resolveCliSpec } from "./cli-leg-registry.js";
 import { cliLegReadiness } from "./cli-leg-shared.js";
 import { runCliPrompt } from "./cli-leg-prompt.js";
+import { ClaudeSession, createCliClaudeRuntime } from "@iris/adapter-claude";
 import { type CliLegId } from "./cli-leg-specs.js";
+import type { AaCategoryLadders } from "./benchmark-ladder.js";
 import { createCliRunRegistry } from "./cli-run-registry.js";
 import { createCliSessionStore } from "./cli-sessions.js";
 import { normalizeCliUsage } from "./cli-usage.js";
@@ -14,16 +16,31 @@ import { fallbackOrder, ladderInventory, type LadderModel, type Quota } from "./
 import type { AaScores } from "./aa-order.js";
 
 /** The fixed order, used when no ladder inputs are set. */
-const BOT_CLI_LEGS: readonly CliLegId[] = ["antigravity", "cursor", "grok"];
-/** The ladder rows that run on a command-line leg. Codex and Claude Code are not ladder rows, so they are not here. */
-const LADDER_CLI_LEG: Partial<Record<LadderModel["leg"], CliLegId>> = {
+/** A bot's fallback leg: a command-line leg, or Claude Code (run through its own session, not ACP). */
+export type BotLeg = CliLegId | "claude";
+const BOT_CLI_LEGS: readonly BotLeg[] = ["claude", "antigravity", "cursor", "grok"];
+/** The ladder rows that run on a fallback leg. Codex is not a ladder row, so it is not here. */
+const LADDER_CLI_LEG: Partial<Record<LadderModel["leg"], BotLeg>> = {
+  claude: "claude",
   cursor: "cursor",
   antigravity: "antigravity",
   grok: "grok",
 };
 
 /** The quota and AA category ladder the chat path routes by. The bot path reads the same inputs. */
-export type BotLadderInputs = { quota: Quota; aa?: AaScores | undefined };
+export type BotLadderInputs = {
+  quota: Quota;
+  aa?: AaScores | undefined;
+  /** The per-category AA ladders the coding route picks a rung from. */
+  aaLadders?: Partial<AaCategoryLadders> | undefined;
+};
+/** The full model id each Claude alias runs, as the live feed names it. */
+export const CLAUDE_MODEL_ID = {
+  opus: "claude-opus-5-5",
+  sonnet: "claude-sonnet-5-5",
+  haiku: "claude-haiku-5-5",
+} as const;
+export type ClaudeAlias = keyof typeof CLAUDE_MODEL_ID;
 let ladderSource: (() => Promise<BotLadderInputs | null>) | null = null;
 
 /** Registers where the bot path reads its quota and AA ladder from. Called once by the host at startup. */
@@ -31,18 +48,29 @@ export function setBotLadderSource(source: (() => Promise<BotLadderInputs | null
   ladderSource = source;
 }
 
+/** The command-line leg a ladder row runs on, or null when the row is a pool model. */
+export function botLegOfRung(leg: LadderModel["leg"]): BotLeg | null {
+  return LADDER_CLI_LEG[leg] ?? null;
+}
+
+/** The quota and AA ladders the bot route reads, or null before the host has registered them. */
+export async function botLadderInputs(): Promise<BotLadderInputs | null> {
+  if (!ladderSource) return null;
+  return ladderSource().catch(() => null);
+}
+
 /**
  * The CLI legs in the order the AA ladder ranks them for this tier. Legs the ladder leaves unfunded are not dropped:
  * they come after the funded ones, so the walk goes on down the list. Without ladder inputs, the fixed order.
  */
-export async function botCliLegOrder(tier?: string): Promise<CliLegId[]> {
+export async function botCliLegOrder(tier?: string): Promise<BotLeg[]> {
   const inputs = tier && ladderSource ? await ladderSource().catch(() => null) : null;
   if (!tier || !inputs) return [...BOT_CLI_LEGS];
   const ranked = [
     ...fallbackOrder(tier, inputs.quota, inputs.aa),
     ...ladderInventory(inputs.quota),
   ];
-  const legs: CliLegId[] = [];
+  const legs: BotLeg[] = [];
   for (const m of ranked) {
     const leg = LADDER_CLI_LEG[m.leg];
     if (leg && !legs.includes(leg)) legs.push(leg);
@@ -52,7 +80,58 @@ export async function botCliLegOrder(tier?: string): Promise<CliLegId[]> {
 const botCliSessions = createCliSessionStore(
   join(process.env.IRIS_HOME || join(homedir(), ".iris"), "bot-cli-sessions.json"),
 );
+/** A billing wall, e.g. Cursor's "Add a payment method to continue": the leg cannot answer until it is paid for. */
+const BILLING_BLOCK =
+  /\bpayment method\b|\badd (a )?(payment|billing)\b|\bbilling (is )?(required|needed)\b/i;
+/** How long a leg stays out after a billing wall, since nothing on the reply says when it clears. */
+const BILLING_HOLD_MS = 6 * 60 * 60 * 1000;
+
+export function billingBlockIn(text: string): boolean {
+  const last = (
+    text
+      .trim()
+      .split(/\n\s*\n/)
+      .pop() ?? ""
+  ).trim();
+  return last.length > 0 && last.length <= 300 && BILLING_BLOCK.test(last);
+}
+
 const botCliRuns = createCliRunRegistry();
+
+/** One Claude Code pass for a bot. The tier picks the model; the approval level picks the permission mode. */
+function claudeAliasFor(tier?: string): ClaudeAlias {
+  return tier === "expensive" ? "opus" : tier === "savings" ? "haiku" : "sonnet";
+}
+
+async function runClaudeLeg(opts: {
+  prompt: string;
+  cwd: string;
+  level: ApprovalLevel;
+  alias: ClaudeAlias;
+}): Promise<{
+  text: string;
+  stopReason: string;
+  usage?: { inputTokens: number; outputTokens: number } | undefined;
+}> {
+  const model = opts.alias;
+  const permissionMode =
+    opts.level === "turbo"
+      ? "bypassPermissions"
+      : opts.level === "ask" || opts.level === "ultra"
+        ? "plan"
+        : "acceptEdits";
+  const session = new ClaudeSession({
+    runtime: createCliClaudeRuntime(),
+    model,
+    cwd: opts.cwd,
+    permissionMode,
+  });
+  const run = await session.run(opts.prompt);
+  return { text: run.texts.join("\n"), stopReason: run.stopReason, usage: run.usage };
+}
+
+/** The text a CLI leg returns when its own agent loop fails, e.g. "⚠ agent executor error: …". */
+const EXECUTOR_ERROR = /^\s*⚠\s*agent executor error/i;
 
 export type BotCliFallbackResult = {
   model: string;
@@ -73,32 +152,71 @@ export async function tryBotCliFallback(opts: {
   tier?: string;
   askPhone: (summary: string) => Promise<boolean>;
   onAttempt?: (attempt: { model: string; ok: boolean; detail?: string; ms: number }) => void;
+  /** Only this leg is tried: the route has already picked it as the next rung. */
+  onlyLeg?: BotLeg | undefined;
+  /** The Claude alias the route picked for a Claude leg. Otherwise the tier picks it. */
+  claudeAlias?: ClaudeAlias | undefined;
 }): Promise<BotCliFallbackResult | null> {
-  for (const leg of await botCliLegOrder(opts.tier)) {
+  const legs = opts.onlyLeg ? [opts.onlyLeg] : await botCliLegOrder(opts.tier);
+  for (const leg of legs) {
     const hold = `cli:${leg}`;
     // A leg whose quota is spent is skipped until its reset time, not asked again.
     if (isProviderHeld(hold)) continue;
-    const spec = await resolveCliSpec(leg, cliLegReadiness).catch(() => null);
-    if (!spec) continue;
+    const spec =
+      leg === "claude" ? null : await resolveCliSpec(leg, cliLegReadiness).catch(() => null);
+    if (leg !== "claude" && !spec) continue;
     const t0 = Date.now();
+    const alias = opts.claudeAlias ?? claudeAliasFor(opts.tier);
+    const modelLabel = leg === "claude" ? CLAUDE_MODEL_ID[alias] : `${leg}/cli`;
     try {
-      const out = await runCliPrompt({
-        spec,
-        level: opts.level,
-        levelNow: async () => opts.level,
-        text: opts.prompt,
-        cwd: opts.cwd,
-        chatKey: `bot:${opts.botId}`,
-        newChat: false,
-        sessions: botCliSessions,
-        askPhone: opts.askPhone,
-        stream: () => {},
-        trackRun: () => () => {},
-        runs: botCliRuns,
-      });
+      const out =
+        leg === "claude"
+          ? await runClaudeLeg({ prompt: opts.prompt, cwd: opts.cwd, level: opts.level, alias })
+          : await Promise.race([
+              runCliPrompt({
+                spec: spec!,
+                level: opts.level,
+                levelNow: async () => opts.level,
+                text: opts.prompt,
+                cwd: opts.cwd,
+                chatKey: `bot:${opts.botId}`,
+                newChat: false,
+                sessions: botCliSessions,
+                askPhone: opts.askPhone,
+                stream: () => {},
+                trackRun: () => () => {},
+                runs: botCliRuns,
+              }),
+              new Promise<never>((_, reject) => {
+                const timer = setTimeout(() => reject(new Error(`${leg} CLI timed out after 30s`)), 30_000);
+                timer.unref?.();
+              }),
+            ]);
+      // An executor error is the CLI's own failure, returned as the reply text. It is not an answer: the leg's saved
+      // session is dropped so the next reply starts clean, and the next leg is tried.
+      if (billingBlockIn(out.text)) {
+        noteProviderExhausted(hold, Date.now(), Date.now() + BILLING_HOLD_MS);
+        opts.onAttempt?.({
+          model: modelLabel,
+          ok: false,
+          detail: "billing wall",
+          ms: Date.now() - t0,
+        });
+        continue;
+      }
+      if (EXECUTOR_ERROR.test(out.text)) {
+        botCliSessions.forget(leg, `bot:${opts.botId}`);
+        opts.onAttempt?.({
+          model: modelLabel,
+          ok: false,
+          detail: out.text.slice(0, 200),
+          ms: Date.now() - t0,
+        });
+        continue;
+      }
       if (out.stopReason.startsWith("error") || out.stopReason === "timeout" || !out.text.trim()) {
         opts.onAttempt?.({
-          model: `${leg}/cli`,
+          model: modelLabel,
           ok: false,
           detail: out.text || out.stopReason,
           ms: Date.now() - t0,
@@ -110,7 +228,7 @@ export async function tryBotCliFallback(opts: {
       if (notice) {
         noteProviderExhausted(hold, Date.now(), notice.retryAt);
         opts.onAttempt?.({
-          model: `${leg}/cli`,
+          model: modelLabel,
           ok: false,
           detail: out.text.trim().slice(0, 300),
           ms: Date.now() - t0,
@@ -122,9 +240,9 @@ export async function tryBotCliFallback(opts: {
         outputTokens?: number;
         costUsd?: number;
       } | null;
-      opts.onAttempt?.({ model: `${leg}/cli`, ok: true, ms: Date.now() - t0 });
+      opts.onAttempt?.({ model: modelLabel, ok: true, ms: Date.now() - t0 });
       return {
-        model: `${leg}/cli`,
+        model: modelLabel,
         text: out.text,
         usage: {
           inputTokens: Number(u?.inputTokens || 0),
@@ -134,7 +252,7 @@ export async function tryBotCliFallback(opts: {
       };
     } catch (err) {
       opts.onAttempt?.({
-        model: `${leg}/cli`,
+        model: modelLabel,
         ok: false,
         detail: err instanceof Error ? err.message : String(err),
         ms: Date.now() - t0,

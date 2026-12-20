@@ -220,9 +220,11 @@ describe("benchmark-ladder", () => {
     });
     const routed = routePrompt({
       text: "Prove this calculus theorem and solve the integral equation",
-      // AA prices Opus 5.5 at $20/M, the Max band, so the Max preset is the one that reaches it.
+      // AA prices Opus 5.5 at $20/M, the Expensive band. Only a deepest prompt (a proof, as Stage 1 marks it) reaches
+      // the dearest rung, so the route is told it is deepest.
       preset: "expensive",
       aaLadders,
+      triage: { category: "aa_math", difficulty: 5, deepest: true },
     });
     expect(routed.aaCategory).toBe("aa_math");
     expect(routed.pick.label).toBe("Claude Opus 5.5");

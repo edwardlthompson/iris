@@ -1,7 +1,10 @@
 /* Images tab: one prompt box over local and cloud engines. 44px taps (docs/ux-ui-guidelines.md). */
 body.images-only footer #composerPanel,
 body.images-only footer #presenceBar,
-body.images-only #paneSplit {
+body.images-only #paneSplit,
+body.audio-only footer #composerPanel,
+body.audio-only footer #presenceBar,
+body.audio-only #paneSplit {
   display: none !important;
 }
 
@@ -19,15 +22,6 @@ body.images-only #paneSplit {
   padding: 12px;
 }
 
-.imgTop {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.imgTop .imgBtn {
-  margin-left: auto;
-}
 
 .imgBadge {
   padding: 4px 10px;
@@ -178,3 +172,35 @@ body.images-only #paneSplit {
   gap: 10px;
   min-height: 44px;
 }
+
+/* Gallery search and multi-select (#47). */
+.imgGalleryBar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+.imgGalleryBar input[type="search"] { flex: 1 1 160px; min-width: 0; padding: 8px 10px; border-radius: 8px; }
+.imgThumb.imgSelected { outline: 3px solid #5b9dff; outline-offset: -3px; }
+
+/* The upper part of the tab: a header, a card for the prompt, a card for the generate controls, and a disclosure for
+   the reference picture, recipes and Studio. Every control keeps a 44px tap target. */
+.imgWrap { max-width: 880px; width: 100%; margin: 0 auto; box-sizing: border-box; }
+.imgWrap [hidden] { display: none !important; }
+.imgHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.imgTitle { display: flex; align-items: center; gap: 8px; }
+.imgTitle b { font-size: 20px; }
+.imgHeadActions { display: flex; gap: 8px; flex-wrap: wrap; }
+.imgGhost { background: transparent; border-color: rgba(255, 255, 255, 0.24); }
+.imgCard { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; padding: 12px; border-radius: 14px; border: 1px solid rgba(255, 255, 255, 0.1); background: rgba(255, 255, 255, 0.03); }
+.imgCard > * { min-width: 0; max-width: 100%; }
+.imgCard textarea { width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; }
+.imgCard select,
+.imgCard input:not([type="range"]):not([type="file"]) { min-height: 44px; width: 100%; min-width: 0; box-sizing: border-box; padding: 0 10px; border-radius: 10px; }
+.imgTools { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.imgTools select { flex: 1 1 150px; width: auto; min-width: 0; max-width: 100%; }
+.imgField { display: grid; gap: 4px; min-width: 0; }
+.imgLabel { font-size: 12px; opacity: 0.7; }
+.imgFields { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
+.imgWide { grid-column: 1 / -1; }
+.imgMore { display: block; padding: 0; overflow: hidden; }
+.imgMore summary { display: flex; align-items: center; min-height: 44px; padding: 0 12px; font-weight: 600; cursor: pointer; list-style: none; }
+.imgMore summary::-webkit-details-marker { display: none; }
+.imgMore[open] > summary { border-bottom: 1px solid rgba(255, 255, 255, 0.1); }
+.imgMore > :not(summary) { margin: 10px 12px 0; }
+.imgMore > :last-child { margin-bottom: 12px; }

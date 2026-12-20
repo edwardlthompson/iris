@@ -9,6 +9,55 @@ function msgLen(m: CompactableMessage): number {
   return typeof m.content === "string" ? m.content.length : JSON.stringify(m.content || "").length;
 }
 
+function callChars(m: CompactableMessage): number {
+  return m.tool_calls ? JSON.stringify(m.tool_calls).length : 0;
+}
+
+/** Size of a conversation in characters: the text of its messages and the arguments of its tool calls. */
+export function messageChars(messages: CompactableMessage[]): number {
+  return messages.reduce((sum, m) => sum + msgLen(m) + callChars(m), 0);
+}
+
+/** A tool result with the middle taken out. The start says what it was and the end holds its summary. */
+function elide(text: string, keep: number): string {
+  const head = Math.floor(keep * 0.6);
+  const tail = keep - head;
+  return `${text.slice(0, head)}\n[… ${text.length - keep} characters left out to keep the chat inside the model's context window; run the tool again if you need them …]\n${text.slice(text.length - tail)}`;
+}
+
+/**
+ * Cuts old tool results down when a conversation grows past `triggerChars`, oldest first, until it is back under
+ * `targetChars`. The newest `keepRecent` results stay whole, and nothing but tool results changes, so every
+ * call still has its answer. Cutting to a target well below the trigger, not to the trigger, means the next steps
+ * only add to the end, so a model server that caches the start of the prompt keeps its cache. Returns how many
+ * results it shortened.
+ */
+export function elideOldToolResults(
+  messages: CompactableMessage[],
+  opts: { triggerChars: number; targetChars: number; keepRecent?: number; keepChars?: number },
+): number {
+  let total = messageChars(messages);
+  if (total <= opts.triggerChars) return 0;
+  const keepChars = opts.keepChars ?? 1_000;
+  const toolAt: number[] = [];
+  messages.forEach((m, i) => {
+    if (m.role === "tool") toolAt.push(i);
+  });
+  const eligible = toolAt.slice(0, Math.max(0, toolAt.length - (opts.keepRecent ?? 2)));
+  let changed = 0;
+  for (const i of eligible) {
+    if (total <= opts.targetChars) break;
+    const m = messages[i]!;
+    // A result that is already small is not worth a marker.
+    if (typeof m.content !== "string" || m.content.length <= keepChars * 2) continue;
+    const next = elide(m.content, keepChars);
+    total -= m.content.length - next.length;
+    m.content = next;
+    changed += 1;
+  }
+  return changed;
+}
+
 /**
  * Structured context compaction: keeps system + initial user prompt intact, summarizes older
  * reads/edits/errors into a single structured handoff when total chars exceed maxChars, and

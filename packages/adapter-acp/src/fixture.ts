@@ -29,6 +29,7 @@ export class FixtureAgent {
   lastPermissionOutcome: unknown = null;
   lastMode: string | null = null;
   lastForkedFrom: string | null = null;
+  lastForkMessageId: string | null = null;
   lastConfig: { configId: string; value: string } | null = null;
   quotaStatusCalls = 0;
 
@@ -92,6 +93,7 @@ export class FixtureAgent {
       modeId?: string;
       configId?: string;
       value?: string;
+      messageId?: string;
     };
     if (method === "authenticate") {
       this.rpc.respond(id, {});
@@ -121,6 +123,7 @@ export class FixtureAgent {
         return;
       }
       this.lastForkedFrom = params.sessionId;
+      this.lastForkMessageId = typeof params.messageId === "string" ? params.messageId : null;
       const sessionId = `sess_${randomUUID().slice(0, 8)}`;
       this.sessions.set(sessionId, { cancelled: false });
       this.rpc.respond(id, { sessionId });

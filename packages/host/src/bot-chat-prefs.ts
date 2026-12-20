@@ -14,6 +14,7 @@ import {
   snapTier,
   type Tier,
 } from "./tier-shift.js";
+import { namedBotTier } from "./bot-route.js";
 
 export type BotChatPolicy = {
   approval: ApprovalLevel;
@@ -22,6 +23,8 @@ export type BotChatPolicy = {
   disabledTiers: Tier[];
   /** True when Chat ui-prefs supplied the approval level. */
   fromChatApproval: boolean;
+  /** The tier the owner named (the Chat tab's, else the bot's), or null for Auto. Stage 1 cannot raise above it. */
+  named: Tier | null;
 };
 
 function readUiPrefsSync(): { approval?: string; preset?: string; disabledTiers?: unknown } {
@@ -56,5 +59,6 @@ export function resolveBotChatPolicy(
     tier,
     disabledTiers,
     fromChatApproval: Boolean(chatApproval),
+    named: namedBotTier(prefs.preset, bot),
   };
 }

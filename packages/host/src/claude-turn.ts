@@ -1,10 +1,18 @@
+import { evaluateTurnCompletion } from "./pool-agent-intel.js";
+
 /**
  * One Claude Code turn that can be steered. Steering stops the run in progress, then resumes the
  * same Claude session with the new message, so the agent keeps its context and the files it
  * already changed. Claude `-p` cannot take input mid-run, so this is the closest real steer.
  */
 
-export type TurnRun = { stopReason: string; sessionId?: string | undefined; texts: string[] };
+export type TurnRun = {
+  stopReason: string;
+  sessionId?: string | undefined;
+  texts: string[];
+  /** The tokens the run used, when the CLI reported them. */
+  usage?: { inputTokens: number; outputTokens: number } | undefined;
+};
 
 type Active = { pending: string[]; interrupt: () => boolean };
 let active: Active | null = null;
@@ -40,12 +48,41 @@ export async function runClaudeTurn(
   let next = prompt;
   let resume: string | undefined;
   let last: TurnRun | null = null;
+  // The tokens of every run in the turn, so a steered turn counts all of them.
+  const usage = { inputTokens: 0, outputTokens: 0 };
+  let sawUsage = false;
+  let nudgesUsed = 0;
   try {
     for (let i = 0; i <= MAX_STEERS_PER_TURN; i += 1) {
       const out = await runOnce(next, resume);
       last = out;
+      if (out.usage) {
+        usage.inputTokens += out.usage.inputTokens;
+        usage.outputTokens += out.usage.outputTokens;
+        sawUsage = true;
+      }
       if (out.sessionId) resume = out.sessionId;
-      const follow = state.pending.shift();
+      let follow = state.pending.shift();
+      if (
+        follow === undefined &&
+        resume &&
+        out.stopReason !== "interrupted" &&
+        out.stopReason !== "cancelled"
+      ) {
+        const replyText = out.texts[out.texts.length - 1] || out.texts[0] || "";
+        const decision = evaluateTurnCompletion({
+          replyText,
+          modifiedCount: 0,
+          ranVerifyCmd: true,
+          hasCommandTool: true,
+          nudgesUsed,
+          maxNudges: 8,
+        });
+        if (decision.action === "nudge") {
+          nudgesUsed += 1;
+          follow = decision.message;
+        }
+      }
       if (follow === undefined) break;
       next = follow;
     }
@@ -53,7 +90,7 @@ export async function runClaudeTurn(
     active = null;
   }
   if (!last) throw new Error("Claude turn produced no run");
-  return last;
+  return sawUsage ? { ...last, usage } : last;
 }
 
 /** Test hook: reset module state between tests. */

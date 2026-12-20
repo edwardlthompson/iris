@@ -1,4 +1,4 @@
-# Bot connectors (mail, calendars, GitHub reads)
+# Bot connectors (mail, calendars, GitHub)
 
 Chat bots and scheduled bot runs can reach the owner's mail, calendars and GitHub. Everything runs
 headless on the PC: no window opens, and no sign-in happens during a turn. Setup is one file,
@@ -6,7 +6,7 @@ headless on the PC: no window opens, and no sign-in happens during a turn. Setup
 again, so a change needs no restart.
 
 Spec rows: [bot-parity-plan](../specs/bot-parity-plan.md) Phase 3 (connectors). GitHub comments and
-new PRs are not in this slice, see Not yet.
+new PRs are in the table below (BUILD_PLAN #7), and each waits for the owner's approval.
 
 ## Tools
 
@@ -18,8 +18,10 @@ new PRs are not in this slice, see Not yet.
 | `calendar_events` | Google Calendar, Continuum | read | Events in the next N days (default 7, max 31) |
 | `calendar_add_event` | Google Calendar | other | Adds one event to the primary calendar |
 | `github_items` | GitHub (`gh` CLI) | read | Your PRs, PRs awaiting your review, issues, or mentions |
+| `github_comment` | GitHub (`gh` CLI) | other | Posts a comment on an issue or a pull request in a `owner/name` repo |
+| `github_pr_create` | GitHub (`gh` CLI) | other | Opens a new pull request from an existing branch into a base branch |
 
-Reads run at Ask, as reads do. A draft and a new event ask at Ask and Auto, as other writes do.
+Reads run at Ask, as reads do. A new event asks at Ask and Auto, as other writes that reach someone do. A draft is an unsent local file, so it asks at Ask only. GitHub comments and new PRs are other, so they ask at Ask and Auto, and Turbo runs them. A write that is not yet in the table (Slack and Teams posts, Notion and Linear edits) counts as other by default and asks at Ask and Auto. The rule is in [DECISIONS.md](../DECISIONS.md) under 2026-12-12.
 Turbo runs them without asking, as it does for every tool. The phone's approval card shows the
 recipient and subject of a draft, and the title, start and end of an event.
 
@@ -34,6 +36,7 @@ recipient and subject of a draft, and the title, start and end of an event.
 }
 ```
 
+- **Continuum.** Point `icsPath` at the `.ics` file Continuum writes. Recurring events are expanded inside the window (daily, weekly with `BYDAY`, monthly, yearly, with `INTERVAL`, `COUNT` and `UNTIL`). If Continuum wrote a sidecar `<icsPath>.meta.json` with `lastSyncedAt`, each answer says how long ago the last sync was, and warns after two hours. The plan for the Continuum side is in [continuum-live-feed](continuum-live-feed.md).
 - **Thunderbird.** Without `profileDir`, the host looks in every profile under
   `%APPDATA%\Thunderbird\Profiles` (Windows), `~/Library/Thunderbird/Profiles` (macOS) or
   `~/.thunderbird` (Linux). It reads the `Mail` and `ImapMail` folders only, and skips index files.
@@ -98,6 +101,6 @@ pnpm exec vitest run packages/host/src/connectors packages/host/src/bot-peer-too
 
 ## Not yet (rest of the Grok connector list)
 
-Slack, Notion, Linear, Outlook, Teams, Google Drive, GitHub comments and new PRs (held for approval),
+Slack, Notion, Linear, Outlook, Teams, Google Drive,
 and MCP over Streamable HTTP with OAuth 2.1. Each needs its own OAuth app or token, and some need the
 approval design from Phase 3b.

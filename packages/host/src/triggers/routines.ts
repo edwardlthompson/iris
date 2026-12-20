@@ -11,12 +11,19 @@ import { checkWatchUrl, checkWatchedPage, type WatchState } from "./watch-page.j
 export type GithubFilter = "any" | "pr" | "issue" | "mention";
 const GITHUB_FILTERS: readonly GithubFilter[] = ["any", "pr", "issue", "mention"];
 
+export type GitTriggerEvent = "push" | "commit" | "ci_failure";
+
 export type RoutineTrigger =
   | { kind: "schedule"; cron: string }
   | { kind: "watch"; url: string }
-  | { kind: "github"; filter: GithubFilter };
+  | { kind: "github"; filter: GithubFilter }
+  | { kind: "file_change"; path: string }
+  | { kind: "webhook"; secret?: string }
+  | { kind: "git"; event: GitTriggerEvent }
+  | { kind: "email"; query?: string }
+  | { kind: "calendar"; icsUrl: string; leadMinutes?: number; match?: string };
 
-export type RunTrigger = "schedule" | "watch" | "github" | "manual";
+export type RunTrigger = "schedule" | "watch" | "github" | "file_change" | "webhook" | "git" | "email" | "calendar" | "manual";
 
 export type RunRecord = {
   at: number;
@@ -69,6 +76,11 @@ export function checkRoutineInput(input: RoutineInput): string | null {
       : "The schedule needs a five-field cron expression, such as 0 7 * * *.";
   }
   if (trigger.kind === "watch") return checkWatchUrl(trigger.url);
+  if (trigger.kind === "calendar") {
+    return trigger.icsUrl.trim() ? null : "Calendar trigger needs an ICS URL or file path.";
+  }
+  if (trigger.kind === "file_change") return trigger.path.trim() ? null : "File change trigger needs a path.";
+  if (trigger.kind === "webhook" || trigger.kind === "git" || trigger.kind === "email") return null;
   if (!GITHUB_FILTERS.includes(trigger.filter)) {
     return "The GitHub filter must be any, pr, issue or mention.";
   }
@@ -254,6 +266,7 @@ async function tickOne(
     if (!check.changed) return next;
     return fire(next, "watch", `The watched page ${trigger.url} changed.`, now, deps, false);
   }
+  if (trigger.kind !== "github") return routine;
   const hits = (github ?? []).filter(
     (item) => trigger.filter === "any" || item.kind === trigger.filter,
   );

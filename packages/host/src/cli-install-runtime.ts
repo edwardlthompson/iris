@@ -67,10 +67,12 @@ function openSignInWindow(
   status: CliToolStatus,
 ): { opened: boolean; message: string } {
   if (process.platform !== "win32") {
-    return {
-      opened: false,
-      message: `Open a terminal and run ${entry.signInCommand ?? entry.command}.`,
-    };
+    // On a headless Linux box there is no browser to open, so the login prints a link instead.
+    const headless =
+      process.platform === "linux" && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY;
+    const base = entry.signInCommand ?? entry.command;
+    const command = headless && entry.id === "antigravity" ? `${base} --no-browser` : base;
+    return { opened: false, message: `Open a terminal and run ${command}.` };
   }
   if (!status.path || !entry.signInArgs)
     return { opened: false, message: "This tool has no automated sign-in." };
@@ -204,6 +206,11 @@ async function signedIn(entry: CliCatalogEntry, status: CliToolStatus): Promise<
   const check = entry.signInCheck;
   if (!check) return true;
   if (check.kind === "file") return existsSync(join(homedir(), check.relativePath));
+  if (check.kind === "exit") {
+    if (!status.path) return false;
+    const r = await capture(status.path, check.args, 30_000);
+    return r.exitCode === 0;
+  }
   if (check.kind === "acp") {
     if (!status.path || !entry.acp) return false;
     const cwd = join(homedir(), ".iris", "acp-check");

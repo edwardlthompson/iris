@@ -25,14 +25,14 @@ describe("routing ladder and model ladder follow the host's status", () => {
     );
   });
 
-  // The Routing ladder menu item opens the line-fill chart on the routing category, not the text list.
-  it("opens the line-fill chart on the routing category from the Routing ladder menu item", () => {
+  // Row #22: Settings → Routing ladder opens the routing ladder page, which carries the rung bar. The chart stays in
+  // the Model Ladder's category list (ROUTING_CATEGORY), so it is still reachable.
+  it("opens the routing ladder page (rung bar) from the Routing ladder menu item", () => {
     expect(boot).toMatch(
-      /onRoutingLadder: \(\) => \{[\s\S]*?ws\?\.send\(JSON\.stringify\(\{ type: "status" \}\)\);\s*ladder\.open\(\{ category: ROUTING_CATEGORY \}\);/,
+      /onRoutingLadder: \(\) => \{[\s\S]*?ws\?\.send\(JSON\.stringify\(\{ type: "status" \}\)\);\s*openLadderPlanSheet\(ladderPlan\);/,
     );
-    expect(boot).toMatch(/import \{[^}]*\bROUTING_CATEGORY\b[^}]*\} from "\.\/ladder-view\.js"/);
-    expect(boot).not.toMatch(
-      /onRoutingLadder: \(\) => \{[\s\S]*?openLadderPlanSheet\(ladderPlan\)/,
+    expect(boot).toContain(
+      'import { openLadderPlanSheet, repaintLadderPlanSheet } from "./ladder-plan-view.js";',
     );
   });
 

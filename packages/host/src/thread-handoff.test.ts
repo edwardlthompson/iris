@@ -10,8 +10,12 @@ import {
   rememberTurn,
   rememberUserPrompt,
   splitChatLog,
+  clearNewChat,
+  markNewChat,
+  readNewChatSince,
   tidyReply,
 } from "./thread-handoff.js";
+import { cachedChatView, invalidateChatView } from "./chat-view-cache.js";
 import { claudeFailureText } from "./claude-failure.js";
 
 describe("splitChatLog", () => {
@@ -38,6 +42,45 @@ describe("claudeFailureText", () => {
     const text = claudeFailureText("Claude Code stopped (error:error_max_turns)");
     expect(text).toContain("error:error_max_turns");
     expect(text).toContain("not re-run on another leg");
+  });
+});
+
+describe("the New chat cut and the unified view cache", () => {
+  const withHome = (fn: () => void) => {
+    const dir = mkdtempSync(join(tmpdir(), "iris-newchat-"));
+    const before = process.env.IRIS_HOME;
+    process.env.IRIS_HOME = dir;
+    try {
+      fn();
+    } finally {
+      if (before === undefined) delete process.env.IRIS_HOME;
+      else process.env.IRIS_HOME = before;
+    }
+  };
+
+  // The phone's poll sends the unified id every two seconds. With no cut set, that poll must not drop the cached view.
+  it("keeps the cached unified view when a poll clears a cut that is not set", () => {
+    withHome(() => {
+      invalidateChatView();
+      const compute = vi.fn(() => ({ id: "unified" }));
+      cachedChatView("unified", compute);
+      clearNewChat();
+      cachedChatView("unified", compute);
+      expect(compute).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("clears a cut that is set, and rebuilds the view once", () => {
+    withHome(() => {
+      invalidateChatView();
+      const compute = vi.fn(() => ({ id: "unified" }));
+      markNewChat(Date.now());
+      cachedChatView("unified", compute);
+      clearNewChat();
+      expect(readNewChatSince()).toBe(0);
+      cachedChatView("unified", compute);
+      expect(compute).toHaveBeenCalledTimes(2);
+    });
   });
 });
 
@@ -267,6 +310,25 @@ describe("New chat cutoff on disk", () => {
       expect(readNewChatSince()).toBe(1_700_000_000_000);
       clearNewChat();
       expect(readNewChatSince()).toBe(0);
+    } finally {
+      process.env.IRIS_HOME = before;
+    }
+  });
+});
+
+describe("rememberTurn message id", () => {
+  it("writes the reply's message id on the reply, so the phone can branch from it", () => {
+    const dir = mkdtempSync(join(tmpdir(), "iris-handoff-msg-"));
+    const before = process.env.IRIS_HOME;
+    process.env.IRIS_HOME = dir;
+    try {
+      rememberTurn("antigravity", "plan it", "Here is the plan.", { messageId: "msg-42" });
+      const rows = readFileSync(join(dir, "chat-log.jsonl"), "utf8")
+        .trim()
+        .split("\n")
+        .map((l) => JSON.parse(l) as { role: string; messageId?: string });
+      expect(rows.find((r) => r.role === "assistant")!.messageId).toBe("msg-42");
+      expect(rows.find((r) => r.role === "user")!.messageId).toBeUndefined();
     } finally {
       process.env.IRIS_HOME = before;
     }

@@ -28,6 +28,7 @@ export default tseslint.config(
       ".agent/**",
       ".cursor/**",
       ".github/**",
+      "out/**",
     ],
   },
   js.configs.recommended,

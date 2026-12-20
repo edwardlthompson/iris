@@ -13,6 +13,8 @@ let seq = 0;
 let generation = 0;
 /** True while the history is replayed: its thoughts are already complete, so they do not type out again. */
 let replaying = false;
+/** When true, live thoughts and actions appear immediately instead of typing out. */
+let instantReveal = false;
 /** True from a turn's start to its end, as the events say. */
 let turnOpen = false;
 /** The host's busy flag, from the last Live view update. The caret needs the turn and the host to agree. */
@@ -74,6 +76,15 @@ function isShown(it) {
   return !streamFilter || streamFilter.has(categoryOf(it));
 }
 
+/** Sets whether live items appear immediately (true) or type out line by line (false). */
+export function setInstantReveal(on) {
+  instantReveal = Boolean(on);
+  if (instantReveal) showAllThoughts();
+}
+
+export function isInstantReveal() {
+  return instantReveal;
+}
 /** The host's busy flag, from the Live view's last update. The caret needs it together with an open turn. */
 export function setHostBusy(busy) {
   hostBusy = Boolean(busy);
@@ -118,14 +129,34 @@ export function applyAgentEvents(events, onApplied) {
           last.text += String(ev.text || "");
         } else {
           const text = String(ev.text || "");
-          // Live text types out; replayed history is shown whole.
-          push({ kind: "thought", part, text, at, open: true, shown: replaying ? text.length : 0, pause: 0, carry: 0 });
+          // Live text types out unless instant mode is on; replayed history is shown whole.
+          push({
+            kind: "thought",
+            part,
+            text,
+            at,
+            open: true,
+            shown: replaying || instantReveal ? text.length : 0,
+            pause: 0,
+            carry: 0,
+          });
         }
         break;
       }
-      case "tool":
-        push({ kind: "tool", verb: String(ev.verb || "using"), target: String(ev.target || ""), name: String(ev.name || ""), at });
+      case "tool": {
+        const target = String(ev.target || "");
+        push({
+          kind: "tool",
+          verb: String(ev.verb || "using"),
+          target,
+          name: String(ev.name || ""),
+          at,
+          shown: replaying || instantReveal ? target.length : 0,
+          pause: 0,
+          carry: 0,
+        });
         break;
+      }
       case "edit": {
         const file = editFilePath(ev);
         const diffLines = Array.isArray(ev.lines) ? ev.lines : [];
@@ -146,9 +177,20 @@ export function applyAgentEvents(events, onApplied) {
         });
         break;
       }
-      case "result":
-        push({ kind: "result", ok: ev.ok !== false, text: String(ev.text || ""), at });
+      case "result": {
+        const text = String(ev.text || "");
+        const last = items[items.length - 1];
+        if (ev.append && last && last.kind === "result" && last.stream && last.ok === (ev.ok !== false)) {
+          last.text = (last.text ? `${last.text}\n${text}` : text).slice(-16000);
+        } else {
+          const item = { kind: "result", ok: ev.ok !== false, text, stream: Boolean(ev.append), at };
+          item.shown = replaying || instantReveal ? revealText(item).length : 0;
+          item.pause = 0;
+          item.carry = 0;
+          push(item);
+        }
         break;
+      }
       case "end": {
         turnOpen = false;
         const began = ev.turn ? turnStart.get(String(ev.turn)) : lastPromptAt();
@@ -187,15 +229,32 @@ export function applyAgentEvents(events, onApplied) {
   return changed;
 }
 
-/**
- * The first shown thought still typing out. Items after it wait, so the lines keep their order. A hidden
- * thought does not wait: nothing of it is on screen to hold anything back.
- */
-function gateIndex() {
-  return items.findIndex((it) => it.kind === "thought" && isRevealing(it.shown, it.text) && isShown(it));
+function isRevealKind(it) {
+  return it.kind === "thought" || it.kind === "tool" || it.kind === "result";
 }
 
-/** The items on screen: everything up to the shown thought now typing out, without the hidden ones. */
+function resultBodyText(it) {
+  const shown = String(it.text ?? "").split("\n").filter((l) => l !== "").join("\n");
+  if (it.stream && !shown) return "";
+  return shown || (it.ok ? "done" : "failed");
+}
+
+function revealText(it) {
+  if (it.kind === "thought") return String(it.text ?? "");
+  if (it.kind === "tool") return String(it.target ?? "");
+  if (it.kind === "result") return resultBodyText(it);
+  return "";
+}
+
+/**
+ * The first shown thought or action still typing out. Items after it wait, so the lines keep their order.
+ * A hidden item does not wait: nothing of it is on screen to hold anything back.
+ */
+function gateIndex() {
+  return items.findIndex((it) => isRevealKind(it) && isRevealing(it.shown, revealText(it)) && isShown(it));
+}
+
+/** The items on screen: everything up to the shown thought or action now typing out, without the hidden ones. */
 export function visibleItems() {
   const gate = gateIndex();
   const upTo = gate < 0 ? items : items.slice(0, gate + 1);
@@ -209,28 +268,29 @@ export function emptyMessage() {
 }
 
 /**
- * Moves the typing reveal of the visible thoughts forward by `dtMs`. Returns true while any text is still to come.
+ * Moves the typing reveal of the visible thoughts and actions forward by `dtMs`. Returns true while any text is still to come.
  */
 export function advanceAgentReveal(dtMs) {
   for (const it of items) {
-    if (it.kind !== "thought") continue;
+    if (!isRevealKind(it)) continue;
+    const text = revealText(it);
     if (!isShown(it)) {
       // Hidden by the filter: nothing is drawn, so it does not type, and it does not hold back the shown ones.
-      it.shown = String(it.text ?? "").length;
+      it.shown = text.length;
       it.pause = 0;
       it.carry = 0;
       continue;
     }
-    const next = advanceReveal(it, it.text, dtMs);
+    const next = advanceReveal(it, text, dtMs);
     it.shown = next.shown;
     it.pause = next.pause;
     it.carry = next.carry;
-    if (isRevealing(it.shown, it.text)) return true;
+    if (isRevealing(it.shown, text)) return true;
   }
   return false;
 }
 
-/** True while a thought is still typing out. */
+/** True while a thought or action is still typing out. */
 export function agentRevealPending() {
   return gateIndex() >= 0;
 }
@@ -241,11 +301,11 @@ export function revealQueue() {
   return caretOn() ? "typing" : "finishing";
 }
 
-/** Shows every thought in full at once. The "Show all" pill calls it. */
+/** Shows every thought and action in full at once. The "Show all" pill calls it. */
 export function showAllThoughts() {
   for (const it of items) {
-    if (it.kind !== "thought") continue;
-    it.shown = String(it.text ?? "").length;
+    if (!isRevealKind(it)) continue;
+    it.shown = revealText(it).length;
     it.pause = 0;
     it.carry = 0;
   }
@@ -323,7 +383,25 @@ function thoughtBody(it) {
   return `${esc(String(it.text ?? "").slice(0, shown))}${caret}`;
 }
 
-/** A thought gets its caret while it is open or still typing out, and only while the turn runs. */
+/** The part of a tool action's target on screen so far, with its caret while typing. */
+function toolTargetBody(it) {
+  const full = String(it.target ?? "");
+  const total = full.length;
+  const shown = Math.min(it.shown ?? total, total);
+  const caret = caretFor(it, shown, total) ? `<span class="as-caret">▌</span>` : "";
+  return `${esc(full.slice(0, shown))}${caret}`;
+}
+
+/** The part of a result action on screen so far, with its caret while typing. */
+function resultBody(it) {
+  const full = revealText(it);
+  const total = full.length;
+  const shown = Math.min(it.shown ?? total, total);
+  const caret = caretFor(it, shown, total) ? `<span class="as-caret">▌</span>` : "";
+  return `└ ${esc(full.slice(0, shown))}${caret}`;
+}
+
+/** A thought or action gets its caret while it is open or still typing out, and only while the turn runs. */
 function caretFor(it, shown, total) {
   return caretOn() && (Boolean(it.open) || shown < total);
 }
@@ -342,7 +420,7 @@ export function renderStreamItem(it) {
     }
     case "tool": {
       const tone = TONE[it.verb] ? ` tone-${TONE[it.verb]}` : "";
-      return `<div class="as as-tool${tone}" data-id="${it.id}">${ts}<span class="as-verb">${esc(it.verb.toUpperCase())}</span><span class="as-target">${esc(it.target)}</span></div>`;
+      return `<div class="as as-tool${tone}" data-id="${it.id}">${ts}<span class="as-verb">${esc(it.verb.toUpperCase())}</span><span class="as-target">${toolTargetBody(it)}</span></div>`;
     }
     case "edit": {
       const file = editFilePath(it);
@@ -362,8 +440,8 @@ export function renderStreamItem(it) {
       );
     }
     case "result": {
-      const shown = it.text.split("\n").filter((l) => l !== "").join("\n");
-      return `<div class="as as-res ${it.ok ? "ok" : "err"}" data-id="${it.id}">${ts}<span class="as-txt">└ ${esc(shown || (it.ok ? "done" : "failed"))}</span></div>`;
+      const cls = it.stream ? "as-txt as-cmd-out" : "as-txt";
+      return `<div class="as as-res ${it.ok ? "ok" : "err"}" data-id="${it.id}">${ts}<span class="${cls}">${resultBody(it)}</span></div>`;
     }
     case "end": {
       const took = durationText(it.elapsedMs);
@@ -387,12 +465,13 @@ export function renderStreamItem(it) {
   }
 }
 
-/** A short signature per item: a thought changes as its text types out, when it closes and when its caret comes or goes. */
+/** A short signature per item: thoughts and actions change as text types out, when closed, and when caret comes or goes. */
 function signature(it) {
-  if (it.kind !== "thought") return "static";
-  const total = String(it.text ?? "").length;
+  if (!isRevealKind(it)) return "static";
+  const text = revealText(it);
+  const total = text.length;
   const shown = Math.min(it.shown ?? total, total);
-  return `${shown}:${it.open ? 1 : 0}:${caretFor(it, shown, total) ? 1 : 0}`;
+  return `${it.kind === "result" ? (it.ok ? 1 : 0) : it.open ? 1 : 0}:${total}:${shown}:${caretFor(it, shown, total) ? 1 : 0}`;
 }
 
 /**
@@ -401,13 +480,15 @@ function signature(it) {
  * Resets repaint everything.
  */
 export function paintAgentStream(feedEl) {
-  if (!feedEl) return;
+  if (!feedEl) return false;
   const st = feedEl.__irisStream || (feedEl.__irisStream = { generation: -1, sigs: new Map() });
   const shown = visibleItems();
+  let editShown = false;
   if (st.generation !== generation) {
     feedEl.innerHTML = shown.map(renderStreamItem).join("");
     st.generation = generation;
     st.sigs = new Map(shown.map((it) => [it.id, signature(it)]));
+    editShown = shown.some((it) => it.kind === "edit");
   } else {
     const present = new Set(shown.map((it) => it.id));
     for (const it of shown) {
@@ -418,11 +499,17 @@ export function paintAgentStream(feedEl) {
         if (html) {
           feedEl.insertAdjacentHTML("beforeend", html);
           feedEl.lastElementChild?.classList.add("fresh");
+          if (it.kind === "edit") editShown = true;
         }
       } else if (prev !== sig) {
         const old = feedEl.querySelector(`[data-id="${it.id}"]`);
         if (old && it.kind === "thought") old.querySelector(".as-txt").innerHTML = thoughtBody(it);
-        else if (old) old.outerHTML = renderStreamItem(it);
+        else if (old && it.kind === "tool") old.querySelector(".as-target").innerHTML = toolTargetBody(it);
+        else if (old && it.kind === "result") old.querySelector(".as-txt").innerHTML = resultBody(it);
+        else if (old) {
+          old.outerHTML = renderStreamItem(it);
+          if (it.kind === "edit") editShown = true;
+        }
       }
       st.sigs.set(it.id, sig);
     }
@@ -441,6 +528,7 @@ export function paintAgentStream(feedEl) {
     empty?.remove();
     feedEl.insertAdjacentHTML("afterbegin", emptyHtml(msg));
   }
+  return editShown;
 }
 
 /** The line shown in an empty stream: waiting for the agent, or everything hidden by the filter. */

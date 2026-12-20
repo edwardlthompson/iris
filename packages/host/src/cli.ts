@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { spawn } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,6 +9,8 @@ import { FileKeyStore } from "./keystore.js";
 import { configureHoldFile } from "./credit-memory.js";
 import { installProcessErrorLog } from "./error-log.js";
 import { createLogger } from "./logger.js";
+import { startLegUsageRefresh } from "./legs.js";
+import { benchmarkRefreshScript, irisRepoRoot } from "./benchmark-refresh.js";
 import { listTransportRungs, startHostRuntime } from "./runtime.js";
 
 /** Publish code for phone auto-pair (`GET /pair-code.json` via serve-phone). */
@@ -82,22 +85,29 @@ async function main(): Promise<void> {
   console.log("Ctrl+C to stop.");
   console.log("");
 
-  // Daily 24h benchmark freshness check: runs at startup and every 24h if ladder-snapshot.json is > 24h old.
+  // Daily 24h benchmark freshness check: runs at startup and every 24h. The job skips itself while the snapshot is
+  // under 24 hours old. Its path comes from this package, not the folder the host was started in, and a failure is
+  // logged rather than dropped.
   const runBenchmarkCheck = () => {
-    void import("node:child_process").then(({ spawn }) => {
-      import("node:path").then(({ resolve }) => {
-        const script = resolve(process.cwd(), "..", "..", "scripts", "refresh-benchmarks.mjs");
-        const child = spawn(process.execPath, [script], {
-          cwd: resolve(process.cwd(), "..", ".."),
-          stdio: "ignore",
-          windowsHide: true,
-        });
-        child.unref();
-      });
+    const child = spawn(process.execPath, [benchmarkRefreshScript()], {
+      cwd: irisRepoRoot(),
+      stdio: ["ignore", "ignore", "pipe"],
+      windowsHide: true,
     });
+    let stderr = "";
+    child.stderr?.on("data", (chunk) => {
+      stderr = `${stderr}${chunk}`.slice(-2000);
+    });
+    child.on("error", (err) => console.error(`Benchmark refresh could not start: ${err.message}`));
+    child.on("exit", (code) => {
+      if (code) console.error(`Benchmark refresh failed (exit ${code}): ${stderr.trim()}`);
+    });
+    child.unref();
   };
   runBenchmarkCheck();
   setInterval(runBenchmarkCheck, 24 * 60 * 60 * 1000).unref();
+  // The dials' readings stay current on the host's own timer, whether or not a window is polling it.
+  startLegUsageRefresh();
 
   stopHost = (sig: NodeJS.Signals) => {
     void rt

@@ -1,3 +1,11 @@
+import { swipeStep } from "./images-gallery-menu.js";
+
+const STEP_STYLE =
+  "position:absolute;top:50%;transform:translateY(-50%);width:48px;height:48px;border-radius:999px;border:0;background:rgba(0,0,0,0.4);color:#fff;font-size:30px;line-height:1;cursor:pointer;";
+const STEP_BUTTONS =
+  `<button type="button" data-pv="prev" aria-label="Previous image" style="${STEP_STYLE}left:12px;">‹</button>` +
+  `<button type="button" data-pv="next" aria-label="Next image" style="${STEP_STYLE}right:12px;">›</button>`;
+
 /** Full-screen image preview lightbox shared by the Images gallery and Bots inline images. */
 export function openImagePreview({
   src,
@@ -6,6 +14,7 @@ export function openImagePreview({
   onSave = null,
   onEditPrompt = null,
   onReceipt = null,
+  onStep = null,
   doc = document,
 } = {}) {
   if (!src || !doc?.body) return null;
@@ -44,16 +53,39 @@ export function openImagePreview({
     doc.removeEventListener("keydown", onKey);
     overlay.remove();
   };
+  // onStep opens the picture it moves to; this overlay closes only when it did, so an end of the gallery keeps it open.
+  const step = (dir) => {
+    if (onStep?.(dir)) close();
+  };
   const onKey = (ev) => {
     if (ev.key === "Escape") close();
+    if (ev.key === "ArrowLeft" && onStep) step(-1);
+    if (ev.key === "ArrowRight" && onStep) step(1);
   };
   doc.addEventListener("keydown", onKey);
+  let touchX = null;
+  overlay.addEventListener(
+    "touchstart",
+    (ev) => {
+      touchX = ev.touches[0]?.clientX ?? null;
+    },
+    { passive: true },
+  );
+  overlay.addEventListener("touchend", (ev) => {
+    const start = touchX;
+    touchX = null;
+    if (start === null || !onStep) return;
+    const dir = swipeStep((ev.changedTouches[0]?.clientX ?? start) - start);
+    if (dir) step(dir);
+  });
 
   overlay.addEventListener("click", (ev) => {
     const btn = ev.target.closest("[data-pv]");
     if (btn) {
       const act = btn.dataset.pv;
       if (act === "close") return close();
+      if (act === "prev") return step(-1);
+      if (act === "next") return step(1);
       if (act === "save") return void onSave?.();
       if (act === "prompt") {
         close();
@@ -67,6 +99,7 @@ export function openImagePreview({
     if (ev.target === overlay) close();
   });
 
+  if (onStep) overlay.insertAdjacentHTML("beforeend", STEP_BUTTONS);
   doc.body.appendChild(overlay);
   return { close };
 }

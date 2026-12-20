@@ -108,7 +108,8 @@ export function bindErrorBanner({ storage = localStorage, platform = navigator.p
     show(entry) {
       if (!entry || !banner) return;
       current = entry;
-      if (text) text.textContent = "Iris hit an error. Report it?";
+      const preview = String(entry.message || "").replace(/\s+/g, " ").trim().slice(0, 60);
+      if (text) text.textContent = preview ? `Iris hit an error (${preview}). Report it?` : "Iris hit an error. Report it?";
       banner.hidden = false;
     },
   };

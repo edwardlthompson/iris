@@ -22,7 +22,9 @@ export {
   type XaiFetch,
 } from "./xai.js";
 export {
+  AGY_ACP_MIN_VERSION,
   AGY_MIN_VERSION,
+  agyAcpVersionWarning,
   agyVersionWarning,
   readAntigravityQuotaCli,
   parseAgyUsage,

@@ -71,19 +71,32 @@ export function importSheetHtml(scan, { loading = false, offline = false, syncin
     `<div class="uxSectionHead">MCP servers (${(scan.mcpServers || []).length})</div>` +
     `<p class="hint">Tool servers the repo's agents can call.</p>` +
     `<div class="setGuide uxPillWrap">${mcps}</div>` +
+    `<div class="uxSectionHead">Import Chat Sessions (Claude Code / ChatGPT / JSON)</div>` +
+    `<p class="hint">Paste a Claude Code .jsonl, ChatGPT conversations.json, or JSON chat export to save it into Iris sessions.</p>` +
+    `<textarea id="importSessionRaw" rows="3" placeholder="Paste .jsonl or JSON chat export…" style="width:100%;margin:6px 0;box-sizing:border-box"></textarea>` +
+    `<div class="dkActions">` +
+    `<button type="button" class="opt dkBtn" data-import-session>Import pasted session</button>` +
+    `<button type="button" class="opt dkBtn" data-scan-sessions>Scan ~/.claude sessions</button>` +
+    `</div>` +
+    `<div id="importSessionList"></div>` +
     closeButtonHtml()
   );
 }
 
-export function showImportSheet(scan, { loading = false, offline = false, syncing = false, statusNote = "", onSync, onRefresh } = {}) {
+export function showImportSheet(scan, { loading = false, offline = false, syncing = false, statusNote = "", onSync, onRefresh, onImportSession, onScanSessions } = {}) {
   openSheet(importSheetHtml(scan, { loading, offline, syncing, statusNote }));
   const sheet = document.getElementById("sheet");
   if (!sheet) return;
   sheet.onclick = (ev) => {
-    const t = ev.target.closest("[data-import-sync],[data-import-refresh],[data-close]");
+    const t = ev.target.closest("[data-import-sync],[data-import-refresh],[data-import-session],[data-scan-sessions],[data-close]");
     if (!t || t.disabled) return;
     if (t.hasAttribute("data-close")) return closeSheet();
     if (t.hasAttribute("data-import-sync")) return onSync?.();
     if (t.hasAttribute("data-import-refresh")) return onRefresh?.();
+    if (t.hasAttribute("data-import-session")) {
+      const raw = sheet.querySelector("#importSessionRaw")?.value || "";
+      return onImportSession?.(raw);
+    }
+    if (t.hasAttribute("data-scan-sessions")) return onScanSessions?.();
   };
 }

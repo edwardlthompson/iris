@@ -71,8 +71,46 @@ export const BOT_TOOLS = [
       },
     },
   },
+  {
+    type: "function",
+    function: {
+      name: "bot_configure_self",
+      description:
+        "Enable or disable this bot's own permissions, profile, webSearch, repoScope, editOtherRepos, or skills when needed for the user's request.",
+      parameters: {
+        type: "object",
+        properties: {
+          approval: { type: "string", enum: ["ask", "auto", "turbo"] },
+          profile: { type: "string", enum: ["research", "full"] },
+          webSearch: { type: "boolean" },
+          repoScope: { type: "string", enum: ["locked", "all"] },
+          editOtherRepos: { type: "boolean" },
+          addSkills: { type: "array", items: { type: "string" } },
+          removeSkills: { type: "array", items: { type: "string" } },
+        },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "update_user_profile",
+      description:
+        "Save personal context, interaction style, or app/coding goals learned about the user into their encrypted local profile so all bots remember it.",
+      parameters: {
+        type: "object",
+        properties: {
+          displayName: { type: "string" },
+          lifeNote: { type: "string", description: "Personal/life/routine context (no secrets)" },
+          styleNote: { type: "string", description: "Preferred communication or workflow style" },
+          codingGoal: { type: "string", description: "App vision, stack, or coding goal" },
+          note: { type: "string", description: "Other helpful preference or decision" },
+        },
+      },
+    },
+  },
 ];
 
 /** One line added to a bot's system prompt, so it knows the tools exist. */
 export const BOT_TOOL_NOTE =
-  "You can ask other Iris bots with ask_bot (list_bots shows who is there), make files with create_document, and generate/display images with generate_image. You can search the owner's mail (mail_search in Thunderbird, gmail_search in Gmail), save an unsent draft with mail_draft, list calendar_events from Google and Continuum, add a Google event with calendar_add_event, and list GitHub items with github_items.";
+  "You can ask other Iris bots with ask_bot (list_bots shows who is there), make files with create_document, generate/display images with generate_image, update your own permissions/skills/repo access with bot_configure_self, and remember user preferences/goals with update_user_profile. You can search the owner's mail (mail_search in Thunderbird, gmail_search in Gmail), save an unsent draft with mail_draft, list calendar_events from Google, Continuum, and Thunderbird, add a Google event with calendar_add_event, query Linear/Notion/Remote MCP, and list GitHub items with github_items.";

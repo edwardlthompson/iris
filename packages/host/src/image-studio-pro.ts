@@ -96,13 +96,67 @@ export function buildAudioGenSpec(opts: {
   mode: "voice_clone" | "sfx" | "music";
   prompt: string;
   refAudioPath?: string;
+  referenceVoicePath?: string;
+  durationSec?: number;
 }): { ok: boolean; mode: string; commandHint: string } {
+  const ref = opts.referenceVoicePath || opts.refAudioPath || "default.wav";
   return {
     ok: true,
     mode: opts.mode,
     commandHint:
       opts.mode === "voice_clone"
-        ? `xtts --text "${opts.prompt.slice(0, 120)}" --speaker "${opts.refAudioPath || "default.wav"}"`
-        : `audiocraft --mode ${opts.mode} --prompt "${opts.prompt.slice(0, 120)}"`,
+        ? `xtts --text "${opts.prompt.slice(0, 120)}" --speaker "${ref}"`
+        : `audiocraft --mode ${opts.mode} --duration ${opts.durationSec ?? 6} --prompt "${opts.prompt.slice(0, 120)}"`,
   };
+}
+
+/** Extract editable scalar inputs from a ComfyUI API workflow JSON so UI controls can bind to them (E-061). */
+export function extractComfyWorkflowInputs(
+  raw: string,
+): Array<{ nodeId: string; title: string; inputName: string; value: string | number | boolean; valueType: string }> {
+  try {
+    const graph = JSON.parse(raw) as Record<string, { class_type?: string; _meta?: { title?: string }; inputs?: Record<string, unknown> }>;
+    const out: Array<{ nodeId: string; title: string; inputName: string; value: string | number | boolean; valueType: string }> = [];
+    for (const [nodeId, node] of Object.entries(graph || {})) {
+      if (!node || typeof node !== "object" || !node.inputs) continue;
+      const title = node._meta?.title || node.class_type || `Node ${nodeId}`;
+      for (const [inputName, val] of Object.entries(node.inputs)) {
+        if (typeof val === "string" || typeof val === "number" || typeof val === "boolean") {
+          out.push({ nodeId, title, inputName, value: val, valueType: typeof val });
+        }
+      }
+    }
+    return out.slice(0, 40);
+  } catch {
+    return [];
+  }
+}
+
+/** Download a Civitai model/LoRA file into ComfyUI's local models folder (E-063). */
+export async function downloadCivitaiModelToComfy(
+  downloadUrl: string,
+  filename: string,
+  kind: "LORA" | "Checkpoint" = "LORA",
+  fetchFn: typeof fetch = fetch,
+): Promise<{ ok: boolean; path?: string; bytes?: number; error?: string }> {
+  if (!/^https:\/\/civitai\.com\//i.test(downloadUrl)) {
+    return { ok: false, error: "Only civitai.com download URLs are allowed." };
+  }
+  const { existsSync, mkdirSync, writeFileSync } = await import("node:fs");
+  const { homedir } = await import("node:os");
+  const { basename, join } = await import("node:path");
+  const comfyBase =
+    process.env.COMFYUI_DIR ||
+    [join(homedir(), "ComfyUI"), "C:\\ComfyUI", join(homedir(), ".iris", "comfyui")].find((d) => existsSync(d)) ||
+    join(homedir(), ".iris", "comfyui");
+  const sub = kind === "Checkpoint" ? "checkpoints" : "loras";
+  const dir = join(comfyBase, "models", sub);
+  mkdirSync(dir, { recursive: true });
+  const safeName = basename(filename).replace(/[^a-zA-Z0-9._-]/g, "_") || `civitai-${Date.now()}.safetensors`;
+  const res = await fetchFn(downloadUrl, { signal: AbortSignal.timeout(120_000) });
+  if (!res.ok) return { ok: false, error: `Civitai download HTTP ${res.status}` };
+  const buf = Buffer.from(await res.arrayBuffer());
+  const dest = join(dir, safeName);
+  writeFileSync(dest, buf);
+  return { ok: true, path: dest, bytes: buf.length };
 }

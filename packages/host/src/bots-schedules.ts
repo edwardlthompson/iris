@@ -10,6 +10,14 @@ import {
 import { DEFAULT_REPLY_TIER, parseTier, type Tier } from "./tier-shift.js";
 import { parseBotProfile, type BotProfile } from "./bot-profiles.js";
 
+export type BotSearchFocus = "web" | "academic" | "finance" | "social" | "code";
+
+export function parseSearchFocus(value: unknown): BotSearchFocus | undefined {
+  return value === "web" || value === "academic" || value === "finance" || value === "social" || value === "code"
+    ? value
+    : undefined;
+}
+
 export type IrisBot = {
   id: string;
   name: string;
@@ -29,10 +37,13 @@ export type IrisBot = {
   /** The capability profile chosen on the phone. Unset reads as Research. */
   profile?: BotProfile | undefined;
   webSearch: boolean;
+  searchFocus?: BotSearchFocus | undefined;
+  pinned?: boolean | undefined;
+  folder?: string | undefined;
   /** How much the bot may do before the phone is asked. A bot saved before levels existed reads as Ask. */
   approval?: ApprovalLevel | undefined;
   /** The benchmark band its replies come from. A bot saved before tiers existed reads as Balanced. */
-  replyTier?: Tier | undefined;
+  replyTier?: Tier | "auto" | undefined;
   /** Phase 7.1: restrict this bot to local-only runtimes (Ollama / LM Studio). */
   localOnly?: boolean | undefined;
   /** Phase 7.4: optional monthly spend cap in USD for this bot. */
@@ -41,11 +52,26 @@ export type IrisBot = {
   primary?: boolean | undefined;
   /** Attached skill slugs loaded from ~/.iris/skills/ or workspace skills. */
   skills?: string[] | undefined;
+  /** Fields the owner explicitly locked/disabled manually so auto-permit will not override them. */
+  manualOverrides?:
+    | Partial<
+        Record<
+          "approval" | "profile" | "webSearch" | "repoScope" | "editOtherRepos" | "repoAccess" | "skills",
+          boolean
+        >
+      >
+    | undefined;
   /**
    * The repos a chat or scheduled bot may reach, by name. Unset reads as every local repo. An empty list reaches none.
    * A codebot ignores it: it is locked to its one repo.
    */
   repoAccess?: string[] | undefined;
+  /**
+   * A Repo Agent may edit files in a local repo other than the one it is locked to: the one chosen in Iris, or the one it
+   * is pinned to on the phone. Off (false, or unset) keeps every edit in that repo. Only the owner sets it, in the bot's
+   * settings. A chat bot never edits, so it does nothing there.
+   */
+  editOtherRepos?: boolean | undefined;
   createdAt: number;
 };
 
@@ -60,6 +86,11 @@ export type IrisSchedule = {
   notifyOn: "always" | "error";
   enabled: boolean;
   lastRunAt?: number | undefined;
+  snoozedUntil?: number | undefined;
+  muted?: boolean | undefined;
+  maxRetries?: number | undefined;
+  timeoutSec?: number | undefined;
+  priority?: "high" | "normal" | "low" | undefined;
   lastStatus?: "ok" | "error" | undefined;
   lastSummary?: string | undefined;
   /**
@@ -67,6 +98,12 @@ export type IrisSchedule = {
    * was off does not run the times it missed when it is switched back on. Unset on schedules saved before catch-up.
    */
   enabledAt?: number | undefined;
+  /**
+   * Run on cloud (BUILD_PLAN #27): a run of this schedule takes a Cloud-mode path, with the same route, lock and daily
+   * cap as a Cloud prompt. Off (false, or unset) the run is as before. A scheduled run has no phone, so the cap is the
+   * one the phone last sent to this PC (cloud-schedule.ts).
+   */
+  runOnCloud?: boolean | undefined;
 };
 
 function irisFile(name: string): string {
@@ -160,6 +197,26 @@ export function repoNameFor(
   return name || undefined;
 }
 
+/**
+ * Whether a bot may edit other local repos. A save that sends a boolean sets it; one that sends nothing keeps the saved
+ * value. Off unless the owner turned it on, so a bot saved before this setting existed stays locked.
+ */
+export function editOtherReposFor(
+  input: { editOtherRepos?: unknown },
+  prev: IrisBot | undefined,
+): boolean {
+  if (typeof input.editOtherRepos === "boolean") return input.editOtherRepos;
+  return prev?.editOtherRepos === true;
+}
+
+/** A bot's highest tier: one of the three, or "auto" (no limit beyond the tiers switched on in the checklist). */
+export type ReplyTier = Tier | "auto";
+
+/** A stored or phone reply tier. "auto" is kept as is; other values follow parseTier. */
+export function parseReplyTier(value: unknown): ReplyTier | null {
+  return value === "auto" ? "auto" : parseTier(value);
+}
+
 export function saveBot(
   input: Partial<Omit<IrisBot, "approval" | "replyTier" | "repoAccess">> & {
     name: string;
@@ -184,11 +241,20 @@ export function saveBot(
     repoScope: repoScopeFor(input, prev),
     repoName: repoNameFor(input, prev),
     repoAccess: repoAccessFor(input, prev),
+    editOtherRepos: editOtherReposFor(input, prev),
     profile: parseBotProfile(input.profile) ?? prev?.profile,
     webSearch: input.webSearch !== false,
+    searchFocus: parseSearchFocus((input as { searchFocus?: unknown }).searchFocus) ?? prev?.searchFocus,
+    pinned: typeof (input as { pinned?: unknown }).pinned === "boolean" ? Boolean((input as { pinned?: unknown }).pinned) : prev?.pinned,
+    folder:
+      typeof (input as { folder?: unknown }).folder === "string"
+        ? (input as { folder: string }).folder.trim().slice(0, 40) || undefined
+        : prev?.folder,
     approval:
       parseApprovalLevel(input.approval) ?? (prev ? botApproval(prev) : DEFAULT_APPROVAL_LEVEL),
-    replyTier: parseTier(input.replyTier) ?? (prev ? botReplyTier(prev) : DEFAULT_REPLY_TIER),
+    replyTier:
+      parseReplyTier(input.replyTier) ??
+      (prev ? (prev.replyTier === "auto" ? "auto" : botReplyTier(prev)) : "auto"),
     localOnly: input.localOnly ?? prev?.localOnly ?? false,
     monthlyCapUsd:
       typeof input.monthlyCapUsd === "number" && input.monthlyCapUsd > 0
@@ -226,6 +292,18 @@ function enabledSince(
   return now;
 }
 
+/**
+ * Whether a schedule runs on cloud. A save that sends a boolean sets it; one that sends nothing keeps the saved value.
+ * Off unless the owner turned it on, so a schedule saved before this setting existed runs as it always has.
+ */
+export function runOnCloudFor(
+  input: { runOnCloud?: unknown },
+  prev: IrisSchedule | undefined,
+): boolean {
+  if (typeof input.runOnCloud === "boolean") return input.runOnCloud;
+  return prev?.runOnCloud === true;
+}
+
 export function saveSchedule(
   input: Partial<IrisSchedule> & { name: string; cron: string; prompt: string },
 ): IrisSchedule {
@@ -246,6 +324,7 @@ export function saveSchedule(
     lastStatus: prev?.lastStatus,
     lastSummary: prev?.lastSummary,
     enabledAt: enabledSince(prev, input.enabled !== false, Date.now()),
+    runOnCloud: runOnCloudFor(input, prev),
   };
   if (idx >= 0) items[idx] = sched;
   else items.push(sched);

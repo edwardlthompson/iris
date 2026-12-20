@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { fallbackOrder, ladderInventory } from "./model-ladder.js";
-import { canonicalModelKey } from "./benchmark-ladder.js";
+import { canonicalModelKey, type AaCategoryLadders } from "./benchmark-ladder.js";
 import { routePrompt, type QuotaInput } from "./route-prompt.js";
+import type { Tier } from "./tier-shift.js";
 
 const FULL_QUOTA: QuotaInput = {
   cursorLeft: 100,
@@ -420,5 +421,78 @@ describe("routePrompt Stage 1 default and repo signals", () => {
       aaLadders,
     });
     expect(r.pick.id).toBe(target.id);
+  });
+});
+
+// Rungs for the rung-based route: only these four have an AA score here. Haiku $0.50, Sonnet $10, Neon $15, Fable $40.
+const RUNG_LADDERS: Partial<AaCategoryLadders> = {
+  aa_coding_agent: {
+    [canonicalModelKey("Claude Haiku 5.5")]: 33.9,
+    [canonicalModelKey("Claude Sonnet 5.5")]: 52.8,
+    [canonicalModelKey("Gemini 4 Neon")]: 54,
+    [canonicalModelKey("Claude Fable 5.2")]: 54.2,
+  },
+};
+
+describe("routePrompt on the rung ladder", () => {
+  const difficulty = (
+    d: number,
+    extra: { deepest?: boolean; preset?: string; disabledTiers?: Tier[] } = {},
+  ) =>
+    routePrompt({
+      text: "Fix the failing test in the parser module",
+      preset: extra.preset ?? "auto",
+      aaLadders: RUNG_LADDERS,
+      quota: FULL_QUOTA,
+      triage: { category: "aa_coding_agent", difficulty: d, deepest: extra.deepest ?? false },
+      ...(extra.disabledTiers ? { disabledTiers: extra.disabledTiers } : {}),
+    });
+
+  it("difficulty 1 picks the cheapest rung", () => {
+    expect(difficulty(1).pick.id).toBe("claude:haiku-5.5");
+  });
+
+  it("difficulty 3 picks the Balanced-to-Expensive middle rung, Sonnet", () => {
+    expect(difficulty(3).pick.id).toBe("claude:sonnet-5.5");
+  });
+
+  it("difficulty 5 stops at the difficulty-4 rung unless the prompt is deepest", () => {
+    expect(difficulty(5).pick.id).toBe("ag:gemini-4-neon");
+    expect(difficulty(5, { deepest: true }).pick.id).toBe("claude:fable-5.2");
+  });
+
+  it("a Savings preset clips the rung under $1.50", () => {
+    expect(difficulty(5, { preset: "savings" }).pick.id).toBe("claude:haiku-5.5");
+  });
+
+  it("a Balanced preset clips the rung under $5", () => {
+    expect(difficulty(5, { preset: "balanced" }).pick.id).toBe("claude:haiku-5.5");
+  });
+
+  it("a switched-off tier leaves its rungs out of the ladder", () => {
+    const r = difficulty(5, { disabledTiers: ["expensive"] });
+    expect(r.pick.id).toBe("claude:haiku-5.5");
+    expect(r.rungs?.map((x) => x.label)).toEqual(["Claude Haiku 5.5"]);
+  });
+
+  it("exposes the rungs and the index it picked", () => {
+    const r = difficulty(3);
+    expect(r.rungs?.map((x) => x.label)).toEqual([
+      "Claude Haiku 5.5",
+      "Claude Sonnet 5.5",
+      "Antigravity · Gemini 4 Neon",
+      "Claude Fable 5.2",
+    ]);
+    expect(r.rungIndex).toBe(1);
+  });
+
+  it("keeps the old tier route when there is no AA ladder", () => {
+    const r = routePrompt({
+      text: "Fix the failing test",
+      preset: "auto",
+      quota: FULL_QUOTA,
+      triage: { difficulty: 3, tier: "balanced" },
+    });
+    expect(r.rungs).toBeUndefined();
   });
 });

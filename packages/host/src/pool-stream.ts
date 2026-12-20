@@ -1,4 +1,4 @@
-import { CHAT_ONLY_TOOLS, POOL_TOOLS } from "./pool-tools.js";
+import { CHAT_ONLY_TOOLS, POOL_TOOLS, selectScopedTools } from "./pool-tools.js";
 
 export type StreamToolCall = {
   id: string;
@@ -20,6 +20,8 @@ export type PoolStepResult = {
   finishReason?: string;
   /** True when the stream ended without a usage report. */
   usageMissing?: boolean;
+  /** Accumulated `reasoning_content` (thinking) from models like DeepSeek when `content` may be empty. */
+  reasoningContent?: string;
 };
 
 // 500 is retried too: LiteLLM returns it when Venice fails, and Venice often answers the next request.
@@ -67,6 +69,16 @@ async function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+/** Raised when a pool stream stalls before the first chunk or between chunks. */
+export class PoolStreamTimeoutError extends Error {
+  readonly preToken: boolean;
+  constructor(message: string, preToken: boolean) {
+    super(message);
+    this.name = "PoolStreamTimeoutError";
+    this.preToken = preToken;
+  }
+}
+
 /**
  * Calls LiteLLM `/v1/chat/completions` with `stream: true` and streams text/reasoning deltas live.
  * Automatically retries transient 429/500/502/503/504 responses and handles non-SSE JSON responses.
@@ -78,56 +90,103 @@ export async function postPoolStream(opts: {
   messages: unknown[];
   tools: boolean;
   chatOnly?: boolean | undefined;
+  /** Original user prompt for task-scoped tool selection (#58). */
+  scopedPrompt?: string | undefined;
   /** Tools added for this call only, such as the bot tools for a bot turn. */
   extraTools?: readonly unknown[] | undefined;
   /** Tool names left out of this call, such as the web tools when a bot's web search is off. */
   omitTools?: readonly string[] | undefined;
   reasoningEffort?: "low" | "medium" | "high" | undefined;
   abortSignal?: AbortSignal | undefined;
+  /** Override pre-first-chunk stall timeout (defaults to 90_000 ms). */
+  preTokenTimeoutMs?: number | undefined;
+  /** Override per-chunk idle timeout once streaming starts (defaults to 300_000 ms). */
+  streamIdleMs?: number | undefined;
   onDelta?: ((text: string, kind: "thought" | "text") => void) | undefined;
 }): Promise<PoolStepResult> {
   const omit = new Set(opts.omitTools ?? []);
+  const baseTools = opts.chatOnly
+    ? CHAT_ONLY_TOOLS
+    : opts.scopedPrompt
+      ? selectScopedTools(POOL_TOOLS, { prompt: opts.scopedPrompt })
+      : POOL_TOOLS;
   const activeTools = [
-    ...(opts.chatOnly ? CHAT_ONLY_TOOLS : POOL_TOOLS),
+    ...baseTools,
     ...(opts.extraTools ?? []),
   ].filter((tool) => !omit.has(toolName(tool)));
   let res!: Response;
   let useReasoning = Boolean(opts.reasoningEffort);
   let useCacheControl = true;
-  for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt += 1) {
-    const timeout = AbortSignal.timeout(180_000);
-    const signal = opts.abortSignal ? AbortSignal.any([opts.abortSignal, timeout]) : timeout;
-    const payload = useCacheControl
-      ? withPrefixCache(opts.messages, activeTools)
-      : { messages: opts.messages, tools: activeTools };
-    res = await fetch(`${opts.base}/v1/chat/completions`, {
-      method: "POST",
-      signal,
-      headers: {
-        "content-type": "application/json",
-        ...(opts.key ? { authorization: `Bearer ${opts.key}` } : {}),
-      },
-      body: JSON.stringify({
-        model: opts.model,
-        messages: payload.messages,
-        stream: true,
-        stream_options: { include_usage: true },
-        ...(useReasoning && opts.reasoningEffort ? { reasoning_effort: opts.reasoningEffort } : {}),
-        ...(opts.tools ? { tools: payload.tools } : {}),
-      }),
-    });
-    if (res.status === 400 && useCacheControl) {
-      useCacheControl = false;
-      continue;
+  const PRE_TOKEN_IDLE_MS = opts.preTokenTimeoutMs ?? 90_000;
+  const STREAM_IDLE_MS = opts.streamIdleMs ?? 300_000;
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
+  let idleCtrl = new AbortController();
+  let sawChunk = false;
+  const clearIdle = () => {
+    if (idleTimer !== undefined) {
+      clearTimeout(idleTimer);
+      idleTimer = undefined;
     }
-    if (res.status === 400 && useReasoning) {
-      useReasoning = false;
-      continue;
+  };
+  const resetIdle = (ms: number, preToken: boolean) => {
+    clearIdle();
+    idleTimer = setTimeout(
+      () =>
+        idleCtrl.abort(
+          new PoolStreamTimeoutError(
+            preToken
+              ? `Pool stream timed out after ${Math.round(ms / 1000)}s waiting for first token`
+              : `Pool stream timed out after ${Math.round(ms / 1000)}s of inactivity`,
+            preToken,
+          ),
+        ),
+      ms,
+    );
+  };
+  try {
+    for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt += 1) {
+      idleCtrl = new AbortController();
+      sawChunk = false;
+      resetIdle(PRE_TOKEN_IDLE_MS, true);
+      const signal = opts.abortSignal
+        ? AbortSignal.any([opts.abortSignal, idleCtrl.signal])
+        : idleCtrl.signal;
+      const payload = useCacheControl
+        ? withPrefixCache(opts.messages, activeTools)
+        : { messages: opts.messages, tools: activeTools };
+      res = await fetch(`${opts.base}/v1/chat/completions`, {
+        method: "POST",
+        signal,
+        headers: {
+          "content-type": "application/json",
+          ...(opts.key ? { authorization: `Bearer ${opts.key}` } : {}),
+        },
+        body: JSON.stringify({
+          model: opts.model,
+          messages: payload.messages,
+          stream: true,
+          stream_options: { include_usage: true },
+          ...(useReasoning && opts.reasoningEffort ? { reasoning_effort: opts.reasoningEffort } : {}),
+          ...(opts.tools ? { tools: payload.tools } : {}),
+        }),
+      });
+      if (res.status === 400 && useCacheControl) {
+        clearIdle();
+        useCacheControl = false;
+        continue;
+      }
+      if (res.status === 400 && useReasoning) {
+        clearIdle();
+        useReasoning = false;
+        continue;
+      }
+      if (!RETRYABLE_STATUS.has(res.status) || attempt === RETRY_DELAYS_MS.length) break;
+      clearIdle();
+      await sleepAbortable(RETRY_DELAYS_MS[attempt]!, opts.abortSignal);
     }
-    if (!RETRYABLE_STATUS.has(res.status) || attempt === RETRY_DELAYS_MS.length) break;
-    await sleepAbortable(RETRY_DELAYS_MS[attempt]!, opts.abortSignal);
-  }
-  const costHdr = Number(res.headers.get("x-litellm-response-cost") || "0");
+  const costHdr = Number(
+    res.headers.get("x-litellm-response-cost") || res.headers.get("x-response-cost") || "0",
+  );
   if (!res.ok) {
     return {
       ok: false,
@@ -148,19 +207,25 @@ export async function postPoolStream(opts: {
       choices?: Array<{
         message?: {
           content?: string;
+          reasoning_content?: string;
           tool_calls?: Array<{ id?: string; function?: { name?: string; arguments?: string } }>;
         };
         finish_reason?: string | null;
       }>;
-      usage?: { prompt_tokens?: number; completion_tokens?: number };
+      usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number };
     };
     const msg = json.choices?.[0]?.message;
+    const exactCost =
+      typeof json.usage?.cost === "number" && Number.isFinite(json.usage.cost)
+        ? json.usage.cost
+        : costHdr;
     return {
       ok: true,
       status: res.status,
       errorText: "",
       model: json.model || opts.model,
       content: typeof msg?.content === "string" ? msg.content : "",
+      reasoningContent: typeof msg?.reasoning_content === "string" ? msg.reasoning_content : "",
       toolCalls: (msg?.tool_calls || []).map((c, idx) => ({
         id: c.id || `call_${idx}`,
         type: "function",
@@ -168,7 +233,7 @@ export async function postPoolStream(opts: {
       })),
       inputTokens: json.usage?.prompt_tokens ?? 0,
       outputTokens: json.usage?.completion_tokens ?? 0,
-      costUsd: costHdr,
+      costUsd: exactCost,
       finishReason: json.choices?.[0]?.finish_reason || "",
       usageMissing: !json.usage,
     };
@@ -176,8 +241,10 @@ export async function postPoolStream(opts: {
 
   let resolvedModel = opts.model;
   let content = "";
+  let reasoningContent = "";
   let inputTokens = 0;
   let outputTokens = 0;
+  let streamCost = costHdr;
   let finishReason = "";
   let sawUsage = false;
   const callMap = new Map<number, StreamToolCall>();
@@ -204,7 +271,7 @@ export async function postPoolStream(opts: {
     let chunk: {
       model?: string;
       error?: { message?: string; code?: number; type?: string };
-      usage?: { prompt_tokens?: number; completion_tokens?: number };
+      usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number };
       choices?: Array<{
         finish_reason?: string | null;
         delta?: {
@@ -234,7 +301,7 @@ export async function postPoolStream(opts: {
         toolCalls: [],
         inputTokens,
         outputTokens,
-        costUsd: costHdr,
+        costUsd: streamCost,
         finishReason: finishReason || "error",
         usageMissing: !sawUsage,
       };
@@ -244,11 +311,15 @@ export async function postPoolStream(opts: {
       sawUsage = true;
       inputTokens = chunk.usage.prompt_tokens ?? inputTokens;
       outputTokens = chunk.usage.completion_tokens ?? outputTokens;
+      if (typeof chunk.usage.cost === "number" && Number.isFinite(chunk.usage.cost)) {
+        streamCost = chunk.usage.cost;
+      }
     }
     if (chunk.choices?.[0]?.finish_reason) finishReason = chunk.choices[0].finish_reason;
     const delta = chunk.choices?.[0]?.delta;
     if (!delta) return null;
     if (delta.reasoning_content) {
+      reasoningContent += delta.reasoning_content;
       if (pendingKind !== "thought") flushDelta(true);
       pendingKind = "thought";
       pendingText += delta.reasoning_content;
@@ -281,6 +352,8 @@ export async function postPoolStream(opts: {
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
+    sawChunk = true;
+    resetIdle(STREAM_IDLE_MS, false);
     buf += decoder.decode(value, { stream: true });
     let nl = buf.indexOf("\n");
     while (nl !== -1) {
@@ -303,11 +376,27 @@ export async function postPoolStream(opts: {
     errorText: "",
     model: resolvedModel,
     content,
+    reasoningContent,
     toolCalls,
     inputTokens,
     outputTokens,
-    costUsd: costHdr,
+    costUsd: streamCost,
     finishReason,
     usageMissing: !sawUsage,
   };
+  } catch (err) {
+    if (idleCtrl.signal.aborted && !opts.abortSignal?.aborted) {
+      const reason = idleCtrl.signal.reason;
+      if (reason instanceof PoolStreamTimeoutError) throw reason;
+      throw new PoolStreamTimeoutError(
+        sawChunk
+          ? `Pool stream timed out after ${Math.round(STREAM_IDLE_MS / 1000)}s of inactivity`
+          : `Pool stream timed out after ${Math.round(PRE_TOKEN_IDLE_MS / 1000)}s waiting for first token`,
+        !sawChunk,
+      );
+    }
+    throw err;
+  } finally {
+    clearIdle();
+  }
 }

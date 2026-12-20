@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: "24.22.3"
+          node-version: "24.24.0"
       - name: Rebuild the snapshot from the export
         run: node scripts/refresh-benchmarks.mjs --force
       - name: Open or update the PR when the snapshot changed
@@ -30,6 +30,9 @@ jobs:
           body: |
             Daily rebuild of `apps/phone/www/ladder-snapshot.json` from the LLMBenchmark.ai export.
             Every category's cards and chart geometry are precomputed here, so the phone does no calculation on open.
+            The Venice worker list in `apps/phone/www/venice-models.json` is refreshed from Venice's public model list; `added` and `retired` show what changed.
           branch: chore/ladder-snapshot-daily
           labels: benchmarks
-          add-paths: apps/phone/www/ladder-snapshot.json
+          add-paths: |
+            apps/phone/www/ladder-snapshot.json
+            apps/phone/www/venice-models.json

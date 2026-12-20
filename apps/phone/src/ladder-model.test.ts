@@ -114,6 +114,11 @@ describe("order and the detail text", () => {
     expect(formatTokens(3288)).toBe("3.3k");
   });
 
+  it("shows a dash, not NaN, when the host gives no token count", () => {
+    expect(formatTokens(undefined)).toBe("—");
+    expect(formatTokens(null)).toBe("—");
+  });
+
   it("lists a card's details, and says when its vendor is not routed", () => {
     const card = ladderCards()[0];
     expect(detailLines(card, [])).toContainEqual(["Score", "60%"]);

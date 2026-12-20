@@ -10,6 +10,21 @@ const execFileAsync = promisify(execFile);
 
 export const VENICE_MODELS_URL = "https://api.venice.ai/api/v1/models";
 
+/**
+ * Models Venice has retired. A saved list can still hold them from before the retirement, so they are dropped
+ * before the pool uses any list. The daily benchmark job reports the same ids as retired when Venice stops listing them.
+ */
+export const VENICE_RETIRED_MODELS: readonly { id: string; retiredOn: string }[] = [
+  { id: "minimax-m2-5", retiredOn: "2026-12-03" },
+];
+
+const RETIRED_VENICE_IDS = new Set(VENICE_RETIRED_MODELS.map((m) => m.id));
+
+/** The list without the models Venice has retired. Order is kept. */
+export function dropRetiredVeniceModels(ids: readonly string[]): string[] {
+  return ids.filter((id) => !RETIRED_VENICE_IDS.has(id));
+}
+
 export const FEATURED_LINKS = {
   veniceHome: "https://venice.ai",
   veniceQuickstart: "https://docs.venice.ai/overview/getting-started",
@@ -40,6 +55,8 @@ export type VeniceLiveInventory = {
   bundledCredits: number | null;
   accessPermitted: boolean | null;
   nextEpochBegins: string | null;
+  /** Venice answered 401 for this key, so the key is not valid. Not set when the check could not run. */
+  keyRejected?: boolean;
 };
 
 /** Venice has no weekly/hourly window — only a prepaid balance. Warn / top up around this floor. */
@@ -123,6 +140,7 @@ export async function fetchVeniceLiveInventory(
       bundledCredits,
       accessPermitted,
       nextEpochBegins,
+      keyRejected: mRes.status === 401 || rRes.status === 401,
     };
     veniceCache = { at: Date.now(), data };
     return data;
