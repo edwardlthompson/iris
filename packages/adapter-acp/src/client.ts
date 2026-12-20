@@ -4,9 +4,11 @@ import { NdjsonRpc, type JsonRpcId, type JsonRpcMessage } from "./rpc.js";
 import { ACP_CAPABILITIES } from "./capabilities.js";
 import {
   pickPermissionOption,
+  setsRiskyEnv,
   type PermissionDecision,
   type PermissionOption,
 } from "./permission.js";
+import { antigravityAtLeast } from "./remote-guard.js";
 import type { Capabilities } from "@iris/protocol";
 import type { PromptBlock, PromptCapabilities } from "./media.js";
 import {
@@ -25,7 +27,7 @@ export type SessionUpdate = {
 export type PermissionRequest = {
   id: JsonRpcId;
   sessionId: string;
-  toolCall: { toolCallId: string; title: string; kind?: string };
+  toolCall: { toolCallId: string; title: string; kind?: string; rawInput?: unknown };
   options: PermissionOption[];
 };
 
@@ -227,7 +229,14 @@ export class AcpClient extends EventEmitter {
 
   /** Answers with the option the agent offered for this decision. No match cancels the request. */
   answerPermission(request: PermissionRequest, decision: PermissionDecision): void {
-    const option = pickPermissionOption(request.options, decision);
+    // Antigravity 1.5.30 reads a saved prefix allow rule as approval for a command that sets a risky variable. An
+    // always choice would save one, so for such a command only the once option is taken.
+    const raw = request.toolCall.rawInput as { command?: unknown } | null | undefined;
+    const command = typeof raw?.command === "string" ? raw.command : "";
+    const savesPrefixRule =
+      antigravityAtLeast(this.agentIdentity, [1, 5, 30]) &&
+      setsRiskyEnv(`${request.toolCall.title} ${command}`) !== null;
+    const option = pickPermissionOption(request.options, decision, { savesPrefixRule });
     const outcome = option
       ? { outcome: "selected", optionId: option.optionId }
       : { outcome: "cancelled" };

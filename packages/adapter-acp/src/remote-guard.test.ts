@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { atLeast, isPlanModeId, refusesRemoteSignInAndPlan } from "./remote-guard.js";
+import {
+  antigravityAtLeast,
+  atLeast,
+  isPlanModeId,
+  refusesRemoteSignInAndPlan,
+} from "./remote-guard.js";
 
 describe("atLeast", () => {
   it("compares dotted versions part by part", () => {
@@ -37,5 +42,14 @@ describe("isPlanModeId", () => {
     expect(isPlanModeId("Plan")).toBe(true);
     expect(isPlanModeId("default")).toBe(false);
     expect(isPlanModeId("planning-free")).toBe(false);
+  });
+});
+
+describe("antigravityAtLeast", () => {
+  it("is true for Antigravity at or above the floor, and false below it or for another agent", () => {
+    expect(antigravityAtLeast({ name: "antigravity", version: "1.5.30" }, [1, 5, 30])).toBe(true);
+    expect(antigravityAtLeast({ name: "antigravity", version: "1.5.29" }, [1, 5, 30])).toBe(false);
+    expect(antigravityAtLeast({ name: "cursor", version: "9.0.0" }, [1, 5, 30])).toBe(false);
+    expect(antigravityAtLeast(null, [1, 5, 30])).toBe(false);
   });
 });

@@ -20,12 +20,21 @@ export function atLeast(version: string, floor: readonly number[]): boolean {
   return true;
 }
 
-/** True when the agent is Antigravity 1.5.29 or newer, which refuses sign-in and plan switches sent remotely. */
-export function refusesRemoteSignInAndPlan(
-  identity: { name: string; version: string } | null | undefined,
+/** The agent's own name and version, from initialize. */
+export type AgentIdentity = { name: string; version: string };
+
+/** True when the agent is Antigravity at or above a version floor. Another agent, or no identity, is false. */
+export function antigravityAtLeast(
+  identity: AgentIdentity | null | undefined,
+  floor: readonly number[],
 ): boolean {
   if (!identity || !/antigravity|\bagy\b/i.test(identity.name)) return false;
-  return atLeast(identity.version, REFUSES_FROM);
+  return atLeast(identity.version, floor);
+}
+
+/** True when the agent is Antigravity 1.5.29 or newer, which refuses sign-in and plan switches sent remotely. */
+export function refusesRemoteSignInAndPlan(identity: AgentIdentity | null | undefined): boolean {
+  return antigravityAtLeast(identity, REFUSES_FROM);
 }
 
 /** True for a plan mode. Switching to or from plan is one of the requests Antigravity 1.5.29 refuses remotely. */
