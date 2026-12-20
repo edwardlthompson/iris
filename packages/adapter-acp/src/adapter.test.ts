@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
 import { AcpClient } from "./client.js";
@@ -108,6 +109,17 @@ describe("@iris/adapter-acp session", () => {
     expect(agent.lastConfig).toEqual({ configId: "model", value: "fixture-model" });
     expect(agent.lastMode).toBe("ask");
 
+    client.close();
+    agent.close();
+  });
+
+  it("sends the current workspace as cwd when it loads a session (Antigravity 1.6.1)", async () => {
+    const { client, agent } = pair({ streamDelayMs: 1 });
+    await client.initialize();
+    const sessionId = await client.newSession(process.cwd());
+    const moved = join(process.cwd(), "moved-workspace");
+    await client.loadSession(sessionId, moved);
+    expect(agent.lastLoadCwd).toBe(moved);
     client.close();
     agent.close();
   });

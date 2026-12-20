@@ -15,7 +15,7 @@ const LEGACY_IDS: Record<PermissionDecision, RegExp> = {
 
 /** Variables that change what a command runs, or where it finds code or config. A saved rule must not approve them. */
 const RISKY_ENV =
-  /^(PATH|HOME|LD_.+|DYLD_.+|NODE_OPTIONS|PYTHONPATH|GIT_CONFIG.*|GIT_SSH_COMMAND)$/;
+  /^(PATH|HOME|LD_.+|DYLD_.+|NODE_OPTIONS|PYTHONPATH|PYTHONUSERBASE|JVM_FLAGS|GIT_CONFIG.*|GIT_SSH_COMMAND)$/;
 
 /**
  * The first risky variable that a command, or the title of a request for one, sets: a token that starts with the name

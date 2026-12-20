@@ -22,6 +22,23 @@ describe("parseStreamOutput (claude -p --output-format stream-json)", () => {
     ]);
   });
 
+  it("keeps earlier_results (Claude Code 2.1.353+) ahead of the last answer", () => {
+    const line = JSON.stringify({
+      type: "result",
+      subtype: "success",
+      is_error: false,
+      result: "Background tests passed.",
+      earlier_results: ["Started the test run.", { result: "Fixed the import." }],
+    });
+    expect(parseStreamLine(line)).toEqual([
+      {
+        type: "result",
+        stopReason: "submitted",
+        text: "Started the test run.\n\nFixed the import.\n\nBackground tests passed.",
+      },
+    ]);
+  });
+
   it("drops the other actions planned in the same reply when Claude asks a question", () => {
     const line = JSON.stringify({
       type: "assistant",

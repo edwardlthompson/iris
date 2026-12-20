@@ -29,6 +29,7 @@ export class FixtureAgent {
   lastPermissionOutcome: unknown = null;
   lastMode: string | null = null;
   lastForkedFrom: string | null = null;
+  lastLoadCwd: string | null = null;
   lastForkMessageId: string | null = null;
   lastConfig: { configId: string; value: string } | null = null;
   quotaStatusCalls = 0;
@@ -110,6 +111,7 @@ export class FixtureAgent {
         this.rpc.respondError(id, -32002, "unknown session");
         return;
       }
+      this.lastLoadCwd = (msg.params as { cwd?: string } | undefined)?.cwd ?? null;
       this.rpc.respond(id, {});
       return;
     }

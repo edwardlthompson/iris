@@ -6,6 +6,22 @@ type Block = { type?: string; text?: unknown; id?: unknown; name?: unknown; inpu
 /** The Claude Code tool that asks the person a question and waits for the answer. */
 const QUESTION_TOOL = "AskUserQuestion";
 
+/**
+ * Claude Code 2.1.353+: when background work starts another turn, the result line holds only the last answer and
+ * `earlier_results` holds the answers before it. All of them, oldest first, are the reply.
+ */
+export function withEarlierResults(earlier: unknown, result: unknown): string | undefined {
+  const parts = (Array.isArray(earlier) ? earlier : [])
+    .map((e) => {
+      if (typeof e === "string") return e;
+      const o = (e ?? {}) as { result?: unknown; text?: unknown };
+      return typeof o.result === "string" ? o.result : typeof o.text === "string" ? o.text : "";
+    })
+    .filter((s) => s.trim());
+  if (typeof result === "string") parts.push(result);
+  return parts.length ? parts.join("\n\n") : undefined;
+}
+
 /** Parse one NDJSON line from `claude -p --output-format stream-json --verbose`. */
 export function parseStreamLine(line: string): ClaudeMessage[] {
   const trimmed = line.trim();
@@ -15,6 +31,7 @@ export function parseStreamLine(line: string): ClaudeMessage[] {
     subtype?: string;
     is_error?: boolean;
     result?: unknown;
+    earlier_results?: unknown;
     session_id?: unknown;
     usage?: unknown;
     message?: { content?: Block[] };
@@ -52,7 +69,7 @@ export function parseStreamLine(line: string): ClaudeMessage[] {
   if (d.type === "result") {
     const subtype = typeof d.subtype === "string" && d.subtype ? d.subtype : "success";
     const stopReason = d.is_error || subtype !== "success" ? `error:${subtype}` : "submitted";
-    const text = typeof d.result === "string" ? d.result : undefined;
+    const text = withEarlierResults(d.earlier_results, d.result);
     const sessionId = typeof d.session_id === "string" ? d.session_id : undefined;
     const usage = parseTokenUsage(d.usage);
     return [

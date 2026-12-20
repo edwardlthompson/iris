@@ -47,6 +47,8 @@ describe("setsRiskyEnv", () => {
     expect(setsRiskyEnv("GIT_CONFIG_GLOBAL=/x git status")).toBe("GIT_CONFIG_GLOBAL");
     expect(setsRiskyEnv("GIT_SSH_COMMAND='ssh -i k' git pull")).toBe("GIT_SSH_COMMAND");
     expect(setsRiskyEnv("PYTHONPATH=. python3 t.py")).toBe("PYTHONPATH");
+    expect(setsRiskyEnv("PYTHONUSERBASE=/tmp pip install x")).toBe("PYTHONUSERBASE");
+    expect(setsRiskyEnv("JVM_FLAGS=-javaagent:x.jar ./gradlew test")).toBe("JVM_FLAGS");
   });
 
   it("ignores ordinary commands and other variables", () => {
