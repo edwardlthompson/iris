@@ -332,12 +332,20 @@ describe("the rebuild decision: a change to any input must rebuild", () => {
 
   it("fingerprints each Gradle file the build applies, including the ones Capacitor adds", () => {
     const keys = Object.keys(loop.nativeHashes());
+    const androidDir = resolve(here, "../android");
+    // Capacitor writes these on `cap sync` and they are gitignored, so a fresh checkout (CI) does not have them.
+    const generated = new Set([
+      "capacitor.settings.gradle",
+      "app/capacitor.build.gradle",
+      "capacitor-cordova-android-plugins/cordova.variables.gradle",
+    ]);
     for (const file of [
       "variables.gradle",
       "capacitor.settings.gradle",
       "app/capacitor.build.gradle",
       "capacitor-cordova-android-plugins/cordova.variables.gradle",
     ]) {
+      if (generated.has(file) && !existsSync(join(androidDir, file))) continue;
       expect(keys).toContain(file);
     }
   });

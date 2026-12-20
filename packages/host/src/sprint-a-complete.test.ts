@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -29,27 +30,38 @@ afterEach(() => {
   }
 });
 
+// The notebook cell needs python with jupyter_client and ipykernel, which a bare CI runner does not have.
+const hasJupyter =
+  spawnSync(process.platform === "win32" ? "python" : "python3", [
+    "-c",
+    "import jupyter_client, ipykernel",
+  ]).status === 0;
+
 describe("Sprint A completion features", () => {
-  it("A-017 executes a Jupyter notebook cell via ipykernel/jupyter_client", async () => {
-    const dir = makeTempDir();
-    const nb = {
-      cells: [
-        {
-          cell_type: "code",
-          metadata: {},
-          execution_count: null,
-          outputs: [],
-          source: ["print(6 * 7)\n"],
-        },
-      ],
-      metadata: { kernelspec: { display_name: "Python 3", language: "python", name: "python3" } },
-      nbformat: 4,
-      nbformat_minor: 5,
-    };
-    writeFileSync(join(dir, "calc.ipynb"), JSON.stringify(nb), "utf8");
-    const out = await runNotebookToolAsync({ action: "execute", path: "calc.ipynb" }, dir);
-    expect(out).toContain("42");
-  }, 30_000);
+  it.skipIf(!hasJupyter)(
+    "A-017 executes a Jupyter notebook cell via ipykernel/jupyter_client",
+    async () => {
+      const dir = makeTempDir();
+      const nb = {
+        cells: [
+          {
+            cell_type: "code",
+            metadata: {},
+            execution_count: null,
+            outputs: [],
+            source: ["print(6 * 7)\n"],
+          },
+        ],
+        metadata: { kernelspec: { display_name: "Python 3", language: "python", name: "python3" } },
+        nbformat: 4,
+        nbformat_minor: 5,
+      };
+      writeFileSync(join(dir, "calc.ipynb"), JSON.stringify(nb), "utf8");
+      const out = await runNotebookToolAsync({ action: "execute", path: "calc.ipynb" }, dir);
+      expect(out).toContain("42");
+    },
+    30_000,
+  );
 
   it("A-026 runs a command inside an OS sandbox", async () => {
     const dir = makeTempDir();

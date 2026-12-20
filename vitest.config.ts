@@ -32,6 +32,7 @@ export default defineConfig({
       "@iris/adapter-claude": iris("adapter-claude"),
       "@iris/adapter-antigravity": iris("adapter-antigravity"),
       "@iris/adapter-cursor": iris("adapter-cursor"),
+      "@iris/adapter-cloud": iris("adapter-cloud"),
       "@iris/thread": iris("thread"),
       "@iris/ledger": iris("ledger"),
       "@iris/pool": iris("pool"),
