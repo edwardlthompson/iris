@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 20 · LOCAL 20 · CLOUD 0 · AUTO 0 · HUMAN 7 · ADB 1 · **28 open**
+**Remaining:** AGENT 28 · LOCAL 28 · CLOUD 0 · AUTO 0 · HUMAN 7 · ADB 1 · **36 open**
 <!-- /remaining-tally -->
 
 **Sprint state:** [`docs/STATE.md`](docs/STATE.md) · **Decisions:** [`docs/DECISIONS.md`](docs/DECISIONS.md)
@@ -189,6 +189,30 @@ Everything still open after the 2026-12-20 merge into main: the live GitHub stat
 ### Other project
 
 - 🔲 [HUMAN] **#83** AetherFeed (separate repo at `C:\Users\edwar\AetherFeed`, branch main) has 127 uncommitted files. Its own BUILD_PLAN.md tracks its open rows. Decide how to commit them. — scope: not in this repo
+
+### News-bot items still open (from the 2026-12-20 worktree runs)
+
+- 🔲 [AGENT][LOCAL] **#84** On Antigravity CLI 1.5.28 or newer, show the opt-in usage indicators (context window, model quota, quota reset) on the phone dial, and confirm startup no longer resumes unrelated agy acp conversations. (P2, https://github.com/google-antigravity/antigravity-cli/releases/tag/1.5.28) — scope: packages/adapter-antigravity
+- 🔲 [AGENT][LOCAL] **#85** Let the phone branch an Antigravity ACP session after a chosen turn using session/fork and the step messageId added in 1.5.28. (P3, https://github.com/google-antigravity/antigravity-cli/releases/tag/1.5.28) — scope: packages/adapter-antigravity
+- 🔲 [AGENT][LOCAL] **#86** On Antigravity CLI 1.5.29 or newer, do not send sign-in, sign-out, or plan changes over Remote Control, and reject remote-agent inline attachments above 8 MiB before upload. (P2, https://github.com/google-antigravity/antigravity-cli/releases/tag/1.5.29) — scope: packages/adapter-antigravity
+- 🔲 [AGENT][LOCAL] **#87** When Claude Code 2.1.345 or newer asks a question, drop the other actions it planned in that same reply until it decides again with the answer. (P2, https://code.claude.com/docs/en/changelog) — scope: packages/adapter-claude
+- 🔲 [AGENT][LOCAL] **#88** Treat Codex 0.176.0 and newer as sending approval requests to the user by default, and keep the live reply when the phone switches Codex threads (0.177.0). (P2, https://github.com/openai/codex/releases/tag/rust-v0.176.0) — scope: packages/host/src (Codex; no codex adapter package yet)
+- 🔲 [AGENT][LOCAL] **#89** On Antigravity CLI 1.5.30 or newer, do not treat a saved prefix allow rule as approval for a shell command that sets PATH, HOME, LD_*, DYLD_*, NODE_OPTIONS, PYTHONPATH, GIT_CONFIG*, or GIT_SSH_COMMAND, and read the context-window indicator as a percentage. (P2, https://github.com/google-antigravity/antigravity-cli/releases/tag/1.5.30) — scope: packages/adapter-antigravity
+- 🔲 [AGENT][LOCAL] **#90** On Claude Code 2.1.346 or newer, treat a claude -p exit of 1 as a failed skill prompt, and read a background MCP result over 50,000 characters from the file path instead of inline text. (P2, https://github.com/anthropics/claude-code/releases/tag/v2.1.346) — scope: packages/adapter-claude
+- 🔲 [AGENT][LOCAL] **#91** Treat Codex 0.177.3 or newer as defaulting the bundled catalog to GPT-6.3 Astra, including on Bedrock and Vertex. (P2, https://github.com/openai/codex/releases/tag/rust-v0.177.3) — scope: packages/host/src (Codex; no codex adapter package yet)
+
+Already on main, so not added as rows (checked 2026-12-20): Node CI pin 24.24.0; packageManager pnpm 12.29.0; Gradle wrappers 8.14.9 (apps/phone) and 9.9.4 (examples/android); MCP allowlist server-filesystem 2.4.3 and mcp-server-git and mcp-server-fetch 2026.12.11.
+
+### Branch record (2026-12-20)
+
+Checked before any branch was retired. Remote branches are still on origin: deleting them is a push, so it waits for a fresh yes. SHAs are the recovery points.
+
+- `origin/fix/pnpm-lockfile-12.25.1` @ `677a680`: the host reply fix and its test are already on main. `864cb7e` is identical on main. `69e44c8` (lockfile pinned to pnpm 12.25.1) is not merged: main pins pnpm 12.29.0 and a merge would roll that back.
+- `origin/dependabot/npm_and_yarn/npm_and_yarn-9f92346e7b` @ `b417bf7`: superseded. Zod is `^4.6.6` in all 16 manifests, and main's lock resolves 4.6.7.
+- `origin/sprint/00-bootstrap` @ `fa46d6c`: superseded template snapshot. The A2 bootstrap decisions are in main's `docs/DECISIONS.md`.
+- `fix/cross-spawn-override` @ `de9a1e2`: merged into main. The floor is `>=7.1.1` on main, and the guard test is in `08e2a31`.
+- Dependabot branches `node-dependencies-b1c84c6543` @ `a7740242`, `minimatch-11.0.10` @ `872a211c`, `multi-f72a9a7814` @ `4655d2f6`, `web-dependencies-3591d60304` @ `f6c45bd8`, `web-dependencies-f1efe2e58a` @ `ea64cda2`: their patches are already on main.
+- Worktrees `iris-lockfix` @ `677a680`, `iris-zod` @ `23aafec` and `iris-row87` @ `de9a1e2` hold uncommitted news-bot and cross-spawn edits. Copies are in `C:\Users\edwar\iris-recovery-2026-12-20` (outside the repo). The worktrees stay until the owner says remove.
 
 ---
 
