@@ -18,6 +18,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 * README refreshed for bots, bot connectors, routines, browser tools, Cloud Mode, desktop dictation, app updates and crash reports, with a Status row for each.
 
+## [1.4.0](https://github.com/edwardlthompson/iris/compare/v1.3.0...v1.4.0) (2026-12-20)
+
+
+### Added
+
+* **iris:** sync read state, coding unread, jump-to-unread, Muse CLI leg, and permanent pairing ([f2c6695](https://github.com/edwardlthompson/iris/commit/f2c66953a24aa1f6ef5c68a5f333e2288a0f298f))
+* **phone:** one Cursor-style New line for code chats and bot threads; plan unread sync rows [#111](https://github.com/edwardlthompson/iris/issues/111)-[#115](https://github.com/edwardlthompson/iris/issues/115) ([811d46b](https://github.com/edwardlthompson/iris/commit/811d46bc911d7005fc5156fa4ccd88d25e67f3fd))
+* **phone:** relative run stamps, durations and day separators in bot threads ([293ba52](https://github.com/edwardlthompson/iris/commit/293ba52878876b29170baefc1e5011b4fbd3cb88))
+
 ## [1.3.0](https://github.com/edwardlthompson/iris/compare/v1.2.0...v1.3.0) (2026-12-20)
 
 
