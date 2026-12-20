@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { tryBotCliFallback } from "./bot-cli-fallback.js";
 import { newBotCallBudget } from "./bot-peers.js";
 import { runBotTurn } from "./bot-run.js";
 import { selectBestBotModel } from "./bot-router.js";
@@ -14,6 +15,10 @@ import { probePoolStatus } from "./pool-runtime.js";
 vi.mock("./cross-repo.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./cross-repo.js")>()),
   listLocalReadableRepos: vi.fn(async () => []),
+}));
+vi.mock("./bot-cli-fallback.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./bot-cli-fallback.js")>()),
+  tryBotCliFallback: vi.fn(async () => undefined),
 }));
 vi.mock("./bot-router.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./bot-router.js")>()),
@@ -123,6 +128,26 @@ function silent(signal: AbortSignal | undefined): Response {
   return new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } });
 }
 
+/** A response that sends one token every 15 seconds, so it is never abandoned as silent. Aborting it fails the read. */
+function trickling(signal: AbortSignal | undefined): Response {
+  let timer: ReturnType<typeof setInterval> | undefined;
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      const enc = new TextEncoder();
+      timer = setInterval(() => {
+        controller.enqueue(
+          enc.encode(`data: ${JSON.stringify({ choices: [{ delta: { content: "." } }] })}\n\n`),
+        );
+      }, 15_000);
+      signal?.addEventListener("abort", () => {
+        clearInterval(timer);
+        controller.error(new TypeError("fetch failed"));
+      });
+    },
+  });
+  return new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } });
+}
+
 let home = "";
 let savedHome: string | undefined;
 let savedKey: string | undefined;
@@ -224,10 +249,49 @@ describe("a model that sends no token does not hold a reply", () => {
     expect(res.reply.timing.answered).toBe(LAST_RESORT);
   });
 
-  it("a chat turn that runs past 240 seconds is stopped, and no fallback runs after it", async () => {
+  it("a chat turn that runs past 240 seconds is stopped, and no model call starts after the stop", async () => {
     answerFor = (call) => silent(call.signal);
     vi.useFakeTimers();
     const pending = turnFor(chatBot("Eye", "venice/silent"));
+    let done = false;
+    void pending.then(() => {
+      done = true;
+    });
+    await settle();
+    await vi.advanceTimersByTimeAsync(239_999);
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    const res = await pending;
+    if (res.ok) throw new Error("expected the turn to be stopped");
+    expect(res.error).toContain("longer than 240 seconds");
+    const atStop = calls.length;
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(calls).toHaveLength(atStop);
+  });
+
+  it("a chat turn past 240 seconds starts no CLI fallback after the stop", async () => {
+    answerFor = (call) => silent(call.signal);
+    vi.mocked(selectBestBotModel).mockResolvedValue({
+      modelId: "pool:venice/silent",
+      archetype: "chat",
+      reason: "Picked for the test",
+    });
+    vi.useFakeTimers();
+    const pending = turnFor(chatBot("Eye"));
+    await settle();
+    await vi.advanceTimersByTimeAsync(239_999);
+    const cliBeforeCap = vi.mocked(tryBotCliFallback).mock.calls.length;
+    await vi.advanceTimersByTimeAsync(1);
+    const res = await pending;
+    if (res.ok) throw new Error("expected the turn to be stopped");
+    expect(res.error).toContain("longer than 240 seconds");
+    expect(vi.mocked(tryBotCliFallback).mock.calls.length).toBe(cliBeforeCap);
+  });
+
+  it("a model that keeps sending tokens is cut at 240 seconds, and no next candidate starts after the cut", async () => {
+    answerFor = (call) => trickling(call.signal);
+    vi.useFakeTimers();
+    const pending = turnFor(chatBot("Eye", "venice/trickle"));
     await settle();
     expect(calls).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(239_999);
@@ -236,7 +300,9 @@ describe("a model that sends no token does not hold a reply", () => {
     const res = await pending;
     if (res.ok) throw new Error("expected the turn to be stopped");
     expect(res.error).toContain("longer than 240 seconds");
-    expect(calls).toHaveLength(1);
+    const atStop = calls.length;
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(calls).toHaveLength(atStop);
   });
 });
 
