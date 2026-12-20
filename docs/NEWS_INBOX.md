@@ -448,3 +448,21 @@ Catch-up for Nov 17–18 (the daily brief did not run those mornings).
 **Tasks for the planning agent**
 
 - No new actionable items from this sweep beyond the carry-over rows already in BUILD_PLAN.
+
+## 2026-12-20
+
+**Security & stack updates**
+
+- Node.js [26.15.1](https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability) (17 December 2026) fixes critical CVE-2026-143945, a V8 JSON.parse memory bug on Node 26 only. Node 22 and 24 are not affected. This repo's CI pins Node 22.24.0 and 24.24.0. engines allows Node 22 or newer, so a host started with Node 26 would be affected.
+- Antigravity CLI [1.6.0](https://github.com/google-antigravity/antigravity-cli/releases/tag/1.6.0) (17 December 2026) adds Agent View, a shared local `agy server`, and a local `--hub` web UI on port 4400. Headless `-p` sessions are hidden from Remote Control lists until someone resumes them. Remote Control hosts re-register after sleep so a phone can reconnect. [1.6.1](https://github.com/google-antigravity/antigravity-cli/releases/tag/1.6.1) (18 December) stops prefixing `read_file` output with line numbers, makes `agy acp` `session/load` and `session/resume` use a new `cwd`, and blocks Remote Control from opening localhost links on the viewing device. It also widens the exact-command approval rule to more environment variables, including `PYTHONUSERBASE` and `JVM_FLAGS`.
+- Claude Code [2.1.353](https://github.com/anthropics/claude-code/releases/tag/v2.1.353) (18 December 2026) makes skills from MCP servers generally available. `claude -p --output-format json` can now include `earlier_results`, the answers of earlier turns, when background work starts another turn.
+- Codex CLI [0.179.0](https://github.com/openai/codex/releases/tag/rust-v0.179.0) (17 December 2026) requires a separate approval when a sandboxed command is retried without the sandbox, and keeps read-only sandbox limits when a directory is reached through a symlink. 0.180 is still a pre-release.
+- Android 18 Beta 2 ([release notes](https://developer.android.com/about/versions/18/release-notes), 17 December 2026, build DP21.261204.009, API 38, security patch 2026-12-05) is a bug-fix beta. It fixes a Pixel Launcher crash when moving a newly installed icon, notification-shade reply truncation while media controls are showing, a lock-screen crash, and app-bubble taps that froze the device. The behavior changes to watch are still the Beta 1 items from 3 December: soft memory limits for background services, a lock-free MessageQueue, and implicit URI grants that stop being added automatically once an app targets API 38. The notes page was updated 18 December and still says Beta 1 in the body text; the table at the top is the Beta 2 release.
+
+**Tasks for the planning agent**
+
+- [x] If the Iris host is running Node 26, upgrade that runtime to 26.15.1 for CVE-2026-143945. CI pins 22.24.0 and 24.24.0 are not affected. — Label: [HUMAN] · Priority: P2 · https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability
+- [x] On Antigravity CLI 1.6.1 or newer, do not expect line-number prefixes in read_file output, pass the new cwd on ACP session load or resume, hide headless print sessions from the phone conversation list until they are resumed, and do not offer localhost links over Remote Control. — Label: [AGENT][LOCAL] · Priority: P2 · https://github.com/google-antigravity/antigravity-cli/releases/tag/1.6.1
+- [x] On Claude Code 2.1.353 or newer, read earlier_results from claude -p JSON output when background work starts another turn, instead of treating the latest object as the only answer. — Label: [AGENT][LOCAL] · Priority: P2 · https://github.com/anthropics/claude-code/releases/tag/v2.1.353
+- [x] On Codex 0.179.0 or newer, ask for a fresh approval when a sandboxed command is retried outside the sandbox, and do not treat a symlink path as a way around a read-only sandbox. — Label: [AGENT][LOCAL] · Priority: P2 · https://github.com/openai/codex/releases/tag/rust-v0.179.0
+- [ ] Smoke the Android app on Android 18 Beta 2 (API 38, build DP21.261204.009). Beta 2 is mostly fixes. Check background-service memory, main-thread MessageQueue assumptions, and share or capture intents that rely on an implicit URI grant. — Label: [AGENT][LOCAL] · Priority: P2 · https://developer.android.com/about/versions/18/release-notes

@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 0 · LOCAL 0 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 0 · **0 open**
+**Remaining:** AGENT 5 · LOCAL 5 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 0 · **5 open**
 <!-- /remaining-tally -->
 
 **Sprint state:** [`docs/STATE.md`](docs/STATE.md) · **Decisions:** [`docs/DECISIONS.md`](docs/DECISIONS.md)
@@ -67,7 +67,11 @@ Standing queue for This Computer. Rows: `🔲 [AGENT][LOCAL] … — scope: path
 Bot parity plan: [docs/specs/bot-parity-plan.md](docs/specs/bot-parity-plan.md). Feature gaps: [GAP_LIST.md](GAP_LIST.md) — **when any** `[P0]`**–**`[P3]` **row below is marked ✅ done, also mark the matching item ✅ in** `GAP_LIST.md`**.**
 
 <!-- local-agent-lane:begin -->
-_No local agent items._
+- 🔲 [AGENT][LOCAL] [P2] If the Iris host is running Node 26, upgrade that runtime to 26.15.1 for CVE-2026-143945. CI pins 22.24.0 and 24.24.0 are not affected. ([source](https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability)) — scope: docs/NEWS_INBOX.md
+- 🔲 [AGENT][LOCAL] [P2] On Antigravity CLI 1.6.1 or newer, do not expect line-number prefixes in read_file output, pass the new cwd on ACP session load or resume, hide headless print sessions from the phone conversation list until they are resumed, and do not offer localhost links over Remote Control. ([source](https://github.com/google-antigravity/antigravity-cli/releases/tag/1.6.1)) — scope: docs/NEWS_INBOX.md
+- 🔲 [AGENT][LOCAL] [P2] On Claude Code 2.1.353 or newer, read earlier_results from claude -p JSON output when background work starts another turn, instead of treating the latest object as the only answer. ([source](https://github.com/anthropics/claude-code/releases/tag/v2.1.353)) — scope: docs/NEWS_INBOX.md
+- 🔲 [AGENT][LOCAL] [P2] On Codex 0.179.0 or newer, ask for a fresh approval when a sandboxed command is retried outside the sandbox, and do not treat a symlink path as a way around a read-only sandbox. ([source](https://github.com/openai/codex/releases/tag/rust-v0.179.0)) — scope: docs/NEWS_INBOX.md
+- 🔲 [AGENT][LOCAL] [P2] Smoke the Android app on Android 18 Beta 2 (API 38, build DP21.261204.009). Beta 2 is mostly fixes. Check background-service memory, main-thread MessageQueue assumptions, and share or capture intents that rely on an implicit URI grant. ([source](https://developer.android.com/about/versions/18/release-notes)) — scope: docs/NEWS_INBOX.md
 <!-- local-agent-lane:end -->
 
 ### Cloud Mode (Pure API)
@@ -111,7 +115,7 @@ _No cloud agent items._
 
 ## Board status (2026-12-20)
 
-**Open rows: none.** Every row from #58 to #93 is done and archived in [COMPLETED_TASKS.md](COMPLETED_TASKS.md) (2026-12-20 cleanup). Release 1.2.0 shipped from PR #65 (`v1.2.0`). The next new row takes **#94**; earlier archive entries reuse the numbers 58–65, so check COMPLETED_TASKS.md before citing an old number.
+**Open rows: none.** Every row from #58 to #110 is done and archived in [COMPLETED_TASKS.md](COMPLETED_TASKS.md) (2026-12-20 cleanup). Release 1.2.0 shipped from PR #65 (`v1.2.0`). The next new row takes **#111**; earlier archive entries reuse the numbers 58–65, so check COMPLETED_TASKS.md before citing an old number.
 
 Parked on purpose: the Backlog (OAuth and credentials) above, marked ⏸. Hygiene is owned by the Monday cron and Dependabot.
 
@@ -136,6 +140,13 @@ _None open._
 
 <!-- open-items-sync:end -->
 
+
+## News Bot to-dos
+- [x] If the Iris host is running Node 26, upgrade that runtime to 26.15.1 for CVE-2026-143945. CI pins 22.24.0 and 24.24.0 are not affected. — Label: [HUMAN] · Priority: P2 · https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability
+- [x] On Antigravity CLI 1.6.1 or newer, do not expect line-number prefixes in read_file output, pass the new cwd on ACP session load or resume, hide headless print sessions from the phone conversation list until they are resumed, and do not offer localhost links over Remote Control. — Label: [AGENT][LOCAL] · Priority: P2 · https://github.com/google-antigravity/antigravity-cli/releases/tag/1.6.1
+- [x] On Claude Code 2.1.353 or newer, read earlier_results from claude -p JSON output when background work starts another turn, instead of treating the latest object as the only answer. — Label: [AGENT][LOCAL] · Priority: P2 · https://github.com/anthropics/claude-code/releases/tag/v2.1.353
+- [x] On Codex 0.179.0 or newer, ask for a fresh approval when a sandboxed command is retried outside the sandbox, and do not treat a symlink path as a way around a read-only sandbox. — Label: [AGENT][LOCAL] · Priority: P2 · https://github.com/openai/codex/releases/tag/rust-v0.179.0
+- [ ] Smoke the Android app on Android 18 Beta 2 (API 38, build DP21.261204.009). Beta 2 is mostly fixes. Check background-service memory, main-thread MessageQueue assumptions, and share or capture intents that rely on an implicit URI grant. — Label: [AGENT][LOCAL] · Priority: P2 · https://developer.android.com/about/versions/18/release-notes — 2026-12-20 static check clean (targetSdk 36; APK install intent grants its URI explicitly; no MessageQueue internals). Device smoke still needs an API 38 device, or the Android Emulator hypervisor driver (admin install) to boot the downloaded `android18-beta2` AVD. The newest attached phone (CPH2655) is Android 17, API 37.
 ## Ongoing Maintenance
 
 Not a checklist. Monday cron and Dependabot own hygiene. Product sprints are in [docs/PRODUCT_WORK_ORDER.md](docs/PRODUCT_WORK_ORDER.md).
