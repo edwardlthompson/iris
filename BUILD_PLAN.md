@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 27 · LOCAL 27 · CLOUD 0 · AUTO 0 · HUMAN 7 · ADB 1 · **35 open**
+**Remaining:** AGENT 23 · LOCAL 23 · CLOUD 0 · AUTO 0 · HUMAN 7 · ADB 1 · **31 open**
 <!-- /remaining-tally -->
 
 **Sprint state:** [`docs/STATE.md`](docs/STATE.md) · **Decisions:** [`docs/DECISIONS.md`](docs/DECISIONS.md)
@@ -143,7 +143,7 @@ Everything still open after the 2026-12-20 merge into main: the live GitHub stat
 ### Tests and gates
 
 - 🔲 [AGENT][LOCAL] **#58** `bot-fail-fast`: a chat turn that runs past 240 s is stopped, but a fallback still runs after the stop (the test expects 1 model call, gets 3). A behavior bug, not a flaky timeout. — scope: packages/host/src/bot-fail-fast.test.ts, packages/host/src/bot-*.ts
-- 🔲 [AGENT][LOCAL] **#59** Eleven test files fail at load with `ReferenceError: window is not defined`: 10 phone files and `sprint-c`. One environment setting is probably the cause. — scope: apps/phone (vitest config), packages/host/src/sprint-c.test.ts
+- 🔲 [AGENT][LOCAL] **#59** Eleven test files fail at load with `ReferenceError: window is not defined`: 10 phone files and `sprint-c`. Checked 2026-12-20: the phone config runs in the node environment, and no jsdom or happy-dom package is installed, so a per-file directive will not work. Recommended: add happy-dom as an apps/phone devDependency and set it as that config's environment (a lockfile change). — scope: apps/phone (vitest config), packages/host/src/sprint-c.test.ts
 - 🔲 [AGENT][LOCAL] **#60** Six phone tests assert old code or old source text: bots-layout-model (tier count 3 vs 4), ladder-plan-model (leg names), command-palette-sheet, ladder-chart-mobile, ladder-chart-shading, ladder-page-bars. For each, decide whether the code or the test is right, and record why. — scope: apps/phone/src/{bots-layout-model,ladder-plan-model,command-palette-sheet,ladder-chart-mobile,ladder-chart-shading,ladder-page-bars}.test.ts
 - ✅ [AGENT][LOCAL] **#61** `pnpm typecheck` is `tsc -b`, which writes into `packages/host/dist`; it overwrote the bundled host entry on 2026-12-12. Make it check without writing. Done 2026-12-20 in d850184: `pnpm typecheck` runs `scripts/typecheck.mjs`, which does `tsc --noEmit -p` on each of the 18 references; no dist file changes. — scope: package.json, scripts/typecheck.mjs
 - ✅ [AGENT][LOCAL] **#62** `pnpm lint` fails (`eslint . && prettier --check .`): two unused imports in `packages/host/src/control.ts` (`openCursorRepoNewChat`, `openAntigravityRepoNewChat`), and Prettier flags several host files. Make it green. Done 2026-12-20 in 2b22550: removed the three unused symbols; prettier wrote the 106 flagged files; eslint and prettier --check pass. — scope: packages/host/src
@@ -167,11 +167,11 @@ Everything still open after the 2026-12-20 merge into main: the live GitHub stat
 
 ### Branches and worktrees
 
-- 🔲 [AGENT][LOCAL] **#71** Merge `origin/fix/pnpm-lockfile-12.25.1` (3 commits: lockfile pinned to pnpm 12.25.1, chat-mirror tests under unittest, a host fix for two replies finishing in the same millisecond). Regenerate the lockfile if the merge conflicts. — scope: pnpm-lock.yaml, pnpm-workspace.yaml, packages/host
-- 🔲 [AGENT][LOCAL] **#72** Merge `origin/dependabot/npm_and_yarn/npm_and_yarn-9f92346e7b`: one npm group bump across 16 directories (zod and esbuild among them). Regenerate lockfiles where it conflicts. — scope: package.json files, pnpm-lock.yaml, examples lockfiles
-- 🔲 [AGENT][LOCAL] **#73** Finish or drop the uncommitted cross-spawn override in worktree `iris-row87` (package.json, pnpm-workspace.yaml, pnpm-lock.yaml, scripts/cross-spawn-floor.test.mjs). Commit the code only, not its BUILD_PLAN or NEWS_INBOX edits. — scope: package.json, pnpm-workspace.yaml, scripts/cross-spawn-floor.test.mjs
-- 🔲 [AGENT][LOCAL] **#74** Check `origin/sprint/00-bootstrap`: its one unmerged commit (fa46d6c, the template bootstrap). If main already has what it adds, delete the branch. — scope: origin/sprint/00-bootstrap
-- 🔲 [AGENT][LOCAL] **#75** Clear worktrees `iris-lockfix`, `iris-row87` and `iris-zod` once their work is merged or dropped, and delete their branches. The two `out/` worktrees belong to other programs; leave them. — scope: git worktrees
+- ✅ [AGENT][LOCAL] **#71** Merge `origin/fix/pnpm-lockfile-12.25.1` (3 commits: lockfile pinned to pnpm 12.25.1, chat-mirror tests under unittest, a host fix for two replies finishing in the same millisecond). Regenerate the lockfile if the merge conflicts. Decided 2026-12-20, not merged as a branch: its host reply fix (677a680) and chat-mirror test (864cb7e) are already on main, and its lockfile commit (69e44c8) would roll pnpm back from 12.29.0 to 12.25.1. — scope: pnpm-lock.yaml, pnpm-workspace.yaml, packages/host
+- ✅ [AGENT][LOCAL] **#72** Merge `origin/dependabot/npm_and_yarn/npm_and_yarn-9f92346e7b`: one npm group bump across 16 directories (zod and esbuild among them). Regenerate lockfiles where it conflicts. Decided 2026-12-20: superseded. The branch's only change is zod `^3.24.1` to `^4.6.6`, and all 16 manifests on main already pin `^4.6.6`, with the lock at 4.6.7. — scope: package.json files, pnpm-lock.yaml, examples lockfiles
+- ✅ [AGENT][LOCAL] **#73** Finish or drop the uncommitted cross-spawn override in worktree `iris-row87` (package.json, pnpm-workspace.yaml, pnpm-lock.yaml, scripts/cross-spawn-floor.test.mjs). Commit the code only, not its BUILD_PLAN or NEWS_INBOX edits. Done 2026-12-20 in 08e2a31: main already floors cross-spawn at >=7.1.1, so the guard test is ported and wired into the test list. The worktree's package.json and lockfile edits are not taken. — scope: package.json, pnpm-workspace.yaml, scripts/cross-spawn-floor.test.mjs
+- ✅ [AGENT][LOCAL] **#74** Check `origin/sprint/00-bootstrap`: its one unmerged commit (fa46d6c, the template bootstrap). If main already has what it adds, delete the branch. Decided 2026-12-20: superseded. Its 28 files exist on main and the A2 decisions are in main's log. The remote delete waits for the owner's yes. — scope: origin/sprint/00-bootstrap
+- 🔲 [AGENT][LOCAL] **#75** Clear worktrees `iris-lockfix`, `iris-row87` and `iris-zod` once their work is merged or dropped, and delete their branches. The two `out/` worktrees belong to other programs; leave them. Kept 2026-12-20: iris-lockfix, iris-zod and iris-row87 hold uncommitted work (copies in C:\Users\edwar\iris-recovery-2026-12-20). Removing them needs the owner's yes. — scope: git worktrees
 - 🔲 [AGENT][LOCAL] **#76** Delete the remote branches whose patches are already in main: `node-dependencies-b1c84c6543`, `minimatch-11.0.10`, `multi-f72a9a7814`, `web-dependencies-3591d60304`, `web-dependencies-f1efe2e58a`. Record each tip first. — scope: origin branches
 
 ### Release and pull requests
