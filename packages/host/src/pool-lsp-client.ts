@@ -198,6 +198,8 @@ export interface LspSessionSpec {
   file: string;
   languageId: string;
   text: string;
+  /** Other files to open before `fn` runs. A rename or reference search then covers them even before indexing ends. */
+  peers?: Array<{ file: string; text: string }>;
 }
 
 /** Start a server, open one document, run `fn`, then shut the server down. */
@@ -231,6 +233,16 @@ export async function withLspSession<T>(
     client.notify("textDocument/didOpen", {
       textDocument: { uri, languageId: spec.languageId, version: 1, text: spec.text },
     });
+    for (const peer of spec.peers ?? []) {
+      client.notify("textDocument/didOpen", {
+        textDocument: {
+          uri: pathToFileURL(peer.file).href,
+          languageId: spec.languageId,
+          version: 1,
+          text: peer.text,
+        },
+      });
+    }
     await client.settle();
     return await fn(client, uri);
   } finally {

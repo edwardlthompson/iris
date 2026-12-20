@@ -499,6 +499,20 @@ async function runCodeActions(
   return `Applied fix ${index}: ${fix.title} in ${fix.edits.size} file(s) (${editCount(fix.edits)} edit(s)).`;
 }
 
+/** A larger repo opens only this many peers; the rest rely on the server's own workspace index. */
+const MAX_PEER_FILES = 200;
+
+/** The repo's other files of the same language, so a rename or reference search sees them as open documents. */
+function peerFiles(root: string, abs: string): Array<{ file: string; text: string }> {
+  const target = resolve(abs);
+  return ts.sys
+    .readDirectory(root, [extname(abs)], SKIP_DIRS)
+    .map((f) => resolve(f))
+    .filter((f) => f !== target)
+    .slice(0, MAX_PEER_FILES)
+    .map((file) => ({ file, text: readFileSync(file, "utf8") }));
+}
+
 async function runServerTool(
   input: LspInput,
   root: string,
@@ -516,6 +530,7 @@ async function runServerTool(
     line: Math.max(0, Number(input.line || 1) - 1),
     character: Math.max(0, Number(input.column || 1) - 1),
   };
+  const crossFile = input.action === "rename_symbol" || input.action === "find_references";
   const spec = {
     cmd: server.cmd,
     args: server.args,
@@ -523,6 +538,7 @@ async function runServerTool(
     file: abs,
     languageId: server.lang,
     text: readFileSync(abs, "utf8"),
+    peers: crossFile ? peerFiles(root, abs) : [],
   };
   return withLspSession(spec, async (client, uri) => {
     const tdp = { textDocument: { uri }, position };
