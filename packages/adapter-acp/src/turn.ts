@@ -15,6 +15,7 @@ import {
   type RouterQuotaView,
 } from "./quota.js";
 import { mediaPromptBlocks, type AcpMedia } from "./media.js";
+import { isPlanModeId, refusesRemoteSignInAndPlan } from "./remote-guard.js";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 
 export type TurnPermission = { title: string; kind: string | null; decision: PermissionDecision };
@@ -202,7 +203,9 @@ export function startAcpTurn(opts: AcpTurnOptions): AcpTurnHandle {
   const run = async (): Promise<AcpTurnResult> => {
     await client.initialize();
     canFork = client.agentSupportsFork;
-    if (opts.authMethodId) await client.authenticate(opts.authMethodId);
+    // Antigravity 1.5.29 refuses sign-in and plan switches sent over Remote Control, so Iris does not send them to it.
+    const remoteRefused = refusesRemoteSignInAndPlan(client.agentIdentity);
+    if (opts.authMethodId && !remoteRefused) await client.authenticate(opts.authMethodId);
     if (opts.forkFromSessionId && client.agentSupportsFork) {
       try {
         sessionId = await client.forkSession(
@@ -225,7 +228,7 @@ export function startAcpTurn(opts: AcpTurnOptions): AcpTurnHandle {
       }
     }
     if (!sessionId) sessionId = await client.newSession(opts.cwd);
-    if (opts.mode) await client.setMode(opts.mode);
+    if (opts.mode && !(remoteRefused && isPlanModeId(opts.mode))) await client.setMode(opts.mode);
     const wanted = [
       ...(opts.model ? [{ configId: "model", value: opts.model }] : []),
       ...(opts.configOptions ?? []),

@@ -247,6 +247,70 @@ describe("startAcpTurn against a real ACP agent process", () => {
     const result = await turn.result;
     expect(result.stopReason).toMatch(/^error:.*not logged in/);
   });
+
+  it("does not send a sign-in to Antigravity 1.5.29, which refuses it over Remote Control", async () => {
+    const turn = startAcpTurn(
+      options({
+        prompt: "echo:x",
+        authMethodId: "test_login",
+        launch: launch({
+          FAKE_AUTH_FAIL: "1",
+          FAKE_AGENT_NAME: "antigravity",
+          FAKE_AGENT_VERSION: "1.5.29",
+        }),
+      }),
+    );
+    const result = await turn.result;
+    expect(result.stopReason).not.toMatch(/not logged in/);
+  });
+
+  it("still sends the sign-in to Antigravity 1.5.28", async () => {
+    const turn = startAcpTurn(
+      options({
+        prompt: "echo:x",
+        authMethodId: "test_login",
+        launch: launch({
+          FAKE_AUTH_FAIL: "1",
+          FAKE_AGENT_NAME: "antigravity",
+          FAKE_AGENT_VERSION: "1.5.28",
+        }),
+      }),
+    );
+    const result = await turn.result;
+    expect(result.stopReason).toMatch(/^error:.*not logged in/);
+  });
+
+  it("does not send a plan switch to Antigravity 1.5.29, which refuses it over Remote Control", async () => {
+    const turn = startAcpTurn(
+      options({
+        prompt: "echo:x",
+        mode: "plan",
+        launch: launch({
+          FAKE_REJECT_PLAN: "1",
+          FAKE_AGENT_NAME: "antigravity",
+          FAKE_AGENT_VERSION: "1.5.29",
+        }),
+      }),
+    );
+    const result = await turn.result;
+    expect(result.stopReason).not.toMatch(/Plan mode is not available/);
+  });
+
+  it("still sends the plan switch to Antigravity 1.5.28", async () => {
+    const turn = startAcpTurn(
+      options({
+        prompt: "echo:x",
+        mode: "plan",
+        launch: launch({
+          FAKE_REJECT_PLAN: "1",
+          FAKE_AGENT_NAME: "antigravity",
+          FAKE_AGENT_VERSION: "1.5.28",
+        }),
+      }),
+    );
+    const result = await turn.result;
+    expect(result.stopReason).toMatch(/^error:.*Plan mode is not available/);
+  });
 });
 
 function alive(pid: number): boolean {

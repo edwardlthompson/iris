@@ -220,6 +220,8 @@ function handle(msg) {
       return reply(id, { sessionId });
     }
     case "session/set_mode":
+      if (params.modeId === "plan" && process.env.FAKE_REJECT_PLAN === "1")
+        return fail(id, -32602, "Plan mode is not available here");
       return reply(id, {});
     case "session/set_config_option":
       if (String(params.value).startsWith("bad"))
