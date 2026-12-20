@@ -140,6 +140,8 @@ _No cloud agent items._
 
 Everything still open after the 2026-12-20 merge into main: the live GitHub state, the full test run, the worktrees and the notes. New rows start at #58. Parked items stay in the Backlog (⏸).
 
+**Handoff (2026-12-20).** Main is ahead of `origin/main`; list the unpushed commits with `git log origin/main..main`. Nothing is pushed. PR #65 (release 1.2.0) is open and left as it is. Do not push, delete remote branches, remove the three worktrees that hold uncommitted work, or rebuild and restart the host without the owner's yes. Gates on main: eslint and prettier are clean, `node scripts/typecheck.mjs` passes without emitting, and the node test list passes (62 tests). Vitest has 19 failing files: 16 phone tests (#59, #60), `bot-fail-fast` (#58), `sprint-c` (#59), and `lsp-servers` (#93, intermittent). Next, in order: #64 (guardian hard stop, the top priority for Iris), #58 (bot-fail-fast), #60 (stale phone assertions, after a code-or-test decision for each).
+
 ### Tests and gates
 
 - 🔲 [AGENT][LOCAL] **#58** `bot-fail-fast`: a chat turn that runs past 240 s is stopped, but a fallback still runs after the stop (the test expects 1 model call, gets 3). A behavior bug, not a flaky timeout. — scope: packages/host/src/bot-fail-fast.test.ts, packages/host/src/bot-*.ts
