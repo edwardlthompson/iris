@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { defineConfig } from "vitest/config";
@@ -7,8 +7,19 @@ const iris = (pkg: string) => path.resolve(__dirname, `packages/${pkg}/src/index
 const app = (name: string) => path.resolve(__dirname, `apps/${name}/src/index.ts`);
 
 // The suite reads the shared workspace lock under IRIS_HOME (pool-tools and pool-features fail without it). Each run
-// gets its own empty home unless one is set, so a clean run does not depend on this PC's ~/.iris.
-process.env.IRIS_HOME ||= mkdtempSync(path.join(os.tmpdir(), "iris-test-home-"));
+// gets its own empty home unless one is set, so a clean run does not depend on this PC's ~/.iris. The home is removed
+// when the run exits, so the temp folders do not pile up.
+if (!process.env.IRIS_HOME) {
+  const home = mkdtempSync(path.join(os.tmpdir(), "iris-test-home-"));
+  process.env.IRIS_HOME = home;
+  process.on("exit", () => {
+    try {
+      rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    } catch {
+      // A file that a stopped test process still holds stays until the next run's cleanup. The result is not affected.
+    }
+  });
+}
 
 export default defineConfig({
   resolve: {
