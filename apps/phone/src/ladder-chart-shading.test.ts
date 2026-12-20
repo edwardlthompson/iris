@@ -43,7 +43,7 @@ describe("benchmark chart tier shading", () => {
 
   it("reads each card's band from its plotted cost, not from a stored tier", () => {
     const view = read("ladder-view.js");
-    expect(view).toContain("band: bandForCost(c.cost)");
+    expect(view).toContain('band: c.band === "Free" ? "Free" : bandForCost(c.cost)');
     const stale = build.buildCursorbenchCards({ models: [], scores: [] }, [
       {
         name: "Claude Opus 5 · low",

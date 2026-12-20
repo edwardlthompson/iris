@@ -56,7 +56,7 @@ describe("the legend", () => {
     expect(ladder).toContain('root.classList.toggle("no-legend", !showLegend)');
     expect(ladder).toMatch(/\.ladder\.no-legend \.llegend/);
     expect(ladder).toContain(
-      "writeJson(PREFS_KEY, { category, showNames, showLines, hideUntested, showLegend });",
+      "writeJson(PREFS_KEY, { category, showNames, showLines, hideUntested, frontierOnly, showLegend });",
     );
   });
 

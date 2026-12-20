@@ -8,8 +8,15 @@ const page = readFileSync(join(www, "ladder-plan-view.js"), "utf8");
 
 describe("the Routing ladder page draws every list with its bar", () => {
   it("builds each list from the shared bar rows, not the old plain list", () => {
-    expect(page).toContain(
-      'import { ROUTING_ROW_CSS, routingBarRowsHtml, tierLegendHtml } from "./ladder-routing-chart.js";',
+    // Prettier may put the names on separate lines, so the check reads the import block, not its layout.
+    expect(page).toMatch(
+      /import \{[^}]*\bROUTING_ROW_CSS\b[^}]*\}\s*from "\.\/ladder-routing-chart\.js";/,
+    );
+    expect(page).toMatch(
+      /import \{[^}]*\broutingBarRowsHtml\b[^}]*\}\s*from "\.\/ladder-routing-chart\.js";/,
+    );
+    expect(page).toMatch(
+      /import \{[^}]*\btierLegendHtml\b[^}]*\}\s*from "\.\/ladder-routing-chart\.js";/,
     );
     expect(page).toContain("routingBarRowsHtml(");
     expect(page).not.toContain("lpRow");

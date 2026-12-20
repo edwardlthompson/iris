@@ -15,6 +15,7 @@ export const LEG_NAMES = {
   antigravity: "Antigravity",
   cursor: "Grok Build",
   grok: "Grok Build",
+  codex: "OpenAI Codex",
   pool: "Venice pool",
   ollama: "Local",
 };

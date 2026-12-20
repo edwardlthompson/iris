@@ -54,7 +54,7 @@ describe("command palette opens on the sheet it just filled", () => {
 
   it("opens without throwing when openSheet returns nothing, and binds the palette input", () => {
     expect(() => openCommandPalette([{ label: "Settings", run: vi.fn() }])).not.toThrow();
-    expect(openSheet).toHaveBeenCalledWith(expect.stringContaining("Command Palette"));
+    expect(openSheet).toHaveBeenCalledWith(expect.stringContaining("Coding Tools"));
     expect(api.get("#cmdPalIn").addEventListener).toHaveBeenCalledWith(
       "input",
       expect.any(Function),

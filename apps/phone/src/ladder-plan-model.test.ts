@@ -142,7 +142,7 @@ describe("scoreText and LEG_NAMES", () => {
 
   it("names every leg the host can route to", () => {
     expect(Object.keys(LEG_NAMES).sort()).toEqual(
-      ["antigravity", "claude", "cursor", "grok", "pool"].sort(),
+      ["antigravity", "claude", "codex", "cursor", "grok", "ollama", "pool"].sort(),
     );
   });
 });
