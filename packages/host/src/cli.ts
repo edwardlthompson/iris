@@ -12,6 +12,7 @@ import { createLogger } from "./logger.js";
 import { startLegUsageRefresh } from "./legs.js";
 import { benchmarkRefreshScript, irisRepoRoot } from "./benchmark-refresh.js";
 import { listTransportRungs, startHostRuntime } from "./runtime.js";
+import { hostUsage, wantsHelp } from "./cli-args.js";
 
 /** Publish code for phone auto-pair (`GET /pair-code.json` via serve-phone). */
 async function publishPairCode(fingerprint: string, port: number): Promise<void> {
@@ -120,7 +121,12 @@ async function main(): Promise<void> {
   process.on("SIGINT", () => stopHost("SIGINT"));
 }
 
-main().catch((err: unknown) => {
-  console.error(JSON.stringify({ level: "error", msg: String(err) }));
-  process.exit(1);
-});
+// --help prints the usage text and exits before main() starts the daemon, so it never binds a port or writes state.
+if (wantsHelp(process.argv.slice(2))) {
+  process.stdout.write(`${hostUsage()}\n`, () => process.exit(0));
+} else {
+  main().catch((err: unknown) => {
+    console.error(JSON.stringify({ level: "error", msg: String(err) }));
+    process.exit(1);
+  });
+}
