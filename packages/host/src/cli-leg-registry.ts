@@ -5,6 +5,7 @@ import {
   antigravitySpec,
   grokSpec,
   codexSpec,
+  museSpec,
   type CliLegId,
   type CliLegSpec,
 } from "./cli-leg-specs.js";
@@ -15,6 +16,7 @@ const TOOL_FOR: Record<CliLegId, string> = {
   antigravity: "antigravity",
   grok: "grok",
   codex: "codex",
+  muse: "muse",
 };
 
 const SPEC_FOR: Record<CliLegId, (command: string) => CliLegSpec> = {
@@ -22,6 +24,7 @@ const SPEC_FOR: Record<CliLegId, (command: string) => CliLegSpec> = {
   antigravity: antigravitySpec,
   grok: grokSpec,
   codex: codexSpec,
+  muse: museSpec,
 };
 
 export const CLI_LEG_LABELS: Record<CliLegId, string> = {
@@ -29,6 +32,7 @@ export const CLI_LEG_LABELS: Record<CliLegId, string> = {
   antigravity: "Antigravity",
   grok: "Grok Build",
   codex: "OpenAI Codex",
+  muse: "Muse Code",
 };
 
 export type CliLegDeps = {

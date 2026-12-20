@@ -6,6 +6,15 @@
 import { speakText, stopSpeaking, toggleBotMic } from "./bot-voice.js";
 import { joinDictation } from "./voice.js";
 import { dayLabel, daySeparatorHtml } from "./run-time.js";
+import { bindJumpUnread } from "./jump-unread.js";
+import {
+  botReadKey,
+  botSeenView,
+  loadReadState,
+  markThreadRead,
+  mergeReadStates,
+  saveReadState,
+} from "./read-state.js";
 import {
   BOT_TEMPLATES,
   COMMUNITY_BOT_GALLERY,
@@ -150,31 +159,23 @@ export function createBotsTab(rootEl, actions) {
     }
   })();
   let unreadOnly = false;
-  let lastSeenMap = (() => {
-    try {
-      const raw = JSON.parse(localStorage.getItem("iris.botsLastSeen") || "{}");
-      return raw && typeof raw === "object" ? raw : {};
-    } catch {
-      return {};
-    }
-  })();
+  let readStateMap = loadReadState();
+  let lastSeenMap = botSeenView(readStateMap);
   let touchStartX = 0;
   let touchStartY = 0;
 
   const persistSeen = () => {
-    try {
-      localStorage.setItem("iris.botsLastSeen", JSON.stringify(lastSeenMap));
-    } catch {
-      /* ignore */
-    }
+    saveReadState(readStateMap);
+    lastSeenMap = botSeenView(readStateMap);
   };
   const markSeen = (botId, ts = Date.now()) => {
     if (!botId) return;
-    const prev = Number(lastSeenMap[botId] || 0);
-    const next = Math.max(prev, Number(ts) || Date.now());
-    if (next !== prev) {
-      lastSeenMap[botId] = next;
+    const key = botReadKey(botId);
+    const next = markThreadRead(readStateMap, key, ts);
+    if (next !== readStateMap) {
+      readStateMap = next;
       persistSeen();
+      actions.onReadMark?.(key, readStateMap[key]);
     }
   };
   const usageFor = (b) => summarizeBotThreadUsage(threads.get(b.id), b.usage);
@@ -293,6 +294,7 @@ export function createBotsTab(rootEl, actions) {
       ` title="Bot settings and actions" aria-label="Bot settings and actions">⚙</button>` +
       `</div></div>` +
       `<div class="botsThread" id="botsThreadBody">${msgs}${thinking}</div>` +
+      `<button type="button" class="unreadFab botToUnread" id="botToUnread" aria-label="Jump to first unread">↑<b class="unreadBadge" hidden></b></button>` +
       `<div class="botsPhotoStrip" id="botsPhotoStrip">${pictureStripHtml()}</div>` +
       `<form class="botsComposer" id="botsCompForm">` +
       `<textarea id="botsCompInput" rows="1" enterkeyhint="enter" placeholder="Message ${esc(bot.name)}…" autocomplete="off"></textarea>` +
@@ -598,7 +600,17 @@ export function createBotsTab(rootEl, actions) {
     }
     if (existingOverlay) rootEl.appendChild(existingOverlay);
     const threadEl = rootEl.querySelector("#botsThreadBody");
-    if (threadEl) threadEl.scrollTop = threadEl.scrollHeight;
+    const unreadBtn = rootEl.querySelector("#botToUnread");
+    if (threadEl) {
+      threadEl.scrollTop = threadEl.scrollHeight;
+      if (unreadBtn) {
+        bindJumpUnread(threadEl, unreadBtn, ".botMsg", {
+          onLineSeen: () => {
+            if (selectedId) markSeen(selectedId, Date.now());
+          },
+        });
+      }
+    }
   }
 
   rootEl.addEventListener("touchstart", (ev) => {
@@ -1452,8 +1464,9 @@ export function createBotsTab(rootEl, actions) {
       bots = Array.isArray(list) ? list : [];
       let seenDirty = false;
       for (const b of bots) {
-        if (!(b.id in lastSeenMap)) {
-          lastSeenMap[b.id] = Number(b?.usage?.lastAt || Date.now());
+        const key = botReadKey(b.id);
+        if (!(key in readStateMap)) {
+          readStateMap = markThreadRead(readStateMap, key, Number(b?.usage?.lastAt || Date.now()));
           seenDirty = true;
         }
       }
@@ -1579,6 +1592,14 @@ export function createBotsTab(rootEl, actions) {
       mobileView = "detail";
       render();
       return true;
+    },
+    applyReadState(remoteState) {
+      const merged = mergeReadStates(readStateMap, remoteState);
+      if (merged !== readStateMap) {
+        readStateMap = merged;
+        persistSeen();
+        render();
+      }
     },
     consumeBack,
   };

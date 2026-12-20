@@ -58,7 +58,7 @@ export function accessOf(card, legs, poolModels = []) {
 
 // Matching a benchmark card to a host model. The host's canonicalModelKey and the AA price key use the same rules, so a
 // name like "Anthropic: Claude Opus 5.5" and a host label like "Antigravity · Claude Opus 5.5 High" meet on one key.
-const PROVIDER_PREFIX = /^(venice|openrouter|antigravity|grok\s+build|litellm\s+pool|local|ollama)\s*·\s*/i;
+const PROVIDER_PREFIX = /^(venice|openrouter|antigravity|grok\s+build|muse\s+code|litellm\s+pool|local|ollama)\s*·\s*/i;
 const VENDOR_PREFIX =
   /^(?:(venice|openrouter|pool|claude|ag|cursor|grok|openai|anthropic|google|deepseek|meta|qwen|z-ai|mistralai|moonshotai|minimax)[/:]\s*)+/i;
 // Venice writes its vendor with a hyphen ("z-ai-glm-5-3"); the same rule is in canonicalModelKey() on the host.

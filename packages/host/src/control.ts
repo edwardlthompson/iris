@@ -1,4 +1,6 @@
 import type { WebSocket } from "ws";
+import { ReadMarkSchema } from "@iris/protocol";
+import { applyHostReadMark, loadHostReadState } from "./read-state.js";
 import { listBotWorkspaceAndDocs } from "./bot-files.js";
 import { respondSpake2Server, verifySpake2Client, type Spake2ServerState } from "./spake2-pair.js";
 import { createLogger } from "./logger.js";
@@ -505,6 +507,7 @@ type InMsg =
   | { type: "voice_start"; engineId: string }
   | { type: "voice_stop"; engineId: string }
   | { type: "host_restart"; force?: boolean }
+  | { type: "read_mark"; threadKey: string; lastReadAt: number }
   | {
       type: "chat_generate_images";
       prompt: string;
@@ -721,7 +724,7 @@ export function sendToPhone(ws: WebSocket, obj: unknown): boolean {
 }
 
 /** Legs that run as a command-line agent over ACP, not through an open desktop window. */
-const CLI_LEGS = new Set<string>(["cursor", "antigravity", "grok", "codex"]);
+const CLI_LEGS = new Set<string>(["cursor", "antigravity", "grok", "codex", "muse"]);
 
 /** Sends one tool request to the phone and waits. No answer in time, or a Deny, means no. A bot's wait is longer. */
 function askPhoneApproval(
@@ -896,6 +899,7 @@ export function createControlHandler(deps: ControlDeps) {
       claudeOn: snap.legs.some((l) => l.id === "claude" && l.connected),
       antiOn: snap.legs.some((l) => l.id === "antigravity" && l.connected),
       grokOn: snap.legs.some((l) => l.id === "grok" && l.connected),
+      museOn: snap.legs.some((l) => l.id === "muse" && l.connected),
       poolOn: Boolean(veniceLeg || poolLeg),
       poolLeft: poolProd?.d7Left ?? null,
       poolModel: veniceLeg?.model ?? poolLeg?.model ?? null,
@@ -1680,6 +1684,19 @@ export function createControlHandler(deps: ControlDeps) {
           remoteGist: deps.remotePublisher?.gistId() ?? null,
         }),
       );
+      send(ws, { type: "read_state", state: loadHostReadState() });
+      return;
+    }
+
+    if (msg.type === "read_mark") {
+      const parsed = ReadMarkSchema.safeParse(msg);
+      if (!parsed.success) {
+        send(ws, { type: "error", message: "Invalid read_mark payload" });
+        return;
+      }
+      const { state, changed } = applyHostReadMark(parsed.data.threadKey, parsed.data.lastReadAt);
+      if (changed) broadcast({ type: "read_state", state });
+      else send(ws, { type: "read_state", state });
       return;
     }
 

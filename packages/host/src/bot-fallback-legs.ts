@@ -11,7 +11,7 @@ import { quotaNoticeIn } from "./quota-hold.js";
 
 export const OLLAMA_URL = "http://127.0.0.1:11434";
 /** The order the subscription legs are tried in when a caller does not name them. Codex is first: it is the coding one. */
-const CLI_LEG_ORDER: CliLegId[] = ["codex", "cursor", "grok", "antigravity"];
+const CLI_LEG_ORDER: CliLegId[] = ["codex", "cursor", "grok", "antigravity", "muse"];
 const OLLAMA_TIMEOUT_MS = 120_000;
 
 export type FallbackReply =

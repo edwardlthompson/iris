@@ -1,5 +1,5 @@
 {
-  "savedAt": 1797727179846,
+  "savedAt": 1797787342811,
   "models": [
     "gemini-4-carbon",
     "gemini-4-argon",
@@ -45,6 +45,8 @@
     "grok-4-7",
     "grok-4-20",
     "grok-4-20-multi-agent",
+    "mistral-5-flash",
+    "mistral-5-nano",
     "mistral-small-3-2-24b-instruct",
     "gemini-3-1-pro-preview",
     "gemini-3-5-flash",
@@ -98,6 +100,7 @@
     "llama-3.3-70b",
     "muse-wonder",
     "muse-spark-open",
+    "muse-glimmer-1-5",
     "openai-gpt-52",
     "openai-gpt-53-codex",
     "openai-gpt-54",

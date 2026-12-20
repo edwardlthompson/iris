@@ -26,6 +26,7 @@ import { jevUsageProduct } from "./usage-products.js";
 import { getLatestJevTelemetry, readJevApiKey } from "./supervisor/systemone.js";
 import { cliLegReadiness } from "./cli-leg-shared.js";
 import { probeCodexStatus } from "./codex-leg.js";
+import { probeMuseStatus } from "./muse-leg.js";
 import { safeProbe } from "./exec-cli-safe.js";
 import { signInLost } from "./leg-signin-memory.js";
 import { ladderInventory, ladderLabel } from "./model-ladder.js";
@@ -89,6 +90,12 @@ export const LEG_CATALOG = [
     label: "OpenAI Codex",
     setup:
       "npm i -g @openai/codex && codex login (or set OPENAI_API_KEY, Bedrock, or Vertex credentials). Runs headless on CLI.",
+  },
+  {
+    id: "muse",
+    label: "Muse Code",
+    setup:
+      "Install Muse Code CLI (`muse`), set META_API_KEY in ~/.iris/litellm.env (or sign in via ~/.muse). Runs headless via `muse exec --json`.",
   },
   {
     id: "opencode",
@@ -253,6 +260,7 @@ async function cachedHardware(): Promise<HardwareReport | null> {
 export type SnapshotLegsOverrides = {
   probeTimeoutMs?: number;
   probeCodex?: typeof probeCodexStatus;
+  probeMuse?: typeof probeMuseStatus;
   readCli?: typeof cliLegReadiness;
   probeOllama?: typeof probeOllamaModels;
   readActions?: typeof readActionsMinutes;
@@ -375,6 +383,7 @@ export async function snapshotLegs(overrides: SnapshotLegsOverrides = {}) {
     antigravityCli,
     grokCli,
     codexStatus,
+    museStatus,
     ollamaModels,
     veniceLive,
     liteLlmUp,
@@ -390,6 +399,12 @@ export async function snapshotLegs(overrides: SnapshotLegsOverrides = {}) {
       version: null,
       provider: null,
       defaultModel: "GPT-6.3 Astra",
+    }),
+    safeProbe("muse-status", () => (overrides.probeMuse ?? probeMuseStatus)(), capMs, {
+      installed: false,
+      version: null,
+      authenticated: false,
+      defaultModel: "Muse Spark 1.3",
     }),
     safeProbe("ollama-models", () => (overrides.probeOllama ?? probeOllamaModels)(), 1_800, []),
     veniceKey
@@ -497,6 +512,24 @@ export async function snapshotLegs(overrides: SnapshotLegsOverrides = {}) {
         authLost,
         model: on ? codexStatus.defaultModel : null,
         rank: on ? 20 : 0,
+        enabled: on,
+        connected: on,
+      };
+    }
+    if (meta.id === "muse") {
+      const on = museStatus.installed && museStatus.authenticated;
+      const authLost = signInLost("muse", on, museStatus.installed);
+      return {
+        id: meta.id,
+        label: meta.label,
+        setup: meta.setup,
+        hasCredentials: museStatus.authenticated,
+        quotaOk: on,
+        available: on,
+        disabledReason: on ? undefined : authLost ? "auth_lost" : "not_configured",
+        authLost,
+        model: on ? museStatus.defaultModel : null,
+        rank: on ? 22 : 0,
         enabled: on,
         connected: on,
       };
@@ -699,6 +732,7 @@ export async function snapshotLegs(overrides: SnapshotLegsOverrides = {}) {
     claudeOn: claude.loggedIn || Boolean(claudeUse),
     antiOn: antiReady,
     grokOn: grokCli.ready,
+    museOn: museStatus.installed && museStatus.authenticated,
     poolOn: true,
     poolModels: veniceIds.map((id) => `venice/${id}`),
     ollamaModels,

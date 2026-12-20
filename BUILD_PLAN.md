@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 4 · LOCAL 4 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 0 · **4 open**
+**Remaining:** AGENT 1 · LOCAL 1 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 0 · **1 open**
 <!-- /remaining-tally -->
 
 **Sprint state:** [`docs/STATE.md`](docs/STATE.md) · **Decisions:** [`docs/DECISIONS.md`](docs/DECISIONS.md) · **Finished work:** [COMPLETED_TASKS.md](COMPLETED_TASKS.md) · **Product index:** [docs/PRODUCT_WORK_ORDER.md](docs/PRODUCT_WORK_ORDER.md)
@@ -10,7 +10,7 @@ This file is the live board. Finished rows move to COMPLETED_TASKS.md.
 
 ## Board status (2026-12-20)
 
-**1 open row:** the Android 18 Beta 2 smoke, waiting for the CPH2655 phone to get the update. Rows #58–#110 are done and archived. Release 1.3.0 shipped from PR #67 (`v1.3.0`). The next new row takes **#111**; earlier archive entries reuse 58–65, so check COMPLETED_TASKS.md before citing an old number.
+**1 open row:** the Android 18 Beta 2 smoke, blocked until CPH2655 gets the Android 18 update or AMD SVM is enabled in BIOS for `android18-beta2.avd`. Rows #58–#116 are done and archived in [COMPLETED_TASKS.md](COMPLETED_TASKS.md). Release 1.3.0 shipped from PR #67 (`v1.3.0`). The next new row takes **#117**; earlier archive entries reuse 58–65, so check COMPLETED_TASKS.md before citing an old number.
 
 GitHub (read 2026-12-20): 0 issues · 0 open PRs · 0 Dependabot alerts. Parked on purpose: the Backlog below (⏸). Hygiene is owned by the Monday cron and Dependabot.
 
@@ -41,12 +41,7 @@ Keywords: iris, remote, pwa, routing, acp, e2ee, litellm, pool, proteus, chrysao
 Bot parity plan: [docs/specs/bot-parity-plan.md](docs/specs/bot-parity-plan.md). Feature gaps: [GAP_LIST.md](GAP_LIST.md) — **when any** `[P0]`**–**`[P3]` **row below is marked ✅ done, also mark the matching item ✅ in** `GAP_LIST.md`**.**
 
 <!-- local-agent-lane:begin -->
-- 🔲 [AGENT][LOCAL] [P2] Smoke the Android app on Android 18 Beta 2 (API 38, build DP21.261204.009). Beta 2 is mostly fixes. Check background-service memory, main-thread MessageQueue assumptions, and share or capture intents that rely on an implicit URI grant. ([source](https://developer.android.com/about/versions/18/release-notes)) — scope: docs/NEWS_INBOX.md Waiting on the CPH2655 getting the Android 18 update (owner, 2026-12-20); the AVD needs AMD SVM in the BIOS.
-- ✅ [AGENT][LOCAL] **#111** (done 2026-12-20: code chats and every bot thread now share `.chatNewLine`, an accent rule with a centered "NEW" pill; the bot divider had no CSS before. Live view gets it with #113.) Universal "New" line, Cursor style: a thin accent rule across the thread with a small right-aligned accent "New" pill (not plain white text), drawn above the first unread item. One shared helper (`chat-new-line.js` + one CSS class with tokens) used by code chats, Live view, chatbots, scheduled bots and news bots — scope: apps/phone/www/chat-new-line.js,apps/phone/www/css,apps/phone/www/bots-thread-html.js,apps/phone/www/chat-ui.js
-- 🔲 [AGENT][LOCAL] **#112** Read status synced across phone, PWA and desktop through the PC host: host stores `lastReadAt` per thread (code chat, chatbot, scheduled bot, news bot) in `~/.iris/read-state.json`, a sealed `read_mark` message updates it, the host broadcasts `read_state` to every paired device, and the phone keeps localStorage only as an offline cache (last write wins by timestamp). Replaces `iris.botsLastSeen` — scope: packages/host/src/read-state.ts (new),packages/host/src/control.ts,packages/protocol/src,apps/phone/www/bots-tab.js,apps/phone/www/boot.js
-- 🔲 [AGENT][LOCAL] **#113** Unread for coding chats: count assistant turns and live steps after `lastReadAt`, show the "New" line there when returning to the app (visibilitychange/resume), and mark read only once the line has been scrolled into view — scope: apps/phone/www/chat-ui.js,apps/phone/www/boot.js
-- 🔲 [AGENT][LOCAL] **#114** "Jump to first unread" floating button: an up-arrow FAB mirroring the existing jump-to-bottom FAB (same size, tokens and placement, stacked above it) with a numeric badge of unread items; tapping scrolls to the New line; it hides when nothing is unread or the line is on screen. Code chat, Live view and all bot threads — scope: apps/phone/www/jump-unread.js (new),apps/phone/www/css,apps/phone/www/sw.js
-- ✅ [AGENT][LOCAL] **#115** (done 2026-12-20: `run-time.js` + `run-time.test.ts`; bot replies show "5 min ago" / "Yesterday 8:02 PM" with the full date in the tooltip, "took 12 s" when the run reports a duration, and Today/Yesterday/date pills between days) Better time and date stamps on scheduled-bot and chatbot runs: relative time for recent runs ("5 min ago", "Yesterday 8:02 PM"), the full local date and time on tap or hover, the run duration, and a day separator ("Today", "Yesterday", "Mon, Dec 14") between runs on different days — scope: apps/phone/www/bots-thread-html.js,apps/phone/www/bots-tab-form.js
+- 🔲 [AGENT][LOCAL] [P2] Smoke the Android app on Android 18 Beta 2 (API 38, build DP21.261204.009). Beta 2 is mostly fixes. Check background-service memory, main-thread MessageQueue assumptions, and share or capture intents that rely on an implicit URI grant. ([source](https://developer.android.com/about/versions/18/release-notes)) — scope: docs/NEWS_INBOX.md Blocked on device/BIOS (re-checked 2026-12-20): `8bf09993` (`CPH2655`) is still on Android 17 (API 37, `CP2A.260605.016`), `R52T10C5SEP` (`SM_T875`) is on Android 13 (API 33), and `VirtualizationFirmwareEnabled=False` prevents booting `android18-beta2.avd` until AMD SVM is enabled in BIOS.
 <!-- local-agent-lane:end -->
 
 ### Cloud agent (Cursor Cloud)

@@ -12,6 +12,7 @@ export const LEG_VENDOR = {
   grok: "Grok",
   antigravity: "Google",
   codex: "OpenAI",
+  muse: "Meta",
   opencode: "DeepSeek",
   aider: "DeepSeek",
   cline: "DeepSeek",

@@ -18,6 +18,7 @@ import {
   showAllThoughts,
 } from "./agent-stream.js";
 import { isFollowing, paintKeepingPlace } from "./follow-scroll.js";
+import { bindJumpUnread, createNewLineEl } from "./jump-unread.js";
 import { CATEGORIES, filterActive, filterPanelHtml, readFilter } from "./live-filter.js";
 import { createNarrator, speechPanelHtml, voicePickHtml } from "./live-speech.js";
 import {
@@ -303,6 +304,28 @@ function syncJumpToEnd(el) {
   btn.hidden = isFollowing(feedEl);
 }
 
+let feedSyncUnread = null;
+/** Count of `.as` items already seen in the Live view when the page was hidden / before new steps arrived. */
+let liveUnreadFrom = -1;
+
+/** Marks the Live view as having unread steps starting after the currently rendered rows (#114). */
+export function markLiveUnreadBoundary(el = document.getElementById("paneLiveView")) {
+  const feedEl = el?.querySelector?.(".leFeed");
+  if (!feedEl) return;
+  const rows = feedEl.querySelectorAll(":scope > .as");
+  liveUnreadFrom = rows.length;
+}
+
+/** Places the shared New line above the first unread `.as` row when returning to new live steps. */
+export function applyLiveNewLine(feedEl) {
+  if (!feedEl) return;
+  feedEl.querySelectorAll(":scope > .chatNewLine").forEach((n) => n.remove());
+  if (!(liveUnreadFrom >= 0)) return;
+  const rows = feedEl.querySelectorAll(":scope > .as");
+  if (rows.length <= liveUnreadFrom) return;
+  rows[liveUnreadFrom].before(createNewLineEl());
+}
+
 /** Draws the Live view into `el`. The stream itself is painted in place, so the view does not flicker. */
 export function renderLiveEditPane(el, data, opts = {}) {
   if (!el) return;
@@ -318,8 +341,18 @@ export function renderLiveEditPane(el, data, opts = {}) {
   const prevFeed = el.querySelector(".leFeed");
   const wasFollowing = prevFeed ? isFollowing(prevFeed) : true;
   if (!prevFeed) {
-    el.innerHTML = `${headHtml(d, active, enabled)}${panelHtml(enabled)}<div class="leFeed" role="log" aria-live="off"></div><button type="button" class="leToEnd" data-le-end aria-label="Jump to the end of the Live view" hidden>↓</button><div class="leFoot">${footHtml(d)}</div>`;
-    el.querySelector(".leFeed").onscroll = () => syncJumpToEnd(el);
+    el.innerHTML = `${headHtml(d, active, enabled)}${panelHtml(enabled)}<div class="leFeed" role="log" aria-live="off"></div><button type="button" class="unreadFab leToUnread" data-le-unread aria-label="Jump to first unread">↑<b class="unreadBadge" hidden></b></button><button type="button" class="leToEnd" data-le-end aria-label="Jump to the end of the Live view" hidden>↓</button><div class="leFoot">${footHtml(d)}</div>`;
+    const newFeed = el.querySelector(".leFeed");
+    newFeed.onscroll = () => {
+      syncJumpToEnd(el);
+      feedSyncUnread?.();
+    };
+    feedSyncUnread = bindJumpUnread(newFeed, el.querySelector("[data-le-unread]"), ".as", {
+      onLineSeen: () => {
+        liveUnreadFrom = -1;
+        lastOpts.onReadMark?.(Date.now());
+      },
+    });
     if (!voicesWatched) {
       voicesWatched = true;
       globalThis.speechSynthesis?.addEventListener?.("voiceschanged", () => refreshVoices(el));
@@ -334,13 +367,18 @@ export function renderLiveEditPane(el, data, opts = {}) {
   let sawEdit = false;
   paintKeepingPlace(feedEl, () => {
     sawEdit = paintAgentStream(feedEl) === true;
+    applyLiveNewLine(feedEl);
     placeSettledLine(feedEl, d);
     return sawEdit || wasFollowing;
   });
   if (sawEdit && feedEl) feedEl.scrollTop = feedEl.scrollHeight;
   syncJumpToEnd(el);
+  feedSyncUnread?.();
   if ((sawEdit || wasFollowing) && typeof requestAnimationFrame === "function") {
-    requestAnimationFrame(() => syncJumpToEnd(el));
+    requestAnimationFrame(() => {
+      syncJumpToEnd(el);
+      feedSyncUnread?.();
+    });
   }
   if (agentRevealPending()) runReveal(el);
   el.onclick = (ev) => {

@@ -11,6 +11,7 @@ import { needsPhoneApproval, type ApprovalLevel } from "./approval-ladder.js";
 import { needsFreshApproval } from "./cli-leg-escalation.js";
 import type { CliLegSpec } from "./cli-leg-specs.js";
 import { getGithubAuthEnv } from "./github-auth.js";
+import { runMuseExecTurn } from "./muse-exec-runner.js";
 
 /** A turn that goes quiet this long is stopped. Pauses while a permission waits for the phone. */
 export const CLI_IDLE_TIMEOUT_MS = 12 * 60_000;
@@ -50,6 +51,7 @@ export function summarizeRequest(request: PermissionRequest): string {
  */
 export function runCliLegTurn(input: CliLegRunInput): AcpTurnHandle {
   const { spec, level } = input;
+  if (spec.id === "muse") return runMuseExecTurn(input);
   return startAcpTurn({
     launch: {
       command: spec.command,

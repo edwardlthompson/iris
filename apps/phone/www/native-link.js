@@ -95,6 +95,27 @@ export async function consumePendingUnpair() {
   }
 }
 
+/**
+ * Reads the pairing saved in Android SharedPreferences so a WebView storage reset or origin switch
+ * (e.g. localhost -> 127.0.0.1:8787) never kicks a paired device back to the pairing screen.
+ */
+export async function readNativePair() {
+  const p = plugin();
+  if (!p?.savedPair) return null;
+  try {
+    const out = await p.savedPair();
+    const token = typeof out?.token === "string" ? out.token.trim() : "";
+    if (!token) return null;
+    const urls = Array.isArray(out?.urls)
+      ? out.urls.filter((u) => typeof u === "string" && /^wss?:\/\//.test(u))
+      : [];
+    const gist = typeof out?.gist === "string" ? out.gist.trim() : "";
+    return { token, urls, gist };
+  } catch {
+    return null;
+  }
+}
+
 /** True while the native service holds the host socket (Android app only). */
 export function isNativeLinkRunning() {
   return running && plugin() !== null;

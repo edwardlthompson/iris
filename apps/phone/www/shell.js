@@ -1,4 +1,5 @@
 import { UI_VERSION } from "./app-version.js";
+import { bindJumpUnread } from "./jump-unread.js";
 import { fetchUiText, newerLiveOrigin, uiPage } from "./live-ui.js";
 import { closeButtonHtml } from "./close-button.js";
 import { createSheetLevels } from "./sheet-levels.js";
@@ -579,6 +580,7 @@ export function bindShell({
   bindSplit();
   bindComposerGrow();
   bindToBottom();
+  bindJumpUnread($("list"), $("toUnread"));
 
   $("tabChat")?.addEventListener("click", openCode);
   $("tabPane")?.addEventListener("click", toggleDual);

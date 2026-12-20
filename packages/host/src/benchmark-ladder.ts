@@ -219,7 +219,7 @@ export function canonicalModelKey(name: string): string {
     String(name || "")
       .toLowerCase()
       .replace(
-        /^(venice|openrouter|antigravity|grok\s+build|litellm\s+pool|local|ollama)\s*·\s*/i,
+        /^(venice|openrouter|antigravity|grok\s+build|muse\s+code|litellm\s+pool|local|ollama)\s*·\s*/i,
         "",
       )
       .replace(/\s*\((?:cloudroom\s+gguf|gguf|uncensored|abliterated)\)/gi, "")

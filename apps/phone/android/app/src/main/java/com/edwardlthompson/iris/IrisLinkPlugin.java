@@ -100,6 +100,32 @@ public class IrisLinkPlugin extends Plugin {
     call.resolve(out);
   }
 
+  /**
+   * Returns the persistently stored pairing config ({@code token}, {@code urls}, {@code gist}) so the WebView can
+   * recover its pairing after an origin switch (e.g. localhost -> 127.0.0.1:8787) or WebView storage reset.
+   * Only explicit user Disconnect clears these preferences.
+   */
+  @PluginMethod
+  public void savedPair(PluginCall call) {
+    android.content.SharedPreferences p =
+        getContext().getSharedPreferences(IrisLinkService.PREFS, Context.MODE_PRIVATE);
+    JSObject out = new JSObject();
+    out.put("token", p.getString("token", ""));
+    out.put("gist", p.getString("gist", ""));
+    JSArray urls = new JSArray();
+    try {
+      org.json.JSONArray arr = new org.json.JSONArray(p.getString("urls", "[]"));
+      for (int i = 0; i < arr.length(); i++) {
+        String u = arr.optString(i, "");
+        if (!u.isEmpty()) urls.put(u);
+      }
+    } catch (Exception ignored) {
+      /* corrupt urls falls back to empty array */
+    }
+    out.put("urls", urls);
+    call.resolve(out);
+  }
+
   @PluginMethod
   public void status(PluginCall call) {
     JSObject out = new JSObject();

@@ -6,9 +6,6 @@ import android.view.WindowManager;
 import android.webkit.WebView;
 import androidx.activity.OnBackPressedCallback;
 import com.getcapacitor.BridgeActivity;
-import java.net.HttpURLConnection;
-import java.net.URL;
-import java.nio.charset.StandardCharsets;
 
 public class MainActivity extends BridgeActivity {
 
@@ -50,41 +47,8 @@ public class MainActivity extends BridgeActivity {
     }
     webView.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_YES);
     webView.getSettings().setSaveFormData(true);
-    String current = webView.getUrl();
-    if (current != null && current.contains(":8787")) return;
-    new Thread(
-            () -> {
-              if (!liveUiReady()) return;
-              runOnUiThread(
-                  () -> {
-                    if (isFinishing() || getBridge() == null) return;
-                    WebView view = getBridge().getWebView();
-                    if (view == null) return;
-                    String url = view.getUrl();
-                    if (url != null && url.contains(":8787")) return;
-                    view.loadUrl("http://127.0.0.1:8787/?_r=" + System.currentTimeMillis());
-                  });
-            })
-        .start();
-  }
-
-  /** True when this computer is serving the phone UI on the USB link. */
-  private static boolean liveUiReady() {
-    HttpURLConnection conn = null;
-    try {
-      conn = (HttpURLConnection) new URL("http://127.0.0.1:8787/app-version.js").openConnection();
-      conn.setConnectTimeout(400);
-      conn.setReadTimeout(400);
-      conn.setUseCaches(false);
-      if (conn.getResponseCode() != 200) return false;
-      byte[] buf = new byte[512];
-      int n = conn.getInputStream().read(buf);
-      return n > 0 && new String(buf, 0, n, StandardCharsets.UTF_8).contains("UI_VERSION");
-    } catch (Exception ignored) {
-      return false;
-    } finally {
-      if (conn != null) conn.disconnect();
-    }
+    // Stay on Capacitor's own http://localhost origin so localStorage and Capacitor.Plugins.IrisLink
+    // are never lost by jumping to http://127.0.0.1:8787 (live UI updates arrive via iris-ota / APK).
   }
 
   /** Hands a back press to the system's own handling, which leaves the app as it always did. */

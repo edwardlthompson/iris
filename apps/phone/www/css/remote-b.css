@@ -873,6 +873,95 @@
 #list #toBottom.show {
   display: flex;
 }
+/* Jump to the first unread item (#114): same button as jump-to-end, stacked above it, with a count badge. */
+#list #toUnread {
+  position: sticky;
+  bottom: 60px;
+  margin: 0 0 8px auto;
+  width: 44px;
+  height: 44px;
+  border-radius: 22px;
+  padding: 0;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  background: var(--accent, #0e639c);
+  border-color: var(--accent2, #1177bb);
+  color: var(--on-accent, #fff);
+  font-size: 20px;
+  box-shadow: 0 2px 8px #000a;
+  z-index: 16;
+}
+#list #toUnread.show {
+  display: flex;
+}
+#toUnread .unreadBadge {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 10px;
+  font: 700 11px/20px system-ui, sans-serif;
+  text-align: center;
+  background: var(--bad, #e5484d);
+  color: #fff;
+}
+#toUnread .unreadBadge[hidden] {
+  display: none;
+}
+
+/* Shared jump-to-first-unread badge styling across Live view and Bot threads (#114). */
+.unreadFab {
+  width: 44px;
+  height: 44px;
+  border-radius: 22px;
+  padding: 0;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  background: var(--accent, #0e639c);
+  border: 1px solid var(--accent2, #1177bb);
+  color: var(--on-accent, #fff);
+  font-size: 20px;
+  box-shadow: 0 2px 8px #000a;
+  cursor: pointer;
+}
+.unreadFab.show {
+  display: flex;
+}
+.unreadFab .unreadBadge {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 10px;
+  font: 700 11px/20px system-ui, sans-serif;
+  text-align: center;
+  background: var(--bad, #e5484d);
+  color: #fff;
+}
+.unreadFab .unreadBadge[hidden] {
+  display: none;
+}
+#paneLiveView .leToUnread {
+  position: absolute;
+  right: 14px;
+  bottom: 116px;
+  z-index: 2;
+}
+.botsMain {
+  position: relative;
+}
+.botsMain .botToUnread {
+  position: absolute;
+  right: 16px;
+  bottom: 92px;
+  z-index: 12;
+}
 
 /* Live view: the jump-to-end control sits over the bottom of the feed, and stays hidden while the reader is at the end. */
 #paneLiveView { position: relative; }

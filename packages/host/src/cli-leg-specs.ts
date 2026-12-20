@@ -7,10 +7,11 @@ import {
   type CodexProvider,
 } from "./codex-leg.js";
 
+import { MUSE_BUNDLED_CATALOG, museSpec } from "./muse-leg.js";
 /**
  * How each command-line leg is started over ACP, and what each approval level means on it.
  */
-export type CliLegId = "cursor" | "antigravity" | "grok" | "codex";
+export type CliLegId = "cursor" | "antigravity" | "grok" | "codex" | "muse";
 
 export type CliLegSpec = {
   id: CliLegId;
@@ -22,7 +23,7 @@ export type CliLegSpec = {
   limits: Partial<Record<ApprovalLevel, string>>;
 };
 
-export { codexSpec };
+export { codexSpec, museSpec };
 
 export function cursorSpec(command: string): CliLegSpec {
   return {
@@ -128,6 +129,14 @@ export function cliConfigFor(
   configOptions?: unknown;
 }) => Array<{ configId: string; value: string }> {
   return (session) => {
+    if (leg === "muse") {
+      const slug = pick.pickerLabel
+        ? MUSE_BUNDLED_CATALOG.find(
+            (m) => m.pickerLabel.toLowerCase() === pick.pickerLabel!.trim().toLowerCase(),
+          )?.slug
+        : undefined;
+      return slug ? [{ configId: "model", value: slug }] : [];
+    }
     if (leg === "grok" || leg === "codex") {
       const offers = (session.configOptions as ConfigOffer[] | undefined) ?? [];
       const model = offers.find((o) => o.id === "model");

@@ -8,7 +8,7 @@ import { aaScoreOf, type AaScores } from "./aa-order.js";
 
 export type LadderModel = {
   id: string;
-  leg: "cursor" | "antigravity" | "claude" | "pool" | "grok" | "ollama";
+  leg: "cursor" | "antigravity" | "claude" | "pool" | "grok" | "muse" | "ollama";
   /** The tier, from the model's AA output price (see aa-tier.ts) or "free" for local models. */
   level: "free" | "expensive" | "balanced" | "savings";
   label: string;
@@ -182,6 +182,54 @@ const ROWS: Omit<LadderModel, "remainingPct" | "level" | "score">[] = [
     effort: "low",
     pickerLabel: "Gemini 3.8 Flash",
   },
+  {
+    id: "muse:wonder",
+    leg: "muse",
+    label: "Muse Code · Muse Wonder",
+    quota: "muse",
+    effort: "high",
+    pickerLabel: "Muse Wonder",
+  },
+  {
+    id: "muse:spark-1.3",
+    leg: "muse",
+    label: "Muse Code · Muse Spark 1.3",
+    quota: "muse",
+    effort: "high",
+    pickerLabel: "Muse Spark 1.3",
+  },
+  {
+    id: "muse:spark-1.2",
+    leg: "muse",
+    label: "Muse Code · Muse Spark 1.2",
+    quota: "muse",
+    effort: "medium",
+    pickerLabel: "Muse Spark 1.2",
+  },
+  {
+    id: "muse:spark-1.1",
+    leg: "muse",
+    label: "Muse Code · Muse Spark 1.1",
+    quota: "muse",
+    effort: "medium",
+    pickerLabel: "Muse Spark 1.1",
+  },
+  {
+    id: "muse:ember-1.1",
+    leg: "muse",
+    label: "Muse Code · Muse Ember 1.1",
+    quota: "muse",
+    effort: "low",
+    pickerLabel: "Muse Ember 1.1",
+  },
+  {
+    id: "muse:ember-1.0",
+    leg: "muse",
+    label: "Muse Code · Muse Ember",
+    quota: "muse",
+    effort: "low",
+    pickerLabel: "Muse Ember 1.0",
+  },
 ];
 
 const LEVELS = ["expensive", "balanced", "savings", "free"] as const;
@@ -193,6 +241,8 @@ export type Quota = {
   antiOn: boolean;
   /** The Grok Build command-line leg is ready (installed and signed in). */
   grokOn?: boolean;
+  /** The Muse Code headless CLI leg is ready (installed and authenticated). */
+  museOn?: boolean;
   poolOn?: boolean;
   poolLeft?: number | null;
   poolModel?: string | null;
@@ -211,6 +261,7 @@ function leftOf(row: (typeof ROWS)[number], q: Quota): number {
   if (q.creditsOut?.[row.id] !== undefined) return 0;
   if (row.leg === "cursor") return q.cursorLeft == null ? 100 : q.cursorLeft;
   if (row.leg === "grok") return q.grokOn ? 100 : 0;
+  if (row.leg === "muse") return q.museOn ? 100 : 0;
   if (row.leg === "antigravity") {
     if (!q.antiOn) return 0;
     const named = q.groups[row.quota];
@@ -344,6 +395,7 @@ export function legPriority(m: Pick<LadderModel, "id" | "leg">): number {
   if (m.leg === "claude") return 3;
   if (m.leg === "antigravity" && (m.id.includes("gemini") || m.id === "ag:flash")) return 3;
   if (m.leg === "grok") return 3;
+  if (m.leg === "muse") return 3;
   return 2;
 }
 

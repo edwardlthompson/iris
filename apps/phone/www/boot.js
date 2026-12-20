@@ -123,6 +123,7 @@ import {
   isNativeLinkRunning,
   nativeVpnActive,
   pairedRungs,
+  readNativePair,
   startNativeLink,
   stopNativeLink,
   activeDesktopWindow,
@@ -157,8 +158,17 @@ import {
 } from "./tunnel-address.js";
 import { escalatePayload } from "./escalate-ui.js";
 import { formatTurnDateTime, renderChat, setRunBusy, setRunStage } from "./chat-ui.js";
-import { markUnseenDivider } from "./chat-new-line.js";
+import { firstUnreadChatIndex, lineVisibleIn, markUnseenDivider } from "./chat-new-line.js";
 import { firstUnseenIndex, loadChatSeen, markChatSeen, saveChatSeen } from "./chat-unseen.js";
+import {
+  LIVE_READ_KEY,
+  chatReadKey,
+  loadReadState,
+  markThreadRead,
+  mergeReadStates,
+  newerLocalMarks,
+  saveReadState,
+} from "./read-state.js";
 import { bindVoice } from "./voice-ui.js";
 import {
   renderChangedFiles,
@@ -173,6 +183,7 @@ import { normalizeWorkspaceName, openFileToReload } from "./files-live.js";
 import {
   clearLiveStream,
   liveFeedLastId,
+  markLiveUnreadBoundary,
   pushAgentEvents,
   renderLiveEditPane,
   showStreamHistory,
@@ -552,6 +563,7 @@ function showBotMemorySheet(msg) {
 let cachedSchedules = [];
 
 const botsTab = createBotsTab(document.getElementById("botsView"), {
+  onReadMark: (threadKey, lastReadAt) => sendReadMark(threadKey, lastReadAt),
   onLoadThread: (id) => ws?.send(JSON.stringify({ type: "bot_thread", id })),
   // Picking a bot asks the host for its conversation, so the thread is ready when the bot opens.
   onSelectBot: (id) => ws?.send(JSON.stringify({ type: "bot_thread", id })),
@@ -987,25 +999,79 @@ function rememberOpen(name) {
 let editorPoll = null;
 let pendingHistory = false;
 // The -----New----- line in the open chat. Where it goes is fixed when the chat is first drawn, so later items do not move it.
+// Cross-device read state (#112), synced via PC host `read_mark` / `read_state` with localStorage offline cache.
+let readState = loadReadState(localStorage);
+function sendReadMark(threadKey, lastReadAt = Date.now()) {
+  const next = markThreadRead(readState, threadKey, lastReadAt);
+  if (next === readState) return;
+  readState = next;
+  saveReadState(readState, localStorage);
+  if (ws?.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({ type: "read_mark", threadKey, lastReadAt: readState[threadKey] }));
+  }
+}
+function applyIncomingReadState(remote) {
+  const ahead = newerLocalMarks(readState, remote);
+  const merged = mergeReadStates(readState, remote);
+  if (merged !== readState) {
+    readState = merged;
+    saveReadState(readState, localStorage);
+    botsTab.applyReadState?.(readState);
+  }
+  if (ws?.readyState === WebSocket.OPEN) {
+    for (const m of ahead) {
+      ws.send(JSON.stringify({ type: "read_mark", threadKey: m.threadKey, lastReadAt: m.lastReadAt }));
+    }
+  }
+}
 let chatSeen = loadChatSeen(localStorage);
-let newLineSession = { chat: null, at: -1 };
+let newLineSession = { chat: null, at: -1, markedFor: null };
+let chatReadScrollBound = false;
+function tryMarkActiveChatRead(scroller = document.getElementById("list")) {
+  const key = activeChatId || "unified";
+  if (newLineSession.chat !== key || !(newLineSession.at >= 0)) return;
+  if (newLineSession.markedFor === newLineSession.at) return;
+  const line = scroller?.querySelector?.(".chatNewLine");
+  if (line && lineVisibleIn(scroller, line)) {
+    newLineSession.markedFor = newLineSession.at;
+    sendReadMark(chatReadKey(key), Date.now());
+  }
+}
 const proofReceiptStore = createProofReceiptStore();
-/** Draws the chat, puts the New line above the first item the person has not seen, and marks every item seen. */
+/** Draws the chat, puts the New line above the first unread item (#113), and marks read only once visible. */
 function drawChat(items, itemsEl, emptyEl, opts) {
   renderChat(items, itemsEl, emptyEl, {
     ...(opts || {}),
     latestProofReceipt: proofReceiptStore.latest(),
   });
   const key = activeChatId || "unified";
+  const rKey = chatReadKey(key);
+  const hasTs = Array.isArray(items) && items.some((it) => Number(it?.ts ?? it?.at ?? 0) > 0);
   if (newLineSession.chat !== key) {
-    newLineSession = { chat: key, at: firstUnseenIndex(chatSeen[key], items.length) };
+    const at = hasTs
+      ? firstUnreadChatIndex(items, readState[rKey])
+      : firstUnseenIndex(chatSeen[key], items.length);
+    newLineSession = { chat: key, at, markedFor: null };
   }
+  markUnseenDivider(itemsEl, items, newLineSession.at, opts);
   const seen = markChatSeen(chatSeen, key, items.length);
   if (seen !== chatSeen) {
     chatSeen = seen;
     saveChatSeen(localStorage, chatSeen);
   }
-  markUnseenDivider(itemsEl, items, newLineSession.at, opts);
+  const scroller = document.getElementById("list");
+  if (scroller && !chatReadScrollBound) {
+    chatReadScrollBound = true;
+    scroller.addEventListener("scroll", () => tryMarkActiveChatRead(scroller), { passive: true });
+  }
+  if (newLineSession.at < 0) {
+    if (hasTs) {
+      const latestTs = items.reduce((m, it) => Math.max(m, Number(it?.ts ?? it?.at ?? 0) || 0), 0);
+      if (latestTs > (readState[rKey] ?? 0)) sendReadMark(rKey, latestTs);
+    }
+  } else {
+    tryMarkActiveChatRead(scroller);
+  }
 }
 // Search asks the host for the chat list first. This flag marks that the next history reply belongs to Search.
 let pendingSearch = false;
@@ -1921,6 +1987,8 @@ function bindSocket(socket) {
     } else if (msg.type === "status") {
       applySnap(msg);
       refreshUsage();
+    } else if (msg.type === "read_state") {
+      applyIncomingReadState(msg.state);
     } else if (msg.type === "reauth_leg_result") {
       applySnap(msg);
       setStatusMsg(msg.ok ? `${msg.leg} reauthorized.` : `${msg.leg}: ${msg.detail || "reauth failed"}`);
@@ -2013,6 +2081,7 @@ function bindSocket(socket) {
       }
       renderLiveEditPane(document.getElementById("paneLiveView"), msg, {
         pinnedFile: pinnedLiveFile,
+        onReadMark: (ts) => sendReadMark(LIVE_READ_KEY, ts),
         onPinFile: (next) => {
           pinnedLiveFile = next || null;
           ws?.send(liveRequest());
@@ -3097,12 +3166,9 @@ showAppLockGate();
       idlePollCount = 0;
       paintQueue();
       if (msg.reason === "fingerprint_mismatch") {
-        localStorage.removeItem("iris.deviceToken");
-        void stopNativeLink();
-        queued = [];
-        queueRestorePending = false;
-        paintQueue();
-        setGateOpen(true);
+        // Once paired, always paired unless the user explicitly clicks Disconnect.
+        setStatusMsg("Host rejected pairing code or fingerprint; keeping saved device pairing.", true);
+        return;
       }
       if (msg.reason === "host_error" && !hasVisibleUsageProducts(usage)) {
         usageStatusError = msg.detail || msg.reason || "host error";
@@ -3201,9 +3267,11 @@ showAppLockGate();
 
 /** Leave the baked-in UI when the computer is serving one, or a published copy is newer. */
 async function openNewerUi() {
+  // Never jump the Android app off Capacitor's http://localhost origin: doing so splits localStorage
+  // and breaks Capacitor.Plugins.IrisLink recovery, kicking paired phones back to the pairing screen.
+  if (isNativeApp()) return false;
   if (location.port === "8787") return false;
   const shell =
-    isNativeApp() ||
     Boolean(window.__TAURI_INTERNALS__ || window.__TAURI__) ||
     location.hostname === "tauri.localhost";
   if (!shell) return false;
@@ -3554,10 +3622,25 @@ async function applyShadeDisconnectIfNeeded() {
   return true;
 }
 
+async function restoreNativePair() {
+  if (localStorage.getItem("iris.deviceToken")) return true;
+  const saved = await readNativePair();
+  if (!saved?.token) return false;
+  localStorage.setItem("iris.deviceToken", saved.token);
+  if (saved.urls.length) {
+    localStorage.setItem("iris.rungs", JSON.stringify(saved.urls.map((ws) => ({ rung: "lan", ws }))));
+    if (!localStorage.getItem("iris.ws")) localStorage.setItem("iris.ws", saved.urls[0]);
+  }
+  if (saved.gist) localStorage.setItem("iris.gist", saved.gist);
+  setGateOpen(false);
+  return true;
+}
+
 function reconnectNow() {
   void (async () => {
     // Shade Disconnect may have cleared the native prefs while the WebView was paused.
     if (await applyShadeDisconnectIfNeeded()) return;
+    await restoreNativePair();
     const token = localStorage.getItem("iris.deviceToken") || "";
     if (!token) return;
     // Android: the native service can end while the app is away, so check it on return. Not awaited: the walk does not wait for it.
@@ -3568,7 +3651,16 @@ function reconnectNow() {
   })();
 }
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden) reconnectNow();
+  if (document.hidden) {
+    markLiveUnreadBoundary();
+    return;
+  }
+  reconnectNow();
+  // Re-evaluate coding-chat unread divider against lastReadAt when returning to the app (#113).
+  if (lastChatMsg && itemsEl && emptyEl) {
+    newLineSession = { chat: null, at: -1, markedFor: null };
+    drawChat(lastChatMsg.items || [], itemsEl, emptyEl, chatRenderOptions(lastChatMsg));
+  }
 });
 window.addEventListener("online", reconnectNow);
 window.addEventListener("iris-triple-enter", () => {
@@ -3636,10 +3728,9 @@ async function tryPair(code, wsUrl, { silent = false, token = "", forceCode = fa
   if (!silent) setStatusMsg("Connecting…");
   try {
     let opened = await openPaired(wsUrl, code, savedToken, 8000);
-    // A saved token is forgotten only when the host refused it. A timeout or a dropped socket says nothing about the
-    // token: forgetting it on those sent the phone to the slower code path, and a paired reply that came late was lost.
+    // Once paired, always paired unless the user explicitly clicks Disconnect.
+    // On proof_mismatch with a live 6-digit code, try the code handshake without erasing the saved token.
     if (!opened.socket && opened.failed === "proof_mismatch" && savedToken && /^\d{6}$/.test(code)) {
-      localStorage.removeItem("iris.deviceToken");
       opened = await openPaired(wsUrl, code, "", 8000);
     }
     if (!opened.socket) {
@@ -3834,8 +3925,10 @@ async function tryGistAddress(code, token) {
 (async () => {
   // Shade Disconnect must finish before any walk/pair, or applyPaired would restore the token.
   if (await applyShadeDisconnectIfNeeded()) return;
+  await restoreNativePair();
   if (await openNewerUi()) return;
-  if (localStorage.getItem("iris.deviceToken")) setGateOpen(false);
+  const savedToken = localStorage.getItem("iris.deviceToken") || "";
+  if (savedToken) setGateOpen(false);
   let code = (localStorage.getItem("iris.pairCode") || codeEl?.value || "").trim();
   let wsUrl = (localStorage.getItem("iris.ws") || hostEl?.value || "ws://127.0.0.1:7842").trim();
   try {
@@ -3850,7 +3943,7 @@ async function tryGistAddress(code, token) {
         if (typeof live.ws === "string" && live.ws.startsWith("ws")) wsUrl = live.ws;
       }
       const ladder = Array.isArray(live.rungs) ? live.rungs : [];
-      if (ladder.length && (await walkRungs(ladder, code, ""))) return;
+      if (ladder.length && (await walkRungs(ladder, code, savedToken))) return;
     }
   } catch {
     /* bundled apps have no pair-code.json */
@@ -3864,13 +3957,13 @@ async function tryGistAddress(code, token) {
         const live = await res.json();
         if (/^\d{6}$/.test(String(live.code || ""))) code = String(live.code);
         const ladder = Array.isArray(live.rungs) ? live.rungs : [];
-        if (ladder.length && (await walkRungs(ladder, code, ""))) return;
+        if (ladder.length && (await walkRungs(ladder, code, savedToken))) return;
       }
     } catch {
       /* phone server is not on this machine */
     }
   }
-  if (await walkRungs(savedRungs(), code, localStorage.getItem("iris.deviceToken") || "")) return;
+  if (await walkRungs(savedRungs(), code, savedToken)) return;
   if (codeEl && code) codeEl.value = code;
   if (hostEl) hostEl.value = wsUrl;
   const token = localStorage.getItem("iris.deviceToken") || "";
