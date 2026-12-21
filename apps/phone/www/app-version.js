@@ -1,8 +1,8 @@
 /** The app's version, shown in Settings → About and compared with the latest GitHub release. */
-export const APP_VERSION = "1.5.1"; // x-release-please-version
+export const APP_VERSION = "1.5.2"; // x-release-please-version
 
 /** The UI build: the number in the shell cache name in sw.js. Bump both together. */
-export const UI_VERSION = 326;
+export const UI_VERSION = 327;
 
 export const RELEASE_REPO = "edwardlthompson/iris";
 export const RELEASES_URL = `https://github.com/${RELEASE_REPO}/releases`;

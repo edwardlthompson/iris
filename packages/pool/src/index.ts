@@ -28,6 +28,7 @@ export {
 export type { FetchLike } from "./image/http.js";
 export {
   createComfyEngine,
+  img2imgGraph,
   txt2imgGraph,
   samplerPresetFor,
   type ComfyOptions,

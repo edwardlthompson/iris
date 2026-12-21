@@ -123,22 +123,49 @@ export function codexSupportsOption(
   return true;
 }
 
+function resolveOnPath(name: string): string {
+  const sep = process.platform === "win32" ? ";" : ":";
+  const pathVal = process.env.PATH ?? process.env.Path ?? "";
+  for (const dir of pathVal.split(sep)) {
+    const trimmed = dir.trim();
+    if (!trimmed) continue;
+    const candidate = join(trimmed, name);
+    if (existsSync(candidate)) return candidate;
+  }
+  return name;
+}
+
+let codexStatusCache: {
+  at: number;
+  value: {
+    installed: boolean;
+    version: string | null;
+    provider: CodexProvider | null;
+    defaultModel: string;
+  };
+} | null = null;
+
 export async function probeCodexStatus(): Promise<{
   installed: boolean;
   version: string | null;
   provider: CodexProvider | null;
   defaultModel: string;
 }> {
-  const bin = process.platform === "win32" ? "codex.cmd" : "codex";
+  if (!process.env.VITEST && codexStatusCache && Date.now() - codexStatusCache.at < 5 * 60_000) {
+    return codexStatusCache.value;
+  }
+  const bin = resolveOnPath(process.platform === "win32" ? "codex.cmd" : "codex");
   const res = await execCliSafe(bin, ["--version"], { timeoutMs: 2_500 });
   const out = `${res.stdout}\n${res.stderr}`.trim();
   const version = !res.timedOut && !res.error && res.code === 0 ? out : null;
   const hasAuth = existsSync(join(homedir(), ".codex", "auth.json"));
   const provider = detectCodexProvider(process.env, hasAuth);
-  return {
+  const value = {
     installed: version !== null,
     version,
     provider,
     defaultModel: codexDefaultModel(version, provider ?? "openai").label,
   };
+  if (!process.env.VITEST) codexStatusCache = { at: Date.now(), value };
+  return value;
 }

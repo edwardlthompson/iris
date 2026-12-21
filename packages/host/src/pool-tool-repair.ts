@@ -74,7 +74,35 @@ export function healJsonText(raw: string): string {
     out += ch;
   }
   if (inStr) out += '"';
-  out = out.replace(/,\s*([}\]])/g, "$1");
+  // Quote bare JS-style object keys (e.g. {path: "b.ts"}) outside double-quoted strings only.
+  let keyed = "";
+  let inKeyStr = false;
+  let keyEsc = false;
+  for (let i = 0; i < out.length; i += 1) {
+    const ch = out[i]!;
+    if (inKeyStr) {
+      keyed += ch;
+      if (keyEsc) keyEsc = false;
+      else if (ch === "\\") keyEsc = true;
+      else if (ch === '"') inKeyStr = false;
+      continue;
+    }
+    if (ch === '"') {
+      inKeyStr = true;
+      keyed += ch;
+      continue;
+    }
+    if (ch === "{" || ch === ",") {
+      const m = /^(\s*)([A-Za-z_$][A-Za-z0-9_$]*)(\s*:)/.exec(out.slice(i + 1));
+      if (m) {
+        keyed += `${ch}${m[1]}"${m[2]}"${m[3]}`;
+        i += m[0].length;
+        continue;
+      }
+    }
+    keyed += ch;
+  }
+  out = keyed.replace(/,\s*([}\]])/g, "$1");
   // Balance unclosed braces/brackets for truncated streams.
   const stack: string[] = [];
   let inDouble = false;

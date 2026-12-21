@@ -26,9 +26,13 @@ function unprotectDpapi(blob: Buffer): Promise<Buffer> {
     "[Convert]::ToBase64String($p)",
   ].join("; ");
   return new Promise((resolve, reject) => {
-    const ps = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], {
-      windowsHide: true,
-    });
+    const ps = spawn(
+      "powershell.exe",
+      ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script],
+      {
+        windowsHide: true,
+      },
+    );
     const out: Buffer[] = [];
     const err: Buffer[] = [];
     ps.stdout.on("data", (d: Buffer) => out.push(d));

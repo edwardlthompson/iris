@@ -2,6 +2,7 @@ import { CHAT_ONLY_TOOLS, POOL_TOOLS, selectLocalTools, selectScopedTools } from
 import { computeDynamicLocalBudget, type DynamicLocalBudget } from "./local-hardware-budget.js";
 import { lmStudioBaseUrl, ollamaBaseUrl, parseModelRef } from "./local-model-ref.js";
 import { postOllamaChatStream } from "./ollama-native.js";
+import { estimateTurnCostUsd } from "./cost-estimate.js";
 import {
   buildOllamaStrictTools,
   clampLocalTemperature,
@@ -101,6 +102,8 @@ export async function postPoolStream(opts: {
   messages: unknown[];
   tools: boolean;
   chatOnly?: boolean | undefined;
+  /** Scoped tool budget on chatOnly turns: `readonly` keeps read/web tools only, `auto` detects edit intent. */
+  chatToolBudget?: "auto" | "readonly" | "full" | undefined;
   /** Original user prompt for task-scoped tool selection (#58). */
   scopedPrompt?: string | undefined;
   /** Tools added for this call only, such as the bot tools for a bot turn. */
@@ -128,15 +131,26 @@ export async function postPoolStream(opts: {
   const isLocalProfile = ref.isLocal || isSmallOrLocalModel(opts.model);
   const omit = new Set(opts.omitTools ?? []);
   const fullBase = opts.chatOnly
-    ? CHAT_ONLY_TOOLS
+    ? selectScopedTools(CHAT_ONLY_TOOLS, {
+        prompt: opts.scopedPrompt,
+        chatOnly: true,
+        chatToolBudget: opts.chatToolBudget,
+      })
     : opts.scopedPrompt
       ? selectScopedTools(POOL_TOOLS, { prompt: opts.scopedPrompt })
       : POOL_TOOLS;
   const scopedBase = isLocalProfile
-    ? selectLocalTools(opts.chatOnly ? CHAT_ONLY_TOOLS : POOL_TOOLS, {
-        prompt: opts.scopedPrompt,
-        chatOnly: opts.chatOnly,
-      })
+    ? selectScopedTools(
+        selectLocalTools(opts.chatOnly ? CHAT_ONLY_TOOLS : POOL_TOOLS, {
+          prompt: opts.scopedPrompt,
+          chatOnly: opts.chatOnly,
+        }),
+        {
+          prompt: opts.scopedPrompt,
+          chatOnly: opts.chatOnly,
+          chatToolBudget: opts.chatToolBudget,
+        },
+      )
     : fullBase;
   const activeTools = [...scopedBase, ...(opts.extraTools ?? [])].filter(
     (tool) => !omit.has(toolName(tool)),
@@ -327,6 +341,18 @@ export async function postPoolStream(opts: {
         0;
       const cacheWriteTokens = json.usage?.cache_creation_input_tokens ?? 0;
       const reasoningTokens = json.usage?.completion_tokens_details?.reasoning_tokens ?? 0;
+      const inTok = json.usage?.prompt_tokens ?? 0;
+      const outTok = json.usage?.completion_tokens ?? 0;
+      const finalCost =
+        exactCost > 0
+          ? exactCost
+          : estimateTurnCostUsd({
+              model: json.model || opts.model,
+              inputTokens: inTok,
+              outputTokens: outTok,
+              cacheReadTokens,
+              cacheWriteTokens,
+            });
       return {
         ok: true,
         status: res.status,
@@ -339,12 +365,12 @@ export async function postPoolStream(opts: {
           type: "function",
           function: { name: c.function?.name || "", arguments: c.function?.arguments || "" },
         })),
-        inputTokens: json.usage?.prompt_tokens ?? 0,
-        outputTokens: json.usage?.completion_tokens ?? 0,
+        inputTokens: inTok,
+        outputTokens: outTok,
         ...(cacheReadTokens > 0 ? { cacheReadTokens } : {}),
         ...(cacheWriteTokens > 0 ? { cacheWriteTokens } : {}),
         ...(reasoningTokens > 0 ? { reasoningTokens } : {}),
-        costUsd: exactCost,
+        costUsd: finalCost,
         finishReason: json.choices?.[0]?.finish_reason || "",
         usageMissing: !json.usage,
       };
@@ -500,6 +526,16 @@ export async function postPoolStream(opts: {
     }
     flushDelta(true);
     const toolCalls = [...callMap.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v);
+    const finalStreamCost =
+      streamCost > 0
+        ? streamCost
+        : estimateTurnCostUsd({
+            model: resolvedModel,
+            inputTokens,
+            outputTokens,
+            cacheReadTokens,
+            cacheWriteTokens,
+          });
     return {
       ok: true,
       status: res.status,
@@ -513,7 +549,7 @@ export async function postPoolStream(opts: {
       ...(cacheReadTokens > 0 ? { cacheReadTokens } : {}),
       ...(cacheWriteTokens > 0 ? { cacheWriteTokens } : {}),
       ...(reasoningTokens > 0 ? { reasoningTokens } : {}),
-      costUsd: streamCost,
+      costUsd: finalStreamCost,
       finishReason,
       usageMissing: !sawUsage,
     };

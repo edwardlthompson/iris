@@ -38,11 +38,15 @@ export function protectWithNativeOs(plaintext: string, label = "iris-secret"): s
     try {
       const b64 = Buffer.from(plaintext, "utf8").toString("base64");
       const ps = `Add-Type -AssemblyName System.Security; $b=[Convert]::FromBase64String('${b64}'); $e=[System.Security.Cryptography.ProtectedData]::Protect($b,$null,'CurrentUser'); [Convert]::ToBase64String($e)`;
-      const out = execFileSync("powershell.exe", ["-NoProfile", "-Command", ps], {
-        windowsHide: true,
-        timeout: 5_000,
-        encoding: "utf8",
-      }).trim();
+      const out = execFileSync(
+        "powershell.exe",
+        ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", ps],
+        {
+          windowsHide: true,
+          timeout: 5_000,
+          encoding: "utf8",
+        },
+      ).trim();
       return out ? `dpapi-v1:${out}` : null;
     } catch {
       return null;
@@ -89,11 +93,15 @@ export function unprotectWithNativeOs(payload: string): string | null {
   if (payload.startsWith("dpapi-v1:") && process.platform === "win32") {
     const b64 = payload.slice("dpapi-v1:".length);
     const ps = `Add-Type -AssemblyName System.Security; $e=[Convert]::FromBase64String('${b64}'); $b=[System.Security.Cryptography.ProtectedData]::Unprotect($e,$null,'CurrentUser'); [Convert]::ToBase64String($b)`;
-    const out = execFileSync("powershell.exe", ["-NoProfile", "-Command", ps], {
-      windowsHide: true,
-      timeout: 5_000,
-      encoding: "utf8",
-    }).trim();
+    const out = execFileSync(
+      "powershell.exe",
+      ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", ps],
+      {
+        windowsHide: true,
+        timeout: 5_000,
+        encoding: "utf8",
+      },
+    ).trim();
     return Buffer.from(out, "base64").toString("utf8");
   }
   if (payload.startsWith("keychain-v1:") && process.platform === "darwin") {

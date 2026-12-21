@@ -26,6 +26,8 @@ import {
   hasMalformedTextToolCall,
 } from "../../pool-tool-repair.js";
 import { ledgerEntries } from "../../pool-guard-ledger.js";
+import { buildWindowsJobWrapperScript, stripPowerShellClixml } from "../../os-sandbox.js";
+import { checkClaims } from "../../pool-guard-evidence.js";
 import {
   compactMessages,
   CondensationLoopBreaker,
@@ -34,7 +36,13 @@ import {
 } from "../../pool-compact.js";
 import { repeatedFailure, StuckDetector } from "../../pool-guard-repeat.js";
 import { buildCompactLocalSystemPrompt } from "../../pool-local-prompt.js";
-import { selectLocalTools, POOL_TOOLS, CHAT_ONLY_TOOLS } from "../../pool-tools.js";
+import {
+  selectLocalTools,
+  selectScopedTools,
+  needsEditToolsForChat,
+  POOL_TOOLS,
+  CHAT_ONLY_TOOLS,
+} from "../../pool-tools.js";
 import { applyHashlinePatch, formatHashlineRead } from "../../pool-hashline.js";
 import {
   buildOllamaStrictTools,
@@ -549,5 +557,41 @@ describe("Tier 0 Local Agent Adversarial Controller Traps", () => {
     expect((await stage.run(makeCtx("Do not create any file."))).action).toBe("pass");
     expect((await stage.run(makeCtx("Save data to pr_data.csv", true))).action).toBe("pass");
     expect((await stage.run(makeCtx("Save data to pr_data.csv", false))).action).toBe("continue");
+  });
+
+  it("T18: strips PowerShell CLIXML progress noise and suppresses CLIXML/window in IrisJob", () => {
+    const script = buildWindowsJobWrapperScript("node --version", 1024);
+    expect(script).toContain("$ProgressPreference = 'SilentlyContinue'");
+    expect(script).toContain("$psi.CreateNoWindow = $true");
+    const noisy = '#< CLIXML\r\n<Objs Version="1.1.0.1"><Obj S="progress"></Obj></Objs>';
+    expect(stripPowerShellClixml(noisy)).toBe("");
+    const withErr =
+      '#< CLIXML\r\n<Objs Version="1.1.0.1"><S S="Error">TS2322: bad type_x000D__x000A_</S></Objs>';
+    expect(stripPowerShellClixml(withErr)).toBe("TS2322: bad type");
+  });
+
+  it("T19: checkClaims skips hypothetical/negated file offers while catching real false claims", () => {
+    const offer =
+      "I haven't changed anything. If you want it fixed, config.json needs to be set to 9000.";
+    expect(checkClaims(offer, []).filter((v) => v.code === "file-not-changed")).toHaveLength(0);
+    const fake = "I edited config.json to use port 9000.";
+    expect(checkClaims(fake, []).filter((v) => v.code === "file-not-changed")).toHaveLength(1);
+  });
+
+  it("T20: chatOnly tool budget trims mutating schemas on plain Q&A and keeps them on edit intent", () => {
+    expect(needsEditToolsForChat("Why is the sky blue?")).toBe(false);
+    expect(needsEditToolsForChat("Do not create any file. Explain HTTPS.")).toBe(false);
+    expect(needsEditToolsForChat("Save the table to pr_data.csv")).toBe(true);
+    const qa = selectScopedTools(CHAT_ONLY_TOOLS, {
+      prompt: "Explain how TCP handshakes work.",
+      chatOnly: true,
+    });
+    expect(qa.map((t) => t.function.name)).not.toContain("write_file");
+    expect(qa.map((t) => t.function.name)).toContain("web_search");
+    const edit = selectScopedTools(CHAT_ONLY_TOOLS, {
+      prompt: "Save this summary to report.md",
+      chatOnly: true,
+    });
+    expect(edit.map((t) => t.function.name)).toContain("write_file");
   });
 });

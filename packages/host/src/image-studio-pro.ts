@@ -88,6 +88,10 @@ export function buildVideoMotionConfig(opts: {
             class_type: "CLIPTextEncode",
             inputs: { text: opts.prompt || "", clip: ["1", 1] },
           },
+          "2b": {
+            class_type: "CLIPTextEncode",
+            inputs: { text: "", clip: ["1", 1] },
+          },
           "3": {
             class_type: "EmptyLTXVLatentVideo",
             inputs: { width: 768, height: 512, length: frames, batch_size: 1 },
@@ -97,7 +101,7 @@ export function buildVideoMotionConfig(opts: {
             inputs: {
               model: ["1", 0],
               positive: ["2", 0],
-              negative: ["2", 0],
+              negative: ["2b", 0],
               latent_image: ["3", 0],
               steps: 20,
               cfg: 3,
@@ -121,24 +125,47 @@ export function buildVideoMotionConfig(opts: {
               weight_dtype: "fp8_e4m3fn",
             },
           },
+          "1b": {
+            class_type: "CLIPLoader",
+            inputs: {
+              clip_name: "umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+              type: "wan",
+            },
+          },
+          "1c": {
+            class_type: "VAELoader",
+            inputs: { vae_name: "wan_2.1_vae.safetensors" },
+          },
           "2": {
             class_type: "CLIPTextEncode",
             inputs: {
               text: `${opts.prompt || ""}${opts.cameraPan && opts.cameraPan !== "none" ? `, camera pan ${opts.cameraPan}` : ""}`,
-              clip: ["1", 0],
+              clip: ["1b", 0],
             },
+          },
+          "2b": {
+            class_type: "CLIPTextEncode",
+            inputs: { text: "", clip: ["1b", 0] },
           },
           "3": {
             class_type: "WanImageToVideo",
-            inputs: { width: 832, height: 480, length: frames, batch_size: 1 },
+            inputs: {
+              positive: ["2", 0],
+              negative: ["2b", 0],
+              vae: ["1c", 0],
+              width: 832,
+              height: 480,
+              length: frames,
+              batch_size: 1,
+            },
           },
           "4": {
             class_type: "KSampler",
             inputs: {
               model: ["1", 0],
-              positive: ["2", 0],
-              negative: ["2", 0],
-              latent_image: ["3", 0],
+              positive: ["3", 0],
+              negative: ["3", 1],
+              latent_image: ["3", 2],
               steps: 25,
               cfg: 6,
               sampler_name: "euler",
@@ -147,9 +174,13 @@ export function buildVideoMotionConfig(opts: {
               seed: Math.floor(Math.random() * 1e9),
             },
           },
+          "4b": {
+            class_type: "VAEDecode",
+            inputs: { samples: ["4", 0], vae: ["1c", 0] },
+          },
           "5": {
             class_type: "SaveAnimatedWEBP",
-            inputs: { images: ["4", 0], filename_prefix: "iris_wan", fps },
+            inputs: { images: ["4b", 0], filename_prefix: "iris_wan", fps },
           },
         };
   return {

@@ -119,7 +119,7 @@ export async function postOllamaChatStream(opts: {
   const temp =
     opts.temperature ?? (effectiveThink ? opts.budget.temperaturePlan : opts.budget.temperatureAct);
   const effectiveNumPredict = effectiveThink
-    ? Math.max(opts.budget.numPredict, Math.min(3_072, Math.floor(opts.budget.numCtx * 0.45)))
+    ? Math.max(opts.budget.numPredict, Math.min(4_096, Math.floor(opts.budget.numCtx * 0.5)))
     : opts.budget.numPredict;
   const options: Record<string, unknown> = {
     num_ctx: opts.budget.numCtx,

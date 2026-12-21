@@ -103,12 +103,29 @@ function isGrokCopy(file: string, probe: CliProbe): boolean {
   );
 }
 
+function pickLocatedExecutable(matches: readonly string[], platform: string): string | undefined {
+  if (matches.length <= 1 || platform !== "win32") return matches[0];
+  const rank = (p: string): number => {
+    const l = p.toLowerCase();
+    if (l.endsWith(".exe")) return 0;
+    if (l.endsWith(".cmd")) return 1;
+    if (l.endsWith(".bat")) return 2;
+    if (l.endsWith(".ps1")) return 3;
+    return 4;
+  };
+  // Only prefer Windows executable shims over extensionless POSIX scripts within the FIRST directory in PATH;
+  // never reorder entries across different directories (e.g. cursor-agent\agent.cmd must beat a later .grok\bin\agent.exe).
+  const firstDir = win32.dirname(matches[0]!).toLowerCase();
+  const sameDir = matches.filter((m) => win32.dirname(m).toLowerCase() === firstDir);
+  return [...sameDir].sort((a, b) => rank(a) - rank(b))[0];
+}
+
 async function checkOne(
   entry: CliCatalogEntry,
   probe: CliProbe,
   pathValue: string,
 ): Promise<CliToolStatus> {
-  const [first] = await probe.locate(entry.command, pathValue);
+  const first = pickLocatedExecutable(await probe.locate(entry.command, pathValue), probe.platform);
   if (!first) return { id: entry.id, installed: false, path: null, version: null, warning: null };
   if (entry.id === "cursor" && isGrokCopy(first, probe)) {
     return { id: entry.id, installed: false, path: first, version: null, warning: GROK_CONFLICT };
@@ -147,7 +164,7 @@ export function createCliStatusReader(
   probe: CliProbe,
   opts: { ttlMs?: number; now?: () => number; catalog?: readonly CliCatalogEntry[] } = {},
 ): () => Promise<CliStatusReply> {
-  const ttlMs = opts.ttlMs ?? 15_000;
+  const ttlMs = opts.ttlMs ?? 5 * 60_000;
   const now = opts.now ?? Date.now;
   const catalog = opts.catalog ?? CLI_CATALOG;
   let cache: { at: number; reply: CliStatusReply } | null = null;

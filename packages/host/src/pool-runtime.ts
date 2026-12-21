@@ -8,6 +8,7 @@ import {
   execPoolTool,
   grepLockedFiles,
   listLockedFiles,
+  needsEditToolsForChat,
   runLockedCommand,
   userContent,
   writeLockedFile,
@@ -685,6 +686,10 @@ export async function runPoolTurn(
      * What the user asked, without the lock line and the earlier chat the caller wraps around it. The chat remembers
      * this, and the checks that read the request look at it. Unset means the whole prompt.
      */
+    /** Tool budget on chatOnly turns: `auto` trims mutating/shell schemas on plain Q&A to cut tokens. */
+    chatToolBudget?: "auto" | "readonly" | "full" | undefined;
+    /** Skip loading or updating the owner's personal user profile (used by evals/benchmarks). */
+    skipUserProfile?: boolean | undefined;
     historyPrompt?: string | undefined;
   },
 ): Promise<{
@@ -933,14 +938,15 @@ export async function runPoolTurn(
       /* ignore */
     }
   }
-  if (!process.env.VITEST && !opts?.historyPrompt) {
+  if (!process.env.VITEST && !opts?.historyPrompt && !opts?.skipUserProfile) {
     try {
       learnFromUserMessage(ask);
     } catch {
       // ignore profile write errors
     }
   }
-  const userProfileBlock = !process.env.VITEST ? formatUserProfilePrompt() : "";
+  const userProfileBlock =
+    !process.env.VITEST && !opts?.skipUserProfile ? formatUserProfilePrompt() : "";
   const toolchainCard =
     !opts?.chatOnly && !process.env.VITEST ? buildProjectToolchainCard(workRoot) : "";
   let requirementsChecklist: RequirementItem[] =
@@ -976,6 +982,11 @@ export async function runPoolTurn(
     omitSet.has("edit_file") &&
     omitSet.has("list_files") &&
     omitSet.has("propose_command");
+  const effectiveChatReadOnly = Boolean(
+    opts?.chatOnly &&
+    (opts?.chatToolBudget === "readonly" ||
+      ((opts?.chatToolBudget ?? "auto") === "auto" && !needsEditToolsForChat(ask))),
+  );
   const system = localProfileActive
     ? buildCompactLocalSystemPrompt({
         chatOnly: Boolean(opts?.chatOnly),
@@ -989,20 +1000,27 @@ export async function runPoolTurn(
       memoryNote +
       filesNote +
       historyDigest
-    : (webOff ? toolPrompt.replace("web_search, web_fetch, ", "") : toolPrompt) +
-      approvalNote +
-      readOnlyNote +
-      (opts?.readOnly ? "" : `\n\n${GUARDIAN_RULES}`) +
-      memoryNote +
-      filesNote +
-      (userProfileBlock ? `\n\n${userProfileBlock}` : "") +
-      (toolchainCard ? `\n\n${toolchainCard}` : "") +
-      (!opts?.chatOnly && !process.env.VITEST && workRoot
-        ? `\n\n${formatGuardrailsPromptBlock(workRoot)}`.trimEnd()
-        : "") +
-      checklistBlock +
-      (microPlanBlock ? `\n\n${microPlanBlock}` : "") +
-      historyDigest;
+    : opts?.chatOnly && (allFileToolsOmitted || effectiveChatReadOnly)
+      ? (allFileToolsOmitted
+          ? "You are Iris, a precise assistant. No file or shell tools are enabled for this turn — answer directly without calling tools. Follow exact output format, count, key, and negative constraints literally. Never guess missing information."
+          : "You are Iris, a precise assistant in read-only Q&A mode. Answer directly using read/search tools only if needed; do not claim to modify files. Follow exact format and negative constraints literally. Never guess missing information.") +
+        memoryNote +
+        (allFileToolsOmitted ? "" : filesNote) +
+        historyDigest
+      : (webOff ? toolPrompt.replace("web_search, web_fetch, ", "") : toolPrompt) +
+        approvalNote +
+        readOnlyNote +
+        (opts?.readOnly ? "" : `\n\n${GUARDIAN_RULES}`) +
+        memoryNote +
+        filesNote +
+        (userProfileBlock ? `\n\n${userProfileBlock}` : "") +
+        (toolchainCard ? `\n\n${toolchainCard}` : "") +
+        (!opts?.chatOnly && !process.env.VITEST && workRoot
+          ? `\n\n${formatGuardrailsPromptBlock(workRoot)}`.trimEnd()
+          : "") +
+        checklistBlock +
+        (microPlanBlock ? `\n\n${microPlanBlock}` : "") +
+        historyDigest;
   const maxLocalRepoChars = localBudget
     ? Math.max(1_500, Math.floor(localBudget.compactChars * 0.25))
     : 0;
@@ -2277,6 +2295,7 @@ export async function runPoolTurn(
           messages,
           tools: allFileToolsOmitted ? false : tools,
           chatOnly: opts?.chatOnly,
+          chatToolBudget: opts?.chatToolBudget,
           scopedPrompt: prompt,
           extraTools,
           omitTools,
@@ -2543,7 +2562,7 @@ export async function runPoolTurn(
           ) {
             emptyReplyNudges += 1;
             if (reasoningFallback) lastReasoningFallback = reasoningFallback;
-            if (isLocal && reason === "length") {
+            if (isLocal && reason === "length" && !reasoningFallback) {
               safeTrimForOverflow(messages as Parameters<typeof safeTrimForOverflow>[0], 4);
               seenReads.clear();
             }
@@ -2554,9 +2573,11 @@ export async function runPoolTurn(
             messages.push({
               role: "user",
               content:
-                isLocal && reason === "length"
-                  ? "Your previous turn hit the output length limit before producing a visible reply. Continue any unfinished work (or call tools now), and output a concise plain-text summary once all requested items are done."
-                  : "Your previous turn produced no visible reply text (only internal reasoning or an empty stop). Continue any unfinished work or output your final response directly as normal assistant message text.",
+                isLocal && reason === "length" && reasoningFallback
+                  ? `Your previous reasoning hit the output length limit before producing a visible answer. Based strictly on your reasoning notes below, output ONLY the final answer now (do not restart reasoning):\n\n${reasoningFallback.slice(-2_400)}`
+                  : isLocal && reason === "length"
+                    ? "Your previous turn hit the output length limit before producing a visible reply. Continue any unfinished work (or call tools now), and output a concise plain-text summary once all requested items are done."
+                    : "Your previous turn produced no visible reply text (only internal reasoning or an empty stop). Continue any unfinished work or output your final response directly as normal assistant message text.",
             });
             continue;
           }

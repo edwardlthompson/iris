@@ -18,6 +18,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 * README refreshed for bots, bot connectors, routines, browser tools, Cloud Mode, desktop dictation, app updates and crash reports, with a Status row for each.
 
+## [1.5.2](https://github.com/edwardlthompson/iris/compare/v1.5.1...v1.5.2) (2026-12-21)
+
+### Added
+
+* **qa-suites:** Added the 16-pack / 102-task (`32` quick) `pnpm eval:bench` suite (`terminal`, `security`, `longctx`, `polyglot`, `mcp`, `jsonschema`, plus Phase 1 packs) with WebSocket `bench_list` / `bench_run` routes and `--leg claude` support; added `pnpm eval:images` ComfyUI QA suite (16-graph audit, DrawBench prompts, PNG metadata parser, seed MAE, censorship-label audit, WEBP thumbnail round-trip, live `img2img`, `/interrupt` recovery, 10-image VRAM soak, `/free` check); added `chaos.test.ts`, `--ollama-telemetry` (with post-load `/api/ps` VRAM reporting), and `--probe-clis`.
+* **cost-estimation:** Added `packages/host/src/cost-estimate.ts` fallback spend calculation (wired into `pool-stream.ts` and `cli:claude` bench runner) when LiteLLM/proxy headers omit cost, keeping local models at `$0.00`.
+* **tool-budget:** Added read-only vs edit-enabled `chatOnly` tool budget (`-49%` input tokens on Venice Q&A) and `reasoningFallback` length-salvage in `pool-runtime.ts`.
+
+### Fixed
+
+* **windows-popups:** Eliminated remaining flashing console culprits caught by the 30-minute listener (`codex.cmd` resolution cached in `codex-leg.ts`; `-WindowStyle Hidden` / `-NonInteractive` on DPAPI `powershell.exe` in `windows-safe-storage.ts` and `os-keychain-backend.ts`; cached DPAPI profile key in `user-profile.ts`; 5-minute TTL in `cli-setup.ts`; PowerShell CLIXML stripping and `CreateNoWindow` in `os-sandbox.ts`).
+* **comfyui-graphs:** Fixed `buildOutpaintGraph()` in `packages/pool/src/image/studio-v2-graphs.ts` (previously wired `VAEEncodeForInpaint` `LATENT` straight to `SaveImage` with no `KSampler` / negative encode / `VAEDecode`), exported `img2imgGraph` from `@iris/pool`, and fixed `buildVideoMotionConfig()` in `packages/host/src/image-studio-pro.ts` for both `ltx` (shared positive/negative ref) and `wan21` (added `CLIPLoader`, `VAELoader`, negative encode, and `VAEDecode`).
+* **tool-repair & cli-shims:** Added string-safe bare JS object key quoting to `healJsonText()` in `packages/host/src/pool-tool-repair.ts`; fixed Windows `where.exe` shim selection in `packages/host/src/cli-setup.ts` to prefer `.exe`/`.cmd`/`.bat`/`.ps1` over extensionless POSIX scripts within the first matching PATH directory without reordering across folders.
+* **agent-parity:** Added `skipUserProfile` option to isolate evals from personal profile leaks, fixed false Guardian warning in `pool-guard-evidence.ts`, and tightened `eval:bench` graders (`PG03` `max-width` lookbehind, `MC02` step headroom, hint-free `MC04`).
+
 ## [1.5.1](https://github.com/edwardlthompson/iris/compare/v1.5.0...v1.5.1) (2026-12-21)
 
 ### Added

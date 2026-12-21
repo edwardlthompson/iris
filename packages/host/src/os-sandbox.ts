@@ -59,6 +59,23 @@ const DEFAULT_MEMORY_MB = 2048;
  *  - `JOB_OBJECT_LIMIT_JOB_MEMORY` (0x0200) to cap total committed memory across the job
  * then starts `cmd.exe /d /s /c <command>`, assigns it to the job, waits, and propagates its exit code.
  */
+export function stripPowerShellClixml(text: string): string {
+  if (!text.includes("#< CLIXML")) return text;
+  const cleaned = text.replace(/#<\s*CLIXML\s*<Objs[\s\S]*?<\/Objs>/gi, (block) => {
+    const errs = [...block.matchAll(/<S S="Error">([\s\S]*?)<\/S>/gi)].map((m) =>
+      m[1]!
+        .replace(/_x000D__x000A_/g, "\n")
+        .replace(/_x000A_/g, "\n")
+        .replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">")
+        .replace(/&amp;/g, "&")
+        .trim(),
+    );
+    return errs.filter(Boolean).join("\n");
+  });
+  return cleaned.replace(/#<\s*CLIXML[\s\S]*$/i, "").trim();
+}
+
 export function buildWindowsJobWrapperScript(
   command: string,
   maxMemoryMb = DEFAULT_MEMORY_MB,
@@ -67,6 +84,8 @@ export function buildWindowsJobWrapperScript(
   const encodedCmd = Buffer.from(command, "utf8").toString("base64");
   return `
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$InformationPreference = 'SilentlyContinue'
 Add-Type -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;
@@ -110,6 +129,7 @@ $psi = New-Object System.Diagnostics.ProcessStartInfo
 $psi.FileName = 'cmd.exe'
 $psi.Arguments = '/d /s /c ' + $cmdText
 $psi.UseShellExecute = $false
+$psi.CreateNoWindow = $true
 $psi.RedirectStandardOutput = $true
 $psi.RedirectStandardError = $true
 $p = [System.Diagnostics.Process]::Start($psi)
@@ -203,6 +223,8 @@ export function runOsSandboxedCommand(
             [
               "-NoProfile",
               "-NonInteractive",
+              "-WindowStyle",
+              "Hidden",
               "-EncodedCommand",
               Buffer.from(buildWindowsJobWrapperScript(command, maxMb), "utf16le").toString(
                 "base64",
@@ -259,7 +281,8 @@ export function runOsSandboxedCommand(
       opts?.signal?.removeEventListener("abort", onAbort);
       if (settled) return;
       settled = true;
-      const body = `${out}\n${err}`.trim().slice(0, 12_000);
+      const cleanErr = stripPowerShellClixml(err);
+      const body = `${out}\n${cleanErr}`.trim().slice(0, 12_000);
       if (code === 0) resolveDone(body || "Done.");
       else resolveDone(`Command failed: exit ${code}\n${body}`.trim());
     });

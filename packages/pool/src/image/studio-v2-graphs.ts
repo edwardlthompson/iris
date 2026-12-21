@@ -91,9 +91,32 @@ export function buildOutpaintGraph(opts: {
         feathering: opts.pad.feathering ?? 40,
       },
     },
-    "4": { class_type: "VAEEncodeForInpaint", inputs: { pixels: ["3", 0], vae: ["1", 2], mask: ["3", 1], grow_mask_by: 6 } },
+    "4": {
+      class_type: "VAEEncodeForInpaint",
+      inputs: { pixels: ["3", 0], vae: ["1", 2], mask: ["3", 1], grow_mask_by: 6 },
+    },
     "5": { class_type: "CLIPTextEncode", inputs: { text: opts.prompt, clip: ["1", 1] } },
-    "6": { class_type: "SaveImage", inputs: { images: ["4", 0], filename_prefix: "iris_outpaint" } },
+    "6": { class_type: "CLIPTextEncode", inputs: { text: "", clip: ["1", 1] } },
+    "7": {
+      class_type: "KSampler",
+      inputs: {
+        model: ["1", 0],
+        positive: ["5", 0],
+        negative: ["6", 0],
+        latent_image: ["4", 0],
+        seed: 0,
+        steps: 20,
+        cfg: 1,
+        sampler_name: "euler",
+        scheduler: "simple",
+        denoise: 1,
+      },
+    },
+    "8": { class_type: "VAEDecode", inputs: { samples: ["7", 0], vae: ["1", 2] } },
+    "9": {
+      class_type: "SaveImage",
+      inputs: { images: ["8", 0], filename_prefix: "iris_outpaint" },
+    },
   };
 }
 
@@ -139,24 +162,44 @@ export function buildControlNetPreprocessorNode(
   return { class_type: map[kind], inputs: { image: imageRef } };
 }
 
-export function buildRelightGraph(imageName: string, prompt: string, lightDir: "left" | "right" | "top" | "ambient") {
+export function buildRelightGraph(
+  imageName: string,
+  prompt: string,
+  lightDir: "left" | "right" | "top" | "ambient",
+) {
   return {
     "1": { class_type: "LoadImage", inputs: { image: imageName } },
-    "2": { class_type: "ICLightConditioning", inputs: { image: ["1", 0], prompt, direction: lightDir } },
+    "2": {
+      class_type: "ICLightConditioning",
+      inputs: { image: ["1", 0], prompt, direction: lightDir },
+    },
     "3": { class_type: "SaveImage", inputs: { images: ["2", 0], filename_prefix: "iris_relight" } },
   };
 }
 
-export function buildIdentityLockGraph(imageName: string, mode: "faceid" | "pulid" | "instantid", weight = 0.8) {
-  const cls = mode === "pulid" ? "ApplyPulid" : mode === "instantid" ? "ApplyInstantID" : "IPAdapterFaceID";
+export function buildIdentityLockGraph(
+  imageName: string,
+  mode: "faceid" | "pulid" | "instantid",
+  weight = 0.8,
+) {
+  const cls =
+    mode === "pulid" ? "ApplyPulid" : mode === "instantid" ? "ApplyInstantID" : "IPAdapterFaceID";
   return {
     "1": { class_type: "LoadImage", inputs: { image: imageName } },
     "2": { class_type: cls, inputs: { image: ["1", 0], weight: Math.max(0, Math.min(1, weight)) } },
   };
 }
 
-export function buildAdetailerGraph(imageRef: [string, number], engine: "gfpgan" | "codeformer" | "impact") {
-  const cls = engine === "codeformer" ? "CodeFormerFaceRestore" : engine === "gfpgan" ? "GFPGANFaceRestore" : "FaceDetailer";
+export function buildAdetailerGraph(
+  imageRef: [string, number],
+  engine: "gfpgan" | "codeformer" | "impact",
+) {
+  const cls =
+    engine === "codeformer"
+      ? "CodeFormerFaceRestore"
+      : engine === "gfpgan"
+        ? "GFPGANFaceRestore"
+        : "FaceDetailer";
   return { class_type: cls, inputs: { image: imageRef } };
 }
 
@@ -173,7 +216,10 @@ export function buildCaptionerGraph(imageName: string, engine: "florence2" | "wd
 export function buildAlphaCutoutGraph(imageName: string, engine: "layerdiffuse" | "rmbg") {
   return {
     "1": { class_type: "LoadImage", inputs: { image: imageName } },
-    "2": { class_type: engine === "layerdiffuse" ? "LayeredDiffusionDecodeRGBA" : "RMBG", inputs: { image: ["1", 0] } },
+    "2": {
+      class_type: engine === "layerdiffuse" ? "LayeredDiffusionDecodeRGBA" : "RMBG",
+      inputs: { image: ["1", 0] },
+    },
     "3": { class_type: "SaveImage", inputs: { images: ["2", 0], filename_prefix: "iris_alpha" } },
   };
 }
@@ -189,7 +235,11 @@ export function buildImageTo3dGraph(imageName: string, engine: "trellis" | "huny
 }
 
 export function buildMultiImageRefSpec(
-  refs: Array<{ imageId: string; role: "subject" | "style" | "background" | "pose" | "object"; weight?: number }>,
+  refs: Array<{
+    imageId: string;
+    role: "subject" | "style" | "background" | "pose" | "object";
+    weight?: number;
+  }>,
 ) {
   return refs.slice(0, 5).map((r) => ({
     imageId: r.imageId,

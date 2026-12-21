@@ -29,6 +29,8 @@ const FILE_CLAIM =
   /\b[\w.-]+\.(?:kt|kts|ts|tsx|js|mjs|cjs|json|md|xml|gradle|py|java|go|rs|yml|yaml|toml|html|css|swift)\b/gi;
 const CHANGE_VERB =
   /\b(?:changed|edited|modified|wrote|updated|created|added|deleted|removed|rewrote|fixed|renamed)\b/i;
+const HYPOTHETICAL_OR_NEGATED =
+  /\b(?:if you want|needs? to be|should be|would be|could be|haven't|have not|hasn't|has not|didn't|did not|not yet|won't|will not|to fix|before i|want me to|left untouched|remain untouched)\b/i;
 
 export function isVerifierCommand(command: string): boolean {
   return VERIFIER.test(command);
@@ -119,6 +121,7 @@ function fileViolations(text: string, ledger: readonly GuardEntry[]): Violation[
   const missing = new Set<string>();
   for (const sentence of text.split(/(?<=[.!?])\s+|\n+/)) {
     if (!CHANGE_VERB.test(sentence)) continue;
+    if (HYPOTHETICAL_OR_NEGATED.test(sentence)) continue;
     for (const m of sentence.matchAll(FILE_CLAIM))
       if (!touched.has(baseName(m[0]))) missing.add(m[0]);
   }

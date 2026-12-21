@@ -62,20 +62,31 @@ function profilePath(userId?: string): string {
   return join(profilesDir(), `${cleanUserId(userId)}.enc.json`);
 }
 
+let cachedProfileKey: { file: string; key: Buffer } | null = null;
+
 function getOrCreateProfileKey(): Buffer {
   const keyFile = profileKeyFile();
+  if (cachedProfileKey && cachedProfileKey.file === keyFile) return cachedProfileKey.key;
   if (existsSync(keyFile)) {
     const buf = readFileSync(keyFile);
     const asText = buf.toString("utf8").trim();
     const unsealed = unprotectWithNativeOs(asText);
-    if (unsealed && /^[0-9a-f]{64}$/i.test(unsealed)) return Buffer.from(unsealed, "hex");
-    if (buf.length === 32) return buf;
+    if (unsealed && /^[0-9a-f]{64}$/i.test(unsealed)) {
+      const key = Buffer.from(unsealed, "hex");
+      cachedProfileKey = { file: keyFile, key };
+      return key;
+    }
+    if (buf.length === 32) {
+      cachedProfileKey = { file: keyFile, key: buf };
+      return buf;
+    }
   }
   mkdirSync(irisHome(), { recursive: true });
   const key = randomBytes(32);
   const sealed = protectWithNativeOs(key.toString("hex"), "profile-key");
   if (sealed) writeFileSync(keyFile, sealed + "\n", { encoding: "utf8", mode: 0o600 });
   else writeFileSync(keyFile, key, { mode: 0o600 });
+  cachedProfileKey = { file: keyFile, key };
   return key;
 }
 

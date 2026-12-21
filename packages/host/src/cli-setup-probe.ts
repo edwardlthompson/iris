@@ -25,10 +25,25 @@ export function resolveDirectPs1FromCmd(cmdPath: string): string | null {
   }
 }
 
+export function resolveDirectNodeFromCmd(cmdPath: string): { node: string; script: string } | null {
+  try {
+    const text = readFileSync(cmdPath, "utf8");
+    const m = /"%_prog%"\s+"([^"]+\.(?:c?m?js))"\s+%\*/i.exec(text);
+    if (!m?.[1]) return null;
+    const base = dirname(cmdPath);
+    const script = m[1].replace(/%dp0%\\?/gi, `${base}\\`).replace(/%~dp0\\?/gi, `${base}\\`);
+    if (!existsSync(script)) return null;
+    const bundledNode = join(base, "node.exe");
+    return { node: existsSync(bundledNode) ? bundledNode : process.execPath, script };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * How to start a program on Windows. A .cmd or .bat shim runs through cmd.exe (unless it delegates
- * straight to a `.ps1`, which runs directly with `-WindowStyle Hidden`), and a .ps1 script runs
- * through PowerShell hidden so no console window flashes on top of fullscreen apps.
+ * straight to a `.ps1` or an npm Node script, which run directly so no console window flashes), and
+ * a .ps1 script runs through PowerShell hidden.
  */
 export function invocation(
   file: string,
@@ -52,6 +67,10 @@ export function invocation(
           ...args,
         ],
       };
+    }
+    const directNode = resolveDirectNodeFromCmd(file);
+    if (directNode) {
+      return { file: directNode.node, args: [directNode.script, ...args] };
     }
     return { file: "cmd.exe", args: ["/d", "/c", file, ...args] };
   }

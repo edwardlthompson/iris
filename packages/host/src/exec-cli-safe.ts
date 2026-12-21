@@ -1,5 +1,5 @@
 import { execFile, spawn } from "node:child_process";
-import { resolveDirectPs1FromCmd } from "./cli-setup-probe.js";
+import { resolveDirectNodeFromCmd, resolveDirectPs1FromCmd } from "./cli-setup-probe.js";
 
 export type SafeCliResult = {
   code: number | null;
@@ -62,6 +62,10 @@ export function normalizeWindowsCli(
           ...args,
         ],
       };
+    }
+    const directNode = resolveDirectNodeFromCmd(trimmed);
+    if (directNode) {
+      return { file: directNode.node, args: [directNode.script, ...args] };
     }
   }
   if (lower.endsWith(".exe") || lower.endsWith(".com")) {

@@ -1226,15 +1226,54 @@ export function selectLocalTools<T extends { function: { name: string } }>(
   return picked.length > 0 ? picked : tools.slice(0, 8);
 }
 
+export const CHAT_READ_ONLY_TOOL_NAMES = new Set([
+  "read_file",
+  "list_files",
+  "grep_search",
+  "web_search",
+  "web_fetch",
+]);
+
+const CHAT_EDIT_INTENT_RE =
+  /\b(?:save|write|create|edit|update|modify|delete|remove|export|append|rename|clean|fix|build|generate|chart|graph|spreadsheet|xlsx|xls|csv|pdf|docx|pptx|json|report|script|python|node|run|execute|command|shell|install|browser|screenshot|memory|remember|skill|device|phone|tablet|repo)\b|[\w.-]+\.(?:csv|json|xlsx|xls|pdf|docx|pptx|md|txt|py|js|mjs|ts|html)/i;
+
+const NEGATED_WRITE_RE =
+  /\b(?:do not|don't|never|without)\s+(?:create|write|edit|modify|update|touch|save|delete|remove)\b/i;
+
+/** Returns true when a chatOnly prompt appears to need mutating, shell, or specialized tools. */
+export function needsEditToolsForChat(prompt?: string | undefined): boolean {
+  const p = String(prompt || "");
+  if (!p.trim()) return false;
+  if (NEGATED_WRITE_RE.test(p)) {
+    const stripped = p.replace(
+      /\b(?:do not|don't|never|without)\s+(?:create|write|edit|modify|update|touch|save|delete|remove)\b[^.\n]*/gi,
+      "",
+    );
+    return CHAT_EDIT_INTENT_RE.test(stripped);
+  }
+  return CHAT_EDIT_INTENT_RE.test(p);
+}
+
 /**
  * Task-scoped core toolset (#58): keeps a lean core toolset by default so mid-tier API models
  * don't misfire on 25+ overlapping tools, attaching specialized tools only when relevant.
  */
 export function selectScopedTools<T extends { function: { name: string } }>(
   tools: readonly T[],
-  opts: { prompt?: string; chatOnly?: boolean } = {},
+  opts: {
+    prompt?: string | undefined;
+    chatOnly?: boolean | undefined;
+    chatToolBudget?: "auto" | "readonly" | "full" | undefined;
+  } = {},
 ): T[] {
-  if (opts.chatOnly) return [...tools];
+  if (opts.chatOnly) {
+    const budget = opts.chatToolBudget ?? "auto";
+    if (budget === "readonly" || (budget === "auto" && !needsEditToolsForChat(opts.prompt))) {
+      const lean = tools.filter((t) => CHAT_READ_ONLY_TOOL_NAMES.has(t.function.name));
+      return lean.length > 0 ? lean : [...tools];
+    }
+    return [...tools];
+  }
   const p = String(opts.prompt || "");
   const extra = new Set<string>();
   if (/\b(image|logo|diagram|illustration|art|picture|png|svg)\b/i.test(p))

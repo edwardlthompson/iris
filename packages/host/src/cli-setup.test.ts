@@ -1,4 +1,8 @@
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { resolveDirectNodeFromCmd } from "./cli-setup-probe.js";
 import {
   checkCliTools,
   createCliStatusReader,
@@ -87,6 +91,28 @@ describe("checkCliTools", () => {
     expect(seen.versionFiles).not.toContain(GROK);
   });
 
+  it("prefers Windows .cmd/.exe shims over extensionless POSIX scripts without reordering across PATH folders", async () => {
+    const { probe } = fakeProbe({
+      found: {
+        gemini: [
+          "C:\\Users\\edwar\\AppData\\Roaming\\npm\\gemini",
+          "C:\\Users\\edwar\\AppData\\Roaming\\npm\\gemini.cmd",
+          "C:\\Users\\edwar\\AppData\\Roaming\\npm\\gemini.ps1",
+        ],
+        agent: ["C:\\Users\\edwar\\AppData\\Local\\cursor-agent\\agent.cmd", AGENT_GROK],
+      },
+      files: [GROK],
+    });
+    const tools = await checkCliTools(probe);
+    expect(tools.find((t) => t.id === "gemini")?.path).toBe(
+      "C:\\Users\\edwar\\AppData\\Roaming\\npm\\gemini.cmd",
+    );
+    expect(tools.find((t) => t.id === "cursor")?.path).toBe(
+      "C:\\Users\\edwar\\AppData\\Local\\cursor-agent\\agent.cmd",
+    );
+    expect(tools.find((t) => t.id === "cursor")?.installed).toBe(true);
+  });
+
   it("searches the person's Windows PATH first, so a changed order is seen without a restart", async () => {
     const { probe, seen } = fakeProbe({ processPath: "C:\\a", userPath: "C:\\b" });
     await checkCliTools(probe);
@@ -130,5 +156,28 @@ describe("createCliStatusReader", () => {
     now += 16_000;
     await read();
     expect(seen.locatePaths.length).toBe(8);
+  });
+});
+
+describe("resolveDirectNodeFromCmd", () => {
+  it("resolves npm .cmd shims straight to their JS entrypoint without cmd.exe", () => {
+    const dir = mkdtempSync(join(tmpdir(), "iris-cmd-shim-"));
+    try {
+      const target = join(dir, "node_modules", "@openai", "codex", "bin");
+      mkdirSync(target, { recursive: true });
+      const jsFile = join(target, "codex.js");
+      writeFileSync(jsFile, "console.log('ok');", "utf8");
+      const cmdFile = join(dir, "codex.cmd");
+      writeFileSync(
+        cmdFile,
+        `endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js" %*\n`,
+        "utf8",
+      );
+      const hit = resolveDirectNodeFromCmd(cmdFile);
+      expect(hit).not.toBeNull();
+      expect(hit?.script.toLowerCase()).toBe(jsFile.toLowerCase());
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

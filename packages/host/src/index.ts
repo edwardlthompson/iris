@@ -6,3 +6,15 @@ export { PairingService, type PairResult, type PairingSession } from "./pairing.
 export { Supervisor, type ManagedChild } from "./supervisor.js";
 export { HostDaemon, type DaemonOptions } from "./daemon.js";
 export { startHostRuntime, lanIpv4, type HostRuntime } from "./runtime.js";
+export {
+  ALL_BENCH_PACKS,
+  formatBenchReport,
+  listBenchPacks,
+  readLatestBenchReport,
+  runBenchSuite,
+  type BenchLeg,
+  type BenchPackId,
+  type BenchReport,
+  type BenchRunOptions,
+  type BenchTaskResult,
+} from "./supervisor/evals/bench/index.js";

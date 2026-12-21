@@ -38,6 +38,15 @@ import { cardBusy } from "./busy-state.js";
 import { describeNoLeg } from "./no-leg-detail.js";
 import { planQuotaSwitch, planQuotaSwitchFromError, type QuotaSwitch } from "./quota-switch.js";
 import { runCliPrompt } from "./cli-leg-prompt.js";
+import {
+  listBenchPacks,
+  readLatestBenchReport,
+  runBenchSuite,
+  type BenchLeg,
+  type BenchPackId,
+} from "./supervisor/evals/bench/index.js";
+
+let benchRunning = false;
 import { withReplyStyle } from "./reply-style.js";
 import { createCliSessionStore } from "./cli-sessions.js";
 import { branchAtMessageId, branchCaps, planBranch } from "./branch-chat.js";
@@ -457,6 +466,17 @@ type InMsg =
   | { type: "editors"; leg?: string; query?: string }
   | { type: "editor_focus"; name: string; leg?: string }
   | { type: "cli_status" }
+  | { type: "bench_list" }
+  | {
+      type: "bench_run";
+      leg?: string;
+      legs?: string[];
+      packs?: string[];
+      quick?: boolean;
+      limitPerPack?: number;
+      localModel?: string;
+      veniceModel?: string;
+    }
   | { type: "venice_status" }
   | { type: "venice_setup"; apiKey?: string }
   | { type: "github_auth_status"; fresh?: boolean }
@@ -1541,6 +1561,58 @@ export function createControlHandler(deps: ControlDeps) {
     if (msg.type === "cli_status") {
       // Read-only: it only looks for the tools. Installs stay with the person, in their own terminal.
       send(ws, await cliStatus());
+      return;
+    }
+
+    if (msg.type === "bench_list") {
+      send(ws, {
+        type: "bench_list_result",
+        packs: listBenchPacks(),
+        latest: readLatestBenchReport(),
+        running: benchRunning,
+      });
+      return;
+    }
+
+    if (msg.type === "bench_run") {
+      if (benchRunning) {
+        send(ws, { type: "error", reason: "bench_busy" });
+        return;
+      }
+      const rawLegs = Array.isArray(msg.legs) ? msg.legs : [msg.leg ?? "local"];
+      const legs = rawLegs.filter(
+        (l): l is BenchLeg => l === "local" || l === "venice" || l === "claude",
+      );
+      if (legs.length === 0) {
+        send(ws, { type: "error", reason: "invalid_bench_leg" });
+        return;
+      }
+      const packs = Array.isArray(msg.packs)
+        ? (msg.packs.filter((p) => typeof p === "string") as BenchPackId[])
+        : undefined;
+      benchRunning = true;
+      try {
+        const report = await runBenchSuite({
+          legs,
+          packs: packs?.length ? packs : undefined,
+          quick: Boolean(msg.quick),
+          limitPerPack: typeof msg.limitPerPack === "number" ? msg.limitPerPack : undefined,
+          localModel: typeof msg.localModel === "string" ? msg.localModel : undefined,
+          veniceModel: typeof msg.veniceModel === "string" ? msg.veniceModel : undefined,
+          onProgress: (result, index, total) => {
+            send(ws, { type: "bench_progress", result, index, total });
+          },
+        });
+        send(ws, { type: "bench_run_result", report });
+      } catch (err) {
+        send(ws, {
+          type: "error",
+          reason: "bench_failed",
+          detail: err instanceof Error ? err.message : String(err),
+        });
+      } finally {
+        benchRunning = false;
+      }
       return;
     }
 
