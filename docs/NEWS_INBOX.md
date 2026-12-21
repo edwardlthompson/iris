@@ -475,3 +475,27 @@ Catch-up for Nov 17–18 (the daily brief did not run those mornings).
 
 **Tasks for the planning agent**
 - [x] Pin `github/codeql-action` `@v4` → `@v4.39.7` across `.github/workflows/` to close GHSA-r4rr-x8p7-qv2x (High). — Label: [AGENT][LOCAL] · Priority: P1 · https://github.com/github/codeql-action/security/advisories/GHSA-r4rr-x8p7-qv2x
+
+## 2026-12-21 (JEV Upstream Sync)
+
+**News and updates**
+
+- New JEV SystemOne model available: `cloudflare/clef-2` (free) [source](https://jevmodel.org/changelog)
+- New JEV SystemOne model available: `google/gemini-decision-1` (paid) [source](https://jevmodel.org/changelog)
+- New JEV SystemOne model available: `google/gemini-decision-2` (paid) [source](https://jevmodel.org/changelog)
+- New JEV SystemOne model available: `liquid/d1.3-ultra` (free) [source](https://jevmodel.org/changelog)
+- New JEV SystemOne model available: `microsoft/microsoft-decision-1.1` (free) [source](https://jevmodel.org/changelog)
+- New JEV SystemOne model available: `openai/gpt-6-luna-decisions` (free) [source](https://jevmodel.org/changelog)
+- SystemOne API limits updated: `{"maxQuestions":8,"maxChoices":20,"maxContextTokens":262144,"rpm":120}` [source](https://jevmodel.org/changelog)
+- JEV MCP server updated: `jevmodel.org@latest` [source](https://jevmodel.org/changelog)
+
+**Tasks for the planning agent**
+
+- [ ] Review JEV upstream change (New JEV SystemOne model available: cloudflare/clef-2 (free)) and wire into SystemOneClient if beneficial. Label: `[AGENT][LOCAL]` · Priority: P2 · https://jevmodel.org/models.md
+- [ ] Review JEV upstream change (New JEV SystemOne model available: google/gemini-decision-1 (paid)) and wire into SystemOneClient if beneficial. Label: `[AGENT][LOCAL]` · Priority: P2 · https://jevmodel.org/models.md
+- [ ] Review JEV upstream change (New JEV SystemOne model available: google/gemini-decision-2 (paid)) and wire into SystemOneClient if beneficial. Label: `[AGENT][LOCAL]` · Priority: P2 · https://jevmodel.org/models.md
+- [ ] Review JEV upstream change (New JEV SystemOne model available: liquid/d1.3-ultra (free)) and wire into SystemOneClient if beneficial. Label: `[AGENT][LOCAL]` · Priority: P2 · https://jevmodel.org/models.md
+- [ ] Review JEV upstream change (New JEV SystemOne model available: microsoft/microsoft-decision-1.1 (free)) and wire into SystemOneClient if beneficial. Label: `[AGENT][LOCAL]` · Priority: P2 · https://jevmodel.org/models.md
+- [ ] Review JEV upstream change (New JEV SystemOne model available: openai/gpt-6-luna-decisions (free)) and wire into SystemOneClient if beneficial. Label: `[AGENT][LOCAL]` · Priority: P2 · https://jevmodel.org/models.md
+- [ ] Review JEV upstream change (SystemOne API limits updated: {"maxQuestions":8,"maxChoices":20,"maxContextTokens":262144,"rpm":120}) and wire into SystemOneClient if beneficial. Label: `[AGENT][LOCAL]` · Priority: P2 · https://jevmodel.org/models.md
+- [ ] Review JEV upstream change (JEV MCP server updated: jevmodel.org@latest) and wire into SystemOneClient if beneficial. Label: `[AGENT][LOCAL]` · Priority: P2 · https://jevmodel.org/models.md
