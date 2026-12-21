@@ -210,9 +210,15 @@ export function createBotsTab(rootEl, actions) {
   };
 
   const schedFor = (botId) => schedules.find((s) => s.botId === botId) || null;
-  const sendCurrentBotPrompt = (text) => {
+  const sendCurrentBotPrompt = (text, opts) => {
     if (!text || !selectedId) return;
     maybeAutoNameBot(selectedId, text);
+    const frame = opts?.imageDataUrl;
+    if (frame && typeof frame === "string" && frame.includes(",")) {
+      const b64 = frame.split(",")[1];
+      actions.onRunBot(selectedId, text, [{ data: b64, name: "camera.jpg", type: "image/jpeg" }]);
+      return;
+    }
     actions.onRunBot(selectedId, text);
   };
   const voiceOverlay = createVoiceOverlay(rootEl, { onSend: sendCurrentBotPrompt });
@@ -238,9 +244,16 @@ export function createBotsTab(rootEl, actions) {
       `<button type="button" class="botsMoreItem" data-bt="botSecrets">🔐 Bot secrets</button>` +
       `<button type="button" class="botsMoreItem" data-bt="botKb">📚 Knowledge base</button>` +
       `<button type="button" class="botsMoreItem" data-bt="audioOverview">🎧 Audio overview</button>` +
+      `<button type="button" class="botsMoreItem" data-bt="openGroups">👥 Groups &amp; Rooms</button>` +
+      `<button type="button" class="botsMoreItem" data-bt="openPages">📓 Living pages</button>` +
+      `<button type="button" class="botsMoreItem" data-bt="openPrompts">💡 Prompt library</button>` +
+      `<button type="button" class="botsMoreItem" data-bt="openSkills">🧰 Skill manager</button>` +
+      `<button type="button" class="botsMoreItem" data-bt="openMeeting">📝 Meeting notes</button>` +
+      `<button type="button" class="botsMoreItem" data-bt="toggleWakeWord">🗣 Wake word ("Hey Iris")</button>` +
       `<button type="button" class="botsMoreItem" data-bt="toggleFiles">📁 Local files</button>` +
       (sched ? `<button type="button" class="botsMoreItem" data-bt="runNow">▶ Run scheduled task now</button>` : "") +
       `<button type="button" class="botsMoreItem" data-bt="exportThread">📝 Export thread (.md)</button>` +
+      `<button type="button" class="botsMoreItem" data-bt="exportThreadHtml">🖨 Export thread (.html / PDF)</button>` +
       `<button type="button" class="botsMoreItem" data-bt="shareLink">🔗 Share bot link</button>` +
       `<button type="button" class="botsMoreItem" data-bt="export">⤓ Export bot JSON</button>` +
       `<button type="button" class="botsMoreItem danger" data-bt="del">🗑 Delete bot</button>` +
@@ -410,8 +423,24 @@ export function createBotsTab(rootEl, actions) {
     body.scrollTop = body.scrollHeight;
   }
 
+  // Structured ```iris-form card submission sends validated JSON right back to the active bot (B-045).
+  rootEl.addEventListener("submit", (ev) => {
+    const form = ev.target?.closest?.("form.irisFormCard");
+    if (!form) return;
+    ev.preventDefault();
+    if (!selectedId || busyBots.has(selectedId)) return;
+    const data = {};
+    for (const el of form.querySelectorAll("input,select,textarea")) {
+      const name = el.getAttribute("name");
+      if (!name) continue;
+      data[name] = el.type === "checkbox" ? Boolean(el.checked) : el.value;
+    }
+    const title = form.getAttribute("data-form-title") || "Form";
+    actions.onRunBot?.(selectedId, `Submitted ${title}:\n\`\`\`json\n${JSON.stringify(data, null, 2)}\n\`\`\``);
+  });
+
   // The elapsed time on the reply being written moves once a second, without repainting the thread.
-  setInterval(() => {
+  const liveTickTimer = setInterval(() => {
     const live = liveByBot.get(selectedId);
     const status = rootEl.querySelector(".botMsg.live .botLiveStatus");
     if (live && status) status.textContent = liveLabel(live, Date.now());
@@ -950,6 +979,17 @@ export function createBotsTab(rootEl, actions) {
       const editOtherRepos = mode === "repo" && Boolean(rootEl.querySelector("#btEditOther")?.checked);
       // A scheduled run on cloud (BUILD_PLAN #27): the switch rides with the schedule. Off unless ticked.
       const runOnCloud = Boolean(rootEl.querySelector("#btRunOnCloud")?.checked);
+      const localOnly = Boolean(rootEl.querySelector("#btLocalOnly")?.checked);
+      const primary = Boolean(rootEl.querySelector("#btPrimary")?.checked);
+      const pinned = Boolean(rootEl.querySelector("#btPinned")?.checked);
+      const rawCap = rootEl.querySelector("#btMonthlyCap")?.value?.trim();
+      const monthlyCapUsd = rawCap ? Number(rawCap) : undefined;
+      const timezone = rootEl.querySelector("#btTimezone")?.value?.trim() || undefined;
+      const rawRetries = rootEl.querySelector("#btMaxRetries")?.value?.trim();
+      const maxRetries = rawRetries !== "" && rawRetries != null ? Number(rawRetries) : undefined;
+      const rawTimeout = rootEl.querySelector("#btTimeoutSec")?.value?.trim();
+      const timeoutSec = rawTimeout ? Number(rawTimeout) : undefined;
+      const priority = rootEl.querySelector("#btPriority")?.value || "normal";
       const bundle = botSaveBundle({
         id: editing.isNew ? undefined : editing.bot.id,
         form: {
@@ -962,7 +1002,10 @@ export function createBotsTab(rootEl, actions) {
           webSearch,
           searchFocus,
           folder: folder || undefined,
-          pinned: Boolean(editing.bot?.pinned),
+          pinned,
+          localOnly,
+          primary,
+          ...(Number.isFinite(monthlyCapUsd) && monthlyCapUsd >= 0 ? { monthlyCapUsd } : {}),
           profile,
           skills,
           repoScope,
@@ -970,7 +1013,15 @@ export function createBotsTab(rootEl, actions) {
           repoAccess,
           editOtherRepos,
         },
-        sched: editing.sched,
+        sched: editing.sched
+          ? {
+              ...editing.sched,
+              ...(timezone ? { timezone } : {}),
+              ...(Number.isFinite(maxRetries) ? { maxRetries } : {}),
+              ...(Number.isFinite(timeoutSec) ? { timeoutSec } : {}),
+              priority,
+            }
+          : null,
         cron,
         taskPrompt,
         notifyOn,
@@ -1091,7 +1142,13 @@ export function createBotsTab(rootEl, actions) {
           if (!b?.name || !b?.systemPrompt) return;
           actions.onSaveBotWithSchedule(
             botSaveBundle({
-              form: { name: b.name, systemPrompt: b.systemPrompt, mode: b.mode === "repo" ? "repo" : "chat", model: b.model },
+              form: {
+                ...b,
+                name: b.name,
+                systemPrompt: b.systemPrompt,
+                mode: b.mode === "repo" ? "repo" : "chat",
+                model: b.model,
+              },
               cron: data.schedule?.cron || "",
               taskPrompt: data.schedule?.prompt || `Run ${b.name}`,
               notifyOn: data.schedule?.notifyOn || "always",
@@ -1225,6 +1282,60 @@ export function createBotsTab(rootEl, actions) {
       a.download = fname;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } else if (act === "exportThreadHtml") {
+      const bot = bots.find((b) => b.id === selectedId);
+      const entries = threads.get(selectedId) || [];
+      if (!bot) return;
+      moreOpen = false;
+      render();
+      const rows = entries
+        .map(
+          (e) =>
+            `<article style="margin:12px 0;padding:10px;border:1px solid #cbd5e1;border-radius:8px">` +
+            `<div style="font-size:12px;color:#475569;margin-bottom:4px"><strong>${esc(e.role === "user" ? "You" : bot.name)}</strong></div>` +
+            `<pre style="white-space:pre-wrap;font-family:system-ui,sans-serif;margin:0">${esc(String(e.text || ""))}</pre></article>`,
+        )
+        .join("");
+      const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(bot.name)}</title><style>body{font-family:system-ui,sans-serif;max-width:800px;margin:24px auto;padding:0 16px;color:#0f172a}@media print{article{break-inside:avoid}}</style></head><body><h1>${esc(bot.name)}</h1>${rows}</body></html>`;
+      const fname = `${bot.name.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "bot"}-thread.html`;
+      const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = fname;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } else if (act === "openGroups") {
+      moreOpen = false;
+      render();
+      actions.onOpenGroups?.();
+    } else if (act === "openPages") {
+      moreOpen = false;
+      render();
+      actions.onOpenPages?.();
+    } else if (act === "openPrompts") {
+      moreOpen = false;
+      render();
+      actions.onOpenPrompts?.((tplText) => {
+        const inp = rootEl.querySelector("#botsCompInput");
+        if (inp) {
+          inp.value = tplText;
+          fitBotsComposer(inp);
+          inp.focus();
+        }
+      });
+    } else if (act === "openSkills") {
+      moreOpen = false;
+      render();
+      actions.onOpenSkills?.();
+    } else if (act === "openMeeting") {
+      moreOpen = false;
+      render();
+      actions.onOpenMeeting?.();
+    } else if (act === "toggleWakeWord") {
+      moreOpen = false;
+      render();
+      actions.onToggleWakeWord?.();
     } else if (act === "toggleTemp") {
       tempMode = !tempMode;
       moreOpen = false;
@@ -1253,7 +1364,15 @@ export function createBotsTab(rootEl, actions) {
     } else if (act === "audioOverview") {
       moreOpen = false;
       render();
-      if (selectedId && !busyBots.has(selectedId)) {
+      const bot = bots.find((b) => b.id === selectedId);
+      const entries = threads.get(selectedId) || [];
+      const summary = entries
+        .slice(-12)
+        .map((e) => `${e.role === "user" ? "User" : bot?.name || "Bot"}: ${String(e.text || "").slice(0, 300)}`)
+        .join("\n");
+      if (selectedId && actions.onAudioOverview) {
+        actions.onAudioOverview(selectedId, bot?.name || "Iris Briefing", summary || "No messages yet.");
+      } else if (selectedId && !busyBots.has(selectedId)) {
         actions.onRunBot(
           selectedId,
           "Create a clear, engaging 2-minute Audio Overview script summarizing all sources, attached files, and key takeaways from our conversation so far. Write it for spoken listening without markdown tables or raw URLs.",
@@ -1559,7 +1678,6 @@ export function createBotsTab(rootEl, actions) {
         }
       }
       if (botId === selectedId) render();
-      else render();
     },
     setDocumentPreview(id, url) {
       docImagePending.delete(id);
@@ -1602,6 +1720,9 @@ export function createBotsTab(rootEl, actions) {
       }
     },
     consumeBack,
+    destroy() {
+      clearInterval(liveTickTimer);
+    },
   };
 }
 

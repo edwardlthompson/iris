@@ -26,8 +26,14 @@ describe("keepAwakeCommand (Sprint 26, row 20)", () => {
     });
   });
 
+  it("uses systemd-inhibit on Linux, tied to the host process (#119 / C-027)", () => {
+    const cmd = keepAwakeCommand("linux", 4321);
+    expect(cmd?.command).toBe("systemd-inhibit");
+    expect(cmd?.args.join(" ")).toContain("kill -0 4321");
+  });
+
   it("has no helper elsewhere, so it reports that it cannot keep the machine awake", () => {
-    expect(keepAwakeCommand("linux", 1)).toBeNull();
+    expect(keepAwakeCommand("freebsd" as NodeJS.Platform, 1)).toBeNull();
   });
 });
 
@@ -45,7 +51,7 @@ describe("startKeepAwake", () => {
 
   it("starts nothing where there is no helper", () => {
     const spawn = vi.fn();
-    const awake = startKeepAwake({ platform: "linux", spawn: spawn as never });
+    const awake = startKeepAwake({ platform: "freebsd" as NodeJS.Platform, spawn: spawn as never });
     expect(spawn).not.toHaveBeenCalled();
     expect(awake.active).toBe(false);
   });

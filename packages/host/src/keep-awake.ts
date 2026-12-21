@@ -56,6 +56,19 @@ export function keepAwakeCommand(
   if (platform === "darwin") {
     return { command: "caffeinate", args: ["-i", "-w", String(hostPid)] };
   }
+  if (platform === "linux") {
+    return {
+      command: "systemd-inhibit",
+      args: [
+        "--what=sleep:idle",
+        "--who=Iris",
+        "--why=Scheduled Iris runs",
+        "sh",
+        "-c",
+        `while kill -0 ${hostPid} 2>/dev/null; do sleep 20; done`,
+      ],
+    };
+  }
   return null;
 }
 

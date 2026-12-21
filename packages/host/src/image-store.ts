@@ -2,6 +2,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { chmod, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { ImageContentMode } from "@iris/protocol";
+import { protectWithNativeOs, unprotectWithNativeOs } from "./os-keychain-backend.js";
 
 /** The most one image may weigh over the control channel (decision IMG-5). Not measured on a device. */
 export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
@@ -65,16 +66,25 @@ export class ImageStore {
     if (this.cachedKey) return this.cachedKey;
     try {
       const raw = await readFile(this.keyPath);
+      const asText = raw.toString("utf8").trim();
+      const unsealed = unprotectWithNativeOs(asText);
+      if (unsealed && /^[0-9a-f]{64}$/i.test(unsealed)) {
+        this.cachedKey = Buffer.from(unsealed, "hex");
+        return this.cachedKey;
+      }
       if (raw.length === 32) {
         this.cachedKey = raw;
         return raw;
       }
-    } catch {
-      // Create a fresh 256-bit host key below.
+      // Refuse to silently overwrite a corrupt/unreadable key file — doing so would strand encrypted images (E-042).
+      throw new Error("unrestricted.key exists but is unreadable or corrupt; refusing to overwrite.");
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code !== "ENOENT") throw err;
     }
     const generated = randomBytes(32);
     await mkdir(path.dirname(this.keyPath), { recursive: true });
-    await writeFile(this.keyPath, generated, { mode: 0o600 });
+    const sealed = protectWithNativeOs(generated.toString("hex"), "unrestricted-image-key");
+    await writeFile(this.keyPath, sealed ? `${sealed}\n` : generated, { mode: 0o600 });
     await chmod(this.keyPath, 0o600).catch(() => undefined);
     this.cachedKey = generated;
     return generated;

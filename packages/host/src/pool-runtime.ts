@@ -16,6 +16,7 @@ import {
 import {
   buildRepoContext,
   loadPoolSessions,
+  MAX_SESSION_MESSAGES,
   persistPoolSessions,
   pickEscalationModel,
 } from "./pool-context.js";
@@ -26,6 +27,7 @@ import { localContextBudget, ollamaWindowTokens } from "./pool-local-context.js"
 import { compressToolOutput } from "./pool-output.js";
 import { findReferencesInRepo } from "./pool-symbols.js";
 import { runLspTool, type LspInput } from "./pool-lsp.js";
+import { runGenerateImageTool } from "./documents/generate-image-tool.js";
 import { runNotebookToolAsync, type NotebookInput } from "./pool-notebook.js";
 import { inspectDocumentTool } from "./pool-doc-inspect.js";
 import {
@@ -86,7 +88,7 @@ import { protectedNames } from "./pool-guard-tracked.js";
 import { captureStepSnapshot } from "./turn-snapshot.js";
 import { detectTypographyRoute, enhanceImagePrompt } from "./image-studio-pro.js";
 import { outlineLockedFile } from "./pool-outline.js";
-import { semanticCodeSearch } from "./pool-semantic.js";
+import { semanticCodeSearchHybrid } from "./pool-semantic.js";
 import { captureTurnSnapshot } from "./turn-snapshot.js";
 import { summarizeWithSidecar } from "./pool-sidecar.js";
 import { inspectEndOfTurnDiff } from "./pool-sanity.js";
@@ -96,6 +98,7 @@ import { READ_ONLY_OMIT } from "./bot-profiles.js";
 import { resolveSubagentRole } from "./pool-subagent-roles.js";
 import { backgroundSubagentStatus, startBackgroundSubagent } from "./pool-subagent-background.js";
 import { recordHarnessScore } from "./self-bench.js";
+import { startTraceSpan } from "./otel-trace.js";
 import { runBrowserAction, type BrowserActionInput } from "./pool-browser.js";
 import { loadSkillContent, saveSkillPackage } from "./skill-loader.js";
 import { requestNodeAction, type NodeActionKind } from "./node-actions.js";
@@ -425,6 +428,39 @@ export function clearPoolSession(chatKey?: string): void {
   persistPoolSessions(s);
 }
 
+/** Manually compact a pool session's persisted history with optional focus instructions (/compact, A-056). */
+export function compactPoolSession(chatKey: string, focus?: string): string {
+  const s = getSessions();
+  const hist = s.get(chatKey);
+  if (!hist || hist.length <= 4) {
+    return `Session "${chatKey}" is already short (${hist?.length ?? 0} messages).`;
+  }
+  const before = hist.length;
+  const keepTail = 6;
+  const older = hist.slice(0, Math.max(0, hist.length - keepTail));
+  const tail = hist.slice(-keepTail);
+  const digestLines = older
+    .map(
+      (m) =>
+        `${m.role}: ${String(m.content || "")
+          .replace(/\s+/g, " ")
+          .slice(0, 180)}`,
+    )
+    .slice(-16);
+  const focusLine = focus?.trim() ? `Focus: ${focus.trim()}\n` : "";
+  const summaryMsg = {
+    role: "user" as const,
+    content:
+      `[Compacted ${older.length} earlier messages]\n${focusLine}${digestLines.join("\n")}`.slice(
+        0,
+        3800,
+      ),
+  };
+  s.set(chatKey, [summaryMsg, ...tail]);
+  persistPoolSessions(s);
+  return `Compacted "${chatKey}" from ${before} to ${tail.length + 1} messages${focus?.trim() ? ` (focus: ${focus.trim()})` : ""}.`;
+}
+
 function saveSessionTurn(
   chatKey: string | undefined,
   userPrompt: string,
@@ -435,7 +471,7 @@ function saveSessionTurn(
   const hist = s.get(chatKey) ?? [];
   hist.push({ role: "user", content: userPrompt.slice(0, 4000) });
   hist.push({ role: "assistant", content: assistantReply.slice(0, 4000) });
-  while (hist.length > 20) hist.splice(0, 2);
+  while (hist.length > MAX_SESSION_MESSAGES) hist.splice(0, 2);
   s.set(chatKey, hist);
   persistPoolSessions(s);
 }
@@ -520,6 +556,9 @@ export type PoolTurnUsage = {
   inputTokens: number;
   outputTokens: number;
   costUsd: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+  reasoningTokens?: number;
 };
 
 /** The proxy refused a model call with an HTTP error. `detail` is its error text, redacted and cut short. */
@@ -926,6 +965,7 @@ export async function runPoolTurn(
   let ranVerifyCmd = false;
   const pipeCounters = createPipelineCounters();
   let imageNote = "";
+  let lastScreenshotPath: string | undefined;
   let lastModel = model;
   let tools = true;
   let heldFor: string | undefined;
@@ -1130,7 +1170,7 @@ export async function runPoolTurn(
         ? [...String(args.diff || "").matchAll(/^(?:\+\+\+|---) [ab]\/(.+)$/gm)].some((m) =>
             isOwnerRulesPath(m[1] ?? ""),
           )
-        : ["write_file", "edit_file", "delete_file", "ast_rewrite"].includes(name) &&
+        : ["write_file", "edit_file", "delete_file", "ast_rewrite", "atomic_edit"].includes(name) &&
           isOwnerRulesPath(toolRuleTarget(name, args));
     if (touchesOwnerRules) {
       steps.push(`${name}: refused, owner rules`);
@@ -1182,6 +1222,13 @@ export async function runPoolTurn(
         heldFor = describeToolCall(name, args);
         steps.push(`${name}: held for approval`);
         return { id: call.id, result: "Held for approval. The run stops here.", failed: false };
+      }
+      if (!process.env.VITEST) {
+        void runLifecycleHook(
+          "PermissionRequest",
+          { tool: name, summary: describeToolCall(name, args) },
+          workRoot,
+        );
       }
       const allowed = approve
         ? await approve(describeToolCall(name, args), detailToolCall(name, args))
@@ -1573,17 +1620,18 @@ export async function runPoolTurn(
       const useCase = String((args as Record<string, unknown>).useCase || "general");
       const style =
         useCase === "logo" ? "logo-vector" : useCase === "app-design" ? "ui-mockup" : undefined;
-      const prompt = enhanceImagePrompt(rawPrompt, style);
-      const route = detectTypographyRoute(prompt);
-      const count = Math.min(4, Math.max(1, Number((args as Record<string, unknown>).count ?? 3)));
-      const model = route.recommendedModel || "venice/flux-dev";
+      const enhancedPrompt = enhanceImagePrompt(rawPrompt, style);
+      const route = detectTypographyRoute(enhancedPrompt);
       opts?.onEvent?.({
         kind: "tool",
         name: "generate_image",
-        detail: `${model} (${count} options)`,
+        detail: `${route.recommendedModel || "auto"}: ${rawPrompt.slice(0, 80)}`,
       });
-      result = JSON.stringify({ model, prompt, count, useCase, status: "queued_for_chat" });
-      steps.push(`generate_image: ${model} x${count}`);
+      result = await runGenerateImageTool(
+        { ...args, prompt: enhancedPrompt },
+        { ownerId: opts?.chatKey || "code-chat", documents: opts?.botTools?.documents ?? [] },
+      );
+      steps.push(`generate_image: ${rawPrompt.slice(0, 60)}`);
     } else if (name === "notebook_edit") {
       const nbArgs = args as unknown as NotebookInput;
       opts?.onEvent?.({
@@ -1596,7 +1644,7 @@ export async function runPoolTurn(
     } else if (name === "semantic_search") {
       const q = String(args.query || "");
       opts?.onEvent?.({ kind: "tool", name: "semantic_search", detail: q });
-      result = await semanticCodeSearch(q, workRoot);
+      result = await semanticCodeSearchHybrid(q, workRoot);
       steps.push(`${name}: ${q.slice(0, 80)}`);
     } else if (name === "load_skill") {
       const sname = String(args.name || "");
@@ -1624,6 +1672,12 @@ export async function runPoolTurn(
           ? browserUrlDenial(String(bArgs.url), workRoot)
           : null;
       result = pageDenial ? `Denied: ${pageDenial}` : await runBrowserAction(bArgs);
+      if (!pageDenial) {
+        const jsonMatch = /"screenshotPath"\s*:\s*"([^"]+)"/.exec(result);
+        const pathMatch = /:\s*([^\r\n"]+\.png)\s*$/i.exec(result);
+        const shot = jsonMatch?.[1]?.replace(/\\\\/g, "\\") || pathMatch?.[1];
+        if (shot) lastScreenshotPath = shot;
+      }
       steps.push(`browser_action: ${bArgs.action}`);
     } else if (name === "device_action") {
       const dArgs = args as unknown as {
@@ -1730,7 +1784,14 @@ export async function runPoolTurn(
           if (allowed) {
             // A command may have rewritten any file, a build log most of all, so reading one again must run.
             seenReads.clear();
-            void runLifecycleHook("PostToolUse", { tool: name, command: cmdStr, failed }, workRoot);
+            const postHook = await runLifecycleHook(
+              "PostToolUse",
+              { tool: name, command: cmdStr, failed, output: result.slice(0, 1000) },
+              workRoot,
+            );
+            if (typeof postHook.updatedOutput === "string") result = postHook.updatedOutput;
+            if (postHook.additionalContext)
+              result = `${result}\n[Hook context] ${postHook.additionalContext}`;
           }
         }
       }
@@ -1811,7 +1872,9 @@ export async function runPoolTurn(
         if (!tasks.length) {
           result = "Rejected: provide 1 to 4 tasks with { role, prompt }.";
         } else {
-          const roles = tasks.map((t, i) => resolveSubagentRole(t.role, i).label).join(", ");
+          const roles = tasks
+            .map((t, i) => resolveSubagentRole(t.role, i, workRoot).label)
+            .join(", ");
           opts?.onEvent?.({
             kind: "note",
             text: `Launching ${tasks.length} parallel subagent${tasks.length === 1 ? "" : "s"}: ${roles}`,
@@ -1828,7 +1891,7 @@ export async function runPoolTurn(
             i: number,
             counted: boolean,
           ): Promise<string> => {
-            const spec = resolveSubagentRole(t.role, i);
+            const spec = resolveSubagentRole(t.role, i, workRoot);
             const role = spec.label;
             const subPrompt = `Role: ${role}${spec.guide ? ` (${spec.guide})` : ""}\n\n${String(t.prompt || "")}`;
             const useWt = Boolean(t.worktree ?? parsed.worktree);
@@ -1849,6 +1912,9 @@ export async function runPoolTurn(
                   }
                 },
               });
+            if (!process.env.VITEST) {
+              void runLifecycleHook("SubagentStart", { role, worktree: useWt }, workRoot);
+            }
             try {
               if (useWt) {
                 const wt = await withTempWorktree((wtPath) => execSub(wtPath), workRoot);
@@ -1865,12 +1931,16 @@ export async function runPoolTurn(
               return `### Subagent: ${role} (${sub.model})\n${sub.text}`;
             } catch (err) {
               return `### Subagent: ${role} (error)\n${err instanceof Error ? err.message : String(err)}`;
+            } finally {
+              if (!process.env.VITEST) {
+                void runLifecycleHook("SubagentStop", { role, worktree: useWt }, workRoot);
+              }
             }
           };
           if (parsed.background === true) {
             // The workers run on after this turn returns. Each id is checked with subagent_status (A-043).
             const ids = tasks.map((t, i) => {
-              const role = resolveSubagentRole(t.role, i).label;
+              const role = resolveSubagentRole(t.role, i, workRoot).label;
               return `${startBackgroundSubagent(role, () => runWorker(t, i, false))} (${role})`;
             });
             result = `Started ${tasks.length} background subagent${tasks.length === 1 ? "" : "s"}: ${ids.join(", ")}. This turn does not wait for them. Check one with subagent_status and its id.`;
@@ -1938,6 +2008,33 @@ export async function runPoolTurn(
           opts?.inflightId || `${String(opts?.chatKey || "main")}-${Date.now()}`,
         ).catch(() => null)
       : null;
+  if (!skipRepo && depth === 0 && workRoot && !process.env.VITEST) {
+    void runLifecycleHook("SessionStart", { model, chatKey: opts?.chatKey ?? "main" }, workRoot);
+    const submitHook = await runLifecycleHook("UserPromptSubmit", { prompt: ask }, workRoot);
+    if (submitHook.blocked) {
+      return {
+        text: `Blocked by UserPromptSubmit hook: ${submitHook.message || "policy"}`,
+        model,
+        stopReason: "hook_blocked",
+        steps,
+        usage,
+      };
+    }
+    if (submitHook.additionalContext) {
+      messages.push({
+        role: "user",
+        content: `[UserPromptSubmit hook] ${submitHook.additionalContext}`,
+      });
+    }
+  }
+  const traceSpan =
+    depth === 0 && !process.env.VITEST
+      ? startTraceSpan("pool.turn", {
+          model,
+          readOnly: Boolean(opts?.readOnly),
+          chatOnly: Boolean(opts?.chatOnly),
+        })
+      : null;
   try {
     for (let step = 0; step < maxSteps; step += 1) {
       if (depth === 0) {
@@ -1958,6 +2055,21 @@ export async function runPoolTurn(
         opts?.onEvent?.({ kind: "note", text: `Steered: ${steer.slice(0, 120)}` });
         messages.push({ role: "user", content: steer });
       }
+      const keepTailForSummary = localBudget ? localBudget.keepTail : 14;
+      const rawMiddleText =
+        messages.length > keepTailForSummary + 3
+          ? messages
+              .slice(2, Math.max(2, messages.length - keepTailForSummary))
+              .map((m) =>
+                typeof m.content === "string" ? `${m.role}: ${m.content.slice(0, 400)}` : "",
+              )
+              .filter(Boolean)
+              .join("\n")
+              .slice(0, 12_000)
+          : "";
+      if (!process.env.VITEST) {
+        void runLifecycleHook("PreCompact", { messageCount: messages.length }, workRoot);
+      }
       if (fitWindow()) {
         const compactedNode = messages[2];
         if (compactedNode && typeof compactedNode.content === "string") {
@@ -1965,7 +2077,7 @@ export async function runPoolTurn(
             base,
             key,
             models: status.models.map((id) => ({ id })),
-            text: compactedNode.content,
+            text: rawMiddleText || compactedNode.content,
             excludeModel: model,
           });
           if (sidecarNote)
@@ -2095,6 +2207,15 @@ export async function runPoolTurn(
       });
       usage.inputTokens += res.inputTokens;
       usage.outputTokens += res.outputTokens;
+      if (res.cacheReadTokens) {
+        usage.cacheReadTokens = (usage.cacheReadTokens ?? 0) + res.cacheReadTokens;
+      }
+      if (res.cacheWriteTokens) {
+        usage.cacheWriteTokens = (usage.cacheWriteTokens ?? 0) + res.cacheWriteTokens;
+      }
+      if (res.reasoningTokens) {
+        usage.reasoningTokens = (usage.reasoningTokens ?? 0) + res.reasoningTokens;
+      }
       usage.costUsd = Math.round((usage.costUsd + stepCost) * 10000) / 10000;
       lastModel = res.model || model;
       let calls = res.toolCalls;
@@ -2213,6 +2334,7 @@ export async function runPoolTurn(
             guardLedger,
             checklist: requirementsChecklist,
             poolModels: status.models,
+            ...(lastScreenshotPath ? { screenshotPath: lastScreenshotPath } : {}),
             onProofReceipt: (receipt) =>
               opts?.onEvent?.({
                 kind: "proof_receipt",
@@ -2244,7 +2366,12 @@ export async function runPoolTurn(
         if (!opts?.chatOnly && modifiedPaths.size > 0) {
           distillPlaybookLesson(steps, [...modifiedPaths], workRoot);
         }
-        recordHarnessScore(lastModel, !diffWarnings.length, steps.length, usage.costUsd);
+        recordHarnessScore(
+          lastModel,
+          !diffWarnings.length && (ranVerifyCmd || modifiedPaths.size === 0),
+          steps.length,
+          usage.costUsd,
+        );
         const guardNote = postEarlyVerdict.guardianNote ?? "";
         const finalText = [replyBody, imageNote].filter(Boolean).join("\n") + guardNote;
         saveSessionTurn(opts?.chatKey, ask, finalText);
@@ -2541,6 +2668,21 @@ export async function runPoolTurn(
     });
     let summaryText = "";
     try {
+      const keepTailForSummary = localBudget ? localBudget.keepTail : 14;
+      const rawMiddleText =
+        messages.length > keepTailForSummary + 3
+          ? messages
+              .slice(2, Math.max(2, messages.length - keepTailForSummary))
+              .map((m) =>
+                typeof m.content === "string" ? `${m.role}: ${m.content.slice(0, 400)}` : "",
+              )
+              .filter(Boolean)
+              .join("\n")
+              .slice(0, 12_000)
+          : "";
+      if (!process.env.VITEST) {
+        void runLifecycleHook("PreCompact", { messageCount: messages.length }, workRoot);
+      }
       if (fitWindow()) {
         const compactedNode = messages[2];
         if (compactedNode && typeof compactedNode.content === "string") {
@@ -2548,7 +2690,7 @@ export async function runPoolTurn(
             base,
             key,
             models: status.models.map((id) => ({ id })),
-            text: compactedNode.content,
+            text: rawMiddleText || compactedNode.content,
             excludeModel: model,
           });
           if (sidecarNote)
@@ -2590,6 +2732,18 @@ export async function runPoolTurn(
     }
     throw err;
   } finally {
+    traceSpan?.end(controller.signal.aborted ? "error" : "ok", {
+      steps: steps.length,
+      costUsd: usage.costUsd,
+      tokens: (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0),
+    });
+    if (!skipRepo && depth === 0 && workRoot && !process.env.VITEST) {
+      void runLifecycleHook(
+        "SessionEnd",
+        { model: lastModel, aborted: controller.signal.aborted, steps: steps.length },
+        workRoot,
+      );
+    }
     if (depth === 0) clearInflightRun(opts?.inflightId || String(opts?.chatKey || "main"));
     stopCapWatch?.();
     activePools.delete(runState);

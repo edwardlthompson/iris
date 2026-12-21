@@ -54,7 +54,8 @@ describe("bot-self-permit", () => {
       },
       persist,
     );
-    expect(res.bot.approval).toBe("turbo");
+    expect(res.bot.approval).toBe("ask");
+    expect(res.summary).toContain("refused_turbo_self_escalation");
     expect(res.bot.repoScope).toBe("all");
     expect(res.bot.editOtherRepos).toBe(true);
     expect(res.bot.skills).toEqual(["thunderbird", "linear"]);

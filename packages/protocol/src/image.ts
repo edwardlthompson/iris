@@ -63,6 +63,30 @@ export const ImageJobSchema = z
     strength: z.number().min(0).max(1).optional(),
     /** upscale: the factor. The adapter defaults to 2. */
     scale: z.union([z.literal(2), z.literal(4)]).optional(),
+    /** Studio sampler controls forwarded to ComfyUI / A1111 / hosted engines (E-007). */
+    cfg: z.number().min(0).max(30).optional(),
+    sampler: z.string().min(1).max(60).optional(),
+    scheduler: z.string().min(1).max(60).optional(),
+    seamlessTile: z.boolean().optional(),
+    transparentBg: z.boolean().optional(),
+    styleStrength: z.number().min(0).max(2).optional(),
+    loras: z
+      .array(z.object({ name: z.string().min(1).max(200), weight: z.number().min(-2).max(2) }))
+      .max(8)
+      .optional(),
+    controlNet: z
+      .enum(["none", "canny", "depth", "pose", "scribble", "lineart", "tile", "softedge", "mlsd"])
+      .optional(),
+    adetailer: z.boolean().optional(),
+    extraReferenceIds: z.array(z.string().min(1)).max(4).optional(),
+    outpaint: z
+      .object({
+        top: z.number().int().min(0).max(1024).optional(),
+        bottom: z.number().int().min(0).max(1024).optional(),
+        left: z.number().int().min(0).max(1024).optional(),
+        right: z.number().int().min(0).max(1024).optional(),
+      })
+      .optional(),
   })
   .refine((j) => j.op === "generate" || Boolean(j.inputImageId), {
     message: "this op needs an input image",

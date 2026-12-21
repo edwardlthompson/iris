@@ -38,6 +38,10 @@ export function claudeCommand(): string {
     join(appData, "npm", "claude.cmd"),
     join(local, "CursorRemoteLite", "node", "claude.cmd"),
     join(homedir(), ".local", "bin", "claude.exe"),
+    join(homedir(), ".local", "bin", "claude"),
+    "/opt/homebrew/bin/claude",
+    "/usr/local/bin/claude",
+    "/usr/bin/claude",
     bundledClaude() ?? "",
   ].filter(Boolean);
   return candidates.find((p) => existsSync(p)) ?? "claude";
@@ -177,6 +181,7 @@ export function buildClaudeArgs(
     addDirs?: string[];
     mcpConfig?: string;
     allowedTools?: string[];
+    effort?: string;
   },
 ): string[] {
   const args = [
@@ -190,6 +195,7 @@ export function buildClaudeArgs(
     opts?.permissionMode ?? "acceptEdits",
   ];
   if (model) args.splice(1, 0, "--model", claudeModelArg(model));
+  if (opts?.effort) args.push("--effort", opts.effort);
   if (resume) args.push("--resume", resume);
   // Extra folders Claude may read, such as the chat's attached images, which live outside the repo.
   for (const dir of opts?.addDirs ?? []) args.push("--add-dir", dir);

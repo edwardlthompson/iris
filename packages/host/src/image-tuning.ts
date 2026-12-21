@@ -231,3 +231,17 @@ export function recordPeak(
     },
   };
 }
+
+/**
+ * Translates a `Tuning` recommendation into ComfyUI CLI launch flags (E-009, #126).
+ */
+export function comfyLaunchFlagsForTuning(tuning: Pick<Tuning, "precision" | "offload" | "tiledDecode">): string[] {
+  const flags: string[] = [];
+  if (tuning.offload === "sequential") flags.push("--lowvram", "--cpu-vae");
+  else if (tuning.offload === "model") flags.push("--medvram");
+  else flags.push("--normalvram");
+  if (tuning.precision === "fp8") flags.push("--fp8_e4m3fn-unet");
+  else if (tuning.precision === "fp16") flags.push("--force-fp16");
+  if (tuning.tiledDecode) flags.push("--use-split-cross-attention");
+  return flags;
+}

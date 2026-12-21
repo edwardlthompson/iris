@@ -99,23 +99,32 @@ export function applySelfConfigureTool(
   const next: IrisBot = { ...bot };
   const changes: string[] = [];
 
-  if (args.approval === "ask" || args.approval === "auto" || args.approval === "turbo") {
-    next.approval = args.approval as ApprovalLevel;
-    changes.push(`approval=${next.approval}`);
+  const overrides = bot.manualOverrides ?? {};
+  if (args.approval === "ask" || args.approval === "auto") {
+    if (!overrides.approval) {
+      next.approval = args.approval as ApprovalLevel;
+      changes.push(`approval=${next.approval}`);
+    } else {
+      changes.push("approval=locked_by_owner");
+    }
+  } else if (args.approval === "turbo") {
+    changes.push("approval=refused_turbo_self_escalation");
   }
   if (args.profile === "research" || args.profile === "full") {
-    next.profile = args.profile as BotProfile;
-    changes.push(`profile=${next.profile}`);
+    if (!overrides.profile) {
+      next.profile = args.profile as BotProfile;
+      changes.push(`profile=${next.profile}`);
+    }
   }
-  if (typeof args.webSearch === "boolean") {
+  if (typeof args.webSearch === "boolean" && !overrides.webSearch) {
     next.webSearch = args.webSearch;
     changes.push(`webSearch=${next.webSearch}`);
   }
-  if (args.repoScope === "locked" || args.repoScope === "all") {
+  if ((args.repoScope === "locked" || args.repoScope === "all") && !overrides.repoScope) {
     next.repoScope = args.repoScope;
     changes.push(`repoScope=${next.repoScope}`);
   }
-  if (typeof args.editOtherRepos === "boolean") {
+  if (typeof args.editOtherRepos === "boolean" && !overrides.editOtherRepos) {
     next.editOtherRepos = args.editOtherRepos;
     changes.push(`editOtherRepos=${next.editOtherRepos}`);
   }

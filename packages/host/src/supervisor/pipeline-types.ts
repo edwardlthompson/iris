@@ -69,6 +69,7 @@ export type PostBodyStageContext = PreBodyStageContext & {
   guardLedger: readonly GuardEntry[];
   checklist?: readonly RequirementItem[] | undefined;
   poolModels?: readonly string[] | undefined;
+  screenshotPath?: string | undefined;
   onProofReceipt?: ((receipt: AdversaryReceipt) => void) | undefined;
   readBuildPlan?: (() => string | null) | undefined;
 };

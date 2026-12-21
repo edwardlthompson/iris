@@ -15,7 +15,7 @@ const execFileAsync = promisify(execFile);
 
 export type SavedPoolMessage = { role: string; content?: unknown };
 
-const ESCALATION_LADDER = [
+const DEFAULT_ESCALATION_LADDER = [
   "venice/claude-fable-5-2",
   "venice/claude-opus-5-5",
   "venice/openai-gpt-62-astra-pro",
@@ -28,6 +28,30 @@ const ESCALATION_LADDER = [
   "venice/qwen3-coder-480b-a35b-instruct",
   "venice/deepseek-v3.2",
 ];
+
+function loadEscalationLadder(): string[] {
+  const fromEnv = process.env.IRIS_ESCALATION_LADDER?.split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (fromEnv?.length) return fromEnv;
+  const cfgPath = join(irisDir(), "escalation-ladder.json");
+  if (existsSync(cfgPath)) {
+    try {
+      const parsed = JSON.parse(readFileSync(cfgPath, "utf8")) as unknown;
+      if (Array.isArray(parsed)) {
+        const list = parsed.filter(
+          (x): x is string => typeof x === "string" && x.trim().length > 0,
+        );
+        if (list.length) return list;
+      }
+    } catch {
+      /* fallback to default ladder */
+    }
+  }
+  return DEFAULT_ESCALATION_LADDER;
+}
+
+const ESCALATION_LADDER = loadEscalationLadder();
 
 export function irisDir(): string {
   return process.env.IRIS_HOME || join(homedir(), ".iris");
@@ -67,10 +91,22 @@ export async function buildRepoContext(root = lockedRepo().path): Promise<string
     const more = tracked.length > 60 ? ` …(+${tracked.length - 60} more)` : "";
     parts.push(`Repo files (${tracked.length}): ${sample}${more}`);
   }
+  const globalAgentsPath = join(irisDir(), "AGENTS.md");
+  if (existsSync(globalAgentsPath)) {
+    try {
+      const globalRules = readFileSync(globalAgentsPath, "utf8").trim().slice(0, 2400);
+      if (globalRules) parts.push(`Global rules (~/.iris/AGENTS.md):\n${globalRules}`);
+    } catch {
+      /* ignore */
+    }
+  }
   const agentsPath = join(absRoot, "AGENTS.md");
   if (existsSync(agentsPath)) {
     try {
-      const rules = readFileSync(agentsPath, "utf8").trim().slice(0, 2400);
+      const rules = expandRuleImports(readFileSync(agentsPath, "utf8").trim(), absRoot).slice(
+        0,
+        6000,
+      );
       if (rules) parts.push(`Repo rules (AGENTS.md excerpt):\n${rules}`);
     } catch {
       /* ignore */
@@ -82,18 +118,17 @@ export async function buildRepoContext(root = lockedRepo().path): Promise<string
   if (mem) parts.push(`Saved project memory:\n${mem}`);
   const profiles = readAgentProfiles({ repoRoot: absRoot });
   if (profiles) parts.push(profiles);
-  const skills = discoverSkills(absRoot);
+  const skills = [...discoverSkills(absRoot)].sort((a, b) => a.name.localeCompare(b.name));
   if (skills.length) {
     parts.push(
       `Available SKILL.md packages (use load_skill to read):\n${skills
-        .slice(0, 20)
         .map((s) => `- ${s.name}: ${s.description}`)
         .join("\n")}`,
     );
   }
   const map = await buildRepoMap(absRoot).catch(() => "");
   if (map) parts.push(`PageRank repo map (key files & exported symbols):\n${map}`);
-  const scopedRules = loadScopedRules(absRoot, tracked.slice(0, 120));
+  const scopedRules = loadScopedRules(absRoot, tracked.slice(0, 500));
   if (scopedRules) parts.push(`Scoped workspace rules (.iris/rules/*.mdc):\n${scopedRules}`);
   const ideFlow = await readIdeFlowContext().catch(() => "");
   if (ideFlow) parts.push(`Active IDE flow:\n${ideFlow}`);
@@ -101,6 +136,20 @@ export async function buildRepoContext(root = lockedRepo().path): Promise<string
 }
 
 /** Each Claude rule file is cut to this many characters, and the whole excerpt to CLAUDE_RULES_BUDGET (A-063). */
+function expandRuleImports(text: string, absRoot: string): string {
+  return text.replace(/^@([A-Za-z0-9._/-]+\.(?:md|mdc|txt))\s*$/gm, (_m, relPath: string) => {
+    const clean = relPath.replace(/\\/g, "/");
+    if (clean.includes("..") || clean.startsWith("/")) return _m;
+    const abs = join(absRoot, clean);
+    if (!existsSync(abs)) return _m;
+    try {
+      return readFileSync(abs, "utf8").trim().slice(0, 2000);
+    } catch {
+      return _m;
+    }
+  });
+}
+
 const CLAUDE_RULE_CHARS = 2400;
 const CLAUDE_RULES_BUDGET = 6000;
 
@@ -145,7 +194,7 @@ export function claudeRulesExcerpt(absRoot: string): string {
 }
 
 const MAX_SESSION_CHATS = 40;
-const MAX_SESSION_MESSAGES = 500;
+export const MAX_SESSION_MESSAGES = 500;
 
 /** Load persisted multi-turn Venice pool sessions from ~/.iris/pool-sessions.json. */
 export function loadPoolSessions(): Map<string, SavedPoolMessage[]> {

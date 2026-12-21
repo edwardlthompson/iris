@@ -9,6 +9,8 @@ export type NodeActionKind =
   | "notify"
   | "focus_window"
   | "active_window"
+  | "launch_app"
+  | "tile_windows"
   | "node_capabilities"
   | "ui_click"
   | "ui_fill"

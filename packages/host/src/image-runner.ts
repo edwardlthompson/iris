@@ -44,7 +44,7 @@ export type ImageRunInput = {
   /** A checkpoint name for an engine that holds several. Absent means the engine's own default. */
   model?: string;
   /** generate (default), img2img or style from a reference picture, or upscale from a stored image. */
-  op?: "generate" | "img2img" | "style" | "upscale";
+  op?: "generate" | "img2img" | "style" | "upscale" | "inpaint";
   /** Required when op is img2img, style or upscale: id of an image already on the host. */
   inputImageId?: string;
   /** img2img only: how far the picture may change, from 0 (keep it) to 1 (replace it). Adapters default to 0.6. */
@@ -91,7 +91,10 @@ export async function runImagePrompt(input: ImageRunInput): Promise<ImageRunOutp
     health.set(e.id, await e.health());
   }
   const op =
-    input.op === "upscale" || input.op === "img2img" || input.op === "style"
+    input.op === "upscale" ||
+    input.op === "img2img" ||
+    input.op === "style" ||
+    input.op === "inpaint"
       ? input.op
       : "generate";
   if (op === "upscale" && !input.inputImageId) {
@@ -143,11 +146,21 @@ export async function runImagePrompt(input: ImageRunInput): Promise<ImageRunOutp
   });
   const order = ranked.order.map((o: { id: string }) => o.id);
   if (input.engine === "auto" && order.length > 1) {
+    const measuredIds = new Set(
+      rows
+        .filter((r) => r.n > 0 || r.qualityN > 0)
+        .map((r) => r.engineId),
+    );
+    const rankPos = new Map(order.map((id, i) => [id, i]));
     order.sort((a: string, b: string) => {
       if (input.mode === "unrestricted") {
         const aLocal = infos.get(a)?.kind === "local" ? 1 : 0;
         const bLocal = infos.get(b)?.kind === "local" ? 1 : 0;
         if (aLocal !== bLocal) return bLocal - aLocal;
+      }
+      // Preserve measured benchmark / user rating rank when either engine has real data (E-006).
+      if (measuredIds.has(a) || measuredIds.has(b)) {
+        return (rankPos.get(a) ?? 0) - (rankPos.get(b) ?? 0);
       }
       return imageLadderScore(b) - imageLadderScore(a);
     });

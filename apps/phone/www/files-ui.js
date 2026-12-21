@@ -298,6 +298,40 @@ function bindPngSave() {
   });
 }
 
+function highlightCodeLine(raw) {
+  const escaped = esc(raw);
+  if (!escaped) return " ";
+  if (/^\s*(\/\/|#|\*|\/\*)/.test(raw)) {
+    return `<span style="color:#6a9955">${escaped}</span>`;
+  }
+  return escaped.replace(
+    /(&quot;[^&]*?&quot;|&#39;[^&]*?&#39;|`[^`]*?`|\b(?:const|let|var|function|return|import|export|from|if|else|for|while|async|await|try|catch|class|new|type|interface|def|pub|fn|struct|impl|true|false|null|undefined)\b|\b\d+(?:\.\d+)?\b)/g,
+    (tok) => {
+      if (/^(&quot;|&#39;|`)/.test(tok)) return `<span style="color:#ce9178">${tok}</span>`;
+      if (/^\d/.test(tok)) return `<span style="color:#b5cea8">${tok}</span>`;
+      return `<span style="color:#569cd6">${tok}</span>`;
+    },
+  );
+}
+
+function bindCodeLineTap(body, file) {
+  if (body._irisLineTap) body.removeEventListener("click", body._irisLineTap);
+  const handler = (ev) => {
+    const row = ev.target.closest?.(".l[data-line]");
+    if (!row) return;
+    const lineNum = row.getAttribute("data-line");
+    const name = file?.path || file?.name || "";
+    const input = document.getElementById("text");
+    if (input && name && lineNum) {
+      const tag = `@${name}:L${lineNum} `;
+      if (!input.value.includes(tag)) input.value = `${tag}${input.value}`;
+      input.focus();
+    }
+  };
+  body._irisLineTap = handler;
+  body.addEventListener("click", handler);
+}
+
 function paintFile(file) {
   const body = document.getElementById("paneDiffBody");
   const mode = document.getElementById("paneMdMode");
@@ -334,8 +368,12 @@ function paintFile(file) {
   const lines = String(file?.text || "").split("\n").slice(0, 4000);
   body.className = "";
   body.innerHTML = `<div class="code">${lines
-    .map((line, i) => `<div class="l"><i>${i + 1}</i><span>${esc(line) || " "}</span></div>`)
+    .map(
+      (line, i) =>
+        `<div class="l" data-line="${i + 1}" title="Tap to reference line ${i + 1} in chat"><i>${i + 1}</i><span>${highlightCodeLine(line)}</span></div>`,
+    )
     .join("")}</div>`;
+  bindCodeLineTap(body, file);
 }
 
 function bindMdToggle() {

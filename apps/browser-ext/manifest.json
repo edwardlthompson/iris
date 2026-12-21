@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "Iris Browser Relay",
+  "version": "1.0.0",
+  "description": "Share the active logged-in Chrome/Edge tab context (URL, title, selection) with your local Iris host.",
+  "permissions": ["activeTab", "scripting"],
+  "host_permissions": ["http://127.0.0.1:8787/*", "ws://127.0.0.1:7842/*"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_popup": "popup.html", "default_title": "Send tab to Iris" }
+}

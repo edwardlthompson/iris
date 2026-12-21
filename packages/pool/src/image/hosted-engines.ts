@@ -11,7 +11,7 @@ export interface HostedImageSpec {
   authHeader?: "bearer" | "x-goog-api-key" | "api-key" | "x-key";
 }
 
-/** Hosted image engines for Gemini Imagen, Grok Imagine, Ideogram, Recraft, Krea, Leonardo, Adobe Firefly, and BFL FLUX. */
+/** Hosted image engines with provider-native payloads & async/URL response handling (X-007, E-001, E-002). */
 export const HOSTED_IMAGE_SPECS: readonly HostedImageSpec[] = [
   {
     id: "gemini-imagen",
@@ -88,6 +88,195 @@ export const HOSTED_IMAGE_SPECS: readonly HostedImageSpec[] = [
   },
 ];
 
+function aspectRatioLabel(width: number, height: number): string {
+  const r = width / Math.max(1, height);
+  if (r > 1.9) return "21:9";
+  if (r > 1.45) return "16:9";
+  if (r > 1.2) return "4:3";
+  if (r < 0.65) return "9:16";
+  if (r < 0.85) return "3:4";
+  return "1:1";
+}
+
+/** Build the provider-native JSON request body honoring count, size, seed, steps, cfg, and negativePrompt (E-001, E-002). */
+export function buildHostedPayload(spec: HostedImageSpec, job: ImageJob): Record<string, unknown> {
+  const count = Math.max(1, Math.min(8, job.count ?? 1));
+  const size = `${job.width}x${job.height}`;
+  const aspect = aspectRatioLabel(job.width, job.height);
+  switch (spec.id) {
+    case "gemini-imagen":
+      return {
+        instances: [{ prompt: job.prompt }],
+        parameters: {
+          sampleCount: count,
+          aspectRatio: aspect,
+          ...(job.negativePrompt ? { negativePrompt: job.negativePrompt } : {}),
+          ...(job.seed !== undefined ? { seed: job.seed } : {}),
+        },
+      };
+    case "grok-imagine":
+      return {
+        model: spec.model,
+        prompt: job.prompt,
+        n: count,
+        response_format: "b64_json",
+      };
+    case "ideogram":
+      return {
+        image_request: {
+          prompt: job.prompt,
+          model: spec.model,
+          aspect_ratio: `ASPECT_${aspect.replace(":", "_")}`,
+          num_images: count,
+          ...(job.negativePrompt ? { negative_prompt: job.negativePrompt } : {}),
+          ...(job.seed !== undefined ? { seed: job.seed } : {}),
+        },
+      };
+    case "recraft":
+      return {
+        model: spec.model,
+        prompt: job.prompt,
+        n: count,
+        size,
+        response_format: "b64_json",
+        ...(job.negativePrompt ? { negative_prompt: job.negativePrompt } : {}),
+        ...(job.transparentBg ? { background: "transparent" } : {}),
+      };
+    case "krea":
+      return {
+        prompt: job.prompt,
+        width: job.width,
+        height: job.height,
+        batch_size: count,
+        ...(job.steps !== undefined ? { steps: job.steps } : {}),
+        ...(job.seed !== undefined ? { seed: job.seed } : {}),
+        ...(job.negativePrompt ? { negative_prompt: job.negativePrompt } : {}),
+      };
+    case "leonardo":
+      return {
+        prompt: job.prompt,
+        width: job.width,
+        height: job.height,
+        num_images: count,
+        ...(job.negativePrompt ? { negative_prompt: job.negativePrompt } : {}),
+        ...(job.seed !== undefined ? { seed: job.seed } : {}),
+        ...(job.steps !== undefined ? { num_inference_steps: job.steps } : {}),
+        ...(job.cfg !== undefined ? { guidance_scale: job.cfg } : {}),
+      };
+    case "firefly":
+      return {
+        prompt: job.prompt,
+        numVariations: count,
+        size: { width: job.width, height: job.height },
+        ...(job.negativePrompt ? { negativePrompt: job.negativePrompt } : {}),
+        ...(job.seed !== undefined ? { seeds: [job.seed] } : {}),
+      };
+    case "flux-hosted":
+      return {
+        prompt: job.prompt,
+        width: job.width,
+        height: job.height,
+        ...(job.steps !== undefined ? { steps: job.steps } : {}),
+        ...(job.seed !== undefined ? { seed: job.seed } : {}),
+        ...(job.cfg !== undefined ? { guidance: job.cfg } : {}),
+        output_format: "png",
+      };
+    default:
+      return { model: spec.model, prompt: job.prompt, n: count, size, response_format: "b64_json" };
+  }
+}
+
+async function fetchUrlBytes(url: string, f: FetchLike, signal: AbortSignal): Promise<Uint8Array> {
+  const res = await f(url, { signal });
+  if (!res.ok) throw new Error(`image download HTTP ${res.status}`);
+  return new Uint8Array(await res.arrayBuffer());
+}
+
+/** Extract bytes from b64 arrays, URL arrays, or async polling responses across all 8 hosted engines. */
+async function extractHostedImages(
+  spec: HostedImageSpec,
+  json: Record<string, unknown>,
+  headers: Record<string, string>,
+  f: FetchLike,
+  signal: AbortSignal,
+): Promise<Uint8Array[]> {
+  const out: Uint8Array[] = [];
+  // 1) OpenAI / Grok / Recraft / Ideogram data[]
+  if (Array.isArray(json.data)) {
+    for (const item of json.data as Array<{ b64_json?: string; url?: string }>) {
+      if (item?.b64_json) out.push(b64ToBytes(item.b64_json));
+      else if (item?.url) out.push(await fetchUrlBytes(item.url, f, signal));
+    }
+    if (out.length) return out;
+  }
+  // 2) Gemini Imagen predictions[]
+  if (Array.isArray(json.predictions)) {
+    for (const item of json.predictions as Array<{ bytesBase64Encoded?: string }>) {
+      if (item?.bytesBase64Encoded) out.push(b64ToBytes(item.bytesBase64Encoded));
+    }
+    if (out.length) return out;
+  }
+  // 3) Adobe Firefly outputs[]
+  if (Array.isArray(json.outputs)) {
+    for (const item of json.outputs as Array<{ image?: { url?: string } }>) {
+      if (item?.image?.url) out.push(await fetchUrlBytes(item.image.url, f, signal));
+    }
+    if (out.length) return out;
+  }
+  // 4) Krea direct image_urls[] / urls[]
+  const directUrls = (json.image_urls ?? json.urls) as unknown;
+  if (Array.isArray(directUrls)) {
+    for (const u of directUrls) {
+      if (typeof u === "string") out.push(await fetchUrlBytes(u, f, signal));
+    }
+    if (out.length) return out;
+  }
+  // 5) Leonardo async polling (sdGenerationJob.generationId)
+  const leoJobId = (json.sdGenerationJob as { generationId?: string } | undefined)?.generationId;
+  if (spec.id === "leonardo" && leoJobId) {
+    const pollUrl = `${spec.endpoint}/${encodeURIComponent(leoJobId)}`;
+    for (let i = 0; i < 30; i += 1) {
+      const r = await f(pollUrl, { headers, signal });
+      if (r.ok) {
+        const d = (await r.json()) as {
+          generations_by_pk?: { status?: string; generated_images?: Array<{ url?: string }> };
+        };
+        const imgs = d.generations_by_pk?.generated_images ?? [];
+        if (imgs.length) {
+          for (const img of imgs) if (img.url) out.push(await fetchUrlBytes(img.url, f, signal));
+          return out;
+        }
+        if (d.generations_by_pk?.status === "FAILED") throw new Error("leonardo generation failed");
+      }
+      await new Promise((res) => setTimeout(res, 1500));
+    }
+  }
+  // 6) BFL FLUX async polling (polling_url or id)
+  const pollUrl =
+    typeof json.polling_url === "string"
+      ? json.polling_url
+      : spec.id === "flux-hosted" && typeof json.id === "string"
+        ? `https://api.bfl.ml/v1/get_result?id=${encodeURIComponent(json.id)}`
+        : null;
+  if (pollUrl) {
+    for (let i = 0; i < 30; i += 1) {
+      const r = await f(pollUrl, { headers, signal });
+      if (r.ok) {
+        const d = (await r.json()) as { status?: string; result?: { sample?: string } };
+        if (d.status === "Ready" && d.result?.sample) {
+          out.push(await fetchUrlBytes(d.result.sample, f, signal));
+          return out;
+        }
+        if (d.status === "Error" || d.status === "Failed") {
+          throw new Error(`${spec.id} generation failed`);
+        }
+      }
+      await new Promise((res) => setTimeout(res, 1500));
+    }
+  }
+  return out;
+}
+
 export function createHostedImageEngine(
   spec: HostedImageSpec,
   opts?: { resolveKey?: () => Promise<string | null>; fetch?: FetchLike },
@@ -102,13 +291,17 @@ export function createHostedImageEngine(
         id: spec.id,
         kind: "cloud",
         models: [spec.model],
-        ops: ["generate"],
+        ops:
+          spec.id === "firefly" || spec.id === "flux-hosted"
+            ? ["generate", "inpaint"]
+            : ["generate"],
         contentModes: ["safe"],
         dialect: "sentence",
         sizes: [
           { width: 1024, height: 1024 },
-          { width: 1280, height: 768 },
-          { width: 768, height: 1280 },
+          { width: 1344, height: 768 },
+          { width: 768, height: 1344 },
+          { width: 1536, height: 640 },
         ],
         pricePerImageUsd: spec.pricePerImageUsd,
         userMarkedUnrestricted: false,
@@ -133,13 +326,7 @@ export function createHostedImageEngine(
       else if (spec.authHeader === "x-key") headers["x-key"] = key;
       else headers.Authorization = `Bearer ${key}`;
 
-      const body =
-        spec.id === "gemini-imagen"
-          ? { instances: [{ prompt: job.prompt }], parameters: { sampleCount: 1 } }
-          : spec.id === "ideogram"
-            ? { image_request: { prompt: job.prompt, model: spec.model } }
-            : { model: spec.model, prompt: job.prompt, n: 1, response_format: "b64_json" };
-
+      const body = buildHostedPayload(spec, job);
       const started = Date.now();
       const res = await f(spec.endpoint, {
         method: "POST",
@@ -149,12 +336,7 @@ export function createHostedImageEngine(
       });
       if (!res.ok) throw new Error(`${spec.id} HTTP ${res.status}`);
       const json = (await res.json()) as Record<string, unknown>;
-      const b64 =
-        (json.data as Array<{ b64_json?: string }> | undefined)?.[0]?.b64_json ??
-        (json.predictions as Array<{ bytesBase64Encoded?: string }> | undefined)?.[0]
-          ?.bytesBase64Encoded ??
-        "";
-      const bytes = b64 ? b64ToBytes(b64) : new Uint8Array();
+      const rawImgs = await extractHostedImages(spec, json, headers, f, signal);
       onProgress({ step: 1, of: 1 });
       return {
         engineId: spec.id,
@@ -165,8 +347,8 @@ export function createHostedImageEngine(
         steps: job.steps ?? null,
         seconds: (Date.now() - started) / 1000,
         sentPrompt: job.prompt,
-        images: bytes.length ? [{ id: `${spec.id}-${started}-0`, bytes }] : [],
-        costUsd: spec.pricePerImageUsd,
+        images: rawImgs.map((bytes, i) => ({ id: `${spec.id}-${started}-${i}`, bytes })),
+        costUsd: spec.pricePerImageUsd * Math.max(1, rawImgs.length),
       };
     },
   };

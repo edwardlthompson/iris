@@ -89,5 +89,26 @@ export function createClaudeSessionsAdapter(opts: ClaudeAdapterOptions): CloudCo
       const json = (await res.json()) as SessionBody;
       return { state: mapStatus(STATUS_MAP, json.status) };
     },
+
+    async readEvents(handle: CloudRunHandle): Promise<string[]> {
+      assertHandle(handle, "claude");
+      const res = await doFetch(`${base}/v1/sessions/${encodeURIComponent(handle.id)}/events`, {
+        method: "GET",
+        headers,
+      });
+      checkResponse(res, "claude");
+      const json = (await res.json()) as {
+        data?: Array<{ type?: string; content?: Array<{ type?: string; text?: string }> }>;
+      };
+      const lines: string[] = [];
+      for (const evt of json.data ?? []) {
+        const text = (evt.content ?? [])
+          .filter((c) => c.type === "text" && typeof c.text === "string" && c.text.trim())
+          .map((c) => c.text!.trim())
+          .join("\n");
+        if (text) lines.push(text);
+      }
+      return lines;
+    },
   };
 }

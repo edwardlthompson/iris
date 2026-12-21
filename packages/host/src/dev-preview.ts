@@ -3,7 +3,9 @@
  * (`127.0.0.1`) over the authenticated Iris control channel so phone users can preview UI changes safely.
  */
 
-export const ALLOWED_DEV_PORTS = [3000, 4173, 5173, 8000, 8080, 8787] as const;
+export const ALLOWED_DEV_PORTS = [
+  3000, 3001, 4000, 4173, 4200, 5173, 5174, 8000, 8080, 8081, 8787,
+] as const;
 
 export type DevPortStatus = {
   port: number;
@@ -56,7 +58,11 @@ export async function probeDevPorts(
 }
 
 /** Fetch an allowlisted loopback dev-server page (capped at 250 KB) for the phone's sandboxed preview pane. */
-export async function fetchDevPreview(port: number, rawPath = "/"): Promise<DevPreviewResult> {
+export async function fetchDevPreview(
+  port: number,
+  rawPath = "/",
+  baseHost = "127.0.0.1",
+): Promise<DevPreviewResult> {
   const p = Number(port);
   const path = sanitizePreviewPath(rawPath);
   if (!isAllowedDevPort(p)) {
@@ -75,7 +81,8 @@ export async function fetchDevPreview(port: number, rawPath = "/"): Promise<DevP
       headers: { Accept: "text/html,application/xhtml+xml,text/plain;q=0.9" },
     });
     const text = (await res.text()).slice(0, 250_000);
-    const baseTag = `<base href="http://127.0.0.1:${p}/">`;
+    const safeHost = /^[a-z0-9.:[\]-]+$/i.test(baseHost) ? baseHost : "127.0.0.1";
+    const baseTag = `<base href="http://${safeHost}:${p}/">`;
     const html = /<head[^>]*>/i.test(text)
       ? text.replace(/<head[^>]*>/i, (m) => `${m}${baseTag}`)
       : `${baseTag}${text}`;

@@ -192,7 +192,16 @@ export async function exchangeOAuthCode(
   return { ok: true, connectorId: tpl.id, ...(expiresAt ? { expiresAt } : {}) };
 }
 
-/** Streamable HTTP + SSE MCP JSON-RPC 2.0 client. */
+const httpMcpSessions = new Map<string, string>();
+
+export {
+  discoverOAuthMetadata,
+  readMcpOAuthTokens,
+  registerDynamicClient,
+  saveMcpOAuthToken,
+} from "./connectors/mcp-http.js";
+
+/** Streamable HTTP + SSE MCP JSON-RPC 2.0 client with Mcp-Session-Id caching (B-021). */
 export async function callHttpMcp(
   endpoint: string,
   method: string,
@@ -200,15 +209,19 @@ export async function callHttpMcp(
   accessToken?: string,
   fetchFn: typeof fetch = fetch,
 ): Promise<unknown> {
+  const sid = httpMcpSessions.get(endpoint);
   const res = await fetchFn(endpoint, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       Accept: "application/json, text/event-stream",
+      ...(sid ? { "Mcp-Session-Id": sid } : {}),
       ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
     },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
   });
+  const nextSid = res.headers.get("mcp-session-id");
+  if (nextSid) httpMcpSessions.set(endpoint, nextSid);
   if (!res.ok)
     throw new Error(`HTTP MCP ${res.status}: ${await res.text().catch(() => res.statusText)}`);
   const ct = res.headers.get("content-type") || "";

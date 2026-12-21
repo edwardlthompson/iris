@@ -51,14 +51,26 @@ export function buildDeepResearchPlan(topic: string): string[] {
   ];
 }
 
-/** Export local audit/cost ledger entries as CSV or JSON. */
+/** Export local audit/cost ledger entries as CSV or JSON (reads cost-ledger.jsonl with legacy .json fallback). */
 export function exportAuditLog(format: "csv" | "json"): string {
   const dir = process.env.IRIS_HOME || join(homedir(), ".iris");
-  const ledgerFile = join(dir, "cost-ledger.json");
+  const jsonlFile = join(dir, "cost-ledger.jsonl");
+  const legacyFile = join(dir, "cost-ledger.json");
   let entries: Array<Record<string, unknown>> = [];
-  if (existsSync(ledgerFile)) {
+  if (existsSync(jsonlFile)) {
     try {
-      entries = JSON.parse(readFileSync(ledgerFile, "utf8")) as Array<Record<string, unknown>>;
+      entries = readFileSync(jsonlFile, "utf8")
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+    } catch {
+      entries = [];
+    }
+  } else if (existsSync(legacyFile)) {
+    try {
+      const parsed = JSON.parse(readFileSync(legacyFile, "utf8")) as unknown;
+      entries = Array.isArray(parsed) ? (parsed as Array<Record<string, unknown>>) : [];
     } catch {
       entries = [];
     }
@@ -66,7 +78,7 @@ export function exportAuditLog(format: "csv" | "json"): string {
   if (format === "json") return JSON.stringify(entries, null, 2);
   const header = "ts,model,costUsd,totalTokens,source";
   const rows = entries.map((e) =>
-    [e.ts ?? "", e.model ?? "", e.costUsd ?? 0, e.totalTokens ?? 0, e.source ?? ""]
+    [e.ts ?? "", e.model ?? "", e.costUsd ?? 0, e.totalTokens ?? 0, e.source ?? e.chatId ?? ""]
       .map((v) => `"${String(v).replace(/"/g, '""')}"`)
       .join(","),
   );

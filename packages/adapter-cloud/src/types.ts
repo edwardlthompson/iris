@@ -1,6 +1,14 @@
 // Shared contract for the pure-API cloud coding adapters (BUILD_PLAN #25).
 
-export type CloudVendor = "cursor" | "claude" | "antigravity";
+export type CloudVendor =
+  | "cursor"
+  | "claude"
+  | "antigravity"
+  | "copilot"
+  | "codex"
+  | "devin"
+  | "jules"
+  | "openhands";
 
 export type CloudFetch = typeof fetch;
 
@@ -30,6 +38,7 @@ export interface CloudCodingAdapter {
   readonly vendor: CloudVendor;
   launch(req: CloudLaunchRequest): Promise<CloudRunHandle>;
   status(handle: CloudRunHandle): Promise<CloudRunStatus>;
+  readEvents?(handle: CloudRunHandle): Promise<string[]>;
 }
 
 /** The vendor answered with a non-2xx status. The body is not kept, so no key or prompt leaks into logs. */

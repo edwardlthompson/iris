@@ -161,7 +161,177 @@ with open(nb_path, "w", encoding="utf-8") as f:
 print("\\n---\\n".join(summaries) if summaries else "No code cells executed.")
 `;
 
-/** Async notebook tool that also supports live Jupyter kernel execution (`action: "execute"`). */
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+
+const KERNEL_DAEMON_PY = `
+import json, sys, queue
+from jupyter_client import KernelManager
+
+km = KernelManager(kernel_name="python3")
+km.start_kernel()
+kc = km.client()
+kc.start_channels()
+kc.wait_for_ready(timeout=20)
+print(json.dumps({"ready": True}), flush=True)
+
+for line in sys.stdin:
+    line = line.strip()
+    if not line:
+        continue
+    req = json.loads(line)
+    if req.get("cmd") == "shutdown":
+        break
+    nb_path = req["nb_path"]
+    target_idx = int(req.get("target_idx", -1))
+    with open(nb_path, "r", encoding="utf-8") as f:
+        nb = json.load(f)
+    summaries = []
+    for idx, cell in enumerate(nb.get("cells", [])):
+        if cell.get("cell_type") != "code":
+            continue
+        if target_idx >= 0 and idx != target_idx:
+            continue
+        src = "".join(cell.get("source", [])) if isinstance(cell.get("source"), list) else str(cell.get("source", ""))
+        msg_id = kc.execute(src)
+        outputs = []
+        exec_count = None
+        while True:
+            msg = kc.get_iopub_msg(timeout=30)
+            if msg.get("parent_header", {}).get("msg_id") != msg_id:
+                continue
+            mtype = msg.get("msg_type")
+            content = msg.get("content", {})
+            if mtype == "execute_input":
+                exec_count = content.get("execution_count")
+            elif mtype == "stream":
+                outputs.append({"output_type": "stream", "name": content.get("name", "stdout"), "text": content.get("text", "")})
+            elif mtype in ("execute_result", "display_data"):
+                outputs.append({"output_type": mtype, "data": content.get("data", {}), "metadata": content.get("metadata", {})})
+            elif mtype == "error":
+                outputs.append({"output_type": "error", "ename": content.get("ename", "Error"), "evalue": content.get("evalue", ""), "traceback": content.get("traceback", [])})
+            elif mtype == "status" and content.get("execution_state") == "idle":
+                break
+        cell["outputs"] = outputs
+        if exec_count is not None:
+            cell["execution_count"] = exec_count
+        rendered = []
+        for o in outputs:
+            if o["output_type"] == "stream":
+                rendered.append(o["text"].rstrip())
+            elif o["output_type"] in ("execute_result", "display_data"):
+                data = o.get("data", {})
+                if "image/png" in data:
+                    rendered.append(f"[image/png base64 {len(str(data['image/png']))} chars]")
+                elif "text/html" in data:
+                    rendered.append(str(data["text/html"])[:400])
+                else:
+                    rendered.append(str(data.get("text/plain", "[rich output]")))
+            elif o["output_type"] == "error":
+                rendered.append(f"{o['ename']}: {o['evalue']}")
+        summaries.append(f"[Cell {idx}]\\n" + ("\\n".join(rendered) if rendered else "(no output)"))
+    with open(nb_path, "w", encoding="utf-8") as f:
+        json.dump(nb, f, indent=2)
+        f.write("\\n")
+    print(json.dumps({"ok": True, "summary": "\\n---\\n".join(summaries) if summaries else "No code cells executed."}), flush=True)
+
+kc.stop_channels()
+km.shutdown_kernel(now=True)
+`;
+
+interface PersistentKernelEntry {
+  proc: ChildProcessWithoutNullStreams;
+  buf: string;
+  idleTimer: ReturnType<typeof setTimeout>;
+  waiter: ((line: string) => void) | null;
+}
+const persistentKernels = new Map<string, PersistentKernelEntry>();
+const KERNEL_IDLE_MS = 5 * 60_000;
+
+/** Close and reset persistent Jupyter kernel session(s) (A-064). */
+export function resetNotebookKernel(cwd?: string): void {
+  const keys = cwd ? [cwd] : [...persistentKernels.keys()];
+  for (const k of keys) {
+    const e = persistentKernels.get(k);
+    if (!e) continue;
+    clearTimeout(e.idleTimer);
+    persistentKernels.delete(k);
+    try {
+      e.proc.stdin.write(JSON.stringify({ cmd: "shutdown" }) + "\n");
+    } catch {
+      /* ignore */
+    }
+    e.proc.kill();
+  }
+}
+
+async function execInPersistentKernel(
+  cwd: string,
+  nbAbs: string,
+  targetIdx: number,
+  pythonBin: string,
+): Promise<string> {
+  let entry = persistentKernels.get(cwd);
+  if (!entry || entry.proc.exitCode !== null) {
+    const proc = spawn(pythonBin, ["-u", "-c", KERNEL_DAEMON_PY], {
+      cwd,
+      windowsHide: true,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    const created: PersistentKernelEntry = {
+      proc,
+      buf: "",
+      waiter: null,
+      idleTimer: setTimeout(() => resetNotebookKernel(cwd), KERNEL_IDLE_MS),
+    };
+    created.idleTimer.unref?.();
+    proc.stdout.on("data", (chunk: Buffer) => {
+      created.buf += chunk.toString("utf8");
+      const nl = created.buf.indexOf("\n");
+      if (nl >= 0) {
+        const line = created.buf.slice(0, nl).trim();
+        created.buf = created.buf.slice(nl + 1);
+        const w = created.waiter;
+        created.waiter = null;
+        w?.(line);
+      }
+    });
+    proc.on("exit", () => {
+      if (persistentKernels.get(cwd) === created) persistentKernels.delete(cwd);
+    });
+    await new Promise<void>((res, rej) => {
+      const t = setTimeout(() => rej(new Error("Jupyter kernel start timeout")), 25_000);
+      created.waiter = () => {
+        clearTimeout(t);
+        res();
+      };
+      proc.once("error", (err) => {
+        clearTimeout(t);
+        rej(err);
+      });
+    });
+    persistentKernels.set(cwd, created);
+    entry = created;
+  } else {
+    clearTimeout(entry.idleTimer);
+    entry.idleTimer = setTimeout(() => resetNotebookKernel(cwd), KERNEL_IDLE_MS);
+    entry.idleTimer.unref?.();
+  }
+  return new Promise<string>((res, rej) => {
+    const t = setTimeout(() => rej(new Error("Notebook execution timed out")), 45_000);
+    entry!.waiter = (line) => {
+      clearTimeout(t);
+      try {
+        const parsed = JSON.parse(line) as { summary?: string };
+        res(String(parsed.summary || "Executed.").slice(0, 12_000));
+      } catch {
+        res(line.slice(0, 12_000));
+      }
+    };
+    entry!.proc.stdin.write(JSON.stringify({ nb_path: nbAbs, target_idx: targetIdx }) + "\n");
+  });
+}
+
+/** Async notebook tool backed by a persistent stateful Jupyter kernel per working directory (A-064). */
 export async function runNotebookToolAsync(
   input: NotebookInput,
   root = lockedRepo().path,
@@ -174,13 +344,18 @@ export async function runNotebookToolAsync(
   const idx = input.cellIndex != null ? Math.floor(Number(input.cellIndex)) : -1;
   const pythonBin = process.platform === "win32" ? "python" : "python3";
   try {
-    const { stdout, stderr } = await execFileAsync(
-      pythonBin,
-      ["-c", JUPYTER_EXEC_PY, loc.abs, String(idx)],
-      { cwd: dirname(loc.abs), timeout: 45_000, windowsHide: true },
-    );
-    return (stdout || stderr || "Executed.").trim().slice(0, 12_000);
-  } catch (err) {
-    return `Notebook execution failed: ${err instanceof Error ? err.message : String(err)}`;
+    return await execInPersistentKernel(dirname(loc.abs), loc.abs, idx, pythonBin);
+  } catch {
+    resetNotebookKernel(dirname(loc.abs));
+    try {
+      const { stdout, stderr } = await execFileAsync(
+        pythonBin,
+        ["-c", JUPYTER_EXEC_PY, loc.abs, String(idx)],
+        { cwd: dirname(loc.abs), timeout: 45_000, windowsHide: true },
+      );
+      return (stdout || stderr || "Executed.").trim().slice(0, 12_000);
+    } catch (err) {
+      return `Notebook execution failed: ${err instanceof Error ? err.message : String(err)}`;
+    }
   }
 }

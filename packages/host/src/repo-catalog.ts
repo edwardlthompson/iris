@@ -66,7 +66,6 @@ function scanParents(lock: RepoLock): string[] {
     homedir(),
     join(homedir(), "Documents", "GitHub"),
     join(homedir(), "GitHub"),
-    join(homedir(), "Argus Runner"),
     join(homedir(), "source"),
     join(homedir(), "repos"),
     join(homedir(), "projects"),

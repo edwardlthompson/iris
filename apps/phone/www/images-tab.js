@@ -85,6 +85,17 @@ const SIZES = [
 
 /** Binds the tab. send(msg) goes to the host; the returned handle() takes the host's image_* replies. */
 export function bindImagesTab({ root, send, threadId }) {
+  // Hide broken model sample images via a capturing error listener for strict CSP (X-020, D-016).
+  root?.addEventListener(
+    "error",
+    (ev) => {
+      const target = ev.target;
+      if (target && target.tagName === "IMG" && target.dataset?.sampleImg === "1") {
+        target.style.display = "none";
+      }
+    },
+    true,
+  );
   let state = null;
   let busy = false;
   let progress = null;
@@ -102,10 +113,14 @@ export function bindImagesTab({ root, send, threadId }) {
   let note = "";
   let error = "";
   let receipts = [];
+  let favsOnly = false;
+  let favSet = new Set();
+  try { favSet = new Set(JSON.parse(localStorage.getItem("iris.imgFavs") || "[]")); } catch { favSet = new Set(); }
   const revealed = new Set();
   const pictures = new Map();
   /** image id → reason string for images whose load failed on the host (so the user can retry). */
   const failed = new Map();
+  const retriedOnce = new Set();
   let recipes = [];
   // The recipe the builder sheet is drawing. Null until "New recipe" is tapped.
   let draft = null;
@@ -284,7 +299,8 @@ export function bindImagesTab({ root, send, threadId }) {
     if (comfyBtn) comfyBtn.title = comfyUp ? "ComfyUI connected (:8188)" : "ComfyUI disconnected — click to reconnect";
     $("imgWhy").textContent = note;
     $("imgErr").textContent = error;
-    const shown = filterReceipts(receipts, galleryQuery);
+    const baseShown = filterReceipts(receipts, galleryQuery);
+    const shown = favsOnly ? baseShown.filter((r) => favSet.has(r.id)) : baseShown;
     lastShown = shown;
     $("imgGalleryDelete").textContent = `Delete selected (${selected.size})`;
     $("imgGallerySelect").textContent = selecting ? "Cancel selection" : "Select";
@@ -540,13 +556,11 @@ export function bindImagesTab({ root, send, threadId }) {
     });
     paint();
   });
-  let favsOnly = false;
-  const favSet = new Set(JSON.parse(localStorage.getItem("iris.imgFavs") || "[]"));
   $("imgFavFilter")?.addEventListener("click", () => {
     favsOnly = !favsOnly;
     $("imgFavFilter").setAttribute("aria-pressed", String(favsOnly));
     $("imgFavFilter").classList.toggle("on", favsOnly);
-    paintGallery();
+    paint();
   });
   $("imgQuickRefineGo")?.addEventListener("click", () => {
     const edit = $("imgQuickRefine")?.value?.trim();
@@ -559,7 +573,7 @@ export function bindImagesTab({ root, send, threadId }) {
       send({
         type: "studio_pro_action",
         action: "video_motion",
-        prompt: finalPrompt,
+        prompt: $("imgPrompt")?.value?.trim() || edit,
         durationSec: Number($("vidDuration")?.value || 4),
         fps: Number($("vidFps")?.value || 24),
         motion: $("vidMotion")?.value || "medium",
@@ -586,6 +600,27 @@ export function bindImagesTab({ root, send, threadId }) {
     if (!p) return;
     send({ type: "studio_pro_action", action: "enhance", prompt: p, styleId: $("stStyle")?.value || undefined });
   });
+  $("stStyleStrength")?.addEventListener("input", () => {
+    const el = $("stStyleStrengthVal");
+    if (el) el.textContent = Number($("stStyleStrength").value).toFixed(2);
+  });
+  $("stPreviewPromptBtn")?.addEventListener("click", () => {
+    const rawLora = ($("stLora")?.value || "").trim();
+    const loras = [];
+    const loraRe = /<lora:([^:>]+):([0-9.]+)>/gi;
+    let lm;
+    while ((lm = loraRe.exec(rawLora)) !== null) loras.push({ name: lm[1], weight: Number(lm[2]) });
+    send({
+      type: "studio_resolve_prompt",
+      prompt: $("imgPrompt")?.value || "",
+      params: {
+        brandPalette: ($("stPalette")?.value || "").split(",").map((s) => s.trim()).filter(Boolean),
+        seamlessTile: Boolean($("stTile")?.checked),
+        loras,
+        negativePrompt: $("stNeg")?.value || "",
+      },
+    });
+  });
   $("stCanvasBtn")?.addEventListener("click", () => {
     openLiveSketchLayerCanvas({
       onGenerate: (sketchPrompt, dataUrl) => {
@@ -597,10 +632,10 @@ export function bindImagesTab({ root, send, threadId }) {
     });
   });
   $("stUpscaleBtn")?.addEventListener("click", () => {
-    showCreativeUpscaleSheet({
-      onApply: (opts) => {
-        const latest = receipts[0];
-        send({ type: "studio_pro_action", action: "upscale_creative", query: latest?.id || "", ...opts });
+    const latest = receipts[0];
+    showCreativeUpscaleSheet(latest?.id || "", {
+      onRun: (opts) => {
+        send({ type: "studio_pro_action", action: "upscale_creative", query: opts.imageId || latest?.id || "", ...opts });
       },
     });
   });
@@ -801,7 +836,7 @@ export function bindImagesTab({ root, send, threadId }) {
           if (favSet.has(r.id)) favSet.delete(r.id);
           else favSet.add(r.id);
           localStorage.setItem("iris.imgFavs", JSON.stringify([...favSet]));
-          return paintGallery();
+          return paint();
         }
         if (action === "copySettings") {
           $("imgPrompt").value = r.prompt || "";
@@ -811,8 +846,8 @@ export function bindImagesTab({ root, send, threadId }) {
           return paint();
         }
         if (action === "compare") {
-          const prev = receipts.find((x) => x.id !== r.id && thumbs.get(x.id)) || r;
-          showSplitCompareSheet(thumbs.get(prev.id) || "", thumbs.get(r.id) || "", {
+          const prev = receipts.find((x) => x.id !== r.id && pictures.get(x.id)) || r;
+          showSplitCompareSheet(pictures.get(prev.id) || "", pictures.get(r.id) || "", {
             model: r.model || r.engineId || "auto",
             seed: r.seed ?? "random",
             size: `${r.width || "?"}x${r.height || "?"}`,
@@ -1036,7 +1071,7 @@ export function bindImagesTab({ root, send, threadId }) {
         const styleNote = v.artStyle ? `<span class="imgNote">${esc(v.artStyle)}</span>` : "";
         const notes = v.notes ? `<span class="imgNote">${esc(v.notes)}</span>` : "";
         const sample = v.sampleImage
-          ? `<img src="${esc(v.sampleImage)}" alt="${esc(row.label)} sample" loading="lazy" style="width:128px;height:84px;object-fit:cover;border-radius:8px;margin:4px 0;border:1px solid var(--line,#333);" onerror="this.style.display='none'" />`
+          ? `<img data-sample-img="1" src="${esc(v.sampleImage)}" alt="${esc(row.label)} sample" loading="lazy" style="width:128px;height:84px;object-fit:cover;border-radius:8px;margin:4px 0;border:1px solid var(--line,#333);" />`
           : "";
         return `<div class="mdlRow"><b>${esc(row.label)}</b>${rank}${censorBadge}${sample}<span class="imgNote">${esc(v.detail)}</span>${v.presetText ? `<span class="imgNote">${esc(v.presetText)}</span>` : ""}${styleNote}${notes}${bar}${reason}<div class="imgRow">${button}${toggleBtn}${deleteBtn}</div></div>`;
       })
@@ -1169,14 +1204,23 @@ export function bindImagesTab({ root, send, threadId }) {
             send({ type: "image_get", id: r.id });
           }
         }
-        // Retry failed images after a short delay
-        if (failed.size > 0) {
+        // Retry each failed image at most once per session to prevent 500ms retry storms (E-042).
+        const toRetry = [...failed.keys()].filter((id) => !retriedOnce.has(id));
+        if (toRetry.length > 0) {
+          for (const id of toRetry) retriedOnce.add(id);
           setTimeout(() => {
-            for (const [id] of failed) {
+            for (const id of toRetry) {
               const r = receipts.find((x) => x.id === id);
-              if (r) send({ type: "image_get", id: r.id });
+              if (r && !pictures.has(id)) send({ type: "image_get", id: r.id });
             }
-          }, 500);
+          }, 1500);
+        }
+      } else if (msg.type === "studio_resolve_prompt_result") {
+        const prevEl = $("stPromptPreview");
+        if (prevEl) {
+          prevEl.textContent = msg.prompt
+            ? `Resolved: ${msg.prompt}${msg.negativePrompt ? `\nNeg: ${msg.negativePrompt}` : ""}`
+            : "";
         }
       } else if (msg.type === "image_data") {
         failed.delete(msg.id);

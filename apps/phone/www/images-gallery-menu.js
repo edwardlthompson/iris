@@ -87,7 +87,11 @@ export function filterReceipts(receipts, query) {
     .trim()
     .toLowerCase();
   if (!q) return list;
-  return list.filter((r) => String(r?.prompt || "").toLowerCase().includes(q));
+  return list.filter((r) =>
+    `${r?.prompt || ""} ${r?.model || ""} ${r?.engineId || ""} ${(r?.tags || []).join(" ")}`
+      .toLowerCase()
+      .includes(q),
+  );
 }
 
 /**

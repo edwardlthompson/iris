@@ -1,7 +1,10 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
 /**
- * Background subagents (A-043). A spawn_subagents call with background set starts its workers and returns at once,
- * with an id for each. The turn does not wait for them. A worker's answer is kept here until the turn asks for it
- * with subagent_status. When a worker ends, the phone gets a notice through the sink the control layer sets.
+ * Background subagents (A-035, A-043). A spawn_subagents call with background set starts its workers and returns at once,
+ * with an id for each. Completed threads persist to `$IRIS_HOME/subagents.json` so they can be inspected or resumed across turns.
  */
 
 export type BackgroundSubagent = {
@@ -23,6 +26,33 @@ const states = new Map<string, BackgroundSubagent>();
 let sink: ((state: BackgroundSubagent) => void) | null = null;
 let seq = 0;
 
+function storePath(): string {
+  const dir = process.env.IRIS_HOME || join(homedir(), ".iris");
+  mkdirSync(dir, { recursive: true });
+  return join(dir, "subagents.json");
+}
+
+function loadPersisted(): BackgroundSubagent[] {
+  const fp = storePath();
+  if (!existsSync(fp)) return [];
+  try {
+    const raw = JSON.parse(readFileSync(fp, "utf8")) as unknown;
+    return Array.isArray(raw) ? (raw as BackgroundSubagent[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function persistStates(): void {
+  if (process.env.VITEST && !process.env.IRIS_HOME) return;
+  try {
+    const merged = [...states.values()].slice(-KEEP_MAX);
+    writeFileSync(storePath(), JSON.stringify(merged, null, 2), "utf8");
+  } catch {
+    /* persistence is best-effort */
+  }
+}
+
 /** Tells the owner's phone when a background worker ends. Pass null to stop. */
 export function setSubagentDoneSink(fn: ((state: BackgroundSubagent) => void) | null): void {
   sink = fn;
@@ -42,6 +72,7 @@ function finish(state: BackgroundSubagent, status: "done" | "error", text: strin
   state.status = status;
   state.output = text.slice(0, OUTPUT_MAX);
   state.endedAt = Date.now();
+  persistStates();
   try {
     sink?.(state);
   } catch {
@@ -63,6 +94,7 @@ export function startBackgroundSubagent(role: string, work: () => Promise<string
     endedAt: null,
   };
   states.set(id, state);
+  persistStates();
   work().then(
     (text) => finish(state, "done", text),
     (err: unknown) => finish(state, "error", err instanceof Error ? err.message : String(err)),
@@ -71,5 +103,26 @@ export function startBackgroundSubagent(role: string, work: () => Promise<string
 }
 
 export function backgroundSubagentStatus(id: string): BackgroundSubagent | null {
-  return states.get(id) ?? null;
+  return states.get(id) ?? loadPersisted().find((s) => s.id === id) ?? null;
+}
+
+/** List all live and persisted subagent threads, newest first (A-035). */
+export function listSubagentThreads(): BackgroundSubagent[] {
+  const byId = new Map<string, BackgroundSubagent>();
+  for (const p of loadPersisted()) byId.set(p.id, p);
+  for (const [id, live] of states) byId.set(id, live);
+  return [...byId.values()].sort((a, b) => b.startedAt - a.startedAt).slice(0, KEEP_MAX);
+}
+
+/** Build a follow-up prompt continuing a prior subagent thread's work (A-035). */
+export function buildSubagentResumePrompt(id: string, followUp: string): string | null {
+  const prior = backgroundSubagentStatus(id);
+  if (!prior) return null;
+  return [
+    `[Resuming Subagent ${prior.id} · Role: ${prior.role}]`,
+    prior.output ? `Previous output:\n${prior.output.slice(0, 2500)}` : "",
+    `Follow-up task:\n${followUp.trim()}`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 }

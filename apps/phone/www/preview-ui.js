@@ -53,6 +53,8 @@ export function renderPreviewPane(el, state = {}, { onSelectPort, onLoadPath, on
   if (onPickElement && !window.__irisPickBound) {
     window.__irisPickBound = true;
     window.addEventListener("message", (ev) => {
+      const liveFrame = el.querySelector("iframe.uxPrevFrame");
+      if (!liveFrame || ev.source !== liveFrame.contentWindow) return;
       if (ev.data?.type === "iris_pick_el") onPickElement(ev.data);
     });
   }

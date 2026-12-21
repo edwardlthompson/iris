@@ -7,15 +7,23 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import {
+  CLOUD_PLUGIN_CATALOG,
   createAntigravityAdapter,
   createClaudeSessionsAdapter,
+  createCodexCloudAdapter,
   createCursorCloudAdapter,
+  createDevinCloudAdapter,
+  createGitHubCopilotCloudAdapter,
+  createJulesCloudAdapter,
+  createOpenHandsCloudAdapter,
   type CloudCodingAdapter,
   type CloudFetch,
+  type CloudPluginVendor,
   type CloudRunHandle,
   type CloudRunStatus,
   type CloudVendor,
 } from "@iris/adapter-cloud";
+import { deleteEncryptedLegKey, loadEncryptedLegKeys, saveEncryptedLegKey } from "./os-keychain.js";
 import { needsPhoneApproval, type ApprovalLevel } from "./approval-ladder.js";
 
 /** The settings file in the Iris home folder. The process environment is the fallback, as for the Venice key. */
@@ -32,7 +40,70 @@ export const CLOUD_CODING_LABEL: Record<CloudVendor, string> = {
   cursor: "Cursor Cloud Agent",
   claude: "Claude cloud session",
   antigravity: "Antigravity managed agent",
+  copilot: "GitHub Copilot Cloud Agent",
+  codex: "OpenAI Codex Cloud Tasks",
+  devin: "Devin Cloud API",
+  jules: "Google Jules Async Agent",
+  openhands: "OpenHands / Modal / Daytona Cloud",
 };
+
+/** List optional plug-in cloud coding agents with configured status (never returns raw key values). */
+export function listCloudPlugins(env: Record<string, string | undefined> = process.env) {
+  const vault = loadEncryptedLegKeys();
+  return CLOUD_PLUGIN_CATALOG.map((entry) => {
+    const hasKey = Boolean((vault[entry.envKey] || env[entry.envKey] || "").trim());
+    const extraValue = entry.extraEnvKey
+      ? (vault[entry.extraEnvKey] || env[entry.extraEnvKey] || "").trim()
+      : "";
+    return {
+      ...entry,
+      configured: hasKey,
+      extraConfigured: Boolean(extraValue),
+      extraValue: extraValue || entry.defaultBaseUrl,
+    };
+  });
+}
+
+export function saveCloudPluginKey(vendor: CloudPluginVendor, apiKey: string, extraUrl?: string): void {
+  const entry = CLOUD_PLUGIN_CATALOG.find((e) => e.id === vendor);
+  if (!entry) throw new Error(`Unknown cloud plugin vendor: ${vendor}`);
+  if (apiKey.trim()) saveEncryptedLegKey(entry.envKey, apiKey.trim());
+  if (entry.extraEnvKey && typeof extraUrl === "string" && extraUrl.trim()) {
+    saveEncryptedLegKey(entry.extraEnvKey, extraUrl.trim());
+  }
+}
+
+export function deleteCloudPluginKey(vendor: CloudPluginVendor): void {
+  const entry = CLOUD_PLUGIN_CATALOG.find((e) => e.id === vendor);
+  if (!entry) return;
+  deleteEncryptedLegKey(entry.envKey);
+  if (entry.extraEnvKey) deleteEncryptedLegKey(entry.extraEnvKey);
+}
+
+export function buildCloudPluginAdapter(
+  vendor: CloudPluginVendor,
+  env: Record<string, string | undefined> = process.env,
+  fetchImpl?: CloudFetch,
+): CloudCodingAdapter {
+  const vault = loadEncryptedLegKeys();
+  const get = (k: string) => (vault[k] || env[k] || "").trim();
+  const t = fetchImpl ? { fetch: fetchImpl } : {};
+  if (vendor === "copilot") {
+    return createGitHubCopilotCloudAdapter({ token: get("GITHUB_TOKEN"), ...t });
+  }
+  if (vendor === "codex") {
+    const baseUrl = get("CODEX_API_BASE") || undefined;
+    return createCodexCloudAdapter({ apiKey: get("CODEX_API_KEY"), ...(baseUrl ? { baseUrl } : {}), ...t });
+  }
+  if (vendor === "devin") {
+    return createDevinCloudAdapter({ apiKey: get("DEVIN_API_KEY"), ...t });
+  }
+  if (vendor === "jules") {
+    return createJulesCloudAdapter({ apiKey: get("JULES_API_KEY"), ...t });
+  }
+  const baseUrl = get("OPENHANDS_API_URL") || undefined;
+  return createOpenHandsCloudAdapter({ apiKey: get("OPENHANDS_API_KEY"), ...(baseUrl ? { baseUrl } : {}), ...t });
+}
 
 export const NOT_GITHUB_NOTE =
   "Cloud coding works on GitHub repos only. This repo has no GitHub origin, so nothing was sent. Push it to GitHub, or switch to Local to work on it here.";

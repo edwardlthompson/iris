@@ -153,11 +153,11 @@ export class AcpClient extends EventEmitter {
     await this.rpc.request("authenticate", { methodId });
   }
 
-  async newSession(cwd: string): Promise<string> {
+  async newSession(cwd: string, mcpServers: unknown[] = []): Promise<string> {
     this.requireInit();
     const result = (await this.rpc.request("session/new", {
       cwd,
-      mcpServers: [],
+      mcpServers,
     })) as SessionResult;
     if (!result?.sessionId) throw new Error("session/new returned no sessionId");
     this.sessionId = result.sessionId;
@@ -165,12 +165,12 @@ export class AcpClient extends EventEmitter {
     return result.sessionId;
   }
 
-  async loadSession(sessionId: string, cwd: string): Promise<void> {
+  async loadSession(sessionId: string, cwd: string, mcpServers: unknown[] = []): Promise<void> {
     this.requireInit();
     const result = (await this.rpc.request("session/load", {
       sessionId,
       cwd,
-      mcpServers: [],
+      mcpServers,
     })) as SessionResult | null;
     this.sessionId = sessionId;
     this.session = result ?? {};
@@ -180,12 +180,17 @@ export class AcpClient extends EventEmitter {
    * Branches an existing session: the agent copies its history into a new session and returns that id.
    * With `messageId`, the copy stops after that step (Antigravity 1.5.28 and newer).
    */
-  async forkSession(sessionId: string, cwd: string, messageId?: string | null): Promise<string> {
+  async forkSession(
+    sessionId: string,
+    cwd: string,
+    messageId?: string | null,
+    mcpServers: unknown[] = [],
+  ): Promise<string> {
     this.requireInit();
     const result = (await this.rpc.request("session/fork", {
       sessionId,
       cwd,
-      mcpServers: [],
+      mcpServers,
       ...(messageId ? { messageId } : {}),
     })) as SessionResult;
     if (!result?.sessionId) throw new Error("session/fork returned no sessionId");

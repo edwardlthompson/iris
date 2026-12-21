@@ -20,6 +20,12 @@ export interface CostLedgerEntry {
   effort?: string | undefined;
   /** The turn's total token report, cache included. Absent on entries written before it was kept. */
   totalTokens?: number | undefined;
+  /** Prompt-cache read tokens reported by the provider/CLI, when available. */
+  cacheReadTokens?: number | undefined;
+  /** Prompt-cache write/creation tokens reported by the provider/CLI, when available. */
+  cacheWriteTokens?: number | undefined;
+  /** Reasoning/thinking output tokens reported by the provider/CLI, when available. */
+  reasoningTokens?: number | undefined;
   /** Tool name if this entry attributes cost/usage to a specific tool call (A-103). */
   tool?: string | undefined;
 }
@@ -88,6 +94,15 @@ export function recordCostEntry(entry: CostLedgerEntry, filePath = DEFAULT_LEDGE
     ...(entry.tool ? { tool: String(entry.tool) } : {}),
     ...(Number(entry.totalTokens) > 0
       ? { totalTokens: Math.max(0, Number(entry.totalTokens)) }
+      : {}),
+    ...(Number(entry.cacheReadTokens) > 0
+      ? { cacheReadTokens: Math.max(0, Number(entry.cacheReadTokens)) }
+      : {}),
+    ...(Number(entry.cacheWriteTokens) > 0
+      ? { cacheWriteTokens: Math.max(0, Number(entry.cacheWriteTokens)) }
+      : {}),
+    ...(Number(entry.reasoningTokens) > 0
+      ? { reasoningTokens: Math.max(0, Number(entry.reasoningTokens)) }
       : {}),
     inputTokens: Math.max(0, Number(entry.inputTokens || 0)),
     outputTokens: Math.max(0, Number(entry.outputTokens || 0)),

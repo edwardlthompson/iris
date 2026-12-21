@@ -212,3 +212,35 @@ export async function undoTurnToCheckpoint(
     ? { ok: true, message: `Restored repository to pre-turn base checkpoint (${cleanId}).` }
     : { ok: false, message: `Failed to restore checkpoint ${cleanId}.` };
 }
+
+/** Delete oldest refs/iris/checkpoints/* refs beyond `keepTurns` so git metadata stays lean (A-022). */
+export async function pruneOldCheckpoints(repoRoot: string, keepTurns = 40): Promise<number> {
+  const absRoot = resolve(repoRoot);
+  const raw = await runGit(absRoot, [
+    "for-each-ref",
+    "--sort=-committerdate",
+    "--format=%(refname)",
+    "refs/iris/checkpoints/",
+  ]).catch(() => "");
+  const refs = raw
+    .split(/\r?\n/)
+    .map((r) => r.trim())
+    .filter(Boolean);
+  const seenTurns = new Set<string>();
+  const toDelete: string[] = [];
+  for (const ref of refs) {
+    const turnId = ref.replace(/^refs\/iris\/checkpoints\//, "").replace(/\/(base|green)$/, "");
+    if (seenTurns.size < keepTurns) seenTurns.add(turnId);
+    else if (!seenTurns.has(turnId)) toDelete.push(ref);
+  }
+  let deleted = 0;
+  for (const ref of toDelete) {
+    try {
+      await runGit(absRoot, ["update-ref", "-d", ref]);
+      deleted += 1;
+    } catch {
+      /* ignore individual ref failure */
+    }
+  }
+  return deleted;
+}

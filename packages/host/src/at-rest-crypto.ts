@@ -2,6 +2,7 @@ import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from "node:
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { protectWithNativeOs, unprotectWithNativeOs } from "./os-keychain-backend.js";
 
 function masterKeyPath(): string {
   const dir = process.env.IRIS_HOME || join(homedir(), ".iris");
@@ -12,11 +13,14 @@ function masterKeyPath(): string {
 function getMasterKey(): Buffer {
   const path = masterKeyPath();
   if (existsSync(path)) {
-    const hex = readFileSync(path, "utf8").trim();
-    if (/^[0-9a-f]{64}$/i.test(hex)) return Buffer.from(hex, "hex");
+    const stored = readFileSync(path, "utf8").trim();
+    const unsealed = unprotectWithNativeOs(stored) ?? stored;
+    if (/^[0-9a-f]{64}$/i.test(unsealed)) return Buffer.from(unsealed, "hex");
   }
   const key = randomBytes(32);
-  writeFileSync(path, key.toString("hex") + "\n", { encoding: "utf8", mode: 0o600 });
+  const hex = key.toString("hex");
+  const sealed = protectWithNativeOs(hex, "master-key") ?? hex;
+  writeFileSync(path, sealed + "\n", { encoding: "utf8", mode: 0o600 });
   try {
     chmodSync(path, 0o600);
   } catch {

@@ -26,6 +26,8 @@ import {
 import { notificationOptions, showDesktopPermissions } from "./desktop-permissions.js";
 import { imageNoticeBody, turnNoticeBody } from "./notify-text.js";
 import { paintSlashPreview, resolveClientSlash } from "./slash-preview.js";
+import { attachComposerAutocomplete } from "./slash-autocomplete.js";
+import { createVoiceCodingLoop } from "./voice-coding.js";
 import { branchStatus, branchTargetOf, canBranch } from "./branch-chat.js";
 import { bindImagesTab } from "./images-tab.js";
 import { glossaryHtml } from "./glossary-sheet.js";
@@ -70,6 +72,13 @@ import {
 } from "./bot-secrets-model.js";
 import { arenaResultView, arenaRunMessage } from "./arena-model.js";
 
+function esc(s) {
+  return String(s ?? "").replace(
+    /[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
+  );
+}
+
 // Goal mode (A-028): the host's last word on whether a coding turn keeps going until its check passes.
 let keepGoingOn = false;
 let autoCommitOn = false; // auto-commit of verified edits (A-055), off unless the owner turns it on
@@ -93,6 +102,8 @@ import {
   cloudModeRowValue,
   cloudPromptFields,
   loadCloudMode,
+  markFirstCloudWarningShown,
+  needsFirstCloudWarning,
   saveCloudMode,
   unreachableAction,
 } from "./cloud-mode-model.js";
@@ -100,15 +111,35 @@ import { loadCloudDailyCap, saveCloudDailyCap, stopAndSwitchNotice } from "./clo
 import {
   appendOfflineCloudTurn,
   clearSyncedOfflineTurns,
+  clearVault,
+  getVaultStatus,
   isCloudKeySyncEnabled,
   loadOfflineCloudQueue,
   loadSyncedCloudKeys,
-  saveSyncedCloudKeys,
-  sendDirectCloudChatClient,
+  runOfflineCloudChat,
+  saveKeysToVault,
   setCloudKeySyncEnabled,
 } from "./cloud-direct-chat.js";
 import { showImportSheet } from "./import-sheet.js";
 import { bindAudioTab } from "./audio-tab.js";
+import { renderGroupsSheetHtml, renderPagesSheetHtml } from "./bot-collab-ui.js";
+import { deletePromptTemplate, filterPromptLibrary, loadPromptLibrary, upsertPromptTemplate } from "./prompt-library.js";
+import { renderMeetingSheetHtml } from "./meeting-recorder.js";
+import { createWakeWordListener } from "./wake-word.js";
+import { renderSkillManagerHtml } from "./skill-manager.js";
+import { cacheThreadSnapshot, clearOfflineCache, listCachedThreads, readCachedThread } from "./offline-cache.js";
+import {
+  applyThemePreset,
+  getActiveThemePreset,
+  loadCustomThemeVars,
+  renderThemePresetsSheetHtml,
+  saveCustomThemeVars,
+} from "./theme-plugins.js";
+import {
+  renderCommitmentsHtml,
+  renderDlqAndHeldHtml,
+  renderScheduleCalendarHtml,
+} from "./schedule-ops-ui.js";
 import { isAppLockEnabled, setAppLockPin, showAppLockGate } from "./app-lock.js";
 import { listSavedHosts, removeHostProfile, saveHostProfile } from "./hosts-store.js";
 import { startQrScanner } from "./qr-pair.js";
@@ -326,28 +357,13 @@ let activeRunners = [];
 let lastTurnNotifiedAt = 0;
 // Cloud Mode: Local by default. Changes go through setCloudMode so the saved value stays in step.
 let cloudMode = loadCloudMode(localStorage);
+let lastVaultStatus = { count: Object.keys(loadSyncedCloudKeys(localStorage)).length, backedBy: "browser-storage" };
+void getVaultStatus(localStorage).then((s) => {
+  if (s && typeof s.count === "number") lastVaultStatus = s;
+});
 function setCloudMode(next) {
   cloudMode = saveCloudMode(localStorage, next);
   renderCloudMode();
-function openCloudModePicker() {
-  showCloudModeSheet(cloudMode, (next) => setCloudMode(next), false, {
-    enabled: isCloudKeySyncEnabled(localStorage),
-    keyCount: Object.keys(loadSyncedCloudKeys(localStorage)).length,
-    onToggle: () => {
-      const nextEnabled = setCloudKeySyncEnabled(localStorage, !isCloudKeySyncEnabled(localStorage));
-      if (nextEnabled && ws && ws.readyState === 1) {
-        ws.send(JSON.stringify({ type: "cloud_keys_sync" }));
-      }
-      return {
-        enabled: nextEnabled,
-        keyCount: Object.keys(loadSyncedCloudKeys(localStorage)).length,
-      };
-    },
-  });
-}
-document.getElementById("cloudPill")?.addEventListener("click", openCloudModePicker);
-document.getElementById("cloudBanner")?.addEventListener("click", openCloudModePicker);
-document.addEventListener("iris:cloud-mode", openCloudModePicker);
   renderCloudCapNotice();
   return cloudMode;
 }
@@ -369,19 +385,69 @@ function renderCloudMode() {
   }
 }
 renderCloudMode();
+function openCloudPluginsSheet(plugins = []) {
+  const rows = plugins
+    .map(
+      (p) =>
+        `<div class="card" style="padding:10px;margin:8px 0;border:1px solid var(--line,#333);border-radius:10px">
+          <b>${esc(p.label)}</b> <span class="hint">(${esc(p.gapId)}) · ${p.configured ? "Configured ✓" : "Not configured"}</span>
+          <p class="hint" style="margin:4px 0">${esc(p.docsNote)}</p>
+          <input type="password" data-cp-key="${esc(p.id)}" placeholder="${esc(p.envKey)}" style="width:100%;margin:4px 0;box-sizing:border-box" autocomplete="off" />
+          ${p.extraEnvKey ? `<input type="url" data-cp-url="${esc(p.id)}" value="${esc(p.extraValue || p.defaultBaseUrl)}" placeholder="${esc(p.extraLabel || "Base URL")}" style="width:100%;margin:4px 0;box-sizing:border-box" />` : ""}
+          <div style="display:flex;gap:8px;margin-top:6px">
+            <button type="button" class="opt on" data-cp-save="${esc(p.id)}">Save</button>
+            ${p.configured ? `<button type="button" class="opt" data-cp-del="${esc(p.id)}">Remove</button>` : ""}
+          </div>
+        </div>`,
+    )
+    .join("");
+  openSheet(
+    `<h3>Cloud Agent Plugins</h3><p class="hint">Optional remote coding APIs (encrypted in host OS keychain and mirrored to Android Keystore).</p>${rows || `<p class="hint">Connect to your PC host to manage plug-in keys.</p>`}<button type="button" class="opt" data-close="1" style="margin-top:8px">Close</button>`,
+    { key: "cloud-plugins", redraw: () => openCloudPluginsSheet(plugins) },
+  );
+  const sh = document.getElementById("sheet");
+  if (!sh) return;
+  sh.onclick = (ev) => {
+    const saveBtn = ev.target.closest("[data-cp-save]");
+    const delBtn = ev.target.closest("[data-cp-del]");
+    if (ev.target.closest("[data-close]")) return closeSheet();
+    if (saveBtn) {
+      const vendor = saveBtn.dataset.cpSave;
+      const apiKey = sh.querySelector(`[data-cp-key="${vendor}"]`)?.value?.trim() || "";
+      const extraUrl = sh.querySelector(`[data-cp-url="${vendor}"]`)?.value?.trim() || "";
+      ws?.send(JSON.stringify({ type: "cloud_plugins_save", vendor, apiKey, ...(extraUrl ? { extraUrl } : {}) }));
+    } else if (delBtn) {
+      ws?.send(JSON.stringify({ type: "cloud_plugins_delete", vendor: delBtn.dataset.cpDel }));
+    }
+  };
+}
 function openCloudModePicker() {
+  void getVaultStatus(localStorage).then((s) => {
+    if (s && typeof s.count === "number") lastVaultStatus = s;
+  });
   showCloudModeSheet(cloudMode, (next) => setCloudMode(next), false, {
     enabled: isCloudKeySyncEnabled(localStorage),
-    keyCount: Object.keys(loadSyncedCloudKeys(localStorage)).length,
+    keyCount: lastVaultStatus.count,
+    backedBy: lastVaultStatus.backedBy,
     onToggle: () => {
       const nextEnabled = setCloudKeySyncEnabled(localStorage, !isCloudKeySyncEnabled(localStorage));
       if (nextEnabled && ws && ws.readyState === 1) {
         ws.send(JSON.stringify({ type: "cloud_keys_sync" }));
+      } else if (!nextEnabled) {
+        void clearVault(localStorage).then(() => {
+          lastVaultStatus = { count: 0, backedBy: lastVaultStatus.backedBy };
+        });
       }
-      return {
-        enabled: nextEnabled,
-        keyCount: Object.keys(loadSyncedCloudKeys(localStorage)).length,
-      };
+      return { enabled: nextEnabled, keyCount: nextEnabled ? lastVaultStatus.count : 0 };
+    },
+    onClearKeys: async () => {
+      await clearVault(localStorage);
+      lastVaultStatus = { count: 0, backedBy: lastVaultStatus.backedBy };
+      return { keyCount: 0 };
+    },
+    onOpenPlugins: () => {
+      if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "cloud_plugins_list" }));
+      else openCloudPluginsSheet([]);
     },
   });
 }
@@ -552,13 +618,65 @@ function showBotSecretsSheet(msg) {
 function showBotMemorySheet(msg) {
   const botId = String(msg?.botId ?? "");
   const bot = cachedBots.find((b) => b?.id === botId);
-  const body = openSheet(botMemorySheetHtml({ botId, botName: bot?.name, lines: msg?.lines }), { key: "bot-memory" });
+  const lines = Array.isArray(msg?.lines) ? msg.lines : [];
+  const lineRows = lines
+    .map(
+      (ln, i) =>
+        `<div style="display:flex;gap:6px;align-items:center;margin:4px 0">` +
+        `<input class="uxInput" data-bm-val="${i}" value="${esc(String(ln))}" style="flex:1">` +
+        `<button type="button" class="botsBtn" data-bm-save="${i}" title="Save edit">💾</button>` +
+        `<button type="button" class="botsBtn" data-bm-del="${i}" title="Delete">🗑</button></div>`,
+    )
+    .join("");
+  const extra =
+    `<div style="margin-top:10px;border-top:1px solid var(--border,#334);padding-top:8px">` +
+    `<div style="display:flex;gap:6px;flex-wrap:wrap">` +
+    `<button type="button" class="opt uxInlineBtn" data-id-doc="SOUL.md">SOUL.md</button>` +
+    `<button type="button" class="opt uxInlineBtn" data-id-doc="USER.md">USER.md</button>` +
+    `<button type="button" class="opt uxInlineBtn" data-id-doc="IDENTITY.md">IDENTITY.md</button>` +
+    `<button type="button" class="opt uxInlineBtn" data-id-doc="DREAMS.md">DREAMS.md</button>` +
+    `<button type="button" class="opt uxInlineBtn" id="bmConsolidate">✨ Consolidate Dreams</button>` +
+    `<button type="button" class="opt uxInlineBtn" id="bmExportJson">⬇ Export JSON</button>` +
+    `</div></div>`;
+  const body = openSheet(
+    `<h3>🧠 Memory: ${esc(bot?.name || botId)}</h3>` +
+      (lineRows || `<p class="hint">No memory lines saved yet.</p>`) +
+      extra +
+      `<button type="button" class="opt" id="bmCloseBtn" style="margin-top:8px">Close</button>`,
+    { key: "bot-memory" },
+  );
+  body?.querySelector("#bmCloseBtn")?.addEventListener("click", () => closeSheet());
+  body?.querySelectorAll("[data-bm-save]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      const i = Number(btn.dataset.bmSave);
+      const inp = body.querySelector(`[data-bm-val="${i}"]`);
+      const text = inp?.value?.trim() || "";
+      if (text) ws?.send(JSON.stringify({ type: "bot_memory_update", botId, index: i, text }));
+    }),
+  );
   body?.querySelectorAll("[data-bm-del]").forEach((btn) =>
     btn.addEventListener("click", () => {
       const m = botMemoryDeleteMessage(botId, Number(btn.dataset.bmDel));
       if (m) ws?.send(JSON.stringify(m));
     }),
   );
+  body?.querySelectorAll("[data-id-doc]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      ws?.send(JSON.stringify({ type: "identity_doc_get", name: btn.dataset.idDoc }));
+    }),
+  );
+  body?.querySelector("#bmConsolidate")?.addEventListener("click", () => {
+    ws?.send(JSON.stringify({ type: "identity_dreams_consolidate", botId }));
+  });
+  body?.querySelector("#bmExportJson")?.addEventListener("click", () => {
+    const blob = new Blob([JSON.stringify({ botId, lines }, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${(bot?.name || botId).toLowerCase().replace(/[^a-z0-9]+/g, "-")}-memory.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
 }
 let cachedSchedules = [];
 
@@ -573,6 +691,93 @@ const botsTab = createBotsTab(document.getElementById("botsView"), {
   onOpenMemory: (botId) => ws?.send(JSON.stringify({ type: "bot_memory_list", botId })),
   onOpenSecrets: (botId) => ws?.send(JSON.stringify({ type: "bot_secrets_list", botId })),
   onOpenKb: (botId) => ws?.send(JSON.stringify({ type: "bot_kb_list", botId })),
+  onAudioOverview: (botId, title, summary) => {
+    setStatusMsg("Generating 2-host Audio Overview…");
+    ws?.send(JSON.stringify({ type: "bot_audio_overview", botId, title, summary }));
+  },
+  onOpenGroups: () => ws?.send(JSON.stringify({ type: "bot_groups_list" })),
+  onOpenPages: () => ws?.send(JSON.stringify({ type: "bot_pages_list" })),
+  onOpenSkills: () => {
+    skillMgrEditing = null;
+    skillMgrQuery = "";
+    paintSkillManager("Loading skills…");
+    ws?.send(JSON.stringify({ type: "skills_detailed_list" }));
+  },
+  onOpenPrompts: (onInsert) => {
+    const paint = (query = "") => {
+      const items = filterPromptLibrary(loadPromptLibrary(), query);
+      const rows = items
+        .map(
+          (p) =>
+            `<div style="border:1px solid var(--border,#334);border-radius:8px;padding:8px;margin:6px 0"><b>${esc(p.title)}</b> ` +
+            `<small>${esc((p.tags || []).join(", "))}</small>` +
+            `<div class="hint">${esc(p.text.slice(0, 120))}</div>` +
+            `<div style="display:flex;gap:6px;margin-top:4px"><button type="button" class="smBtn" data-pl-use="${esc(p.id)}">Use</button>` +
+            `<button type="button" class="smBtn" data-pl-del="${esc(p.id)}">🗑</button></div></div>`,
+        )
+        .join("");
+      const body = openSheet(
+        `<h3>💡 Prompt Library</h3>` +
+          `<input id="plSearchIn" class="uxInput" placeholder="Search prompts…" value="${esc(query)}" style="margin:6px 0">` +
+          `<div>${rows || `<p class="hint">No matching templates.</p>`}</div>` +
+          `<details style="margin-top:8px"><summary class="hint" style="cursor:pointer">+ Add template</summary>` +
+          `<input id="plNewTitle" class="uxInput" placeholder="Title" style="margin:4px 0">` +
+          `<input id="plNewTags" class="uxInput" placeholder="Tags (comma-separated)" style="margin:4px 0">` +
+          `<textarea id="plNewText" class="uxInput" rows="3" placeholder="Prompt text (supports {{var}})"></textarea>` +
+          `<button type="button" class="opt" id="plSaveBtn" style="margin-top:4px">Save Template</button></details>` +
+          `<button type="button" class="opt" id="plCloseBtn" style="margin-top:8px">Close</button>`,
+      );
+      body?.querySelector("#plCloseBtn")?.addEventListener("click", () => closeSheet());
+      body?.querySelector("#plSearchIn")?.addEventListener("change", (ev) => paint(ev.target.value));
+      body?.querySelectorAll("[data-pl-use]").forEach((b) =>
+        b.addEventListener("click", () => {
+          const hit = loadPromptLibrary().find((x) => x.id === b.dataset.plUse);
+          if (hit) {
+            onInsert?.(hit.text);
+            closeSheet();
+          }
+        }),
+      );
+      body?.querySelectorAll("[data-pl-del]").forEach((b) =>
+        b.addEventListener("click", () => {
+          deletePromptTemplate(b.dataset.plDel);
+          paint(query);
+        }),
+      );
+      body?.querySelector("#plSaveBtn")?.addEventListener("click", () => {
+        const title = body.querySelector("#plNewTitle")?.value?.trim();
+        const text = body.querySelector("#plNewText")?.value?.trim();
+        const tags = body.querySelector("#plNewTags")?.value?.trim() || "";
+        if (!title || !text) return;
+        upsertPromptTemplate({ title, tags, text });
+        paint(query);
+      });
+    };
+    paint();
+  },
+  onOpenMeeting: () => {
+    const body = openSheet(renderMeetingSheetHtml());
+    body?.querySelector("#mtgCloseBtn")?.addEventListener("click", () => closeSheet());
+    body?.querySelector("#mtgSumBtn")?.addEventListener("click", () => {
+      const title = body.querySelector("#mtgTitleIn")?.value?.trim() || "Meeting Notes";
+      const transcript = body.querySelector("#mtgTransIn")?.value || "";
+      ws?.send(JSON.stringify({ type: "meeting_summarize", title, transcript }));
+    });
+  },
+  onToggleWakeWord: () => {
+    if (!window.__irisWakeWord) {
+      window.__irisWakeWord = createWakeWordListener({
+        onWake: () => setStatusMsg('Heard "Hey Iris" — tap Call or Dictate 🎙'),
+      });
+    }
+    if (window.__irisWakeWord.isRunning()) {
+      window.__irisWakeWord.stop();
+      setStatusMsg("Wake word paused.");
+    } else {
+      const ok = window.__irisWakeWord.start();
+      setStatusMsg(ok ? 'Listening for "Hey Iris" 🎙' : "Wake word unavailable on this browser.", !ok);
+    }
+  },
   onBranchBot: (id, idx) => ws?.send(JSON.stringify({ type: "bot_branch", id, idx })),
   onExportReply: (bot, entry) => {
     const rawText = String(entry?.text || "");
@@ -1549,6 +1754,12 @@ showAppLockGate();
     paintPhotos();
   }
   if (isManual(preset)) payload.model = pickedModel;
+  else {
+    const plannerM = localStorage.getItem("iris.plannerModel") || "";
+    const executorM = localStorage.getItem("iris.executorModel") || "";
+    const pairPick = usePlan || activeMode === "plan" ? plannerM : executorM;
+    if (pairPick) payload.model = pairPick;
+  }
   const wsOpen = Boolean(ws && ws.readyState === 1);
   if (!wsOpen && (cloudMode === "cloud" || cloudMode === "auto")) {
     void (async () => {
@@ -1557,10 +1768,14 @@ showAppLockGate();
       chatItems.push({ k: "human", role: "user", program: "You", body: text, text, time: formatTurnDateTime(nowTs), ts: nowTs });
       lastChatMsg = { ...(lastChatMsg || { id: activeChatId || "unified", activeLabel: "Cloud Direct" }), items: chatItems };
       drawChat(chatItems, itemsEl, emptyEl, chatRenderOptions(lastChatMsg));
+      if (needsFirstCloudWarning(cloudMode)) {
+        markFirstCloudWarningShown();
+        setStatusMsg("First cloud run this session — billing your cloud account.");
+      }
       setRunStage("Calling cloud API directly…");
       try {
-        const res = await sendDirectCloudChatClient({
-          keys: loadSyncedCloudKeys(localStorage),
+        const res = await runOfflineCloudChat({
+          storage: localStorage,
           items: chatItems.slice(0, -1),
           prompt: text,
           preferredModel: isManual(preset) ? pickedModel : "",
@@ -1695,6 +1910,8 @@ async function reconnectAfterHostRestart() {
 
 function unpair() {
   localStorage.removeItem("iris.deviceToken");
+  void clearVault(localStorage);
+  lastVaultStatus = { count: 0, backedBy: lastVaultStatus.backedBy };
   void stopNativeLink();
   stopChatPoll();
   const old = ws;
@@ -1821,7 +2038,16 @@ function applySyncedUiSettings(settings) {
     const ts = settings["iris.textSize"];
     if (ts) document.documentElement.style.setProperty("--iris-font-scale", ts);
     const m = settings["iris.mode"];
-    if (m && getMode().mode !== m) setMode(m);
+    if (m && getMode().mode !== m) {
+      setMode(m);
+      if (m === "images") openImagesTab();
+      else if (m === "audio") openAudioTab();
+      else if (m === "bots") refreshBotsTabData();
+    } else if (m === "images" && !imagesTab) {
+      openImagesTab();
+    } else if (m === "audio" && !audioTab) {
+      openAudioTab();
+    }
   } finally {
     applyingRemoteSettings = false;
   }
@@ -1860,6 +2086,20 @@ function applyPaired(msg) {
   ws?.send(JSON.stringify({ type: "repos" }));
   ws?.send(JSON.stringify({ type: "file_index" }));
   refreshBotsTabData();
+  if (
+    getMode().mode === "images" ||
+    document.getElementById("imagesView")?.classList.contains("on") ||
+    document.getElementById("tabImages")?.classList.contains("on")
+  ) {
+    openImagesTab();
+  }
+  if (
+    getMode().mode === "audio" ||
+    document.getElementById("audioView")?.classList.contains("on") ||
+    document.getElementById("tabAudio")?.classList.contains("on")
+  ) {
+    openAudioTab();
+  }
   applySnap(msg);
 }
 
@@ -1915,8 +2155,12 @@ function bindSocket(socket) {
       }
     } else if (msg.type === "cloud_keys_synced") {
       if (isCloudKeySyncEnabled(localStorage) && msg.keys) {
-        saveSyncedCloudKeys(localStorage, msg.keys);
+        void saveKeysToVault(msg.keys, localStorage).then((st) => {
+          if (st && typeof st.count === "number") lastVaultStatus = st;
+        });
       }
+    } else if (msg.type === "cloud_plugins_list_result") {
+      openCloudPluginsSheet(msg.plugins || []);
     } else if (msg.type === "cloud_offline_synced") {
       clearSyncedOfflineTurns(localStorage, msg.ids || []);
     } else if (msg.type === "setup_result") {
@@ -1947,6 +2191,46 @@ function bindSocket(socket) {
       if (typeof msg.goal === "boolean") keepGoingOn = msg.goal;
       if (typeof msg.autoCommit === "boolean") autoCommitOn = msg.autoCommit;
       if (typeof msg.fast === "boolean") fastOn = msg.fast;
+    } else if (msg.type === "skills_detailed_result") {
+      cachedSkillsDetailed = Array.isArray(msg.skills) ? msg.skills : [];
+      if (skillMgrOpen) paintSkillManager();
+    } else if (msg.type === "skill_detail") {
+      const sk = msg.skill;
+      if (skillMgrOpen && sk) {
+        skillMgrEditing = {
+          isNew: false,
+          name: sk.slug || sk.name || "",
+          description: cachedSkillsDetailed.find((x) => x.name === (sk.slug || sk.name))?.description || "",
+          content: sk.content || "",
+        };
+        paintSkillManager();
+      }
+    } else if (msg.type === "skill_deps_result") {
+      const note = msg.ok
+        ? `Dependencies OK ✓${msg.permissions?.length ? ` · Permissions: ${msg.permissions.join(", ")}` : ""}`
+        : `Missing — bins: ${(msg.missingBins || []).join(", ") || "none"} · env: ${(msg.missingEnv || []).join(", ") || "none"}`;
+      if (skillMgrOpen) paintSkillManager(note);
+      else setStatusMsg(note, !msg.ok);
+    } else if (msg.type === "skill_security_result") {
+      const note = msg.ok
+        ? "Security scan passed ✓ (0 high-severity findings)"
+        : `Blocked: ${(msg.findings || []).map((f) => `${f.severity}:${f.id}`).join(", ")}`;
+      if (skillMgrOpen) paintSkillManager(note);
+      else setStatusMsg(note, !msg.ok);
+    } else if (msg.type === "skill_bundle_exported") {
+      if (msg.ok && msg.bundle) {
+        const blob = new Blob([JSON.stringify(msg.bundle, null, 2)], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `${msg.bundle.slug}.iris-skill.json`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        if (skillMgrOpen) paintSkillManager(`Exported ${msg.bundle.slug}.iris-skill.json ✓`);
+      }
+    } else if (msg.type === "skill_bundle_imported") {
+      if (Array.isArray(msg.skills)) cachedSkillsDetailed = msg.skills;
+      paintSkillManager(msg.ok ? `Imported "${msg.slug}" ✓` : msg.error || "Import failed");
     } else if (msg.type === "skills_result" || msg.type === "skill_saved" || msg.type === "skill_deleted") {
       if (Array.isArray(msg.skills)) {
         botsTab.setSkills(msg.skills);
@@ -2042,7 +2326,10 @@ function bindSocket(socket) {
           ws.send(JSON.stringify({ type: "file", name }));
         }
       }
-    } else if (typeof msg.type === "string" && msg.type.startsWith("image_")) {
+    } else if (
+      typeof msg.type === "string" &&
+      (msg.type.startsWith("image_") || msg.type.startsWith("studio_"))
+    ) {
       imagesTab?.handle(msg);
       // Same words in every mode: no prompt, engine or picture on the lock screen.
       if ((msg.type === "image_done" || msg.type === "image_recipe_done") && document.hidden)
@@ -2244,8 +2531,8 @@ showAppLockGate();
       const outEl = document.getElementById("sideQOut");
       if (outEl) {
         outEl.innerHTML = msg.ok
-          ? `<div class="hint" style="margin-bottom:4px">Answered by ${String(msg.model || "").replace(/^pool:/, "")}</div><div style="white-space:pre-wrap">${String(msg.answer || "")}</div>`
-          : `<div class="hint">${String(msg.error || "Failed")}</div>`;
+          ? `<div class="hint" style="margin-bottom:4px">Answered by ${esc(String(msg.model || "").replace(/^pool:/, ""))}</div><div style="white-space:pre-wrap">${esc(String(msg.answer || ""))}</div>`
+          : `<div class="hint">${esc(String(msg.error || "Failed"))}</div>`;
       } else {
         setStatusMsg(msg.answer ? `Side Q: ${msg.answer.slice(0, 90)}` : "Side Q complete.");
       }
@@ -2286,6 +2573,7 @@ showAppLockGate();
       botsTab.setModels(Array.isArray(msg.ladder) ? msg.ladder : []);
     } else if (msg.type === "bot_thread") {
       botsTab.setThread(msg.id, msg.entries, Boolean(msg.speak));
+      cacheThreadSnapshot(msg.id, msg.name || msg.id, msg.entries);
       // A thread from a request carries the reply still being written. A broadcast without it leaves that reply alone.
       if ("live" in msg) botsTab.setLive(msg.id, msg.live ?? null);
     } else if (msg.type === "bot_temp_entry") {
@@ -2807,8 +3095,8 @@ showAppLockGate();
         const rows = items
           .map(
             (m) =>
-              `<div class="setGuide" style="margin:6px 0"><b>${m.name || m.id}</b> <small>${m.type || ""}</small>` +
-              `<button type="button" class="smBtn" data-civ-lora="&lt;lora:${m.name || m.id}:0.8&gt;" style="margin-left:8px">+ Use LoRA</button></div>`,
+              `<div style="border:1px solid var(--border,#334);border-radius:8px;padding:8px;margin:6px 0"><b>${esc(m.name || m.id)}</b> <small>${esc(m.type || "")}</small>` +
+              `<button type="button" class="smBtn" data-civ-lora="&lt;lora:${esc(m.name || m.id)}:0.8&gt;" style="margin-left:8px">+ Use LoRA</button></div>`,
           )
           .join("");
         const body = openSheet(
@@ -2840,10 +3128,10 @@ showAppLockGate();
         .map(
           (t) =>
             `<div style="border:1px solid var(--border,#334);border-radius:8px;padding:8px;margin:6px 0;display:flex;justify-content:space-between;align-items:center;gap:8px">` +
-            `<div><strong>${t.title}</strong><div class="hint">${t.status}${t.owner ? ` · ${t.owner}` : ""}</div></div>` +
+            `<div><strong>${esc(t.title)}</strong><div class="hint">${esc(t.status)}${t.owner ? ` · ${esc(t.owner)}` : ""}</div></div>` +
             `<div style="display:flex;gap:4px">` +
-            (t.status === "open" ? `<button type="button" class="smBtn" data-tb-claim="${t.id}">Claim</button>` : "") +
-            (t.status !== "done" ? `<button type="button" class="smBtn" data-tb-done="${t.id}">Done</button>` : "✅") +
+            (t.status === "open" ? `<button type="button" class="smBtn" data-tb-claim="${esc(t.id)}">Claim</button>` : "") +
+            (t.status !== "done" ? `<button type="button" class="smBtn" data-tb-done="${esc(t.id)}">Done</button>` : "✅") +
             `</div></div>`,
         )
         .join("");
@@ -2871,30 +3159,258 @@ showAppLockGate();
         .map(
           (p) =>
             `<div style="border:1px solid var(--border,#334);border-radius:8px;padding:8px;margin:6px 0;display:flex;justify-content:space-between;align-items:center">` +
-            `<div><strong>${p.name}</strong> <span class="hint">v${p.version}</span></div>` +
-            `<button type="button" class="smBtn" data-pl-toggle="${p.name}" data-pl-next="${p.enabled ? "0" : "1"}">${p.enabled ? "Enabled ✓" : "Disabled"}</button>` +
+            `<div><strong>${esc(p.name)}</strong> <span class="hint">v${esc(p.version)}</span></div>` +
+            `<button type="button" class="smBtn" data-pl-toggle="${esc(p.name)}" data-pl-next="${p.enabled ? "0" : "1"}">${p.enabled ? "Enabled ✓" : "Disabled"}</button>` +
             `</div>`,
         )
         .join("");
       const body = openSheet(
         `<h3>🔌 Plugins</h3>` +
+          `<div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0">` +
+          `<button type="button" class="opt" id="plInstallBtn">+ Install JSON</button>` +
+          `<button type="button" class="opt" id="plSearchBtn">🔎 Installed Bundles</button>` +
+          `<button type="button" class="opt" id="plRegBtn">🌐 Registry URL</button></div>` +
           `<div>${rows || `<p class="hint">No plugins installed in ~/.iris/plugins yet.</p>`}</div>` +
           `<button type="button" class="opt" id="plCloseBtn" style="margin-top:8px">Close</button>`,
       );
       body?.querySelector("#plCloseBtn")?.addEventListener("click", () => closeSheet());
+      body?.querySelector("#plInstallBtn")?.addEventListener("click", () => {
+        const rawJson = window.prompt?.("Paste .iris-plugin.json or .cursor-plugin/plugin.json:");
+        if (rawJson?.trim()) ws?.send(JSON.stringify({ type: "plugin_install_json", rawJson }));
+      });
+      body?.querySelector("#plSearchBtn")?.addEventListener("click", () => {
+        ws?.send(JSON.stringify({ type: "plugin_search", query: "" }));
+      });
+      body?.querySelector("#plRegBtn")?.addEventListener("click", () => {
+        const url = window.prompt?.("Enter public HTTPS plugin registry JSON URL:");
+        if (url?.trim()) ws?.send(JSON.stringify({ type: "plugin_registry_fetch", url: url.trim() }));
+      });
       body?.querySelectorAll("[data-pl-toggle]").forEach((b) =>
         b.addEventListener("click", () =>
           ws?.send(JSON.stringify({ type: "plugin_toggle", name: b.dataset.plToggle, enabled: b.dataset.plNext === "1" })),
         ),
       );
+    } else if (msg.type === "plugin_install_result") {
+      setStatusMsg(msg.ok ? `Installed plugin ${msg.manifest?.name || ""} ✓` : msg.error || "Plugin install failed.", !msg.ok);
+      if (msg.ok) ws?.send(JSON.stringify({ type: "plugin_list" }));
+    } else if (msg.type === "plugin_search_result") {
+      const plugins = Array.isArray(msg.plugins) ? msg.plugins : [];
+      const rows = plugins
+        .map((p) => {
+          const perm = p.permissions || {};
+          return (
+            `<div style="border:1px solid var(--border,#334);border-radius:8px;padding:8px;margin:6px 0">` +
+            `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px">` +
+            `<span><b>${esc(p.name)}</b> <small>[${esc(p.format)}] v${esc(p.version)} ${p.securityOk ? "🛡 OK" : "⚠ blocked"} · risk:${esc(perm.riskLevel || "low")}</small></span>` +
+            `<button type="button" class="smBtn" data-ps-rm="${esc(p.name)}">Uninstall</button></div>` +
+            `<div class="hint">${esc(p.description || "")} · skills:${perm.skills ?? 0} hooks:${perm.hooks ?? 0} mcp:${perm.mcpServers ?? 0} · sha256:${esc(String(p.sha256 || "").slice(0, 12))}</div></div>`
+          );
+        })
+        .join("");
+      const body = openSheet(
+        `<h3>🧩 Installed Plugin Bundles (${plugins.length})</h3>` +
+          (rows || `<p class="hint">No bundles installed yet.</p>`) +
+          `<button type="button" class="opt" id="psCloseBtn" style="margin-top:8px">Close</button>`,
+      );
+      body?.querySelector("#psCloseBtn")?.addEventListener("click", () => closeSheet());
+      body?.querySelectorAll("[data-ps-rm]").forEach((b) =>
+        b.addEventListener("click", () =>
+          ws?.send(JSON.stringify({ type: "plugin_uninstall", name: b.dataset.psRm })),
+        ),
+      );
+    } else if (msg.type === "plugin_registry_result") {
+      const entries = Array.isArray(msg.entries) ? msg.entries : [];
+      const updates = Array.isArray(msg.updates) ? msg.updates : [];
+      const rows = entries
+        .map(
+          (e) =>
+            `<div style="border:1px solid var(--border,#334);border-radius:8px;padding:8px;margin:6px 0">` +
+            `<b>${esc(e.name)}</b> <small>v${esc(e.version)}</small>` +
+            `<div class="hint">${esc(e.description || "")}${e.sha256 ? ` · sha256:${esc(e.sha256.slice(0, 12))}` : ""}</div></div>`,
+        )
+        .join("");
+      const body = openSheet(
+        `<h3>🌐 Plugin Registry (${entries.length})</h3>` +
+          (msg.error ? `<p class="hint" style="color:#f87171">${esc(msg.error)}</p>` : "") +
+          (updates.length ? `<p class="hint">Updates available: ${esc(updates.map((u) => `${u.name} ${u.installed}→${u.latest}`).join(", "))}</p>` : "") +
+          (rows || `<p class="hint">No entries found.</p>`) +
+          `<button type="button" class="opt" id="prCloseBtn" style="margin-top:8px">Close</button>`,
+      );
+      body?.querySelector("#prCloseBtn")?.addEventListener("click", () => closeSheet());
+    } else if (msg.type === "push_subs_result") {
+      const subs = Array.isArray(msg.subs) ? msg.subs : [];
+      const rows = subs
+        .map(
+          (s) =>
+            `<div style="border:1px solid var(--border,#334);border-radius:8px;padding:8px;margin:6px 0;display:flex;justify-content:space-between;align-items:center;gap:6px">` +
+            `<span><b>${esc(s.label)}</b> <small>[${esc(s.provider)}]</small><div class="hint">${esc(s.endpoint)}</div></span>` +
+            `<button type="button" class="smBtn" data-push-rm="${esc(s.id)}">Remove</button></div>`,
+        )
+        .join("");
+      const body = openSheet(
+        `<h3>🔔 Self-Hosted Push Alerts</h3>` +
+          (msg.error ? `<p class="hint" style="color:#f87171">${esc(msg.error)}</p>` : "") +
+          `<div style="border:1px solid var(--border,#334);border-radius:8px;padding:8px;margin:6px 0">` +
+          `<input id="puLblIn" class="uxInput" placeholder="Label (e.g. Pixel ntfy)" style="display:block;width:100%;box-sizing:border-box;margin:4px 0">` +
+          `<select id="puProvIn" class="uxInput" style="display:block;width:100%;box-sizing:border-box;margin:4px 0"><option value="ntfy">ntfy</option><option value="unifiedpush">UnifiedPush</option><option value="webpush">WebPush Relay</option></select>` +
+          `<input id="puUrlIn" class="uxInput" placeholder="https://ntfy.sh/your-topic" style="display:block;width:100%;box-sizing:border-box;margin:4px 0">` +
+          `<input id="puTokIn" type="password" class="uxInput" placeholder="Optional Bearer token" style="display:block;width:100%;box-sizing:border-box;margin:4px 0">` +
+          `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">` +
+          `<button type="button" class="opt" id="puSaveBtn">+ Save Endpoint</button>` +
+          `<button type="button" class="opt" id="puTestBtn">Send Test Alert</button></div></div>` +
+          `<div>${rows || `<p class="hint">No push endpoints configured yet.</p>`}</div>` +
+          `<button type="button" class="opt" id="puCloseBtn" style="margin-top:8px">Close</button>`,
+      );
+      body?.querySelector("#puCloseBtn")?.addEventListener("click", () => closeSheet());
+      body?.querySelector("#puSaveBtn")?.addEventListener("click", () => {
+        const endpoint = body.querySelector("#puUrlIn")?.value?.trim();
+        if (!endpoint) return;
+        ws?.send(
+          JSON.stringify({
+            type: "push_sub_save",
+            label: body.querySelector("#puLblIn")?.value?.trim() || "Push Endpoint",
+            provider: body.querySelector("#puProvIn")?.value || "ntfy",
+            endpoint,
+            authToken: body.querySelector("#puTokIn")?.value || "",
+          }),
+        );
+      });
+      body?.querySelector("#puTestBtn")?.addEventListener("click", () => {
+        ws?.send(JSON.stringify({ type: "push_sub_test" }));
+      });
+      body?.querySelectorAll("[data-push-rm]").forEach((b) =>
+        b.addEventListener("click", () =>
+          ws?.send(JSON.stringify({ type: "push_sub_delete", id: b.dataset.pushRm })),
+        ),
+      );
+    } else if (msg.type === "push_test_result") {
+      setStatusMsg(`Push test: ${msg.sent || 0} sent, ${msg.failed || 0} failed`, (msg.failed || 0) > 0);
+    } else if (msg.type === "schedule_calendar_result") {
+      const body = openSheet(renderScheduleCalendarHtml(msg.report, msg.held, msg.dlqCount));
+      body?.querySelector("#calCloseBtn")?.addEventListener("click", () => closeSheet());
+      body?.querySelector("#calSnoozeAllBtn")?.addEventListener("click", () => {
+        ws?.send(JSON.stringify({ type: "schedule_snooze", minutes: 60 }));
+      });
+      body?.querySelector("#calDlqBtn")?.addEventListener("click", () => {
+        ws?.send(JSON.stringify({ type: "routine_dlq_list" }));
+      });
+      body?.querySelector("#calDigestBtn")?.addEventListener("click", () => {
+        ws?.send(JSON.stringify({ type: "rollup_digest_get", kind: "evening" }));
+      });
+      body?.querySelectorAll("[data-cal-resume]").forEach((b) =>
+        b.addEventListener("click", () =>
+          ws?.send(JSON.stringify({ type: "schedule_resume_held", id: b.dataset.calResume })),
+        ),
+      );
+    } else if (msg.type === "commitments_result") {
+      const body = openSheet(renderCommitmentsHtml(msg.items));
+      body?.querySelector("#cmCloseBtn")?.addEventListener("click", () => closeSheet());
+      body?.querySelector("#cmAddBtn")?.addEventListener("click", () => {
+        const text = body.querySelector("#cmIn")?.value?.trim();
+        if (text) ws?.send(JSON.stringify({ type: "commitment_extract", text }));
+      });
+      body?.querySelectorAll("[data-cm-done]").forEach((b) =>
+        b.addEventListener("click", () =>
+          ws?.send(JSON.stringify({ type: "commitment_done", id: b.dataset.cmDone })),
+        ),
+      );
+    } else if (msg.type === "routine_dlq_result") {
+      const body = openSheet(renderDlqAndHeldHtml(msg.items, msg.held));
+      body?.querySelector("#dhCloseBtn")?.addEventListener("click", () => closeSheet());
+      body?.querySelectorAll("[data-dh-resume]").forEach((b) =>
+        b.addEventListener("click", () =>
+          ws?.send(JSON.stringify({ type: "schedule_resume_held", id: b.dataset.dhResume })),
+        ),
+      );
+      body?.querySelectorAll("[data-dlq-pop]").forEach((b) =>
+        b.addEventListener("click", () =>
+          ws?.send(JSON.stringify({ type: "routine_dlq_pop", id: b.dataset.dlqPop })),
+        ),
+      );
+    } else if (msg.type === "rollup_digest_result") {
+      const body = openSheet(
+        `<h3>📰 Rollup Digest</h3><pre style="white-space:pre-wrap;font-size:12px;max-height:55vh;overflow:auto">${esc(msg.digest?.markdown || "")}</pre>` +
+          `<button type="button" class="opt" id="rdCloseBtn" style="margin-top:8px">Close</button>`,
+      );
+      body?.querySelector("#rdCloseBtn")?.addEventListener("click", () => closeSheet());
+    } else if (msg.type === "schedule_snoozed") {
+      setStatusMsg(`Snoozed ${msg.count || 0} schedule(s) for 1h ✓`);
+    } else if (msg.type === "schedule_muted") {
+      setStatusMsg(`${msg.muted ? "Muted" : "Unmuted"} ${msg.count || 0} schedule(s) ✓`);
+    } else if (msg.type === "schedule_dry_run_result" || msg.type === "schedule_resume_result") {
+      setStatusMsg(msg.text || "Done", !msg.ok);
+    } else if (msg.type === "first_run_probe_result") {
+      const checks = Array.isArray(msg.checks) ? msg.checks : [];
+      const rows = checks
+        .map(
+          (c) =>
+            `<div style="border:1px solid var(--border,#334);border-radius:8px;padding:8px;margin:6px 0">` +
+            `<b>${c.ok ? "✅" : "⚠️"} ${esc(c.label)}</b> <small class="hint">${esc(c.detail)}</small>` +
+            (!c.ok && c.fix ? `<div class="hint" style="margin-top:3px">${esc(c.fix)}</div>` : "") +
+            `</div>`,
+        )
+        .join("");
+      const body = openSheet(
+        `<h3>🩺 First-Run Doctor</h3>` +
+          `<div style="max-height:55vh;overflow:auto">${rows}</div>` +
+          `<button type="button" class="opt" id="frdCloseBtn" style="margin-top:8px">Close</button>`,
+      );
+      body?.querySelector("#frdCloseBtn")?.addEventListener("click", () => closeSheet());
+    } else if (msg.type === "device_scopes_result") {
+      const scopes = Array.isArray(msg.scopes) ? msg.scopes : [];
+      const rows = scopes
+        .map(
+          (d) =>
+            `<div style="border:1px solid var(--border,#334);border-radius:8px;padding:8px;margin:6px 0;display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap">` +
+            `<span><b>${esc(d.label || d.deviceId)}</b> <small>[${esc(d.role)}]</small></span>` +
+            `<select class="uxInput" data-ds-role="${esc(d.deviceId)}" data-ds-lbl="${esc(d.label || d.deviceId)}">` +
+            ["viewer", "approver", "executor", "admin"].map((r) => `<option value="${r}"${d.role === r ? " selected" : ""}>${r}</option>`).join("") +
+            `</select></div>`,
+        )
+        .join("");
+      const body = openSheet(
+        `<h3>🔐 Device Scopes</h3>` +
+          `<div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0">` +
+          `<input id="dsIdIn" class="uxInput" placeholder="Device ID" style="flex:1;min-width:120px">` +
+          `<select id="dsRoleIn" class="uxInput"><option>viewer</option><option>approver</option><option>executor</option><option selected>admin</option></select>` +
+          `<button type="button" class="opt" id="dsAddBtn">Set</button></div>` +
+          `<div>${rows || `<p class="hint">No explicit device scopes configured (existing devices default to admin).</p>`}</div>` +
+          `<button type="button" class="opt" id="dsCloseBtn" style="margin-top:8px">Close</button>`,
+      );
+      body?.querySelector("#dsCloseBtn")?.addEventListener("click", () => closeSheet());
+      body?.querySelector("#dsAddBtn")?.addEventListener("click", () => {
+        const deviceId = body.querySelector("#dsIdIn")?.value?.trim();
+        const role = body.querySelector("#dsRoleIn")?.value || "viewer";
+        if (deviceId) ws?.send(JSON.stringify({ type: "device_scope_set", deviceId, role, label: deviceId }));
+      });
+      body?.querySelectorAll("[data-ds-role]").forEach((sel) =>
+        sel.addEventListener("change", () =>
+          ws?.send(JSON.stringify({ type: "device_scope_set", deviceId: sel.dataset.dsRole, role: sel.value, label: sel.dataset.dsLbl })),
+        ),
+      );
+    } else if (msg.type === "backup_exported") {
+      const a = msg.archive;
+      const json = JSON.stringify(a || {});
+      const blob = new Blob([json], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `iris-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 5_000);
+      setStatusMsg(`Backup exported (${a?.fileCount || 0} files) ✓`);
+    } else if (msg.type === "backup_restored") {
+      setStatusMsg(msg.ok ? `Backup restored (${msg.restored || 0} files) ✓` : msg.error || "Restore failed.", !msg.ok);
+    } else if (msg.type === "sync_state_result" || msg.type === "sync_state_updated") {
+      if (msg.state?.themePreset) applyThemePreset(msg.state.themePreset);
     } else if (msg.type === "custom_modes_result") {
       const modes = Array.isArray(msg.modes) ? msg.modes : [];
       const rows = modes
         .map(
           (m) =>
             `<div style="border:1px solid var(--border,#334);border-radius:8px;padding:8px;margin:6px 0;display:flex;justify-content:space-between;align-items:center">` +
-            `<div><strong>${m.name}</strong><div class="hint">${(m.allowedTools || []).join(", ") || "All tools"}</div></div>` +
-            `<button type="button" class="smBtn" data-cm-del="${m.id}">🗑</button></div>`,
+            `<div><strong>${esc(m.name)}</strong><div class="hint">${esc((m.allowedTools || []).join(", ") || "All tools")}</div></div>` +
+            `<button type="button" class="smBtn" data-cm-del="${esc(m.id)}">🗑</button></div>`,
         )
         .join("");
       const body = openSheet(
@@ -2991,8 +3507,103 @@ showAppLockGate();
       } else {
         setStatusMsg(msg.error || "Import failed", true);
       }
-    } else if (msg.type === "audio_generated" || msg.type === "voice_list_result") {
+    } else if (msg.type === "audio_generated" || msg.type === "voice_list_result" || msg.type === "voice_engines_result") {
       audioTab?.onMessage(msg);
+    } else if (msg.type === "bot_groups" || msg.type === "bot_group_thread") {
+      const groups = msg.type === "bot_groups" ? msg.groups || [] : window.__irisGroups || [];
+      window.__irisGroups = groups;
+      const activeId = msg.groupId || groups[0]?.id || "";
+      const messages = msg.type === "bot_group_thread" ? msg.messages || [] : [];
+      const body = openSheet(
+        renderGroupsSheetHtml({ groups, bots: cachedBots, activeGroupId: activeId, messages }),
+      );
+      body?.querySelector("#grpCloseBtn")?.addEventListener("click", () => closeSheet());
+      body?.querySelector("#grpPick")?.addEventListener("change", (ev) => {
+        ws?.send(JSON.stringify({ type: "bot_group_messages", groupId: ev.target.value }));
+      });
+      body?.querySelector("#grpSendBtn")?.addEventListener("click", () => {
+        const gid = body.querySelector("#grpPick")?.value || activeId;
+        const text = body.querySelector("#grpMsgIn")?.value?.trim();
+        if (gid && text) ws?.send(JSON.stringify({ type: "bot_group_send", groupId: gid, text }));
+      });
+      body?.querySelector("#grpCreateBtn")?.addEventListener("click", () => {
+        const name = body.querySelector("#grpNewName")?.value?.trim();
+        const botIds = [...body.querySelectorAll("[data-grp-bot]:checked")].map((x) => x.dataset.grpBot);
+        if (name && botIds.length) ws?.send(JSON.stringify({ type: "bot_group_save", name, botIds }));
+      });
+    } else if (msg.type === "bot_pages" || msg.type === "bot_page") {
+      const pages = msg.pages || window.__irisPages || [];
+      window.__irisPages = pages;
+      const body = openSheet(renderPagesSheetHtml({ pages, activePage: msg.page || null }));
+      body?.querySelector("#pageCloseBtn")?.addEventListener("click", () => closeSheet());
+      body?.querySelectorAll("[data-page-open]").forEach((b) =>
+        b.addEventListener("click", () => {
+          ws?.send(JSON.stringify({ type: "bot_page_read", slug: b.dataset.pageOpen }));
+        }),
+      );
+      body?.querySelector("#pageSaveBtn")?.addEventListener("click", () => {
+        const slug = body.querySelector("#pageSlugIn")?.value?.trim();
+        const content = body.querySelector("#pageBodyIn")?.value || "";
+        if (slug) {
+          ws?.send(JSON.stringify({ type: "bot_page_write", slug, content }));
+          setStatusMsg(`Saved page ${slug} ✓`);
+        }
+      });
+    } else if (msg.type === "meeting_summary_result") {
+      const body = openSheet(
+        renderMeetingSheetHtml({ title: msg.title, markdown: msg.markdown }),
+      );
+      body?.querySelector("#mtgCloseBtn")?.addEventListener("click", () => closeSheet());
+      body?.querySelector("#mtgSumBtn")?.addEventListener("click", () => {
+        ws?.send(
+          JSON.stringify({
+            type: "meeting_summarize",
+            title: body.querySelector("#mtgTitleIn")?.value?.trim() || "Meeting Notes",
+            transcript: body.querySelector("#mtgTransIn")?.value || "",
+          }),
+        );
+      });
+    } else if (msg.type === "identity_doc_result") {
+      const docName = String(msg.name || "SOUL.md");
+      const body = openSheet(
+        `<h3>📄 ${esc(docName)}</h3>` +
+          `<textarea id="idDocText" class="uxInput" rows="12" style="font-family:monospace;font-size:12px">${esc(msg.content || "")}</textarea>` +
+          `<div style="display:flex;gap:8px;margin-top:8px"><button type="button" class="opt" id="idDocSave">Save</button>` +
+          `<button type="button" class="opt" id="idDocClose">Close</button></div>`,
+      );
+      body?.querySelector("#idDocClose")?.addEventListener("click", () => closeSheet());
+      body?.querySelector("#idDocSave")?.addEventListener("click", () => {
+        ws?.send(JSON.stringify({ type: "identity_doc_save", name: docName, content: body.querySelector("#idDocText")?.value || "" }));
+        setStatusMsg(`Saved ${docName} ✓`);
+        closeSheet();
+      });
+    } else if (msg.type === "bot_audio_overview_result") {
+      const src = msg.base64 ? `data:${esc(msg.mimeType || "audio/wav")};base64,${msg.base64}` : "";
+      const body = openSheet(
+        `<h3>🎙 Audio Overview</h3>` +
+          `<p class="hint">Engine: ${esc(msg.engine || "tts")}</p>` +
+          (src
+            ? `<audio controls src="${src}" style="width:100%;margin:8px 0"></audio>` +
+              `<a class="opt" href="${src}" download="audio-overview.wav">⬇ Download WAV</a>`
+            : "") +
+          `<pre style="white-space:pre-wrap;font-size:12px;max-height:40vh;overflow:auto;margin-top:8px">${esc(msg.script || "")}</pre>` +
+          `<button type="button" class="opt" id="aoClose" style="margin-top:8px">Close</button>`,
+      );
+      body?.querySelector("#aoClose")?.addEventListener("click", () => closeSheet());
+    } else if (msg.type === "bot_global_search_result") {
+      const hits = Array.isArray(msg.hits) ? msg.hits : [];
+      const rows = hits
+        .map(
+          (h) =>
+            `<div style="border:1px solid var(--border,#334);border-radius:8px;padding:8px;margin:6px 0"><b>${esc(h.title)}</b> <small>[${esc(h.kind)}]</small><div class="hint">${esc(h.snippet || "")}</div></div>`,
+        )
+        .join("");
+      const body = openSheet(
+        `<h3>🔎 Global Bot Search</h3>` +
+          (rows || `<p class="hint">No matching entries found.</p>`) +
+          `<button type="button" class="opt" id="gsClose">Close</button>`,
+      );
+      body?.querySelector("#gsClose")?.addEventListener("click", () => closeSheet());
     } else if (msg.type === "mcp_tools_result") {
       const body = openSheet(
         `<h3>🔌 MCP Tools (Lazy-Loaded)</h3>` +
@@ -3011,7 +3622,7 @@ showAppLockGate();
       body?.querySelector("#mcpOAuthStart")?.addEventListener("click", () => {
         const id = body.querySelector("#mcpOAuthConn")?.value || "gmail";
         const clientId = body.querySelector("#mcpOAuthClient")?.value || "iris-client";
-        ws?.send(JSON.stringify({ type: "connector_auth_url", id, clientId, redirectUri: "http://127.0.0.1:7842/oauth/cb" }));
+        ws?.send(JSON.stringify({ type: "connector_auth_url", id, clientId, redirectUri: "http://127.0.0.1:8787/oauth/cb" }));
       });
       body?.querySelector("#mcpOAuthEx")?.addEventListener("click", () => {
         const id = body.querySelector("#mcpOAuthConn")?.value || "gmail";
@@ -3059,6 +3670,132 @@ showAppLockGate();
         }),
       );
       body?.querySelector("#irClose")?.addEventListener("click", () => closeSheet());
+    } else if (msg.type === "shell_history_result") {
+      const rows = (Array.isArray(msg.entries) ? msg.entries : [])
+        .map(
+          (e) =>
+            `<div style="border:1px solid var(--border,#334);border-radius:8px;padding:8px;margin:6px 0">` +
+            `<code>${esc(e.command || "")}</code> <span class="hint">${e.ok ? "✓" : "✗"}</span></div>`,
+        )
+        .join("");
+      const body = openSheet(
+        `<h3>🐚 Shell History</h3><div>${rows || `<p class="hint">No shell commands recorded yet.</p>`}</div>` +
+          `<button type="button" class="opt" id="shHistClose" style="margin-top:8px">Close</button>`,
+      );
+      body?.querySelector("#shHistClose")?.addEventListener("click", () => closeSheet());
+    } else if (msg.type === "worktrees_result") {
+      const rows = (Array.isArray(msg.worktrees) ? msg.worktrees : [])
+        .map(
+          (w) =>
+            `<div style="border:1px solid var(--border,#334);border-radius:8px;padding:8px;margin:6px 0">` +
+            `<strong>${esc(w.branch || "detached")}</strong><div class="hint">${esc(w.path || "")}</div></div>`,
+        )
+        .join("");
+      const body = openSheet(
+        `<h3>🌿 Git Worktrees</h3><div>${rows || `<p class="hint">No worktrees found.</p>`}</div>` +
+          `<div style="display:flex;gap:8px;margin-top:8px">` +
+          `<button type="button" class="opt" id="wtPruneBtn">Prune stale</button>` +
+          `<button type="button" class="opt" id="wtCloseBtn">Close</button></div>`,
+      );
+      body?.querySelector("#wtPruneBtn")?.addEventListener("click", () => ws?.send(JSON.stringify({ type: "worktrees_prune" })));
+      body?.querySelector("#wtCloseBtn")?.addEventListener("click", () => closeSheet());
+    } else if (msg.type === "traces_result") {
+      const rows = (Array.isArray(msg.traces) ? msg.traces : [])
+        .map(
+          (t) =>
+            `<div style="border:1px solid var(--border,#334);border-radius:8px;padding:8px;margin:6px 0">` +
+            `<strong>${esc(t.name || "span")}</strong> <span class="hint">${Math.round(Number(t.durationMs || 0))}ms</span></div>`,
+        )
+        .join("");
+      const body = openSheet(
+        `<h3>📈 Execution Traces (OTel)</h3><div>${rows || `<p class="hint">No trace spans recorded yet.</p>`}</div>` +
+          `<button type="button" class="opt" id="trCloseBtn" style="margin-top:8px">Close</button>`,
+      );
+      body?.querySelector("#trCloseBtn")?.addEventListener("click", () => closeSheet());
+    } else if (msg.type === "eval_regression_result") {
+      const rows = (Array.isArray(msg.models) ? msg.models : [])
+        .map(
+          (m) =>
+            `<div style="border:1px solid var(--border,#334);border-radius:8px;padding:8px;margin:6px 0">` +
+            `<strong>${esc(m.model)}</strong> · ${esc(m.passRate)}% pass (${esc(m.runs)} runs) · $${esc(m.avgCostUsd)} avg</div>`,
+        )
+        .join("");
+      const body = openSheet(
+        `<h3>🧪 Eval Regressions</h3><div>${rows || `<p class="hint">No eval history recorded yet.</p>`}</div>` +
+          `<button type="button" class="opt" id="evCloseBtn" style="margin-top:8px">Close</button>`,
+      );
+      body?.querySelector("#evCloseBtn")?.addEventListener("click", () => closeSheet());
+    } else if (msg.type === "goal_run_result") {
+      const rows = (Array.isArray(msg.runs) ? msg.runs : [])
+        .map(
+          (g) =>
+            `<div style="border:1px solid var(--border,#334);border-radius:8px;padding:8px;margin:6px 0">` +
+            `<strong>${esc(g.objective)}</strong><div class="hint">${esc(g.status)} · pass ${esc(g.passCount)}/${esc(g.maxPasses)} · $${esc(g.spentUsd)}/$${esc(g.budgetUsd)}</div></div>`,
+        )
+        .join("");
+      const body = openSheet(
+        `<h3>🎯 Goal Runs</h3><div>${rows || `<p class="hint">No goal runs yet. Try /goal &lt;objective&gt;.</p>`}</div>` +
+          `<button type="button" class="opt" id="glCloseBtn" style="margin-top:8px">Close</button>`,
+      );
+      body?.querySelector("#glCloseBtn")?.addEventListener("click", () => closeSheet());
+    } else if (msg.type === "loop_result") {
+      const rows = (Array.isArray(msg.jobs) ? msg.jobs : [])
+        .map(
+          (j) =>
+            `<div class="uxSplitRow" style="border:1px solid var(--border,#334);border-radius:8px;padding:8px;margin:6px 0">` +
+            `<div><code>${esc(j.command)}</code><div class="hint">every ${Math.round(j.intervalMs / 1000)}s · runs: ${esc(j.runs)}</div></div>` +
+            `<button type="button" class="smBtn" data-loop-stop="${esc(j.id)}">Stop</button></div>`,
+        )
+        .join("");
+      const body = openSheet(
+        `<h3>🔁 Active Loops</h3><div>${rows || `<p class="hint">No loops active. Try /loop 60s &lt;cmd&gt;.</p>`}</div>` +
+          `<button type="button" class="opt" id="lpCloseBtn" style="margin-top:8px">Close</button>`,
+      );
+      body?.querySelectorAll("[data-loop-stop]").forEach((b) =>
+        b.addEventListener("click", () => ws?.send(JSON.stringify({ type: "loop_stop", id: b.dataset.loopStop }))),
+      );
+      body?.querySelector("#lpCloseBtn")?.addEventListener("click", () => closeSheet());
+    } else if (msg.type === "workspace_packages_result") {
+      const rows = (Array.isArray(msg.packages) ? msg.packages : [])
+        .map(
+          (p) =>
+            `<div style="border:1px solid var(--border,#334);border-radius:8px;padding:8px;margin:6px 0">` +
+            `<strong>${esc(p.name)}</strong> <span class="hint">${p.hasTestScript ? "has tests" : "no test script"}</span></div>`,
+        )
+        .join("");
+      const body = openSheet(
+        `<h3>📦 Workspace Packages</h3><div>${rows || `<p class="hint">No monorepo packages found.</p>`}</div>` +
+          `<button type="button" class="opt" id="wpCloseBtn" style="margin-top:8px">Close</button>`,
+      );
+      body?.querySelector("#wpCloseBtn")?.addEventListener("click", () => closeSheet());
+    } else if (msg.type === "subagents_result") {
+      const rows = (Array.isArray(msg.threads) ? msg.threads : [])
+        .map(
+          (s) =>
+            `<div style="border:1px solid var(--border,#334);border-radius:8px;padding:8px;margin:6px 0">` +
+            `<strong>${esc(s.id)} · ${esc(s.role)}</strong> <span class="hint">${esc(s.status)}</span>` +
+            `<div class="hint" style="margin-top:4px">${esc(String(s.output || "").slice(0, 180))}</div></div>`,
+        )
+        .join("");
+      const body = openSheet(
+        `<h3>🧵 Subagent Threads</h3><div>${rows || `<p class="hint">No persisted subagent threads yet.</p>`}</div>` +
+          `<button type="button" class="opt" id="saCloseBtn" style="margin-top:8px">Close</button>`,
+      );
+      body?.querySelector("#saCloseBtn")?.addEventListener("click", () => closeSheet());
+    } else if (msg.type === "statusline_result") {
+      const text = String(msg.text || "(empty)");
+      setStatusMsg(text);
+      const body = openSheet(
+        `<h3>📊 Statusline</h3>` +
+          `<pre style="white-space:pre-wrap;padding:10px;border:1px solid var(--border,#334);border-radius:8px;font-family:monospace">${esc(text)}</pre>` +
+          `<div style="display:flex;gap:8px;margin-top:8px">` +
+          `<button type="button" class="opt" id="slCopyBtn">Copy</button>` +
+          `<button type="button" class="opt" id="slCloseBtn">Close</button></div>`,
+      );
+      body?.querySelector("#slCopyBtn")?.addEventListener("click", () => {
+        void navigator.clipboard?.writeText(text);
+      });
+      body?.querySelector("#slCloseBtn")?.addEventListener("click", () => closeSheet());
     } else if (msg.type === "schedule_history_result") {
       showScheduleHistorySheet(msg.entries || [], {
         schedules: cachedSchedules,
@@ -3083,13 +3820,13 @@ showAppLockGate();
         .map(
           (it) =>
             `<div style="border:1px solid var(--border,#334);border-radius:8px;padding:8px;margin:6px 0">` +
-            `<div style="display:flex;justify-content:space-between;align-items:center"><strong>${it.title}</strong>` +
-            `<button type="button" class="botsBtn" data-kb-del="${it.id}">🗑</button></div>` +
-            `<div class="hint">${String(it.text || "").slice(0, 140)}</div></div>`,
+            `<div style="display:flex;justify-content:space-between;align-items:center"><strong>${esc(it.title)}</strong>` +
+            `<button type="button" class="botsBtn" data-kb-del="${esc(it.id)}">🗑</button></div>` +
+            `<div class="hint">${esc(String(it.text || "").slice(0, 140))}</div></div>`,
         )
         .join("");
       const body = openSheet(
-        `<h3>📚 Knowledge Base: ${botName}</h3>` +
+        `<h3>📚 Knowledge Base: ${esc(botName)}</h3>` +
           `<input id="kbTitleIn" class="uxInput" placeholder="Title (e.g. Q4 Report)" style="margin:6px 0">` +
           `<textarea id="kbTextIn" class="uxInput" rows="3" placeholder="Paste knowledge text or notes…"></textarea>` +
           `<div style="display:flex;gap:8px;margin:8px 0"><button type="button" class="opt" id="kbAddBtn">+ Add to KB</button>` +
@@ -3332,6 +4069,124 @@ function applyTheme(id) {
   setStatusMsg(`Theme · ${THEMES[id].label}`);
 }
 
+try {
+  applyThemePreset(getActiveThemePreset());
+} catch {
+  /* ignore */
+}
+
+// Receive shared URLs/text/files from the Android share sheet (D-011).
+window.addEventListener("iris-share", (ev) => {
+  const d = ev.detail || {};
+  const shared = String(d.text || d.uri || "").trim();
+  if (!shared) return;
+  const body = openSheet(
+    `<h3>📥 Shared to Iris</h3>` +
+      `<div style="border:1px solid var(--border,#334);border-radius:8px;padding:8px;margin:6px 0;word-break:break-word">${esc(shared)}</div>` +
+      `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">` +
+      `<button type="button" class="opt" id="shCopyBtn">Copy</button>` +
+      `<button type="button" class="opt" id="shCloseBtn">Close</button></div>`,
+  );
+  body?.querySelector("#shCloseBtn")?.addEventListener("click", () => closeSheet());
+  body?.querySelector("#shCopyBtn")?.addEventListener("click", () => {
+    void navigator.clipboard?.writeText(shared);
+    setStatusMsg("Copied shared item ✓");
+    closeSheet();
+  });
+});
+
+function openThemePresetsSheet() {
+  const customJson = JSON.stringify(loadCustomThemeVars(), null, 2);
+  const body = openSheet(renderThemePresetsSheetHtml(getActiveThemePreset(), customJson));
+  if (!body) return;
+  body.querySelector("#tpCloseBtn")?.addEventListener("click", () => closeSheet());
+  body.querySelectorAll("[data-tp-pick]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const id = applyThemePreset(b.dataset.tpPick);
+      ws?.send(JSON.stringify({ type: "sync_state_patch", patch: { themePreset: id } }));
+      openThemePresetsSheet();
+    }),
+  );
+  body.querySelector("#tpApplyCustomBtn")?.addEventListener("click", () => {
+    try {
+      saveCustomThemeVars(body.querySelector("#tpVarsIn")?.value || "{}");
+      applyThemePreset(getActiveThemePreset());
+      setStatusMsg("Custom theme vars applied ✓");
+    } catch (err) {
+      setStatusMsg(err.message || "Invalid theme JSON", true);
+    }
+  });
+}
+
+function openBackupRestoreSheet() {
+  const body = openSheet(
+    `<h3>💾 Encrypted Backup &amp; Restore</h3>` +
+      `<div style="border:1px solid var(--border,#334);border-radius:8px;padding:8px;margin:6px 0">` +
+      `<label style="display:block">Passphrase (optional — uses host key if empty)<input id="bkPassIn" type="password" class="uxInput" style="display:block;width:100%;box-sizing:border-box;margin-top:4px" placeholder="AES-256-GCM passphrase"></label>` +
+      `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">` +
+      `<button type="button" class="opt" id="bkExportBtn">⬇ Export Encrypted Backup</button>` +
+      `<button type="button" class="opt" id="bkRestoreBtn">⬆ Restore Archive JSON</button></div></div>` +
+      `<button type="button" class="opt" id="bkCloseBtn" style="margin-top:8px">Close</button>`,
+  );
+  if (!body) return;
+  body.querySelector("#bkCloseBtn")?.addEventListener("click", () => closeSheet());
+  body.querySelector("#bkExportBtn")?.addEventListener("click", () => {
+    const passphrase = body.querySelector("#bkPassIn")?.value || "";
+    ws?.send(JSON.stringify({ type: "backup_export", ...(passphrase ? { passphrase } : {}) }));
+  });
+  body.querySelector("#bkRestoreBtn")?.addEventListener("click", () => {
+    const raw = window.prompt?.("Paste iris-backup.v1 JSON archive:");
+    if (!raw?.trim()) return;
+    try {
+      const archive = JSON.parse(raw);
+      const passphrase = body.querySelector("#bkPassIn")?.value || "";
+      ws?.send(JSON.stringify({ type: "backup_restore", archive, ...(passphrase ? { passphrase } : {}) }));
+    } catch {
+      setStatusMsg("Invalid backup JSON.", true);
+    }
+  });
+}
+
+function openOfflineCacheSheet() {
+  const items = listCachedThreads();
+  const rows = items
+    .map(
+      (x) =>
+        `<div style="border:1px solid var(--border,#334);border-radius:8px;padding:8px;margin:6px 0;display:flex;justify-content:space-between;align-items:center">` +
+        `<span><b>${esc(x.title)}</b> <small class="hint">${x.count} msgs</small></span>` +
+        `<button type="button" class="smBtn" data-oc-open="${esc(x.id)}">View</button></div>`,
+    )
+    .join("");
+  const body = openSheet(
+    `<h3>📦 Offline Thread Cache (${items.length})</h3>` +
+      (rows || `<p class="hint">No cached threads yet. Opened bot threads cache automatically.</p>`) +
+      `<div style="display:flex;gap:6px;margin-top:8px">` +
+      `<button type="button" class="opt" id="ocClearBtn">🗑 Clear Cache</button>` +
+      `<button type="button" class="opt" id="ocCloseBtn">Close</button></div>`,
+  );
+  if (!body) return;
+  body.querySelector("#ocCloseBtn")?.addEventListener("click", () => closeSheet());
+  body.querySelector("#ocClearBtn")?.addEventListener("click", () => {
+    clearOfflineCache();
+    openOfflineCacheSheet();
+  });
+  body.querySelectorAll("[data-oc-open]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const snap = readCachedThread(b.dataset.ocOpen);
+      if (!snap) return;
+      const preview = (snap.entries || [])
+        .slice(-20)
+        .map((e) => `<div style="border-bottom:1px solid var(--border,#334);padding:6px 0"><b>${esc(e.role || "msg")}:</b> ${esc(String(e.text || "").slice(0, 300))}</div>`)
+        .join("");
+      const sub = openSheet(
+        `<h3>📦 ${esc(snap.title)}</h3><div style="max-height:55vh;overflow:auto">${preview || "<p class='hint'>Empty</p>"}</div>` +
+          `<button type="button" class="opt" id="ocBackBtn" style="margin-top:8px">← Back</button>`,
+      );
+      sub?.querySelector("#ocBackBtn")?.addEventListener("click", () => openOfflineCacheSheet());
+    }),
+  );
+}
+
 /** Gear sheet: repo, legs, history, new chat, routing and model all live here now. */
 function openPresetPicker() {
   showPresetSheet(preset, {
@@ -3522,6 +4377,15 @@ async function openSettings() {
     onStartWithWindows: toggleStartWithWindows,
     onAppLock: openAppLockSheet,
     onAuditExport: () => ws?.send(JSON.stringify({ type: "audit_export", format: "csv" })),
+    onThemePresets: openThemePresetsSheet,
+    onFirstRunDoctor: () => ws?.send(JSON.stringify({ type: "first_run_probe" })),
+    onDeviceScopes: () => ws?.send(JSON.stringify({ type: "device_scopes_list" })),
+    onBackupRestore: openBackupRestoreSheet,
+    onOfflineCache: openOfflineCacheSheet,
+    onPushAlerts: () => ws?.send(JSON.stringify({ type: "push_subs_list" })),
+    onScheduleCalendar: () => ws?.send(JSON.stringify({ type: "schedule_calendar", days: 7 })),
+    onCommitments: () => ws?.send(JSON.stringify({ type: "commitments_list" })),
+    onDlqAndHeld: () => ws?.send(JSON.stringify({ type: "routine_dlq_list" })),
   });
 }
 
@@ -3542,10 +4406,12 @@ function openImagesTab() {
 let audioTab = null;
 function openAudioTab() {
   const root = document.getElementById("audioView");
-  if (!root || ws?.readyState !== WebSocket.OPEN) return;
+  if (!root) return;
   audioTab ??= bindAudioTab({
     root,
-    send: (m) => ws?.send(JSON.stringify(m)),
+    send: (m) => {
+      if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m));
+    },
   });
   audioTab.open();
 }
@@ -4239,13 +5105,97 @@ document.getElementById("codingBriefingBtn")?.addEventListener("click", () => {
   requestWorkspaceBriefing();
 });
 
+let cachedSkillsDetailed = [];
+let skillMgrOpen = false;
+let skillMgrQuery = "";
+let skillMgrEditing = null;
+
+function paintSkillManager(statusNote = "") {
+  skillMgrOpen = true;
+  const body = openSheet(
+    renderSkillManagerHtml({
+      skills: cachedSkillsDetailed,
+      query: skillMgrQuery,
+      editing: skillMgrEditing,
+      statusNote,
+    }),
+  );
+  if (!body) return;
+  body.querySelector("#smCloseBtn")?.addEventListener("click", () => {
+    skillMgrOpen = false;
+    skillMgrEditing = null;
+    closeSheet();
+  });
+  body.querySelector("#smSearchIn")?.addEventListener("input", (ev) => {
+    skillMgrQuery = ev.target.value;
+    paintSkillManager();
+  });
+  body.querySelector("#smNewBtn")?.addEventListener("click", () => {
+    skillMgrEditing = { isNew: true, name: "", description: "", content: "" };
+    paintSkillManager();
+  });
+  body.querySelector("#smImportBtn")?.addEventListener("click", () => {
+    const raw = window.prompt?.("Paste .iris-skill.json bundle contents:");
+    if (raw?.trim()) ws?.send(JSON.stringify({ type: "skill_import_bundle", json: raw }));
+  });
+  body.querySelectorAll("[data-sm-edit]").forEach((b) =>
+    b.addEventListener("click", () => {
+      ws?.send(JSON.stringify({ type: "skill_read", slug: b.dataset.smEdit }));
+    }),
+  );
+  body.querySelectorAll("[data-sm-toggle]").forEach((b) =>
+    b.addEventListener("click", () => {
+      ws?.send(
+        JSON.stringify({
+          type: "skill_toggle_disabled",
+          slug: b.dataset.smToggle,
+          disabled: b.dataset.smDis === "1",
+        }),
+      );
+    }),
+  );
+  body.querySelector("#smBackBtn")?.addEventListener("click", () => {
+    skillMgrEditing = null;
+    paintSkillManager();
+  });
+  body.querySelector("#smSaveBtn")?.addEventListener("click", () => {
+    const name = body.querySelector("#smNameIn")?.value?.trim();
+    const desc = body.querySelector("#smDescIn")?.value?.trim() || "Custom skill";
+    const instructions = body.querySelector("#smBodyIn")?.value?.trim();
+    if (!name || !instructions) return;
+    ws?.send(JSON.stringify({ type: "skill_save", name, description: desc, instructions }));
+    skillMgrEditing = null;
+    ws?.send(JSON.stringify({ type: "skills_detailed_list" }));
+  });
+  body.querySelector("#smScanBtn")?.addEventListener("click", () => {
+    ws?.send(
+      JSON.stringify({
+        type: "skill_scan_security",
+        slug: skillMgrEditing?.name,
+        content: body.querySelector("#smBodyIn")?.value || "",
+      }),
+    );
+  });
+  body.querySelector("#smDepsBtn")?.addEventListener("click", () => {
+    ws?.send(JSON.stringify({ type: "skill_check_deps", slug: skillMgrEditing?.name }));
+  });
+  body.querySelector("#smExportBtn")?.addEventListener("click", () => {
+    ws?.send(JSON.stringify({ type: "skill_export_bundle", slug: skillMgrEditing?.name }));
+  });
+  body.querySelector("#smDelBtn")?.addEventListener("click", () => {
+    if (!skillMgrEditing?.name) return;
+    ws?.send(JSON.stringify({ type: "skill_delete", name: skillMgrEditing.name, slug: skillMgrEditing.name }));
+    skillMgrEditing = null;
+    ws?.send(JSON.stringify({ type: "skills_detailed_list" }));
+  });
+}
+
 document.getElementById("addCodingSkillBtn")?.addEventListener("click", () => {
-  const name = window.prompt?.("New skill slug (e.g. api-tester):");
-  if (!name?.trim()) return;
-  const desc = window.prompt?.("Short description:") || "Custom skill";
-  const instructions = window.prompt?.("Skill markdown instructions:") || "";
-  if (!instructions.trim()) return;
-  ws?.send(JSON.stringify({ type: "skill_save", name: name.trim(), description: desc, instructions }));
+  closeChatSettingsMenu();
+  skillMgrEditing = null;
+  skillMgrQuery = "";
+  paintSkillManager("Loading skills…");
+  ws?.send(JSON.stringify({ type: "skills_detailed_list" }));
 });
 
 chatSettingsBtn?.addEventListener("click", toggleChatSettingsMenu);
@@ -4311,7 +5261,11 @@ function exportCodingTranscript() {
   const content = lines.join("\n");
   const filename = `iris-chat-${activeChatId || "main"}.md`;
   if (ws?.readyState === WebSocket.OPEN) {
-    ws.send(JSON.stringify({ type: "document_save_desktop", filename, content }));
+    const bytes = new TextEncoder().encode(content);
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
+    const base64 = btoa(bin);
+    ws.send(JSON.stringify({ type: "document_save_desktop", filename, base64 }));
     setStatusMsg(`Saved ${filename} ✓`);
     return;
   }
@@ -4351,7 +5305,7 @@ function openPlannerExecutorSheet() {
     (poolModels || [])
       .map(
         (m) =>
-          `<option value="${m.id}"${sel === m.id ? " selected" : ""}>${m.name || m.id}</option>`,
+          `<option value="${esc(m.id)}"${sel === m.id ? " selected" : ""}>${esc(m.name || m.id)}</option>`,
       )
       .join("");
   const body = openSheet(
@@ -4671,6 +5625,60 @@ function openPalette() {
     },
     {
       group: "Sessions & Recovery",
+      label: "Subagent Threads",
+      desc: "Inspect persisted parallel/background subagent outputs.",
+      run: () => ws?.send(JSON.stringify({ type: "subagents_list" })),
+    },
+    {
+      group: "Sessions & Recovery",
+      label: "Goal Runs",
+      desc: "Review active /goal rubric evaluations and budgets.",
+      run: () => ws?.send(JSON.stringify({ type: "goal_run_list" })),
+    },
+    {
+      group: "Workspace & Sharing",
+      label: "Shell History",
+      desc: "Browse commands run through the interactive shell tool.",
+      run: () => ws?.send(JSON.stringify({ type: "shell_history" })),
+    },
+    {
+      group: "Workspace & Sharing",
+      label: "Git Worktrees",
+      desc: "Inspect active git worktrees and prune stale entries.",
+      run: () => ws?.send(JSON.stringify({ type: "worktrees_list" })),
+    },
+    {
+      group: "Workspace & Sharing",
+      label: "Workspace Packages",
+      desc: "List monorepo packages and available test scripts.",
+      run: () => ws?.send(JSON.stringify({ type: "workspace_packages" })),
+    },
+    {
+      group: "Workspace & Sharing",
+      label: "Active Loops",
+      desc: "View or stop running /loop interval commands.",
+      run: () => ws?.send(JSON.stringify({ type: "loop_list" })),
+    },
+    {
+      group: "Diagnostics & Evals",
+      label: "Execution Traces (OTel)",
+      desc: "Inspect recent prompt/model/tool trace spans.",
+      run: () => ws?.send(JSON.stringify({ type: "traces_list" })),
+    },
+    {
+      group: "Diagnostics & Evals",
+      label: "Eval Regressions",
+      desc: "Compare model pass@1, latency, and average cost.",
+      run: () => ws?.send(JSON.stringify({ type: "eval_regression_summary" })),
+    },
+    {
+      group: "Diagnostics & Evals",
+      label: "Statusline",
+      desc: "Show branch, context %, daily spend, and active loops.",
+      run: () => ws?.send(JSON.stringify({ type: "statusline_get" })),
+    },
+    {
+      group: "Sessions & Recovery",
       label: "Search All Threads",
       desc: "Find earlier prompts and replies across coding sessions.",
       run: openThreadSearch,
@@ -4698,6 +5706,26 @@ function openPalette() {
         const url = `${window.location.href.split("#")[0]}#watch=${encodeURIComponent(activeChatId || "main")}`;
         void navigator.clipboard?.writeText(url);
         setStatusMsg("Live read-only session link copied ✓");
+      },
+    },
+    {
+      group: "Workspace & Sharing",
+      label: "Voice Coding Mode",
+      desc: "Toggle hands-free voice coding with barge-in and spoken allow/deny/stop.",
+      run: () => {
+        if (!window._irisVoiceLoop) {
+          window._irisVoiceLoop = createVoiceCodingLoop({
+            onPrompt: (txt) => sendPrompt(txt),
+            onSafetyCommand: (cmd) => {
+              if (cmd === "stop") ws?.send(JSON.stringify({ type: "stop" }));
+              else if (cmd === "allow") document.querySelector("#actionBar .primary")?.click();
+              else if (cmd === "deny") document.querySelector("#actionBar button:not(.primary)")?.click();
+            },
+            onStatus: (s) => setStatusMsg(s),
+          });
+        }
+        if (window._irisVoiceLoop.isActive()) window._irisVoiceLoop.stop();
+        else window._irisVoiceLoop.start();
       },
     },
     {
@@ -4775,8 +5803,17 @@ document.addEventListener("click", (ev) => {
     ev.stopPropagation();
     const decisionId = overruleBtn.getAttribute("data-overrule-decision");
     const newChoice = overruleBtn.getAttribute("data-overrule-choice") || "";
+    let originalPrompt = "";
+    let cur = overruleBtn.closest(".msg")?.previousElementSibling;
+    while (cur) {
+      if (cur.classList?.contains("human")) {
+        originalPrompt = cur.dataset?.rawBody || "";
+        break;
+      }
+      cur = cur.previousElementSibling;
+    }
     if (decisionId && ws?.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: "overrule_decision", decisionId, newChoice }));
+      ws.send(JSON.stringify({ type: "overrule_decision", decisionId, newChoice, originalPrompt }));
       setStatusMsg(`Overruling Turbo choice → ${newChoice}…`);
     }
     return;
@@ -4823,10 +5860,26 @@ document.addEventListener("click", (ev) => {
   const regenBtn = ev.target?.closest?.("[data-regen-msg]");
   if (regenBtn) {
     ev.stopPropagation();
-    const msgs = [...document.querySelectorAll("#items .msg.human")];
-    const lastPrompt = msgs[msgs.length - 1]?.dataset?.rawBody || "";
-    if (lastPrompt && promptBox) {
-      promptBox.value = lastPrompt;
+    let targetPrompt = "";
+    let cur = regenBtn.closest(".msg");
+    if (cur && cur.classList?.contains("human")) {
+      targetPrompt = cur.dataset?.rawBody || "";
+    } else {
+      cur = cur?.previousElementSibling;
+      while (cur) {
+        if (cur.classList?.contains("human")) {
+          targetPrompt = cur.dataset?.rawBody || "";
+          break;
+        }
+        cur = cur.previousElementSibling;
+      }
+    }
+    if (!targetPrompt) {
+      const msgs = [...document.querySelectorAll("#items .msg.human")];
+      targetPrompt = msgs[msgs.length - 1]?.dataset?.rawBody || "";
+    }
+    if (targetPrompt && promptBox) {
+      promptBox.value = targetPrompt;
       document.getElementById("send")?.click();
     }
     return;
@@ -4853,10 +5906,12 @@ document.addEventListener("click", (ev) => {
   if (revertBtn) {
     ev.stopPropagation();
     const path = revertBtn.getAttribute("data-hunk-revert");
+    const hunkId = revertBtn.getAttribute("data-hunk-id");
     if (path && ws?.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: "diff_revert_file", path }));
+      if (hunkId) ws.send(JSON.stringify({ type: "diff_revert_hunk", path, id: hunkId }));
+      else ws.send(JSON.stringify({ type: "diff_revert_file", path }));
       revertBtn.textContent = "Reverted";
-      setStatusMsg(`Reverting ${path}…`);
+      setStatusMsg(`Reverting ${hunkId ? `hunk ${hunkId} in ` : ""}${path}…`);
     }
   }
 });
@@ -4865,6 +5920,7 @@ syncLiveModeUi();
 startKeepAwake();
 globalThis.__IRIS_PHONE_BOOT__ = true;
 paintOpenFiles();
+attachComposerAutocomplete(promptEl);
 
 promptEl?.addEventListener("input", () => {
   const text = promptEl.value || "";

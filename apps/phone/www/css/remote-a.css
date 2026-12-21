@@ -26,6 +26,7 @@
   .seg::-webkit-scrollbar { display: none; }
   .seg button { border: none; border-radius: 0; padding: 5px 10px; background: var(--ctl, #2d2d2d); font-size: 12.5px; flex: 1 0 auto; white-space: nowrap; }
   .seg button.on { background: var(--accent, #0e639c); }
+  @media (max-width: 440px) { .seg button { padding: 5px 5px; font-size: 11px; flex: 1 1 0; min-width: 0; } }
   #sendMode[data-mode="steer"] { color: var(--ok, #7ee787); border-color: #2ea043; }
   /* Slash preview: the command's description above the text box (row 79). */
   #slashPreview { margin: 0 0 6px; padding: 8px 10px; border-radius: 8px; background: var(--ctl, #2d2d2d); font-size: 13px; line-height: 1.35; }

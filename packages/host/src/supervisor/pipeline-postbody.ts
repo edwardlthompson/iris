@@ -128,6 +128,7 @@ export const POST_BODY_STAGES: readonly PostBodyStage[] = [
         repoRoot: ctx.workRoot,
         baseRef: ctx.turnCheckpoint.baseRef,
         brief: ctx.ask || ctx.prompt,
+        candidatePaths: ctx.modifiedPaths,
       });
       if (!delGuard.message) return { action: "pass" };
       ctx.counters.deletionGuardNudged = true;

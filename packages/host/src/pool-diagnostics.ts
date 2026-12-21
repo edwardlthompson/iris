@@ -34,7 +34,7 @@ const PY_PARSE =
 
 /** True for the file types that runPostEditDiagnostics can check. */
 export function hasDiagnosticsCheck(absPath: string): boolean {
-  return /\.(?:m?js|tsx?|mts|cts|py)$/i.test(absPath);
+  return /\.(?:m?js|tsx?|mts|cts|py|rs|go)$/i.test(absPath);
 }
 
 /** The first Python on PATH runs the parse. No Python installed means no check, not an error. */
@@ -101,6 +101,44 @@ export async function runPostEditDiagnostics(
 ): Promise<string> {
   const absRoot = resolve(root);
   if (/\.py$/i.test(absPath)) return pythonSyntax(absPath);
+  if (/\.rs$/i.test(absPath)) {
+    const manifest = join(dirname(absPath), "Cargo.toml");
+    let cargoDir = dirname(absPath);
+    while (cargoDir.startsWith(absRoot) && !existsSync(join(cargoDir, "Cargo.toml"))) {
+      const parent = dirname(cargoDir);
+      if (parent === cargoDir) break;
+      cargoDir = parent;
+    }
+    if (!existsSync(join(cargoDir, "Cargo.toml")) && !existsSync(manifest)) return "";
+    try {
+      await execFileAsync("cargo", ["check", "--message-format=short"], {
+        cwd: cargoDir,
+        windowsHide: true,
+        timeout: 20_000,
+      });
+      return "";
+    } catch (err) {
+      const e = err as { code?: string; stderr?: string; stdout?: string; killed?: boolean };
+      if (typeof e.code === "string" || e.killed) return "";
+      const out = `${e.stdout || ""}\n${e.stderr || ""}`.trim();
+      return out ? `\n⚠ Cargo check failed:\n${out.slice(0, 600)}` : "";
+    }
+  }
+  if (/\.go$/i.test(absPath)) {
+    try {
+      await execFileAsync("go", ["vet", "./..."], {
+        cwd: dirname(absPath),
+        windowsHide: true,
+        timeout: 15_000,
+      });
+      return "";
+    } catch (err) {
+      const e = err as { code?: string; stderr?: string; stdout?: string; killed?: boolean };
+      if (typeof e.code === "string" || e.killed) return "";
+      const out = `${e.stdout || ""}\n${e.stderr || ""}`.trim();
+      return out ? `\n⚠ go vet failed:\n${out.slice(0, 600)}` : "";
+    }
+  }
   if (/\.(?:m?js)$/i.test(absPath)) {
     try {
       await execFileAsync(process.execPath, ["--check", absPath], {

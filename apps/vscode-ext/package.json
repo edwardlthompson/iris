@@ -1,0 +1,16 @@
+{
+  "name": "iris-vscode",
+  "displayName": "Iris Code Remote",
+  "description": "Send active file/selection context and open Iris Code Bot controls directly from VS Code.",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.85.0" },
+  "main": "./extension.js",
+  "activationEvents": ["onCommand:iris.sendSelection", "onCommand:iris.openRemote", "onCommand:iris.statusline"],
+  "contributes": {
+    "commands": [
+      { "command": "iris.sendSelection", "title": "Iris: Send selection to Code Bot" },
+      { "command": "iris.openRemote", "title": "Iris: Open local UI (127.0.0.1:8787)" },
+      { "command": "iris.statusline", "title": "Iris: Show Statusline" }
+    ]
+  }
+}

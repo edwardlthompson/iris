@@ -2,9 +2,10 @@
  * The connector settings file, ~/.iris/connectors.json (or IRIS_HOME). Read on each tool call, so a
  * change takes effect without restarting the host. Values are never logged.
  */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { decryptAtRest, encryptAtRest } from "../at-rest-crypto.js";
 
 export type ConnectorSettings = Record<string, Record<string, unknown>>;
 
@@ -16,11 +17,22 @@ export function connectorSettingsFile(): string {
   return join(irisHomeDir(), "connectors.json");
 }
 
-/** Every entry in connectors.json. A missing or unreadable file gives no settings. */
+/** Write connector settings encrypted at rest via AES-256-GCM (D-013, X-022). */
+export function writeConnectorSettings(
+  settings: ConnectorSettings,
+  file: string = connectorSettingsFile(),
+): void {
+  mkdirSync(dirname(file), { recursive: true });
+  const payload = encryptAtRest(JSON.stringify(settings, null, 2));
+  writeFileSync(file, payload + "\n", { encoding: "utf8", mode: 0o600 });
+}
+
+/** Every entry in connectors.json (supports both encrypted and legacy plaintext). */
 export function readConnectorSettings(file: string = connectorSettingsFile()): ConnectorSettings {
   if (!existsSync(file)) return {};
   try {
-    const raw = JSON.parse(readFileSync(file, "utf8")) as unknown;
+    const content = decryptAtRest(readFileSync(file, "utf8").trim());
+    const raw = JSON.parse(content) as unknown;
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
     const out: ConnectorSettings = {};
     for (const [id, value] of Object.entries(raw as Record<string, unknown>)) {

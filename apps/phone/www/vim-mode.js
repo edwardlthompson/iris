@@ -30,10 +30,40 @@ export function attachVimMode(textarea, statusEl, { onSend } = {}) {
   let pending = "";
   let yankBuf = "";
   let undoStack = [];
+  let redoStack = [];
+  let visualAnchor = null;
 
   function saveUndo() {
     undoStack.push({ val: textarea.value, pos: textarea.selectionStart });
     if (undoStack.length > 40) undoStack.shift();
+    redoStack = [];
+  }
+
+  function moveTo(next) {
+    const clamped = Math.max(0, Math.min(textarea.value.length, next));
+    if (mode === "VISUAL" && visualAnchor !== null) {
+      const a = Math.min(visualAnchor, clamped);
+      const b = Math.max(visualAnchor, clamped);
+      textarea.setSelectionRange(a, b);
+    } else {
+      textarea.setSelectionRange(clamped, clamped);
+    }
+  }
+
+  function moveVertical(val, pos, delta) {
+    const { start, end } = lineBounds(val, pos);
+    const col = pos - start;
+    if (delta < 0) {
+      if (start === 0) return 0;
+      const prevEnd = start - 1;
+      const prevStart = val.lastIndexOf("\n", Math.max(0, prevEnd - 1)) + 1;
+      return Math.min(prevEnd, prevStart + col);
+    }
+    if (end >= val.length) return val.length;
+    const nextStart = end + 1;
+    let nextEnd = val.indexOf("\n", nextStart);
+    if (nextEnd < 0) nextEnd = val.length;
+    return Math.min(nextEnd, nextStart + col);
   }
 
   function renderStatus() {
@@ -89,6 +119,17 @@ export function attachVimMode(textarea, statusEl, { onSend } = {}) {
     }
 
     // NORMAL or VISUAL mode
+    if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && ev.key.toLowerCase() === "r") {
+      ev.preventDefault();
+      const next = redoStack.pop();
+      if (next) {
+        undoStack.push({ val: textarea.value, pos: textarea.selectionStart });
+        textarea.value = next.val;
+        textarea.setSelectionRange(next.pos, next.pos);
+        textarea.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      return;
+    }
     if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
     const val = textarea.value;
     const pos = textarea.selectionStart ?? 0;
@@ -101,14 +142,19 @@ export function attachVimMode(textarea, statusEl, { onSend } = {}) {
     }
     if (pending === ":") {
       ev.preventDefault();
-      if (ev.key === "w" || ev.key === "Enter") {
+      if (ev.key === "w" || ev.key === "q" || ev.key === "Enter") {
         pending = "";
-        renderStatus();
         if (ev.key === "w") {
           pending = ":w";
           renderStatus();
           return;
         }
+        if (ev.key === "q") {
+          renderStatus();
+          textarea.blur();
+          return;
+        }
+        renderStatus();
         onSend?.();
         return;
       }
@@ -116,15 +162,40 @@ export function attachVimMode(textarea, statusEl, { onSend } = {}) {
       renderStatus();
       return;
     }
-    if (pending === ":w" && ev.key === "Enter") {
+    if (pending === ":w" && (ev.key === "Enter" || ev.key === "q")) {
       ev.preventDefault();
       pending = "";
       renderStatus();
       onSend?.();
+      if (ev.key === "q") textarea.blur();
       return;
     }
 
     ev.preventDefault();
+
+    if (pending === "f" || pending === "t") {
+      const target = val.indexOf(ev.key, pos + 1);
+      if (target >= 0) moveTo(pending === "t" ? Math.max(pos, target - 1) : target);
+      pending = "";
+      renderStatus();
+      return;
+    }
+    if (pending === "g" && ev.key === "g") {
+      moveTo(0);
+      pending = "";
+      renderStatus();
+      return;
+    }
+    if (pending === "c" && ev.key === "w") {
+      saveUndo();
+      const endPos = moveWordForward(val, pos);
+      yankBuf = val.slice(pos, endPos);
+      textarea.value = val.slice(0, pos) + val.slice(endPos);
+      textarea.setSelectionRange(pos, pos);
+      setMode("INSERT");
+      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+      return;
+    }
 
     if (pending === "d" && ev.key === "d") {
       saveUndo();
@@ -177,34 +248,45 @@ export function attachVimMode(textarea, statusEl, { onSend } = {}) {
         break;
       }
       case "v":
-        setMode(mode === "VISUAL" ? "NORMAL" : "VISUAL");
+        if (mode === "VISUAL") {
+          visualAnchor = null;
+          setMode("NORMAL");
+        } else {
+          visualAnchor = pos;
+          setMode("VISUAL");
+        }
         break;
       case "h":
-        textarea.setSelectionRange(Math.max(0, pos - 1), Math.max(0, pos - 1));
+        moveTo(pos - 1);
         break;
       case "l":
-        textarea.setSelectionRange(Math.min(val.length, pos + 1), Math.min(val.length, pos + 1));
+        moveTo(pos + 1);
+        break;
+      case "j":
+        moveTo(moveVertical(val, pos, 1));
+        break;
+      case "k":
+        moveTo(moveVertical(val, pos, -1));
+        break;
+      case "G":
+        moveTo(val.length);
         break;
       case "0": {
         const { start } = lineBounds(val, pos);
-        textarea.setSelectionRange(start, start);
+        moveTo(start);
         break;
       }
       case "$": {
         const { end } = lineBounds(val, pos);
-        textarea.setSelectionRange(end, end);
+        moveTo(end);
         break;
       }
-      case "w": {
-        const next = moveWordForward(val, pos);
-        textarea.setSelectionRange(next, next);
+      case "w":
+        moveTo(moveWordForward(val, pos));
         break;
-      }
-      case "b": {
-        const prev = moveWordBack(val, pos);
-        textarea.setSelectionRange(prev, prev);
+      case "b":
+        moveTo(moveWordBack(val, pos));
         break;
-      }
       case "x": {
         if (pos < val.length) {
           saveUndo();
@@ -228,6 +310,7 @@ export function attachVimMode(textarea, statusEl, { onSend } = {}) {
       case "u": {
         const prev = undoStack.pop();
         if (prev) {
+          redoStack.push({ val: textarea.value, pos: textarea.selectionStart });
           textarea.value = prev.val;
           textarea.setSelectionRange(prev.pos, prev.pos);
           textarea.dispatchEvent(new Event("input", { bubbles: true }));
@@ -236,6 +319,10 @@ export function attachVimMode(textarea, statusEl, { onSend } = {}) {
       }
       case "d":
       case "y":
+      case "g":
+      case "f":
+      case "t":
+      case "c":
         pending = ev.key;
         renderStatus();
         break;

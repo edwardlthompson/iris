@@ -745,6 +745,85 @@ public class IrisLinkPlugin extends Plugin {
     });
   }
 
+  @PluginMethod
+  public void saveCloudKeys(PluginCall call) {
+    JSObject keys = call.getObject("keys");
+    try {
+      java.util.List<String> saved = CloudVault.saveKeys(getContext(), keys);
+      JSArray arr = new JSArray();
+      for (String p : saved) arr.put(p);
+      call.resolve(new JSObject().put("ok", true).put("count", saved.size()).put("providers", arr));
+    } catch (Exception e) {
+      call.reject("Failed to store cloud keys securely: " + e.getMessage());
+    }
+  }
+
+  @PluginMethod
+  public void cloudKeyStatus(PluginCall call) {
+    try {
+      org.json.JSONObject s = CloudVault.status(getContext());
+      call.resolve(JSObject.fromJSONObject(s));
+    } catch (Exception e) {
+      call.resolve(new JSObject().put("count", 0).put("providers", new JSArray()).put("backedBy", "android-keystore"));
+    }
+  }
+
+  @PluginMethod
+  public void clearCloudKeys(PluginCall call) {
+    CloudVault.clear(getContext());
+    call.resolve(new JSObject().put("ok", true));
+  }
+
+  @PluginMethod
+  public void cloudDirectChat(PluginCall call) {
+    String provider = call.getString("provider", "");
+    String model = call.getString("model", "");
+    JSArray messages = call.getArray("messages", new JSArray());
+    int maxTokens = call.getInt("maxTokens", 2048);
+    new Thread(() -> {
+      try {
+        org.json.JSONObject res = CloudVault.directChat(getContext(), provider, model, messages, maxTokens);
+        call.resolve(JSObject.fromJSONObject(res));
+      } catch (Exception e) {
+        call.reject("Cloud chat failed: " + e.getMessage());
+      }
+    }).start();
+  }
+
+  @PluginMethod
+  public void cloudDirectImage(PluginCall call) {
+    String provider = call.getString("provider", "");
+    String model = call.getString("model", "");
+    String prompt = call.getString("prompt", "");
+    int width = call.getInt("width", 1024);
+    int height = call.getInt("height", 1024);
+    new Thread(() -> {
+      try {
+        org.json.JSONObject res = CloudVault.directImage(getContext(), provider, model, prompt, width, height);
+        call.resolve(JSObject.fromJSONObject(res));
+      } catch (Exception e) {
+        call.reject("Cloud image failed: " + e.getMessage());
+      }
+    }).start();
+  }
+
+  @PluginMethod
+  public void cloudCodingRun(PluginCall call) {
+    String vendor = call.getString("vendor", "");
+    String action = call.getString("action", "launch");
+    String repoUrl = call.getString("repoUrl", "");
+    String prompt = call.getString("prompt", "");
+    String runId = call.getString("runId", "");
+    new Thread(() -> {
+      try {
+        org.json.JSONObject res = CloudVault.cloudCodingRun(getContext(), vendor, action, repoUrl, prompt, runId);
+        call.resolve(JSObject.fromJSONObject(res));
+      } catch (Exception e) {
+        call.reject("Cloud coding call failed: " + e.getMessage());
+      }
+    }).start();
+  }
+
   private boolean batteryUnrestricted() {
     PowerManager pm = (PowerManager) getContext().getSystemService(Context.POWER_SERVICE);
     return pm != null && pm.isIgnoringBatteryOptimizations(getContext().getPackageName());

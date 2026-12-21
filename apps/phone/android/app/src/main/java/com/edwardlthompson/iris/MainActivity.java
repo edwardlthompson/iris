@@ -1,11 +1,14 @@
 package com.edwardlthompson.iris;
 
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.WebView;
 import androidx.activity.OnBackPressedCallback;
 import com.getcapacitor.BridgeActivity;
+import org.json.JSONObject;
 
 public class MainActivity extends BridgeActivity {
 
@@ -47,8 +50,39 @@ public class MainActivity extends BridgeActivity {
     }
     webView.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_YES);
     webView.getSettings().setSaveFormData(true);
+    dispatchShareIntent(getIntent(), webView);
     // Stay on Capacitor's own http://localhost origin so localStorage and Capacitor.Plugins.IrisLink
     // are never lost by jumping to http://127.0.0.1:8787 (live UI updates arrive via iris-ota / APK).
+  }
+
+  @Override
+  protected void onNewIntent(Intent intent) {
+    super.onNewIntent(intent);
+    setIntent(intent);
+    WebView webView = getBridge() == null ? null : getBridge().getWebView();
+    if (webView != null) dispatchShareIntent(intent, webView);
+  }
+
+  /** Forward Android ACTION_SEND share-sheet items into the WebView (D-011). */
+  private void dispatchShareIntent(Intent intent, WebView webView) {
+    if (intent == null || !Intent.ACTION_SEND.equals(intent.getAction())) return;
+    try {
+      String text = intent.getStringExtra(Intent.EXTRA_TEXT);
+      String subject = intent.getStringExtra(Intent.EXTRA_SUBJECT);
+      Uri stream = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+      String mime = intent.getType() == null ? "" : intent.getType();
+      if ((text == null || text.isEmpty()) && stream == null) return;
+      JSONObject payload = new JSONObject();
+      payload.put("mime", mime);
+      if (subject != null) payload.put("subject", subject);
+      if (text != null) payload.put("text", text);
+      if (stream != null) payload.put("uri", stream.toString());
+      String js = "window.dispatchEvent(new CustomEvent('iris-share',{detail:" + payload.toString() + "}));";
+      webView.post(() -> webView.evaluateJavascript(js, null));
+      intent.setAction(Intent.ACTION_MAIN);
+    } catch (Exception ignored) {
+      // Malformed external intents are safely ignored.
+    }
   }
 
   /** Hands a back press to the system's own handling, which leaves the app as it always did. */

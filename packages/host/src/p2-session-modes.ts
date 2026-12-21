@@ -62,3 +62,9 @@ export function saveCustomMode(mode: CustomCodeMode): CustomCodeMode[] {
   writeFileSync(modesFile(), JSON.stringify(list, null, 2), "utf8");
   return list;
 }
+
+export function deleteCustomMode(id: string): CustomCodeMode[] {
+  const list = listCustomModes().filter((m) => m.id !== id);
+  writeFileSync(modesFile(), JSON.stringify(list, null, 2), "utf8");
+  return list;
+}

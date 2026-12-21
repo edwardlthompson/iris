@@ -247,7 +247,10 @@ public class IrisLinkService extends Service {
         && (ACTION_STOP.equals(intent.getAction()) || ACTION_DISCONNECT.equals(intent.getAction()))) {
       boolean fromShade = ACTION_DISCONNECT.equals(intent.getAction());
       SharedPreferences.Editor ed = prefs().edit().clear();
-      if (fromShade) ed.putBoolean(KEY_PENDING_UNPAIR, true);
+      if (fromShade) {
+        ed.putBoolean(KEY_PENDING_UNPAIR, true);
+        CloudVault.clear(this);
+      }
       ed.apply();
       cancelRearm();
       disarmWatchdog(this);

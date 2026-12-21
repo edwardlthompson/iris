@@ -201,7 +201,21 @@ export function killShellSession(id: string): string {
   if (!s) return missingSessionMessage(id);
   // A session the owner or the agent stopped sends no end notice: the monitors are dropped before the process closes.
   s.watches.length = 0;
-  s.proc.kill();
+  if (process.platform === "win32" && s.proc.pid) {
+    try {
+      spawn("taskkill", ["/PID", String(s.proc.pid), "/T", "/F"], {
+        windowsHide: true,
+        stdio: "ignore",
+      }).unref();
+    } catch {
+      /* fall through to proc.kill */
+    }
+  }
+  try {
+    s.proc.kill();
+  } catch {
+    /* ignore */
+  }
   sessions.delete(id);
   return `Killed shell session ${id}.`;
 }

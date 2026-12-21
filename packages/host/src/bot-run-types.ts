@@ -129,6 +129,14 @@ export type BotTurnOpts = {
    */
   cloudPath?: { id: string; reason: string } | undefined;
   images?: PoolImage[] | undefined;
+  /** Temporary chat mode: do not persist thread or bot memory (X-009). */
+  temporary?: boolean | undefined;
+  /** Attached text files injected into this prompt (X-009). */
+  files?: Array<{ name: string; content: string }> | undefined;
+  /** Restrict answer strictly to provided files/KB/citations (X-009). */
+  sourcesOnly?: boolean | undefined;
+  /** Run multi-step web search/fetch synthesis before answering (B-014). */
+  deepResearch?: boolean | undefined;
   onLive?: ((live: LiveBotReply) => void) | undefined;
 };
 
@@ -270,5 +278,5 @@ export function botPrompt(
   }
   const reposNote = reposNoteFor(bot, repos, writable);
   const reposBlock = `${reposNote}\n\n`;
-  return `${skillsBlock}Persona (${bot.name}): ${bot.systemPrompt}\n\n${reposBlock}[Tip: Remember and reuse exact statistics, numbers, and facts from earlier in this conversation and your saved memory. You can display charts, graphs, and interactive HTML/SVG/JS media inline using <svg>...</svg> or \`\`\`html ... \`\`\` with <canvas>/<script> — rendered unsandboxed inline in chat.]${asksToSave(text) ? `\n\n${FILE_SAVE_PROMPT_NOTE}` : ""}\n\nUser: ${text}`;
+  return `${skillsBlock}Persona (${bot.name}): ${bot.systemPrompt}\n\n${reposBlock}[Tip: Remember and reuse exact statistics, numbers, and facts from earlier in this conversation and your saved memory. You can display charts, graphs, and interactive HTML/SVG media inline using <svg>...</svg> or \`\`\`html ... \`\`\` — rendered inside a sandboxed inline preview.]${asksToSave(text) ? `\n\n${FILE_SAVE_PROMPT_NOTE}` : ""}\n\nUser: ${text}`;
 }

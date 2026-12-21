@@ -23,6 +23,7 @@ export const CROSS_MODEL_ADVERSARY_STAGE: PostBodyStage = {
       modifiedPaths: ctx.modifiedPaths,
       guardLedger: ctx.guardLedger,
       workerClaim: ctx.replyBody,
+      ...(ctx.screenshotPath ? { screenshotPath: ctx.screenshotPath } : {}),
     });
     const receipt = await runCrossModelAdversaryGate({
       repoRoot: ctx.workRoot,

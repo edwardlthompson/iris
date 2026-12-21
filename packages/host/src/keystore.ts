@@ -28,7 +28,9 @@ export class MemoryKeyStore implements KeyStore {
 
 /** Persist host X25519 keys so the pairing code survives restarts (enables phone auto-pair). */
 export class FileKeyStore implements KeyStore {
-  constructor(private readonly dir = join(homedir(), ".iris", "host-keys")) {}
+  constructor(
+    private readonly dir = join(process.env.IRIS_HOME || join(homedir(), ".iris"), "host-keys"),
+  ) {}
 
   private pathFor(id: string): string {
     const safe = id.replace(/[^a-zA-Z0-9._-]/g, "_");
@@ -45,7 +47,7 @@ export class FileKeyStore implements KeyStore {
 
   async set(id: string, value: Uint8Array): Promise<void> {
     await mkdir(this.dir, { recursive: true });
-    await writeFile(this.pathFor(id), value);
+    await writeFile(this.pathFor(id), value, { mode: 0o600 });
   }
 
   async delete(id: string): Promise<void> {

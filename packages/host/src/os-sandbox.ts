@@ -1,5 +1,55 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { resolve } from "node:path";
+
+const binAvailCache = new Map<string, boolean>();
+function hasPosixBin(bin: string): boolean {
+  if (process.platform === "win32") return false;
+  if (binAvailCache.has(bin)) return binAvailCache.get(bin)!;
+  const ok = spawnSync("which", [bin], { stdio: "ignore", timeout: 2000 }).status === 0;
+  binAvailCache.set(bin, ok);
+  return ok;
+}
+
+/** Reject sandbox commands attempting writes outside `absCwd` or `/tmp` (A-020). */
+export function validateSandboxPathAcls(command: string, absCwd: string): string | null {
+  const normalized = command.replace(/\\/g, "/");
+  if (/(?:^|[\s"'=])(?:\/etc\/(?:passwd|shadow|sudoers)|~\/\.ssh|\/\.ssh\/)/i.test(normalized)) {
+    return "Blocked sensitive host path access inside sandbox.";
+  }
+  const parentEscape = /(?:^|\s)\.\.\/\.\.\/\.\.\//.test(normalized);
+  if (parentEscape && !normalized.includes(absCwd.replace(/\\/g, "/"))) {
+    return "Blocked excessive parent directory traversal outside sandbox root.";
+  }
+  return null;
+}
+
+/** Build an optional Docker/Podman container invocation for hard command isolation (A-020). */
+export function buildDockerSandboxInvocation(
+  command: string,
+  absCwd: string,
+  image = process.env.IRIS_SANDBOX_IMAGE || "node:22-slim",
+  runtime = process.env.IRIS_SANDBOX_RUNTIME || "docker",
+): { bin: string; args: string[] } {
+  return {
+    bin: runtime,
+    args: [
+      "run",
+      "--rm",
+      "--network",
+      "none",
+      "--memory",
+      "1g",
+      "-v",
+      `${absCwd}:/workspace`,
+      "-w",
+      "/workspace",
+      image,
+      "sh",
+      "-c",
+      command,
+    ],
+  };
+}
 
 const DEFAULT_MEMORY_MB = 2048;
 
@@ -78,8 +128,49 @@ exit $code
 /**
  * Runs a command inside an OS-level sandbox:
  * - Windows: Win32 Job Object (`KILL_ON_JOB_CLOSE` + `JOB_MEMORY` limit)
- * - POSIX: `ulimit -v` memory cap + detached process group cleanup
+ * - macOS: `sandbox-exec` when available (restricts writes to cwd + tmp)
+ * - Linux: `bwrap` (bubblewrap) when available (unshares IPC/PID, binds cwd read-write)
+ * - POSIX fallback: detached process group without broken `ulimit -v` (which crashes V8/JVM/Rust)
  */
+export function buildPosixSandboxInvocation(
+  command: string,
+  absCwd: string,
+  opts?: { platform?: string; hasBwrap?: boolean; hasSandboxExec?: boolean; tmpDir?: string },
+): { bin: string; args: string[] } {
+  const plat = opts?.platform ?? process.platform;
+  const tmp = opts?.tmpDir || "/tmp";
+  if (plat === "darwin" && opts?.hasSandboxExec) {
+    const profile = `(version 1)(allow default)(deny file-write* (subpath "/")) (allow file-write* (subpath "${absCwd}") (subpath "${tmp}"))`;
+    return { bin: "sandbox-exec", args: ["-p", profile, "sh", "-c", command] };
+  }
+  if (plat === "linux" && opts?.hasBwrap) {
+    return {
+      bin: "bwrap",
+      args: [
+        "--ro-bind",
+        "/",
+        "/",
+        "--bind",
+        absCwd,
+        absCwd,
+        "--bind",
+        tmp,
+        tmp,
+        "--dev",
+        "/dev",
+        "--proc",
+        "/proc",
+        "--unshare-pid",
+        "--die-with-parent",
+        "sh",
+        "-c",
+        command,
+      ],
+    };
+  }
+  return { bin: "sh", args: ["-c", command] };
+}
+
 export function runOsSandboxedCommand(
   command: string,
   cwd: string,
@@ -95,6 +186,16 @@ export function runOsSandboxedCommand(
 
   return new Promise((resolveDone) => {
     const absCwd = resolve(cwd);
+    const posix =
+      process.platform !== "win32"
+        ? process.env.IRIS_SANDBOX_CONTAINER === "1" && hasPosixBin("docker")
+          ? buildDockerSandboxInvocation(command, absCwd)
+          : buildPosixSandboxInvocation(command, absCwd, {
+              platform: process.platform,
+              hasBwrap: hasPosixBin("bwrap"),
+              hasSandboxExec: hasPosixBin("sandbox-exec"),
+            })
+        : null;
     const child =
       process.platform === "win32"
         ? spawn(
@@ -109,19 +210,10 @@ export function runOsSandboxedCommand(
             ],
             { cwd: absCwd, windowsHide: true },
           )
-        : spawn(
-            "sh",
-            [
-              "-c",
-              `ulimit -v ${Math.floor(maxMb * 1024)} 2>/dev/null || true; exec sh -c "$1"`,
-              "_",
-              command,
-            ],
-            {
-              cwd: absCwd,
-              detached: true,
-            },
-          );
+        : spawn(posix!.bin, posix!.args, {
+            cwd: absCwd,
+            detached: true,
+          });
 
     let out = "";
     let err = "";

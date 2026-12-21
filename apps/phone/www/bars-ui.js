@@ -4,24 +4,61 @@ const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 const PRIMARY = /^(allow|approve|accept|yes|submit|continue|run|ok)$/i;
+const DESTRUCTIVE_RE = /\b(git\s+push|rm\s+-rf|delete_file|drop\s+table|truncate\s+table|--force|reset\s+--hard)\b/i;
 
 /** Whether the reader has the plan menu open. It survives the rebuilds of the queue bar. */
 let planMenuOpen = false;
+let armedDestructiveBtn = null;
+let armedDestructiveTimer = null;
 
-export function renderActionBar(bar, labels, onTap) {
+export function isDestructiveApprovalText(text) {
+  return DESTRUCTIVE_RE.test(String(text || ""));
+}
+
+export function renderActionBar(bar, labels, onTap, { detail = "" } = {}) {
   if (!bar) return;
   const list = labels || [];
   bar.classList.toggle("show", list.length > 0);
+  const destructive = isDestructiveApprovalText(detail || list.join(" "));
+  if (list.length > 0 && destructive) {
+    try {
+      navigator.vibrate?.([30, 40, 30]);
+    } catch {
+      /* haptics optional */
+    }
+  }
   bar.innerHTML = list
     .map((label, n) => {
-      const cls = PRIMARY.test(label) ? "primary" : /stop/i.test(label) ? "stop-gen" : "";
+      const cls = PRIMARY.test(label)
+        ? destructive
+          ? "primary destructive"
+          : "primary"
+        : /stop/i.test(label)
+          ? "stop-gen"
+          : "";
       return `<button type="button" class="${cls}" data-n="${n}">${esc(label)}</button>`;
     })
     .join("");
   bar.onclick = (ev) => {
     const btn = ev.target.closest("button");
     if (!btn) return;
-    onTap?.(list[Number(btn.dataset.n)], Number(btn.dataset.n));
+    const n = Number(btn.dataset.n);
+    const label = list[n];
+    if (destructive && PRIMARY.test(label) && armedDestructiveBtn !== btn) {
+      armedDestructiveBtn = btn;
+      btn.textContent = `Confirm: ${label}`;
+      clearTimeout(armedDestructiveTimer);
+      armedDestructiveTimer = setTimeout(() => {
+        if (armedDestructiveBtn === btn) {
+          btn.textContent = label;
+          armedDestructiveBtn = null;
+        }
+      }, 4500);
+      return;
+    }
+    armedDestructiveBtn = null;
+    clearTimeout(armedDestructiveTimer);
+    onTap?.(label, n);
   };
 }
 

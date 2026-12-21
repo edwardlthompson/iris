@@ -49,10 +49,10 @@ export function showAutonomySheet(state = {}, actions = {}) {
       ? `<div class="autSkills">${skills
           .map(
             (s) =>
-              `<div class="autSkillRow"><div><b>${esc(s.name)}</b></div><div class="hint">${esc(s.description)}</div><div class="autPath">${esc(s.path)}</div></div>`,
+              `<div class="autSkillRow"><div><b>${esc(s.name)}</b> <small>[${esc(s.source || "global")}]</small>${s.shadows?.length ? ` <small style="color:#fbbf24">[shadows ${s.shadows.length}]</small>` : ""}</div><div class="hint">${esc(s.description)}</div><div class="autPath">${esc(s.path)}</div></div>`,
           )
           .join("")}</div>`
-      : `<p class="hint">No SKILL.md packages found in ~/.iris/skills, .agents/skills, or .cursor/skills.</p>`;
+      : `<p class="hint">No SKILL.md packages found in ~/.iris/skills, .agents/skills, .cursor/skills, or .claude/skills.</p>`;
   }
 
   openSheet(

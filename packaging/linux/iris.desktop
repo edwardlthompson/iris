@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Iris
+Comment=Self-hosted remote for coding agents
+Exec=iris %u
+Icon=iris
+Terminal=false
+Categories=Development;Utility;
+MimeType=x-scheme-handler/iris;

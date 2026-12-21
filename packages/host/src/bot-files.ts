@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync, unlinkSync, watch } from "node:fs";
 import { homedir } from "node:os";
-import { basename, extname, join, relative, resolve } from "node:path";
+import { basename, dirname, extname, join, relative, resolve } from "node:path";
 import ExcelJS from "exceljs";
 import JSZip from "jszip";
 import { botFilesDir } from "./bot-memory.js";
@@ -32,7 +32,7 @@ export type BotFileView =
     }
   | { ok: false; error: string };
 
-const MAX_LIST = 200;
+const MAX_LIST = 1000;
 const MAX_VIEW_BYTES = 8 * 1024 * 1024;
 const MAX_TEXT_CHARS = 300_000;
 
@@ -335,4 +335,71 @@ export function openBotFileInDefaultApp(
     }
   }
   return { ok: true, filename, fullPath: full };
+}
+
+/** Delete a file inside a bot's local workspace directory safely (B-047). */
+export function deleteBotWorkspaceFile(
+  botId: string,
+  relPath: string,
+): { ok: true; deleted: string } | { ok: false; error: string } {
+  const rel = String(relPath || "").trim();
+  if (!rel) return { ok: false, error: "Missing file path." };
+  const root = resolve(botFilesDir(botId));
+  const full = resolve(root, rel);
+  if (full === root || !full.startsWith(`${root}${process.platform === "win32" ? "\\" : "/"}`)) {
+    return { ok: false, error: "Rejected: path escapes bot workspace." };
+  }
+  if (!existsSync(full)) return { ok: false, error: "File not found." };
+  unlinkSync(full);
+  return { ok: true, deleted: basename(full) };
+}
+
+/** Reveal a bot workspace file or generated document in the host OS file manager (B-047). */
+export function revealBotFileInExplorer(
+  botId: string,
+  req: { kind: "workspace" | "document"; path?: string; docId?: string },
+): { ok: true; filename: string; fullPath: string } | { ok: false; error: string } {
+  const resolved = openBotFileInDefaultApp(botId, { ...req, resolveOnly: true });
+  if (!resolved.ok) return resolved;
+  if (process.platform === "win32") {
+    spawn("explorer.exe", ["/select,", resolved.fullPath], {
+      detached: true,
+      stdio: "ignore",
+    }).unref();
+  } else if (process.platform === "darwin") {
+    spawn("open", ["-R", resolved.fullPath], { detached: true, stdio: "ignore" }).unref();
+  } else {
+    spawn("xdg-open", [dirname(resolved.fullPath)], { detached: true, stdio: "ignore" }).unref();
+  }
+  return resolved;
+}
+
+/** Watch a bot's workspace directory for live file updates with debounced push callback (B-047). */
+export function watchBotWorkspaceFiles(
+  botId: string,
+  onChange: (files: BotFileEntry[]) => void,
+  debounceMs = 250,
+): () => void {
+  const root = resolve(botFilesDir(botId));
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let watcher: ReturnType<typeof watch> | null = null;
+  try {
+    watcher = watch(
+      root,
+      { recursive: process.platform === "win32" || process.platform === "darwin" },
+      () => {
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => {
+          timer = null;
+          onChange(listBotWorkspaceAndDocs(botId));
+        }, debounceMs);
+      },
+    );
+  } catch {
+    return () => {};
+  }
+  return () => {
+    if (timer) clearTimeout(timer);
+    watcher?.close();
+  };
 }

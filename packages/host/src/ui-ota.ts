@@ -86,6 +86,33 @@ export function startUiOtaServer(
     return new Promise((res) => {
       const server = createServer((req, resHttp) => {
         const rawUrl = (req.url || "/").split("?")[0] || "/";
+        if (rawUrl === "/oauth/cb") {
+          const parsed = new URL(req.url || "/oauth/cb", "http://127.0.0.1");
+          const code = parsed.searchParams.get("code") || "";
+          const state = parsed.searchParams.get("state") || "";
+          const err = parsed.searchParams.get("error") || "";
+          const esc = (s: string) =>
+            s.replace(
+              /[&<>"']/g,
+              (c) =>
+                ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c,
+            );
+          resHttp.writeHead(200, {
+            "content-type": "text/html; charset=utf-8",
+            "cache-control": "no-store",
+          });
+          resHttp.end(
+            `<!doctype html><meta charset="utf-8"><title>Iris OAuth Callback</title><body style="font-family:system-ui;background:#0b1120;color:#e2e8f0;padding:28px">` +
+              `<h2>Iris OAuth ${err ? "Error" : "Authorized"}</h2>` +
+              (err
+                ? `<p>${esc(err)}</p>`
+                : `<p>Copy this authorization code back into Iris → MCP Tools:</p><pre id="c" style="background:#1e293b;padding:12px;border-radius:8px;user-select:all">${esc(code)}</pre>` +
+                  (state ? `<p><small>state: ${esc(state)}</small></p>` : "") +
+                  `<button onclick="navigator.clipboard?.writeText(document.getElementById('c').textContent||'')">Copy Code</button>`) +
+              `</body>`,
+          );
+          return;
+        }
         if (rawUrl === "/ui-manifest.json") {
           const m = computeUiManifest(wwwDir);
           resHttp.writeHead(200, {
@@ -121,6 +148,25 @@ export function startUiOtaServer(
       const cache = new Map();
       const server = createServer((req, resHttp) => {
         const rawUrl = (req.url || "/").split("?")[0] || "/";
+        if (rawUrl === "/oauth/cb") {
+          const parsed = new URL(req.url || "/oauth/cb", "http://127.0.0.1");
+          const code = parsed.searchParams.get("code") || "";
+          const state = parsed.searchParams.get("state") || "";
+          const err = parsed.searchParams.get("error") || "";
+          const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] || c);
+          resHttp.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+          resHttp.end(
+            '<!doctype html><meta charset="utf-8"><title>Iris OAuth Callback</title><body style="font-family:system-ui;background:#0b1120;color:#e2e8f0;padding:28px">' +
+            '<h2>Iris OAuth ' + (err ? 'Error' : 'Authorized') + '</h2>' +
+            (err
+              ? '<p>' + esc(err) + '</p>'
+              : '<p>Copy this authorization code back into Iris → MCP Tools:</p><pre id="c" style="background:#1e293b;padding:12px;border-radius:8px;user-select:all">' + esc(code) + '</pre>' +
+                (state ? '<p><small>state: ' + esc(state) + '</small></p>' : '') +
+                '<button onclick="navigator.clipboard?.writeText(document.getElementById(&quot;c&quot;).textContent||&quot;&quot;)">Copy Code</button>') +
+            '</body>',
+          );
+          return;
+        }
         if (rawUrl === "/ui-manifest.json") {
           const files = [];
           const walk = (r, p = "") => {
@@ -157,7 +203,20 @@ export function startUiOtaServer(
           resHttp.end();
           return;
         }
-        resHttp.writeHead(200, { "content-type": entry.mime, etag: entry.etag, "cache-control": "no-cache" });
+        resHttp.writeHead(200, {
+          "content-type": entry.mime,
+          etag: entry.etag,
+          "cache-control": "no-cache",
+          "x-content-type-options": "nosniff",
+          "x-frame-options": "DENY",
+          "referrer-policy": "no-referrer",
+          ...(extname(file).toLowerCase() === ".html"
+            ? {
+                "content-security-policy":
+                  "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http:; media-src 'self' data: blob:; connect-src 'self' ws: wss: http: https:; frame-src 'self' blob: data:; object-src 'none'; base-uri 'self'",
+              }
+            : {}),
+        });
         resHttp.end(entry.body);
       });
       server.once("error", () => parentPort.postMessage({ ok: false }));

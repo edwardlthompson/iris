@@ -609,3 +609,38 @@ Tests: `apps/phone/src/chat-shortcut-strip.test.ts` (the button, module, CSS and
 | R6-1 | Remove row #6 (Continuum Calendar export) from `BUILD_PLAN.md` | Superseded by Iris's working Thunderbird email and calendar integration (`packages/host/src/connectors/`) per owner |
 | R78-1 | Unblock and pin `tauri = "2.13.1"` + `tauri-build = "2.8.1"` in `apps/desktop/src-tauri/Cargo.toml` | `tauri-plugin-notification 2.8.1` declares `tauri-plugin ^2.7.1`; bumping `tauri-plugin` (`2.7.2` → `2.8.1`) in `Cargo.lock` resolves `tauri-utils 2.11.1` and `glib 0.22.11` with zero conflicts |
 | R91-1 | Add Codex `0.177.3+` bundled catalog (`GPT-6.3 Astra` default across OpenAI, Bedrock, and Vertex), provider credential detection, and Bedrock/Vertex reasoning option guards while keeping empty ACP model config when unpicked (`N-5`) | Gives status/routing/picker accurate `GPT-6.3 Astra` defaults and Bedrock/Vertex readiness while preserving Codex CLI's own unpicked session default |
+
+## 2026-12-20 — Cloud-Outage Key Mirroring (Owner Decision A1)
+
+| # | Decision | Why |
+|---|---|---|
+| CO-1 | Mirror configured cloud API keys from the PC host to paired Android devices inside hardware-backed encrypted storage (Android Keystore, never plain `localStorage`, never logged), so phones can call cloud chat, cloud image, and cloud coding agents directly when the PC loses power or internet. Wiped automatically only when the user explicitly clicks Disconnect/Unpair. Supersedes the 2026-12-12 "provider keys stay on the PC" decision in `docs/features/cloud-mode.md` (`#26`). | Owner chose true outage continuity over PC-only key storage. Keeps Iris self-hosted (no Iris cloud relay/server stores keys). |
+| CO-2 | Re-open Section G cloud-agent vendor APIs for owner scoping: keep `packages/adapter-cloud` (Cursor `G-001`, Claude `G-002`, Gemini/Antigravity `G-003`) as first-class outage callers, evaluate optional API-backed cloud coding agents (`G-004`–`G-007`, `G-010`) separately from proprietary no-API services (`G-008`, `G-009`, `G-011`). | Previously Section G was excluded together; mirroring keys to Android turns vendor-API cloud coding agents into real PC-off fallback options. |
+
+## 2026-12-20 — Owner Roadmap & Gap-List Lock (Answers Q1–Q10)
+
+| # | Decision | Why |
+|---|---|---|
+| RL-1 | **Cloud agents (Q1A + wiring):** Active outage defaults in `#117` are Cursor (`G-001`), Claude (`G-002`), and Antigravity/Gemini (`G-003`). Also wire `G-004` (Copilot), `G-005` (Codex), `G-006` (Devin), `G-007` (Jules), and `G-010` (OpenHands/Modal/Daytona) as optional end-user-accessible adapters/settings (`#118`). | Owner wants default focus on the 3 active agents while ensuring end users can plug in the other 5. |
+| RL-2 | **No-public-API services Won't Build (Q2):** Permanently exclude `E-003`/`G-011` (Midjourney), `G-008` (Grok Bot cloud desktop VMs), and `G-009` (Manus). Do not re-add to future gap lists unless an official public API launches. | No official public API exists; eliminates recurring audit noise. |
+| RL-3 | **Connectors & Messaging (Q3C):** Promote Google OAuth (Gmail, Calendar, Drive — `B-010`), Slack bidirectional (`B-011`), Thunderbird/SMTP email send (`B-009` SMTP), and live email/Slack/Linear event pollers (`C-005`) to `BUILD_PLAN.md` (`#134`–`#136`). Park M365 Outlook/Teams, WhatsApp/Signal/iMessage bridges (`B-008`), and Jira/Asana/Trello/Apple Mail (`B-012`). | Owner will supply Google/Slack/SMTP credentials later; keeps unchosen connectors out of active counts. |
+| RL-4 | **OS Targets (Q4A + Linux):** Active targets are **Windows PC + Linux (dual boot) + Android**. Promote Linux desktop packaging/parity (`D-006` Linux, `C-027` `systemd-inhibit`, `D-009` Linux Quick Capture) as `#119`; keep Android 18 Beta 2 (`D-008`) open. Park macOS, iOS (`D-011` iOS), and paid signing/notarization certs (`D-007`). | Owner dual-boots Linux and will test Linux soon; no macOS/iOS or paid cert spend planned. |
+| RL-5 | **Code-Bot Locks & Cleanup (Q5A):** Permanently lock `A-016` (strict `pool-guard-commands.ts`), `A-018` (shell pipes, skip native `node-pty`), and `A-042` (keep Cursor `"Grok Build"` label). Delete unused workspace packages `@iris/thread`, `@iris/handoff`, and `@iris/plutus` (`A-069`). | Eliminates 4 recurring Code Bot audit entries and trims dead monorepo weight. |
+| RL-6 | **Heavy Local Bot Tools (Q6C):** Build **all 6** sequentially (`#128`–`#133`): Docker sandbox (`B-017`), full OS vision/window tiling (`B-018`), email OTP/2FA extraction (`B-019`), local Whisper STT (`B-026`), Piper TTS Audio Overview (`B-027`), and `ffmpeg` video/audio ingest (`B-028`). | Owner wants bots capable of doing and accessing everything locally, built one by one. |
+| RL-7 | **Everyday UX & Automations (Q7B):** Build **all 8** (`#120`–`#125`): `B-041`, `B-043`, `B-032`, `B-033`, `B-049`, `C-002`, `C-003`, `C-014`. | Full chat/automation parity approved. |
+| RL-8 | **Image Studio Polish & Thumbnails (Q8B — supersedes `IMG-5` resize-lib note):** Build **all 5** (`#126`–`#127`): `E-006`, `E-009`, `E-010`, `E-023`, and `E-042` (approves adding an image-resize library for downscaled phone gallery thumbnails). | Owner approved a thumbnail library to speed up mobile gallery loading. |
+| RL-9 | **Image & Video Studio v2 (Q9C):** Keep **all 17** advanced features (`E-011`, `E-012`, `E-015`, `E-017`, `E-019`–`E-022`, `E-025`, `E-027`, `E-028`, `E-030`, `E-032`, `E-034`, `E-036`–`E-038`) on the active phased roadmap (`#137`–`#153`). | Owner wants all Studio v2 features built over time; none dropped. |
+| RL-10 | **Residual Audit Notes (Q10):** Close `X-008` and `X-019` as resolved (all core tabs verified live through `UI 321`). | Removes stale catch-all placeholder rows. |
+
+## 2026-12-20 — Backlog Resolution (Answers 1–8)
+
+| # | Decision | Why |
+|---|---|---|
+| BL-1 | **Google OAuth token (1A):** Keep waiting (`⏸ [HUMAN]`) for owner OAuth client/refresh token in `~/.iris/connectors.json` (unblocks live smoke of `#134`). | Owner will set up later. |
+| BL-2 | **Slack token & SMTP password (2A):** Keep waiting (`⏸ [HUMAN]`) in `~/.iris/connectors.json` (unblocks live smoke of `#135`–`#136`). | Owner will add later. |
+| BL-3 | **M365 Outlook & Teams (3C):** Promote to `BUILD_PLAN.md` **`#154`** — build Graph connector wiring for all Iris users (live checks wait on owner Azure app). Supersedes the Outlook/Teams park in `RL-3`. | Owner wants connectors built for end-user accessibility. |
+| BL-4 | **WhatsApp, Signal & iMessage bridges (4C):** Promote to `BUILD_PLAN.md` **`#155`** — build connector wiring for all 3 (including iMessage for other Iris users, though owner does not use iMessage). Supersedes `B-008` park in `RL-3`. | Full multi-platform bridge wiring. |
+| BL-5 | **Jira, Asana, Trello & Apple Mail (5C):** Promote to `BUILD_PLAN.md` **`#156`** — build optional connector wiring for all 4 (including Apple Mail for other Iris users, though owner does not use Apple Mail). Supersedes `B-012` park in `RL-3`. | Full task/mail connector wiring. |
+| BL-6 | **macOS desktop app & notarization (6A):** Keep parked (`⏸`) until owner uses a Mac (`D-006`/`C-027`/`D-009`/`D-007` macOS). | No Mac hardware currently. |
+| BL-7 | **iOS companion app (7A):** Keep parked (`⏸`) (`D-011` iOS). | Requires Mac/Xcode + `\$99/yr` Apple Developer. |
+| BL-8 | **Windows code signing (8C):** Promote **`#157`** to evaluate free/open-source Windows signing options (e.g., SignPath Foundation for OSS repos); macOS notarization remains parked with macOS. | Avoids paid commercial certs while exploring free OSS signing. |

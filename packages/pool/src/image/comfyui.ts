@@ -135,35 +135,63 @@ export function txt2imgGraph(job: ImageJob, checkpoint: string): Record<string, 
   const splitFlux = isSplitFluxCheckpoint(checkpoint);
   const clipSource: [string, number] = splitFlux ? ["8", 0] : ["1", 1];
   const vaeSource: [string, number] = splitFlux ? ["9", 0] : ["1", 2];
+  let modelRef: [string, number] = ["1", 0];
+  let clipRef: [string, number] = clipSource;
   const graph: Record<string, unknown> = {
     "1": { class_type: "CheckpointLoaderSimple", inputs: { ckpt_name: checkpoint } },
-    "2": { class_type: "CLIPTextEncode", inputs: { text: job.prompt, clip: clipSource } },
-    "3": {
-      class_type: "CLIPTextEncode",
-      inputs: { text: job.negativePrompt ?? "", clip: clipSource },
-    },
-    "4": {
-      class_type: "EmptyLatentImage",
-      inputs: { width: size.width, height: size.height, batch_size: job.count },
-    },
-    "5": {
-      class_type: "KSampler",
-      inputs: {
-        model: ["1", 0],
-        positive: ["2", 0],
-        negative: ["3", 0],
-        latent_image: ["4", 0],
-        seed,
-        steps: job.steps ?? preset.steps,
-        cfg: preset.cfg,
-        sampler_name: preset.sampler,
-        scheduler: preset.scheduler,
-        denoise: 1,
-      },
-    },
-    "6": { class_type: "VAEDecode", inputs: { samples: ["5", 0], vae: vaeSource } },
-    "7": { class_type: "SaveImage", inputs: { images: ["6", 0], filename_prefix: "iris" } },
   };
+  // Chain real ComfyUI LoraLoader nodes when job.loras are supplied (E-024).
+  if (Array.isArray(job.loras) && job.loras.length) {
+    job.loras.slice(0, 8).forEach((lora, idx) => {
+      const nodeId = `20${idx}`;
+      graph[nodeId] = {
+        class_type: "LoraLoader",
+        inputs: {
+          model: modelRef,
+          clip: clipRef,
+          lora_name: lora.name,
+          strength_model: lora.weight,
+          strength_clip: lora.weight,
+        },
+      };
+      modelRef = [nodeId, 0];
+      clipRef = [nodeId, 1];
+    });
+  }
+  // Insert seamless circular-padding node when requested (E-013).
+  if (job.seamlessTile) {
+    graph["210"] = {
+      class_type: "SeamlessTile",
+      inputs: { model: modelRef, tiling: "enable", copy_model: "Make a copy" },
+    };
+    modelRef = ["210", 0];
+  }
+  graph["2"] = { class_type: "CLIPTextEncode", inputs: { text: job.prompt, clip: clipRef } };
+  graph["3"] = {
+    class_type: "CLIPTextEncode",
+    inputs: { text: job.negativePrompt ?? "", clip: clipRef },
+  };
+  graph["4"] = {
+    class_type: "EmptyLatentImage",
+    inputs: { width: size.width, height: size.height, batch_size: job.count },
+  };
+  graph["5"] = {
+    class_type: "KSampler",
+    inputs: {
+      model: modelRef,
+      positive: ["2", 0],
+      negative: ["3", 0],
+      latent_image: ["4", 0],
+      seed,
+      steps: job.steps ?? preset.steps,
+      cfg: job.cfg ?? preset.cfg,
+      sampler_name: job.sampler ?? preset.sampler,
+      scheduler: job.scheduler ?? preset.scheduler,
+      denoise: 1,
+    },
+  };
+  graph["6"] = { class_type: "VAEDecode", inputs: { samples: ["5", 0], vae: vaeSource } };
+  graph["7"] = { class_type: "SaveImage", inputs: { images: ["6", 0], filename_prefix: "iris" } };
   if (splitFlux) {
     graph["8"] = {
       class_type: "DualCLIPLoader",
@@ -397,11 +425,17 @@ export function createComfyEngine(opts: ComfyOptions): ImageEngine {
       }
       const checkpoint = await pickCheckpoint(job);
       if (!checkpoint) throw new Error(`${opts.id} has no checkpoint installed`);
-      const steps = job.steps ?? samplerPresetFor(checkpoint).steps;
+      const usedSeed = job.seed ?? Math.floor(Math.random() * 2 ** 32);
+      const seededJob: ImageJob = { ...job, seed: usedSeed };
+      const steps = seededJob.steps ?? samplerPresetFor(checkpoint).steps;
       let graph: Record<string, unknown>;
-      if (job.op === "img2img" && input?.image) {
-        graph = img2imgGraph(job, checkpoint, await uploadPicture(input.image, signal, started));
-      } else if (job.op === "style" && input?.image) {
+      if (seededJob.op === "img2img" && input?.image) {
+        graph = img2imgGraph(
+          seededJob,
+          checkpoint,
+          await uploadPicture(input.image, signal, started),
+        );
+      } else if (seededJob.op === "style" && input?.image) {
         // Check the style files before uploading the picture, so a refusal leaves nothing behind in ComfyUI.
         const files = await styleFiles();
         if (!files) {
@@ -410,13 +444,13 @@ export function createComfyEngine(opts: ComfyOptions): ImageEngine {
           );
         }
         graph = styleGraph(
-          job,
+          seededJob,
           checkpoint,
           await uploadPicture(input.image, signal, started),
           files,
         );
       } else {
-        graph = txt2imgGraph(job, checkpoint);
+        graph = txt2imgGraph(seededJob, checkpoint);
       }
       const queued = await getJson<{ prompt_id: string }>(f, opts.id, `${base}/prompt`, {
         method: "POST",
@@ -485,7 +519,7 @@ export function createComfyEngine(opts: ComfyOptions): ImageEngine {
       return {
         engineId: opts.id,
         model: checkpoint,
-        seed: job.seed ?? null,
+        seed: usedSeed,
         width: size.width,
         height: size.height,
         steps,

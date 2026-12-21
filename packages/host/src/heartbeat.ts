@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { formatPendingCommitmentsForHeartbeat } from "./triggers/commitments.js";
 
 const DEFAULT_TEMPLATE = [
   "# Iris Heartbeat Checklist",
@@ -33,13 +34,15 @@ export function readHeartbeatChecklist(dir = irisDir()): string[] {
     .filter((l) => l && !l.startsWith("#"));
 }
 
-/** Build the proactive heartbeat prompt, or null when no active items exist. */
+/** Build the proactive heartbeat prompt including pending commitments, or null when idle (C-021, C-022). */
 export function buildHeartbeatPrompt(dir = irisDir()): string | null {
   const items = readHeartbeatChecklist(dir);
-  if (!items.length) return null;
+  const commitments = formatPendingCommitmentsForHeartbeat();
+  const all = [...items, ...commitments];
+  if (!all.length) return null;
   return [
     "Proactive Heartbeat Check:",
-    ...items.map((i) => (i.startsWith("-") ? i : `- ${i}`)),
+    ...all.map((i) => (i.startsWith("-") ? i : `- ${i}`)),
     "If nothing requires the user's attention, reply with exactly HEARTBEAT_OK. Otherwise summarize only what needs attention.",
   ].join("\n");
 }
@@ -48,24 +51,27 @@ export function isHeartbeatOk(reply: string): boolean {
   return /^\s*HEARTBEAT_OK\b/i.test(String(reply || ""));
 }
 
-/** Start a background .unref() heartbeat timer that alerts only when action is needed. */
+/** Start a background .unref() heartbeat timer respecting quiet hours and surfacing errors (C-021). */
 export function startHeartbeatLoop(opts: {
   intervalMs?: number;
+  isQuiet?: () => boolean;
   runCheck: (prompt: string) => Promise<string>;
   onAlert: (text: string) => void;
+  onError?: (err: unknown) => void;
 }): () => void {
   const ms = Math.max(60_000, opts.intervalMs ?? 30 * 60_000);
   let busy = false;
   const timer = setInterval(async () => {
     if (busy) return;
+    if (opts.isQuiet?.()) return;
     const prompt = buildHeartbeatPrompt();
     if (!prompt) return;
     busy = true;
     try {
       const reply = await opts.runCheck(prompt);
       if (reply && !isHeartbeatOk(reply)) opts.onAlert(reply);
-    } catch {
-      /* quiet background pulse */
+    } catch (err) {
+      opts.onError?.(err);
     } finally {
       busy = false;
     }

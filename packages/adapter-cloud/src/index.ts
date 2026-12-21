@@ -31,3 +31,13 @@ export {
   type DirectChatRequest,
   type DirectChatResponse,
 } from "./direct-chat.js";
+export {
+  CLOUD_PLUGIN_CATALOG,
+  createGitHubCopilotCloudAdapter,
+  createCodexCloudAdapter,
+  createDevinCloudAdapter,
+  createJulesCloudAdapter,
+  createOpenHandsCloudAdapter,
+  type CloudPluginVendor,
+  type CloudPluginCatalogEntry,
+} from "./plugin-agents.js";

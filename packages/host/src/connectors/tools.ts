@@ -366,6 +366,7 @@ async function calendarEvents(
     for (const e of evs) rows.push(eventRow(e, "continuum"));
     note = syncNote(readContinuumMeta(icsPath), now);
   }
+  const tbSeen = new Set<string>();
   const tbCalFiles =
     !want || want === "thunderbird"
       ? thunderbirdCalendarFiles({ profileDir: settingText(settings, "thunderbird", "profileDir") })
@@ -373,7 +374,14 @@ async function calendarEvents(
   for (const calFile of tbCalFiles) {
     try {
       const evs = eventsBetween(expandIcsEvents(readContinuum(calFile), from, to), from, to);
-      for (const e of evs) rows.push(eventRow(e, "thunderbird"));
+      for (const e of evs) {
+        const key = `${String(e.summary || "")
+          .trim()
+          .toLowerCase()}|${e.start}`;
+        if (tbSeen.has(key)) continue;
+        tbSeen.add(key);
+        rows.push(eventRow(e, "thunderbird"));
+      }
     } catch {
       // ignore unreadable Thunderbird .ics cache
     }
@@ -386,7 +394,14 @@ async function calendarEvents(
           toMs: to,
         })
       : [];
-  for (const e of tbSqliteEvs) rows.push(eventRow(e, "thunderbird"));
+  for (const e of tbSqliteEvs) {
+    const key = `${String(e.summary || "")
+      .trim()
+      .toLowerCase()}|${e.start}`;
+    if (tbSeen.has(key)) continue;
+    tbSeen.add(key);
+    rows.push(eventRow(e, "thunderbird"));
+  }
   const tail = note ? `\n${note}` : "";
   if (rows.length === 0) {
     if (want === "google" && !googleToken)
@@ -395,7 +410,7 @@ async function calendarEvents(
       return "Continuum Calendar is not set up. Add continuum.icsPath to connectors.json.";
     if (want === "thunderbird" && tbCalFiles.length === 0 && tbSqliteEvs.length === 0)
       return "No Thunderbird calendar events were found for this window.";
-    if (!googleToken && !icsPath && tbCalFiles.length === 0) {
+    if (!googleToken && !icsPath && tbCalFiles.length === 0 && tbSqliteEvs.length === 0) {
       return "No calendar is connected. Add calendar.accessToken (Google), continuum.icsPath, or thunderbird.profileDir to connectors.json.";
     }
     return `No events in the next ${days} day(s).${tail}`;

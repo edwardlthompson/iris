@@ -39,12 +39,20 @@ export type AcpTurnOptions = {
   authMethodId?: string | null;
   /** Files attached to this prompt. Sent only as the agent's initialize reply says it accepts them. */
   media?: AcpMedia[];
+  /** MCP servers to forward in session/new, session/load, and session/fork (A-041). */
+  mcpServers?: unknown[];
   /** Ends a turn that has produced nothing for this long. Paused while a permission waits for the phone. */
   idleTimeoutMs: number;
   /** How long the agent has to honour a cancel before its process tree is killed. */
   cancelGraceMs?: number;
   /** Answers each permission request. A throw or a missing answer means reject. */
   decide: (request: PermissionRequest) => Promise<PermissionDecision>;
+  /** Answers mid-turn MCP/ACP elicitation prompts. Unset replies with an empty string so turns never hang. */
+  onElicitation?: (request: {
+    id: JsonRpcId;
+    message?: string;
+    schema?: unknown;
+  }) => Promise<string>;
   onUpdate?: (update: SessionUpdate) => void;
 };
 
@@ -82,6 +90,16 @@ const errorText = (err: unknown): string => (err instanceof Error ? err.message 
 export function startAcpTurn(opts: AcpTurnOptions): AcpTurnHandle {
   const child = spawnAcp(opts.launch);
   const client = new AcpClient(child.stdin, child.stdout);
+  client.on("elicitation", (req) => {
+    void (async () => {
+      try {
+        const answer = opts.onElicitation ? await opts.onElicitation(req) : "";
+        client.answerElicitation(req.id, answer);
+      } catch {
+        client.answerElicitation(req.id, "");
+      }
+    })();
+  });
   const replyText = new MessageText();
   const permissions: TurnPermission[] = [];
   let usage: unknown = null;
@@ -212,6 +230,7 @@ export function startAcpTurn(opts: AcpTurnOptions): AcpTurnHandle {
           opts.forkFromSessionId,
           opts.cwd,
           opts.forkAtMessageId,
+          opts.mcpServers ?? [],
         );
         forked = true;
       } catch {
@@ -220,14 +239,14 @@ export function startAcpTurn(opts: AcpTurnOptions): AcpTurnHandle {
     }
     if (!sessionId && opts.resumeSessionId && client.agentSupportsLoad) {
       try {
-        await client.loadSession(opts.resumeSessionId, opts.cwd);
+        await client.loadSession(opts.resumeSessionId, opts.cwd, opts.mcpServers ?? []);
         sessionId = opts.resumeSessionId;
         resumed = true;
       } catch {
         /* the agent does not know this session: start a new one below */
       }
     }
-    if (!sessionId) sessionId = await client.newSession(opts.cwd);
+    if (!sessionId) sessionId = await client.newSession(opts.cwd, opts.mcpServers ?? []);
     if (opts.mode && !(remoteRefused && isPlanModeId(opts.mode))) await client.setMode(opts.mode);
     const wanted = [
       ...(opts.model ? [{ configId: "model", value: opts.model }] : []),

@@ -87,7 +87,7 @@ import { planEscalation, type LastRun } from "./escalate.js";
 import { routePrompt } from "./route-prompt.js";
 import { repoVerifyCommands } from "./prompt-shape/repo-checks.js";
 import { sentAsStep } from "./sent-as.js";
-import { repoCommandFiles, resolveSlashPrompt } from "./slash-prompt.js";
+import { repoCommandFiles, resolveSlashPrompt, skillSlashPrompt } from "./slash-prompt.js";
 import { commandList } from "./slash-commands.js";
 import { BUILTIN_SLASH_ALIASES, translateSlashHabit } from "./slash-translator.js";
 import { applyWorkspaceImport, scanWorkspaceImport } from "./workspace-import.js";
@@ -130,11 +130,14 @@ import {
   buildCloudCodingAdapter,
   cloudCodingReply,
   codingVendorFor,
+  deleteCloudPluginKey,
   githubRepoUrlOf,
   interruptActiveCloudCoding,
+  listCloudPlugins,
   originOf,
   readCloudCodingConfig,
   runCloudCoding,
+  saveCloudPluginKey,
 } from "./cloud-coding.js";
 import { cloudRemainingUsd } from "./pool-spend-day.js";
 import { setBotLadderSource } from "./bot-cli-fallback.js";
@@ -206,6 +209,19 @@ import {
 } from "./skill-loader.js";
 import { ensureStarterSkills } from "./starter-skills.js";
 import { readPrefs, savePrefs } from "./prefs.js";
+import { handleRulesMessage } from "./control-rules.js";
+import { handleToolQueryMessage } from "./control-tools.js";
+import { handleCodeExtraMessage } from "./control-code-extras.js";
+import { computeContextBreakdown } from "./context-breakdown.js";
+import { createGoalRun } from "./goal-loop.js";
+import {
+  formatStatusline,
+  listLoopJobs,
+  parseLoopIntervalMs,
+  startLoopJob,
+} from "./loop-scheduler.js";
+import { autoCommitVerifiedEdit } from "./pool-atomic.js";
+import { setSharedImageService } from "./documents/generate-image-tool.js";
 import { lockedRepo, setLockedRepo } from "./workspace-lock.js";
 import { resolveCatalogRepo } from "./cross-repo.js";
 import {
@@ -226,6 +242,7 @@ import {
 import { readFilesRefresh } from "./files-refresh.js";
 import { openRouterPrivacyFrom } from "./pool-privacy.js";
 import {
+  compactPoolSession,
   getCurrentPoolDayPaths,
   getCurrentPoolDaySpendUsd,
   recordSpend,
@@ -314,10 +331,12 @@ import {
   deleteSchedule,
   listBots,
   listSchedules,
+  muteSchedule,
   saveBot,
   saveSchedule,
+  snoozeSchedule,
 } from "./bots-schedules.js";
-import { executeSchedule, startScheduleLoop } from "./schedule-runner.js";
+import { executeSchedule, resumeHeldSchedule, startScheduleLoop } from "./schedule-runner.js";
 import {
   deleteRoutine,
   listRoutines,
@@ -350,7 +369,11 @@ import {
 import { newBotCallBudget } from "./bot-peers.js";
 import { readBotDocument } from "./documents/serve.js";
 import { appendStepsToBuildPlan } from "./plan-mode.js";
+import { appendGroupMessage, listBotGroups, readGroupMessages } from "./bot-groups.js";
+import { generateAudioClip } from "./audio-gen.js";
 import { handleBotExtraMessage, type ExtraBotMsg } from "./control-bot-extras.js";
+import { canDevicePerform } from "./device-scopes.js";
+import { loadEncryptedLegKeys } from "./os-keychain.js";
 import { handleCodeIntelMessage } from "./control-code-intel.js";
 import {
   applySandboxPatch,
@@ -506,6 +529,14 @@ type InMsg =
   | { type: "voice_install"; engineId: string }
   | { type: "voice_start"; engineId: string }
   | { type: "voice_stop"; engineId: string }
+  | {
+      type: "audio_generate";
+      mode: string;
+      prompt: string;
+      durationSec?: number;
+      voice?: string;
+      refPath?: string;
+    }
   | { type: "host_restart"; force?: boolean }
   | { type: "read_mark"; threadKey: string; lastReadAt: number }
   | {
@@ -521,7 +552,17 @@ type InMsg =
       text: string;
       /** Pictures to answer with, as base64. The first four reach the model. */
       images?: { data: string; name?: string; type?: string }[];
+      /** Temporary chat mode: do not persist thread or bot memory (X-009). */
+      temporary?: boolean;
+      /** Attached text files injected into this prompt (X-009). */
+      files?: { name: string; content: string }[];
+      /** Answer strictly from attached files/KB/citations (X-009). */
+      sourcesOnly?: boolean;
+      /** Multi-step web search/fetch synthesis with numbered citations (B-014). */
+      deepResearch?: boolean;
     }
+  | { type: "bot_stop"; id: string }
+  | { type: "bot_branch"; id: string; index?: number; idx?: number }
   | { type: "bot_thread"; id: string }
   | { type: "bot_thread_clear"; id: string }
   | { type: "document_get"; botId: string; id: string; inline?: boolean }
@@ -577,6 +618,10 @@ type InMsg =
     }
   | { type: "schedule_delete"; id: string }
   | { type: "schedule_run_now"; id: string }
+  | { type: "schedule_snooze"; id?: string; minutes?: number }
+  | { type: "schedule_mute"; id?: string; muted?: boolean }
+  | { type: "schedule_dry_run"; id: string }
+  | { type: "schedule_resume_held"; id: string }
   | { type: "routines_list" }
   | {
       type: "routine_save";
@@ -599,6 +644,9 @@ type InMsg =
     }
   | { type: "digest_flush" }
   | { type: "cloud_keys_sync" }
+  | { type: "cloud_plugins_list" }
+  | { type: "cloud_plugins_save"; vendor: string; apiKey?: string; extraUrl?: string }
+  | { type: "cloud_plugins_delete"; vendor: string }
   | { type: "cloud_offline_sync"; turns?: OfflineCloudTurn[] }
   | { type: "ui_settings_get" }
   | { type: "ui_settings_save"; patch: Record<string, string> }
@@ -663,6 +711,9 @@ type InMsg =
       leg?: string;
       approval?: string;
       disabledTiers?: string[];
+      goal?: boolean;
+      autoCommit?: boolean;
+      fast?: boolean;
     }
   | { type: "setup"; leg?: string }
   | { type: "repos" }
@@ -874,6 +925,14 @@ const LEGS_SNAPSHOT_TTL_MS = 5_000;
 const CHANGES_TTL_MS = 6_000;
 
 export function createControlHandler(deps: ControlDeps) {
+  // Hydrate API keys stored encrypted at rest (replacing legacy setx env persistence — D-013, X-022).
+  try {
+    for (const [k, v] of Object.entries(loadEncryptedLegKeys())) {
+      if (!process.env[k] && v) process.env[k] = v;
+    }
+  } catch {
+    /* non-fatal on restricted homes */
+  }
   const paired = new WeakMap<WebSocket, string>();
   const spake2Pending = new WeakMap<WebSocket, Spake2ServerState>();
   // Each socket's challenge (its nonce, handshake headers and address), from the moment it opened.
@@ -945,6 +1004,7 @@ export function createControlHandler(deps: ControlDeps) {
       cloudEngines: () => defaultCloudImageEngines(deps.stateDir),
       preset: async () => imagePreset((await readPrefs(files.prefs)).preset),
     });
+    setSharedImageService(imageService);
     return imageService;
   };
   /** Set by branch_chat: the next prompt forks from this chat's session instead of starting empty. */
@@ -1014,6 +1074,7 @@ export function createControlHandler(deps: ControlDeps) {
   };
   /** The reply each bot is writing now. It is not saved: once the turn ends, the saved reply is in the thread. */
   const liveBotReplies = new Map<string, LiveBotReply>();
+  const activeBotAborts = new Map<string, AbortController>();
   /**
    * An agent turn ended, so its files may have changed. The list is read fresh (not from the cache) and sent to the
    * paired phones, which reload an open file that changed.
@@ -1055,8 +1116,9 @@ export function createControlHandler(deps: ControlDeps) {
   });
   setNodeActionBroadcaster(broadcast);
   startHeartbeatLoop({
+    isQuiet: () => isQuietHours(readBudgetConfig().quietHours),
     runCheck: async (prompt) => {
-      const res = await runPoolTurn(prompt, undefined, { chatOnly: true, maxToolSteps: 6 });
+      const res = await runPoolTurn(prompt, undefined, { chatOnly: false, maxToolSteps: 6 });
       return res.text;
     },
     onAlert: (text) => {
@@ -1068,6 +1130,14 @@ export function createControlHandler(deps: ControlDeps) {
         name: "Heartbeat",
         title: "Iris · Heartbeat",
         body,
+      });
+    },
+    onError: (err) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      broadcast({
+        type: "error",
+        reason: "heartbeat_failed",
+        detail: `Heartbeat check failed: ${msg.slice(0, 200)}`,
       });
     },
   });
@@ -1442,6 +1512,16 @@ export function createControlHandler(deps: ControlDeps) {
       return;
     }
 
+    const deviceId = paired.get(ws);
+    if (deviceId && !canDevicePerform(deviceId, String(msg.type || ""))) {
+      send(ws, {
+        type: "error",
+        reason: "device_scope_denied",
+        detail: `Device role does not allow "${String(msg.type || "")}".`,
+      });
+      return;
+    }
+
     if (msg.type === "cli_install" || msg.type === "cli_signin") {
       // Installs run only after the person confirms on the phone, and only the catalog's fixed commands.
       if (msg.confirmed !== true) {
@@ -1529,15 +1609,12 @@ export function createControlHandler(deps: ControlDeps) {
       }
       process.env[envVar] = apiKey;
       const steps = [`Set ${envVar} for current host session`];
-      if (process.platform === "win32") {
-        try {
-          const { execFile } = await import("node:child_process");
-          const { promisify } = await import("node:util");
-          await promisify(execFile)("setx", [envVar, apiKey], { windowsHide: true });
-          steps.push(`Saved ${envVar} to Windows user environment`);
-        } catch {
-          // Persisting to the Windows user environment is best-effort.
-        }
+      try {
+        const { saveEncryptedLegKey } = await import("./os-keychain.js");
+        saveEncryptedLegKey(envVar, apiKey);
+        steps.push(`Saved ${envVar} encrypted at rest (no setx command-line exposure)`);
+      } catch (err) {
+        steps.push(`Could not persist encrypted key: ${err instanceof Error ? err.message : String(err)}`);
       }
       send(ws, { type: "venice_setup_result", ok: true, modelCount: 0, steps });
       return;
@@ -1553,6 +1630,12 @@ export function createControlHandler(deps: ControlDeps) {
       const envVar = String(msg.envVar ?? "");
       if (allowed.has(envVar)) {
         delete process.env[envVar];
+        try {
+          const { deleteEncryptedLegKey } = await import("./os-keychain.js");
+          deleteEncryptedLegKey(envVar);
+        } catch {
+          /* ignore */
+        }
         if (process.platform === "win32") {
           try {
             const { execFile } = await import("node:child_process");
@@ -1592,6 +1675,9 @@ export function createControlHandler(deps: ControlDeps) {
             leg: msg.leg,
             approval: msg.approval,
             disabledTiers: msg.disabledTiers,
+            goal: msg.goal,
+            autoCommit: msg.autoCommit,
+            fast: msg.fast,
           },
           files.prefs,
         );
@@ -2429,6 +2515,16 @@ export function createControlHandler(deps: ControlDeps) {
       return;
     }
 
+    if (msg.type === "audio_generate") {
+      const out = await generateAudioClip({
+        mode: String(msg.mode || "speech"),
+        prompt: String(msg.prompt || ""),
+        ...(typeof msg.durationSec === "number" ? { durationSec: msg.durationSec } : {}),
+      });
+      send(ws, { type: "audio_generated", prompt: msg.prompt, ...out });
+      return;
+    }
+
     if (msg.type === "host_restart") {
       // A restart stops every turn, so a running turn refuses unless the phone sends force after the person confirms.
       if (!deps.hostRestart) {
@@ -2492,22 +2588,42 @@ export function createControlHandler(deps: ControlDeps) {
           items: await searchCivitaiModels(msg.query || "", msg.types || "LORA"),
         });
       } else if (msg.action === "upscale_creative") {
+        const spec = buildCreativeUpscalePayload({ imageId: msg.query || "" });
         send(ws, {
           type: "studio_pro_result",
           action: "upscale_creative",
-          spec: buildCreativeUpscalePayload({ imageId: msg.query || "" }),
+          ok: Boolean(spec.imageId),
+          spec,
+          ...(spec.imageId ? {} : { error: "Select an image to upscale." }),
         });
       } else if (msg.action === "video_motion") {
+        const spec = buildVideoMotionConfig({
+          ...(msg.prompt ? { prompt: msg.prompt } : {}),
+        });
         send(ws, {
           type: "studio_pro_result",
           action: "video_motion",
-          spec: buildVideoMotionConfig({}),
+          ok: true,
+          spec,
         });
+      } else if (msg.action === "remove_bg") {
+        const { removeBackgroundLocal } = await import("./image-studio.js");
+        const inPath = String(msg.query || "");
+        const outPath = inPath.replace(/(\.[^.]+)?$/, ".nobg.png");
+        const res = await removeBackgroundLocal(inPath, outPath);
+        send(ws, { type: "studio_pro_result", action: "remove_bg", ...res, outPath });
+      } else if (msg.action === "export_svg") {
+        const { exportSvgVectorAsync } = await import("./image-studio.js");
+        const inPath = String(msg.query || "");
+        const outPath = inPath.replace(/(\.[^.]+)?$/, ".svg");
+        const res = await exportSvgVectorAsync(inPath, outPath);
+        send(ws, { type: "studio_pro_result", action: "export_svg", ...res, outPath });
       } else {
         send(ws, {
           type: "studio_pro_result",
           action: msg.action,
-          spec: buildAudioGenSpec({ mode: "voice_clone", prompt: msg.prompt || "" }),
+          ok: false,
+          error: `Unsupported studio action: ${String(msg.action || "")}`,
         });
       }
       return;
@@ -2540,7 +2656,7 @@ export function createControlHandler(deps: ControlDeps) {
         diff,
         callReviewer: async (model, prompt) => {
           const out = await runPoolTurn(prompt, model, {
-            chatOnly: true,
+            readOnly: true,
             approval: "auto",
           });
           return out.text || "";
@@ -2718,6 +2834,35 @@ export function createControlHandler(deps: ControlDeps) {
       return;
     }
 
+    if (msg.type === "bot_stop") {
+      const ctrl = activeBotAborts.get(msg.id);
+      if (ctrl) {
+        ctrl.abort();
+        activeBotAborts.delete(msg.id);
+      }
+      broadcast({ type: "bot_busy", id: msg.id, busy: false });
+      return;
+    }
+
+    if (msg.type === "bot_branch") {
+      const branchSrcId = msg.id;
+      const src = listBots().find((b) => b.id === branchSrcId);
+      if (!src) return;
+      const { id: _dropId, ...rest } = src;
+      void _dropId;
+      const cloned = saveBot({
+        ...rest,
+        name: `${src.name} (branch)`.slice(0, 60),
+      });
+      const hist = readBotThread(src.id, 1000);
+      const cutIdx = typeof msg.idx === "number" ? msg.idx : msg.index;
+      const cut = typeof cutIdx === "number" && cutIdx >= 0 ? hist.slice(0, cutIdx + 1) : hist;
+      for (const e of cut) appendBotThread(cloned.id, e);
+      broadcast({ type: "bots_list", bots: botsWithUsage(), saved: cloned });
+      send(ws, { type: "bot_thread", id: cloned.id, entries: readBotThread(cloned.id, 1000) });
+      return;
+    }
+
     if (msg.type === "bot_run") {
       const botRunId = msg.id;
       const bot = listBots().find((b) => b.id === botRunId);
@@ -2725,12 +2870,22 @@ export function createControlHandler(deps: ControlDeps) {
         send(ws, { type: "error", reason: "bot_not_found", detail: "Bot not found." });
         return;
       }
+      const temporary = msg.temporary === true;
+      const attachedFiles = Array.isArray(msg.files)
+        ? msg.files
+            .filter((f) => f && typeof f.name === "string" && typeof f.content === "string")
+            .slice(0, 6)
+        : [];
       const pictures = Array.isArray(msg.images) ? msg.images : [];
       const shown = pictures.length
         ? `${msg.text}\n[${pictures.length} image${pictures.length === 1 ? "" : "s"} attached]`
         : msg.text;
-      appendBotThread(bot.id, { role: "user", text: shown });
-      broadcast({ type: "bot_thread", id: bot.id, entries: readBotThread(bot.id, 1000) });
+      if (!temporary) {
+        appendBotThread(bot.id, { role: "user", text: shown });
+        broadcast({ type: "bot_thread", id: bot.id, entries: readBotThread(bot.id, 1000) });
+      }
+      const abortCtrl = new AbortController();
+      activeBotAborts.set(bot.id, abortCtrl);
       broadcast({ type: "bot_busy", id: bot.id, busy: true });
       // The reply is shown as it is written. The phones get it at most every 250 milliseconds, and the end of the turn at once.
       const live = liveReplySender((state) => {
@@ -2742,22 +2897,34 @@ export function createControlHandler(deps: ControlDeps) {
         bot,
         text: msg.text,
         images: pictures,
+        temporary,
+        files: attachedFiles,
+        sourcesOnly: msg.sourcesOnly === true,
+        deepResearch: msg.deepResearch === true,
+        signal: abortCtrl.signal,
         approve: askBotApproval,
         chain: [bot.id],
         budget: newBotCallBudget(),
         listBots,
-        onPeer: (p) => recordPeerAnswer(bot.id, p),
+        onPeer: (p) => {
+          if (!temporary) recordPeerAnswer(bot.id, p);
+        },
         onLive: (state) => live.update(state),
-      }).finally(() => live.update(null));
+      }).finally(() => {
+        if (activeBotAborts.get(bot.id) === abortCtrl) activeBotAborts.delete(bot.id);
+        live.update(null);
+      });
       broadcast({ type: "bot_busy", id: bot.id, busy: false });
       if (!result.ok) {
-        appendBotThread(bot.id, {
-          role: "bot",
-          text: `Could not get a reply: ${result.error}`,
-          ok: false,
-          timing: result.timing,
-        });
-        broadcast({ type: "bot_thread", id: bot.id, entries: readBotThread(bot.id, 1000) });
+        if (!temporary) {
+          appendBotThread(bot.id, {
+            role: "bot",
+            text: `Could not get a reply: ${result.error}`,
+            ok: false,
+            timing: result.timing,
+          });
+          broadcast({ type: "bot_thread", id: bot.id, entries: readBotThread(bot.id, 1000) });
+        }
         const failTitle = `Iris · ${bot.name} (failed)`;
         const failBody = result.error.slice(0, 180) || "Bot run failed";
         publishTurnNotice(failTitle, failBody);
@@ -2771,24 +2938,35 @@ export function createControlHandler(deps: ControlDeps) {
         return;
       }
       const reply = result.reply;
-      appendBotThread(bot.id, {
-        role: "bot",
-        text: reply.text,
-        model: reply.model,
-        why: reply.why,
-        costUsd: reply.usage.costUsd,
-        ok: true,
-        attachments: reply.documents.length ? reply.documents : undefined,
-        timing: reply.timing,
-        thinking: reply.thinking,
-        activity: reply.activity,
-      });
-      broadcast({
-        type: "bot_thread",
-        id: bot.id,
-        entries: readBotThread(bot.id, 1000),
-        speak: true,
-      });
+      if (!temporary) {
+        appendBotThread(bot.id, {
+          role: "bot",
+          text: reply.text,
+          model: reply.model,
+          why: reply.why,
+          costUsd: reply.usage.costUsd,
+          ok: true,
+          attachments: reply.documents.length ? reply.documents : undefined,
+          timing: reply.timing,
+          thinking: reply.thinking,
+          activity: reply.activity,
+        });
+        broadcast({
+          type: "bot_thread",
+          id: bot.id,
+          entries: readBotThread(bot.id, 1000),
+          speak: true,
+        });
+      } else {
+        send(ws, {
+          type: "bot_temp_reply",
+          id: bot.id,
+          text: reply.text,
+          model: reply.model,
+          why: reply.why,
+          costUsd: reply.usage.costUsd,
+        });
+      }
       broadcast({ type: "bot_files", id: bot.id, files: listBotWorkspaceAndDocs(bot.id) });
       broadcast({ type: "bots_list", bots: botsWithUsage() });
       const botTitle = `Iris · ${bot.name}`;
@@ -2854,6 +3032,42 @@ export function createControlHandler(deps: ControlDeps) {
         msg as { type: string } & Record<string, unknown>,
         (p) => send(ws, p),
         (p) => broadcast(p),
+        {
+          onGroupDispatch: async (groupId, text) => {
+            const grp = listBotGroups().find((g) => g.id === groupId);
+            if (!grp) return;
+            const members = listBots().filter((b) => grp.botIds.includes(b.id));
+            // Support @mention routing inside multi-bot rooms (B-032).
+            const mentioned = members.filter((b) =>
+              text.toLowerCase().includes(`@${b.name.toLowerCase()}`),
+            );
+            const targets = mentioned.length ? mentioned : members;
+            for (const member of targets) {
+              const out = await runBotTurn({
+                bot: member,
+                text,
+                approve: askBotApproval,
+                chain: [member.id],
+                budget: newBotCallBudget(),
+                listBots,
+                onPeer: () => {},
+              }).catch((err) => ({
+                ok: false as const,
+                error: err instanceof Error ? err.message : String(err),
+              }));
+              appendGroupMessage(groupId, {
+                sender: member.name,
+                role: "bot",
+                text: out.ok ? out.reply.text : `Error: ${out.error}`,
+              });
+              broadcast({
+                type: "bot_group_thread",
+                groupId,
+                messages: readGroupMessages(groupId),
+              });
+            }
+          },
+        },
       )
     ) {
       return;
@@ -2861,6 +3075,30 @@ export function createControlHandler(deps: ControlDeps) {
 
     if (
       await handleCodeIntelMessage(msg as { type: string } & Record<string, unknown>, (p) =>
+        send(ws, p),
+      )
+    ) {
+      return;
+    }
+
+    if (
+      await handleRulesMessage(msg as { type: string } & Record<string, unknown>, (p) =>
+        send(ws, p),
+      )
+    ) {
+      return;
+    }
+
+    if (
+      await handleToolQueryMessage(msg as { type: string } & Record<string, unknown>, (p) =>
+        send(ws, p),
+      )
+    ) {
+      return;
+    }
+
+    if (
+      await handleCodeExtraMessage(msg as { type: string } & Record<string, unknown>, (p) =>
         send(ws, p),
       )
     ) {
@@ -2943,6 +3181,50 @@ export function createControlHandler(deps: ControlDeps) {
     if (msg.type === "schedule_delete") {
       deleteSchedule(msg.id);
       broadcast({ type: "schedules_list", schedules: listSchedules() });
+      return;
+    }
+
+    if (msg.type === "schedule_snooze") {
+      const mins = Math.max(1, Math.min(10_080, Number(msg.minutes ?? 60)));
+      const until = Date.now() + mins * 60_000;
+      const targets = msg.id ? [msg.id] : listSchedules().map((s) => s.id);
+      for (const id of targets) snoozeSchedule(id, until);
+      broadcast({ type: "schedules_list", schedules: listSchedules() });
+      send(ws, { type: "schedule_snoozed", count: targets.length, snoozedUntil: until });
+      return;
+    }
+
+    if (msg.type === "schedule_mute") {
+      const muted = msg.muted !== false;
+      const targets = msg.id ? [msg.id] : listSchedules().map((s) => s.id);
+      for (const id of targets) muteSchedule(id, muted);
+      broadcast({ type: "schedules_list", schedules: listSchedules() });
+      send(ws, { type: "schedule_muted", count: targets.length, muted });
+      return;
+    }
+
+    if (msg.type === "schedule_dry_run") {
+      const scheduleId = msg.id;
+      const sched = listSchedules().find((s) => s.id === scheduleId);
+      if (!sched) {
+        send(ws, { type: "error", reason: "schedule_not_found", detail: "Schedule not found." });
+        return;
+      }
+      const res = await executeSchedule(sched, undefined, { dryRun: true });
+      send(ws, { type: "schedule_dry_run_result", id: sched.id, ...res });
+      return;
+    }
+
+    if (msg.type === "schedule_resume_held") {
+      const res = await resumeHeldSchedule(msg.id, {
+        onResult: (s, text, ok) => {
+          publishTurnNotice(`Iris · ${s.name}${ok ? "" : " (failed)"}`, text.slice(0, 180), {
+            desktop: false,
+          });
+        },
+      });
+      broadcast({ type: "schedules_list", schedules: listSchedules() });
+      send(ws, { type: "schedule_resume_result", id: msg.id, ...res });
       return;
     }
 
@@ -3030,6 +3312,33 @@ export function createControlHandler(deps: ControlDeps) {
 
     if (msg.type === "cloud_keys_sync") {
       send(ws, { type: "cloud_keys_synced", keys: readSyncedCloudKeys() });
+      return;
+    }
+
+    if (msg.type === "cloud_plugins_list") {
+      send(ws, { type: "cloud_plugins_list_result", plugins: listCloudPlugins() });
+      return;
+    }
+
+    if (msg.type === "cloud_plugins_save") {
+      const allowed = new Set(["copilot", "codex", "devin", "jules", "openhands"]);
+      if (allowed.has(msg.vendor)) {
+        saveCloudPluginKey(
+          msg.vendor as "copilot" | "codex" | "devin" | "jules" | "openhands",
+          String(msg.apiKey ?? ""),
+          msg.extraUrl,
+        );
+      }
+      send(ws, { type: "cloud_plugins_list_result", plugins: listCloudPlugins() });
+      return;
+    }
+
+    if (msg.type === "cloud_plugins_delete") {
+      const allowed = new Set(["copilot", "codex", "devin", "jules", "openhands"]);
+      if (allowed.has(msg.vendor)) {
+        deleteCloudPluginKey(msg.vendor as "copilot" | "codex" | "devin" | "jules" | "openhands");
+      }
+      send(ws, { type: "cloud_plugins_list_result", plugins: listCloudPlugins() });
       return;
     }
 
@@ -3400,13 +3709,100 @@ export function createControlHandler(deps: ControlDeps) {
         });
         return;
       }
-      // One coding turn at a time. Steer above may interrupt; a fresh prompt must wait or Stop.
+      if (/^\/compact(?:\s+([\s\S]+))?$/i.test(trimmedPrompt)) {
+        const focus = /^\/compact\s+([\s\S]+)$/i.exec(trimmedPrompt)?.[1]?.trim() || "";
+        const reply = compactPoolSession(activeChat.get(ws) ?? "unified", focus);
+        send(ws, {
+          type: "prompt_result",
+          leg: "iris",
+          stopReason: "end_turn",
+          text: reply,
+          detail: reply,
+        });
+        return;
+      }
+      if (/^\/context\s*$/i.test(trimmedPrompt)) {
+        const bd = computeContextBreakdown(lockedRepo().path);
+        const lines = bd.categories.map(
+          (c) =>
+            `- **${c.category}**: ~${c.estTokens.toLocaleString()} tok (${c.chars.toLocaleString()} chars)`,
+        );
+        const reply = `**Context breakdown (~${bd.estTotalTokens.toLocaleString()} tokens total)**\n${lines.join("\n")}`;
+        send(ws, {
+          type: "prompt_result",
+          leg: "iris",
+          stopReason: "end_turn",
+          text: reply,
+          detail: reply,
+        });
+        return;
+      }
+      if (/^\/doctor\s*$/i.test(trimmedPrompt)) {
+        const diag = await runConnectionDoctor();
+        const reply = `**Connection doctor**\n\`\`\`json\n${JSON.stringify(diag, null, 2)}\n\`\`\``;
+        send(ws, {
+          type: "prompt_result",
+          leg: "iris",
+          stopReason: "end_turn",
+          text: reply,
+          detail: reply,
+        });
+        return;
+      }
+      if (/^\/statusline\s*$/i.test(trimmedPrompt)) {
+        const bd = computeContextBreakdown(lockedRepo().path);
+        const line = formatStatusline({
+          branch: lockedRepo().name,
+          estContextTokens: bd.estTotalTokens,
+          daySpendUsd: getCurrentPoolDaySpendUsd(),
+          activeLoops: listLoopJobs().length,
+        });
+        send(ws, {
+          type: "prompt_result",
+          leg: "iris",
+          stopReason: "end_turn",
+          text: line,
+          detail: line,
+        });
+        return;
+      }
+      if (/^\/loop\s+(\S+)\s+([\s\S]+)$/i.test(trimmedPrompt)) {
+        const m = /^\/loop\s+(\S+)\s+([\s\S]+)$/i.exec(trimmedPrompt)!;
+        const job = startLoopJob(parseLoopIntervalMs(m[1]!), m[2]!.trim(), lockedRepo().path);
+        const reply = `Started loop \`${job.id}\` every ${Math.round(job.intervalMs / 1000)}s: \`${job.command}\``;
+        send(ws, {
+          type: "prompt_result",
+          leg: "iris",
+          stopReason: "end_turn",
+          text: reply,
+          detail: reply,
+        });
+        return;
+      }
+      if (/^\/goal\s+([\s\S]+)$/i.test(trimmedPrompt)) {
+        const obj = /^\/goal\s+([\s\S]+)$/i.exec(trimmedPrompt)![1]!.trim();
+        const g = createGoalRun({
+          objective: obj,
+          criteria: ["All requested changes implemented", "Targeted tests & typecheck pass"],
+        });
+        const reply = `Created goal \`${g.id}\`: **${g.objective}** (budget $${g.budgetUsd.toFixed(2)}, ${g.maxPasses} passes max).`;
+        send(ws, {
+          type: "prompt_result",
+          leg: "iris",
+          stopReason: "end_turn",
+          text: reply,
+          detail: reply,
+        });
+        return;
+      }
+      // Per-repo lock (A-010): parallel coding turns across different repos are allowed; the same repo stays serialized.
+      // Steer above may interrupt; a fresh prompt in the busy repo must wait or Stop.
       // Do not broadcast turn_complete here — that would clear the in-flight client's run card.
-      if (turnsInFlight > 0 || hasActiveCliRun()) {
+      if (repoTurnBusy(lockedRepo().path)) {
         send(ws, {
           type: "error",
           reason: "prompt_busy",
-          detail: "A coding turn is already running. Wait for it to finish, or press Stop.",
+          detail: `A coding turn is already running in ${lockedRepo().name}. Wait for it to finish, switch repos, or press Stop.`,
         });
         return;
       }
@@ -3437,9 +3833,20 @@ export function createControlHandler(deps: ControlDeps) {
         });
         return;
       }
-      const chatMode = normalizeChatMode(msg.mode, msg.planMode);
-      const rawRouteText = slash.kind === "run" ? slash.text : msg.text;
-      const prepared = await prepareModePrompt(chatMode, rawRouteText, lockedRepo().path);
+      const requestedMode = msg.mode;
+      const chatMode = normalizeChatMode(requestedMode, msg.planMode);
+      const customMode = requestedMode
+        ? listCustomModes().find((m) => m.id === requestedMode || m.name === requestedMode)
+        : undefined;
+      const skillText =
+        slash.kind === "plain"
+          ? skillSlashPrompt(msg.text, discoverSkills(lockedRepo().path))
+          : null;
+      const rawRouteText = slash.kind === "run" ? slash.text : (skillText ?? msg.text);
+      const customPrefixed = customMode?.systemPrompt
+        ? `[Custom Mode: ${customMode.name}]\n${customMode.systemPrompt}\n${customMode.allowedTools?.length ? `Allowed tools: ${customMode.allowedTools.join(", ")}\n` : ""}\n${rawRouteText}`
+        : rawRouteText;
+      const prepared = await prepareModePrompt(chatMode, customPrefixed, lockedRepo().path);
       const routeText = prepared.prompt;
       if (prepared.preferSavings && (!msg.preset || msg.preset === "auto")) {
         msg = { ...msg, preset: "savings" };
@@ -3803,7 +4210,7 @@ export function createControlHandler(deps: ControlDeps) {
                 ? "plan"
                 : prepared.useSandbox || approval === "turbo"
                   ? "bypassPermissions"
-                  : "acceptEdits";
+                  : "default";
               setPromptStage(
                 prepared.useSandbox
                   ? `${pick.label} is running in sandbox worktree…`
@@ -3821,8 +4228,9 @@ export function createControlHandler(deps: ControlDeps) {
               });
               if (msg.text) learnFromUserMessage(msg.text);
               const profileNote = formatUserProfilePrompt();
-              const autoDirective =
-                "\n\n[Relentless Execution Policy: Never stop early, never ask for confirmation on steps the user already requested, and never bounce back with 'Next steps' or 'needs your decision'. Push through every blocker, side task, failing test, build issue, and config mismatch by making the most logical engineering choice from the codebase, fixing it, verifying it, and finishing the entire task end-to-end unless blocked by an external OAuth/2FA/CAPTCHA/payment gate.]";
+              const autoDirective = prepared.readOnly
+                ? "\n\n[Read-Only Mode: Do not edit files, write files, or run mutating commands.]"
+                : "\n\n[Relentless Execution Policy: Never stop early, never ask for confirmation on steps the user already requested, and never bounce back with 'Next steps' or 'needs your decision'. Push through every blocker, side task, failing test, build issue, and config mismatch by making the most logical engineering choice from the codebase, fixing it, verifying it, and finishing the entire task end-to-end unless blocked by an external OAuth/2FA/CAPTCHA/payment gate.]";
               const claudePrompt = `${prompt}${attachedImagesNote(attachedPaths)}${skippedImagesNote(saved.skipped)}${profileNote ? `\n\n${profileNote}` : ""}${autoDirective}`;
               const runClaudeIn = (cwdPath: string) =>
                 runClaudeTurn(
@@ -3922,6 +4330,7 @@ export function createControlHandler(deps: ControlDeps) {
                 stopReason: out.stopReason,
                 text: claudeStopped ? "Stopped" : (finalText || "Reply ready").slice(0, 180),
               });
+              pendingNewChat = false;
               pushFilesRefresh();
               void pushChat(ws, activeChat.get(ws));
               setTimeout(() => void pushChat(ws, activeChat.get(ws)), 1500);
@@ -3929,21 +4338,28 @@ export function createControlHandler(deps: ControlDeps) {
               break;
             }
             if (leg === "pool" || leg === "ollama") {
-              const approval =
-                parseApprovalLevel((await readPrefs(files.prefs)).approval) ??
-                DEFAULT_APPROVAL_LEVEL;
+              const prefsNow = await readPrefs(files.prefs);
+              const approval = parseApprovalLevel(prefsNow.approval) ?? DEFAULT_APPROVAL_LEVEL;
               const turbo = !prepared.readOnly && (prepared.useSandbox || approval === "turbo");
               const cp =
                 prepared.readOnly || prepared.useSandbox
                   ? null
                   : await createCheckpoint(msg.text, lock.path).catch(() => null);
               const poolImages = msg.images;
+              const poolPromptText = msg.text;
               const poolNewChat = Boolean(msg.newChat || pendingNewChat);
               const runPoolIn = (cwdPath?: string) =>
                 runPoolTurn(prompt, model, {
                   images: poolImages,
                   turbo,
-                  chatOnly: prepared.readOnly,
+                  readOnly: prepared.readOnly,
+                  goal: Boolean(prefsNow.goal && !prepared.readOnly && !prepared.useSandbox),
+                  ...(prefsNow.autoCommit && !prepared.readOnly && !prepared.useSandbox
+                    ? {
+                        autoCommit: (paths: string[]) =>
+                          autoCommitVerifiedEdit(lock.path, poolPromptText.slice(0, 80), paths),
+                      }
+                    : {}),
                   ...(cwdPath ? { cwd: cwdPath } : {}),
                   chatKey: activeChat.get(ws) ?? "unified",
                   // The prompt has the lock line and the earlier chat wrapped around the user's text. The chat
@@ -3955,7 +4371,7 @@ export function createControlHandler(deps: ControlDeps) {
                     if (
                       event.kind === "edit" ||
                       (event.kind === "tool" &&
-                        /^(edit_file|write_file|delete_file|propose_patch|propose_command|spawn_subagents)$/i.test(
+                        /^(edit_file|write_file|delete_file|atomic_edit|ast_rewrite|git_helper|lsp_symbol|notebook_edit|shell_session|device_action|mcp_call|propose_patch|propose_command|spawn_subagents)$/i.test(
                           String((event as { name?: string }).name || ""),
                         ))
                     ) {
@@ -3977,13 +4393,42 @@ export function createControlHandler(deps: ControlDeps) {
                       at: Date.now(),
                     });
                   },
+                  onQuestion: (question, choices) =>
+                    new Promise((resolve) => {
+                      const id = randomUUID();
+                      void requestTimedPhoneApproval(
+                        id,
+                        (labels) => {
+                          send(ws, {
+                            type: "tool_approval",
+                            id,
+                            summary: question,
+                            detail: question,
+                            labels,
+                          });
+                        },
+                        PHONE_APPROVAL_TIMEOUT_MS,
+                        choices,
+                      ).then((decision) =>
+                        resolve(
+                          choices.includes(decision)
+                            ? decision
+                            : (choices[choices.length - 1] ?? ""),
+                        ),
+                      );
+                    }),
                   onApproval: turbo
                     ? async () => true
-                    : (summary) =>
+                    : (summary, detail) =>
                         new Promise((resolve) => {
                           const id = randomUUID();
                           void requestPhoneApproval(id, () => {
-                            send(ws, { type: "tool_approval", id, summary });
+                            send(ws, {
+                              type: "tool_approval",
+                              id,
+                              summary,
+                              ...(detail ? { detail } : {}),
+                            });
                           }).then((decision) => resolve(/allow|accept|yes/i.test(decision)));
                         }),
                 });
@@ -4095,6 +4540,7 @@ export function createControlHandler(deps: ControlDeps) {
                 stopReason: out.stopReason,
                 text: poolStopped ? "Stopped" : (out.text || "Reply ready").slice(0, 180),
               });
+              pendingNewChat = false;
               pushFilesRefresh();
               void pushChat(ws, activeChat.get(ws));
               sent = true;
@@ -4126,43 +4572,66 @@ export function createControlHandler(deps: ControlDeps) {
                 sent = true;
                 break;
               }
-              const out = await runCliPrompt({
-                media: cliMedia.media,
-                spec,
-                level: approval,
-                levelNow: async () =>
-                  parseApprovalLevel((await readPrefs(files.prefs)).approval) ??
-                  DEFAULT_APPROVAL_LEVEL,
-                text: withReplyStyle(prompt),
-                cwd: lock.path,
-                chatKey: activeChat.get(ws) ?? "unified",
-                newChat: Boolean(msg.newChat || pendingNewChat),
-                branchFromChatKey: pendingBranchFrom,
-                branchAtMessageId: pendingBranchAt,
-                sessions: cliSessions,
-                configFor: cliConfigFor(cliLeg, pick),
-                askPhone: async (summary) =>
-                  parseApprovalLevel((await readPrefs(files.prefs)).approval) === "turbo"
-                    ? true
-                    : askPhoneApproval(ws, summary),
-                stream: (event) => {
-                  // First ACP event means the agent has the prompt — do not failover after this.
-                  runStarted = true;
-                  if (event.kind === "tool" || event.kind === "edit" || event.kind === "result") {
-                    ranTools = true;
-                  }
-                  if (
-                    event.kind === "checklist" ||
-                    event.kind === "proof_receipt" ||
-                    event.kind === "turbo_decision"
-                  ) {
-                    broadcast({ type: "supervisor_receipt", ...event });
-                  }
-                  streamLegStep(streamId, event);
-                },
-                trackRun: trackCliRun,
-                runs: cliRuns,
-              });
+              const cliNewChat = Boolean(msg.newChat || pendingNewChat);
+              const runCliIn = (cwdPath: string) =>
+                runCliPrompt({
+                  media: cliMedia.media,
+                  spec,
+                  level: prepared.readOnly ? "ask" : approval,
+                  readOnly: prepared.readOnly,
+                  levelNow: async () =>
+                    prepared.readOnly
+                      ? "ask"
+                      : (parseApprovalLevel((await readPrefs(files.prefs)).approval) ??
+                        DEFAULT_APPROVAL_LEVEL),
+                  text: withReplyStyle(prompt),
+                  cwd: cwdPath,
+                  chatKey: activeChat.get(ws) ?? "unified",
+                  newChat: cliNewChat,
+                  branchFromChatKey: pendingBranchFrom,
+                  branchAtMessageId: pendingBranchAt,
+                  sessions: cliSessions,
+                  configFor: cliConfigFor(cliLeg, pick),
+                  askPhone: async (summary) =>
+                    prepared.readOnly
+                      ? false
+                      : parseApprovalLevel((await readPrefs(files.prefs)).approval) === "turbo"
+                        ? true
+                        : askPhoneApproval(ws, summary),
+                  stream: (event) => {
+                    // First ACP event means the agent has the prompt — do not failover after this.
+                    runStarted = true;
+                    if (event.kind === "tool" || event.kind === "edit" || event.kind === "result") {
+                      ranTools = true;
+                    }
+                    if (
+                      event.kind === "checklist" ||
+                      event.kind === "proof_receipt" ||
+                      event.kind === "turbo_decision"
+                    ) {
+                      broadcast({ type: "supervisor_receipt", ...event });
+                    }
+                    streamLegStep(streamId, event);
+                  },
+                  trackRun: trackCliRun,
+                  runs: cliRuns,
+                });
+              let out: Awaited<ReturnType<typeof runCliPrompt>>;
+              if (prepared.useSandbox) {
+                const wt = await withTempWorktree((wtPath) => runCliIn(wtPath), lock.path);
+                out = wt.result;
+                if (wt.diff || wt.changedFiles.length) {
+                  const patch = saveSandboxPatch(lock.path, wt.diff, wt.changedFiles);
+                  broadcast({
+                    type: "sandbox_result",
+                    id: patch.id,
+                    files: patch.changedFiles,
+                    diff: patch.diff,
+                  });
+                }
+              } else {
+                out = await runCliIn(lock.path);
+              }
               pendingNewChat = false;
               pendingBranchFrom = null;
               pendingBranchAt = null;
@@ -4325,6 +4794,7 @@ export function createControlHandler(deps: ControlDeps) {
                     ? "Stopped"
                     : (out.text || "Reply ready").slice(0, 180),
               });
+              pendingNewChat = false;
               pushFilesRefresh();
               void pushChat(ws, activeChat.get(ws));
               setTimeout(() => void pushChat(ws, activeChat.get(ws)), 1500);

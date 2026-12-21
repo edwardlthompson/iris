@@ -232,3 +232,49 @@ export const FREE_IMAGE_MODELS: readonly ImageModelFile[] = [
     censored: false,
   },
 ];
+
+/** Support dependencies required by split Flux, style-reference, ControlNet, and ESRGAN graphs (E-004). */
+export const COMFY_SUPPORT_ASSETS = [
+  { id: "clip-l", fileName: "clip_l.safetensors", folder: "clip", note: "FLUX.1 text encoder" },
+  {
+    id: "t5xxl-fp8",
+    fileName: "t5xxl_fp8_e4m3fn.safetensors",
+    folder: "clip",
+    note: "FLUX.1 T5-XXL fp8 encoder",
+  },
+  { id: "flux-ae", fileName: "ae.safetensors", folder: "vae", note: "FLUX.1 VAE decoder" },
+  {
+    id: "flux-redux",
+    fileName: "flux1-redux-dev.safetensors",
+    folder: "style_models",
+    note: "FLUX Redux style ref",
+  },
+  {
+    id: "sigclip-384",
+    fileName: "sigclip_vision_patch14_384.safetensors",
+    folder: "clip_vision",
+    note: "SigCLIP vision encoder",
+  },
+  {
+    id: "4x-ultrasharp",
+    fileName: "4x-UltraSharp.pth",
+    folder: "upscale_models",
+    note: "Tiled ESRGAN upscaler",
+  },
+  {
+    id: "cn-canny-sdxl",
+    fileName: "controlnet-canny-sdxl.safetensors",
+    folder: "controlnet",
+    note: "SDXL Canny ControlNet",
+  },
+] as const;
+
+/** Modern open-weights ComfyUI workflow template metadata (E-005, E-035). */
+export const MODERN_WORKFLOW_TEMPLATES = {
+  "flux-kontext": { label: "FLUX Kontext (Instruction Edit)", mode: "img2img", steps: 20, cfg: 1 },
+  "flux-fill": { label: "FLUX Fill (Inpaint / Outpaint)", mode: "inpaint", steps: 24, cfg: 1 },
+  "qwen-image-edit": { label: "Qwen-Image-Edit", mode: "img2img", steps: 25, cfg: 3.5 },
+  "sdxl-lightning": { label: "SDXL Lightning (4-step)", mode: "generate", steps: 4, cfg: 1 },
+  "wan21-i2v": { label: "Wan 2.1 (Image-to-Video)", mode: "video", steps: 25, cfg: 6 },
+  "ltx-video": { label: "LTX-Video (Text/Image-to-Video)", mode: "video", steps: 20, cfg: 3 },
+} as const;

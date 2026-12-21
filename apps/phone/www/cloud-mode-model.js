@@ -112,3 +112,16 @@ export function cloudPromptFields(mode, dailyCapUsd = null, hostUnreachable = fa
 export function cloudImageFields(mode, dailyCapUsd = null, hostUnreachable = false) {
   return cloudPromptFields(mode, dailyCapUsd, hostUnreachable);
 }
+
+let firstCloudWarningShown = false;
+/** True once per session before the first cloud call (cloud-mode.md criterion 8, BUILD_PLAN #117). */
+export function needsFirstCloudWarning(mode) {
+  const clean = cleanCloudMode(mode);
+  return (clean === "cloud" || clean === "auto") && !firstCloudWarningShown;
+}
+export function markFirstCloudWarningShown() {
+  firstCloudWarningShown = true;
+}
+export function resetFirstCloudWarningForTest() {
+  firstCloudWarningShown = false;
+}

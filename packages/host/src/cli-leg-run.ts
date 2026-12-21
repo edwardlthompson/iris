@@ -12,6 +12,7 @@ import { needsFreshApproval } from "./cli-leg-escalation.js";
 import type { CliLegSpec } from "./cli-leg-specs.js";
 import { getGithubAuthEnv } from "./github-auth.js";
 import { runMuseExecTurn } from "./muse-exec-runner.js";
+import { loadMcpServerConfigs } from "./pool-mcp.js";
 
 /** A turn that goes quiet this long is stopped. Pauses while a permission waits for the phone. */
 export const CLI_IDLE_TIMEOUT_MS = 12 * 60_000;
@@ -69,6 +70,11 @@ export function runCliLegTurn(input: CliLegRunInput): AcpTurnHandle {
     ...(input.configFor ? { configFor: input.configFor } : {}),
     authMethodId: spec.authMethodId,
     media: input.media ?? [],
+    mcpServers: loadMcpServerConfigs(input.cwd).map((s) =>
+      s.url
+        ? { type: "http", name: s.name, url: s.url, headers: s.headers ?? {} }
+        : { type: "stdio", name: s.name, command: s.command, args: s.args ?? [], env: s.env ?? {} },
+    ),
     idleTimeoutMs: input.idleTimeoutMs ?? CLI_IDLE_TIMEOUT_MS,
     decide: async (request: PermissionRequest) => {
       const fresh = needsFreshApproval(request, input.cwd);

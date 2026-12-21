@@ -214,9 +214,32 @@ fn spawn_alt_space_hotkey(app: tauri::AppHandle) {
     });
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 fn spawn_alt_space_hotkey(app: tauri::AppHandle) {
-    // D-015: Cross-platform hotkey hook ready for macOS/Linux global shortcut registration.
+    // D-009 / #119: Listen on a tiny file trigger ($IRIS_HOME/quick-capture.trigger) so GNOME/KDE/Hyprland
+    // global shortcuts can run `touch ~/.iris/quick-capture.trigger` (or `iris --quick-capture`) to pop Quick Capture.
+    std::thread::spawn(move || {
+        let trigger = iris_home().join("quick-capture.trigger");
+        let mut last_seen = fs::metadata(&trigger).and_then(|m| m.modified()).ok();
+        loop {
+            std::thread::sleep(Duration::from_millis(350));
+            if let Ok(modified) = fs::metadata(&trigger).and_then(|m| m.modified()) {
+                if last_seen.map(|prev| modified > prev).unwrap_or(true) {
+                    last_seen = Some(modified);
+                    if let Some(win) = app.get_webview_window("main") {
+                        let _ = win.show();
+                        let _ = win.set_focus();
+                        let _ = app.emit("iris-quick-capture", ());
+                    }
+                }
+            }
+        }
+    });
+}
+
+#[cfg(all(not(windows), not(target_os = "linux")))]
+fn spawn_alt_space_hotkey(app: tauri::AppHandle) {
+    // macOS hotkey hook parked per BL-6.
     let _ = app;
 }
 
@@ -231,6 +254,12 @@ fn get_autostart() -> bool {
             .output()
         {
             return out.status.success();
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if let Some(home) = std::env::var_os("HOME") {
+            return PathBuf::from(home).join(".config/autostart/iris.desktop").exists();
         }
     }
     false
@@ -273,7 +302,25 @@ fn set_autostart(enabled: bool) -> Result<bool, String> {
         }
         return Ok(enabled);
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        let home = std::env::var_os("HOME").ok_or_else(|| "HOME not set".to_string())?;
+        let dir = PathBuf::from(home).join(".config/autostart");
+        let entry = dir.join("iris.desktop");
+        if enabled {
+            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+            fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            let desktop = format!(
+                "[Desktop Entry]\nType=Application\nName=Iris\nComment=Self-hosted remote for coding agents\nExec=\"{}\"\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
+                exe.display()
+            );
+            fs::write(&entry, desktop).map_err(|e| e.to_string())?;
+        } else if entry.exists() {
+            let _ = fs::remove_file(&entry);
+        }
+        return Ok(enabled);
+    }
+    #[cfg(all(not(windows), not(target_os = "linux")))]
     Ok(false)
 }
 

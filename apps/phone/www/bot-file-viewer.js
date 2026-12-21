@@ -37,12 +37,36 @@ function renderMarkdownHtml(md) {
   return out.join("");
 }
 
+export function parseCsvLine(line) {
+  const cells = [];
+  let cur = "";
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        cur += '"';
+        i += 1;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === "," && !inQuotes) {
+      cells.push(cur.trim());
+      cur = "";
+    } else {
+      cur += ch;
+    }
+  }
+  cells.push(cur.trim());
+  return cells;
+}
+
 function renderCsvHtml(csv) {
   const rows = String(csv || "")
     .trim()
     .split(/\r?\n/)
     .slice(0, 500)
-    .map((line) => line.split(",").map((c) => c.trim().replace(/^"|"$/g, "")));
+    .map(parseCsvLine);
   if (!rows.length) return "<p>(empty CSV)</p>";
   return (
     `<div class="bfTableWrap"><table>` +
@@ -79,6 +103,16 @@ export function openBotFileViewer(file, { onSave = null, doc = document } = {}) 
   function bodyHtml() {
     if (ext === "pdf" && file.base64) {
       const src = `data:application/pdf;base64,${file.base64}`;
+      const isAndroid = Boolean(globalThis.Capacitor?.isNativePlatform?.() || /Android/i.test(globalThis.navigator?.userAgent || ""));
+      if (isAndroid) {
+        return (
+          `<div class="bfRich" style="text-align:center;padding:24px">` +
+          `<p><strong>${esc(file.filename)}</strong> (${sizeLabel(file.bytes)})</p>` +
+          `<p class="hint">Inline PDF previews are restricted in Android WebView.</p>` +
+          `<a class="opt" href="${src}" download="${esc(file.filename)}" style="display:inline-block;margin-top:8px;text-decoration:none">⬇ Download / Open PDF</a>` +
+          `</div>`
+        );
+      }
       return `<iframe class="bfFrame" src="${src}" title="${esc(file.filename)}"></iframe>`;
     }
     if (["png", "jpg", "jpeg", "webp", "svg"].includes(ext) && file.base64) {

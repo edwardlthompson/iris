@@ -295,6 +295,8 @@ importers:
         specifier: ^5.1.1
         version: 5.1.2(@types/node@22.20.7)(happy-dom@21.0.4)(vite@6.4.6(@types/node@22.20.7))
 
+  apps/vscode-ext: {}
+
   packages/adapter-acp:
     dependencies:
       '@iris/protocol':
@@ -394,28 +396,6 @@ importers:
       '@iris/router':
         specifier: workspace:*
         version: link:../router
-      '@types/node':
-        specifier: ^22.10.2
-        version: 22.20.7
-      tsup:
-        specifier: ^8.3.5
-        version: 8.5.1(postcss@8.5.34)(supports-color@7.2.0)(typescript@5.9.3)
-      typescript:
-        specifier: ^5.7.2
-        version: 5.9.3
-      vitest:
-        specifier: ^5.1.1
-        version: 5.1.2(@types/node@22.20.7)(happy-dom@21.0.4)(vite@6.4.6(@types/node@22.20.7))
-
-  packages/handoff:
-    dependencies:
-      '@iris/protocol':
-        specifier: workspace:*
-        version: link:../protocol
-      zod:
-        specifier: ^4.6.6
-        version: 4.6.7
-    devDependencies:
       '@types/node':
         specifier: ^22.10.2
         version: 22.20.7
@@ -530,28 +510,6 @@ importers:
         specifier: ^5.1.1
         version: 5.1.2(@types/node@22.20.7)(happy-dom@21.0.4)(vite@6.4.6(@types/node@22.20.7))
 
-  packages/plutus:
-    dependencies:
-      '@iris/protocol':
-        specifier: workspace:*
-        version: link:../protocol
-      zod:
-        specifier: ^4.6.6
-        version: 4.6.7
-    devDependencies:
-      '@types/node':
-        specifier: ^22.10.2
-        version: 22.20.7
-      tsup:
-        specifier: ^8.3.5
-        version: 8.5.1(postcss@8.5.34)(supports-color@7.2.0)(typescript@5.9.3)
-      typescript:
-        specifier: ^5.7.2
-        version: 5.9.3
-      vitest:
-        specifier: ^5.1.1
-        version: 5.1.2(@types/node@22.20.7)(happy-dom@21.0.4)(vite@6.4.6(@types/node@22.20.7))
-
   packages/pool:
     dependencies:
       '@iris/protocol':
@@ -635,28 +593,6 @@ importers:
         version: 5.1.2(@types/node@22.20.7)(happy-dom@21.0.4)(vite@6.4.6(@types/node@22.20.7))
 
   packages/router:
-    dependencies:
-      '@iris/protocol':
-        specifier: workspace:*
-        version: link:../protocol
-      zod:
-        specifier: ^4.6.6
-        version: 4.6.7
-    devDependencies:
-      '@types/node':
-        specifier: ^22.10.2
-        version: 22.20.7
-      tsup:
-        specifier: ^8.3.5
-        version: 8.5.1(postcss@8.5.34)(supports-color@7.2.0)(typescript@5.9.3)
-      typescript:
-        specifier: ^5.7.2
-        version: 5.9.3
-      vitest:
-        specifier: ^5.1.1
-        version: 5.1.2(@types/node@22.20.7)(happy-dom@21.0.4)(vite@6.4.6(@types/node@22.20.7))
-
-  packages/thread:
     dependencies:
       '@iris/protocol':
         specifier: workspace:*

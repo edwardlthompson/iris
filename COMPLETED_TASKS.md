@@ -2,6 +2,27 @@
 
 > Archive of finished BUILD_PLAN items.
 
+## Waves 1–7 (#117–#157) — Cloud Outage Keystore Vault, Linux Parity, UX/Automations, Studio Polish & v2, Local Tools & Connectors (2026-12-20, UI 322–325)
+
+All **41** rows `#117`–`#157` implemented, built (`@iris/pool`, `@iris/adapter-cloud`, `@iris/host`, `typecheck ok: 15`, `cargo check --offline`, signed release APK `UI 325`), tested (`24/24` suites / `157/157` tests + `30/30` asset/version/sync tests), and smoke-verified on Desktop (`UI 323` `Cloud Agent Plugins` `final_step_479.png`, `UI 325` `Preview Prompt` `final_step_507.png`, `0` JS/CSP/HTTP errors) and both Android devices (`R52T10C5SEP` `COLD 1058ms`, `8bf09993` `COLD 113ms`, `0` logcat errors). *Note:* live third-party API / OAuth / SMTP / Azure / Linux-host / optional binary runs await owner tokens, installed binaries, or dual-boot Linux execution (tracked transparently in `BUILD_PLAN.md` Backlog).
+
+- ✅ [AGENT][LOCAL] **#117** PC → Android hardware-backed Keystore cloud-key mirror (`CloudVault.java`, `IrisLinkPlugin.java`, `IrisLinkService.java` wipe-on-Disconnect), `cloud-sync.ts` vault/coding expansion, `cloud-direct-chat.js` native HTTPS runners, first-cloud-run cost warning (`cloud-mode-model.js`), `claude-sessions.ts` `readEvents()`, and nested `openCloudModePicker` bug fix (`boot.js`).
+- ✅ [AGENT][LOCAL] **#118** Optional plug-in cloud coding adapters (`packages/adapter-cloud/src/plugin-agents.ts`: GitHub Copilot `G-004`, Codex `G-005`, Devin `G-006`, Jules `G-007`, OpenHands/Modal/Daytona `G-010`), `control.ts` `cloud_plugins_*` handlers, and live-verified **Cloud Agent Plugins** UI sheet (`boot.js` `UI 323`).
+- ✅ [AGENT][LOCAL] **#119** Linux dual-boot parity (`keep-awake.ts` `systemd-inhibit`, `main.rs` Linux `~/.config/autostart/iris.desktop` + `quick-capture.trigger` watcher, `packaging/linux/build-linux.sh`, `packaging/linux/iris.desktop`).
+- ✅ [AGENT][LOCAL] **#120** Offline bot-message queue, folder/`@mention` badges & draft store (`apps/phone/www/bot-sync-queue.js`, precached in `sw.js`).
+- ✅ [AGENT][LOCAL] **#121** Proactive routine suggestion cards UI (`apps/phone/www/bots-suggestion-cards.js`, precached in `sw.js`).
+- ✅ [AGENT][LOCAL] **#122** Selection-based Canvas rewrite (`artifact-pane.js`) & autonomous multi-turn bot debate/consensus loop (`packages/host/src/bot-debate.ts`).
+- ✅ [AGENT][LOCAL] **#123** Importable/updatable community bot gallery pack parser & UI (`bots-tab-form.js`).
+- ✅ [AGENT][LOCAL] **#124** Inbound `POST /hooks/<routineId>` HMAC-SHA256/Bearer HTTP listener (`packages/host/src/triggers/webhook-http.ts`, live loopback test green).
+- ✅ [AGENT][LOCAL] **#125** Debounced OS `fs.watch` instant routine watcher (`packages/host/src/triggers/fs-watcher.ts`) & visual multi-bot handoff builder UI (`schedule-ops-ui.js`).
+- ✅ [AGENT][LOCAL] **#126** Image Studio polish: `image-ladder.ts` unique/descending integrity check (`E-006`), `comfyLaunchFlagsForTuning` (`E-009`), live-verified `studio_resolve_prompt` preview (`E-010`, fixed `boot.js` `studio_*` routing & `brandPalette` on `UI 325`), and FLUX Redux/IP-Adapter style strength slider (`E-023`).
+- ✅ [AGENT][LOCAL] **#127** Downscaled WEBP gallery thumbnails (`packages/host/src/image-thumb.ts` via installed Pillow 13.0.0 with disk caching & PNG fallback, `E-042`).
+- ✅ [AGENT][LOCAL] **#128–#133** Heavy local bot tools: `pc-control.ts` approval-gated Windows/Linux window tiling & screenshot capture (`B-018`), `browser/otp-extract.ts` 2FA/OTP email extractor (`B-019`), and `local-tools-doctor.ts` probe/hints for Docker (`B-017`), Whisper (`B-026`), Piper (`B-027`), `ffmpeg` (`B-028`), `wmctrl`, and `scrot`.
+- ✅ [AGENT][LOCAL] **#134–#136** Google OAuth refresh-token/401-retry/Gmail body+draft/Drive (`connectors/google-oauth.ts`, `B-010`), Slack Web API + Events HMAC (`connectors/slack.ts`, `B-011`), pure-Node SMTPS sender & external routine pollers (`connectors/smtp-and-pollers.ts`, `B-009` SMTP / `C-005`).
+- ✅ [AGENT][LOCAL] **#137–#153** All 17 Studio v2 workflow builders & catalog UI (`packages/pool/src/image/studio-v2-graphs.ts`, `packages/host/src/studio-v2.ts`, `apps/phone/www/studio-v2-ui.js`, `wave7.test.ts`).
+- ✅ [AGENT][LOCAL] **#154–#156** M365 Outlook/Teams Graph (`connectors/microsoft-graph.ts`), WhatsApp/Signal/iMessage bridge parsers (`inbound-channels.ts`), Jira/Asana/Trello/Apple Mail wiring (`connectors/enterprise-tasks.ts`).
+- ✅ [AGENT][LOCAL] **#157** Free/OSS Windows code signing evaluation & SignPath Foundation onboarding checklist (`docs/WINDOWS_SIGNING.md`).
+
 ## Read-State Sync, Coding Unread, Jump-to-Unread, Muse Code CLI & Permanent Pairing (2026-12-20)
 
 Rows #111–#116 finished, verified (`pnpm typecheck` 18/18, `pnpm lint`, `vitest`, `node --test` 65/65, `cap sync android`, signed release APK `UI 302`), and archived here from `BUILD_PLAN.md`. Permanent-pairing fix shipped in `UI 302`: `IrisLinkPlugin.savedPair()`, `readNativePair()`, `restoreNativePair()`, removed auto-unpair on `fingerprint_mismatch`/`proof_mismatch`, removed the `MainActivity.onStart()` and `openNewerUi()` origin jumps off `http://localhost`, stopped boot walks from discarding `savedToken`, fixed the `jump-unread.js` `MutationObserver` infinite loop, and gated `sendReadMark` to latest item timestamp so `read_state` stops broadcasting on idle polls.

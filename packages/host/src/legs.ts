@@ -135,17 +135,27 @@ export async function probeOllamaModels(fetchImpl: typeof fetch = fetch): Promis
 
 export async function listProcessNames(): Promise<string[]> {
   try {
-    const { stdout } = await execFileAsync("tasklist", ["/FO", "CSV", "/NH"], {
-      windowsHide: true,
+    if (process.platform === "win32") {
+      const { stdout } = await execFileAsync("tasklist", ["/FO", "CSV", "/NH"], {
+        windowsHide: true,
+        encoding: "utf8",
+        timeout: 2_500,
+      });
+      return stdout
+        .split(/\r?\n/)
+        .map((line) => {
+          const m = line.match(/^"([^"]+)"/);
+          return m?.[1] ?? "";
+        })
+        .filter(Boolean);
+    }
+    const { stdout } = await execFileAsync("ps", ["-eo", "comm="], {
       encoding: "utf8",
       timeout: 2_500,
     });
     return stdout
       .split(/\r?\n/)
-      .map((line) => {
-        const m = line.match(/^"([^"]+)"/);
-        return m?.[1] ?? "";
-      })
+      .map((line) => line.trim())
       .filter(Boolean);
   } catch {
     return [];

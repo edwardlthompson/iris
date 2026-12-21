@@ -137,6 +137,12 @@ export function botSaveBundle({ id, form, sched, cron, taskPrompt, notifyOn, run
         enabled: true,
         // Run on cloud rides with the schedule (BUILD_PLAN #27). Off unless the box is ticked.
         runOnCloud: runOnCloud === true,
+        ...(sched?.timezone ? { timezone: sched.timezone } : {}),
+        ...(sched?.maxRetries != null ? { maxRetries: sched.maxRetries } : {}),
+        ...(sched?.timeoutSec != null ? { timeoutSec: sched.timeoutSec } : {}),
+        ...(sched?.priority ? { priority: sched.priority } : {}),
+        ...(sched?.snoozedUntil != null ? { snoozedUntil: sched.snoozedUntil } : {}),
+        ...(sched?.muted != null ? { muted: sched.muted } : {}),
       }
     : null;
   return { bot, schedule, deleteScheduleId: sched?.id && !cron ? sched.id : null };
@@ -144,7 +150,20 @@ export function botSaveBundle({ id, form, sched, cron, taskPrompt, notifyOn, run
 
 export function cronLabel(cron) {
   if (!cron) return "Manual";
-  return SCHEDULE_PRESETS.find((p) => p.cron === cron)?.label || cron;
+  const preset = SCHEDULE_PRESETS.find((p) => p.cron === cron)?.label;
+  if (preset) return preset;
+  const m = /^(\d{1,2})\s+(\d{1,2})\s+\*\s+\*\s+([0-6*])$/.exec(String(cron).trim());
+  if (m) {
+    const min = Number(m[1]);
+    const hr = Number(m[2]);
+    const dow = m[3];
+    const h12 = hr % 12 === 0 ? 12 : hr % 12;
+    const ampm = hr < 12 ? "AM" : "PM";
+    const time = `${h12}:${String(min).padStart(2, "0")} ${ampm}`;
+    const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    return dow === "*" ? `Daily at ${time}` : `${days[Number(dow)]} at ${time}`;
+  }
+  return cron;
 }
 
 export function fmtTime(ts) {
@@ -340,8 +359,8 @@ export function renderBotForm(editing, ladderModels, availableSkills = [], disab
     editOtherReposFieldHtml(b) +
     `<p class="botsFormHint">Chat and scheduled bots reach only the repos ticked here. A Repo Agent in chat stays on its one repo.</p>` +
     botRepoAccessFieldHtml(repoNames, b.repoAccess) +
-    `<label>Approval (Chat tab wins when set)<select id="btApproval">${approvalOpts}</select></label>` +
-    `<p class="botsFormHint">Bots follow Chat's Turbo/Ask and Routing. Where Chat sets a value, it wins over this bot's.</p>` +
+    `<label>Approval<select id="btApproval">${approvalOpts}</select></label>` +
+    `<p class="botsFormHint">This bot's approval level governs its tool actions unless the owner explicitly locks or overrides it in Chat.</p>` +
     `<label>Highest tier this bot may use<select id="btTier">${tierOpts}</select></label>` +
     `<p class="botsFormHint">Iris rates each prompt's difficulty, then picks the best-scoring model that fits. This setting is the most it may spend: a hard prompt on "Savings only" still gets a Savings model. Each reply says which model ran and why.</p>` +
     botTierChecklistHtml(disabledTiers) +
@@ -364,6 +383,18 @@ export function renderBotForm(editing, ladderModels, availableSkills = [], disab
     `<label id="btCustomWrap" ${isCustom ? "" : "hidden"}>Advanced cron code (only for patterns the picker can't show)<input id="btCron" value="${escHtml(isCustom ? currentCron : "")}" placeholder="0 7 * * *"></label>` +
     `<label>Scheduled task prompt (if scheduled)<input id="btTask" value="${escHtml(s?.prompt || "")}" placeholder="What should it run on schedule?"></label>` +
     runOnCloudFieldHtml(s) +
+    `<div style="display:flex;gap:12px;flex-wrap:wrap;margin:6px 0">` +
+    `<label class="btSkillChip"><input type="checkbox" id="btLocalOnly"${b.localOnly ? " checked" : ""}> Local models only</label>` +
+    `<label class="btSkillChip"><input type="checkbox" id="btPrimary"${b.primary ? " checked" : ""}> Primary bot</label>` +
+    `<label class="btSkillChip"><input type="checkbox" id="btPinned"${b.pinned ? " checked" : ""}> Pinned</label>` +
+    `</div>` +
+    `<label>Monthly spend cap (USD, optional)<input id="btMonthlyCap" type="number" min="0" step="0.5" value="${b.monthlyCapUsd != null ? escHtml(String(b.monthlyCapUsd)) : ""}" placeholder="No cap"></label>` +
+    `<label>Schedule timezone (IANA, optional)<input id="btTimezone" value="${escHtml(s?.timezone || "")}" placeholder="e.g. America/New_York"></label>` +
+    `<div style="display:flex;gap:8px;flex-wrap:wrap">` +
+    `<label style="flex:1;min-width:90px">Max retries<input id="btMaxRetries" type="number" min="0" max="5" value="${s?.maxRetries != null ? escHtml(String(s.maxRetries)) : "1"}"></label>` +
+    `<label style="flex:1;min-width:90px">Timeout (sec)<input id="btTimeoutSec" type="number" min="30" max="900" value="${s?.timeoutSec != null ? escHtml(String(s.timeoutSec)) : "240"}"></label>` +
+    `<label style="flex:1;min-width:90px">Priority<select id="btPriority"><option value="normal"${!s?.priority || s?.priority === "normal" ? " selected" : ""}>Normal</option><option value="high"${s?.priority === "high" ? " selected" : ""}>High</option><option value="low"${s?.priority === "low" ? " selected" : ""}>Low</option></select></label>` +
+    `</div>` +
     `<label>Notify<select id="btNotify">` +
     `<option value="always"${!s?.notifyOn || s?.notifyOn === "always" ? " selected" : ""}>Always notify when done</option>` +
     `<option value="change"${s?.notifyOn === "change" ? " selected" : ""}>Only notify if output changed</option>` +
@@ -386,6 +417,12 @@ export const ROUTINE_KINDS = [
   { value: "schedule", label: "On a schedule" },
   { value: "watch", label: "When a web page changes" },
   { value: "github", label: "When GitHub has new activity" },
+  { value: "file_change", label: "When a local file changes" },
+  { value: "rss", label: "When an RSS / Atom / JSON feed updates" },
+  { value: "webhook", label: "When an authenticated webhook fires" },
+  { value: "git", label: "On a Git event (push / commit / CI)" },
+  { value: "email", label: "When matching email arrives" },
+  { value: "calendar", label: "Before a calendar event (ICS)" },
 ];
 
 /** What counts as GitHub activity. The values match the host's GithubFilter type. */
@@ -406,11 +443,17 @@ const ROUTINE_OUTCOME_TEXT = {
 /** A routine's trigger in words. */
 export function routineTriggerText(routine) {
   const t = routine?.trigger;
-  if (t?.kind === "schedule") return `⏰ ${cronLabel(t.cron)}`;
-  if (t?.kind === "watch") return `🌐 Page changes: ${t.url}`;
+  if (t?.kind === "schedule") return `⏰ ${cronLabel(t.cron)}${t.timezone ? ` (${t.timezone})` : ""}`;
+  if (t?.kind === "watch") return `🌐 Page changes: ${t.url}${t.selector ? ` [${t.selector}]` : t.jsonPath ? ` [${t.jsonPath}]` : ""}`;
   if (t?.kind === "github") {
     return `GitHub: ${ROUTINE_GITHUB_FILTERS.find((f) => f.value === t.filter)?.label || t.filter}`;
   }
+  if (t?.kind === "file_change") return `📄 File changes: ${t.path}`;
+  if (t?.kind === "rss") return `📰 Feed updates: ${t.url}`;
+  if (t?.kind === "webhook") return `🪝 Webhook trigger${t.secret ? " (signed)" : ""}`;
+  if (t?.kind === "git") return `🔀 Git event: ${t.event}`;
+  if (t?.kind === "email") return `✉️ Email arrives${t.query ? `: ${t.query}` : ""}`;
+  if (t?.kind === "calendar") return `📅 Calendar T-${t.leadMinutes ?? 15}m`;
   return "No trigger";
 }
 
@@ -680,16 +723,44 @@ export function decodeBotShareLink(raw) {
   }
 }
 
+/** Parse & validate an imported community bot gallery pack JSON (B-049, #123). */
+export function parseCommunityPackJson(raw) {
+  const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
+  const list = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.bots) ? parsed.bots : [];
+  return list
+    .filter((b) => b && typeof b.name === "string" && b.name.trim())
+    .map((b, i) => ({
+      id: String(b.id || `pack-${Date.now().toString(36)}-${i}`).slice(0, 60),
+      category: String(b.category || "Community").slice(0, 24),
+      name: b.name.trim().slice(0, 60),
+      tagline: String(b.tagline || "Imported community bot preset").slice(0, 140),
+      mode: b.mode === "repo" ? "repo" : "chat",
+      searchFocus: String(b.searchFocus || "web"),
+      folder: String(b.folder || "Community").slice(0, 40),
+      systemPrompt: String(b.systemPrompt || "").slice(0, 4000),
+      version: String(b.version || "1.0.0").slice(0, 20),
+      rating: typeof b.rating === "number" ? b.rating : null,
+    }));
+}
+
+export function mergeCommunityGalleryPacks(builtIn = COMMUNITY_BOT_GALLERY, custom = []) {
+  const byId = new Map();
+  for (const item of builtIn) byId.set(item.id, item);
+  for (const item of custom) if (item && item.id) byId.set(item.id, item);
+  return [...byId.values()];
+}
+
 /** Render the Community Bot Gallery modal body. */
-export function renderBotGalleryHtml(category = "All") {
-  const cats = ["All", "Coding", "Research", "Finance", "Writing", "Learning"];
+export function renderBotGalleryHtml(category = "All", customPacks = []) {
+  const all = mergeCommunityGalleryPacks(COMMUNITY_BOT_GALLERY, customPacks);
+  const cats = ["All", "Coding", "Research", "Finance", "Writing", "Learning", "Community"];
   const pills = cats
     .map(
       (c) =>
         `<button type="button" class="botsBtn${category === c ? " on" : ""}" data-gal-cat="${escHtml(c)}">${escHtml(c)}</button>`,
     )
     .join("");
-  const items = COMMUNITY_BOT_GALLERY.filter((b) => category === "All" || b.category === category)
+  const items = all.filter((b) => category === "All" || b.category === category)
     .map(
       (b) =>
         `<div class="botGalCard" style="border:1px solid var(--border,#334);border-radius:8px;padding:10px;margin:8px 0">` +
@@ -697,14 +768,17 @@ export function renderBotGalleryHtml(category = "All") {
         `<strong>${escHtml(b.name)}</strong>` +
         `<button type="button" class="botsBtn" data-gal-add="${escHtml(b.id)}">+ Add</button>` +
         `</div>` +
-        `<div class="hint" style="margin-top:4px">${escHtml(b.category)} · ${escHtml(b.tagline)}</div>` +
+        `<div class="hint" style="margin-top:4px">${escHtml(b.category)} · ${escHtml(b.tagline)}${b.rating ? ` · ★ ${escHtml(b.rating)}` : ""}${b.version ? ` · v${escHtml(b.version)}` : ""}</div>` +
         `</div>`,
     )
     .join("");
   return (
     `<h3>🏛 Community Bot Gallery</h3>` +
     `<div style="display:flex;flex-wrap:wrap;gap:6px;margin:8px 0">${pills}</div>` +
-    `<div id="botGalList" style="max-height:55vh;overflow:auto">${items}</div>` +
+    `<div id="botGalList" style="max-height:48vh;overflow:auto">${items}</div>` +
+    `<details style="margin-top:8px"><summary class="hint" style="cursor:pointer">+ Import Community Pack JSON</summary>` +
+    `<textarea id="botGalPackJson" class="uxInput" rows="3" placeholder='{"bots":[{"name":"My Bot","category":"Community","tagline":"...","systemPrompt":"..."}]}' style="width:100%;margin-top:6px;box-sizing:border-box"></textarea>` +
+    `<button type="button" class="botsBtn" id="botGalImportBtn" style="margin-top:4px">Import Pack</button></details>` +
     `<button type="button" class="opt sheetCloseBtn" data-gal-close style="margin-top:10px">Close</button>`
   );
 }

@@ -18,6 +18,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 * README refreshed for bots, bot connectors, routines, browser tools, Cloud Mode, desktop dictation, app updates and crash reports, with a Status row for each.
 
+## [1.5.0](https://github.com/edwardlthompson/iris/compare/v1.4.0...v1.5.0) (2026-12-21)
+
+### Added
+
+* **cloud:** Android Keystore encrypted cloud-key vault (`CloudVault.java`) with native offline chat/image/coding runners, wipe-on-Disconnect, first-cloud-run cost warning, Claude `readEvents()`, and optional plug-in cloud coding adapters (GitHub Copilot, Codex, Devin, Jules, OpenHands/Modal/Daytona) with the Cloud Agent Plugins UI (`#117`–`#118`).
+* **linux:** `systemd-inhibit` keep-awake, Linux autostart & Quick Capture trigger watcher, and Linux packaging scripts (`packaging/linux/`, `#119`).
+* **code-bot / bots / routines / platform / skills:** Closed Sections A–F1 and F2 (60 starter skills), added OS keychain backends, SSRF DNS pinning, CSP headers, Android share-sheet receiver, 9 routine trigger kinds, 1-min schedule calendar/overlap heatmap, DLQ & held-run approvals, multi-turn bot debate/consensus, Canvas selection rewrite, offline bot queue/badges/drafts, proactive suggestion cards, importable community gallery packs, HMAC `POST /hooks/<routineId>` HTTP listener, debounced `fs.watch` watcher, and visual handoff builder (`#120`–`#125`).
+* **connectors & local tools:** Google OAuth refresh/Gmail body+draft/Drive, Slack Web API/HMAC, pure-Node SMTPS + pollers, M365 Outlook/Teams Graph, WhatsApp/Signal/iMessage parsers, Jira/Asana/Trello/Apple Mail wiring, OS window tiling/capture, 2FA/OTP extractor, and Docker/Whisper/Piper/`ffmpeg` tool doctor (`#128`–`#136`, `#154`–`#156`).
+* **image studio & v2:** All 8 provider-native hosted image engines, accurate local censorship labels, ComfyUI `LoraLoader` & `SeamlessTile` nodes, streaming SHA-256 Civitai downloader, true SVG vector tracer, PNG `tEXt`/`iTXt`/`zTXt` metadata parser, Pillow WEBP gallery thumbnails, live `studio_resolve_prompt` preview, FLUX Redux style strength slider, Wan 2.1/LTX-Video graphs, and all 17 Studio v2 workflow graph builders (`#126`–`#127`, `#137`–`#153`).
+* **signing:** Free/OSS Windows code-signing evaluation & SignPath Foundation onboarding guide (`docs/WINDOWS_SIGNING.md`, `#157`).
+
+### Fixed
+
+* Fixed cold-boot and cross-device blank Media/Audio tab mounting (`boot.js`), nested `openCloudModePicker()`, `closeButtonHtml` `ReferenceError`, `studio_*` message forwarding, `brandPalette` prompt-preview payload, calendar 5-minute step overlap skipping, and `image-store.ts` corrupt key / retry-storm / magic-byte save guards.
+* Removed 3 unused workspace packages (`@iris/thread`, `@iris/handoff`, `@iris/plutus`).
+
 ## [1.4.0](https://github.com/edwardlthompson/iris/compare/v1.3.0...v1.4.0) (2026-12-20)
 
 

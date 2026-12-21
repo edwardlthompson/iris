@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, extname, join, resolve } from "node:path";
@@ -45,7 +45,36 @@ function extractTsInfo(rel: string, content: string): { imports: string[]; symbo
   return { imports, symbols };
 }
 
+const PY_AST_SCRIPT = [
+  "import ast,json,sys",
+  "src=sys.stdin.read()",
+  "t=ast.parse(src)",
+  "imps=[];syms=[]",
+  "for n in t.body:",
+  "  if isinstance(n,ast.Import):",
+  "    for a in n.names: imps.append(a.name.replace('.','/'))",
+  "  elif isinstance(n,ast.ImportFrom) and n.module: imps.append(n.module.replace('.','/'))",
+  "  elif isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef,ast.ClassDef)) and not n.name.startswith('_'): syms.append(n.name)",
+  "print(json.dumps({'imports':imps,'symbols':syms}))",
+].join("\n");
+
 function extractPyInfo(content: string): { imports: string[]; symbols: string[] } {
+  for (const exe of ["python", "python3"]) {
+    try {
+      const out = execFileSync(exe, ["-c", PY_AST_SCRIPT], {
+        input: content,
+        encoding: "utf8",
+        windowsHide: true,
+        timeout: 1500,
+      });
+      const parsed = JSON.parse(out) as { imports?: string[]; symbols?: string[] };
+      if (Array.isArray(parsed.imports) && Array.isArray(parsed.symbols)) {
+        return { imports: parsed.imports, symbols: parsed.symbols };
+      }
+    } catch {
+      /* fallback to next python or regex */
+    }
+  }
   const imports: string[] = [];
   const symbols: string[] = [];
   for (const line of content.split(/\r?\n/)) {
@@ -57,28 +86,48 @@ function extractPyInfo(content: string): { imports: string[]; symbols: string[] 
   return { imports, symbols };
 }
 
-/** Exported Go functions, methods and types at column 0 (unexported names are left out, as Python's underscore names are). */
 function extractGoInfo(content: string): { imports: string[]; symbols: string[] } {
+  const imports: string[] = [];
   const symbols: string[] = [];
+  let inImportBlock = false;
   for (const line of content.split(/\r?\n/)) {
+    const t = line.trim();
+    if (/^import\s*\(/.test(t)) {
+      inImportBlock = true;
+      continue;
+    }
+    if (inImportBlock) {
+      if (t.startsWith(")")) inImportBlock = false;
+      else {
+        const m = /"([^"]+)"/.exec(t);
+        if (m?.[1]) imports.push(`./${m[1].split("/").slice(-1)[0]}`);
+      }
+      continue;
+    }
+    const singleImp = /^import\s+(?:\w+\s+)?"([^"]+)"/.exec(t);
+    if (singleImp?.[1]) imports.push(`./${singleImp[1].split("/").slice(-1)[0]}`);
     const sym = /^(?:func\s+(?:\([^)]*\)\s*)?|type\s+)([A-Z]\w*)/.exec(line);
     if (sym?.[1]) symbols.push(sym[1]);
   }
-  // Go imports are module paths, not files in this repo, so they add no map edges.
-  return { imports: [], symbols };
+  return { imports, symbols };
 }
 
-/** Public top-level Rust items. An item indented inside an impl or mod block is not listed. */
+/** Public top-level Rust items and local crate/mod dependencies. */
 function extractRustInfo(content: string): { imports: string[]; symbols: string[] } {
+  const imports: string[] = [];
   const symbols: string[] = [];
   for (const line of content.split(/\r?\n/)) {
+    const modDecl = /^(?:pub(?:\([^)]*\))?\s+)?mod\s+([a-z_][a-z0-9_]*)\s*;/i.exec(line.trim());
+    if (modDecl?.[1]) imports.push(`./${modDecl[1]}.rs`);
+    const useCrate = /^use\s+(?:crate|self|super)::([a-z_][a-z0-9_]*)/i.exec(line.trim());
+    if (useCrate?.[1]) imports.push(`./${useCrate[1]}.rs`);
     const sym =
       /^pub(?:\([^)]*\))?\s+(?:async\s+|unsafe\s+|const\s+)?(?:fn|struct|enum|trait|type|mod|const|static)\s+([A-Za-z_]\w*)/.exec(
         line,
       );
     if (sym?.[1]) symbols.push(sym[1]);
   }
-  return { imports: [], symbols };
+  return { imports, symbols };
 }
 
 function extractInfo(rel: string, raw: string): { imports: string[]; symbols: string[] } {
@@ -102,6 +151,9 @@ function resolveRelImport(fromFile: string, spec: string, trackedSet: Set<string
     `${base}.ts`,
     `${base}.tsx`,
     `${base}.js`,
+    `${base}.rs`,
+    `${base}.go`,
+    `${base}/mod.rs`,
     `${base}/index.ts`,
     `${base}/index.js`,
   ]) {
@@ -122,7 +174,7 @@ export async function buildRepoMap(root: string, maxFiles = 20): Promise<string>
     .split(/\r?\n/)
     .map((s) => s.trim())
     .filter((f) => CODE_EXTS.has(extname(f)) && !f.includes(".test.") && !f.includes(".spec."))
-    .slice(0, 180);
+    .slice(0, 600);
   if (!tracked.length) return "";
   const trackedSet = new Set(tracked);
   const nodes = new Map<string, FileGraphNode>();

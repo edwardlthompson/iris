@@ -3,7 +3,9 @@ import { readBotThread } from "./bot-threads.js";
 /** Inject a compact digest of the previous bot/schedule reply so scheduled runs highlight changes. */
 export function buildDeltaPrompt(threadId: string, basePrompt: string): string {
   const entries = readBotThread(threadId, 20);
-  const lastBot = [...entries].reverse().find((e) => e.role === "bot" && e.ok !== false && e.text);
+  const lastBot = [...entries]
+    .reverse()
+    .find((e) => (e.role === "bot" || e.role === "schedule") && e.ok !== false && e.text);
   if (!lastBot) return basePrompt;
   const excerpt = lastBot.text.trim().slice(0, 700);
   return `${basePrompt}\n\n[Previous run summary — avoid repeating unchanged items; highlight what is new or changed since this run:]\n${excerpt}`;

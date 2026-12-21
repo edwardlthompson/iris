@@ -63,16 +63,88 @@ function renderTextWithImages(text) {
   return out.join("");
 }
 
-/** Wrap active HTML blocks (<script, <iframe, <style, <form) in a sandboxed iframe so bot HTML cannot access the host webview. */
+/** Wrap active HTML blocks (<script, <iframe, <style, <form) in a sandboxed iframe using balanced <div> depth scanning (X-020). */
 export function sandboxBotHtml(html) {
-  return String(html ?? "").replace(
-    /<div class="botRichMedia">([\s\S]*?)<\/div>/g,
-    (full, inner) => {
-      if (!/<(script|iframe|form|style)\b|\bon[a-z]+\s*=/i.test(inner)) return full;
-      const doc = `<!doctype html><html><head><meta charset="utf-8"><style>body{margin:8px;font-family:system-ui,sans-serif;color:#111}</style></head><body>${inner}</body></html>`;
-      return `<div class="botRichMedia"><iframe class="botHtmlSandbox" sandbox="allow-scripts" referrerpolicy="no-referrer" style="width:100%;min-height:220px;border:1px solid var(--border,#334);border-radius:8px;background:#fff" srcdoc="${esc(doc)}"></iframe></div>`;
-    },
-  );
+  const src = String(html ?? "");
+  const openTag = '<div class="botRichMedia">';
+  let out = "";
+  let pos = 0;
+  while (pos < src.length) {
+    const start = src.indexOf(openTag, pos);
+    if (start < 0) {
+      out += src.slice(pos);
+      break;
+    }
+    out += src.slice(pos, start);
+    const bodyStart = start + openTag.length;
+    let depth = 1;
+    let i = bodyStart;
+    while (i < src.length && depth > 0) {
+      const nextOpen = src.indexOf("<div", i);
+      const nextClose = src.indexOf("</div>", i);
+      if (nextClose < 0) {
+        i = src.length;
+        break;
+      }
+      if (nextOpen >= 0 && nextOpen < nextClose) {
+        depth += 1;
+        i = nextOpen + 4;
+      } else {
+        depth -= 1;
+        if (depth === 0) {
+          const inner = src.slice(bodyStart, nextClose);
+          if (
+            !/<(script|iframe|form|style|object|embed|base|meta)\b|\bon[a-z]+\s*=|\bsrcdoc\s*=|javascript:|data\s*:\s*text\/html/i.test(
+              inner,
+            )
+          ) {
+            out += `${openTag}${inner}</div>`;
+          } else {
+            const doc = `<!doctype html><html><head><meta charset="utf-8"><style>body{margin:8px;font-family:system-ui,sans-serif;color:#111}</style></head><body>${inner}</body></html>`;
+            out += `${openTag}<iframe class="botHtmlSandbox" sandbox="allow-scripts" referrerpolicy="no-referrer" style="width:100%;min-height:220px;border:1px solid var(--border,#334);border-radius:8px;background:#fff" srcdoc="${esc(doc)}"></iframe></div>`;
+          }
+          i = nextClose + 6;
+          break;
+        }
+        i = nextClose + 6;
+      }
+    }
+    pos = i;
+  }
+  return out;
+}
+
+/** Parse ```iris-form fenced JSON blocks into interactive validated HTML form cards (B-045). */
+export function renderIrisForms(text) {
+  const src = String(text ?? "");
+  return src.replace(/```iris-form\s*\r?\n([\s\S]*?)```/gi, (match, rawJson) => {
+    try {
+      const spec = JSON.parse(rawJson);
+      const fields = Array.isArray(spec?.fields) ? spec.fields : [];
+      if (!fields.length) return match;
+      const rows = fields
+        .map((f) => {
+          const name = esc(f.name || "field");
+          const label = esc(f.label || f.name || "Field");
+          const req = f.required ? " required" : "";
+          if (f.type === "select" && Array.isArray(f.options)) {
+            const opts = f.options
+              .map((o) => `<option value="${esc(o)}">${esc(o)}</option>`)
+              .join("");
+            return `<label style="display:grid;gap:3px;font-size:12px">${label}<select name="${name}" class="uxInput"${req}>${opts}</select></label>`;
+          }
+          if (f.type === "checkbox") {
+            return `<label style="display:flex;gap:6px;align-items:center;font-size:12px"><input type="checkbox" name="${name}"> ${label}</label>`;
+          }
+          const type = f.type === "date" || f.type === "number" ? f.type : "text";
+          return `<label style="display:grid;gap:3px;font-size:12px">${label}<input type="${type}" name="${name}" class="uxInput" placeholder="${esc(f.placeholder || "")}"${req}></label>`;
+        })
+        .join("");
+      return `<form class="irisFormCard" data-form-title="${esc(spec.title || "Form")}" style="border:1px solid var(--border,#334);border-radius:10px;padding:10px;margin:8px 0;display:grid;gap:8px"><strong>${esc(spec.title || "Details")}</strong>${rows}<button type="submit" class="opt">${esc(spec.submitLabel || "Submit")}</button></form>`;
+    } catch {
+      return match;
+    }
+  });
 }
 
 /**
@@ -82,10 +154,18 @@ export function sandboxBotHtml(html) {
 export function renderRichBody(text, isUser = false) {
   const src = String(text ?? "");
   if (isUser) return `<div>${esc(src)}</div>`;
+  // Extract iris-form blocks before markdown escaping so forms stay live & safe.
+  const forms = [];
+  const stripped = src.replace(/```iris-form\s*\r?\n[\s\S]*?```/gi, (m) => {
+    const idx = forms.push(renderIrisForms(m)) - 1;
+    return `%%IRISFORM_${idx}%%`;
+  });
   // Bot links carry botLink, so the desktop app opens them outside the webview (see bots-tab.js).
-  const html = renderRichMarkdown(src, { allowExoticHtml: true });
+  const html = renderRichMarkdown(stripped, { allowExoticHtml: true });
   if (!html) return `<div></div>`;
-  return sandboxBotHtml(html).replace(/class="mdLink"/g, 'class="botLink"');
+  return sandboxBotHtml(html)
+    .replace(/class="mdLink"/g, 'class="botLink"')
+    .replace(/%%IRISFORM_(\d+)%%/g, (_, i) => forms[Number(i)] || "");
 }
 
 /** No-op: bot HTML blocks are sandboxed in <iframe sandbox="allow-scripts"> rather than executed inline. */

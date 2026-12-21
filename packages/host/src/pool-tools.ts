@@ -13,6 +13,8 @@ import { lockedRepo } from "./workspace-lock.js";
 import { listReadableRepos, resolveCatalogRepo } from "./cross-repo.js";
 import { readDiff, readNamedFile } from "./workspace-file.js";
 import { runOsSandboxedCommand } from "./os-sandbox.js";
+import { inspectSqliteSchema, runReadOnlySqliteQuery } from "./pool-db.js";
+import { listGitWorktrees, pruneGitWorktrees } from "./pool-worktree.js";
 
 function killPidTree(pid: number): void {
   if (process.platform === "win32") {
@@ -309,6 +311,26 @@ export async function execPoolTool(
     const repos = await listReadableRepos();
     return JSON.stringify(repos, null, 2);
   }
+  if (name === "sqlite_inspect") {
+    return JSON.stringify(inspectSqliteSchema(resolve(root, String(args.path || ""))), null, 2);
+  }
+  if (name === "sqlite_query") {
+    return JSON.stringify(
+      runReadOnlySqliteQuery(
+        resolve(root, String(args.path || "")),
+        String(args.sql || ""),
+        Number(args.maxRows) || 100,
+      ),
+      null,
+      2,
+    );
+  }
+  if (name === "worktree_list") {
+    return JSON.stringify(await listGitWorktrees(root), null, 2);
+  }
+  if (name === "worktree_prune") {
+    return pruneGitWorktrees(root);
+  }
   if (name === "read_file") {
     const targetRepo = await resolveCatalogRepo(args.repo, root);
     if (targetRepo.error) return targetRepo.error;
@@ -531,7 +553,19 @@ export const POOL_TOOLS = [
         properties: {
           action: {
             type: "string",
-            enum: ["hover", "go_to_definition", "rename_symbol", "code_actions", "find_references"],
+            enum: [
+              "hover",
+              "go_to_definition",
+              "rename_symbol",
+              "code_actions",
+              "find_references",
+              "document_symbols",
+              "workspace_symbols",
+              "call_hierarchy",
+              "type_hierarchy",
+              "folding_ranges",
+              "inlay_hints",
+            ],
           },
           path: { type: "string" },
           line: { type: "number" },
@@ -850,7 +884,17 @@ export const POOL_TOOLS = [
         properties: {
           action: {
             type: "string",
-            enum: ["navigate", "extract", "click", "fill", "screenshot", "verify_ui", "takeover"],
+            enum: [
+              "navigate",
+              "extract",
+              "click",
+              "fill",
+              "screenshot",
+              "verify_ui",
+              "takeover",
+              "trace_start",
+              "trace_stop",
+            ],
           },
           url: { type: "string" },
           selector: { type: "string" },
@@ -1028,6 +1072,50 @@ export const POOL_TOOLS = [
       },
     },
   },
+  {
+    type: "function",
+    function: {
+      name: "sqlite_inspect",
+      description: "Inspect tables and SQL schemas of a local SQLite database read-only.",
+      parameters: {
+        type: "object",
+        properties: { path: { type: "string", description: "Path to .sqlite/.db file" } },
+        required: ["path"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "sqlite_query",
+      description: "Run a read-only SELECT/WITH/PRAGMA/EXPLAIN query on a local SQLite database.",
+      parameters: {
+        type: "object",
+        properties: {
+          path: { type: "string" },
+          sql: { type: "string" },
+          maxRows: { type: "number" },
+        },
+        required: ["path", "sql"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "worktree_list",
+      description: "List active git worktrees for the locked repository.",
+      parameters: { type: "object", properties: {} },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "worktree_prune",
+      description: "Prune stale git worktree administrative metadata.",
+      parameters: { type: "object", properties: {} },
+    },
+  },
 ];
 
 /** Safe tool subset for Chat / Grok bots (web lookup, browser, skills, memory, and sandboxed per-bot PC workspace + commands). */
@@ -1054,14 +1142,23 @@ export const CHAT_ONLY_TOOLS = POOL_TOOLS.filter((t) =>
 const CORE_CODING_TOOL_NAMES = new Set([
   "read_file",
   "edit_file",
+  "atomic_edit",
   "write_file",
+  "delete_file",
+  "propose_patch",
   "list_files",
   "grep_search",
+  "semantic_search",
+  "get_outline",
+  "find_symbol",
   "propose_command",
   "web_search",
   "web_fetch",
+  "mcp_list",
+  "mcp_call",
   "update_plan",
   "ask_user",
+  "ask_owner",
   "finish_turn",
 ]);
 
@@ -1116,6 +1213,14 @@ export function selectScopedTools<T extends { function: { name: string } }>(
   if (DEVICE_PROMPT_RE.test(p)) extra.add("device_action");
   // A process that has to keep running: propose_command stops at 120 seconds.
   if (LONG_PROCESS_PROMPT_RE.test(p)) extra.add("shell_session");
+  if (/\b(sqlite|sql|database|db|schema|query)\b/i.test(p)) {
+    extra.add("sqlite_inspect");
+    extra.add("sqlite_query");
+  }
+  if (/\b(worktree|worktrees)\b/i.test(p)) {
+    extra.add("worktree_list");
+    extra.add("worktree_prune");
+  }
   return tools.filter(
     (t) => CORE_CODING_TOOL_NAMES.has(t.function.name) || extra.has(t.function.name),
   );

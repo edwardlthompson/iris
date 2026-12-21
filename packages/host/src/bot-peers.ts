@@ -32,6 +32,7 @@ export function lookupPeer(opts: {
   ref: string;
   chain: string[];
   budget: BotCallBudget;
+  allowlist?: string[];
 }): BotPeerLookup {
   const ref = opts.ref.trim();
   if (!ref) return { ok: false, reason: "Name the bot to ask. Call list_bots to see the names." };
@@ -47,6 +48,13 @@ export function lookupPeer(opts: {
   const key = ref.toLowerCase();
   const bot = opts.bots.find((b) => b.id === ref || b.name.trim().toLowerCase() === key);
   if (!bot) return { ok: false, reason: `No bot named "${ref}". Call list_bots to see the names.` };
+  if (
+    Array.isArray(opts.allowlist) &&
+    !opts.allowlist.includes(bot.id) &&
+    !opts.allowlist.includes(bot.name)
+  ) {
+    return { ok: false, reason: `${bot.name} is outside this bot's allowed peer scope.` };
+  }
   if (opts.chain.includes(bot.id)) {
     return {
       ok: false,
@@ -54,4 +62,32 @@ export function lookupPeer(opts: {
     };
   }
   return { ok: true, bot };
+}
+
+export interface PeerExchangeLog {
+  id: string;
+  fromBotId: string;
+  toBotId: string;
+  question: string;
+  answer: string;
+  at: number;
+}
+
+const peerLog: PeerExchangeLog[] = [];
+
+/** Record a bot-to-bot ask_bot exchange for live peer-conversation visibility (B-048). */
+export function recordPeerExchange(entry: Omit<PeerExchangeLog, "id" | "at">): PeerExchangeLog {
+  const rec: PeerExchangeLog = {
+    ...entry,
+    id: `peer-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    at: Date.now(),
+  };
+  peerLog.push(rec);
+  if (peerLog.length > 200) peerLog.shift();
+  return rec;
+}
+
+export function listPeerExchanges(botId?: string): PeerExchangeLog[] {
+  if (!botId) return [...peerLog].reverse();
+  return peerLog.filter((e) => e.fromBotId === botId || e.toBotId === botId).reverse();
 }

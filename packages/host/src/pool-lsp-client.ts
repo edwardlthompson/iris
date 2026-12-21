@@ -202,6 +202,134 @@ export interface LspSessionSpec {
   peers?: Array<{ file: string; text: string }>;
 }
 
+interface WarmLspEntry {
+  client: LspClient;
+  openVersions: Map<string, number>;
+  idleTimer: ReturnType<typeof setTimeout>;
+  dead: boolean;
+}
+
+const WARM_LSP_IDLE_MS = 5 * 60_000;
+const warmLspPool = new Map<string, WarmLspEntry>();
+
+function warmKey(spec: LspSessionSpec): string {
+  return `${spec.cmd}\0${spec.args.join("\0")}\0${spec.root}`;
+}
+
+/** Shut down all warm pooled LSP servers cleanly (A-013). */
+export async function closeWarmLspSessions(): Promise<void> {
+  const entries = [...warmLspPool.values()];
+  warmLspPool.clear();
+  for (const e of entries) {
+    clearTimeout(e.idleTimer);
+    e.dead = true;
+    await e.client.close().catch(() => {});
+  }
+}
+
+/**
+ * Reuse a persistent warm LSP server per `(cmd, args, root)` with 5-minute idle TTL (A-013),
+ * avoiding cold-start workspace re-indexing on every hover/def/refs/rename/code-action query.
+ */
+export async function withWarmLspSession<T>(
+  spec: LspSessionSpec,
+  fn: (client: LspClient, uri: string) => Promise<T>,
+): Promise<T> {
+  const key = warmKey(spec);
+  let entry = warmLspPool.get(key);
+  if (entry?.dead) {
+    clearTimeout(entry.idleTimer);
+    warmLspPool.delete(key);
+    entry = undefined;
+  }
+  if (!entry) {
+    const client = new LspClient(spec.cmd, spec.args, spec.root);
+    const rootUri = pathToFileURL(spec.root).href;
+    try {
+      await client.request(
+        "initialize",
+        {
+          processId: process.pid,
+          rootUri,
+          workspaceFolders: [{ uri: rootUri, name: "workspace" }],
+          capabilities: {
+            workspace: {
+              configuration: true,
+              symbol: {},
+              workspaceEdit: { documentChanges: true },
+            },
+            textDocument: {
+              hover: { contentFormat: ["markdown", "plaintext"] },
+              definition: {},
+              rename: {},
+              codeAction: { codeActionLiteralSupport: { codeActionKind: { valueSet: [] } } },
+              documentSymbol: {},
+            },
+            window: { workDoneProgress: true },
+          },
+        },
+        120_000,
+      );
+      client.notify("initialized", {});
+    } catch (err) {
+      await client.close().catch(() => {});
+      throw err;
+    }
+    const created: WarmLspEntry = {
+      client,
+      openVersions: new Map(),
+      dead: false,
+      idleTimer: setTimeout(() => {
+        created.dead = true;
+        warmLspPool.delete(key);
+        void client.close().catch(() => {});
+      }, WARM_LSP_IDLE_MS),
+    };
+    created.idleTimer.unref?.();
+    entry = created;
+    warmLspPool.set(key, entry);
+  } else {
+    clearTimeout(entry.idleTimer);
+    entry.idleTimer = setTimeout(() => {
+      entry!.dead = true;
+      warmLspPool.delete(key);
+      void entry!.client.close().catch(() => {});
+    }, WARM_LSP_IDLE_MS);
+    entry.idleTimer.unref?.();
+  }
+  const syncDoc = (file: string, text: string): string => {
+    const docUri = pathToFileURL(file).href;
+    const prev = entry!.openVersions.get(docUri);
+    if (prev === undefined) {
+      entry!.openVersions.set(docUri, 1);
+      entry!.client.notify("textDocument/didOpen", {
+        textDocument: { uri: docUri, languageId: spec.languageId, version: 1, text },
+      });
+    } else {
+      const nextVer = prev + 1;
+      entry!.openVersions.set(docUri, nextVer);
+      entry!.client.notify("textDocument/didChange", {
+        textDocument: { uri: docUri, version: nextVer },
+        contentChanges: [{ text }],
+      });
+    }
+    return docUri;
+  };
+  const uri = syncDoc(spec.file, spec.text);
+  for (const peer of spec.peers ?? []) syncDoc(peer.file, peer.text);
+  await entry.client.settle(350, 200, 30_000);
+  try {
+    return await fn(entry.client, uri);
+  } catch (err) {
+    if (err instanceof Error && /exited|timed out/i.test(err.message)) {
+      entry.dead = true;
+      warmLspPool.delete(key);
+      await entry.client.close().catch(() => {});
+    }
+    throw err;
+  }
+}
+
 /** Start a server, open one document, run `fn`, then shut the server down. */
 export async function withLspSession<T>(
   spec: LspSessionSpec,

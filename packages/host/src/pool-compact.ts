@@ -85,7 +85,7 @@ export function compactMessages(
   keepTail = 14,
   pinnedWorkingState?: string,
 ): boolean {
-  const total = messages.reduce((sum, m) => sum + msgLen(m), 0);
+  const total = messageChars(messages);
   if (total <= maxChars || messages.length <= keepTail + 3) return false;
 
   const cutEnd = Math.max(2, messages.length - keepTail);

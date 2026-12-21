@@ -1,6 +1,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { atomicWriteJson, safeReadJson } from "./atomic-store.js";
 import type { BotActivityItem } from "./bot-run-types.js";
 
 /** A document a bot made. The file stays on this host until the user saves it from the phone. */
@@ -251,4 +252,88 @@ export function searchBotThreads(
     if (hits.length >= maxHits) break;
   }
   return hits;
+}
+
+export interface BotSubThreadMeta {
+  id: string;
+  botId: string;
+  title: string;
+  archived?: boolean;
+  starred?: boolean;
+  tags?: string[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+function subThreadsIndexFile(botId: string): string {
+  const safe = String(botId || "default")
+    .replace(/[^a-zA-Z0-9_-]/g, "_")
+    .slice(0, 64);
+  const dir = join(process.env.IRIS_HOME || join(homedir(), ".iris"), "bot-threads");
+  mkdirSync(dir, { recursive: true });
+  return join(dir, `${safe}.index.json`);
+}
+
+function subThreadKey(botId: string, threadId: string): string {
+  return `${botId}__${String(threadId)
+    .replace(/[^a-zA-Z0-9_-]/g, "_")
+    .slice(0, 32)}`;
+}
+
+/** List named sub-threads for a bot (archive/star/tag metadata) (B-036). */
+export function listBotSubThreads(botId: string): BotSubThreadMeta[] {
+  const rows = safeReadJson<unknown>(subThreadsIndexFile(botId), []);
+  return Array.isArray(rows) ? (rows as BotSubThreadMeta[]) : [];
+}
+
+export function createBotSubThread(botId: string, title = "New Thread"): BotSubThreadMeta {
+  const list = listBotSubThreads(botId);
+  const now = Date.now();
+  const meta: BotSubThreadMeta = {
+    id: `t-${now.toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+    botId,
+    title: String(title || "New Thread")
+      .trim()
+      .slice(0, 80),
+    createdAt: now,
+    updatedAt: now,
+  };
+  list.unshift(meta);
+  atomicWriteJson(subThreadsIndexFile(botId), list);
+  return meta;
+}
+
+export function updateBotSubThreadMeta(
+  botId: string,
+  threadId: string,
+  patch: Partial<Pick<BotSubThreadMeta, "title" | "archived" | "starred" | "tags">>,
+): BotSubThreadMeta[] {
+  const list = listBotSubThreads(botId).map((t) =>
+    t.id === threadId ? { ...t, ...patch, updatedAt: Date.now() } : t,
+  );
+  atomicWriteJson(subThreadsIndexFile(botId), list);
+  return list;
+}
+
+export function deleteBotSubThread(botId: string, threadId: string): BotSubThreadMeta[] {
+  const list = listBotSubThreads(botId).filter((t) => t.id !== threadId);
+  atomicWriteJson(subThreadsIndexFile(botId), list);
+  clearBotThread(subThreadKey(botId, threadId));
+  return list;
+}
+
+export function appendSubThreadEntry(
+  botId: string,
+  threadId: string,
+  entry: Omit<BotThreadEntry, "at"> & { at?: number },
+): BotThreadEntry {
+  const list = listBotSubThreads(botId).map((t) =>
+    t.id === threadId ? { ...t, updatedAt: Date.now() } : t,
+  );
+  atomicWriteJson(subThreadsIndexFile(botId), list);
+  return appendBotThread(subThreadKey(botId, threadId), entry);
+}
+
+export function readSubThread(botId: string, threadId: string, limit = 60): BotThreadEntry[] {
+  return readBotThread(subThreadKey(botId, threadId), limit);
 }

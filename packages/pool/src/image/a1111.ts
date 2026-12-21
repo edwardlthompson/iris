@@ -63,6 +63,10 @@ export function createA1111Engine(opts: A1111Options): ImageEngine {
         height: job.height,
         steps: job.steps ?? 20,
         seed: job.seed ?? -1,
+        cfg_scale: job.cfg ?? 7,
+        ...(job.sampler ? { sampler_name: job.sampler } : {}),
+        ...(job.scheduler ? { scheduler: job.scheduler } : {}),
+        ...(job.model ? { override_settings: { sd_model_checkpoint: job.model } } : {}),
         batch_size: job.count,
       };
       if (job.op === "inpaint") {
@@ -96,6 +100,10 @@ export function createA1111Engine(opts: A1111Options): ImageEngine {
           height: job.height,
           steps: job.steps ?? 20,
           seed: job.seed ?? -1,
+          cfg_scale: job.cfg ?? 7,
+          ...(job.sampler ? { sampler_name: job.sampler } : {}),
+          ...(job.scheduler ? { scheduler: job.scheduler } : {}),
+          ...(job.model ? { override_settings: { sd_model_checkpoint: job.model } } : {}),
           batch_size: job.count,
         },
         signal,

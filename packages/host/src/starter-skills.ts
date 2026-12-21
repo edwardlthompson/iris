@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { EXTRA_STARTER_SKILLS } from "./starter-skills-extra.js";
 
 export type StarterSkillDef = {
   slug: string;
@@ -54,8 +55,8 @@ export const STARTER_SKILLS: readonly StarterSkillDef[] = [
   {
     slug: "deep-researcher",
     description:
-      "Plan multi-step research, cross-check primary sources, highlight contradictions, and cite references.",
-    body: `# Deep Researcher (F-008)\n\n1. Break the topic into sub-questions using a multi-step research plan.\n2. Use web_search and primary documentation; cross-check every key claim across at least two independent sources.\n3. Highlight contradictions or version differences explicitly.\n4. Present a concise executive summary followed by inline citations and verified URLs.`,
+      "Plan multi-step research, cross-check primary sources, highlight contradictions, rate reliability, and cite verified URLs.",
+    body: `# Deep Researcher\n\n## Workflow\n1. Decompose the question into 3–6 atomic sub-questions with explicit definitions (units, years, scope).\n2. Prefer primary/official sources (government data, peer-reviewed papers, official docs, SEC/filings).\n3. Cross-check every numeric claim across at least two independent sources; record publication dates.\n4. Explicitly flag contradictions, methodology breaks (e.g. inflation base years), or missing data.\n\n## Output Rubric\n- **Executive Summary** (3–5 bullets, concrete numbers).\n- **Structured Data Table** (consistent units, source column).\n- **Contradictions & Caveats** (what remains uncertain).\n- **Verified Citations** (numbered \`[1]\` links with exact URLs).`,
   },
   {
     slug: "daily-digest",
@@ -73,27 +74,28 @@ export const STARTER_SKILLS: readonly StarterSkillDef[] = [
     body: `# Doc Writer\n\n1. Document only verified file paths, flags, commands, and behaviors.\n2. Lead with a quick-start example, followed by configuration and troubleshooting.\n3. Keep prose direct and scannable with clickable links.`,
   },
   {
-    slug: "pptx",
+    slug: "xlsx",
     description:
-      "Read and build structured PowerPoint (.pptx) decks with clean slide outlines and speaker notes.",
-    body: `# PPTX Decks (F-001)\n\n1. Inspect existing .pptx decks slide-by-slide with inspect_document.\n2. Structure new decks via create_document (format: pptx) with one clear takeaway per slide, concise bullets, and speaker notes.\n3. Verify slide count, readable titles, and zero overflowing text before delivery.`,
+      "Read, edit in-place, and build Excel (.xlsx) spreadsheets with structured sheets, real formulas, units, and verified totals.",
+    body: `# XLSX Workbooks\n\n## Checklist\n1. Inspect existing \`.xlsx\` sheets, headers, and formulas using \`inspect_document\` before modifying.\n2. Keep numeric cells strictly numeric (no currency strings) so Excel formulas compute cleanly.\n3. Separate raw data tabs from summary/chart tabs; freeze header rows and label units explicitly.\n4. Include \`SUM\`/\`AVERAGE\`/\`GROWTH\` formula checks and verify row counts + totals match source data.\n5. Use \`edit_xlsx_in_place\` when preserving existing workbook formatting, sheets, or formulas.`,
   },
   {
     slug: "pdf",
-    description: "Read, summarize, generate, and inspect PDF documents cleanly.",
-    body: `# PDF Documents (F-002)\n\n1. Extract text and metadata from existing PDFs using inspect_document.\n2. Generate clean printable reports via create_document (format: pdf) with clear headings and tables.\n3. For scanned PDFs or forms, note missing OCR/text layers explicitly rather than guessing.`,
+    description:
+      "Read, summarize, annotate, generate, and inspect PDF documents cleanly with OCR/layout caveats.",
+    body: `# PDF Documents\n\n## Checklist\n1. Extract text and metadata from existing PDFs via \`inspect_document\`.\n2. If extracted text is empty or garbled, explicitly note a missing OCR text layer instead of guessing.\n3. Generate printable reports via \`create_document (format: pdf)\` with clear heading hierarchy, margins, page breaks, and crisp tables.\n4. Re-read generated PDFs or confirm byte size & page count before claiming completion.`,
   },
   {
-    slug: "xlsx",
+    slug: "pptx",
     description:
-      "Read and build Excel (.xlsx) spreadsheets with structured sheets, formulas, and totals.",
-    body: `# XLSX Workbooks (F-003)\n\n1. Inspect existing .xlsx sheets and cell values using inspect_document.\n2. Build structured spreadsheets via create_document (format: xlsx) with explicit column headers, units, and summary rows.\n3. Keep numeric columns unformatted for formulas and verify totals.`,
+      "Read, update in-place, and build PowerPoint (.pptx) decks with slide outlines, visual hierarchy, and speaker notes.",
+    body: `# PPTX Decks\n\n## Checklist\n1. Inspect existing \`.pptx\` slide-by-slide (incl. notes) with \`inspect_document\`.\n2. Structure one clear takeaway per slide; cap body bullets at <=5 short lines (no wall-of-text slides).\n3. Include concise speaker notes explaining context and data sources.\n4. Verify slide count, title clarity, and zero text overflow before delivery.`,
   },
   {
     slug: "docx",
     description:
-      "Read and author Word (.docx) documents with clear sections, tables, and action items.",
-    body: `# DOCX Documents (F-004)\n\n1. Read existing .docx files with inspect_document before editing or summarizing.\n2. Author clean Word documents via create_document (format: docx) using consistent heading hierarchy and bullet lists.\n3. Call out open questions or review comments clearly at the top.`,
+      "Read, patch in-place, and author Word (.docx) documents with consistent styles, tables, and action items.",
+    body: `# DOCX Documents\n\n## Checklist\n1. Read existing \`.docx\` content via \`inspect_document\` before summarizing or editing.\n2. Put executive summary, key decisions, and open questions at the top.\n3. Use clean heading hierarchy (\`H1\` -> \`H2\` -> \`H3\`), bulleted action items with owners/dates, and properly sized tables.\n4. Preserve existing styles when appending paragraphs in place.`,
   },
   {
     slug: "dataviz",
@@ -160,9 +162,10 @@ export const STARTER_SKILLS: readonly StarterSkillDef[] = [
   {
     slug: "computer-use",
     description:
-      "Inspect and drive connected Desktop/Android UI safely through Iris remote actions.",
-    body: `# Computer Use via Iris Remote (F-017)\n\n1. Prefer sanctioned Iris remote actions (ui_snapshot, ui_click, ui_fill, ui_extract) over raw OS input.\n2. Verify target node (desktop/browser vs. android) before sending actions.\n3. Never bypass permission prompts or security boundaries.`,
+      "Inspect and drive connected Desktop/Android UI safely through sanctioned Iris remote actions.",
+    body: `# Computer Use via Iris Remote\n\n## Safety & Workflow\n1. Prefer sanctioned Iris remote actions (\`ui_snapshot\`, \`ui_click\`, \`ui_fill\`, \`ui_extract\`) over raw OS input.\n2. Confirm target node (\`desktop\` vs \`android\`) and current screen state before clicking.\n3. Never bypass auth prompts, CAPTCHAs, or OS permission dialogs.\n4. Re-snapshot after actions to verify state changed as expected.`,
   },
+  ...EXTRA_STARTER_SKILLS,
 ];
 
 /** Pre-seeds starter SKILL.md directories under ~/.iris/skills/<slug>/SKILL.md without overwriting user edits. */

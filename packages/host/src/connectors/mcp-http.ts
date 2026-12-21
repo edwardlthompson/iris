@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { decryptAtRest, encryptAtRest } from "../at-rest-crypto.js";
 import { irisHomeDir } from "./config.js";
 import type { FetchFn } from "./google.js";
 
@@ -27,7 +28,7 @@ export function readMcpOAuthTokens(
 ): Record<string, StoredMcpToken> {
   if (!existsSync(file)) return {};
   try {
-    const raw = JSON.parse(readFileSync(file, "utf8")) as unknown;
+    const raw = JSON.parse(decryptAtRest(readFileSync(file, "utf8").trim())) as unknown;
     return raw && typeof raw === "object" && !Array.isArray(raw)
       ? (raw as Record<string, StoredMcpToken>)
       : {};
@@ -44,7 +45,10 @@ export function saveMcpOAuthToken(
   const all = readMcpOAuthTokens(file);
   all[serverName] = token;
   mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, JSON.stringify(all, null, 2) + "\n", "utf8");
+  writeFileSync(file, encryptAtRest(JSON.stringify(all, null, 2)) + "\n", {
+    encoding: "utf8",
+    mode: 0o600,
+  });
 }
 
 function base64Url(buf: Buffer): string {

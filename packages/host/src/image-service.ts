@@ -160,7 +160,7 @@ export type ImageMessage =
       /** The checkpoint file to use on an engine that holds several. */
       model?: string;
       /** generate (default), img2img or style from a reference picture, or upscale from a gallery image. */
-      op?: "generate" | "img2img" | "style" | "upscale";
+      op?: "generate" | "img2img" | "style" | "upscale" | "inpaint";
       /** Gallery id when op is img2img, style or upscale. */
       inputImageId?: string;
       /** img2img: how far the picture may change, 0 to 1. */
@@ -560,6 +560,8 @@ export function createImageService(deps: ImageServiceDeps) {
       engines,
       hardware: summary,
       notice: IMAGE_NOTICE_TEXT,
+      censored: true,
+      uncensored: settings.unrestricted,
     };
   };
 
@@ -568,7 +570,8 @@ export function createImageService(deps: ImageServiceDeps) {
 
   const probeComfyPort = async (): Promise<boolean> => {
     try {
-      const r = await fetch("http://127.0.0.1:8188/system_stats", {
+      const comfyUrl = (process.env.COMFYUI_URL || "http://127.0.0.1:8188").replace(/\/$/, "");
+      const r = await fetch(`${comfyUrl}/system_stats`, {
         signal: AbortSignal.timeout(1500),
       });
       return r.ok;
@@ -1018,7 +1021,10 @@ export function createImageService(deps: ImageServiceDeps) {
           ...(msg.seed !== undefined ? { seed: msg.seed } : {}),
           ...(msg.negativePrompt ? { negativePrompt: msg.negativePrompt } : {}),
           ...(msg.model ? { model: msg.model } : {}),
-          ...(msg.op === "upscale" || msg.op === "img2img" || msg.op === "style"
+          ...(msg.op === "upscale" ||
+          msg.op === "img2img" ||
+          msg.op === "style" ||
+          msg.op === "inpaint"
             ? { op: msg.op }
             : {}),
           ...(msg.inputImageId ? { inputImageId: msg.inputImageId } : {}),
@@ -1063,15 +1069,15 @@ export function createImageService(deps: ImageServiceDeps) {
             }
           }
           for (const r of out.receipts) {
-            const eng = String((r as { engine?: string }).engine || msg.engine || "image");
-            const mdl = String((r as { model?: string }).model || msg.model || "default");
+            const eng = String(r.engineId || msg.engine || "image");
+            const mdl = String(r.model || msg.model || "default");
             recordCostEntry({
               ts: Date.now(),
               kind: "image",
               targetId: `${eng}:${mdl}`,
               targetLabel: `${eng} · ${mdl}`,
               model: mdl,
-              costUsd: Number((r as { costUsd?: number }).costUsd || 0),
+              costUsd: Number(r.costUsd || 0),
               turns: 1,
             });
           }

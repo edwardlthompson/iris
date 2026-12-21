@@ -91,7 +91,7 @@ export function bindAudioTab({ root, send }) {
     root.querySelectorAll("[data-voice-install]").forEach((b) =>
       b.addEventListener("click", () => {
         const id = b.getAttribute("data-voice-install");
-        if (id) send({ type: "voice_install", id });
+        if (id) send({ type: "voice_install", engineId: id });
         statusText = `Installing ${id}…`;
         paint();
       }),
@@ -99,7 +99,7 @@ export function bindAudioTab({ root, send }) {
     root.querySelectorAll("[data-voice-start]").forEach((b) =>
       b.addEventListener("click", () => {
         const id = b.getAttribute("data-voice-start");
-        if (id) send({ type: "voice_start", id });
+        if (id) send({ type: "voice_start", engineId: id });
         statusText = `Starting ${id}…`;
         paint();
       }),
@@ -124,10 +124,13 @@ export function bindAudioTab({ root, send }) {
   return {
     open() {
       paint();
-      send({ type: "voice_list" });
+      send({ type: "voice_engines_list" });
     },
     onMessage(msg) {
-      if (msg.type === "voice_list_result" && Array.isArray(msg.engines)) {
+      if (
+        (msg.type === "voice_list_result" || msg.type === "voice_engines_result") &&
+        Array.isArray(msg.engines)
+      ) {
         voiceEngines = msg.engines;
         paint();
       } else if (msg.type === "audio_generated") {

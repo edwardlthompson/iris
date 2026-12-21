@@ -19,6 +19,7 @@ export { createA1111Engine, type A1111Options } from "./image/a1111.js";
 export { createOpenAiImagesEngine, type OpenAiImagesOptions } from "./image/openai-images.js";
 export { createVeniceImagesEngine, type VeniceImagesOptions } from "./image/venice-images.js";
 export {
+  buildHostedPayload,
   createHostedImageEngine,
   createAllHostedImageEngines,
   HOSTED_IMAGE_SPECS,
@@ -31,3 +32,22 @@ export {
   samplerPresetFor,
   type ComfyOptions,
 } from "./image/comfyui.js";
+export {
+  CONTROLNET_PREPROCESSORS,
+  buildRegionalPromptGraph,
+  parseComfyWsEvent,
+  buildOutpaintGraph,
+  computeAspectExtendPad,
+  buildControlNetPreprocessorNode,
+  buildRelightGraph,
+  buildIdentityLockGraph,
+  buildAdetailerGraph,
+  buildCaptionerGraph,
+  buildAlphaCutoutGraph,
+  buildImageTo3dGraph,
+  buildMultiImageRefSpec,
+  buildLoraTrainingConfig,
+  buildCameraMotionConfig,
+  buildRealtimeLcmConfig,
+  type RegionalBox,
+} from "./image/studio-v2-graphs.js";

@@ -24,7 +24,21 @@ export interface PermissionsConfig {
 }
 
 /** The tools that the rule resolver and the PreToolUse and PostToolUse hooks cover, besides commands. */
-export const RULED_TOOLS = ["write_file", "edit_file", "delete_file", "mcp_call"] as const;
+export const RULED_TOOLS = [
+  "write_file",
+  "edit_file",
+  "delete_file",
+  "mcp_call",
+  "propose_patch",
+  "atomic_edit",
+  "ast_rewrite",
+  "shell_session",
+  "browser_action",
+  "device_action",
+  "git_helper",
+  "notebook_edit",
+  "lsp_symbol",
+] as const;
 
 export type PolicyDecision = { decision: "allow" | "ask" | "deny"; reason?: string };
 
@@ -108,15 +122,37 @@ function normalizeRulePath(p: string): string {
   return p.replace(/\\/g, "/").replace(/^(\.\/)+/, "");
 }
 
-/** One rule resolver for the edit tools and MCP calls: a deny wins, then an allow skips the question. */
+function wildcardToRegExp(pattern: string): RegExp {
+  const esc = pattern
+    .split("**")
+    .map((part) =>
+      part
+        .replace(/[.+^${}()|[\]\\]/g, "\\$&")
+        .replace(/\*/g, "[^/]*")
+        .replace(/\?/g, "."),
+    )
+    .join(".*");
+  return new RegExp(`^${esc}$`, "i");
+}
+
+function cmdWildcardToRegExp(pattern: string): RegExp {
+  const esc = pattern
+    .replace(/[.+^${}()|[\]\\]/g, "\\$&")
+    .replace(/\*/g, ".*")
+    .replace(/\?/g, ".");
+  return new RegExp(`^${esc}$`, "i");
+}
+
+/** One rule resolver for the edit tools and MCP calls: a deny wins, then an allow skips the question. Supports prefix and glob (`*`, `**`, `?`). */
 export function evaluateToolPolicy(tool: string, target: string, repoRoot: string): PolicyDecision {
   const cfg = readPermissions(repoRoot);
   const normTarget = normalizeRulePath(target).toLowerCase();
   const matches = (rule: string): boolean => {
     if (rule === tool) return true;
     if (!rule.startsWith(`${tool}:`)) return false;
-    const prefix = normalizeRulePath(rule.slice(tool.length + 1)).toLowerCase();
-    return normTarget.startsWith(prefix);
+    const pat = normalizeRulePath(rule.slice(tool.length + 1)).toLowerCase();
+    if (pat.includes("*") || pat.includes("?")) return wildcardToRegExp(pat).test(normTarget);
+    return normTarget.startsWith(pat);
   };
   const denied = ruleList(cfg?.tools?.deny).find(matches);
   if (denied)
@@ -134,7 +170,11 @@ export function evaluateCommandPolicy(command: string, repoRoot: string): Policy
   }
   const cfg = readPermissions(repoRoot);
   if (cfg) {
-    const denyPat = ruleList(cfg.deny).find((pat) => cmd.toLowerCase().includes(pat.toLowerCase()));
+    const denyPat = ruleList(cfg.deny).find((pat) =>
+      pat.includes("*") || pat.includes("?")
+        ? cmdWildcardToRegExp(pat).test(cmd)
+        : cmd.toLowerCase().includes(pat.toLowerCase()),
+    );
     if (denyPat)
       return { decision: "deny", reason: `Denied by .iris/permissions.json rule: ${denyPat}` };
     const netAllow = ruleList(cfg.network?.allow);
@@ -148,7 +188,9 @@ export function evaluateCommandPolicy(command: string, repoRoot: string): Policy
       }
     }
     const allowPat = ruleList(cfg.allow).find((pat) =>
-      cmd.toLowerCase().startsWith(pat.toLowerCase()),
+      pat.includes("*") || pat.includes("?")
+        ? cmdWildcardToRegExp(pat).test(cmd)
+        : cmd.toLowerCase().startsWith(pat.toLowerCase()),
     );
     if (allowPat) return { decision: "allow" };
   }
@@ -156,7 +198,21 @@ export function evaluateCommandPolicy(command: string, repoRoot: string): Policy
 }
 
 /** The hook events the runtime runs. The phone's Repo rules sheet accepts only these names. */
-export const HOOK_EVENTS = ["PreToolUse", "PostToolUse", "UserPromptSubmit", "Stop"] as const;
+export const HOOK_EVENTS = [
+  "PreToolUse",
+  "PostToolUse",
+  "UserPromptSubmit",
+  "Stop",
+  "SessionStart",
+  "SessionEnd",
+  "PreCompact",
+  "SubagentStart",
+  "SubagentStop",
+  "Notification",
+  "PermissionRequest",
+  "WorktreeCreate",
+  "WorktreeRemove",
+] as const;
 
 /** A failing hook stops the step only for these events: the tool call or the prompt it guards (A-080). */
 const BLOCKING_HOOK_EVENTS: ReadonlySet<HookEventName> = new Set<HookEventName>([
@@ -186,11 +242,26 @@ export async function runLifecycleHook(
   payload: Record<string, unknown>,
   repoRoot: string,
 ): Promise<LifecycleHookResult> {
-  const hooksFile = join(resolve(repoRoot), ".iris", "hooks.json");
+  const irisHooksFile = join(resolve(repoRoot), ".iris", "hooks.json");
+  const cursorHooksFile = join(resolve(repoRoot), ".cursor", "hooks.json");
+  const hooksFile = existsSync(irisHooksFile) ? irisHooksFile : cursorHooksFile;
   if (!existsSync(hooksFile)) return { blocked: false };
   try {
-    const cfg = JSON.parse(readFileSync(hooksFile, "utf8")) as Record<string, string[]>;
-    const cmds = Array.isArray(cfg[event]) ? cfg[event] : [];
+    const raw = JSON.parse(readFileSync(hooksFile, "utf8")) as Record<string, unknown>;
+    const rawEntry = raw[event] ?? (raw.hooks as Record<string, unknown> | undefined)?.[event];
+    const cmds = Array.isArray(rawEntry)
+      ? rawEntry
+          .map((item) =>
+            typeof item === "string"
+              ? item
+              : item &&
+                  typeof item === "object" &&
+                  typeof (item as { command?: unknown }).command === "string"
+                ? (item as { command: string }).command
+                : "",
+          )
+          .filter(Boolean)
+      : [];
     const merged: LifecycleHookResult = { blocked: false };
     for (const cmd of cmds.slice(0, 4)) {
       const shell = process.platform === "win32" ? "powershell.exe" : "sh";

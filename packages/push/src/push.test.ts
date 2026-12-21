@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ensurePushPermission, type PermissionBridge } from "./permission.js";
-import { memoryTransporter } from "./providers.js";
+import { httpPushTransporter, memoryTransporter } from "./providers.js";
 import { approvalDeepLink, parseApprovalDeepLink } from "./deeplink.js";
 import { BackgroundApprovalSocket } from "./background.js";
 
@@ -50,5 +50,24 @@ describe("@iris/push Sprint 18", () => {
     expect(result.routed).toContain("thread=thread_42");
     expect(result.routed).toContain("approval=approve_7");
     expect(sock.currentRoute).toBe(result.routed);
+  });
+
+  it("D-001: delivers self-hosted ntfy / UnifiedPush alerts over HTTP", async () => {
+    const calls: Array<{ url: string; body: string }> = [];
+    const fetchFn = async (url: string | URL | Request, init?: RequestInit) => {
+      calls.push({ url: String(url), body: String(init?.body || "") });
+      return new Response("ok", { status: 200 });
+    };
+    const tx = httpPushTransporter({ authToken: "tok", fetchFn: fetchFn as typeof fetch });
+    const device = { provider: "ntfy" as const, token: "https://ntfy.example/iris-alerts" };
+    await tx.register(device);
+    const res = await tx.sendApproval(device, {
+      threadId: "th1",
+      approvalId: "ap1",
+      title: "Approval needed",
+    });
+    expect(res.ok).toBe(true);
+    expect(calls[0]?.url).toBe("https://ntfy.example/iris-alerts");
+    expect(JSON.parse(calls[0]!.body).title).toBe("Approval needed");
   });
 });

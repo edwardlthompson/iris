@@ -25,17 +25,30 @@ export type GenerateImageDeps = {
   }) => Promise<{ ok: true; base64: string } | { ok: false; reason: string }>;
 };
 
+let sharedImageSvc: ReturnType<typeof createImageService> | null = null;
+
+/** Register the host's running singleton image service so bots share its concurrency guard, watchdog, and spend tracker. */
+export function setSharedImageService(svc: ReturnType<typeof createImageService> | null): void {
+  sharedImageSvc = svc;
+}
+
+function getOrCreateImageService(): ReturnType<typeof createImageService> {
+  if (sharedImageSvc) return sharedImageSvc;
+  const dir = join(process.env.IRIS_HOME || join(homedir(), ".iris"), "images-host");
+  sharedImageSvc = createImageService({
+    dir,
+    cloudEngines: () => defaultCloudImageEngines(),
+  });
+  return sharedImageSvc;
+}
+
 async function defaultGenerate(opts: {
   threadId: string;
   prompt: string;
   width?: number;
   height?: number;
 }): Promise<{ ok: true; base64: string } | { ok: false; reason: string }> {
-  const dir = join(process.env.IRIS_HOME || join(homedir(), ".iris"), "images-host");
-  const svc = createImageService({
-    dir,
-    cloudEngines: () => defaultCloudImageEngines(),
-  });
+  const svc = getOrCreateImageService();
   const replies: Array<Record<string, unknown>> = [];
   await svc.handle(
     {

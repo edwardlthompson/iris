@@ -201,3 +201,102 @@ export async function sendDirectCloudChatClient({
   const tokens = (data.usage?.prompt_tokens || 0) + (data.usage?.completion_tokens || 0);
   return { provider, model: data.model || model, text, tokens, costUsd: Math.round(tokens * 0.000002 * 1e6) / 1e6 };
 }
+
+function nativeIrisLink(win = globalThis) {
+  const p = win?.Capacitor?.Plugins?.IrisLink;
+  return p && typeof p.saveCloudKeys === "function" ? p : null;
+}
+
+export function hasNativeCloudVault(win = globalThis) {
+  return Boolean(nativeIrisLink(win));
+}
+
+/** Save mirrored keys into Android Keystore (never plaintext localStorage on Android, CO-1). */
+export async function saveKeysToVault(keys, storage, win = globalThis) {
+  const plugin = nativeIrisLink(win);
+  if (plugin) {
+    try {
+      storage?.removeItem?.(CLOUD_KEYS_STORAGE_KEY);
+    } catch {
+      /* ignore */
+    }
+    return plugin.saveCloudKeys({ keys: keys || {} });
+  }
+  const saved = saveSyncedCloudKeys(storage, keys);
+  const providers = Object.keys(saved);
+  return { ok: true, count: providers.length, providers, backedBy: "browser-storage" };
+}
+
+export async function getVaultStatus(storage, win = globalThis) {
+  const plugin = nativeIrisLink(win);
+  if (plugin && typeof plugin.cloudKeyStatus === "function") {
+    return plugin.cloudKeyStatus();
+  }
+  const providers = Object.keys(loadSyncedCloudKeys(storage));
+  return { count: providers.length, providers, backedBy: "browser-storage" };
+}
+
+export async function clearVault(storage, win = globalThis) {
+  try {
+    storage?.removeItem?.(CLOUD_KEYS_STORAGE_KEY);
+  } catch {
+    /* ignore */
+  }
+  const plugin = nativeIrisLink(win);
+  if (plugin && typeof plugin.clearCloudKeys === "function") {
+    await plugin.clearCloudKeys();
+  }
+  return { ok: true };
+}
+
+export async function runOfflineCloudChat({
+  storage,
+  items = [],
+  prompt,
+  preferredModel = "",
+  fetchFn = globalThis.fetch,
+  win = globalThis,
+}) {
+  const plugin = nativeIrisLink(win);
+  if (plugin && typeof plugin.cloudDirectChat === "function") {
+    const lower = String(preferredModel || "").toLowerCase();
+    const provider = lower.includes("claude") || lower.includes("anthropic")
+      ? "anthropic"
+      : lower.includes("gemini")
+        ? "gemini"
+        : lower.includes("deepseek")
+          ? "deepseek"
+          : lower.includes("gpt-") || lower.includes("openai")
+            ? "openai"
+            : "";
+    return plugin.cloudDirectChat({
+      provider,
+      model: "",
+      messages: buildDirectMessages(items, prompt),
+      maxTokens: 2048,
+    });
+  }
+  return sendDirectCloudChatClient({
+    keys: loadSyncedCloudKeys(storage),
+    items,
+    prompt,
+    preferredModel,
+    fetchFn,
+  });
+}
+
+export async function runOfflineCloudImage({ provider = "", model = "", prompt, width = 1024, height = 1024, win = globalThis }) {
+  const plugin = nativeIrisLink(win);
+  if (plugin && typeof plugin.cloudDirectImage === "function") {
+    return plugin.cloudDirectImage({ provider, model, prompt, width, height });
+  }
+  throw new Error("Offline cloud image generation requires Android Keystore vault.");
+}
+
+export async function runOfflineCloudCoding({ vendor, action = "launch", repoUrl = "", prompt = "", runId = "", win = globalThis }) {
+  const plugin = nativeIrisLink(win);
+  if (plugin && typeof plugin.cloudCodingRun === "function") {
+    return plugin.cloudCodingRun({ vendor, action, repoUrl, prompt, runId });
+  }
+  throw new Error("Offline cloud coding runs require Android Keystore vault.");
+}

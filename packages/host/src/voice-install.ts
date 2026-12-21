@@ -44,7 +44,7 @@ const START_WAIT_MS = 90_000;
 
 /** Iris's own voice folder: a private virtual environment, the model files, and the server's log. */
 export function voiceHome(): string {
-  return join(homedir(), ".iris", "voice");
+  return join(process.env.IRIS_HOME || join(homedir(), ".iris"), "voice");
 }
 
 function venvPython(home = voiceHome()): string {

@@ -130,7 +130,7 @@ export async function startDesktopDictation({ deviceId = null, onLevel = () => {
   if (session) return session.label;
   const media = globalThis.navigator?.mediaDevices;
   if (!media?.getUserMedia) throw new Error("This PC does not give Iris access to a microphone.");
-  const audio = { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: true };
+  const audio = { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true };
   let stream = null;
   try {
     stream = await media.getUserMedia({ audio: deviceId ? { ...audio, deviceId: { exact: deviceId } } : audio });

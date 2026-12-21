@@ -1,17 +1,9 @@
+import { recordCostEntry } from "./cost-ledger.js";
+import { assertSafePublicUrlWithDns, checkPublicUrl } from "./ssrf-guard.js";
 import { readVeniceKey } from "./venice-key.js";
 
-const PRIVATE_HOST =
-  /^(localhost|127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|0\.0\.0\.0|\[::1\])/i;
-
-function isSafePublicUrl(raw: string): URL | null {
-  try {
-    const u = new URL(raw.trim());
-    if (u.protocol !== "https:" && u.protocol !== "http:") return null;
-    if (PRIVATE_HOST.test(u.hostname)) return null;
-    return u;
-  } catch {
-    return null;
-  }
+export function isSafePublicUrl(raw: string): URL | null {
+  return checkPublicUrl(raw);
 }
 
 function htmlToText(html: string): string {
@@ -28,15 +20,75 @@ function htmlToText(html: string): string {
     .trim();
 }
 
-/** Fetch a public documentation or web page and return readable text (SSRF-safe, capped at 12k chars). */
+/** Extract structured metadata (title, publish date, description) from HTML (B-015). */
+export function extractPageMeta(html: string): {
+  title?: string;
+  published?: string;
+  description?: string;
+} {
+  const title = /<title[^>]*>([^<]{1,200})<\/title>/i.exec(html)?.[1]?.trim();
+  const published =
+    /(?:article:published_time|datePublished)["']\s*(?:content=|:)\s*["']([^"']{4,40})["']/i
+      .exec(html)?.[1]
+      ?.trim();
+  const description = /<meta[^>]+name=["']description["'][^>]+content=["']([^"']{1,300})["']/i
+    .exec(html)?.[1]
+    ?.trim();
+  return {
+    ...(title ? { title: htmlToText(title) } : {}),
+    ...(published ? { published } : {}),
+    ...(description ? { description: htmlToText(description) } : {}),
+  };
+}
+
+/** Detect SPA shells and optionally fall back to headless browser rendering via Playwright (B-015). */
+export async function webFetchRendered(
+  url: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<string> {
+  const raw = await webFetchUrl(url, fetchImpl);
+  if (
+    !raw.startsWith("Rejected:") &&
+    raw.length >= 250 &&
+    !/__NEXT_DATA__|enable javascript/i.test(raw)
+  ) {
+    return raw;
+  }
+  const { runBrowserAction } = await import("./pool-browser.js");
+  const nav = await runBrowserAction({ action: "navigate", url, waitMs: 1200 });
+  return nav.startsWith("Navigated to") ? nav : raw;
+}
 export async function webFetchUrl(url: string, fetchImpl: typeof fetch = fetch): Promise<string> {
   const safe = isSafePublicUrl(url);
   if (!safe) return "Rejected: URL must be a public http(s) address.";
+  if (fetchImpl === fetch) {
+    const dns = await assertSafePublicUrlWithDns(safe.toString());
+    if (!dns.ok) return `Rejected: ${dns.error}`;
+  }
   try {
-    const res = await fetchImpl(safe.toString(), {
-      signal: AbortSignal.timeout(12_000),
-      headers: { "user-agent": "Iris-Agent/0.5 (+https://github.com/edwardlthompson/iris)" },
-    });
+    let target = safe;
+    let res: Response | null = null;
+    for (let hop = 0; hop < 4; hop += 1) {
+      res = await fetchImpl(target.toString(), {
+        redirect: "manual",
+        signal: AbortSignal.timeout(12_000),
+        headers: { "user-agent": "Iris-Agent/0.5 (+https://github.com/edwardlthompson/iris)" },
+      });
+      if (res.status >= 300 && res.status < 400) {
+        const loc = res.headers.get("location");
+        if (!loc) break;
+        const nextUrl = isSafePublicUrl(new URL(loc, target).toString());
+        if (!nextUrl) return "Rejected: redirect target must be a public http(s) address.";
+        if (fetchImpl === fetch) {
+          const nextDns = await assertSafePublicUrlWithDns(nextUrl.toString());
+          if (!nextDns.ok) return `Rejected: ${nextDns.error}`;
+        }
+        target = nextUrl;
+        continue;
+      }
+      break;
+    }
+    if (!res) return "Fetch failed (no response)";
     if (!res.ok) return `Fetch failed (HTTP ${res.status})`;
     const body = await res.text();
     const ctype = (res.headers.get("content-type") || "").toLowerCase();
@@ -90,6 +142,18 @@ async function searchVeniceWeb(query: string, fetchImpl: typeof fetch): Promise<
         `- ${c.title || c.url}\n  ${c.url || ""}${c.content ? `\n  ${c.content.slice(0, 240)}` : ""}`,
       );
     }
+    recordCostEntry({
+      ts: Date.now(),
+      kind: "bot",
+      targetId: "web-search",
+      targetLabel: "Venice Web Search Fallback",
+      model: "llama-3.3-70b",
+      tool: "web_search",
+      inputTokens: Math.ceil(query.length / 4),
+      outputTokens: Math.ceil((summary?.length || 0) / 4),
+      costUsd: 0.002,
+      turns: 1,
+    });
     return out;
   } catch {
     return [];
@@ -119,9 +183,88 @@ async function searchWikipedia(query: string, fetchImpl: typeof fetch): Promise<
   }
 }
 
+async function searchConfiguredProvider(query: string, fetchImpl: typeof fetch): Promise<string[]> {
+  const searx = (process.env.SEARXNG_URL || "").trim().replace(/\/+$/, "");
+  if (searx && /^https?:\/\//i.test(searx)) {
+    try {
+      const res = await fetchImpl(
+        `${searx}/search?q=${encodeURIComponent(query)}&format=json&engines=google,duckduckgo,bing`,
+        { signal: AbortSignal.timeout(8_000) },
+      );
+      if (res.ok) {
+        const data = (await res.json()) as {
+          results?: Array<{ title?: string; url?: string; content?: string }>;
+        };
+        const rows = (data.results || [])
+          .filter((r) => r.title || r.url)
+          .slice(0, 8)
+          .map(
+            (r) =>
+              `- ${r.title || r.url}\n  ${r.url || ""}${r.content ? `\n  ${htmlToText(r.content).slice(0, 240)}` : ""}`,
+          );
+        if (rows.length > 0) return rows;
+      }
+    } catch {
+      /* fall through */
+    }
+  }
+  const braveKey = (process.env.BRAVE_API_KEY || "").trim();
+  if (braveKey) {
+    try {
+      const res = await fetchImpl(
+        `https://api.search.brave.com/res/v1/web/search?q=${encodeURIComponent(query)}&count=6`,
+        {
+          headers: { "X-Subscription-Token": braveKey, accept: "application/json" },
+          signal: AbortSignal.timeout(8_000),
+        },
+      );
+      if (res.ok) {
+        const data = (await res.json()) as {
+          web?: { results?: Array<{ title?: string; url?: string; description?: string }> };
+        };
+        const rows = (data.web?.results || [])
+          .slice(0, 6)
+          .map(
+            (r) =>
+              `- ${r.title || r.url}\n  ${r.url || ""}${r.description ? `\n  ${htmlToText(r.description).slice(0, 240)}` : ""}`,
+          );
+        if (rows.length > 0) return rows;
+      }
+    } catch {
+      /* fall through */
+    }
+  }
+  const tavilyKey = (process.env.TAVILY_API_KEY || "").trim();
+  if (tavilyKey) {
+    try {
+      const res = await fetchImpl("https://api.tavily.com/search", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ api_key: tavilyKey, query, max_results: 6 }),
+        signal: AbortSignal.timeout(8_000),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          results?: Array<{ title?: string; url?: string; content?: string }>;
+        };
+        const rows = (data.results || [])
+          .slice(0, 6)
+          .map(
+            (r) =>
+              `- ${r.title || r.url}\n  ${r.url || ""}${r.content ? `\n  ${htmlToText(r.content).slice(0, 240)}` : ""}`,
+          );
+        if (rows.length > 0) return rows;
+      }
+    } catch {
+      /* fall through */
+    }
+  }
+  return [];
+}
+
 let ddgBlockedUntil = 0;
 
-/** Search the web via DuckDuckGo HTML, falling back to Venice live web search and Wikipedia API. */
+/** Search via configured SearXNG/Brave/Tavily, then DuckDuckGo HTML, falling back to spend-tracked Venice & Wikipedia (B-015). */
 export async function webSearchDocs(
   query: string,
   fetchImpl: typeof fetch = fetch,
@@ -129,6 +272,8 @@ export async function webSearchDocs(
   const q = String(query || "").trim();
   if (!q) return "Rejected: search query cannot be empty.";
   try {
+    const providerRows = await searchConfiguredProvider(q, fetchImpl);
+    if (providerRows.length > 0) return providerRows.join("\n");
     const results: string[] = [];
     let lastStatus = 200;
     const skipDdg = fetchImpl === fetch && Date.now() < ddgBlockedUntil;

@@ -1,13 +1,10 @@
 import { homedir } from "node:os";
+import { fileURLToPath } from "node:url";
+import { queryBotKb } from "./bot-kb.js";
+import { gatherDeepResearchSources } from "./deep-research.js";
 import { newTurnClock } from "./turn-clock.js";
 import type { BotAttachment, BotAttempt, BotTiming } from "./bot-threads.js";
-import {
-  botFilesDir,
-  formatBotConversationHistory,
-  readBotMemory,
-  recordBotTurnMemory,
-} from "./bot-memory.js";
-import { readBotThread } from "./bot-threads.js";
+import { botFilesDir, readBotMemory, recordBotTurnMemory } from "./bot-memory.js";
 import { saveBotReplyFiles } from "./bot-file-saves.js";
 import { createLogger } from "./logger.js";
 import { resolveBotChatPolicy } from "./bot-chat-prefs.js";
@@ -205,7 +202,7 @@ async function runBotTurnOnce(
     botLevel === "turbo",
   );
   if (!opts.askedBy && !process.env.VITEST) {
-    if (!opts.scheduled) {
+    if (!opts.scheduled && !opts.temporary) {
       try {
         learnFromUserMessage(opts.text);
       } catch {
@@ -213,14 +210,35 @@ async function runBotTurnOnce(
       }
     }
     const profileBlock = formatUserProfilePrompt();
-    const historyBlock = formatBotConversationHistory(readBotThread(bot.id, 40), opts.text);
     const memoryBlock = readBotMemory(bot.id);
+    // Avoid duplicating full conversation history when pool-runtime loads sessions.get(`bot:${bot.id}`) (X-023).
+    const kbHits = queryBotKb(bot.id, opts.text, 4);
+    const kbBlock = kbHits.length
+      ? `[Knowledge Base (${bot.id})]\n${kbHits.map((h) => `- ${h.title} (${h.source}): ${h.text}`).join("\n")}`
+      : "";
     const ctxParts: string[] = [profileBlock];
     if (memoryBlock) ctxParts.push(`[Persistent Bot Memory (${bot.id})]\n${memoryBlock}`);
-    if (historyBlock) ctxParts.push(`[Recent Conversation & Schedule History]\n${historyBlock}`);
+    if (kbBlock) ctxParts.push(kbBlock);
     if (ctxParts.length > 0) {
       promptText = `${ctxParts.join("\n\n")}\n\n[Current Request]\n${promptText}`;
     }
+  }
+  if (opts.files?.length) {
+    const fileBlock = opts.files
+      .slice(0, 6)
+      .map((f) => `--- Attached file: ${f.name} ---\n${String(f.content || "").slice(0, 6000)}`)
+      .join("\n\n");
+    promptText = `${fileBlock}\n\n${promptText}`;
+  }
+  if (opts.deepResearch && !process.env.VITEST) {
+    const dr = await gatherDeepResearchSources(opts.text, 5).catch(() => ({
+      sources: [],
+      contextBlock: "",
+    }));
+    if (dr.contextBlock) promptText = `${dr.contextBlock}\n\n${promptText}`;
+  }
+  if (opts.sourcesOnly) {
+    promptText = `[STRICT SOURCES-ONLY MODE: Answer strictly using attached files, Knowledge Base excerpts, and verified sources above. If a claim is not supported by them, state that clearly.]\n\n${promptText}`;
   }
   if (
     /\b(thunderbird|mail_search|calendar_events)\b/i.test(
@@ -358,7 +376,8 @@ async function runBotTurnOnce(
       if (bot.localOnly) continue;
       const alias = step.leg === "claude" ? claudeAliasOf(step.model) : undefined;
       activity.push({ kind: "start", model: stepLabel(step), at: Date.now() });
-      const cliPrompt = `${promptText}\n\n[Iris Connector CLI Bridge: To run calendar_events, mail_search, linear_issues, notion_search, or other Iris connector tools from this CLI session, execute: node "C:/Users/edwar/Iris/packages/host/dist/connector-cli.js" <toolName> '<jsonArgs>']`;
+      const connectorCliPath = fileURLToPath(new URL("./connector-cli.js", import.meta.url));
+      const cliPrompt = `${promptText}\n\n[Iris Connector CLI Bridge: To run calendar_events, mail_search, linear_issues, notion_search, or other Iris connector tools from this CLI session, execute: node "${connectorCliPath}" <toolName> '<jsonArgs>']`;
       const cliOut = await tryBotCliFallback({
         botId: bot.id,
         prompt: cliPrompt,
@@ -391,8 +410,11 @@ async function runBotTurnOnce(
     let attemptFirst: number | undefined;
     if (opts.signal?.aborted) return { ok: false, error: "Stopped." };
     try {
-      // A free bot has the full toolset, so its profile does not narrow it. A bot answering another bot stays chat-only.
-      const prof = resolveBotProfileTools(free && !peer ? "full" : bot.profile, bot.webSearch);
+      // Preserve explicit research/analyst/repo_watcher profiles instead of forcing "full" (X-023).
+      const prof = resolveBotProfileTools(
+        bot.profile ?? (free && !peer ? "full" : undefined),
+        bot.webSearch,
+      );
       const turnPromise = runPoolTurn(promptText, cand, {
         // Turbo acts without asking, at the bot's own level. A bot answering another bot never runs in it.
         turbo: botLevel === "turbo" && !peer,
@@ -403,7 +425,7 @@ async function runBotTurnOnce(
         skipRepoContext: bot.mode === "chat",
         repoRoot: pinned?.root,
         webTools: bot.webSearch !== false,
-        chatKey: opts.askedBy ? undefined : `bot:${bot.id}`,
+        chatKey: opts.askedBy || opts.temporary ? undefined : `bot:${bot.id}`,
         // The prompt has the persona, the profile, the memory and the recent thread around the user's text. The
         // zero-tool check read their words ("write", "update", "create") as the request, so a plain answer from a
         // bot with tools was rejected as work claimed without tools. The chat also kept all of it on every turn.
@@ -479,7 +501,8 @@ async function runBotTurnOnce(
     }
   }
   if (!out && !bot.localOnly && !bot.model && !opts.cloudPath) {
-    const cliPrompt = `${promptText}\n\n[Iris Connector CLI Bridge: To run calendar_events, mail_search, linear_issues, notion_search, or other Iris connector tools from this CLI session, execute: node "C:/Users/edwar/Iris/packages/host/dist/connector-cli.js" <toolName> '<jsonArgs>']`;
+    const connectorCliPath = fileURLToPath(new URL("./connector-cli.js", import.meta.url));
+    const cliPrompt = `${promptText}\n\n[Iris Connector CLI Bridge: To run calendar_events, mail_search, linear_issues, notion_search, or other Iris connector tools from this CLI session, execute: node "${connectorCliPath}" <toolName> '<jsonArgs>']`;
     const cliOut = await tryBotCliFallback({
       botId: bot.id,
       prompt: cliPrompt,
@@ -517,7 +540,7 @@ async function runBotTurnOnce(
   }
   if (out) {
     const citedText = appendVerifiedCitations(out.text, out.steps);
-    if (!opts.askedBy && !process.env.VITEST) {
+    if (!opts.askedBy && !opts.temporary && !process.env.VITEST) {
       try {
         recordBotTurnMemory(bot.id, {
           prompt: opts.text,

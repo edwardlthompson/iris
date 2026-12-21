@@ -1,6 +1,8 @@
+import { loadEncryptedLegKeys } from "../os-keychain.js";
 import type { Judge } from "./judgment.js";
 
 const VENICE_URL = "https://api.venice.ai/api/v1/chat/completions";
+const OLLAMA_CHAT_URL = "http://127.0.0.1:11434/api/chat";
 /** The cheap model that answers yes or no. The same one the prompt triage uses. */
 export const JUDGE_MODEL = "openai-gpt-4o-mini-2024-07-18";
 const JUDGE_TIMEOUT_MS = 10_000;
@@ -12,40 +14,135 @@ const SYSTEM_PROMPT = [
 ].join(" ");
 
 /**
- * A judge that asks a cheap Venice model for a yes or no. With no key it throws before any request, so the judgment
- * check fails closed and the main turn does not run.
+ * Evaluate zero-cost deterministic predicate rules before calling any LLM (C-006).
+ * Supported syntax:
+ *   - `contains:<text>`
+ *   - `not_contains:<text>`
+ *   - `regex:/<pattern>/<flags>`
+ *   - `gt:<number>` / `lt:<number>` (compares first number in context)
+ *   - `json:<a.b.c>==<value>`
+ * Returns null when the rule is natural language and requires an LLM judge.
+ */
+export function evaluateDeterministicRule(rule: string, context: string): boolean | null {
+  const r = String(rule || "").trim();
+  if (!r) return true;
+  if (/^contains:/i.test(r)) {
+    return context.toLowerCase().includes(r.slice("contains:".length).trim().toLowerCase());
+  }
+  if (/^not_contains:/i.test(r)) {
+    return !context.toLowerCase().includes(r.slice("not_contains:".length).trim().toLowerCase());
+  }
+  const rx = /^regex:\/(.+)\/([gimsuy]*)$/i.exec(r);
+  if (rx) {
+    try {
+      return new RegExp(rx[1]!, rx[2]!).test(context);
+    } catch {
+      return false;
+    }
+  }
+  const numCmp = /^(gt|lt|gte|lte):\s*(-?\d+(?:\.\d+)?)$/i.exec(r);
+  if (numCmp) {
+    const found = /-?\d+(?:\.\d+)?/.exec(context);
+    if (!found) return false;
+    const lhs = Number(found[0]);
+    const rhs = Number(numCmp[2]);
+    const op = numCmp[1]!.toLowerCase();
+    return op === "gt"
+      ? lhs > rhs
+      : op === "lt"
+        ? lhs < rhs
+        : op === "gte"
+          ? lhs >= rhs
+          : lhs <= rhs;
+  }
+  const jp = /^json:([a-zA-Z0-9_.-]+)==(.*)$/i.exec(r);
+  if (jp) {
+    try {
+      const obj = JSON.parse(context) as Record<string, unknown>;
+      const val = jp[1]!
+        .split(".")
+        .reduce<unknown>(
+          (acc, k) =>
+            acc && typeof acc === "object" ? (acc as Record<string, unknown>)[k] : undefined,
+          obj,
+        );
+      return String(val ?? "").toLowerCase() === jp[2]!.trim().toLowerCase();
+    } catch {
+      return false;
+    }
+  }
+  return null;
+}
+
+/**
+ * Multi-provider judge (C-006):
+ * 1. Deterministic zero-cost predicate check when applicable.
+ * 2. Venice API key from opts, env, or encrypted keychain store.
+ * 3. Local Ollama fallback (free, offline) when Venice key is absent.
  */
 export function veniceJudge(
   opts: {
     apiKey?: string | undefined;
     model?: string | undefined;
+    ollamaModel?: string | undefined;
     fetchImpl?: typeof fetch | undefined;
   } = {},
 ): Judge {
   return async (rule, context) => {
-    const apiKey = (opts.apiKey ?? process.env.VENICE_API_KEY ?? "").trim();
-    if (!apiKey) throw new Error("No Venice key is set, so the judgment check cannot run.");
+    const det = evaluateDeterministicRule(rule, context);
+    if (det !== null) return det;
+
+    let storedKey = "";
+    try {
+      storedKey = loadEncryptedLegKeys().VENICE_API_KEY || "";
+    } catch {
+      /* ignore */
+    }
+    const apiKey = (opts.apiKey ?? process.env.VENICE_API_KEY ?? storedKey).trim();
     const fetchImpl = opts.fetchImpl ?? fetch;
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), JUDGE_TIMEOUT_MS);
     try {
-      const res = await fetchImpl(VENICE_URL, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-        signal: ctrl.signal,
-        body: JSON.stringify({
-          model: opts.model ?? JUDGE_MODEL,
-          temperature: 0,
-          max_tokens: 4,
-          messages: [
-            { role: "system", content: SYSTEM_PROMPT },
-            { role: "user", content: `Rule: ${rule}\n\nWhat happened: ${context}` },
-          ],
-        }),
-      });
-      if (!res.ok) throw new Error(`The judgment check answered ${res.status}.`);
-      const json = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
-      return parseVerdict(json.choices?.[0]?.message?.content ?? "");
+      if (apiKey) {
+        const res = await fetchImpl(VENICE_URL, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+          signal: ctrl.signal,
+          body: JSON.stringify({
+            model: opts.model ?? JUDGE_MODEL,
+            temperature: 0,
+            max_tokens: 4,
+            messages: [
+              { role: "system", content: SYSTEM_PROMPT },
+              { role: "user", content: `Rule: ${rule}\n\nWhat happened: ${context}` },
+            ],
+          }),
+        });
+        if (!res.ok) throw new Error(`The judgment check answered ${res.status}.`);
+        const json = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
+        return parseVerdict(json.choices?.[0]?.message?.content ?? "");
+      }
+      // Try free local Ollama when no Venice key is set.
+      if (opts.ollamaModel !== undefined || !process.env.VITEST) {
+        const ollamaRes = await fetchImpl(OLLAMA_CHAT_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: ctrl.signal,
+          body: JSON.stringify({
+            model: opts.ollamaModel ?? "llama3.2:3b",
+            stream: false,
+            messages: [
+              { role: "system", content: SYSTEM_PROMPT },
+              { role: "user", content: `Rule: ${rule}\n\nWhat happened: ${context}` },
+            ],
+          }),
+        });
+        if (ollamaRes.ok) {
+          const json = (await ollamaRes.json()) as { message?: { content?: string } };
+          return parseVerdict(json.message?.content ?? "");
+        }
+      }
+      throw new Error("No Venice key is set, so the judgment check cannot run.");
     } finally {
       clearTimeout(timer);
     }

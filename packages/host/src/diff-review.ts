@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
-import { resolve } from "node:path";
+import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { resolveLockedPath } from "./pool-agent-tools.js";
 import { lockedRepo } from "./workspace-lock.js";
@@ -21,12 +22,12 @@ export async function getRepoDiffSummary(root = lockedRepo().path): Promise<{
 }> {
   const absRoot = resolve(root);
   const [statRes, numRes] = await Promise.all([
-    execFileAsync("git", ["status", "--short"], {
+    execFileAsync("git", ["status", "--porcelain=v1", "-z"], {
       cwd: absRoot,
       windowsHide: true,
       timeout: 8_000,
     }).catch(() => ({ stdout: "" })),
-    execFileAsync("git", ["diff", "--numstat"], {
+    execFileAsync("git", ["diff", "HEAD", "--numstat"], {
       cwd: absRoot,
       windowsHide: true,
       timeout: 8_000,
@@ -44,14 +45,31 @@ export async function getRepoDiffSummary(root = lockedRepo().path): Promise<{
   const files: DiffFileSummary[] = [];
   let totalAdded = 0;
   let totalRemoved = 0;
-  for (const line of statRes.stdout.split(/\r?\n/)) {
-    if (!line.trim()) continue;
-    const status = line.slice(0, 2).trim() || "M";
-    const path = line.slice(3).trim();
-    const c = counts.get(path) ?? { added: 0, removed: 0 };
-    totalAdded += c.added;
-    totalRemoved += c.removed;
-    files.push({ path, status, added: c.added, removed: c.removed });
+  const entries = statRes.stdout.split("\0").filter(Boolean);
+  for (let i = 0; i < entries.length; i += 1) {
+    const entry = entries[i]!;
+    if (entry.length < 4) continue;
+    const xy = entry.slice(0, 2);
+    const status = xy.trim() || "M";
+    let path = entry.slice(3);
+    // In -z mode renames/copies store the destination path in the next NUL token.
+    if ((xy.includes("R") || xy.includes("C")) && i + 1 < entries.length) {
+      i += 1;
+      path = entries[i]!;
+    }
+    let c = counts.get(path);
+    if (!c && status === "??") {
+      try {
+        const text = readFileSync(join(absRoot, path), "utf8");
+        c = { added: text ? text.split(/\r?\n/).length : 0, removed: 0 };
+      } catch {
+        c = { added: 0, removed: 0 };
+      }
+    }
+    const finalCounts = c ?? { added: 0, removed: 0 };
+    totalAdded += finalCounts.added;
+    totalRemoved += finalCounts.removed;
+    files.push({ path, status, added: finalCounts.added, removed: finalCounts.removed });
   }
   return { files, totalAdded, totalRemoved };
 }
@@ -87,7 +105,7 @@ export async function commitRepoChanges(
   if (!msg) return { ok: false, message: "Commit message cannot be empty." };
   const absRoot = resolve(root);
   try {
-    await execFileAsync("git", ["add", "-u"], { cwd: absRoot, windowsHide: true, timeout: 10_000 });
+    await execFileAsync("git", ["add", "-A"], { cwd: absRoot, windowsHide: true, timeout: 10_000 });
     const { stdout } = await execFileAsync("git", ["commit", "-m", msg], {
       cwd: absRoot,
       windowsHide: true,

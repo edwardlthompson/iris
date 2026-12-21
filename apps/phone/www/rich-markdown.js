@@ -13,7 +13,7 @@ export function esc(s) {
 
 function safeHref(url) {
   const u = String(url ?? "").trim();
-  if (/^(https?:\/\/|mailto:|\/|\.\/|file:\/\/\/)/i.test(u)) return u;
+  if (/^(https?:\/\/|mailto:|\/|\.\/)/i.test(u)) return u;
   return "#";
 }
 
@@ -47,6 +47,10 @@ function renderMathExpr(expr) {
     "\\\\int": "∫", "\\\\infty": "∞", "\\\\approx": "≈", "\\\\neq": "≠",
     "\\\\le": "≤", "\\\\ge": "≥", "\\\\times": "×", "\\\\cdot": "·",
     "\\\\pm": "±", "\\\\to": "→", "\\\\rightarrow": "→", "\\\\sqrt": "√",
+    "\\\\forall": "∀", "\\\\exists": "∃", "\\\\in": "∈", "\\\\notin": "∉",
+    "\\\\subset": "⊂", "\\\\cup": "∪", "\\\\cap": "∩", "\\\\equiv": "≡",
+    "\\\\partial": "∂", "\\\\nabla": "∇", "\\\\Omega": "Ω", "\\\\Delta": "Δ",
+    "\\\\Sigma": "Σ", "\\\\phi": "φ", "\\\\epsilon": "ε", "\\\\lim": "lim",
   };
   for (const [k, v] of Object.entries(map)) s = s.replace(new RegExp(k, "g"), v);
   s = s.replace(/\\frac\{([^}]+)\}\{([^}]+)\}/g, '<span class="mdFrac"><span>$1</span><span>$2</span></span>');
@@ -55,7 +59,59 @@ function renderMathExpr(expr) {
   return s;
 }
 
+function renderSequenceSvg(code) {
+  const msgs = [];
+  const actorSet = new Set();
+  for (const raw of String(code || "").split("\n")) {
+    const m = /^\s*([A-Za-z0-9_]+)\s*-+>>?\s*([A-Za-z0-9_]+)\s*:\s*(.+)$/.exec(raw);
+    if (!m) continue;
+    actorSet.add(m[1]);
+    actorSet.add(m[2]);
+    msgs.push({ from: m[1], to: m[2], text: m[3].trim() });
+  }
+  if (!msgs.length) return "";
+  const actors = [...actorSet];
+  const colW = 140;
+  const w = Math.max(300, actors.length * colW + 40);
+  const h = msgs.length * 42 + 86;
+  const xOf = (a) => 70 + actors.indexOf(a) * colW;
+  const heads = actors
+    .map(
+      (a) =>
+        `<rect x="${xOf(a) - 48}" y="12" width="96" height="28" rx="6" fill="#1e293b" stroke="#38bdf8"/>` +
+        `<text x="${xOf(a)}" y="30" fill="#f1f5f9" font-size="11" text-anchor="middle">${esc(a.slice(0, 14))}</text>` +
+        `<line x1="${xOf(a)}" y1="40" x2="${xOf(a)}" y2="${h - 14}" stroke="#475569" stroke-dasharray="4 3"/>`,
+    )
+    .join("");
+  const arrows = msgs
+    .map((m, i) => {
+      const y = 66 + i * 42;
+      const x1 = xOf(m.from);
+      const x2 = xOf(m.to);
+      return `<line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}" stroke="#60a5fa" stroke-width="1.5" marker-end="url(#mdSeqArr)"/><text x="${(x1 + x2) / 2}" y="${y - 6}" fill="#cbd5e1" font-size="10" text-anchor="middle">${esc(m.text.slice(0, 28))}</text>`;
+    })
+    .join("");
+  return `<svg class="mdMermaidSvg" viewBox="0 0 ${w} ${h}" width="100%" style="max-width:${w}px"><defs><marker id="mdSeqArr" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="#60a5fa"/></marker></defs>${heads}${arrows}</svg>`;
+}
+
 function renderMermaidSvg(code) {
+  const src = String(code || "");
+  if (/^\s*sequenceDiagram/m.test(src)) return renderSequenceSvg(src);
+  if (/^\s*(classDiagram|erDiagram)/m.test(src)) {
+    const names = [...src.matchAll(/^\s*(?:class\s+)?([A-Za-z0-9_]+)\s*\{/gm)].map((m) => m[1]);
+    if (names.length) {
+      const w = Math.max(260, Math.min(3, names.length) * 165);
+      const h = Math.ceil(names.length / 3) * 66 + 24;
+      const boxes = names
+        .map((n, i) => {
+          const x = 16 + (i % 3) * 160;
+          const y = 16 + Math.floor(i / 3) * 64;
+          return `<rect x="${x}" y="${y}" width="140" height="44" rx="6" fill="#1e293b" stroke="#a78bfa"/><text x="${x + 70}" y="${y + 26}" fill="#f1f5f9" font-size="11.5" text-anchor="middle">${esc(n.slice(0, 18))}</text>`;
+        })
+        .join("");
+      return `<svg class="mdMermaidSvg" viewBox="0 0 ${w} ${h}" width="100%" style="max-width:${w}px">${boxes}</svg>`;
+    }
+  }
   const edges = [];
   const nodes = new Map();
   const addNode = (id, label) => {

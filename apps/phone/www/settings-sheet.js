@@ -76,11 +76,21 @@ function settingsRows(opts) {
     onStartWithWindows,
     onAppLock,
     onAuditExport,
+    onThemePresets,
+    onFirstRunDoctor,
+    onDeviceScopes,
+    onBackupRestore,
+    onOfflineCache,
+    onPushAlerts,
+    onScheduleCalendar,
+    onCommitments,
+    onDlqAndHeld,
   } = opts || {};
   const remoteNow = now(remote);
   return [
     ["Legs", "agent sources and status", "agents", true, "legs", row("legs", "Legs")],
     ["Theme", "the colours of the app", "look", true, "theme", row("theme", "Theme", themeName)],
+    ["Theme Presets", "accessibility presets & custom CSS vars", "look", Boolean(onThemePresets), "theme-presets", row("theme-presets", "Theme Presets")],
     ["Model", "the model a manual route uses", "models", Boolean(now(manual)), "model", row("model", "Model", modelName)],
     ["Model ladder", "75 models by score and cost", "models", Boolean(onLadder), "ladder", row("ladder", "Model ladder")],
     ["Routing ladder", "models by tier and task", "models", Boolean(onRoutingLadder), "routing-ladder", row("routing-ladder", "Routing ladder")],
@@ -102,6 +112,9 @@ function settingsRows(opts) {
     ["Quick Capture", "send clipboard or screenshot", "tools", Boolean(onQuickCapture), "quick-capture", row("quick-capture", "Quick Capture")],
     ["Schedule Builder", "create schedules in natural language", "tools", Boolean(onScheduleBuilder), "schedule-builder", row("schedule-builder", "Schedule Builder")],
     ["Schedule History", "calendar & past runs", "tools", Boolean(onScheduleHistory), "schedule-history", row("schedule-history", "Schedule History")],
+    ["Schedule Calendar", "heatmap, overlaps & snooze", "tools", Boolean(onScheduleCalendar), "schedule-calendar", row("schedule-calendar", "Schedule Calendar")],
+    ["Commitments", "tracked deadlines & heartbeat nudges", "tools", Boolean(onCommitments), "commitments", row("commitments", "Commitments")],
+    ["Held & DLQ", "approve held runs & inspect failures", "tools", Boolean(onDlqAndHeld), "dlq-held", row("dlq-held", "Held & DLQ")],
     ["Workflow Canvas", "visual automation flows", "tools", Boolean(onWorkflowCanvas), "workflow-canvas", row("workflow-canvas", "Workflow Canvas")],
     ["Search", "find chats by title", "tools", Boolean(onSearch), "search", row("search", "Search")],
     ["Glossary", "what each slash command does", "tools", Boolean(onGlossary), "glossary", row("glossary", "Glossary")],
@@ -109,6 +122,11 @@ function settingsRows(opts) {
     ["Saved Hosts", "switch between paired PCs", "system", Boolean(onSavedHosts), "saved-hosts", row("saved-hosts", "Saved Hosts")],
     ["QR Pair", "pair via camera QR code", "system", Boolean(onScanQr), "scan-qr", row("scan-qr", "QR Pair")],
     ["Connection Doctor", "diagnose host & network health", "system", Boolean(onConnectionDoctor), "conn-doctor", row("conn-doctor", "Connection Doctor")],
+    ["First-Run Doctor", "probe runtimes, CLIs & local models", "system", Boolean(onFirstRunDoctor), "first-run-doctor", row("first-run-doctor", "First-Run Doctor")],
+    ["Device Scopes", "viewer / approver / executor / admin roles", "system", Boolean(onDeviceScopes), "device-scopes", row("device-scopes", "Device Scopes")],
+    ["Backup & Restore", "encrypted archive of ~/.iris", "system", Boolean(onBackupRestore), "backup-restore", row("backup-restore", "Backup & Restore")],
+    ["Offline Cache", "read-only cached threads for offline use", "system", Boolean(onOfflineCache), "offline-cache", row("offline-cache", "Offline Cache")],
+    ["Push Alerts", "self-hosted ntfy / UnifiedPush endpoints", "system", Boolean(onPushAlerts), "push-alerts", row("push-alerts", "Push Alerts")],
     ["Mesh Status", "inspect Tailscale mesh nodes", "system", Boolean(onMeshStatus), "mesh-status", row("mesh-status", "Mesh Status")],
     ["Wake-on-LAN", "wake sleeping PC via magic packet", "system", Boolean(onWakeOnLan), "wol", row("wol", "Wake-on-LAN")],
     ["App Lock", "PIN lock & FLAG_SECURE screenshots", "system", Boolean(onAppLock), "app-lock", row("app-lock", "App Lock")],
@@ -162,6 +180,15 @@ function settingsHandlers(opts) {
     "app-lock": o.onAppLock,
     autostart: o.onStartWithWindows,
     "audit-export": o.onAuditExport,
+    "theme-presets": o.onThemePresets,
+    "first-run-doctor": o.onFirstRunDoctor,
+    "device-scopes": o.onDeviceScopes,
+    "backup-restore": o.onBackupRestore,
+    "offline-cache": o.onOfflineCache,
+    "push-alerts": o.onPushAlerts,
+    "schedule-calendar": o.onScheduleCalendar,
+    commitments: o.onCommitments,
+    "dlq-held": o.onDlqAndHeld,
   };
   for (const g of SETTINGS_GROUPS) handlers[g.id] = () => showSettingsGroup(g.id, opts);
   return handlers;
@@ -318,8 +345,12 @@ export function showCloudModeSheet(current, onPick, confirmEveryTime = false, sy
     (m) =>
       `<button type="button" class="opt${m.id === current ? " on" : ""}" data-mode="${m.id}" style="flex-direction:column;align-items:stretch;text-align:left"><span class="lbl" style="flex:none">${esc(m.label)}${m.id === current ? " ✓" : ""}</span><span class="hint" style="display:block;margin-top:4px">${esc(m.hint)}</span></button>`,
   ).join("");
+  const vaultLabel =
+    syncOpts?.backedBy === "android-keystore"
+      ? "Android Keystore (hardware encrypted)"
+      : "browser storage (PC/web fallback)";
   const syncRow = syncOpts
-    ? `<button type="button" class="opt${syncOpts.enabled ? " on" : ""}" data-sync-keys="1" style="margin-top:8px;flex-direction:column;align-items:stretch;text-align:left"><span class="lbl" style="flex:none">Sync cloud keys to this device (${syncOpts.enabled ? "On ✓" : "Off"})</span><span class="hint" style="display:block;margin-top:4px">Keeps a local copy of PC provider keys so Cloud/Auto chat works offline and syncs back on reconnect (${syncOpts.keyCount || 0} synced).</span></button>`
+    ? `<button type="button" class="opt${syncOpts.enabled ? " on" : ""}" data-sync-keys="1" style="margin-top:8px;flex-direction:column;align-items:stretch;text-align:left"><span class="lbl" style="flex:none">Mirror cloud keys to this device (${syncOpts.enabled ? "On ✓" : "Off"})</span><span class="hint" style="display:block;margin-top:4px">${esc(vaultLabel)} · ${syncOpts.keyCount || 0} synced. Wiped only on Disconnect/Unpair.</span></button>${syncOpts.onClearKeys ? `<button type="button" class="opt" data-clear-keys="1" style="margin-top:4px">Clear synced keys from this device</button>` : ""}${syncOpts.onOpenPlugins ? `<button type="button" class="opt" data-cloud-plugins="1" style="margin-top:4px">Cloud agent plugins (Copilot, Codex, Devin, Jules, OpenHands)</button>` : ""}`
     : "";
   openSheet(`<h3>Cloud mode</h3><p class="hint">Where coding and chat work runs. Local never uses cloud agents or cloud APIs.</p>${rows}${syncRow}${closeButtonHtml()}`, {
     key: "cloudmode",
@@ -328,9 +359,18 @@ export function showCloudModeSheet(current, onPick, confirmEveryTime = false, sy
   const sheet = document.getElementById("sheet");
   if (!sheet) return;
   sheet.onclick = (ev) => {
-    const t = ev.target.closest("[data-mode],[data-confirm],[data-close],[data-sync-keys]");
+    const t = ev.target.closest("[data-mode],[data-confirm],[data-close],[data-sync-keys],[data-clear-keys],[data-cloud-plugins]");
     if (!t) return;
     if (t.hasAttribute("data-close")) return closeSheet();
+    if (t.hasAttribute("data-cloud-plugins") && syncOpts?.onOpenPlugins) {
+      return syncOpts.onOpenPlugins();
+    }
+    if (t.hasAttribute("data-clear-keys") && syncOpts?.onClearKeys) {
+      void Promise.resolve(syncOpts.onClearKeys()).then((nextSync) =>
+        showCloudModeSheet(current, onPick, confirmEveryTime, { ...syncOpts, ...(nextSync || {}) }),
+      );
+      return;
+    }
     if (t.hasAttribute("data-sync-keys") && syncOpts?.onToggle) {
       const nextSync = syncOpts.onToggle();
       return showCloudModeSheet(current, onPick, confirmEveryTime, { ...syncOpts, ...nextSync });

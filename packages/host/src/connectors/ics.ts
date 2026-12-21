@@ -1,3 +1,5 @@
+import { isSafePublicUrl } from "../pool-web.js";
+
 /**
  * Reads calendar events from an iCalendar (.ics) file, the format Continuum Calendar and most
  * calendar apps can export. Read-only. Recurring events (RRULE) are expanded inside a time window by
@@ -102,6 +104,9 @@ export async function fetchLiveIcsEvents(
   let text = "";
   if (/^(?:https?|webcal):\/\//i.test(src)) {
     const url = src.replace(/^webcal:\/\//i, "https://");
+    if (!isSafePublicUrl(url)) {
+      throw new Error("ICS feed URL must be a public http(s) address.");
+    }
     const res = await fetchFn(url, { signal: AbortSignal.timeout(10_000) });
     if (!res.ok) throw new Error(`ICS feed HTTP ${res.status}`);
     text = await res.text();

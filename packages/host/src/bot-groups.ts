@@ -1,14 +1,8 @@
 import { randomBytes } from "node:crypto";
-import {
-  appendFileSync,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  writeFileSync,
-} from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { atomicWriteJson, safeReadJson } from "./atomic-store.js";
 import { listBots, saveBot, type IrisBot } from "./bots-schedules.js";
 
 export type BotGroup = { id: string; name: string; botIds: string[]; createdAt: number };
@@ -59,14 +53,8 @@ export function suggestRoutineFromHistory(
 }
 
 export function listBotGroups(): BotGroup[] {
-  const file = join(irisDir(), "bot-groups.json");
-  if (!existsSync(file)) return [];
-  try {
-    const raw = JSON.parse(readFileSync(file, "utf8")) as unknown;
-    return Array.isArray(raw) ? (raw as BotGroup[]) : [];
-  } catch {
-    return [];
-  }
+  const raw = safeReadJson<unknown>(join(irisDir(), "bot-groups.json"), []);
+  return Array.isArray(raw) ? (raw as BotGroup[]) : [];
 }
 
 export function saveBotGroup(name: string, botIds: string[], id?: string): BotGroup {
@@ -81,7 +69,7 @@ export function saveBotGroup(name: string, botIds: string[], id?: string): BotGr
   const idx = groups.findIndex((g) => g.id === item.id);
   if (idx >= 0) groups[idx] = item;
   else groups.push(item);
-  writeFileSync(join(irisDir(), "bot-groups.json"), JSON.stringify(groups, null, 2), "utf8");
+  atomicWriteJson(join(irisDir(), "bot-groups.json"), groups);
   return item;
 }
 
@@ -107,7 +95,14 @@ export function readGroupMessages(groupId: string): GroupMessage[] {
   return readFileSync(file, "utf8")
     .split(/\r?\n/)
     .filter(Boolean)
-    .map((l) => JSON.parse(l) as GroupMessage);
+    .map((l) => {
+      try {
+        return JSON.parse(l) as GroupMessage;
+      } catch {
+        return null;
+      }
+    })
+    .filter((m): m is GroupMessage => m !== null);
 }
 
 /** Portable JSON bot templates under ~/.iris/bot-templates/. */
@@ -120,13 +115,21 @@ export function listFileTemplates(): Array<{
   if (!existsSync(dir)) return [];
   return readdirSync(dir)
     .filter((f) => f.endsWith(".json"))
-    .map(
-      (f) =>
-        JSON.parse(readFileSync(join(dir, f), "utf8")) as {
-          name: string;
-          systemPrompt: string;
-          mode: "chat" | "repo";
-        },
+    .map((f) =>
+      safeReadJson<{
+        name: string;
+        systemPrompt: string;
+        mode: "chat" | "repo";
+      } | null>(join(dir, f), null),
+    )
+    .filter(
+      (
+        t,
+      ): t is {
+        name: string;
+        systemPrompt: string;
+        mode: "chat" | "repo";
+      } => t !== null && typeof t.name === "string",
     );
 }
 
@@ -137,18 +140,10 @@ export function saveFileTemplate(
   const dir = join(irisDir(), "bot-templates");
   mkdirSync(dir, { recursive: true });
   const file = join(dir, `${slug.replace(/[^A-Za-z0-9_-]/g, "_")}.json`);
-  writeFileSync(
-    file,
-    JSON.stringify(
-      {
-        name: tpl.name,
-        systemPrompt: tpl.systemPrompt,
-        mode: tpl.mode === "repo" ? "repo" : "chat",
-      },
-      null,
-      2,
-    ),
-    "utf8",
-  );
+  atomicWriteJson(file, {
+    name: tpl.name,
+    systemPrompt: tpl.systemPrompt,
+    mode: tpl.mode === "repo" ? "repo" : "chat",
+  });
   return file;
 }

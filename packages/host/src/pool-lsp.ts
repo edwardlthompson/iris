@@ -7,7 +7,7 @@ import { resolveLockedPath } from "./pool-agent-tools.js";
 import {
   queryUntilReady,
   serverAvailable,
-  withLspSession,
+  withWarmLspSession,
   type LspTextEdit,
 } from "./pool-lsp-client.js";
 import { lockedRepo } from "./workspace-lock.js";
@@ -15,7 +15,17 @@ import { lockedRepo } from "./workspace-lock.js";
 const ts = createRequire(import.meta.url)("typescript") as typeof tsTypes;
 
 export type LspAction =
-  "hover" | "go_to_definition" | "rename_symbol" | "code_actions" | "find_references";
+  | "hover"
+  | "go_to_definition"
+  | "rename_symbol"
+  | "code_actions"
+  | "find_references"
+  | "document_symbols"
+  | "workspace_symbols"
+  | "call_hierarchy"
+  | "type_hierarchy"
+  | "folding_ranges"
+  | "inlay_hints";
 
 export interface LspInput {
   action: LspAction;
@@ -540,8 +550,56 @@ async function runServerTool(
     text: readFileSync(abs, "utf8"),
     peers: crossFile ? peerFiles(root, abs) : [],
   };
-  return withLspSession(spec, async (client, uri) => {
+  return withWarmLspSession(spec, async (client, uri) => {
     const tdp = { textDocument: { uri }, position };
+    if (input.action === "document_symbols") {
+      const syms = (await queryUntilReady(client, "textDocument/documentSymbol", {
+        textDocument: { uri },
+      })) as Array<{ name?: string; kind?: number; range?: { start?: { line?: number } } }> | null;
+      if (!Array.isArray(syms) || !syms.length) return `No document symbols in ${clean}`;
+      return syms
+        .slice(0, 60)
+        .map((s) => `${s.name || "?"} (line ${(s.range?.start?.line ?? 0) + 1})`)
+        .join("\n");
+    }
+    if (input.action === "workspace_symbols") {
+      const q = String(input.newName || "").trim();
+      const syms = (await queryUntilReady(client, "workspace/symbol", { query: q })) as Array<{
+        name?: string;
+        location?: { uri?: string; range?: { start?: { line?: number } } };
+      }> | null;
+      if (!Array.isArray(syms) || !syms.length) return `No workspace symbols matching "${q}"`;
+      return syms
+        .slice(0, 40)
+        .map((s) => {
+          const fp = s.location?.uri ? uriPath(s.location.uri) : null;
+          return `${s.name || "?"} — ${fp ? relPath(root, fp) : "?"}:${(s.location?.range?.start?.line ?? 0) + 1}`;
+        })
+        .join("\n");
+    }
+    if (input.action === "code_actions") {
+      const raw = (await queryUntilReady(client, "textDocument/codeAction", {
+        textDocument: { uri },
+        range: { start: position, end: position },
+        context: { diagnostics: [] },
+      })) as Array<{ title?: string; edit?: unknown }> | null;
+      if (!Array.isArray(raw) || !raw.length) return `No code actions at ${where}`;
+      const idx = Number(input.index ?? 0);
+      if (!idx) {
+        return `Code actions at ${where} (${raw.length}):\n${raw
+          .slice(0, 20)
+          .map((a, i) => `${i + 1}. ${a.title || "action"}`)
+          .join("\n")}`;
+      }
+      const pick = raw[idx - 1];
+      if (!pick) return `No code action ${idx} at ${where}.`;
+      if (input.expect !== undefined && input.expect !== pick.title) {
+        return `The fixes changed since the preview, so nothing was written.`;
+      }
+      const edits = workspaceEditToEdits(root, pick.edit);
+      if (!edits.size) return `Action "${pick.title || idx}" has no direct WorkspaceEdit.`;
+      return applyOrPreview(pick.title || `fix-${idx}`, root, edits, input.apply !== false);
+    }
     if (input.action === "hover") {
       const h = (await queryUntilReady(client, "textDocument/hover", tdp)) as {
         contents?: unknown;
@@ -575,6 +633,74 @@ async function runServerTool(
       }
       return referenceList(root, where, sites);
     }
+    if (input.action === "call_hierarchy") {
+      const items = (await queryUntilReady(
+        client,
+        "textDocument/prepareCallHierarchy",
+        tdp,
+      )) as Array<Record<string, unknown>> | null;
+      if (!Array.isArray(items) || !items.length) return `No call hierarchy item at ${where}`;
+      const [inc, out] = await Promise.all([
+        queryUntilReady(client, "callHierarchy/incomingCalls", { item: items[0] }),
+        queryUntilReady(client, "callHierarchy/outgoingCalls", { item: items[0] }),
+      ]);
+      const inList = Array.isArray(inc)
+        ? inc.slice(0, 15).map((c) => (c as { from?: { name?: string } }).from?.name || "?")
+        : [];
+      const outList = Array.isArray(out)
+        ? out.slice(0, 15).map((c) => (c as { to?: { name?: string } }).to?.name || "?")
+        : [];
+      return `Call hierarchy at ${where}:\nIncoming (${inList.length}): ${inList.join(", ") || "none"}\nOutgoing (${outList.length}): ${outList.join(", ") || "none"}`;
+    }
+    if (input.action === "type_hierarchy") {
+      const items = (await queryUntilReady(
+        client,
+        "textDocument/prepareTypeHierarchy",
+        tdp,
+      )) as Array<Record<string, unknown>> | null;
+      if (!Array.isArray(items) || !items.length) return `No type hierarchy item at ${where}`;
+      const [supers, subs] = await Promise.all([
+        queryUntilReady(client, "typeHierarchy/supertypes", { item: items[0] }),
+        queryUntilReady(client, "typeHierarchy/subtypes", { item: items[0] }),
+      ]);
+      const supList = Array.isArray(supers)
+        ? supers.slice(0, 15).map((t) => (t as { name?: string }).name || "?")
+        : [];
+      const subList = Array.isArray(subs)
+        ? subs.slice(0, 15).map((t) => (t as { name?: string }).name || "?")
+        : [];
+      return `Type hierarchy at ${where}:\nSupertypes: ${supList.join(", ") || "none"}\nSubtypes: ${subList.join(", ") || "none"}`;
+    }
+    if (input.action === "folding_ranges") {
+      const ranges = (await queryUntilReady(client, "textDocument/foldingRange", {
+        textDocument: { uri },
+      })) as Array<{ startLine?: number; endLine?: number; kind?: string }> | null;
+      if (!Array.isArray(ranges) || !ranges.length) return `No folding ranges in ${clean}`;
+      return ranges
+        .slice(0, 40)
+        .map(
+          (r) =>
+            `L${(r.startLine ?? 0) + 1}–L${(r.endLine ?? 0) + 1}${r.kind ? ` (${r.kind})` : ""}`,
+        )
+        .join("\n");
+    }
+    if (input.action === "inlay_hints") {
+      const hints = (await queryUntilReady(client, "textDocument/inlayHint", {
+        textDocument: { uri },
+        range: {
+          start: { line: Math.max(0, position.line - 20), character: 0 },
+          end: { line: position.line + 40, character: 200 },
+        },
+      })) as Array<{ position?: { line?: number }; label?: unknown }> | null;
+      if (!Array.isArray(hints) || !hints.length) return `No inlay hints near ${where}`;
+      return hints
+        .slice(0, 40)
+        .map(
+          (h) =>
+            `L${(h.position?.line ?? 0) + 1}: ${typeof h.label === "string" ? h.label : JSON.stringify(h.label)}`,
+        )
+        .join("\n");
+    }
     const edit = await queryUntilReady(client, "textDocument/rename", { ...tdp, newName: next });
     const edits = workspaceEditToEdits(root, edit);
     if (!edits.size) return `No renameable symbol at ${where}`;
@@ -601,6 +727,77 @@ function runTsTool(
     return referenceList(root, where, tsReferenceSites(root, abs, pos));
   }
   const svc = makeTsService(root, abs, false);
+  if (input.action === "document_symbols") {
+    const tree = svc.getNavigationTree(abs);
+    const out: string[] = [];
+    const visit = (node: tsTypes.NavigationTree, depth = 0) => {
+      if (out.length >= 60) return;
+      if (node.text && node.text !== "<global>" && node.spans[0]) {
+        const line =
+          ts.getLineAndCharacterOfPosition(
+            svc.getProgram()!.getSourceFile(abs)!,
+            node.spans[0].start,
+          ).line + 1;
+        out.push(`${"  ".repeat(Math.min(depth, 3))}${node.text} (${node.kind}, line ${line})`);
+      }
+      for (const ch of node.childItems ?? []) visit(ch, depth + 1);
+    };
+    visit(tree);
+    return out.length ? out.join("\n") : `No document symbols in ${clean}`;
+  }
+  if (input.action === "workspace_symbols") {
+    const q = String(input.newName || "").trim();
+    const wsSvc = makeTsService(root, abs, true);
+    const items = wsSvc.getNavigateToItems(q || "a", 40);
+    if (!items.length) return `No workspace symbols matching "${q}"`;
+    return items
+      .map((it) => `${it.name} (${it.kind}) — ${formatLoc(root, it.fileName, it.textSpan)}`)
+      .join("\n");
+  }
+  if (input.action === "folding_ranges") {
+    const sf = svc.getProgram()!.getSourceFile(abs)!;
+    const spans = svc.getOutliningSpans(abs);
+    if (!spans.length) return `No folding ranges in ${clean}`;
+    return spans
+      .slice(0, 40)
+      .map((sp) => {
+        const s = ts.getLineAndCharacterOfPosition(sf, sp.textSpan.start).line + 1;
+        const e =
+          ts.getLineAndCharacterOfPosition(sf, sp.textSpan.start + sp.textSpan.length).line + 1;
+        return `L${s}–L${e} (${sp.kind})`;
+      })
+      .join("\n");
+  }
+  if (input.action === "inlay_hints") {
+    const sf = svc.getProgram()!.getSourceFile(abs)!;
+    const startPos = ts.getPositionOfLineAndCharacter(
+      sf,
+      Math.max(0, Number(input.line || 1) - 21),
+      0,
+    );
+    const endLine = Math.min(sf.getLineStarts().length - 1, Number(input.line || 1) + 40);
+    const endPos = ts.getPositionOfLineAndCharacter(sf, endLine, 0);
+    const hints = svc.provideInlayHints(
+      abs,
+      { start: startPos, length: Math.max(1, endPos - startPos) },
+      {},
+    );
+    if (!hints.length) return `No inlay hints near ${where}`;
+    return hints
+      .slice(0, 40)
+      .map((h) => `L${ts.getLineAndCharacterOfPosition(sf, h.position).line + 1}: ${h.text}`)
+      .join("\n");
+  }
+  if (input.action === "call_hierarchy") {
+    const refs = tsReferenceSites(root, abs, pos);
+    return `Call hierarchy (references) at ${where}:\n${referenceList(root, where, refs)}`;
+  }
+  if (input.action === "type_hierarchy") {
+    const info = svc.getQuickInfoAtPosition(abs, pos);
+    return info
+      ? `Type info at ${where}:\n${ts.displayPartsToString(info.displayParts)}`
+      : `No type hierarchy at ${where}`;
+  }
   if (input.action === "hover") {
     const info = svc.getQuickInfoAtPosition(abs, pos);
     if (!info) return `No type/symbol info at ${where}`;
@@ -628,6 +825,12 @@ export async function runLspTool(input: LspInput, root = lockedRepo().path): Pro
     "rename_symbol",
     "code_actions",
     "find_references",
+    "document_symbols",
+    "workspace_symbols",
+    "call_hierarchy",
+    "type_hierarchy",
+    "folding_ranges",
+    "inlay_hints",
   ];
   if (!actions.includes(input.action)) return `Unknown LSP action: ${String(input.action)}`;
   const next = String(input.newName || "").trim();
@@ -636,9 +839,10 @@ export async function runLspTool(input: LspInput, root = lockedRepo().path): Pro
   }
   const ext = extname(loc.abs).toLowerCase();
   if (input.action === "code_actions") {
-    if (!TS_EXTS.includes(ext))
-      return `Code actions work for TypeScript and JavaScript only: ${loc.clean}`;
-    return runCodeActions(input, absRoot, loc.abs, loc.clean);
+    if (TS_EXTS.includes(ext)) return runCodeActions(input, absRoot, loc.abs, loc.clean);
+    const server = SERVERS[ext];
+    if (server) return runServerTool(input, absRoot, loc.abs, loc.clean, server, next);
+    return `No code actions for ${ext || "this file type"}: ${loc.clean}`;
   }
   if (TS_EXTS.includes(ext)) return runTsTool(input, absRoot, loc.abs, loc.clean, next);
   const server = SERVERS[ext];

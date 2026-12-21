@@ -93,7 +93,7 @@ export type IrisSchedule = {
   botId?: string | undefined;
   model?: string | undefined;
   mode: "chat" | "repo";
-  notifyOn: "always" | "error";
+  notifyOn: "always" | "error" | "change";
   enabled: boolean;
   lastRunAt?: number | undefined;
   snoozedUntil?: number | undefined;
@@ -101,6 +101,16 @@ export type IrisSchedule = {
   maxRetries?: number | undefined;
   timeoutSec?: number | undefined;
   priority?: "high" | "normal" | "low" | undefined;
+  timezone?: string | undefined;
+  dstPolicy?: "skip" | "run_once" | undefined;
+  jitterSec?: number | undefined;
+  oneShotAt?: string | undefined;
+  maxCostUsd?: number | undefined;
+  maxFailures?: number | undefined;
+  failureStreak?: number | undefined;
+  escalationMinutes?: number | undefined;
+  heldStep?: string | undefined;
+  chainRoutineIds?: string[] | undefined;
   lastStatus?: "ok" | "error" | undefined;
   lastSummary?: string | undefined;
   /**
@@ -277,6 +287,10 @@ export function saveBot(
     primary: input.primary ?? prev?.primary ?? false,
     // A save that sends no skills keeps the saved list. An empty list clears it.
     skills: input.skills !== undefined ? cleanSkillNames(input.skills) : prev?.skills,
+    manualOverrides:
+      (input as { manualOverrides?: IrisBot["manualOverrides"] }).manualOverrides !== undefined
+        ? (input as { manualOverrides?: IrisBot["manualOverrides"] }).manualOverrides
+        : prev?.manualOverrides,
     createdAt: existingIdx >= 0 ? bots[existingIdx]!.createdAt : Date.now(),
   };
   if (existingIdx >= 0) bots[existingIdx] = bot;
@@ -332,9 +346,36 @@ export function saveSchedule(
     botId: input.botId || undefined,
     model: input.model?.trim() || undefined,
     mode: input.mode === "repo" ? "repo" : "chat",
-    notifyOn: input.notifyOn === "error" ? "error" : "always",
+    notifyOn: input.notifyOn === "error" || input.notifyOn === "change" ? input.notifyOn : "always",
     enabled: input.enabled !== false,
     lastRunAt: prev?.lastRunAt,
+    snoozedUntil: input.snoozedUntil !== undefined ? input.snoozedUntil : prev?.snoozedUntil,
+    muted: typeof input.muted === "boolean" ? input.muted : prev?.muted,
+    maxRetries: typeof input.maxRetries === "number" ? input.maxRetries : prev?.maxRetries,
+    timeoutSec: typeof input.timeoutSec === "number" ? input.timeoutSec : prev?.timeoutSec,
+    priority:
+      input.priority === "high" || input.priority === "normal" || input.priority === "low"
+        ? input.priority
+        : prev?.priority,
+    timezone: input.timezone !== undefined ? input.timezone?.trim() || undefined : prev?.timezone,
+    dstPolicy:
+      input.dstPolicy === "skip" || input.dstPolicy === "run_once"
+        ? input.dstPolicy
+        : prev?.dstPolicy,
+    jitterSec: typeof input.jitterSec === "number" ? input.jitterSec : prev?.jitterSec,
+    oneShotAt: input.oneShotAt !== undefined ? input.oneShotAt || undefined : prev?.oneShotAt,
+    maxCostUsd: typeof input.maxCostUsd === "number" ? input.maxCostUsd : prev?.maxCostUsd,
+    maxFailures: typeof input.maxFailures === "number" ? input.maxFailures : prev?.maxFailures,
+    failureStreak:
+      typeof input.failureStreak === "number" ? input.failureStreak : prev?.failureStreak,
+    escalationMinutes:
+      typeof input.escalationMinutes === "number"
+        ? input.escalationMinutes
+        : prev?.escalationMinutes,
+    heldStep: input.heldStep !== undefined ? input.heldStep || undefined : prev?.heldStep,
+    chainRoutineIds: Array.isArray(input.chainRoutineIds)
+      ? input.chainRoutineIds.map(String).filter(Boolean)
+      : prev?.chainRoutineIds,
     lastStatus: prev?.lastStatus,
     lastSummary: prev?.lastSummary,
     enabledAt: enabledSince(prev, input.enabled !== false, Date.now()),
@@ -354,14 +395,164 @@ export function deleteSchedule(id: string): boolean {
   return true;
 }
 
-export function recordScheduleRun(id: string, status: "ok" | "error", summary: string): void {
+export function recordScheduleRun(
+  id: string,
+  status: "ok" | "error",
+  summary: string,
+  opts?: { heldStep?: string | null; disable?: boolean },
+): { paused: boolean; streak: number } {
   const items = listSchedules();
   const hit = items.find((s) => s.id === id);
-  if (!hit) return;
+  if (!hit) return { paused: false, streak: 0 };
   hit.lastRunAt = Date.now();
   hit.lastStatus = status;
   hit.lastSummary = summary.slice(0, 400);
+  if (opts?.heldStep !== undefined) hit.heldStep = opts.heldStep || undefined;
+  let paused = false;
+  if (status === "ok") {
+    hit.failureStreak = 0;
+  } else {
+    hit.failureStreak = (hit.failureStreak ?? 0) + 1;
+    const cap = hit.maxFailures ?? 5;
+    if (cap > 0 && hit.failureStreak >= cap) {
+      hit.enabled = false;
+      paused = true;
+    }
+  }
+  if (opts?.disable) {
+    hit.enabled = false;
+    paused = true;
+  }
   writeJson("schedules.json", items);
+  return { paused, streak: hit.failureStreak ?? 0 };
+}
+
+/** Snooze a schedule until `untilTs` without wiping other fields (C-011). */
+export function snoozeSchedule(id: string, untilTs: number | undefined): IrisSchedule | null {
+  const items = listSchedules();
+  const hit = items.find((s) => s.id === id);
+  if (!hit) return null;
+  hit.snoozedUntil = untilTs;
+  writeJson("schedules.json", items);
+  return hit;
+}
+
+/** Mute/unmute notifications for a schedule without wiping other fields (C-011). */
+export function muteSchedule(id: string, muted: boolean): IrisSchedule | null {
+  const items = listSchedules();
+  const hit = items.find((s) => s.id === id);
+  if (!hit) return null;
+  hit.muted = muted;
+  writeJson("schedules.json", items);
+  return hit;
+}
+
+const MONTH_NAMES: Record<string, number> = {
+  JAN: 1,
+  FEB: 2,
+  MAR: 3,
+  APR: 4,
+  MAY: 5,
+  JUN: 6,
+  JUL: 7,
+  AUG: 8,
+  SEP: 9,
+  OCT: 10,
+  NOV: 11,
+  DEC: 12,
+};
+
+const DOW_NAMES: Record<string, number> = {
+  SUN: 0,
+  MON: 1,
+  TUE: 2,
+  WED: 3,
+  THU: 4,
+  FRI: 5,
+  SAT: 6,
+};
+
+function replaceCronNames(field: string, table: Record<string, number>): string {
+  return field.toUpperCase().replace(/[A-Z]{3}/g, (m) => (m in table ? String(table[m]) : m));
+}
+
+function datePartsInTz(
+  date: Date,
+  timezone?: string,
+): { min: number; hour: number; dom: number; mon: number; dow: number; year: number } {
+  if (!timezone) {
+    return {
+      min: date.getMinutes(),
+      hour: date.getHours(),
+      dom: date.getDate(),
+      mon: date.getMonth() + 1,
+      dow: date.getDay(),
+      year: date.getFullYear(),
+    };
+  }
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: timezone,
+      year: "numeric",
+      month: "numeric",
+      day: "numeric",
+      hour: "numeric",
+      minute: "numeric",
+      weekday: "short",
+      hour12: false,
+    }).formatToParts(date);
+    const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+    const wk = get("weekday").toUpperCase().slice(0, 3);
+    const rawHour = Number(get("hour"));
+    return {
+      min: Number(get("minute")),
+      hour: rawHour === 24 ? 0 : rawHour,
+      dom: Number(get("day")),
+      mon: Number(get("month")),
+      dow: DOW_NAMES[wk] ?? date.getDay(),
+      year: Number(get("year")),
+    };
+  } catch {
+    return datePartsInTz(date, undefined);
+  }
+}
+
+function lastDayOfMonth(year: number, month1Based: number): number {
+  return new Date(Date.UTC(year, month1Based, 0)).getUTCDate();
+}
+
+function matchDomExt(field: string, dom: number, year: number, mon: number): boolean {
+  const f = field.toUpperCase().trim();
+  const last = lastDayOfMonth(year, mon);
+  if (f === "L") return dom === last;
+  const wMatch = /^(\d{1,2})W$/.exec(f);
+  if (wMatch) {
+    const target = Math.min(last, Math.max(1, Number(wMatch[1])));
+    const dow = new Date(Date.UTC(year, mon - 1, target)).getUTCDay();
+    const nearest =
+      dow === 6
+        ? target === 1
+          ? 3
+          : target - 1
+        : dow === 0
+          ? target === last
+            ? target - 2
+            : target + 1
+          : target;
+    return dom === nearest;
+  }
+  return matchCronField(f, dom);
+}
+
+function matchDowExt(field: string, dow: number, dom: number): boolean {
+  const f = replaceCronNames(field, DOW_NAMES).trim();
+  const nth = /^(\d)#([1-5])$/.exec(f);
+  if (nth) {
+    const wantDow = Number(nth[1]) % 7;
+    const wantN = Number(nth[2]);
+    return dow === wantDow && Math.ceil(dom / 7) === wantN;
+  }
+  return matchCronField(f.replace(/\b7\b/g, "0"), dow);
 }
 
 function matchCronField(field: string, value: number): boolean {
@@ -377,15 +568,16 @@ function matchCronField(field: string, value: number): boolean {
   return false;
 }
 
-/** True when a standard 5-field cron expression (`min hour dom mon dow`) matches `date` (local time). */
-export function cronMatchesDate(cron: string, date = new Date()): boolean {
+/** True when a 5-field cron expression (supporting names, L, W, #, and IANA timezone) matches `date` (C-008, C-009). */
+export function cronMatchesDate(cron: string, date = new Date(), timezone?: string): boolean {
   const parts = cron.trim().split(/\s+/);
   if (parts.length !== 5) return false;
+  const p = datePartsInTz(date, timezone);
   return (
-    matchCronField(parts[0]!, date.getMinutes()) &&
-    matchCronField(parts[1]!, date.getHours()) &&
-    matchCronField(parts[2]!, date.getDate()) &&
-    matchCronField(parts[3]!, date.getMonth() + 1) &&
-    matchCronField(parts[4]!, date.getDay())
+    matchCronField(parts[0]!, p.min) &&
+    matchCronField(parts[1]!, p.hour) &&
+    matchDomExt(parts[2]!, p.dom, p.year, p.mon) &&
+    matchCronField(replaceCronNames(parts[3]!, MONTH_NAMES), p.mon) &&
+    matchDowExt(parts[4]!, p.dow, p.dom)
   );
 }

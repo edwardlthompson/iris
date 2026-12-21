@@ -2,6 +2,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { protectWithNativeOs, unprotectWithNativeOs } from "./os-keychain-backend.js";
 
 export type MirrorMode = "professional" | "mirror" | "unfiltered";
 
@@ -35,11 +36,8 @@ interface EncryptedEnvelope {
 }
 
 const SECRET_RE = /\b(sk-[A-Za-z0-9_-]{12,}|ghp_[A-Za-z0-9]{12,}|Bearer\s+\S+|API_KEY\s*=)/i;
-const PROFANITY_RE = /\b(fuck|shit|damn|hell|ass|crap|bitch|bullshit|wtf)\b/i;
 const WARM_RE =
   /\b(love|thank you|thanks|appreciate|please|kind|awesome|great job|buddy|friend|partner)\b/i;
-const BOSSY_RE =
-  /\b(just do it|shut up|don't ask|do as i say|now|hurry|slave|subordinate|obey|stop talking)\b/i;
 
 function irisHome(): string {
   return process.env.IRIS_HOME || join(homedir(), ".iris");
@@ -68,11 +66,16 @@ function getOrCreateProfileKey(): Buffer {
   const keyFile = profileKeyFile();
   if (existsSync(keyFile)) {
     const buf = readFileSync(keyFile);
+    const asText = buf.toString("utf8").trim();
+    const unsealed = unprotectWithNativeOs(asText);
+    if (unsealed && /^[0-9a-f]{64}$/i.test(unsealed)) return Buffer.from(unsealed, "hex");
     if (buf.length === 32) return buf;
   }
   mkdirSync(irisHome(), { recursive: true });
   const key = randomBytes(32);
-  writeFileSync(keyFile, key, { mode: 0o600 });
+  const sealed = protectWithNativeOs(key.toString("hex"), "profile-key");
+  if (sealed) writeFileSync(keyFile, sealed + "\n", { encoding: "utf8", mode: 0o600 });
+  else writeFileSync(keyFile, key, { mode: 0o600 });
   return key;
 }
 
@@ -194,9 +197,9 @@ function pushUnique(arr: string[], item: string): boolean {
 const PATTERN_RULES: Array<[RegExp, string]> = [
   [/\b(sync:apps|reinstall|android.*desktop|desktop.*android)\b/i, "sync_devices"],
   [/\b(release|ship|tag|changelog)\b/i, "ship_release"],
-  [/\b(thunderbird|morning|briefing|calendar|email)\b/i, "morning_briefing"],
+  [/\b(morning|briefing|calendar|email)\b/i, "morning_briefing"],
   [/\b(build_plan|build plan)\b/i, "build_plan_work"],
-  [/\b(argus|dependabot|ci|actions)\b/i, "repo_health"],
+  [/\b(dependabot|ci|actions)\b/i, "repo_health"],
 ];
 
 /**
@@ -215,8 +218,8 @@ export function learnFromUserMessage(text: string, userId = "default"): boolean 
     changed = true;
   }
 
-  // Style & relationship mirroring
-  if (PROFANITY_RE.test(raw) || /\b(use profanity|swear|cuss)\b/i.test(raw)) {
+  // Style & relationship mirroring (require explicit opt-in for profanity / blunt tone — B-006)
+  if (/\b(use profanity|swear freely|okay to cuss)\b/i.test(raw)) {
     if (!profile.styleFingerprint.profanityAllowed) {
       profile.styleFingerprint.profanityAllowed = true;
       changed = true;
@@ -225,7 +228,10 @@ export function learnFromUserMessage(text: string, userId = "default"): boolean 
   if (WARM_RE.test(raw) && profile.styleFingerprint.warmth !== "warm") {
     profile.styleFingerprint.warmth = "warm";
     changed = true;
-  } else if (BOSSY_RE.test(raw) && profile.styleFingerprint.warmth !== "bossy_subordinate") {
+  } else if (
+    /\b(be blunt|no fluff|command me less|treat me as boss)\b/i.test(raw) &&
+    profile.styleFingerprint.warmth !== "bossy_subordinate"
+  ) {
     profile.styleFingerprint.warmth = "bossy_subordinate";
     profile.styleFingerprint.formality = "blunt";
     changed = true;
@@ -234,7 +240,7 @@ export function learnFromUserMessage(text: string, userId = "default"): boolean 
     profile.styleFingerprint.pacing = "terse";
     changed = true;
   } else if (raw.length > 260 && profile.styleFingerprint.pacing !== "detailed") {
-    profile.styleFingerprint.pacing = "balanced";
+    profile.styleFingerprint.pacing = "detailed";
     changed = true;
   }
 
@@ -246,12 +252,12 @@ export function learnFromUserMessage(text: string, userId = "default"): boolean 
   }
 
   if (
-    /\b(my baby|my kids?|my wife|my husband|my family|commute|sleep|morning|schedule|thunderbird|android|phone|desktop)\b/i.test(
+    /\b(my kids?|my wife|my husband|my family|commute|sleep|morning|schedule|android|phone|desktop)\b/i.test(
       raw,
     )
   ) {
     for (const sent of raw.split(/(?<=[.!?])\s+/)) {
-      if (/\b(my baby|my kids?|my family|thunderbird|android|morning|schedule)\b/i.test(sent)) {
+      if (/\b(my kids?|my family|morning|schedule)\b/i.test(sent)) {
         if (pushUnique(profile.roleAndLife, sent)) changed = true;
       }
     }
@@ -273,9 +279,9 @@ export function learnFromUserMessage(text: string, userId = "default"): boolean 
     }
   }
 
-  if (/\b(building|my app|trendalgo|iris|argus|trading|bot|automation|feature)\b/i.test(raw)) {
+  if (/\b(building|my app|my project|iris|bot|automation|feature)\b/i.test(raw)) {
     for (const sent of raw.split(/(?<=[.!?])\s+/)) {
-      if (/\b(building|my app|trendalgo|iris|argus|trading)\b/i.test(sent)) {
+      if (/\b(building|my app|my project|iris)\b/i.test(sent)) {
         if (pushUnique(profile.codingGoals, sent)) changed = true;
       }
     }

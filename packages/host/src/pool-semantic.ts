@@ -81,7 +81,7 @@ async function getRepoIndex(absRoot: string): Promise<RepoIndex | null> {
   }
 
   const docs = new Map<string, string>();
-  for (const rel of files.slice(0, 350)) {
+  for (const rel of files.slice(0, 2000)) {
     try {
       const text = await readFile(join(absRoot, rel), "utf8");
       if (text.length <= 120_000) docs.set(rel, text);
@@ -173,5 +173,122 @@ export async function semanticCodeSearch(
       const preview = previewLine(index.docs.get(file) ?? "", termSet);
       return `${file} (score ${score.toFixed(2)})${preview ? ` — ${preview}` : ""}`;
     })
+    .join("\n");
+}
+
+function cosineSim(a: number[], b: number[]): number {
+  let dot = 0;
+  let na = 0;
+  let nb = 0;
+  const len = Math.min(a.length, b.length);
+  for (let i = 0; i < len; i++) {
+    dot += a[i]! * b[i]!;
+    na += a[i]! * a[i]!;
+    nb += b[i]! * b[i]!;
+  }
+  return na && nb ? dot / (Math.sqrt(na) * Math.sqrt(nb)) : 0;
+}
+
+function trigramVector(text: string): Map<string, number> {
+  const norm = text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .slice(0, 4000);
+  const vec = new Map<string, number>();
+  for (let i = 0; i <= norm.length - 3; i++) {
+    const g = norm.slice(i, i + 3);
+    vec.set(g, (vec.get(g) ?? 0) + 1);
+  }
+  return vec;
+}
+
+function sparseCosine(a: Map<string, number>, b: Map<string, number>): number {
+  let dot = 0;
+  let na = 0;
+  let nb = 0;
+  for (const [k, v] of a) {
+    na += v * v;
+    const bv = b.get(k);
+    if (bv) dot += v * bv;
+  }
+  for (const v of b.values()) nb += v * v;
+  return na && nb ? dot / (Math.sqrt(na) * Math.sqrt(nb)) : 0;
+}
+
+/**
+ * Hybrid BM25 + neural/vector semantic search (A-014):
+ * Uses Ollama embeddings (`IRIS_EMBED_MODEL`, default `nomic-embed-text`) when reachable,
+ * otherwise falls back to built-in char-trigram TF cosine vector reranking with zero extra deps.
+ */
+export async function semanticCodeSearchHybrid(
+  query: string,
+  root = lockedRepo().path,
+  limit = 12,
+  opts?: { ollamaUrl?: string; embedModel?: string },
+): Promise<string> {
+  const lexical = await semanticCodeSearch(query, root, Math.max(limit * 2, 20));
+  if (
+    !lexical ||
+    lexical.startsWith("Rejected:") ||
+    lexical.startsWith("Semantic search") ||
+    lexical.startsWith("(")
+  ) {
+    return lexical;
+  }
+  const base = (opts?.ollamaUrl || process.env.OLLAMA_HOST || "http://127.0.0.1:11434").replace(
+    /\/$/,
+    "",
+  );
+  const model = opts?.embedModel || process.env.IRIS_EMBED_MODEL || "nomic-embed-text";
+  const lines = lexical.split(/\r?\n/).filter(Boolean);
+  const candidates = lines.map((line) => ({
+    line,
+    file: line.split(" (score ")[0] || "",
+    bm25: Number(/\(score ([\d.]+)\)/.exec(line)?.[1] ?? "0"),
+  }));
+  const index = await getRepoIndex(resolve(root));
+  if (!index) return lines.slice(0, limit).join("\n");
+  const maxBm25 = Math.max(...candidates.map((c) => c.bm25), 1);
+  try {
+    const embed = async (input: string): Promise<number[] | null> => {
+      const res = await fetch(`${base}/api/embeddings`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ model, prompt: input.slice(0, 4000) }),
+        signal: AbortSignal.timeout(1500),
+      });
+      if (!res.ok) return null;
+      const data = (await res.json()) as { embedding?: number[] };
+      return Array.isArray(data.embedding) ? data.embedding : null;
+    };
+    const qVec = await embed(query);
+    if (qVec) {
+      const ranked = await Promise.all(
+        candidates.slice(0, 16).map(async (c) => {
+          const doc = index.docs.get(c.file) ?? "";
+          const dVec = await embed(`${c.file}\n${doc.slice(0, 2500)}`);
+          const sim = dVec ? Math.max(0, cosineSim(qVec, dVec)) : 0;
+          return { ...c, combined: (c.bm25 / maxBm25) * 0.55 + sim * 0.45, sim };
+        }),
+      );
+      ranked.sort((a, b) => b.combined - a.combined);
+      return ranked
+        .slice(0, limit)
+        .map((r) => `${r.line} [vec ${r.sim.toFixed(2)}]`)
+        .join("\n");
+    }
+  } catch {
+    /* fall through to built-in trigram vector reranker */
+  }
+  const qTri = trigramVector(query);
+  const ranked = candidates.map((c) => {
+    const doc = `${c.file}\n${(index.docs.get(c.file) ?? "").slice(0, 3500)}`;
+    const sim = sparseCosine(qTri, trigramVector(doc));
+    return { ...c, combined: (c.bm25 / maxBm25) * 0.65 + sim * 0.35, sim };
+  });
+  ranked.sort((a, b) => b.combined - a.combined);
+  return ranked
+    .slice(0, limit)
+    .map((r) => `${r.line} [tvec ${r.sim.toFixed(2)}]`)
     .join("\n");
 }

@@ -64,6 +64,11 @@ export function studioDrawerHtml() {
           <input id="stCref" class="uxInput" placeholder="Character / Face ID reference URL (--cref)">
           <input id="stOutpaint" class="uxInput" type="number" min="0" max="512" step="64" placeholder="Outpaint px" style="max-width:110px">
         </div>
+        <div class="uxRow" style="gap:6px;align-items:center">
+          <label class="uxRow" style="gap:6px;font-size:12px;flex:1">Style strength (FLUX Redux / IP-Adapter): <input id="stStyleStrength" type="range" min="0" max="1" step="0.05" value="0.6" style="flex:1"><span id="stStyleStrengthVal">0.60</span></label>
+          <button type="button" id="stPreviewPromptBtn" class="imgBtn">Preview Prompt</button>
+        </div>
+        <div id="stPromptPreview" class="hint" style="font-family:monospace;font-size:11px;white-space:pre-wrap"></div>
         <div class="uxRow" style="gap:6px;flex-wrap:wrap">
           <button type="button" id="stCanvasBtn" class="imgBtn">🎨 Sketch / Mask</button>
           <button type="button" id="stUpscaleBtn" class="imgBtn">🔍 Creative Upscale</button>
@@ -81,11 +86,14 @@ export function readStudioRequest(root) {
   const adetailer = Boolean(root.querySelector("#stAdetailer")?.checked);
   const crefUrl = root.querySelector("#stCref")?.value?.trim() || "";
   const outpaintPx = Number(root.querySelector("#stOutpaint")?.value || 0);
+  const styleStrengthEl = root.querySelector("#stStyleStrength");
+  const styleStrength = styleStrengthEl ? Number(styleStrengthEl.value) : null;
   return {
     ...base,
     ...(controlNet !== "none" ? { controlNet } : {}),
     ...(adetailer ? { adetailer: true } : {}),
     ...(crefUrl ? { crefUrl } : {}),
+    ...(Number.isFinite(styleStrength) && styleStrength !== null ? { styleStrength } : {}),
     ...(outpaintPx > 0 ? { outpaint: { top: outpaintPx, bottom: outpaintPx, left: outpaintPx, right: outpaintPx } } : {}),
   };
 }
@@ -101,7 +109,7 @@ export function showSplitCompareSheet(beforeUrl, afterUrl, metadata = {}) {
       `<img id="splitBefore" src="${esc(beforeUrl)}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;clip-path:inset(0 50% 0 0)">` +
       `</div>` +
       `<input id="splitSlider" type="range" min="0" max="100" value="50" style="width:100%;margin:8px 0">` +
-      (metaRows ? `<div class="setGuide">${metaRows}</div>` : "") +
+      (metaRows ? `<div style="border:1px solid var(--border,#334);border-radius:8px;padding:8px;margin-top:6px;font-size:12px">${metaRows}</div>` : "") +
       closeButtonHtml(),
   );
   body.querySelector("#splitSlider")?.addEventListener("input", (e) => {

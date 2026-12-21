@@ -75,7 +75,14 @@ const hunkId = (path: string, header: string, body: string[]) =>
     .slice(0, 10);
 
 async function gitDiff(root: string, path?: string): Promise<string> {
-  const args = ["diff", "--no-color", "--no-ext-diff", "-U3", ...(path ? ["--", path] : [])];
+  const args = [
+    "diff",
+    "HEAD",
+    "--no-color",
+    "--no-ext-diff",
+    "-U3",
+    ...(path ? ["--", path] : []),
+  ];
   try {
     const { stdout } = await execFileAsync("git", args, {
       cwd: resolve(root),
@@ -85,7 +92,17 @@ async function gitDiff(root: string, path?: string): Promise<string> {
     });
     return stdout;
   } catch {
-    return "";
+    // Fallback for repos without HEAD yet.
+    try {
+      const { stdout } = await execFileAsync(
+        "git",
+        ["diff", "--no-color", "--no-ext-diff", "-U3", ...(path ? ["--", path] : [])],
+        { cwd: resolve(root), windowsHide: true, timeout: 10_000, maxBuffer: 8 * 1024 * 1024 },
+      );
+      return stdout;
+    } catch {
+      return "";
+    }
   }
 }
 

@@ -4,9 +4,13 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { cronMatchesDate } from "../bots-schedules.js";
 import type { GithubItem, GithubOutcome, PollResult } from "../github-connector.js";
+import { eventMs, fetchLiveIcsEvents, parseIcs, type IcsEvent } from "../connectors/ics.js";
+import { checkFileTriggerChanged } from "../schedule-nl.js";
 import { gateAndRun, type Judge, type MainResult } from "./judgment.js";
 import { MAX_ROUTINES_PER_BOT, RUN_RECORDS_KEPT, RunLimiter } from "./limits.js";
+import { pollFeedNewItems } from "./rss-feed.js";
 import { checkWatchUrl, checkWatchedPage, type WatchState } from "./watch-page.js";
+import { drainRoutineEvents, recordDeadLetter, verifyWebhookAuth } from "./webhook-server.js";
 
 export type GithubFilter = "any" | "pr" | "issue" | "mention";
 const GITHUB_FILTERS: readonly GithubFilter[] = ["any", "pr", "issue", "mention"];
@@ -14,20 +18,27 @@ const GITHUB_FILTERS: readonly GithubFilter[] = ["any", "pr", "issue", "mention"
 export type GitTriggerEvent = "push" | "commit" | "ci_failure";
 
 export type RoutineTrigger =
-  | { kind: "schedule"; cron: string }
-  | { kind: "watch"; url: string }
+  | { kind: "schedule"; cron: string; timezone?: string | undefined }
+  | { kind: "watch"; url: string; selector?: string | undefined; jsonPath?: string | undefined }
   | { kind: "github"; filter: GithubFilter }
-  | { kind: "file_change"; path: string }
-  | { kind: "webhook"; secret?: string }
+  | { kind: "file_change"; path: string; lastMtimeMs?: number | undefined }
+  | { kind: "rss"; url: string }
+  | { kind: "webhook"; secret?: string | undefined }
   | { kind: "git"; event: GitTriggerEvent }
-  | { kind: "email"; query?: string }
-  | { kind: "calendar"; icsUrl: string; leadMinutes?: number; match?: string };
+  | { kind: "email"; query?: string | undefined }
+  | {
+      kind: "calendar";
+      icsUrl: string;
+      leadMinutes?: number | undefined;
+      match?: string | undefined;
+    };
 
 export type RunTrigger =
   | "schedule"
   | "watch"
   | "github"
   | "file_change"
+  | "rss"
   | "webhook"
   | "git"
   | "email"
@@ -84,7 +95,7 @@ export function checkRoutineInput(input: RoutineInput): string | null {
       ? null
       : "The schedule needs a five-field cron expression, such as 0 7 * * *.";
   }
-  if (trigger.kind === "watch") return checkWatchUrl(trigger.url);
+  if (trigger.kind === "watch" || trigger.kind === "rss") return checkWatchUrl(trigger.url);
   if (trigger.kind === "calendar") {
     return trigger.icsUrl.trim() ? null : "Calendar trigger needs an ICS URL or file path.";
   }
@@ -97,9 +108,9 @@ export function checkRoutineInput(input: RoutineInput): string | null {
   return null;
 }
 
-function isCron(cron: string): boolean {
+export function isCron(cron: string): boolean {
   const fields = cron.trim().split(/\s+/);
-  return fields.length === 5 && fields.every((field) => /^[0-9*,/-]+$/.test(field));
+  return fields.length === 5 && fields.every((field) => /^[0-9A-Za-z*,/#LW-]+$/.test(field));
 }
 
 function routinesFile(): string {
@@ -175,7 +186,15 @@ export function saveTickResults(updated: Routine[]): void {
   const byId = new Map(updated.map((r): [string, Routine] => [r.id, r]));
   const items = listRoutines().map((r) => {
     const fresh = byId.get(r.id);
-    return fresh ? { ...r, lastRunAt: fresh.lastRunAt, watch: fresh.watch, runs: fresh.runs } : r;
+    return fresh
+      ? {
+          ...r,
+          trigger: fresh.trigger,
+          lastRunAt: fresh.lastRunAt,
+          watch: fresh.watch,
+          runs: fresh.runs,
+        }
+      : r;
   });
   writeRoutines(items);
 }
@@ -231,6 +250,75 @@ export function runRoutineNow(routine: Routine, now: number, deps: TickDeps): Pr
   return fire(routine, "manual", "Run now, by the owner.", now, deps, false);
 }
 
+export async function dryRunRoutine(
+  routine: Routine,
+  now: number,
+  deps: Pick<TickDeps, "judge" | "limiter">,
+  sampleContext = "Dry-run preview context.",
+): Promise<{ wouldRun: boolean; reason: string; triggerKind: RoutineTrigger["kind"] }> {
+  const gate = deps.limiter.check(routine.id, now, {
+    scheduled: routine.trigger.kind === "schedule",
+    lastRunAt: routine.lastRunAt,
+  });
+  if (!gate.ok) return { wouldRun: false, reason: gate.reason, triggerKind: routine.trigger.kind };
+  if (!routine.rule?.trim()) {
+    return {
+      wouldRun: true,
+      reason: "No rule guard — would execute main turn.",
+      triggerKind: routine.trigger.kind,
+    };
+  }
+  try {
+    const ok = await deps.judge(routine.rule, sampleContext);
+    return {
+      wouldRun: ok,
+      reason: ok
+        ? "Judge returned yes — would execute main turn."
+        : "Judge returned no — would skip.",
+      triggerKind: routine.trigger.kind,
+    };
+  } catch (err) {
+    return {
+      wouldRun: false,
+      reason: `Judge error: ${err instanceof Error ? err.message : String(err)}`,
+      triggerKind: routine.trigger.kind,
+    };
+  }
+}
+
+/** Fire an authenticated inbound webhook routine (C-002). */
+export async function fireWebhookRoutine(
+  routine: Routine,
+  opts: {
+    rawBody: string;
+    signatureHeader?: string | undefined;
+    authHeader?: string | undefined;
+    now?: number;
+  },
+  deps: TickDeps,
+): Promise<{ ok: boolean; status: number; routine?: Routine; error?: string }> {
+  if (routine.trigger.kind !== "webhook") {
+    return { ok: false, status: 400, error: "Routine is not a webhook trigger." };
+  }
+  const authed = verifyWebhookAuth({
+    secret: routine.trigger.secret,
+    rawBody: opts.rawBody,
+    signatureHeader: opts.signatureHeader,
+    authHeader: opts.authHeader,
+  });
+  if (!authed)
+    return { ok: false, status: 401, error: "Invalid webhook signature or bearer token." };
+  const next = await fire(
+    routine,
+    "webhook",
+    `Webhook payload: ${clip(opts.rawBody, 800)}`,
+    opts.now ?? Date.now(),
+    deps,
+    false,
+  );
+  return { ok: true, status: 200, routine: next };
+}
+
 /** The new GitHub items since the last poll, or undefined when no poll was due, the poll failed, or it was the baseline. */
 async function pollGithubIfDue(
   now: number,
@@ -257,12 +345,15 @@ async function tickOne(
 ): Promise<Routine> {
   const trigger = routine.trigger;
   if (trigger.kind === "schedule") {
-    if (!cronMatchesDate(trigger.cron, new Date(now))) return routine;
+    if (!cronMatchesDate(trigger.cron, new Date(now), trigger.timezone)) return routine;
     const when = new Date(now).toISOString();
     return fire(routine, "schedule", `Scheduled for ${when}.`, now, deps, true);
   }
   if (trigger.kind === "watch") {
-    const check = await checkWatchedPage(routine.watch ?? {}, now, deps.fetchText, trigger.url);
+    const check = await checkWatchedPage(routine.watch ?? {}, now, deps.fetchText, trigger.url, {
+      selector: trigger.selector,
+      jsonPath: trigger.jsonPath,
+    });
     if (!check.checked) return routine;
     const next: Routine = { ...routine, watch: check.state };
     if (check.error) {
@@ -276,7 +367,79 @@ async function tickOne(
     if (!check.changed) return next;
     return fire(next, "watch", `The watched page ${trigger.url} changed.`, now, deps, false);
   }
-  if (trigger.kind !== "github") return routine;
+  if (trigger.kind === "file_change") {
+    const check = checkFileTriggerChanged(trigger.path, trigger.lastMtimeMs ?? 0);
+    if (!check.changed) return routine;
+    const updated: Routine = {
+      ...routine,
+      trigger: { ...trigger, lastMtimeMs: check.mtimeMs },
+    };
+    if (!trigger.lastMtimeMs) return updated;
+    return fire(updated, "file_change", `File changed: ${trigger.path}.`, now, deps, false);
+  }
+  if (trigger.kind === "rss") {
+    const res = await pollFeedNewItems(routine.id, trigger.url);
+    if (!res.ok) {
+      return addRunRecord(routine, {
+        at: now,
+        trigger: "rss",
+        outcome: "error",
+        detail: clip(res.error || "Feed error"),
+      });
+    }
+    if (!res.newItems.length) return routine;
+    const summary = res.newItems
+      .slice(0, 5)
+      .map((i) => `${i.title}${i.link ? ` (${i.link})` : ""}`)
+      .join("; ");
+    return fire(routine, "rss", `New feed items: ${summary}.`, now, deps, false);
+  }
+  if (trigger.kind === "calendar") {
+    const leadMin = trigger.leadMinutes ?? 15;
+    let evs: IcsEvent[] = [];
+    try {
+      evs = /^https?:\/\//i.test(trigger.icsUrl)
+        ? await fetchLiveIcsEvents(trigger.icsUrl)
+        : existsSync(trigger.icsUrl)
+          ? parseIcs(readFileSync(trigger.icsUrl, "utf8"))
+          : [];
+    } catch {
+      evs = [];
+    }
+    const soon = evs.filter((e) => {
+      const startTs = eventMs(e.start, e.allDay);
+      if (!Number.isFinite(startTs)) return false;
+      const diff = startTs - now;
+      return (
+        diff > 0 &&
+        diff <= leadMin * 60_000 &&
+        (!trigger.match || e.summary.toLowerCase().includes(trigger.match.toLowerCase()))
+      );
+    });
+    if (!soon.length) return routine;
+    const summary = soon.map((e) => `${e.summary} at ${e.start}`).join("; ");
+    return fire(routine, "calendar", `Upcoming calendar event: ${summary}.`, now, deps, false);
+  }
+  if (trigger.kind === "webhook" || trigger.kind === "git" || trigger.kind === "email") {
+    const evs = drainRoutineEvents(trigger.kind).filter((e) => {
+      if (trigger.kind === "git")
+        return e.detail.toLowerCase().includes(trigger.event.toLowerCase());
+      if (trigger.kind === "email" && trigger.query) {
+        return e.detail.toLowerCase().includes(trigger.query.toLowerCase());
+      }
+      return true;
+    });
+    if (!evs.length) return routine;
+    const summary = evs.map((e) => e.detail).join(" | ");
+    return fire(
+      routine,
+      trigger.kind,
+      `Event (${trigger.kind}): ${clip(summary, 600)}`,
+      now,
+      deps,
+      false,
+    );
+  }
   const hits = (github ?? []).filter(
     (item) => trigger.filter === "any" || item.kind === trigger.filter,
   );
@@ -319,6 +482,15 @@ async function fire(
         detail: clip(`The judgment check failed: ${judged.message}`),
       });
     case "ran":
+      if (!judged.result.ok) {
+        recordDeadLetter({
+          kind: "routine",
+          targetId: routine.id,
+          name: routine.name,
+          reason: clip(judged.result.text),
+          payload: context,
+        });
+      }
       return addRunRecord(
         started,
         judged.result.ok

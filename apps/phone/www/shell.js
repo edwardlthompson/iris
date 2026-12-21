@@ -375,6 +375,7 @@ export function openSheet(html, { key = null, redraw = null } = {}) {
       /* no history API: the close button still works */
     }
   }
+  return sheet;
 }
 
 function hideSheet() {

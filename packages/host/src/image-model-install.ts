@@ -21,6 +21,7 @@ export type ModelRow = {
   notes?: string;
   artStyle?: string;
   sampleImage?: string;
+  censored?: boolean;
   state: InstallPlan["state"];
   haveBytes: number;
   needBytes: number;
@@ -124,6 +125,7 @@ export function createModelInstaller(deps: ModelInstallDeps = {}) {
           ...(m.notes ? { notes: m.notes } : {}),
           ...(m.artStyle ? { artStyle: m.artStyle } : {}),
           ...(m.sampleImage ? { sampleImage: m.sampleImage } : {}),
+          censored: m.censored === true,
         };
         if (!folder) {
           rows.push({

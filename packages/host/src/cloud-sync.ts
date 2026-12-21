@@ -2,9 +2,28 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseEnvText } from "./cloud-coding.js";
+import { loadEncryptedLegKeys } from "./os-keychain.js";
 
 export type SyncedCloudKeys = Partial<
-  Record<"venice" | "openai" | "deepseek" | "anthropic" | "gemini", string>
+  Record<
+    | "venice"
+    | "openai"
+    | "deepseek"
+    | "anthropic"
+    | "gemini"
+    | "cursor"
+    | "claudeAgent"
+    | "claudeEnvironment"
+    | "antigravityAgent"
+    | "copilot"
+    | "codex"
+    | "codexBaseUrl"
+    | "devin"
+    | "jules"
+    | "openhands"
+    | "openhandsUrl",
+    string
+  >
 >;
 
 export interface OfflineCloudTurn {
@@ -25,6 +44,17 @@ const KEY_ENV_MAP: Record<keyof SyncedCloudKeys, string> = {
   deepseek: "DEEPSEEK_API_KEY",
   anthropic: "ANTHROPIC_API_KEY",
   gemini: "GEMINI_API_KEY",
+  cursor: "CURSOR_API_KEY",
+  claudeAgent: "CLAUDE_AGENT_ID",
+  claudeEnvironment: "CLAUDE_ENVIRONMENT_ID",
+  antigravityAgent: "ANTIGRAVITY_AGENT_ID",
+  copilot: "GITHUB_TOKEN",
+  codex: "CODEX_API_KEY",
+  codexBaseUrl: "CODEX_API_BASE",
+  devin: "DEVIN_API_KEY",
+  jules: "JULES_API_KEY",
+  openhands: "OPENHANDS_API_KEY",
+  openhandsUrl: "OPENHANDS_API_URL",
 };
 
 function readJsonRecord(filePath: string): Record<string, string> {
@@ -51,12 +81,14 @@ export function readSyncedCloudKeys(
     ? parseEnvText(readFileSync(envFilePath, "utf8"))
     : {};
   const fromAuth = readJsonRecord(join(irisHome, "auth.json"));
+  const fromVault = irisHome === (process.env.IRIS_HOME || join(homedir(), ".iris")) ? loadEncryptedLegKeys() : {};
   const out: SyncedCloudKeys = {};
   for (const [provider, envName] of Object.entries(KEY_ENV_MAP) as Array<
     [keyof SyncedCloudKeys, string]
   >) {
     const val = (
       fromEnvFile[envName] ||
+      fromVault[envName] ||
       fromAuth[envName] ||
       fromAuth[provider] ||
       env[envName] ||

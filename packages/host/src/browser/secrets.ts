@@ -2,6 +2,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { protectWithNativeOs, unprotectWithNativeOs } from "../os-keychain-backend.js";
 
 export type SecretFields = { username?: string; password?: string; token?: string };
 
@@ -14,11 +15,17 @@ function secretsDir(): string {
 function masterKey(): Buffer {
   const keyFile = join(secretsDir(), ".key");
   if (existsSync(keyFile)) {
-    const raw = Buffer.from(readFileSync(keyFile, "utf8").trim(), "hex");
+    const stored = readFileSync(keyFile, "utf8").trim();
+    const unsealed = unprotectWithNativeOs(stored) ?? stored;
+    const raw = Buffer.from(unsealed, "hex");
     if (raw.length === 32) return raw;
   }
   const key = randomBytes(32);
-  writeFileSync(keyFile, key.toString("hex"), { encoding: "utf8", mode: 0o600 });
+  const hex = key.toString("hex");
+  writeFileSync(keyFile, protectWithNativeOs(hex, "bot-secrets-key") ?? hex, {
+    encoding: "utf8",
+    mode: 0o600,
+  });
   return key;
 }
 

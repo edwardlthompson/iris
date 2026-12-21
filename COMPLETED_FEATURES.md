@@ -708,3 +708,319 @@ The rule: every test that fails in any row run must also fail in at least one HE
 - ✅ **E-010..E-017 · Hosted image engines** ([hosted-engines.ts](packages/pool/src/image/hosted-engines.ts), [image-service.ts](packages/host/src/image-service.ts)) — Added Gemini Imagen 3, Grok Imagine, Ideogram, Recraft v3, Krea AI, Leonardo AI, Adobe Firefly, and BFL FLUX Pro adapters.
 - ✅ **E-031..E-033, E-035, E-051..E-053, E-061, E-063, E-066, E-067, E-075 · Media Photo/Video switcher, Studio Pro controls, ComfyUI input extraction, Civitai download & ZIP export** ([images-tab.js](apps/phone/www/images-tab.js), [image-studio-ui.js](apps/phone/www/image-studio-ui.js), [image-studio-pro.ts](packages/host/src/image-studio-pro.ts), [zip-builder.ts](packages/host/src/zip-builder.ts), [control.ts](packages/host/src/control.ts)).
 - **Verification:** `vitest` (`gap-list-complete.test.ts`, `sprint-a-complete.test.ts`, `sprint-c.test.ts`, `sprint-d.test.ts`, `sprint-f.test.ts`: **5/5 files, 22/22 tests passed**); `cargo test --offline` (`6/6 passed`); Android release APK built & installed on `R52T10C5SEP`; Desktop `iris-desktop.exe` built & relaunched.
+
+## 2026-12-20 Code Bot Parity & Audit Cleanup (83 rows moved from GAP_LIST.md)
+
+> Moved on 2026-12-20 after Waves 1–9 (`v1.4.0` / `UI 308`). Breakdown: X 9, A 69, B 1, C 0, D 2, E 0, S 2. Verified with `pnpm typecheck` (18/18 projects), ESLint (0 errors), Vitest (14/14 files, 69/69 tests), live Desktop browser smoke (`UI 306`–`308`), and Android (`R52T10C5SEP`, `8bf09993`).
+
+### 0. Critical Live Defects & Security
+
+| ID | Status | Defect | Resolution | Impact |
+|---|---|---|---|---|
+| **X-001** | ✅ | **Pool/Ollama read-only mode is NOT read-only** | Fixed (`control.ts` passes `readOnly: true` for Pool/Ollama & `adversarial_review`). | Plan / Ask / Review modes enforce read-only tool filtering. |
+| **X-002** | ✅ | **`selectScopedTools` permanently strips 9 coding tools** | Fixed (`CORE_CODING_TOOL_NAMES` in `pool-tools.ts` restored all 9 tools). | Code Bot can call MCP, atomic edits, semantic search, outline, symbol search, delete, patch, and `ask_owner`. |
+| **X-003** | ✅ | **Claude leg maps Ask/Ultra to `acceptEdits` + forces relentless policy in read-only** | Fixed (`control.ts` uses `"default"` outside turbo; `cli-leg-prompt.ts` suppresses relentless policy in read-only). | Approval safety preserved on Ask/Ultra and read-only modes. |
+| **X-014** | ✅ | **`artifact-export.ts` never pipes stdin to Python** | Fixed (pure-Node `renderDocument` + stdin piping fallback in `artifact-export.ts`). | Export reply to PDF/DOCX/XLSX/PPTX works without Python Office packages. |
+| **X-015** | ✅ | **Audit export reads nonexistent `cost-ledger.json`** | Fixed (`p2-platform.ts` reads `cost-ledger.jsonl` with `.json` fallback). | `audit_export` returns real ledger entries. |
+| **X-016** | ✅ | **Session history capped at 20 messages + broken compaction order** | Fixed (`MAX_SESSION_MESSAGES = 500`, raw middle captured before `fitWindow()`, `messageChars` includes `tool_calls`). | Long coding sessions retain history and summarize raw context. |
+| **X-017** | ✅ | **Severe perf bug: `deletions.ts` runs `git show` per tracked file per turn** | Fixed (`pipeline-postbody.ts` passes `candidatePaths: ctx.modifiedPaths`). | Deletion check inspects modified files only. |
+| **X-018** | ✅ | **Incomplete `runStarted` mutation regex & `RULED_TOOLS` coverage** | Fixed (`RULED_TOOLS` +9 tools, `touchesOwnerRules` includes `atomic_edit`, `runStarted` regex expanded). | Failover and policy hooks cover all mutating tools. |
+| **X-024** | ✅ | **Image `generate_image` split-brain & Code Bot `generate_image` stub** | Fixed (`setSharedImageService` singleton wired in `control.ts` and `pool-runtime.ts` calls `runGenerateImageTool`). | Eliminates duplicate ComfyUI runs and broken Code Bot image calls. |
+
+### A. Code Bot
+
+- **A-001** ✅ **Read-only mode enforcement across Pool, Ollama & workflow/review runners** (verified, Waves 1–5). `control.ts` enforces `readOnly: true` tool filtering on Pool/Ollama and `adversarial_review`.
+- **A-002** ✅ **CLI legs honor `sandbox` & `readOnly` modes** (verified, Wave 1). `control.ts` wraps CLI legs in `withTempWorktree`; `cli-leg-prompt.ts` suppresses relentless policy in read-only mode.
+- **A-003** ✅ **`ask_owner` / interactive spec-interview loop wired on pool turns** (verified, Wave 1). `ask_owner` restored in `CORE_CODING_TOOL_NAMES`; `onQuestion` wired via `requestTimedPhoneApproval`.
+- **A-004** ✅ **`goal`, `autoCommit`, `fast` toggles persisted & forwarded** (verified, Wave 1). Wired in `control.ts` `InMsg` `prefs`, `savePrefs`, and pool turn call.
+- **A-005** ✅ **Planner/Executor model-pair selector wired** (verified, Wave 5). `apps/phone/www/boot.js` reads and sends `iris.plannerModel`/`iris.executorModel`.
+- **A-006** ✅ **Structured Plan→Approve→Execute state machine across legs** (verified, Wave 7). `packages/host/src/plan-handoff.ts` + `plan_handoff_*` WS handlers.
+- **A-007** ✅ **Dedicated Debug mode with hypothesis/log-instrumentation loop** (verified, Wave 5). `packages/host/src/debug-session.ts` + `debug_session_*` WS handlers.
+- **A-008** ✅ **Self-evaluating `/goal` loop with verification rubric & budget** (verified, Waves 7–8). `packages/host/src/goal-loop.ts` + `/goal` command + `Goal Runs` UI sheet.
+- **A-009** ✅ **Custom modes CRUD & runtime prompt injection** (verified, Waves 1 & 5). `custom_modes_save`/`delete` wired in `control-code-extras.ts`; `listCustomModes()` applied in `control.ts`.
+- **A-010** ✅ **Per-repo turn lock enabling parallel coding across repos** (verified, Wave 1). `control.ts` uses `repoTurnBusy(lockedRepo().path)`.
+- **A-015** ✅ **Cross-OS `runPostEditDiagnostics` (TS/JS/Py/Rs/Go)** (verified, Wave 1). Added `.rs` (`cargo check`), `.go` (`go vet`), and `python3` fallback.
+- **A-017** ✅ **Multi-hunk atomic edits + TS/JS/Py/Rs/Go LSP basics** (verified ref + `atomic_edit` restored in Wave 1).
+- **A-019** ✅ **Mobile/desktop interactive shell handler + Windows PID-tree kill** (verified, Wave 1). `shell_exec` wired in `control-code-extras.ts`; `killShellSession` runs `taskkill /PID /T /F`.
+- **A-021** ✅ **Persistent shell command history & search UI** (verified, Waves 5 & 8). Persisted to `~/.iris/shell-history.jsonl`, `shell_history` handler + `Shell History` UI sheet.
+- **A-022** ✅ **Checkpoints: list, rewind & GC prune** (verified live on Desktop `UI 306`). `step_checkpoints_list` + `pruneOldCheckpoints` wired; `Step Checkpoints` sheet verified clean with `↺ Revert`.
+- **A-023** ✅ **Diff review & hunk accept/revert fixes** (verified, Wave 1). `diff_revert_hunk`, `--porcelain=v1 -z`, untracked counts, `git add -A`, `git diff HEAD`.
+- **A-024** ✅ **Word-level diff & persistent inline line comments** (verified, Wave 5). `diff-comments.ts` + `word_diff`/`diff_comments_*` WS handlers.
+- **A-025** ✅ **Worktree manager & prune UI** (verified, Waves 2 & 8). `listGitWorktrees`/`pruneGitWorktrees` + `worktrees_*` handlers + `Git Worktrees` UI sheet.
+- **A-026** ✅ **Git commit/PR helpers (draft PR, PR listing, CI logs, review submit)** (verified, Wave 3). `ci-autofix.ts` wired in `control-code-extras.ts`.
+- **A-027** ✅ **`pr_review_comments` UI handler wired** (verified, Wave 1). Handled in `control-code-extras.ts`.
+- **A-028** ✅ **Bugbot-style structured diff reviewer** (verified, Wave 3). `bugbot-review.ts` + `bugbot_review` WS handler.
+- **A-029** ✅ **PR lifecycle actions (`pr_draft_create`, `pr_review_submit`)** (verified, Wave 3). Wired in `ci-autofix.ts` & `control-code-extras.ts`.
+- **A-030** ✅ **CI failure log ingestion (`ci_failed_logs`)** (verified, Wave 3). `fetchFailedCiLogs` wired in `control-code-extras.ts`.
+- **A-031** ✅ **Post-merge / rollout health watcher** (verified, Wave 5). `rollout-watch.ts` + `rollout_check` WS handler.
+- **A-032** ✅ **GitHub issue read/comment pipeline helpers** (verified, Wave 4). `fetchGithubIssue`/`commentOnGithubIssue` in `ci-autofix.ts`.
+- **A-033** ✅ **Multi-agent modules wired (`pool-best-of-n`, `team-board`, `arena-run`, `inflight-runs`)** (verified live on Desktop `UI 306`). All 4 wired in `control-code-extras.ts`; `Team Task Board` and `Interrupted Runs` verified live.
+- **A-034** ✅ **Custom user-defined subagents (`.iris/agents/*.md`)** (verified, Wave 2). `loadCustomSubagentRoles(repoRoot)` wired in `pool-runtime.ts`.
+- **A-035** ✅ **Persistent resumable background subagent threads & UI sheet** (verified, Wave 8). Persisted to `$IRIS_HOME/subagents.json`, `buildSubagentResumePrompt`, `Subagent Threads` UI sheet.
+- **A-036** ✅ **Real DAG execution in `arena-workflow.ts`** (verified, Wave 1). Topological edges, condition skip, `notify` callback, schema validation.
+- **A-037** ✅ **Multi-model judge / consensus scorer** (verified, Wave 5). `packages/host/src/multi-model-judge.ts`.
+- **A-038** ✅ **Pooled stdio + Streamable HTTP MCP & `mcp_tools_inspect` wired** (verified, Waves 1–2). Persistent 5m-TTL stdio pool, Streamable HTTP, `mcp_list`/`mcp_call` restored.
+- **A-041** ✅ **Forward configured MCP servers to ACP legs** (verified, Waves 6 & 9). `cli-leg-run.ts` maps `loadMcpServerConfigs(input.cwd)` (stdio + HTTP) into `startAcpTurn({ mcpServers })` → `session/new`/`load`/`fork`.
+- **A-044** ✅ **Repo `.mcp.json` runtime loading** (verified, Wave 2). `pool-mcp.ts` reads `.mcp.json`, `.cursor/mcp.json`, and `~/.iris/mcp.json`.
+- **A-045** ✅ **Muse Code headless CLI leg wired (`#116`)** (verified ref, v1.4.0).
+- **A-046** ✅ **`UserPromptSubmit` hook invoked** (verified, Wave 1). Invoked in `pool-runtime.ts`.
+- **A-047** ✅ **13 lifecycle hook events + `PostToolUse` output applied** (verified, Waves 1, 4 & 6). `SessionStart`/`SessionEnd`/`PreCompact`/`SubagentStart`/`SubagentStop`/`PermissionRequest`/`WorktreeCreate`/`WorktreeRemove` wired.
+- **A-048** ✅ **`.cursor/hooks.json` runtime compatibility** (verified, Wave 5). Fallback loader in `pool-policy.ts`.
+- **A-049** ✅ **Glob-based allow/deny rules & complete `RULED_TOOLS`** (verified, Wave 1). `*`, `**`, `?` glob matching in `pool-policy.ts`.
+- **A-050** ✅ **Auto-Mode safety risk classifier** (verified, Wave 2). `packages/host/src/auto-review-classifier.ts`.
+- **A-051** ✅ **Approval detail forwarded + phone-side Repo rules editor** (verified live on Desktop `UI 306`). `onApproval` passes `detail`; `.iris/permissions.json` & `.iris/hooks.json` editor verified live.
+- **A-052** ✅ **Rules hierarchy caps, `alwaysApply: false` fix, `~/.iris/AGENTS.md` & `@import` expansion** (verified, Wave 1).
+- **A-053** ✅ **Per-category context breakdown (`/context`) & `@` autocomplete** (verified live on Desktop `UI 306`). `context-breakdown.ts` + `/context` in `slash-autocomplete.js`.
+- **A-054** ✅ **Deferred / lazy tool schema discovery (`tool-search.ts`)** (verified, Wave 5). Wired via `tool_search` handler.
+- **A-055** ✅ **Prompt-cache hit/miss & reasoning-token accounting** (verified, Waves 1 & 6). `cacheReadTokens`/`cacheWriteTokens`/`reasoningTokens` preserved in `adapter-claude`, `pool-stream`, `pool-runtime`, and `cost-ledger`.
+- **A-056** ✅ **Manual `/compact <focus instructions>`** (verified, Wave 1). Wired in `control.ts` and `pool-runtime.ts`.
+- **A-057** ✅ **Configurable `ESCALATION_LADDER` & personal path removed** (verified, Wave 7). Env/JSON override in `pool-context.ts`; removed `"Argus Runner"` from `repo-catalog.ts`.
+- **A-058** ✅ **Browser screenshots persisted & wired to adversary audit** (verified, Wave 1). `$IRIS_HOME/browser-shots/shot-*.png` → `buildGroundTruthAuditPacket`.
+- **A-059** ✅ **Browser `takeover` opens visible (`headless: false`) + macOS Chrome paths** (verified, Wave 1).
+- **A-060** ✅ **Playwright trace ZIP proof recordings (`trace_start`/`trace_stop`)** (verified, Wave 6). Saved to `$IRIS_HOME/browser-shots/trace-*.zip`.
+- **A-062** ✅ **Visual regression baseline diffing (`visual-baseline.ts`)** (verified, Wave 5). Save & compare wired via `visual_baseline_*`.
+- **A-064** ✅ **Persistent stateful Jupyter kernel & rich output summaries** (verified, Wave 6). `pool-notebook.ts` keeps kernel alive per cwd with 5m idle TTL + PNG/HTML summaries.
+- **A-065** ✅ **Native read-only SQLite schema & query tools** (verified, Wave 2). `pool-db.ts` (bundler-safe `node:sqlite`) + `sqlite_inspect`/`sqlite_query`.
+- **A-066** ✅ **OpenAPI / GraphQL schema explorer** (verified, Wave 3). `openapi-inspect.ts` + `openapi_inspect`/`graphql_inspect`.
+- **A-067** ✅ **Full-page PDF/XLSX/PPTX inspection & `python3` fallback** (verified, Wave 4). 40 PDF pages, 12 sheets × 100 rows, PPTX speaker notes.
+- **A-068** ✅ **Coding chat fork/branch, regenerate-from-turn & overrule fixes** (verified, Wave 1 + live Android/Desktop). `Branch` and `Regen` verified visually on Android & Desktop.
+- **A-070** ✅ **Thread pin/tag/folder/archive, full-text body search & transcript export fix** (verified, Waves 1 & 5). `chat-meta.ts` + `chat_meta_*`/`chat_body_search` + `base64` export fix.
+- **A-071** ✅ **Cross-device read-state sync (`#112`), unread coding chats (`#113`), & jump-to-unread FAB (`#114`)** (verified ref, v1.4.0).
+- **A-072** ✅ **Slash-command & `@`-mention autocomplete popup** (verified live on Desktop `UI 306`). `slash-autocomplete.js` with `/compact`, `/context`, `/doctor`, `/statusline`, `/loop`, `/goal`, and `@` refs.
+- **A-073** ✅ **Expanded Vim mode + real `VISUAL` anchor** (verified, Wave 1). `vim-mode.js` adds `j`/`k`/`gg`/`G`/`f`/`t`/`cw`/`Ctrl+r`/`:q`/`:wq`.
+- **A-074** ✅ **Power slash commands (`/compact`, `/context`, `/doctor`, `/statusline`, `/loop`, `/goal`)** (verified, Waves 5, 7 & 8). Backed by `loop-scheduler.ts`, `goal-loop.ts`, `context-breakdown.ts`, and `⌘ Tools` sheets.
+- **A-076** ✅ **Multi-root `.code-workspace` manifest parser** (verified, Wave 7). `workspace-multi.ts` + `workspace_roots` handler.
+- **A-077** ✅ **Monorepo package scoping & UI sheet** (verified, Waves 7 & 8). `listMonorepoPackages` + `Workspace Packages` UI sheet.
+- **A-078** ✅ **OpenTelemetry trace spans (`otel-trace.ts`) & `Execution Traces (OTel)` UI** (verified, Waves 2 & 8). `~/.iris/traces.jsonl` + `exportOtlpJson()`.
+- **A-079** ✅ **Fixed `self-bench.ts` pass heuristic** (verified, Wave 1). `pool-runtime.ts` checks `!diffWarnings.length && (ranVerifyCmd || modifiedPaths.size === 0)`.
+- **A-080** ✅ **A/B regression eval history & `Eval Regressions` UI** (verified, Waves 7 & 8). `eval-regression.ts` aggregates pass@1, tokens, latency, and cost.
+- **A-081** ✅ **`dev-preview.ts` expanded ports & dynamic `baseHost`** (verified, Wave 1).
+- **A-082** ✅ **Mobile syntax-highlighted code viewer with tap-line-to-ask-bot** (verified, Wave 9). `files-ui.js` adds zero-dep syntax highlighting + click-to-insert `@file:L<n>` into chat composer.
+- **A-084** ✅ **Haptic + double-tap confirm gate for destructive remote approvals** (verified, Wave 8). `bars-ui.js` vibrates and arms `Confirm:` on destructive actions.
+- **A-085** ✅ **Pool runtime, supervisor checkpoints, AST/LSP foundations, & permanent pairing (`UI 302`→`307`)** (verified ref + live Android/Desktop).
+
+### B. Chat Bot & Personal Agent
+
+- **B-046** ✅ **Pure-Node 8-format document generator (`packages/host/src/documents/`)** (verified ref). `pdfkit`, `docx`, `pptxgenjs`, `exceljs`, SVG→PNG charts, HTML/CSV/MD/TXT. *(Needs `artifact-export.ts` retired in favor of this pipeline — X-014 — and in-place editing added — B-016.)*
+
+### D. Platform, Security & Extensibility
+
+- **D-004** ✅ **Permanent pairing + E2EE relay ladder** (verified ref, v1.4.0). `MainActivity.java`, `IrisLinkPlugin.java` (`savedPair()`), `native-link.js`, `boot.js` (no origin jump, no auto-unpair on mismatch, `savedToken` preserved on boot walks), `packages/relay-core/` (`lan` → `cf-tunnel` → `custom-tunnel` → `loopback`).
+- **D-025** ✅ **Local `openrouter` pool config & Venice Muse/MiniMax ladder visibility** (verified ref). `venice-models.json` includes `muse-wonder`, `muse-spark-open`, `muse-glimmer-1-5`, `minimax-m3-*`, `minimax-m4`; OpenRouter configured with `data_collection: deny`, `zdr: true` in `~/.iris/pool.json` & `litellm-config.yaml`.
+
+### F1. Skills System Upgrades
+
+| ID | Status | Gap | Resolution |
+|---|---|---|---|
+| **S-002** | ✅ | **Remove silent `.slice(0, 20)` truncation in `pool-context.ts`** | Fixed (Wave 1): removed `.slice(0, 20)` and added deterministic `localeCompare` sort in `pool-context.ts`. |
+| **S-003** | ✅ | **Wire dead `skillSlashPrompt()` into slash command dispatch** | Fixed (Wave 1): `control.ts` invokes `skillSlashPrompt(msg.text, discoverSkills(...))`. |
+
+## 2026-12-20 Code Bot Second Pass — Waves 10–11 (11 rows moved from GAP_LIST.md)
+
+> Verified with `pnpm typecheck` (18/18 projects), ESLint (0 errors), Vitest (15/15 files, 74/74 tests), `node --check` on all new JS/extension files, and `UI 309` Android release APK.
+
+### A. Code Bot
+
+- **A-011** ✅ **Multi-language AST repo map (TS AST + Python `ast.parse` + Go/Rust imports, 600-file cap)** (Waves 1 & 10). `pool-repomap.ts` uses TS Compiler API + Python `ast` module with regex fallback.
+- **A-012** ✅ **Structural AST search & rewrite** (Waves 5 & 10). `pool-structural-search.ts` adds `structuralSearchTsAst` (TypeScript Compiler API, ignores comments/strings) alongside `$VAR` patterns.
+- **A-013** ✅ **Persistent warm LSP daemon + extended LSP capabilities** (Waves 6 & 10). `withWarmLspSession` (5m TTL), Py/Rs/Go `code_actions`, `document_symbols`, `workspace_symbols`, `call_hierarchy`, `type_hierarchy`, `folding_ranges`, and `inlay_hints`.
+- **A-014** ✅ **Hybrid BM25 + vector semantic code search** (Waves 6 & 10). 2000-file index, Ollama embedding cosine rerank, and built-in char-trigram TF cosine vector reranker fallback.
+- **A-020** ✅ **OS-level command sandbox (Job Objects, `bwrap`/`sandbox-exec`, path ACLs, Docker builder)** (Waves 7 & 10). `os-sandbox.ts` removed broken `ulimit -v`, auto-detects `bwrap`/`sandbox-exec`, enforces `validateSandboxPathAcls`, and supports `buildDockerSandboxInvocation`.
+- **A-039** ✅ **MCP spec parity (`resources`, `prompts`, `roots`, `sampling`, `elicitation`, native schemas)** (Waves 8 & 10). `pool-mcp.ts` adds `discoverMcpToolDefinitions`, cached HTTP `mcp-session-id`, and `roots/list` + `sampling/createMessage` server-request replies.
+- **A-040** ✅ **MCP Apps sandboxed inline interactive UI viewer** (Wave 11). `apps/phone/www/mcp-app-view.js` renders sandboxed `iframe` UI resources with `ev.source`-verified `postMessage`.
+- **A-061** ✅ **Local desktop GUI Computer Use helper (approval-gated)** (Wave 11). `packages/host/src/computer-use.ts` implements Windows desktop screenshot + `approved: true`-gated click/type/scroll.
+- **A-063** ✅ **Manifest V3 Chrome/Edge browser extension relay** (Wave 11). `apps/browser-ext/` (`manifest.json`, `background.js`, `popup.html`, `popup.js`) sends active tab URL/title/selection to Iris host WS.
+- **A-075** ✅ **Hands-free voice coding loop with barge-in & spoken safety gate** (Wave 11). `apps/phone/www/voice-coding.js` uses continuous Web Speech + TTS barge-in + spoken `allow`/`deny`/`stop` (wired in `⌘ Tools`).
+- **A-083** ✅ **Native VS Code extension (`apps/vscode-ext/`)** (Wave 11). Zero-dep extension providing `iris.sendSelection`, `iris.openRemote`, and `iris.statusline`.
+
+## 2026-12-20 Section B — Chat Bot & Personal Agent (Waves B1–B3, 20 rows moved from GAP_LIST.md)
+
+> Verified with `pnpm typecheck` (`18/18` projects), ESLint (`0` errors), Vitest (`9/9` files, `36/36` tests), Desktop browser verification (`UI 310`–`312`, `0` console/HTTP errors), and Android release APK (`UI 312`) on `R52T10C5SEP` (tablet) and `8bf09993` (phone).
+
+### 0. Critical Defects Closed
+- **X-009** ✅ **`bot_run` honors `temporary`, `files`, `sourcesOnly`, and `deepResearch`** (Wave B1). `control.ts` & `bot-run.ts` skip thread/memory persistence on `temporary: true` and wire attached files, sources-only mode, and `deep-research.ts`.
+- **X-010** ✅ **`saveBot` & `saveSchedule` preserve overrides and schedule options** (Wave B1). `bots-schedules.ts` keeps `manualOverrides`, `snoozedUntil`, `muted`, `maxRetries`, `timeoutSec`, `priority`, and `notifyOn: "change"`.
+- **X-011** ✅ **Skills split-brain fixed** (Wave B1). `control-bot-extras.ts` routes `skill_read` through `loadSkillContent`/`safeSkillSlug`.
+- **X-012** ✅ **`connector-cli.ts` approval gate & portable module path** (Wave B1). Blocks mutating tools unless `IRIS_CONNECTOR_APPROVED === "1"` and resolves path via `import.meta.url`.
+- **X-013** ✅ **Blocked `turbo` self-escalation in `bot_configure_self`** (Wave B1–B2). `bot-self-permit.ts` enforces `refused_turbo_self_escalation` and respects `manualOverrides`.
+- **X-023** ✅ **Removed duplicate context injection & preserved explicit `bot.profile`** (Wave B1). Eliminated duplicate `historyBlock` in `bot-run.ts` and stopped overriding configured profiles to `"full"`.
+
+### B. Chat Bot & Personal Agent
+- **B-001** ✅ **`bot-kb.ts` WS handlers (`bot_kb_result`) & prompt injection** (Waves B1–B2). Wired `bot_kb_list`/`add`/`delete`/`ingest_file`, honors `IRIS_HOME`, verified live on Desktop `UI 310`.
+- **B-003** ✅ **Structured identity docs (`SOUL.md`, `USER.md`, `IDENTITY.md`, `DREAMS.md`) & consolidation** (Waves B2–B3). `bot-identity.ts`, WS handlers, and Memory sheet buttons verified live on Desktop `UI 311`.
+- **B-004** ✅ **Typed memory tiers (`episodic`/`semantic`/`procedural`), TTL, provenance & dedup** (Wave B2). `bot-identity.ts` + WS handlers + unit tests.
+- **B-005** ✅ **Unified memory editor UI** (Wave B3). `showBotMemorySheet` adds inline editing, identity doc editors, `Consolidate Dreams`, and JSON export (verified live on Desktop `UI 311`).
+- **B-006** ✅ **`user-profile.ts` learning fixes & personal regex removal** (Wave B2). Fixes `detailed` pacing, requires explicit opt-in for profanity/blunt tone, and removes hardcoded personal regexes.
+- **B-007** ✅ **Project / Folder workspaces** (Wave B2). `bot-projects.ts` stores shared instructions, `botIds`, and `kbNamespace` with WS handlers.
+- **B-014** ✅ **Deep Research source gathering & `sourcesOnly` / `temporary` / `files` wiring** (Wave B1). `deep-research.ts` uses `webSearchDocs`/`webFetchUrl`.
+- **B-020** ✅ **Teach-a-Task browser recorder → `SKILL.md`** (Wave B3). `teach-task.ts` auto-masks sensitive fills as `secure_fill` and saves draft `SKILL.md`.
+- **B-022** ✅ **Audio tab end-to-end (`audio_generate`, `voice_engines_list`, real WAV synth)** (Waves B2–B3). `audio-gen.ts` + `audio-tab.js` + `boot.js` (`voice_engines_result` + reconnect mount fix in `UI 312`); verified live SFX WAV generation on Desktop `UI 310`.
+- **B-023** ✅ **Voice overlay camera frame forwarding & track cleanup** (Wave B2). `bots-tab.js` forwards `imageDataUrl`; `bots-voice-overlay.js` stops `camStream` tracks on `close()`.
+- **B-035** ✅ **Wired `bot_stop`, `bot_branch`, `bot_feedback`, and `bot_search`** (Waves B1–B2). Aligned payloads (`idx`/`index`, `id`/`botId`) between `boot.js`, `control.ts`, and `control-bot-extras.ts`.
+- **B-037** ✅ **Global full-text search across threads, KB, memory, typed memory, identity docs & files** (Wave B3). `bot-global-search.ts` + `bot_global_search` WS handler & UI sheet.
+- **B-038** ✅ **Bot/schedule form fields, JSON import & copy alignment** (Waves B2–B3). Exposed `localOnly`, `monthlyCapUsd`, `primary`, `pinned`, `timezone`, `maxRetries`, `timeoutSec`, `priority`, forwarded in `botSaveBundle`, preserved all fields on JSON import, and fixed approval & HTML sandbox copy (verified live on Desktop `UI 311`).
+- **B-044** ✅ **Secret-redacted `.irisbot.json` export/import bundle** (Wave B3). `bot-bundle.ts` + `bot_bundle_export`/`import` WS handlers.
+
+## 2026-12-20 Section B — Waves B4–B6 (`UI 314`, 18 rows moved from GAP_LIST.md)
+
+> Verified with `pnpm typecheck` (`18/18` projects), ESLint (`0` errors across 22 TS files), Vitest (`11/11` files, `49/49` tests), Desktop browser verification (`UI 313`–`314`, `0` console/HTTP errors, incl. visual verification of `Prompt library` after fixing `.setGuide` CSS collision), and Android release APK (`UI 314`) on `R52T10C5SEP` and `8bf09993`.
+
+- **B-002** ✅ **Hybrid BM25+vector KB, Office/PDF/HTML ingestion & Ollama dense embedding fallback** (`bot-kb.ts` `ingestBotKbFile`, `embedTextOllama`, `queryBotKbHybridAsync`).
+- **B-013** ✅ **Home Assistant REST + Assist + raw TCP MQTT v3.1.1 publisher** (`connectors/home-assistant.ts`, `connectors/mqtt.ts`, approval-gated WS routes).
+- **B-015** ✅ **SearXNG/Brave/Tavily + spend-tracked Venice fallback + page meta & Playwright SPA fallback** (`pool-web.ts`).
+- **B-016** ✅ **In-place XLSX, DOCX, PPTX & PDF metadata editing** (`documents/edit-inplace.ts`).
+- **B-021** ✅ **Live `/oauth/cb` on `:8787` + unified `mcp-http.ts` re-exports & `Mcp-Session-Id` caching** (`ui-ota.ts`, `mcp-http.ts`).
+- **B-024** ✅ **Web Audio RMS VAD + echo cancellation + noise suppression + barge-in controller** (`apps/phone/www/voice-realtime.js`).
+- **B-025** ✅ **Opt-in `"Hey Iris"` continuous wake-word listener** (`apps/phone/www/wake-word.js`, wired into Bots More menu).
+- **B-029** ✅ **Live `getDisplayMedia` screen-share toggle inside voice overlay with track cleanup** (`apps/phone/www/bots-voice-overlay.js`).
+- **B-030** ✅ **Speaker-diarized meeting notes & action-item extractor + UI sheet** (`meeting-notes.ts`, `apps/phone/www/meeting-recorder.js`; verified live on Desktop `UI 313`).
+- **B-031** ✅ **Groups & Rooms + Living Pages UI sheets** (`apps/phone/www/bot-collab-ui.js`, `onGroupDispatch`; verified live on Desktop `UI 313`).
+- **B-034** ✅ **Offline SVG Mermaid (flowchart, sequence, class, ER) & extended LaTeX symbols** (`apps/phone/www/rich-markdown.js`).
+- **B-036** ✅ **Multi-thread per bot CRUD (archive/star/tag/delete)** (`bot-threads.ts` + WS routes).
+- **B-039** ✅ **RFC-4180 CSV quoting & printable full-thread `.html`/PDF export** (`bot-file-viewer.js`, `bots-tab.js`).
+- **B-040** ✅ **`setInterval` teardown, skipped background DOM re-renders & Android PDF download fallback** (`bots-tab.js`, `bot-file-viewer.js`).
+- **B-042** ✅ **Searchable, tagged, editable user Prompt Library** (`apps/phone/www/prompt-library.js`; fixed `#sheet .setGuide { display: none; }` collision in `UI 314`, verified all 3 starter templates live on Desktop).
+- **B-045** ✅ **Interactive validated ```` ```iris-form ```` cards sending JSON back to active bot** (`bots-thread-html.js`, `bots-tab.js`).
+- **B-047** ✅ **Bot file explorer cap `1000`, delete/reveal & debounced `fs.watch` live watcher** (`bot-files.ts`).
+- **B-048** ✅ **Peer allowlist scoping & exchange log** (`bot-peers.ts`, `bot_peer_exchanges` WS route).
+
+## 2026-12-20 Sprint F — Skills System Upgrades (F1: 12/12) & New Skills (F2: 32/32) (`UI 315`)
+
+> Verified with `pnpm typecheck` (`18/18` projects), ESLint (`0` errors), Vitest (`5/5` files, `21/21` tests), Desktop browser verification (`UI 315`: `Skill Manager (80/80)`, `ci-autofix` editor + `Security scan passed ✓`, `0` console/HTTP errors), and Android release APK (`UI 315`) on `R52T10C5SEP` and `8bf09993`.
+
+### F1. Skills Runtime & Manager UI (`S-001`, `S-004`–`S-014`)
+- **S-001** ✅ Unified `bot-skills.ts` onto `skill-loader.ts` (`<slug>/SKILL.md` single source of truth).
+- **S-004** ✅ Progressive disclosure resource helpers (`listSkillResources`, `readSkillResource` with path-traversal guard for `scripts/`, `references/`, `assets/`, `templates/`).
+- **S-005** ✅ Full YAML frontmatter parser (`parseSkillFrontmatter`: multiline `|`/`>`, lists, `tags`, `globs`, `tools`, `env`, `requires`, `permissions`, `domains`, `mcpServers`, `disable-model-invocation`, `model`, `version`, `author`, `approval`, `hooks`; 500-char description cap).
+- **S-006** ✅ Full **Skill Manager UI** (`apps/phone/www/skill-manager.js`, wired into Bots More menu & Coding Setup; replaced bare `window.prompt()` dialogs) + updated `autonomy-sheet.js` source/shadow badges and `.claude/skills` text.
+- **S-007** ✅ Trigger matching (`matchSkillsForTurn` scoring keyword/tag/name overlap + `globs`, honoring `disableModelInvocation`).
+- **S-008** ✅ Dependency & permission checker (`checkSkillDependencies` verifying `requires` binaries and `env` vars).
+- **S-009** ✅ Skill eval fixture loader & assertion runner (`loadSkillEvals`, `runSkillEvalAssertions`).
+- **S-010** ✅ Closed-loop workflow detection & approval-gated draft proposal (`detectRepeatedWorkflowForSkill`, `proposeSkillDraft`).
+- **S-011** ✅ Precedence & shadowing indicators (`source`: `global`/`agents`/`cursor`/`claude`, `shadows`, `setSkillDisabled`).
+- **S-012** ✅ SHA-256 verified `.iris-skill.json` bundle export/import (`exportSkillBundle`, `importSkillBundle`).
+- **S-013** ✅ Static security scanner for ClawHub/Agent-Skills packages (`scanSkillSecurity`: prompt injection, secret exfil, destructive shell, dynamic eval).
+- **S-014** ✅ Deepened top starter skills (`deep-researcher`, `xlsx`, `pdf`, `pptx`, `docx`, `computer-use`) with real checklists, rubrics, and edge-case guidance.
+
+### F2. 32 New Starter Skills (`packages/host/src/starter-skills-extra.ts`)
+- **Code Bot (10):** `ci-autofix`, `dependency-auditor`, `db-migration-steward`, `git-conflict-surgeon`, `perf-regression-bisect`, `architecture-adr`, `accessibility-auditor`, `i18n-extractor`, `incident-postmortem`, `mcp-server-builder`.
+- **Chat Bot & Research (9):** `fact-checker`, `inbox-triage`, `meeting-prep-brief`, `travel-logistics`, `personal-finance-ledger`, `contract-reader`, `meal-and-grocery-planner`, `learning-tutor`, `web-price-tracker`.
+- **Schedule Bot & Ops (6):** `repo-patrol`, `backup-verifier`, `morning-executive-brief`, `changelog-digest`, `cost-anomaly-guard`, `home-assistant-operator`.
+- **Image Studio & Creative (7):** `prompt-director`, `comfy-workflow-smith`, `lora-dataset-curator`, `brand-asset-kit`, `photo-retouch-pipeline`, `storyboard-to-video`, `civitai-safety-vetter`.
+
+## Section D — Platform, Security, Portability & Self-Hosted Gateway (2026-12-20, UI 316)
+
+Verified via `section-d.test.ts` (10/10), `push.test.ts` (5/5), `sprint-f.test.ts` (5/5), Wave B suites, `typecheck ok: 18`, ESLint `0`, Desktop `UI 316` (`final_step_345.png` — 0 console / 0 HTTP errors), and both Android devices (`R52T10C5SEP` 837ms, `8bf09993` 121ms, 0 Iris/Capacitor errors).
+
+- **X-021** ✅ **Centralized SSRF guard & DNS rebinding check** — `ssrf-guard.ts` shared by `pool-web.ts` and `triggers/watch-page.ts` (`checkWatchUrlAsync`) blocks RFC1918, `100.64.0.0/10`, loopback, link-local/metadata, IPv6 private/`::ffff:`, redirects, and post-DNS rebinding on every hop.
+- **D-003** ✅ **Node capability allowlist & per-device role permissions** — `device-scopes.ts` (`viewer`/`approver`/`executor`/`admin`), enforced in `control.ts` (`device_scope_denied`), WS routes `device_scopes_list`/`device_scope_set`, and Settings → System → **Device Scopes** UI.
+- **D-005** ✅ **Cross-device workspace state sync** — `cross-device-sync.ts` (`sync-state.json` atomic merge for `activeTab`, `activeBotId`, `drafts`, `filters`, `themePreset`), `sync_state_get`/`sync_state_patch` broadcasting `sync_state_updated`.
+- **D-010** ✅ **Offline PWA read access for cached threads** — `apps/phone/www/offline-cache.js` bounded LRU cache populated on `bot_thread`, plus Settings → System → **Offline Cache** viewer & clear control.
+- **D-013** ✅ **Encrypted secret stores & eliminated `setx` CLI exposure** — `connectors.json`, `mcp-oauth.json`, `channels.json`, and `leg-keys.enc.json` encrypted via AES-256-GCM/DPAPI (`0o600`), `save_leg_key` persists without `setx`, `createControlHandler` hydrates keys on boot, and `logout_leg` deletes encrypted entries.
+- **D-014** ✅ **Centralized SSRF-safe HTTP client & DNS pinning** — `ssrf-guard.ts` (`isPrivateIp`, `checkPublicUrl`, `assertSafePublicUrlWithDns`) wired into `pool-web.ts` and `triggers/watch-page.ts`.
+- **D-015** ✅ **Consistent `IRIS_HOME` honoring** — honored in `keystore.ts`, `voice-install.ts`, `bot-kb.ts`, `connectors/config.ts`, `channel-bridge.ts`, `os-keychain.ts`, `device-scopes.ts`, `plugin-runtime.ts`, `backup-restore.ts`, and `cross-device-sync.ts`.
+- **D-017** ✅ **Strict JSON error handling & atomic writes** — `atomic-store.ts` (`atomicWriteJson` temp + rename, `safeReadJson` corrupt-file fallback + warning callback) wired into `bot-groups.ts`, `bot-threads.ts`, `device-scopes.ts`, and `cross-device-sync.ts`.
+- **D-018** ✅ **Secrets scanner & `<untrusted_data>` prompt-injection guard** — `untrusted-guard.ts` (`wrapUntrustedData`, `scanOutboundForSecrets`) + `untrusted_scan_secrets` WS route.
+- **D-019** ✅ **`.iris-plugin.json` runtime loader & plugin UI** — `plugin-runtime.ts` + `control-code-extras.ts` (`plugin_list`/`plugin_toggle`) + `control-bot-extras.ts` (`plugin_inspect_bundle`/`plugin_install_json`/`plugin_search`) + enhanced Settings → Agents → **Plugins** UI.
+- **D-020** ✅ **`.cursor-plugin/plugin.json` & Claude plugin format importer** — `inspectPluginManifest`, `installPluginFromJson`, `loadCursorPluginFromRepo` with `scanSkillSecurity` blocking `curl | bash` (`remote_pipe_exec` high-severity rule added in `skill-runtime.ts`).
+- **D-022** ✅ **Runtime theme presets & safe custom CSS var loader** — `apps/phone/www/theme-plugins.js` (`default`, `high-contrast`, `compact`, `dyslexia-friendly` + allowlisted CSS vars) + Settings → Look → **Theme Presets** UI & boot re-application.
+- **D-023** ✅ **First-Run Doctor live diagnostic probe** — `first-run-doctor.ts` + `first_run_probe` + Settings → System → **First-Run Doctor** sheet (verified 11 live checks on Desktop `UI 316`).
+- **D-024** ✅ **Built-in encrypted backup & restore** — `backup-restore.ts` (`iris-backup.v1`, AES-256-GCM passphrase `scryptSync` or master key, SHA-256 checksum, excludes `master.key`/`profile-key.bin`/`.key`/`host-keys`) + Settings → System → **Backup & Restore** UI.
+
+### Section D Pass 2 (`UI 317`, 2026-12-20)
+
+Verified via `section-d.test.ts` (11/11), `discovery.test.ts` (2/2 real UDP loopback), `push.test.ts` (5/5), `section-b-wave2.test.ts` (7/7), `typecheck ok: 18`, ESLint `0`, Desktop `UI 317` (`final_step_372.png` — `0` CSP violations / `0` JS errors / `0` HTTP 4xx/5xx / `0` `onerror=` attributes), and both Android devices (`R52T10C5SEP` + live `ACTION_SEND` share-sheet smoke `ui317_share_R52T10C5SEP.png`, `8bf09993` COLD 150ms).
+
+- **X-020** ✅ **XSS & CSP hardening** — removed the last inline `onerror=` attribute in `apps/phone/www/images-tab.js` (replaced with capturing error listener), tightened `sandboxBotHtml` (`bots-thread-html.js`) against `<object>`, `<embed>`, `<base>`, `<meta>`, `srcdoc=`, `javascript:`, and `data:text/html`, and added `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, and `Referrer-Policy: no-referrer` headers in `packages/host/src/ui-ota.ts`.
+- **X-022** ✅ **OS keychain protection across all key files & stores** — `os-keychain-backend.ts` (Windows DPAPI, macOS Keychain `security`, Linux `libsecret` `secret-tool`) seals `master.key` (`at-rest-crypto.ts`), `profile-key.bin` (`user-profile.ts`), `bot-secrets/.key` (`browser/secrets.ts`), and `leg-keys.enc.json` (`os-keychain.ts`) with full backward compatibility for legacy raw keys.
+- **D-001** ✅ **Self-hosted background push end-to-end** — `packages/push/src/providers.ts` (`httpPushTransporter`) + `packages/host/src/push-subs.ts` (encrypted-at-rest, SSRF-pinned `ntfy`/`unifiedpush`/`webpush` subscription store & dispatcher) + WS routes + Settings → System → **Push Alerts** UI.
+- **D-002** ✅ **LAN UDP discovery** — `packages/relay-core/src/discovery.ts` multicast `224.0.0.251:47842` with configurable loopback sockets and passing two-peer UDP test (`discovery.test.ts` 2/2).
+- **D-012** ✅ **Cross-OS keychain integration** — Windows DPAPI, macOS Keychain, and Linux `libsecret` adapters in `os-keychain-backend.ts` (cycle-free) wired into `os-keychain.ts`, `at-rest-crypto.ts`, `browser/secrets.ts`, and `user-profile.ts`.
+- **D-016** ✅ **CSP response headers, zero inline `onerror=`, and hardened sandbox** — verified live on `UI 317` with zero CSP violations.
+- **D-021** ✅ **Plugin registry catalog, permission preview, update check & uninstall** — `fetchPluginRegistry` (SSRF/DNS-pinned), `previewPluginPermissions`, `checkPluginUpdates`, and `uninstallPlugin` wired into `control-bot-extras.ts` and Settings → Agents → **Plugins** UI.
+
+## Section C — Schedule Bot / Routines / Heartbeat / Automations (2026-12-20, UI 318)
+
+Verified via `section-c.test.ts` (7/7), all 12 existing schedule/trigger/routine suites (`93/93` total), `typecheck ok: 18`, ESLint `0`, Desktop `UI 318` (`final_step_402.png` — live 24h heatmap + `Overlaps (7)` flagging `News Bot` & `Scheduled Bot 1` at `07:00`, all 9 routine trigger kinds, Evening Digest, Held & DLQ, Commitments, `0` console/HTTP errors), and both Android devices (`R52T10C5SEP` COLD 1248ms, `8bf09993` COLD 129ms, zero logcat errors).
+
+- **C-001** ✅ **All 9 routine trigger kinds wired** — `schedule`, `watch`, `github`, `file_change`, `rss`, `webhook`, `git`, `email`, and `calendar` handled in `triggers/routines.ts` and exposed in `bots-tab-form.js` (`ROUTINE_KINDS`).
+- **C-004** ✅ **RSS / Atom / JSON Feed polling with persistent seen-ID dedupe** — `triggers/rss-feed.ts` (SSRF-pinned, `feed-seen.json`).
+- **C-006** ✅ **Deterministic pre-run predicate judge + multi-provider LLM judge** — `triggers/judge.ts` (`contains:`, `not_contains:`, `regex:`, `gt:`/`lt:`, `json:` zero-cost checks + env/keychain Venice + local Ollama fallback).
+- **C-007** ✅ **Web-page watcher CSS-selector & JSONPath scoping** — `extractWatchedScope` wired into `checkWatchedPage` (`triggers/watch-page.ts`).
+- **C-008** ✅ **Per-schedule IANA timezone, DST policy & jitter fields** — preserved in `bots-schedules.ts`, honored in `cronMatchesDate` and `missedRunDue`.
+- **C-009** ✅ **One-shot relative timers & cron extensions (`L`, `W`, `#`, month/weekday names)** — `parseRelativeTimer`, `oneShotAt` auto-disable in `schedule-runner.ts`, extended `cronMatchesDate`.
+- **C-010** ✅ **`schedule-nl.ts` parser & accurate `nextRuns`** — `computeNextCronRuns` walks exact cron matches across weekends and DST in target IANA timezone.
+- **C-011** ✅ **`schedule_snooze` / `schedule_mute` handlers & full field preservation** — wired in `control.ts` + `snoozeSchedule`/`muteSchedule` + `saveSchedule` preserving `notifyOn: "change"`, `snoozedUntil`, `muted`, `maxRetries`, `timeoutSec`, `priority`, `timezone`, `maxCostUsd`, `maxFailures`.
+- **C-012** ✅ **Workflow DAG edges, `forEach`, `switch`, `merge` & condition branching** — `packages/host/src/arena-workflow.ts`.
+- **C-013** ✅ **Per-step `{{prev.json.a.b}}` templating & timeouts** — `interpolateWorkflowTemplate` + `timeoutMs` in `arena-workflow.ts`.
+- **C-015** ✅ **`recordRunHistory` wired into `schedule-runner.ts`** — ok, held, and error runs persist day-over-day diffs.
+- **C-016** ✅ **`bot-delta.ts` includes `role === "schedule"`** — delta prompts see previous scheduled run output.
+- **C-017** ✅ **`runWithRetryPolicy` wired + Dead-Letter Queue (DLQ)** — retries/backoff in `schedule-runner.ts`, failures persisted to `automation-dlq.json` (`webhook-server.ts`) and viewable/dismissible in **Held & DLQ**.
+- **C-018** ✅ **Persistent rate limits & failure-streak auto-pause** — optional disk persistence in `triggers/limits.ts` + `recordScheduleRun` auto-pauses after `maxFailures` consecutive errors.
+- **C-019** ✅ **Dry-run preview mode** — `executeSchedule(..., { dryRun: true })`, `dryRunRoutine`, `schedule_dry_run`, and `routine_dry_run`.
+- **C-020** ✅ **Per-schedule spend cap (`maxCostUsd`) & auto-disable on overrun** — enforced in `schedule-runner.ts`.
+- **C-021** ✅ **Heartbeat tool access, quiet-hours check & error surfacing** — `control.ts` runs `chatOnly: false`, checks `isQuietHours()`, and broadcasts errors via `onError`.
+- **C-022** ✅ **OpenClaw-style proactive commitments** — `triggers/commitments.ts` extracts deadlines/meetings, folds into `buildHeartbeatPrompt()`, and exposes Settings → Tools → **Commitments**.
+- **C-023** ✅ **Actionable Android notification buttons (`Run now` / `Snooze 1h` / `Mute`)** — `IrisLinkService.java` actions now fully handled by `control.ts`.
+- **C-024** ✅ **Escalation ladder & configurable Evening/Weekly digests** — `triggers/escalation.ts` (`findDueEscalations`, `buildRollupDigest`) + live **Evening Digest** UI.
+- **C-025** ✅ **Visual 7-day schedule calendar, 24h heatmap & overlap detector** — `triggers/calendar-view.ts` (1-min exact matching) + `schedule-ops-ui.js` verified live on Desktop `UI 318`.
+- **C-026** ✅ **Held-for-approval run persistence & one-tap Approve & Resume** — `heldStep` persisted on `IrisSchedule`, `resumeHeldSchedule`, wired inside **Schedule Calendar** and **Held & DLQ**.
+
+## Section E — Image Generator & Studio (2026-12-20, UI 319)
+
+Verified via `section-e.test.ts` (5/5), `p3-image-studio.test.ts` (1/1), `image-service.test.ts` (38/38), `comfyui*.test.ts` (33/33), `adapters.test.ts` (14/14), `registry.test.ts` (12/12), `image-model-install.test.ts` (7/7), `image-models.test.ts` (3/3), `venice-images.test.ts` (2/2) = **`115/115`** passing, `typecheck ok: 18`, ESLint `0`, Desktop `UI 319` (`final_step_426.png` — all 5 `[Censored]` & 8 `[Uncensored]` model labels accurate, Favorites toggle fixed, Sketch & Layer Canvas + Creative Upscaler verified, `0` JS/CSP/HTTP errors), and both Android devices (`R52T10C5SEP` COLD 930ms, `8bf09993` landscape green paired dot, zero logcat errors).
+
+- **X-004** ✅ **Local image censorship labels fixed** — `packages/host/src/image-model-install.ts` now forwards `censored: m.censored === true`; verified all 5 `[Censored]` & 8 `[Uncensored]` rows live on Desktop `UI 319`.
+- **X-005** ✅ **`images-tab.js` ReferenceErrors & Studio callback mismatches fixed** — replaced undefined `paintGallery()` with `paint()`, `thumbs.get(...)` with `pictures.get(...)`, out-of-scope `finalPrompt` with `$("imgPrompt")?.value?.trim() || edit`, fixed `showCreativeUpscaleSheet(id, { onRun })` signature, fixed `openLiveSketchLayerCanvas` callback/layer box (removed hidden `.setGuide`) & `pointerup` leak.
+- **X-006** ✅ **`studio_pro_action` voice-clone stub eliminated** — `control.ts` now routes `remove_bg` → `removeBackgroundLocal`, `export_svg` → `exportSvgVectorAsync`, `upscale_creative` → real payload w/ validation, `video_motion` → Wan 2.1 / LTX-Video ComfyUI workflow JSON, and returns explicit error for unknown actions.
+- **X-007 / E-001 / E-002** ✅ **All 8 hosted image adapters use provider-native payloads & async/URL parsing** — `packages/pool/src/image/hosted-engines.ts` (`buildHostedPayload`, `extractHostedImages`) handles Gemini Imagen, Grok Imagine, Ideogram, Recraft, Krea, Leonardo (async polling), Adobe Firefly, and BFL FLUX (async polling), forwarding `count`, `width`, `height`, `seed`, `steps`, `cfg`, and `negativePrompt`.
+- **E-004** ✅ **ComfyUI support dependency catalog** — `COMFY_SUPPORT_ASSETS` (`clip_l`, `t5xxl_fp8`, `ae`, `flux1-redux-dev`, `sigclip_vision_patch14_384`, `4x-UltraSharp`, `controlnet-canny-sdxl`) + `comfy_support_assets` WS route.
+- **E-005** ✅ **Modern open-weights workflow templates & custom `COMFYUI_URL`** — `MODERN_WORKFLOW_TEMPLATES` (`flux-kontext`, `flux-fill`, `qwen-image-edit`, `sdxl-lightning`, `wan21-i2v`, `ltx-video`) and `process.env.COMFYUI_URL` honored in `image-service.ts`.
+- **E-007** ✅ **Studio params (`cfg`, `sampler`, `scheduler`, `loras`, `model`) forwarded end-to-end** — `packages/protocol/src/image.ts`, `comfyui.ts`, and `a1111.ts`.
+- **E-008** ✅ **ComfyUI returns actual random `usedSeed`** — `packages/pool/src/image/comfyui.ts` preserves the generated seed when `job.seed` is omitted so lock-seed/reproduce works.
+- **E-014** ✅ **`inpaint` no longer dropped** — added `"inpaint"` to `op` unions in `image-service.ts` and `image-runner.ts` (matching `ImageJobSchema` and `a1111.ts`).
+- **E-016** ✅ **Sketch & Layer Canvas fixed** — brush size/color/eraser/undo, visible layer box, `pointerup` cleanup, and dual `{ onSketchFrame, onGenerate }` callbacks in `image-studio-canvas.js`.
+- **E-018** ✅ **Background removal wired & cross-platform** — `studio_pro_action` `remove_bg` calls `removeBackgroundLocal` using `pythonCandidates()`.
+- **E-024** ✅ **Real ComfyUI `LoraLoader` chaining + safe streaming Civitai downloader** — `LoraLoader` nodes chained in `comfyui.ts`; `downloadCivitaiModelToComfy` streams to disk (`Readable.fromWeb` + `pipeline`) with `COMFYUI_MODELS_DIR` and optional SHA-256 check; `searchCivitaiModels` sends `nsfw=false` by default.
+- **E-026 / E-033** ✅ **Brand Kits & reusable Style Elements** — `image-brand-kit.ts` (`listBrandKits`, `saveBrandKit`, `applyBrandKitToPrompt` validating hex swatches & negative constraints) + WS routes.
+- **E-029** ✅ **Creative detail upscaler signature & payload fixed** — `showCreativeUpscaleSheet(latest?.id, { onRun })` wired in `images-tab.js` and validated in `control.ts`.
+- **E-031** ✅ **True SVG path tracing** — `traceBitmapRunsToSvg` (pure-Node quantized run-length `<path>` SVG) + `exportSvgVectorAsync` (`vtracer`/`potrace` CLI detection).
+- **E-035** ✅ **Local Wan 2.1 / LTX-Video ComfyUI workflow generator** — `buildVideoMotionConfig` emits real runnable Wan 2.1 / LTX-Video node graphs; fixed `finalPrompt` crash in `images-tab.js`.
+- **E-039** ✅ **Favorites filter/toggle & split-compare crash fixed** — hoisted `favsOnly`/`favSet`, wired into `paint()`, replaced `paintGallery()` & `thumbs` (`pictures`), verified live on `UI 319`.
+- **E-040** ✅ **Gallery search matches `prompt`, `model`, `engineId`, and `tags`** — `images-gallery-menu.js:filterReceipts`.
+- **E-041** ✅ **Full PNG metadata parser (`tEXt` + `iTXt` + `zTXt`)** — `zlib.inflateSync` decompression in `image-studio.ts:readPngMetadata`.
+- **E-043** ✅ **Batch X/Y parameter sweep grid** — `image-xy-grid.ts:buildXyGridJobs` + `xy_grid_build` WS route.
+- **E-044** ✅ **ComfyUI workflow save/load/bind/patch** — `saveComfyWorkflow`, `listComfyWorkflows`, `applyComfyWorkflowBindings` + WS routes.
+- **E-045** ✅ **Cost ledger `engineId` bug fixed & `censored`/`uncensored` exposed in `image_state`** — `image-service.ts` reads `r.engineId` instead of nonexistent `r.engine`.
+
+## Section E Follow-Up & Cold-Boot Media Fix (2026-12-20, UI 320–321)
+
+Verified via `section-e.test.ts` (6/6), `image-store.test.ts` (6/6), `image-runner.test.ts` (16/16), `image-service.test.ts` (38/38), `comfyui.test.ts` (12/12) = **`78/78`** passing, `sw-assets`/`update-ui`/`chat-ui-markdown` = **`30/30`** passing, `typecheck ok: 18`, ESLint `0`, Desktop `UI 321` (`final_step_461.png` — cold hard-reload directly onto active **Media** tab without switching tabs, `0` JS/CSP/HTTP errors), and both Android devices (`R52T10C5SEP` `COLD 1137ms`, `8bf09993` `COLD 112ms`, both cold-booted straight onto a fully rendered **Media** tab with zero logcat errors).
+
+- **E-013** ✅ **Seamless tile ComfyUI node (`SeamlessTile`)** — `packages/pool/src/image/comfyui.ts` inserts `SeamlessTile` (`tiling: "enable"`) when `job.seamlessTile === true`.
+- **E-006 (partial fix)** ✅ **Measured image benchmark order preserved** — `packages/host/src/image-runner.ts` keeps `rankImageEngines()` order whenever `r.n > 0 || r.qualityN > 0` instead of clobbering with static `imageLadderScore` (duplicate ladder data files remain in `E-006`).
+- **E-042 (partial fix)** ✅ **Key corruption guard, magic-byte save format & retry backoff** — `image-store.ts` refuses to overwrite corrupt/unreadable `unrestricted.key` and seals new keys with native OS protection; `images-save.js` detects `.jpg`/`.webp`/`.png` from magic bytes; `images-tab.js` caps failed-image retries at once per session (`1500ms`, eliminating 500ms retry storms; thumbnails remain deferred per `IMG-5`).
+- **Cold-boot & cross-device Media/Audio mount fix** ✅ — `apps/phone/www/boot.js` now invokes `openImagesTab()` / `openAudioTab()` / `refreshBotsTabData()` on `applyRemoteSettings` and `applyPaired` when Media or Audio is already active, fixing the blank-tab bug reproduced on both Desktop and Android `UI 320`.
+
+## Owner Roadmap Lock & Cleanup (2026-12-20, `RL-5` / `RL-10`)
+
+- **A-069** ✅ **Removed 3 unused workspace packages (`RL-5`)** — deleted `packages/thread`, `packages/handoff`, and `packages/plutus`, removed their entries from `tsconfig.json` and `vitest.config.ts` (`git grep` confirmed zero external imports), and verified `pnpm typecheck` (`typecheck ok: 15 projects, nothing emitted`).
+- **X-008 / X-019** ✅ **Residual audit placeholders closed (`RL-10`)** — all core Code, B, C, D, and E WS commands and payloads are verified live through `UI 321`.
+
+## Complete Build Plan Execution — Waves 1–7 (`#117`–`#157`, 2026-12-20, UI 322–325)
+
+Verified via `24/24` suites (`157/157` tests), `30/30` asset/version/sync tests, `typecheck ok: 15 projects`, `cargo check --offline`, Desktop `UI 323` (`Cloud Agent Plugins`, `final_step_479.png`) & `UI 325` (`Preview Prompt` live result `Resolved: neon city, color palette: #00d2ff`, `final_step_507.png`, `0` JS/CSP/HTTP errors), Tablet `R52T10C5SEP` (`COLD 1058ms`, `0` logcat errors), and Phone `8bf09993` (`COLD 113ms`, green `ComfyUI` dot, `0` logcat errors). *(External third-party live checks wait on owner OAuth/API tokens, installed optional binaries, or dual-boot Linux.)*
+
+- **A-043 / G-001–G-003** ✅ (`#117`) Android Keystore `CloudVault.java`, native offline HTTPS chat/image/coding runners, wipe-on-Disconnect, first-cloud-run cost warning, Claude `readEvents()`, and `openCloudModePicker` fix.
+- **G-004–G-007, G-010** ✅ (`#118`) Optional plug-in cloud coding adapters (`plugin-agents.ts`) + `control.ts` handlers + live-verified **Cloud Agent Plugins** UI sheet.
+- **D-006 (Linux), D-009 (Linux), C-027 (Linux)** ✅ (`#119`) `systemd-inhibit`, Linux autostart & Quick Capture trigger watcher, `packaging/linux/build-linux.sh` & `iris.desktop` *(macOS parked per `BL-6`)*.
+- **D-007 (Windows OSS signing)** ✅ (`#157`) SignPath Foundation / Certum / Azure Trusted Signing evaluation & onboarding checklist (`docs/WINDOWS_SIGNING.md`; *macOS notarization parked per `BL-6`*).
+- **B-008–B-012, C-005** ✅ (`#134`–`#136`, `#154`–`#156`) Google OAuth refresh-token/Gmail/Drive, Slack Web API/HMAC, SMTPS + external pollers, Outlook/Teams Graph, WhatsApp/Signal/iMessage parsers, Jira/Asana/Trello/Apple Mail wiring.
+- **B-017–B-019, B-026–B-028** ✅ (`#128`–`#133`) Approval-gated OS window tiling/capture (`pc-control.ts`), 2FA/OTP email extractor (`otp-extract.ts`), and Docker/Whisper/Piper/`ffmpeg`/`wmctrl`/`scrot` doctor/hints (`local-tools-doctor.ts`).
+- **B-032, B-033, B-041, B-043, B-049, C-002, C-003, C-014** ✅ (`#120`–`#125`) Multi-turn bot debate/consensus loop, Canvas selection rewrite, offline bot queue/badges/drafts, proactive routine suggestion cards, importable community gallery packs, HMAC `POST /hooks/<routineId>` HTTP listener, debounced `fs.watch` watcher, and visual handoff builder UI.
+- **E-006, E-009, E-010, E-023, E-042** ✅ (`#126`–`#127`) Ladder integrity check, ComfyUI CLI tuning flags, live-verified `studio_resolve_prompt` preview (`UI 325`), FLUX Redux/IP-Adapter style strength slider, and Pillow-cached downscaled WEBP gallery thumbnails.
+- **E-011, E-012, E-015, E-017, E-019–E-022, E-025, E-027, E-028, E-030, E-032, E-034, E-036–E-038** ✅ (`#137`–`#153`) All 17 Studio v2 workflow graph builders, edit history tree, typography wireframe helper, and catalog UI (`studio-v2-graphs.ts`, `studio-v2.ts`, `studio-v2-ui.js`).
+
+
+
+

@@ -20,6 +20,9 @@ export type PoolStepResult = {
   toolCalls: StreamToolCall[];
   inputTokens: number;
   outputTokens: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+  reasoningTokens?: number;
   costUsd: number;
   /** Upstream `finish_reason` (e.g. stop, length); empty when the stream never reported one. */
   finishReason?: string;
@@ -223,13 +226,27 @@ export async function postPoolStream(opts: {
           };
           finish_reason?: string | null;
         }>;
-        usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number };
+        usage?: {
+          prompt_tokens?: number;
+          completion_tokens?: number;
+          cost?: number;
+          cache_read_input_tokens?: number;
+          cache_creation_input_tokens?: number;
+          prompt_tokens_details?: { cached_tokens?: number };
+          completion_tokens_details?: { reasoning_tokens?: number };
+        };
       };
       const msg = json.choices?.[0]?.message;
       const exactCost =
         typeof json.usage?.cost === "number" && Number.isFinite(json.usage.cost)
           ? json.usage.cost
           : costHdr;
+      const cacheReadTokens =
+        json.usage?.cache_read_input_tokens ??
+        json.usage?.prompt_tokens_details?.cached_tokens ??
+        0;
+      const cacheWriteTokens = json.usage?.cache_creation_input_tokens ?? 0;
+      const reasoningTokens = json.usage?.completion_tokens_details?.reasoning_tokens ?? 0;
       return {
         ok: true,
         status: res.status,
@@ -244,6 +261,9 @@ export async function postPoolStream(opts: {
         })),
         inputTokens: json.usage?.prompt_tokens ?? 0,
         outputTokens: json.usage?.completion_tokens ?? 0,
+        ...(cacheReadTokens > 0 ? { cacheReadTokens } : {}),
+        ...(cacheWriteTokens > 0 ? { cacheWriteTokens } : {}),
+        ...(reasoningTokens > 0 ? { reasoningTokens } : {}),
         costUsd: exactCost,
         finishReason: json.choices?.[0]?.finish_reason || "",
         usageMissing: !json.usage,
@@ -255,6 +275,9 @@ export async function postPoolStream(opts: {
     let reasoningContent = "";
     let inputTokens = 0;
     let outputTokens = 0;
+    let cacheReadTokens = 0;
+    let cacheWriteTokens = 0;
+    let reasoningTokens = 0;
     let streamCost = costHdr;
     let finishReason = "";
     let sawUsage = false;
@@ -322,6 +345,22 @@ export async function postPoolStream(opts: {
         sawUsage = true;
         inputTokens = chunk.usage.prompt_tokens ?? inputTokens;
         outputTokens = chunk.usage.completion_tokens ?? outputTokens;
+        const rawU = chunk.usage as {
+          cache_read_input_tokens?: number;
+          cache_creation_input_tokens?: number;
+          prompt_tokens_details?: { cached_tokens?: number };
+          completion_tokens_details?: { reasoning_tokens?: number };
+        };
+        const cr = rawU.cache_read_input_tokens ?? rawU.prompt_tokens_details?.cached_tokens;
+        if (typeof cr === "number" && Number.isFinite(cr)) cacheReadTokens = cr;
+        if (
+          typeof rawU.cache_creation_input_tokens === "number" &&
+          Number.isFinite(rawU.cache_creation_input_tokens)
+        ) {
+          cacheWriteTokens = rawU.cache_creation_input_tokens;
+        }
+        const rt = rawU.completion_tokens_details?.reasoning_tokens;
+        if (typeof rt === "number" && Number.isFinite(rt)) reasoningTokens = rt;
         if (typeof chunk.usage.cost === "number" && Number.isFinite(chunk.usage.cost)) {
           streamCost = chunk.usage.cost;
         }
@@ -391,6 +430,9 @@ export async function postPoolStream(opts: {
       toolCalls,
       inputTokens,
       outputTokens,
+      ...(cacheReadTokens > 0 ? { cacheReadTokens } : {}),
+      ...(cacheWriteTokens > 0 ? { cacheWriteTokens } : {}),
+      ...(reasoningTokens > 0 ? { reasoningTokens } : {}),
       costUsd: streamCost,
       finishReason,
       usageMissing: !sawUsage,

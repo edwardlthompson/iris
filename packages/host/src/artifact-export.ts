@@ -1,10 +1,9 @@
-import { execFile } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { promisify } from "node:util";
-
-const execFileAsync = promisify(execFile);
+import { renderDocument } from "./documents/render.js";
+import type { Block } from "./documents/spec-blocks.js";
 
 export type ExportFormat = "pdf" | "docx" | "xlsx" | "pptx" | "csv" | "html";
 
@@ -79,6 +78,44 @@ export async function exportReplyArtifact(opts: {
     return { ok: true, fileName, mime: MIME.html, dataBase64: buf.toString("base64") };
   }
 
+  const title = (opts.title || "Iris Export").slice(0, 200);
+  try {
+    const blocks = markdownToBlocks(content);
+    const bytes = await renderDocument(
+      fmt === "xlsx"
+        ? {
+            kind: "xlsx",
+            title,
+            sheets: [
+              {
+                name: "Export",
+                rows: content.split(/\r?\n/).map((r) =>
+                  r.includes("|")
+                    ? r
+                        .trim()
+                        .replace(/^\|/, "")
+                        .replace(/\|$/, "")
+                        .split("|")
+                        .map((c) => c.trim().slice(0, 2000))
+                    : [r.slice(0, 2000)],
+                ),
+              },
+            ],
+          }
+        : fmt === "pptx"
+          ? {
+              kind: "pptx",
+              title,
+              slides: [{ title, blocks: blocks.slice(0, 20) }],
+            }
+          : { kind: fmt, title, blocks },
+    );
+    writeFileSync(outPath, bytes);
+    return { ok: true, fileName, mime: MIME[fmt], dataBase64: bytes.toString("base64") };
+  } catch {
+    /* fall through to Python fallback with piped stdin */
+  }
+
   const pyScripts: Record<"pdf" | "docx" | "xlsx" | "pptx", string> = {
     pdf: "import sys; from reportlab.lib.pagesizes import letter; from reportlab.pdfgen import canvas; c=canvas.Canvas(sys.argv[1],pagesize=letter); y=750\nfor line in sys.stdin.read().splitlines():\n if y<50: c.showPage(); y=750\n c.drawString(40,y,line[:100]); y-=14\nc.save()",
     docx: "import sys, docx; d=docx.Document(); d.add_heading(sys.argv[2],0)\nfor line in sys.stdin.read().splitlines(): d.add_paragraph(line)\nd.save(sys.argv[1])",
@@ -86,10 +123,7 @@ export async function exportReplyArtifact(opts: {
     pptx: "import sys, pptx; p=pptx.Presentation(); s=p.slides.add_slide(p.slide_layouts[1]); s.shapes.title.text=sys.argv[2]; s.placeholders[1].text=sys.stdin.read()[:2500]; p.save(sys.argv[1])",
   };
   try {
-    await execFileAsync("python", ["-c", pyScripts[fmt], outPath, opts.title || "Iris Export"], {
-      windowsHide: true,
-      timeout: 15_000,
-    });
+    await runPythonWithStdin(["-c", pyScripts[fmt], outPath, title], content);
     const buf = readFileSync(outPath);
     return { ok: true, fileName, mime: MIME[fmt], dataBase64: buf.toString("base64") };
   } catch (err) {
@@ -105,4 +139,86 @@ export async function exportReplyArtifact(opts: {
         ),
     };
   }
+}
+
+function markdownToBlocks(content: string): Block[] {
+  const blocks: Block[] = [];
+  const lines = content.split(/\r?\n/);
+  let bullets: string[] = [];
+  const flushBullets = () => {
+    if (bullets.length) {
+      blocks.push({ type: "bullets", items: bullets.slice(0, 200) });
+      bullets = [];
+    }
+  };
+  for (let i = 0; i < lines.length && blocks.length < 195; i += 1) {
+    const raw = lines[i] ?? "";
+    const line = raw.trim();
+    if (!line) {
+      flushBullets();
+      continue;
+    }
+    const h = /^(#{1,3})\s+(.+)$/.exec(line);
+    if (h) {
+      flushBullets();
+      blocks.push({
+        type: "heading",
+        level: h[1]!.length as 1 | 2 | 3,
+        text: h[2]!.slice(0, 300),
+      });
+      continue;
+    }
+    if (/^[-*+]\s+/.test(line)) {
+      bullets.push(line.replace(/^[-*+]\s+/, "").slice(0, 1000));
+      continue;
+    }
+    if (line.includes("|") && (lines[i + 1] ?? "").includes("---")) {
+      flushBullets();
+      const splitRow = (r: string) =>
+        r
+          .trim()
+          .replace(/^\|/, "")
+          .replace(/\|$/, "")
+          .split("|")
+          .map((c) => c.trim().slice(0, 2000));
+      const columns = splitRow(line).slice(0, 30);
+      i += 1;
+      const rows: string[][] = [];
+      while (i + 1 < lines.length && (lines[i + 1] ?? "").includes("|") && rows.length < 500) {
+        i += 1;
+        rows.push(splitRow(lines[i]!).slice(0, columns.length));
+      }
+      if (columns.length) blocks.push({ type: "table", columns, rows });
+      continue;
+    }
+    flushBullets();
+    blocks.push({ type: "paragraph", text: raw.slice(0, 8000) });
+  }
+  flushBullets();
+  return blocks.length ? blocks : [{ type: "paragraph", text: "(empty)" }];
+}
+
+function runPythonWithStdin(args: string[], input: string, timeoutMs = 15_000): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const py = process.platform === "win32" ? "python" : "python3";
+    const child = spawn(py, args, { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+    let stderr = "";
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      reject(new Error("timed out"));
+    }, timeoutMs);
+    child.stderr?.on("data", (d: Buffer) => {
+      stderr += d.toString("utf8");
+    });
+    child.on("error", (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      if (code === 0) resolve();
+      else reject(new Error(stderr.trim() || `exit ${code}`));
+    });
+    child.stdin?.end(input, "utf8");
+  });
 }

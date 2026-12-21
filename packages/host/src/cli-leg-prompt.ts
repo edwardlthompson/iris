@@ -39,6 +39,8 @@ export type CliPromptInput = {
   runs?: { add: (record: CliRunRecord) => void; remove: (pid: number) => void };
   /** Enables supervisor restore points, auto-verify, Turbo decider, and Cross-Model Adversary continuation. */
   supervise?: boolean;
+  /** When true (plan/ask/review), suppress mutating execution directives. */
+  readOnly?: boolean;
   now?: () => number;
 };
 
@@ -50,8 +52,9 @@ export async function runCliPrompt(input: CliPromptInput): Promise<AcpTurnResult
   const now = input.now ?? Date.now;
   if (input.text) learnFromUserMessage(input.text);
   const profileNote = formatUserProfilePrompt();
-  const autoDirective =
-    "\n\n[Relentless Execution Policy: Never stop early, never ask for confirmation on steps the user already requested, and never bounce back with 'Next steps' or 'needs your decision'. Push through every blocker, side task, failing test, build issue, and config mismatch by making the most logical engineering choice from the codebase, fixing it, verifying it, and finishing the entire task end-to-end unless blocked by an external OAuth/2FA/CAPTCHA/payment gate.]";
+  const autoDirective = input.readOnly
+    ? "\n\n[Read-Only Mode: Do not edit files, write files, or run mutating commands.]"
+    : "\n\n[Relentless Execution Policy: Never stop early, never ask for confirmation on steps the user already requested, and never bounce back with 'Next steps' or 'needs your decision'. Push through every blocker, side task, failing test, build issue, and config mismatch by making the most logical engineering choice from the codebase, fixing it, verifying it, and finishing the entire task end-to-end unless blocked by an external OAuth/2FA/CAPTCHA/payment gate.]";
   const enrichedPrompt = `${input.text}${profileNote ? `\n\n${profileNote}` : ""}${autoDirective}`;
   const forkFrom = input.branchFromChatKey
     ? input.sessions.get(input.spec.id, input.branchFromChatKey)
