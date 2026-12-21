@@ -1,28 +1,111 @@
 {
-  "savedAt": "2026-12-20T08:00:00.000Z",
+  "savedAt": "2026-12-21T15:16:05.451Z",
   "endpoint": "https://jevmodel.org/v1/systemone",
   "freeDefaultModel": "jev-1.14.0",
   "paidDefaultModel": "jev-1.16.0",
   "latestChangelogVersion": "1.16.0",
   "models": [
-    { "id": "jev-1.14.0", "tier": "free", "multimodal": true, "inputUsdPer1M": 0, "outputUsdPer1M": 0 },
-    { "id": "jev-1.13.0", "tier": "free", "multimodal": false, "inputUsdPer1M": 0, "outputUsdPer1M": 0 },
-    { "id": "jev-1.16.0", "tier": "paid", "multimodal": true, "inputUsdPer1M": 0.04, "outputUsdPer1M": 0 },
-    { "id": "perplexity/pplx-decider-v1.2", "tier": "paid", "multimodal": false, "inputUsdPer1M": 0.02, "outputUsdPer1M": 0 },
-    { "id": "nace-ai/drex-max", "tier": "paid", "multimodal": true, "inputUsdPer1M": 0.06, "outputUsdPer1M": 0 },
-    { "id": "typesafe/jev-1.13", "tier": "pool", "multimodal": false, "inputUsdPer1M": 0.02, "outputUsdPer1M": 0 }
+    {
+      "id": "cloudflare/clef-2",
+      "tier": "free",
+      "multimodal": false,
+      "inputUsdPer1M": 0,
+      "outputUsdPer1M": 0
+    },
+    {
+      "id": "google/gemini-decision-1",
+      "tier": "paid",
+      "multimodal": false,
+      "inputUsdPer1M": 0.04,
+      "outputUsdPer1M": 0
+    },
+    {
+      "id": "google/gemini-decision-2",
+      "tier": "paid",
+      "multimodal": false,
+      "inputUsdPer1M": 0.04,
+      "outputUsdPer1M": 0
+    },
+    {
+      "id": "jev-1.13.0",
+      "tier": "free",
+      "multimodal": false,
+      "inputUsdPer1M": 0,
+      "outputUsdPer1M": 0
+    },
+    {
+      "id": "jev-1.14.0",
+      "tier": "free",
+      "multimodal": true,
+      "inputUsdPer1M": 0,
+      "outputUsdPer1M": 0
+    },
+    {
+      "id": "jev-1.16.0",
+      "tier": "paid",
+      "multimodal": true,
+      "inputUsdPer1M": 0.04,
+      "outputUsdPer1M": 0
+    },
+    {
+      "id": "liquid/d1.3-ultra",
+      "tier": "free",
+      "multimodal": false,
+      "inputUsdPer1M": 0,
+      "outputUsdPer1M": 0
+    },
+    {
+      "id": "microsoft/microsoft-decision-1.1",
+      "tier": "free",
+      "multimodal": false,
+      "inputUsdPer1M": 0,
+      "outputUsdPer1M": 0
+    },
+    {
+      "id": "nace-ai/drex-max",
+      "tier": "paid",
+      "multimodal": true,
+      "inputUsdPer1M": 0.06,
+      "outputUsdPer1M": 0
+    },
+    {
+      "id": "openai/gpt-6-luna-decisions",
+      "tier": "free",
+      "multimodal": false,
+      "inputUsdPer1M": 0,
+      "outputUsdPer1M": 0
+    },
+    {
+      "id": "perplexity/pplx-decider-v1.2",
+      "tier": "paid",
+      "multimodal": false,
+      "inputUsdPer1M": 0.02,
+      "outputUsdPer1M": 0
+    },
+    {
+      "id": "typesafe/jev-1.13",
+      "tier": "pool",
+      "multimodal": false,
+      "inputUsdPer1M": 0.02,
+      "outputUsdPer1M": 0
+    }
   ],
   "aliases": {
     "jev-latest": "jev-1.16.0",
     "jev-preview": "jev-1.16.0",
     "jev-free": "jev-1.14.0"
   },
-  "questionTypes": ["choice", "score", "noul", "box"],
+  "questionTypes": [
+    "choice",
+    "score",
+    "noul",
+    "box"
+  ],
   "limits": {
     "maxQuestions": 8,
     "maxChoices": 20,
     "maxContextTokens": 262144,
-    "rpm": 60
+    "rpm": 120
   },
   "headers": [
     "X-Tokens-Remaining",
@@ -31,14 +114,14 @@
     "Idempotency-Key"
   ],
   "mcp": {
-    "package": null,
+    "package": "jevmodel.org",
     "version": null
   },
   "sourceHashes": {
-    "llms.txt": "initial-seed",
-    "models.md": "initial-seed",
-    "api.md": "initial-seed",
-    "mcp.md": "initial-seed",
-    "changelog": "initial-seed"
+    "llms.txt": "5119a432309615b0",
+    "models.md": "3d1c9e68c033bf3f",
+    "api.md": "59d9b6d249750bda",
+    "mcp.md": "ab097c099fafc7d4",
+    "changelog": "5416ba879d7b82d2"
   }
 }
