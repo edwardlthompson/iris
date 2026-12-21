@@ -338,7 +338,7 @@ describe("a chat bot's turn keeps full memory and bounded tool steps", () => {
   it("a chat bot makes at most eight tool steps, then answers", async () => {
     answerFor = (call) =>
       call.tools
-        ? askTools(call.model, [{ name: "list_bots", args: {} }])
+        ? askTools(call.model, [{ name: "list_bots", args: { step: calls.length } }])
         : streamed(call.model, "Summary.");
     const res = await turnFor(chatBot("Eye", "venice/good", "turbo"));
     if (!res.ok) throw new Error(res.error);

@@ -2,10 +2,122 @@ import { existsSync, readFileSync } from "node:fs";
 
 /** Other names a model gives the `path` argument of a file tool. */
 const PATH_ALIASES = ["file_path", "filepath", "filename", "file"] as const;
+const ARG_ALIASES: Array<[string, readonly string[]]> = [
+  ["path", PATH_ALIASES],
+  ["command", ["cmd", "shell_command", "script"]],
+  ["target", ["old_string", "oldString", "search", "find"]],
+  ["replacement", ["new_string", "newString", "replace"]],
+  ["query", ["pattern", "search_term"]],
+];
 
 /**
- * Repairs common Venice / open-weights tool-call argument quirks
- * (markdown code fences, XML wrappers, trailing commas) into valid JSON.
+ * Pure-TS JSON healer for malformed local/open-weights tool-call arguments (zero extra deps).
+ * Fixes markdown fences, JS comments, single-quoted keys/strings, unescaped newlines/tabs inside
+ * strings, trailing commas, leading `},`, and truncated closing brackets/braces.
+ */
+export function healJsonText(raw: string): string {
+  let s = String(raw || "").trim();
+  if (!s) return s;
+  const fence = /^```(?:json|tool_call)?\s*([\s\S]*?)\s*```$/i.exec(s);
+  if (fence?.[1]) s = fence[1].trim();
+  s = s.replace(/^(?:\s*[},]+)+(?=\{|\[)/, "");
+  // Strip single-line JS comments outside quoted strings and normalize control chars inside strings.
+  let out = "";
+  let inStr: '"' | "'" | null = null;
+  let escaped = false;
+  for (let i = 0; i < s.length; i += 1) {
+    const ch = s[i]!;
+    const next = s[i + 1];
+    if (inStr) {
+      if (escaped) {
+        out += ch;
+        escaped = false;
+        continue;
+      }
+      if (ch === "\\") {
+        out += ch;
+        escaped = true;
+        continue;
+      }
+      if (ch === inStr) {
+        out += '"';
+        inStr = null;
+        continue;
+      }
+      if (ch === "\n") {
+        out += "\\n";
+        continue;
+      }
+      if (ch === "\r") {
+        continue;
+      }
+      if (ch === "\t") {
+        out += "\\t";
+        continue;
+      }
+      if (inStr === "'" && ch === '"') {
+        out += '\\"';
+        continue;
+      }
+      out += ch;
+      continue;
+    }
+    if (ch === "/" && next === "/") {
+      while (i < s.length && s[i] !== "\n") i += 1;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      inStr = ch;
+      out += '"';
+      continue;
+    }
+    out += ch;
+  }
+  if (inStr) out += '"';
+  out = out.replace(/,\s*([}\]])/g, "$1");
+  // Balance unclosed braces/brackets for truncated streams.
+  const stack: string[] = [];
+  let inDouble = false;
+  let esc = false;
+  for (let i = 0; i < out.length; i += 1) {
+    const ch = out[i]!;
+    if (inDouble) {
+      if (esc) esc = false;
+      else if (ch === "\\") esc = true;
+      else if (ch === '"') inDouble = false;
+      continue;
+    }
+    if (ch === '"') inDouble = true;
+    else if (ch === "{") stack.push("}");
+    else if (ch === "[") stack.push("]");
+    else if ((ch === "}" || ch === "]") && stack[stack.length - 1] === ch) stack.pop();
+  }
+  while (stack.length > 0) out += stack.pop();
+  return out.replace(/,\s*([}\]])/g, "$1");
+}
+
+function normalizeArgAliases(record: Record<string, unknown>): Record<string, unknown> {
+  for (const [canon, aliases] of ARG_ALIASES) {
+    if (typeof record[canon] !== "string" || String(record[canon]).trim() === "") {
+      for (const alias of aliases) {
+        const value = record[alias];
+        if (typeof value === "string" && value.trim() !== "") {
+          record[canon] = value;
+          break;
+        }
+      }
+    }
+  }
+  if (typeof record.path === "string") {
+    record.path = record.path.replace(/^[},\s]+/, "");
+  }
+  return record;
+}
+
+/**
+ * Repairs common Venice / Ollama / open-weights tool-call argument quirks
+ * (markdown code fences, XML wrappers, trailing commas, single quotes, unescaped newlines,
+ * truncated braces, and common argument aliases) into a parsed object.
  */
 export function repairToolCallArguments(raw: string): Record<string, unknown> {
   const trimmed = String(raw || "").trim();
@@ -28,26 +140,13 @@ export function repairToolCallArguments(raw: string): Record<string, unknown> {
     const noTrailing = c.replace(/,\s*([}\]])/g, "$1");
     if (noTrailing !== c) candidates.push(noTrailing);
   }
+  candidates.push(healJsonText(trimmed));
 
   for (const c of candidates) {
     try {
       const parsed = JSON.parse(c) as unknown;
       if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-        const record = parsed as Record<string, unknown>;
-        // Models trained on other tool sets send the path as file_path, filename and the like.
-        if (typeof record.path !== "string" || record.path.trim() === "") {
-          for (const alias of PATH_ALIASES) {
-            const value = record[alias];
-            if (typeof value === "string" && value.trim() !== "") {
-              record.path = value;
-              break;
-            }
-          }
-        }
-        if (typeof record.path === "string") {
-          record.path = record.path.replace(/^[},\s]+/, "");
-        }
-        return record;
+        return normalizeArgAliases(parsed as Record<string, unknown>);
       }
     } catch {
       // try next candidate
@@ -341,41 +440,133 @@ export function parseTextToolCalls(content: string): {
     }
   }
 
+  const pushCallObj = (rawObj: unknown, prefix: string): boolean => {
+    if (!rawObj || typeof rawObj !== "object" || Array.isArray(rawObj)) return false;
+    const obj = rawObj as { name?: unknown; arguments?: unknown; parameters?: unknown };
+    if (typeof obj.name !== "string" || !obj.name.trim()) return false;
+    const payload = obj.arguments !== undefined ? obj.arguments : (obj.parameters ?? {});
+    const args = typeof payload === "string" ? payload : JSON.stringify(payload ?? {});
+    calls.push({
+      id: `${prefix}_${calls.length + 1}`,
+      type: "function",
+      function: { name: obj.name.trim(), arguments: args },
+    });
+    return true;
+  };
+
+  const tryParseJsonCalls = (inner: string, prefix: string): boolean => {
+    for (const candidate of [inner.trim(), healJsonText(inner)]) {
+      try {
+        const parsed = JSON.parse(candidate) as unknown;
+        if (Array.isArray(parsed)) {
+          let any = false;
+          for (const item of parsed) if (pushCallObj(item, prefix)) any = true;
+          if (any) return true;
+        } else if (pushCallObj(parsed, prefix)) {
+          return true;
+        }
+      } catch {
+        // try next
+      }
+    }
+    return false;
+  };
+
+  // Qwen3.5 / Hermes XML format: <function=name><parameter=k>v</parameter></function>
+  const parseXmlFunctions = (xml: string): boolean => {
+    const fnRe = /<function=([^>\s]+)>([\s\S]*?)<\/function>/gi;
+    let found = false;
+    let fm: RegExpExecArray | null;
+    while ((fm = fnRe.exec(xml)) !== null) {
+      const name = fm[1]!.trim();
+      const body = fm[2] ?? "";
+      const params: Record<string, unknown> = {};
+      const paramRe = /<parameter=([^>\s]+)>([\s\S]*?)<\/parameter>/gi;
+      let pm: RegExpExecArray | null;
+      while ((pm = paramRe.exec(body)) !== null) {
+        const key = pm[1]!.trim();
+        const rawVal = (pm[2] ?? "").replace(/^\r?\n/, "").replace(/\r?\n$/, "");
+        if (/^(?:true|false|-?\d+(?:\.\d+)?|\{[\s\S]*\}|\[[\s\S]*\])$/.test(rawVal.trim())) {
+          try {
+            params[key] = JSON.parse(rawVal.trim());
+            continue;
+          } catch {
+            // keep raw string
+          }
+        }
+        params[key] = rawVal;
+      }
+      calls.push({
+        id: `xmlfn_${calls.length + 1}`,
+        type: "function",
+        function: { name, arguments: JSON.stringify(params) },
+      });
+      found = true;
+    }
+    return found;
+  };
+
   const tcRe = /<tool_call>\s*([\s\S]*?)\s*<\/tool_call>/gi;
   if (tcRe.test(stripped)) {
     tcRe.lastIndex = 0;
     stripped = stripped.replace(tcRe, (full, inner: string) => {
-      try {
-        const obj = JSON.parse(inner) as { name?: string; arguments?: unknown };
-        if (obj?.name) {
-          const args =
-            typeof obj.arguments === "string" ? obj.arguments : JSON.stringify(obj.arguments ?? {});
-          calls.push({
-            id: `tc_${calls.length + 1}`,
-            type: "function",
-            function: { name: String(obj.name), arguments: args },
-          });
-          return "";
-        }
-      } catch {
-        // leave unparsed block if invalid JSON
-      }
+      if (tryParseJsonCalls(inner, "tc")) return "";
+      if (parseXmlFunctions(inner)) return "";
       return full;
+    });
+  }
+
+  if (calls.length === 0 && /<function=[^>\s]+>/i.test(stripped)) {
+    const before = calls.length;
+    if (parseXmlFunctions(stripped) && calls.length > before) {
+      stripped = stripped.replace(/<function=[^>\s]+>[\s\S]*?<\/function>/gi, "");
+    }
+  }
+
+  // Mistral [TOOL_CALLS] [...]
+  const mistralRe = /\[TOOL_CALLS\]\s*(\[[\s\S]*?\]|\{[\s\S]*?\})/gi;
+  if (calls.length === 0 && mistralRe.test(stripped)) {
+    mistralRe.lastIndex = 0;
+    stripped = stripped.replace(mistralRe, (full, inner: string) =>
+      tryParseJsonCalls(inner, "mistral") ? "" : full,
+    );
+  }
+
+  // Llama <|python_tag|>{...}
+  const llamaRe = /<\|python_tag\|>\s*([\s\S]*?)(?:<\|eom_id\|>|$)/gi;
+  if (calls.length === 0 && llamaRe.test(stripped)) {
+    llamaRe.lastIndex = 0;
+    stripped = stripped.replace(llamaRe, (full, inner: string) =>
+      tryParseJsonCalls(inner, "llama") ? "" : full,
+    );
+  }
+
+  // Fenced ```json / ```tool_call blocks containing an explicit tool-call object/array.
+  if (calls.length === 0) {
+    const fenceRe = /```(?:json|tool_call)\s*([\s\S]*?)\s*```/gi;
+    stripped = stripped.replace(fenceRe, (full, inner: string) => {
+      if (!/"name"\s*:/.test(inner) || !/"(?:arguments|parameters)"\s*:/.test(inner)) return full;
+      return tryParseJsonCalls(inner, "fence") ? "" : full;
     });
   }
 
   return { calls, stripped: stripped.trim() };
 }
 
-/** True when text still contains unparsed DSML or <tool_call> markup (including stray closing tags). */
+/** True when text still contains unparsed DSML, <tool_call>, <function=...>, Mistral, or Llama markup. */
 export function hasMalformedTextToolCall(content: string): boolean {
-  return /<\/?[｜|]DSML[｜|]|<\/?tool_call>/i.test(content || "");
+  return /<\/?[｜|]DSML[｜|]|<\/?tool_call>|<function=[^>\s]+>|\[TOOL_CALLS\]|<\|python_tag\|>/i.test(
+    content || "",
+  );
 }
 
-/** Removes stray closing tool-call XML/DSML tags that some models (e.g. MiMo) leak into final text. */
+/** Removes stray closing tool-call XML/DSML tags that some models leak into final text. */
 export function stripStrayToolMarkup(content: string): string {
   return (content || "")
-    .replace(/<\/tool_call>/gi, "")
+    .replace(/<\/?tool_call>/gi, "")
+    .replace(/<\/function>/gi, "")
     .replace(/<\/[｜|]DSML[｜|][^>]*>/gi, "")
+    .replace(/\[TOOL_CALLS\]/gi, "")
+    .replace(/<\|python_tag\|>/gi, "")
     .trim();
 }

@@ -1,6 +1,8 @@
 import { CLI_IDLE_TIMEOUT_MS, runCliLegTurn } from "./cli-leg-run.js";
 import type { CliLegId } from "./cli-leg-specs.js";
 import { isProviderHeld, noteProviderExhausted } from "./bot-provider-holds.js";
+import { isEmbeddingOnlyModelName, ollamaBaseUrl } from "./local-model-ref.js";
+import { resolveDynamicLocalBudget } from "./local-hardware-budget.js";
 import { quotaNoticeIn } from "./quota-hold.js";
 
 /**
@@ -9,7 +11,7 @@ import { quotaNoticeIn } from "./quota-hold.js";
  * approval is allowed, so a fallback can only reply.
  */
 
-export const OLLAMA_URL = "http://127.0.0.1:11434";
+export const OLLAMA_URL = ollamaBaseUrl();
 /** The order the subscription legs are tried in when a caller does not name them. Codex is first: it is the coding one. */
 const CLI_LEG_ORDER: CliLegId[] = ["codex", "cursor", "grok", "antigravity", "muse"];
 const OLLAMA_TIMEOUT_MS = 120_000;
@@ -74,48 +76,81 @@ export async function askCliLegs(opts: {
   return { ok: false, error: notes.length ? notes.join("; ") : "no subscription leg is set up" };
 }
 
-/** The first model Ollama has installed, or null when Ollama is not running or has none. */
-async function firstOllamaModel(fetchImpl: typeof fetch): Promise<string | null> {
+/** First non-embedding model Ollama has installed, or null when Ollama is not running or has none. */
+async function firstOllamaModel(base: string, fetchImpl: typeof fetch): Promise<string | null> {
   try {
-    const res = await fetchImpl(`${OLLAMA_URL}/api/tags`, { signal: AbortSignal.timeout(1500) });
+    const res = await fetchImpl(`${base}/api/tags`, { signal: AbortSignal.timeout(1500) });
     if (!res.ok) return null;
     const data = (await res.json()) as { models?: Array<{ name?: string; model?: string }> };
-    return (data.models ?? []).map((m) => (m.name || m.model || "").trim()).find(Boolean) ?? null;
+    return (
+      (data.models ?? [])
+        .map((m) => (m.name || m.model || "").trim())
+        .find((name) => Boolean(name) && !isEmbeddingOnlyModelName(name)) ?? null
+    );
   } catch {
     return null;
   }
 }
 
-/** Asks the local Ollama model, text only. The model is the first one installed. */
+/** Asks a local Ollama chat model via native `/api/chat` with dynamic `num_ctx`/`think`/`keep_alive`. */
 export async function askOllamaDirect(opts: {
   prompt: string;
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
 }): Promise<FallbackReply> {
   const fetchImpl = opts.fetchImpl ?? fetch;
-  const model = await firstOllamaModel(fetchImpl);
+  const base = ollamaBaseUrl();
+  const model = await firstOllamaModel(base, fetchImpl);
   if (!model) return { ok: false, error: "Ollama is not running or has no model installed" };
+  const { budget } = await resolveDynamicLocalBudget(base, model, { fetchImpl }).catch(() => ({
+    budget: {
+      numCtx: 8_192,
+      keepAlive: "5m",
+      numPredict: 2_048,
+      thinkSupported: false,
+      thinkForAct: false,
+    },
+  }));
   const ctrl = new AbortController();
   const timer = setTimeout(
     () => ctrl.abort(),
     Math.min(opts.timeoutMs ?? OLLAMA_TIMEOUT_MS, OLLAMA_TIMEOUT_MS),
   );
   try {
-    const res = await fetchImpl(`${OLLAMA_URL}/v1/chat/completions`, {
+    const body: Record<string, unknown> = {
+      model,
+      stream: false,
+      keep_alive: budget.keepAlive,
+      options: {
+        num_ctx: budget.numCtx,
+        num_predict: budget.numPredict,
+        temperature: 0.2,
+      },
+      messages: [
+        { role: "system", content: "You are Iris. Answer concisely and accurately." },
+        { role: "user", content: opts.prompt },
+      ],
+    };
+    if (budget.thinkSupported) body.think = false;
+    const res = await fetchImpl(`${base}/api/chat`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       signal: ctrl.signal,
-      body: JSON.stringify({
-        model,
-        stream: false,
-        messages: [{ role: "user", content: opts.prompt }],
-      }),
+      body: JSON.stringify(body),
     });
     if (!res.ok) return { ok: false, error: `Ollama HTTP ${res.status}` };
-    const json = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
-    const text = json.choices?.[0]?.message?.content?.trim() ?? "";
+    const json = (await res.json()) as {
+      message?: { content?: string; thinking?: string };
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+    const text = (
+      json.message?.content ??
+      json.choices?.[0]?.message?.content ??
+      json.message?.thinking ??
+      ""
+    ).trim();
     if (!text) return { ok: false, error: "Ollama returned an empty reply" };
-    return { ok: true, text, model: `ollama/${model}` };
+    return { ok: true, text, model: `ollama:${model}` };
   } catch (err) {
     return { ok: false, error: (err instanceof Error ? err.message : String(err)).slice(0, 200) };
   } finally {

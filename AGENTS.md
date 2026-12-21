@@ -184,3 +184,4 @@ Router reads `distribution_tier` from `.cursor/stack-selection.json` (set by `in
 - Run device smoke for scan / TTS / ephemeris / platform changes (`/emulator` or connected instrumented tests)
 - Prefer deleting to adding
 - Report ambiguity instead of guessing
+- **Host/Desktop watchdog rule (`WD-1`):** Never leave the Iris host or `iris-desktop.exe` spawned directly via `Start-Process` inside an agent shell (Windows Job Objects kill child trees when the command exits). After any host restart, reinstall, or release, ensure the `Iris host watch` Scheduled Task (`packaging/windows/install-host-watch.ps1`: `AtLogOn` + 1-min repeating trigger, no timeout, `RestartCount=999`) is `Running`, and verify in a **separate command** that `:7842`, `:8787`, `iris-desktop.exe`, and Android `paired on` are all alive.

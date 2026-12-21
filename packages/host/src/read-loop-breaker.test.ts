@@ -96,10 +96,10 @@ describe("pool-runtime read-loop breaker", () => {
     });
 
     vi.unstubAllGlobals();
-    expect(out.steps).toHaveLength(24);
-    expect(out.text).toContain("Stopped after read-only loop");
-    expect(
-      notes.some((n) => n.includes("Stopped read-only loop after 24 consecutive read steps")),
-    ).toBe(true);
+    // StuckDetector (5-class loop guard, #165) stops identical read_file loops at 3–4 steps
+    // instead of burning 24 redundant read calls.
+    expect(out.steps.length).toBeLessThanOrEqual(5);
+    expect(out.stopReason).toBe("guardian_stop");
+    expect(out.text).toMatch(/loop guard|repeat_action_obs/i);
   });
 });

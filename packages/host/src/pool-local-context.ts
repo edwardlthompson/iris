@@ -7,15 +7,17 @@
  * off by the full window, and the server re-read the whole prompt from scratch on one request in three.
  */
 
-/** What Ollama gives a model when nothing says otherwise. This machine runs Qwen 3.5 27B with 32,768. */
-export const DEFAULT_OLLAMA_WINDOW_TOKENS = 32_768;
+import { LOCAL_CHARS_PER_TOKEN, probeOllamaModelMeta } from "./local-hardware-budget.js";
 
-/** A rough size of text in tokens: about three characters, which holds for code and for chat. */
-const CHARS_PER_TOKEN = 3;
-/** The 36 tool definitions go out with every request: about 4,900 tokens, rounded up. */
-const TOOLS_RESERVE_TOKENS = 5_500;
-/** Room for the reply and for the model's own reasoning, which also counts against the window. */
-const OUTPUT_RESERVE_TOKENS = 4_096;
+/** Fallback context window when neither env, `/api/ps`, nor `/api/show` reports one. */
+export const DEFAULT_OLLAMA_WINDOW_TOKENS = 16_384;
+
+/** Conservative chars/token for code, JSON, and diffs (shared with dynamic budgeter). */
+const CHARS_PER_TOKEN = LOCAL_CHARS_PER_TOKEN;
+/** Compact local tool definitions reserve (6–8 core tools + headroom). */
+const TOOLS_RESERVE_TOKENS = 2_200;
+/** Room for the reply and optional reasoning tokens. */
+const OUTPUT_RESERVE_TOKENS = 2_560;
 
 export type LocalContextBudget = {
   windowTokens: number;
@@ -58,16 +60,15 @@ export async function ollamaWindowTokens(base: string, model: string): Promise<n
   const forced = Number(process.env.IRIS_OLLAMA_CTX);
   if (Number.isFinite(forced) && forced >= 2_048) return Math.floor(forced);
   try {
-    const res = await fetch(`${base}/api/ps`, { signal: AbortSignal.timeout(1_500) });
-    if (res.ok) {
-      const body = (await res.json()) as {
-        models?: Array<{ name?: string; model?: string; context_length?: number }>;
-      };
-      const hit = body.models?.find((m) => m.name === model || m.model === model);
-      if (hit && typeof hit.context_length === "number" && hit.context_length >= 2_048) {
-        seen.set(model, hit.context_length);
-        return hit.context_length;
-      }
+    const meta = await probeOllamaModelMeta(base, model);
+    if (meta.loadedContextLength && meta.loadedContextLength >= 2_048) {
+      seen.set(model, meta.loadedContextLength);
+      return meta.loadedContextLength;
+    }
+    if (meta.nativeContextLength && meta.nativeContextLength >= 2_048) {
+      const capped = Math.min(meta.nativeContextLength, 32_768);
+      seen.set(model, capped);
+      return capped;
     }
   } catch {
     /* use what is known */

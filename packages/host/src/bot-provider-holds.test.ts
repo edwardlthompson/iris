@@ -96,7 +96,7 @@ describe("modelCandidates with a spent provider", () => {
       [],
       T0 + 1,
     );
-    expect(list.at(-1)).toBe("pool:ollama/qwen3:8b");
+    expect(list.at(-1)).toBe("ollama:qwen3:8b");
   });
 
   it("gives a pinned bot the fallbacks once its provider is spent", () => {
@@ -110,7 +110,7 @@ describe("modelCandidates with a spent provider", () => {
       [],
       T0 + 1,
     );
-    expect(list).toEqual(["pool:ollama/qwen3:8b"]);
+    expect(list).toEqual(["ollama:qwen3:8b"]);
   });
 
   it("keeps a pinned model as the only candidate while its provider is fine", () => {

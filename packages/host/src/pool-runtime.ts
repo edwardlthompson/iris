@@ -22,8 +22,27 @@ import {
 } from "./pool-context.js";
 import { PoolStreamTimeoutError, postPoolStream } from "./pool-stream.js";
 import { outOfTokens } from "./token-handoff.js";
-import { compactMessages, elideOldToolResults } from "./pool-compact.js";
-import { localContextBudget, ollamaWindowTokens } from "./pool-local-context.js";
+import {
+  compactMessages,
+  CondensationLoopBreaker,
+  elideOldToolResults,
+  messageChars,
+  safeTrimForOverflow,
+} from "./pool-compact.js";
+import {
+  resolveDynamicLocalBudget,
+  shouldThinkForLocalTurn,
+  type DynamicLocalBudget,
+} from "./local-hardware-budget.js";
+import { lmStudioBaseUrl, ollamaBaseUrl, parseModelRef } from "./local-model-ref.js";
+import { buildCompactLocalSystemPrompt } from "./pool-local-prompt.js";
+import {
+  FILE_MUTATING_TOOLS,
+  repeatedCommandError,
+  repeatedFailure,
+  resetCommandRepeatsAfterEdit,
+  StuckDetector,
+} from "./pool-guard-repeat.js";
 import { compressToolOutput } from "./pool-output.js";
 import { findReferencesInRepo } from "./pool-symbols.js";
 import { runLspTool, type LspInput } from "./pool-lsp.js";
@@ -83,7 +102,6 @@ import { unnamedControlFileReason } from "./pool-guard-control.js";
 import { checkClaims, type GuardEntry } from "./pool-guard-evidence.js";
 import { GUARDIAN_RULES } from "./pool-guard-intent.js";
 import { ledgerEntries } from "./pool-guard-ledger.js";
-import { repeatedFailure } from "./pool-guard-repeat.js";
 import { protectedNames } from "./pool-guard-tracked.js";
 import { captureStepSnapshot } from "./turn-snapshot.js";
 import { detectTypographyRoute, enhanceImagePrompt } from "./image-studio-pro.js";
@@ -636,6 +654,8 @@ export async function runPoolTurn(
       | undefined;
     /** False removes the web tools, web_search and web_fetch, from this turn. Unset counts as on. */
     webTools?: boolean | undefined;
+    /** Explicit tool names omitted for this turn (e.g. from bot role profile). */
+    omitTools?: readonly string[] | undefined;
     /** True removes every tool that changes files, runs a command or acts outside Iris. Reading tools stay. */
     readOnly?: boolean | undefined;
     /** A scheduled run has no one to ask: a step that needs approval holds the run there, and nothing after it runs. */
@@ -678,31 +698,37 @@ export async function runPoolTurn(
   /** Pre-turn git tree snapshot id when files were modified, enabling 1-tap revert. */
   snapshotId?: string;
 }> {
-  const isOllama = (modelId || "").trim().startsWith("ollama:");
-  const cfg = isOllama
+  const modelRef = parseModelRef(modelId);
+  const isOllama = modelRef.provider === "ollama";
+  const isLocal = modelRef.isLocal;
+  const cfg = isLocal
     ? {
         enabled: true,
-        proxyUrl: process.env.OLLAMA_HOST || "http://127.0.0.1:11434",
+        proxyUrl: modelRef.provider === "lmstudio" ? lmStudioBaseUrl() : ollamaBaseUrl(),
         monthlyCapUsd: 0,
       }
     : readPoolConfig();
   if (!cfg || cfg.enabled === false) throw new Error("LiteLLM pool is not configured");
   const base = (cfg.proxyUrl || "http://127.0.0.1:4000").replace(/\/$/, "");
-  const key = isOllama ? "ollama" : readPoolMasterKey();
-  const rawModel = (modelId || "").replace(/^(?:pool|ollama):/, "").trim();
-  const status = isOllama
+  const key = isLocal ? modelRef.provider : readPoolMasterKey();
+  const rawModel = modelRef.rawModel;
+  const status = isLocal
     ? {
         enabled: true,
         proxyUrl: base,
         monthlyCapUsd: 0,
-        defaultModel: rawModel,
-        models: [rawModel],
+        defaultModel: modelRef.canonical,
+        models: [modelRef.canonical],
       }
     : await probePoolStatus();
   const validModelId = rawModel && rawModel !== "default" && !/\s/.test(rawModel);
-  let model = validModelId ? rawModel : status.defaultModel || status.models[0] || "venice/default";
+  let model = isLocal
+    ? modelRef.canonical
+    : validModelId
+      ? rawModel
+      : status.defaultModel || status.models[0] || "venice/default";
   const veniceKey = readVeniceKey(irisDir());
-  const useLiveVenice = !isOllama && Boolean(veniceKey) && !model.startsWith("openrouter/");
+  const useLiveVenice = !isLocal && Boolean(veniceKey) && !model.startsWith("openrouter/");
   if (useLiveVenice) {
     const live = await fetchVeniceLiveInventory(veniceKey).catch(() => null);
     if (live) {
@@ -736,10 +762,11 @@ export async function runPoolTurn(
   // A blank one (a picture sent with no text) falls back to the whole prompt, so no empty message is saved.
   const historyPrompt = opts?.historyPrompt;
   const ask = historyPrompt && historyPrompt.trim() ? historyPrompt : prompt;
-  // A local model has a window of 32K tokens, not the 128K and more that the limits below were written for.
-  const localBudget = isOllama
-    ? localContextBudget(await ollamaWindowTokens(base, rawModel))
+  // Dynamically probe host hardware (NVIDIA/AMD/Apple/CPU) + model metadata for local turns (#160).
+  const dynamicLocal = isLocal
+    ? await resolveDynamicLocalBudget(base, rawModel).catch(() => null)
     : null;
+  const localBudget: DynamicLocalBudget | null = dynamicLocal?.budget ?? null;
   const MAX_HISTORY_CHARS = localBudget ? Math.min(140_000, localBudget.historyChars) : 140_000;
 
   function fitHistoryWithDigest(msgs: ChatMessage[]): { prior: ChatMessage[]; digest: string } {
@@ -870,6 +897,7 @@ export async function runPoolTurn(
   // With web search off, the tool list in the prompt names no web tool, and the request offers none.
   const webOff = opts?.webTools === false;
   const omitList = [
+    ...(opts?.omitTools ?? []),
     ...(webOff ? ["web_search", "web_fetch"] : []),
     ...(opts?.readOnly ? READ_ONLY_OMIT : []),
   ];
@@ -905,9 +933,9 @@ export async function runPoolTurn(
       /* ignore */
     }
   }
-  if (!process.env.VITEST) {
+  if (!process.env.VITEST && !opts?.historyPrompt) {
     try {
-      learnFromUserMessage(prompt);
+      learnFromUserMessage(ask);
     } catch {
       // ignore profile write errors
     }
@@ -926,7 +954,7 @@ export async function runPoolTurn(
   if (requirementsChecklist.length > 1) {
     opts?.onEvent?.({ kind: "checklist", items: requirementsChecklist });
   }
-  const localProfileActive = isSmallOrLocalModel(model);
+  const localProfileActive = isLocal || isSmallOrLocalModel(model);
   const microPlanBlock =
     localProfileActive && !opts?.chatOnly && !opts?.readOnly && !process.env.VITEST
       ? (
@@ -937,23 +965,53 @@ export async function runPoolTurn(
           })
         ).planBlock
       : "";
-  const system =
-    (webOff ? toolPrompt.replace("web_search, web_fetch, ", "") : toolPrompt) +
-    approvalNote +
-    readOnlyNote +
-    (opts?.readOnly ? "" : `\n\n${GUARDIAN_RULES}`) +
-    memoryNote +
-    filesNote +
-    (userProfileBlock ? `\n\n${userProfileBlock}` : "") +
-    (toolchainCard ? `\n\n${toolchainCard}` : "") +
-    (!opts?.chatOnly && !process.env.VITEST && workRoot
-      ? `\n\n${formatGuardrailsPromptBlock(workRoot)}`.trimEnd()
-      : "") +
-    checklistBlock +
-    (microPlanBlock ? `\n\n${microPlanBlock}` : "") +
-    historyDigest;
+  const localGuardrails =
+    localProfileActive && !opts?.chatOnly && !process.env.VITEST && workRoot
+      ? formatGuardrailsPromptBlock(workRoot)
+      : "";
+  const omitSet = new Set(omitList);
+  const allFileToolsOmitted =
+    omitSet.has("read_file") &&
+    omitSet.has("write_file") &&
+    omitSet.has("edit_file") &&
+    omitSet.has("list_files") &&
+    omitSet.has("propose_command");
+  const system = localProfileActive
+    ? buildCompactLocalSystemPrompt({
+        chatOnly: Boolean(opts?.chatOnly),
+        noTools: allFileToolsOmitted,
+        repoRoot: skipRepo ? undefined : workRoot,
+        microPlanBlock,
+        checklistBlock,
+        toolchainHint: toolchainCard,
+        guardrails: localGuardrails,
+      }) +
+      memoryNote +
+      filesNote +
+      historyDigest
+    : (webOff ? toolPrompt.replace("web_search, web_fetch, ", "") : toolPrompt) +
+      approvalNote +
+      readOnlyNote +
+      (opts?.readOnly ? "" : `\n\n${GUARDIAN_RULES}`) +
+      memoryNote +
+      filesNote +
+      (userProfileBlock ? `\n\n${userProfileBlock}` : "") +
+      (toolchainCard ? `\n\n${toolchainCard}` : "") +
+      (!opts?.chatOnly && !process.env.VITEST && workRoot
+        ? `\n\n${formatGuardrailsPromptBlock(workRoot)}`.trimEnd()
+        : "") +
+      checklistBlock +
+      (microPlanBlock ? `\n\n${microPlanBlock}` : "") +
+      historyDigest;
+  const maxLocalRepoChars = localBudget
+    ? Math.max(1_500, Math.floor(localBudget.compactChars * 0.25))
+    : 0;
+  const effectiveRepoCtx =
+    localProfileActive && repoCtx && maxLocalRepoChars > 0
+      ? repoCtx.slice(0, maxLocalRepoChars)
+      : repoCtx;
   const messages: ChatMessage[] = [
-    { role: "system", content: repoCtx ? `${system}\n\n${repoCtx}` : system },
+    { role: "system", content: effectiveRepoCtx ? `${system}\n\n${effectiveRepoCtx}` : system },
     ...prior,
     { role: "user", content: userContent(prompt, opts?.images) },
   ];
@@ -975,6 +1033,7 @@ export async function runPoolTurn(
   const guardLedger: GuardEntry[] = [];
   // Failing calls seen in this run, by name and input: the third identical failure is named to the model.
   const repeatCounts = new Map<string, number>();
+  const commandErrorCounts = new Map<string, number>();
   // Started now and awaited at the first command check, so the first model call does not wait for git.
   const protectedAtStart = protectedNames(workRoot);
   const createdThisRun = new Set<string>();
@@ -987,6 +1046,9 @@ export async function runPoolTurn(
    * model first has its old tool output cut down, and then may read those files again. Returns true when the middle was
    * summarized, so the caller can add a summary from a second model.
    */
+  const condensationBreaker = new CondensationLoopBreaker(2);
+  const stuckDetector = new StuckDetector();
+  let condensationTripped = false;
   const fitWindow = (): boolean => {
     const list = messages as Parameters<typeof compactMessages>[0];
     const pinnedState = buildPinnedWorkingState({
@@ -995,6 +1057,7 @@ export async function runPoolTurn(
       deadEnds: turnCheckpoint?.deadEnds,
     });
     if (!localBudget) return compactMessages(list, 320_000, 14, pinnedState);
+    const before = messageChars(list);
     const cut = elideOldToolResults(list, {
       triggerChars: localBudget.compactChars,
       targetChars: localBudget.targetChars,
@@ -1008,7 +1071,19 @@ export async function runPoolTurn(
         text: `Shortened ${cut} old tool result${cut === 1 ? "" : "s"} to keep the chat inside the model's context window.`,
       });
     }
-    return compactMessages(list, localBudget.compactChars, localBudget.keepTail, pinnedState);
+    const compacted = compactMessages(
+      list,
+      localBudget.compactChars,
+      localBudget.keepTail,
+      pinnedState,
+    );
+    if (cut > 0 || compacted) {
+      const after = messageChars(list);
+      if (condensationBreaker.record(before, after, localBudget.compactChars).trip) {
+        condensationTripped = true;
+      }
+    }
+    return compacted;
   };
   let latestPlanSteps: Array<{ title: string; status: string }> = [];
   let xmlToolRetries = 0;
@@ -1019,11 +1094,23 @@ export async function runPoolTurn(
   let consecutiveReadSteps = 0;
   let readLoopEscalated = false;
   let costGuardWarned = false;
+  let disableStrictTools = false;
   const loopTracker = new StuckLoopTracker();
   const triedModels = new Set<string>([model]);
   const usage: PoolTurnUsage = { inputTokens: 0, outputTokens: 0, costUsd: 0 };
   const maxSteps =
-    opts?.maxToolSteps ?? (depth > 0 ? 24 : opts?.goal || opts?.turbo || isOllama ? 500 : 30);
+    opts?.maxToolSteps ??
+    (isLocal
+      ? opts?.goal
+        ? 30
+        : opts?.chatOnly
+          ? 8
+          : 16
+      : depth > 0
+        ? 24
+        : opts?.goal || opts?.turbo
+          ? 500
+          : 30);
   const controller = new AbortController();
   const runState: PoolRunState = { controller, steerQueue: [], depth };
   activePools.add(runState);
@@ -1124,6 +1211,14 @@ export async function runPoolTurn(
       return {
         id: call.id,
         result: `Rejected: this turn is read-only, so ${name} is not allowed. Read and search only.`,
+        failed: true,
+      };
+    }
+    if (omitSet.has(name)) {
+      steps.push(`${name}: refused, omitted tool`);
+      return {
+        id: call.id,
+        result: `Rejected: tool "${name}" is disabled for this turn. Answer directly without calling it.`,
         failed: true,
       };
     }
@@ -1367,14 +1462,24 @@ export async function runPoolTurn(
         );
       }
       failed = result.startsWith("Edit failed:") || result.startsWith("Rejected:");
-      if (failed && result.startsWith("Edit failed:") && target && args.target) {
+      if (
+        failed &&
+        result.startsWith("Edit failed:") &&
+        !result.includes("Closest") &&
+        target &&
+        args.target
+      ) {
         result += nearestMatchHint(path.resolve(writeRoot, target), String(args.target));
       }
       if (!failed && target) {
         if (writeRepo) otherRepoEdits.add(`${writeRepo}:${target}`);
         else modifiedPaths.add(target);
+        const normTarget = target.replace(/\\/g, "/").replace(/^\.\//, "").toLowerCase();
         for (const k of seenReads) {
-          if (k.startsWith(`${target}|`)) seenReads.delete(k);
+          const kNorm = k.replace(/\\/g, "/").replace(/^\.\//, "").toLowerCase();
+          if (kNorm.startsWith(`${normTarget}|`) || kNorm.includes(`/${normTarget}|`)) {
+            seenReads.delete(k);
+          }
         }
         // The model's own edit is now the file's state, so refresh its mtime: its next edit is not called stale.
         if (!writeRepo) recordFileRead(resolve(writeRoot, target));
@@ -1409,6 +1514,21 @@ export async function runPoolTurn(
         steps.push(`propose_patch: refused, ${fileMatch.slice(0, 120)}`);
         return { id: call.id, result: patchControlWhy, failed: true };
       }
+      const patchPaths = diffLines
+        .filter((l) => l.startsWith("+++ b/"))
+        .map((l) => l.slice(6).trim())
+        .filter(Boolean);
+      for (const pp of patchPaths) {
+        const stalePatchErr = checkFileGuard(resolve(workRoot, pp), { root: workRoot });
+        if (stalePatchErr) {
+          seenReads.clear();
+          return { id: call.id, result: stalePatchErr, failed: true };
+        }
+        if (localProfileActive && !process.env.VITEST) {
+          const unreadPatch = enforceReadBeforeEdit(pp, turnReadPaths);
+          if (unreadPatch) return { id: call.id, result: unreadPatch, failed: true };
+        }
+      }
       opts?.onEvent?.({
         kind: "edit",
         name: "propose_patch",
@@ -1422,7 +1542,12 @@ export async function runPoolTurn(
       failed = result.startsWith("Patch failed:") || result.startsWith("Rejected:");
       if (!failed) {
         const applied = result.replace(/^Applied\s+/, "").split(/,\s*/);
-        for (const p of applied) if (p) modifiedPaths.add(p);
+        for (const p of applied) {
+          if (!p) continue;
+          modifiedPaths.add(p);
+          recordFileRead(resolve(workRoot, p));
+        }
+        void captureStepSnapshot(workRoot, steps.length, "propose_patch");
       }
       opts?.onEvent?.({ kind: "result", name: "propose_patch", text: result.slice(0, 300) });
       steps.push(`${name}: ${result.split("\n")[0]}`);
@@ -1557,7 +1682,21 @@ export async function runPoolTurn(
         }
       }
       const opList = Array.isArray(ops) ? (ops as AtomicFileOp[]) : [];
-      const filesSummary = [...new Set(opList.map((o) => o.path).filter(Boolean))].join(", ");
+      const opPaths = [...new Set(opList.map((o) => o.path).filter(Boolean))];
+      for (const opPath of opPaths) {
+        const ctrlWhy = unnamedControlFileReason(opPath, prompt);
+        if (ctrlWhy) return { id: call.id, result: ctrlWhy, failed: true };
+        const guardErr = checkFileGuard(resolve(workRoot, opPath), { root: workRoot });
+        if (guardErr) {
+          seenReads.clear();
+          return { id: call.id, result: guardErr, failed: true };
+        }
+        if (localProfileActive && !process.env.VITEST) {
+          const unreadWhy = enforceReadBeforeEdit(opPath, turnReadPaths);
+          if (unreadWhy) return { id: call.id, result: unreadWhy, failed: true };
+        }
+      }
+      const filesSummary = opPaths.join(", ");
       opts?.onEvent?.({
         kind: "edit",
         name: "atomic_edit",
@@ -1576,19 +1715,46 @@ export async function runPoolTurn(
       const res = await atomicCrossFileEdit(opList, workRoot);
       result = res.message;
       failed = !res.ok;
+      if (res.ok) {
+        for (const opPath of opPaths) {
+          modifiedPaths.add(opPath);
+          recordFileRead(resolve(workRoot, opPath));
+        }
+        void captureStepSnapshot(workRoot, steps.length, "atomic_edit");
+      }
       steps.push(`atomic_edit: ${res.ok ? "ok" : "rollback"}`);
     } else if (name === "ast_rewrite") {
       const astPath = String(args.path || "");
+      const astCtrlWhy = astPath ? unnamedControlFileReason(astPath, prompt) : null;
+      if (astCtrlWhy) return { id: call.id, result: astCtrlWhy, failed: true };
+      if (astPath) {
+        const astGuardErr = checkFileGuard(resolve(workRoot, astPath), { root: workRoot });
+        if (astGuardErr) {
+          seenReads.clear();
+          return { id: call.id, result: astGuardErr, failed: true };
+        }
+        if (localProfileActive && !process.env.VITEST) {
+          const unreadAst = enforceReadBeforeEdit(astPath, turnReadPaths);
+          if (unreadAst) return { id: call.id, result: unreadAst, failed: true };
+        }
+      }
+      const applyAst = String(args.apply) === "true";
       opts?.onEvent?.({ kind: "tool", name: "ast_rewrite", detail: astPath });
       result = await astRewriteTool(
         {
           path: astPath,
           callee: String(args.callee || ""),
           replacement: String(args.replacement || ""),
-          apply: String(args.apply) === "true",
+          apply: applyAst,
         },
         workRoot,
       );
+      failed = /^(?:Error|Rejected|Failed)/i.test(result);
+      if (!failed && applyAst && astPath) {
+        modifiedPaths.add(astPath);
+        recordFileRead(resolve(workRoot, astPath));
+        void captureStepSnapshot(workRoot, steps.length, "ast_rewrite");
+      }
       steps.push(`ast_rewrite: ${astPath}`);
     } else if (name === "git_helper") {
       const action = String(args.action || "conflicts") as
@@ -1897,7 +2063,7 @@ export async function runPoolTurn(
             const useWt = Boolean(t.worktree ?? parsed.worktree);
             // A worker works in the same folder as the turn that started it, unless it has its own worktree.
             const execSub = async (subCwd?: string) =>
-              runPoolTurn(subPrompt, t.model || model, {
+              runPoolTurn(subPrompt, t.model || modelRef.canonical, {
                 turbo: opts?.turbo,
                 depth: depth + 1,
                 approval: opts?.approval,
@@ -2084,19 +2250,40 @@ export async function runPoolTurn(
             compactedNode.content = `${compactedNode.content}\n\nSidecar summary:\n${sidecarNote}`;
         }
       }
+      if (condensationTripped) {
+        return {
+          text: "Stopped: local context compaction failed to shrink the prompt twice in a row. Start a fresh chat or reduce attached/workspace files.",
+          model: lastModel,
+          stopReason: "guardian_stop",
+          steps,
+          usage,
+        };
+      }
       let res!: Awaited<ReturnType<typeof callModel>>;
       try {
+        const thinkThisStep = isLocal
+          ? shouldThinkForLocalTurn({
+              budget: localBudget,
+              prompt: ask,
+              chatOnly: Boolean(opts?.chatOnly),
+              allFileToolsOmitted,
+              step,
+            })
+          : undefined;
         res = await callModel({
           base,
           key,
           model,
           messages,
-          tools,
+          tools: allFileToolsOmitted ? false : tools,
           chatOnly: opts?.chatOnly,
           scopedPrompt: prompt,
           extraTools,
           omitTools,
-          reasoningEffort: readLoopEscalated ? "high" : "medium",
+          localBudget: localBudget ?? undefined,
+          think: thinkThisStep,
+          disableStrictTools,
+          reasoningEffort: isLocal ? undefined : readLoopEscalated ? "high" : "medium",
           abortSignal: controller.signal,
           onDelta,
         });
@@ -2127,7 +2314,38 @@ export async function runPoolTurn(
         throw err;
       }
       preTokenRetriesInARow = 0;
-      if (!res.ok && res.status === 400 && tools) {
+      if (
+        !res.ok &&
+        res.status === 400 &&
+        tools &&
+        isLocal &&
+        !disableStrictTools &&
+        !outOfTokens(res.errorText)
+      ) {
+        // Graduated 400 recovery: first drop schema tightening while keeping tools active (#162).
+        disableStrictTools = true;
+        const why400 = redact(res.errorText).replace(/\s+/g, " ").slice(0, 120);
+        opts?.onEvent?.({
+          kind: "note",
+          text: `${model} rejected tightened tool schemas (400${why400 ? `: ${why400}` : ""}); retrying with standard tool definitions.`,
+        });
+        res = await callModel({
+          base,
+          key,
+          model,
+          messages,
+          tools: true,
+          chatOnly: opts?.chatOnly,
+          scopedPrompt: prompt,
+          extraTools,
+          omitTools,
+          localBudget: localBudget ?? undefined,
+          disableStrictTools: true,
+          abortSignal: controller.signal,
+          onDelta,
+        });
+      }
+      if (!res.ok && res.status === 400 && tools && !outOfTokens(res.errorText)) {
         tools = false;
         res = await callModel({
           base,
@@ -2135,6 +2353,11 @@ export async function runPoolTurn(
           model,
           messages,
           tools: false,
+          chatOnly: opts?.chatOnly,
+          scopedPrompt: prompt,
+          extraTools,
+          omitTools,
+          localBudget: localBudget ?? undefined,
           abortSignal: controller.signal,
           onDelta,
         });
@@ -2147,10 +2370,13 @@ export async function runPoolTurn(
           key,
           model,
           messages,
-          tools: true,
+          tools,
           chatOnly: opts?.chatOnly,
+          scopedPrompt: prompt,
           extraTools,
           omitTools,
+          localBudget: localBudget ?? undefined,
+          disableStrictTools,
           abortSignal: controller.signal,
           onDelta,
         });
@@ -2159,32 +2385,45 @@ export async function runPoolTurn(
         // The body is kept longer than the message shows, so the thread and the log can show what the proxy said.
         const body = redact(res.errorText).slice(0, 600);
         const detail = body.slice(0, 240);
-        // Local Ollama models have no spend/quota limits; if context length is exceeded, trim older history and retry.
-        if (isOllama && outOfTokens(detail) && messages.length > 2) {
-          const sys = messages[0]?.role === "system" ? [messages[0]] : [];
-          const tail = messages.slice(Math.max(sys.length, messages.length - 4));
-          if (sys.length + tail.length < messages.length) {
-            messages.length = 0;
-            messages.push(...sys, ...tail);
+        // Local models have no spend/quota limits; if context length is exceeded, first elide oversized
+        // tool results (handles short 1-2 giant-read turns too!), then trim older history preserving task & tool pairs.
+        if (isLocal && outOfTokens(detail) && xmlToolRetries < 2) {
+          const elided = elideOldToolResults(
+            messages as Parameters<typeof elideOldToolResults>[0],
+            {
+              triggerChars: 0,
+              targetChars: Math.max(2_000, Math.floor((localBudget?.targetChars ?? 8_000) * 0.5)),
+              keepRecent: 0,
+              keepChars: 600,
+            },
+          );
+          const trimmed =
+            elided === 0 &&
+            safeTrimForOverflow(messages as Parameters<typeof safeTrimForOverflow>[0], 4);
+          if (elided > 0 || trimmed) {
+            xmlToolRetries += 1;
+            seenReads.clear();
             opts?.onEvent?.({
               kind: "note",
-              text: `${model} context window full; trimmed older history and continuing locally.`,
+              text: `${model} context window full; ${elided > 0 ? `shortened ${elided} oversized tool result(s)` : "trimmed older history"} safely and continuing locally.`,
             });
             step -= 1;
             continue;
           }
         }
-        // Ollama's server-side XML tool parser can return 502 when a local model emits malformed <function>/<parameter> tags.
+        // Ollama's server-side XML tool parser can return 400/500/502 when a local model emits malformed <function>/<parameter> tags.
         if (
           isOllama &&
-          res.status === 502 &&
-          /xml syntax error|element <function>|<\/parameter>|tool/i.test(body) &&
+          (res.status === 400 || res.status === 500 || res.status === 502) &&
+          /xml syntax error|element <function>|<\/parameter>|invalid.*tool|tool.*parse/i.test(
+            body,
+          ) &&
           xmlToolRetries < 2
         ) {
           xmlToolRetries += 1;
           opts?.onEvent?.({
             kind: "note",
-            text: `${model} emitted malformed tool-call XML (502); retrying cleanly.`,
+            text: `${model} emitted malformed tool-call XML (${res.status}); retrying cleanly.`,
           });
           messages.push({
             role: "user",
@@ -2194,12 +2433,14 @@ export async function runPoolTurn(
           step -= 1;
           continue;
         }
-        const message = `LiteLLM pool error (${res.status}): ${detail}`;
-        const quota = isOllama ? null : classifyQuotaText(detail, String(res.status));
+        const message = isLocal
+          ? `Local ${modelRef.provider} error (${res.status}): ${detail}`
+          : `LiteLLM pool error (${res.status}): ${detail}`;
+        const quota = isLocal ? null : classifyQuotaText(detail, String(res.status));
         if (quota) throw new QuotaLimitError(quota.kind, message, steps.length, quota.retryAt);
         throw new PoolHttpError(res.status, message, body);
       }
-      const stepCost = isOllama ? 0 : res.costUsd > 0 ? res.costUsd : 0;
+      const stepCost = isLocal ? 0 : res.costUsd > 0 ? res.costUsd : 0;
       recordSpend({
         usd: stepCost,
         tokens: res.inputTokens + res.outputTokens,
@@ -2227,6 +2468,12 @@ export async function runPoolTurn(
           replyContent = parsed.stripped;
         }
       }
+      if (!calls.length && res.reasoningContent) {
+        const parsedReasoning = parseTextToolCalls(res.reasoningContent);
+        if (parsedReasoning.calls.length) {
+          calls = parsedReasoning.calls;
+        }
+      }
       if (!calls.length) {
         const goalTurn = Boolean(opts?.goal) && !opts?.chatOnly;
         const verifyBudget = goalTurn ? GOAL_VERIFY_ROUNDS : 1;
@@ -2244,6 +2491,7 @@ export async function runPoolTurn(
           turbo: Boolean(opts?.turbo),
           goal: Boolean(opts?.goal),
           readOnly: Boolean(opts?.readOnly),
+          noFileTools: allFileToolsOmitted,
           skipCompletionCheck: Boolean(process.env.VITEST),
           steerPendingCount: runState.steerQueue.length,
           steps,
@@ -2282,24 +2530,22 @@ export async function runPoolTurn(
           const reason = res.finishReason || "none reported";
           const isNormalStop = res.finishReason === "stop";
           const reasoningFallback = res.reasoningContent?.trim() || lastReasoningFallback;
-          if (reason === "length" && !isOllama) {
+          if (reason === "length" && !isLocal) {
             const detail = `Model ${lastModel} returned no reply text (finish_reason: ${reason}${res.usageMissing ? ", no usage reported" : ""}).`;
             throw new QuotaLimitError("tokens", detail, steps.length);
           }
-          const maxEmptyNudges = isOllama ? 2 : 1;
+          const maxEmptyNudges = isLocal ? 2 : 1;
           if (
             emptyReplyNudges < maxEmptyNudges &&
             step < maxSteps - 1 &&
-            (isNormalStop || isOllama) &&
+            (isNormalStop || isLocal) &&
             (reasoningFallback || steps.length > 0 || reason === "length")
           ) {
             emptyReplyNudges += 1;
             if (reasoningFallback) lastReasoningFallback = reasoningFallback;
-            if (isOllama && reason === "length" && messages.length > 3) {
-              const sys = messages[0]?.role === "system" ? [messages[0]] : [];
-              const tail = messages.slice(Math.max(sys.length, messages.length - 2));
-              messages.length = 0;
-              messages.push(...sys, ...tail);
+            if (isLocal && reason === "length") {
+              safeTrimForOverflow(messages as Parameters<typeof safeTrimForOverflow>[0], 4);
+              seenReads.clear();
             }
             opts?.onEvent?.({
               kind: "note",
@@ -2308,13 +2554,13 @@ export async function runPoolTurn(
             messages.push({
               role: "user",
               content:
-                isOllama && reason === "length"
+                isLocal && reason === "length"
                   ? "Your previous turn hit the output length limit before producing a visible reply. Continue any unfinished work (or call tools now), and output a concise plain-text summary once all requested items are done."
                   : "Your previous turn produced no visible reply text (only internal reasoning or an empty stop). Continue any unfinished work or output your final response directly as normal assistant message text.",
             });
             continue;
           }
-          if ((isNormalStop || isOllama) && reasoningFallback) {
+          if ((isNormalStop || isLocal) && reasoningFallback) {
             replyBody = reasoningFallback;
             opts?.onEvent?.({
               kind: "note",
@@ -2399,15 +2645,10 @@ export async function runPoolTurn(
       for (const c of calls) {
         const fn = c.function?.name || "";
         if (fn === "edit_file" || fn === "write_file") {
-          try {
-            const p = String(
-              (JSON.parse(c.function?.arguments || "{}") as { path?: string }).path || "",
-            );
-            if (!p || seenWritePaths.has(p)) distinctWrites = false;
-            seenWritePaths.add(p);
-          } catch {
-            distinctWrites = false;
-          }
+          const parsed = repairToolCallArguments(c.function?.arguments || "");
+          const p = String(parsed.path || "");
+          if (!p || seenWritePaths.has(p)) distinctWrites = false;
+          seenWritePaths.add(p);
         }
       }
       const allParallel =
@@ -2436,55 +2677,106 @@ export async function runPoolTurn(
           heldFor,
         };
       }
-      // The evidence ledger: what each call changed or ran, in call order. The final report is checked against it.
+      // The evidence ledger: what each call changed or ran, using repaired args as single source of truth.
       outcomes.forEach((o, idx) => {
         const call = calls[idx];
         if (!call) return;
+        const repairedArgs = repairToolCallArguments(call.function?.arguments || "");
         for (const entry of ledgerEntries(
           guardLedger.length + 1,
           call.function?.name || "",
           call.function?.arguments,
           o,
+          repairedArgs,
         )) {
           guardLedger.push(entry);
         }
       });
-      // After the ledger, so the ledger reads the raw output. A call that fails the same way REPEAT_LIMIT times ends the
-      // run here: the model is not called again, and the reply is the report.
-      let repeatStop: { name: string; repeats: number; last: string } | undefined;
+      // After the ledger, so the ledger reads the raw output. Check 5-class StuckDetector & repeated failures.
+      let repeatStop:
+        { name: string; repeats: number; last: string; stuckKind?: string | undefined } | undefined;
       for (let idx = 0; idx < outcomes.length; idx += 1) {
         const o = outcomes[idx]!;
         const call = calls[idx];
         if (!call) continue;
         const name = call.function?.name || "";
         const raw = o.result;
+        const repairedArgs = repairToolCallArguments(call.function?.arguments || "");
+        if (!o.failed && FILE_MUTATING_TOOLS.has(name)) {
+          resetCommandRepeatsAfterEdit(repeatCounts);
+        }
+        const isCmdTool = name === "propose_command" || name === "shell_session";
+        if (isCmdTool && !o.failed) {
+          resetCommandRepeatsAfterEdit(repeatCounts);
+        }
         const repeat = repeatedFailure(
           repeatCounts,
           name,
           call.function?.arguments,
           o.failed === true,
+          repairedArgs,
         );
-        o.result += repeat.note;
-        if (repeat.stop && !repeatStop) repeatStop = { name, repeats: repeat.repeats, last: raw };
+        const cmdErrRepeat = isCmdTool
+          ? repeatedCommandError(
+              commandErrorCounts,
+              name,
+              call.function?.arguments,
+              raw,
+              o.failed === true,
+              repairedArgs,
+            )
+          : { note: "", stop: false, repeats: 0 };
+        o.result += repeat.note || cmdErrRepeat.note;
+        const stopRep = cmdErrRepeat.stop ? cmdErrRepeat : repeat;
+        if (stopRep.stop && !repeatStop) {
+          repeatStop = { name, repeats: stopRep.repeats, last: raw };
+        }
+        const stuck = stuckDetector.recordAction(
+          name,
+          call.function?.arguments,
+          raw,
+          o.failed === true,
+          repairedArgs,
+        );
+        if (stuck.stuck && !repeatStop) {
+          repeatStop = {
+            name,
+            repeats: 3,
+            last: stuck.reason || raw,
+            stuckKind: stuck.kind,
+          };
+        }
       }
       if (repeatStop) {
         return {
-          text: `Stopped: ${repeatStop.name} failed ${repeatStop.repeats} times with the same input, so Iris ended the run. Last result: ${repeatStop.last.slice(0, 300)}`,
+          text: repeatStop.stuckKind
+            ? `Stopped: ${repeatStop.name} (${repeatStop.stuckKind}) hit the loop guard, so Iris ended the run. Last result: ${repeatStop.last.slice(0, 300)}`
+            : `Stopped: ${repeatStop.name} failed ${repeatStop.repeats} times with the same input, so Iris ended the run. Last result: ${repeatStop.last.slice(0, 300)}`,
           model: lastModel,
           stopReason: "guardian_stop",
           steps,
           usage,
         };
       }
-      if (opts?.chatOnly && step >= 3 && modifiedPaths.size === 0 && otherRepoEdits.size === 0) {
+      const asksToWriteFile =
+        /\b(save|write|create|update|edit|modify|spreadsheet|xlsx|xls|csv|json|pdf|report|chart|file)\b/i.test(
+          ask,
+        );
+      if (
+        opts?.chatOnly &&
+        asksToWriteFile &&
+        step >= 3 &&
+        modifiedPaths.size === 0 &&
+        otherRepoEdits.size === 0
+      ) {
         messages.push(
           ...outcomes.map((o, idx) => ({
             role: "tool" as const,
             tool_call_id: o.id,
             content:
               idx === outcomes.length - 1
-                ? `${o.result}\n\n[System: You have used ${step + 1} steps researching. Now IMMEDIATELY write/update the local file (write_file, edit_file, or propose_command) before replying.]`
-                : o.result,
+                ? `${compressToolOutput(calls[idx]?.function?.name || "", o.result, 12_000)}\n\n[System: You have used ${step + 1} steps researching. Now write/update the requested local file (write_file, edit_file, or propose_command) before replying.]`
+                : compressToolOutput(calls[idx]?.function?.name || "", o.result, 12_000),
           })),
         );
         continue;
@@ -2544,7 +2836,7 @@ export async function runPoolTurn(
             triedModels.add(stronger);
             consecutiveFailures = 0;
           }
-          if (loopCheck.repeatCount >= 5 && firstErr) {
+          if (loopCheck.repeatCount >= (isLocal ? 3 : 5) && firstErr) {
             tools = false;
             opts?.onEvent?.({
               kind: "note",
@@ -2623,7 +2915,7 @@ export async function runPoolTurn(
       }
       const defaultTurnCap = opts?.goal ? 100 : opts?.turbo ? 50 : 10;
       const turnCapUsd = opts?.maxTurnCostUsd ?? defaultTurnCap;
-      if (!isOllama && !opts?.chatOnly && usage.costUsd >= turnCapUsd) {
+      if (!isLocal && !opts?.chatOnly && usage.costUsd >= turnCapUsd) {
         opts?.onEvent?.({
           kind: "note",
           text: `Stopped at $${usage.costUsd.toFixed(2)} per-turn spend guard (cap $${turnCapUsd.toFixed(2)}) to prevent runaway token burn.`,
@@ -2636,7 +2928,7 @@ export async function runPoolTurn(
         break;
       }
       const warnUsd = Math.max(1.25, turnCapUsd * 0.7);
-      if (!isOllama && !opts?.chatOnly && !costGuardWarned && usage.costUsd >= warnUsd) {
+      if (!isLocal && !opts?.chatOnly && !costGuardWarned && usage.costUsd >= warnUsd) {
         costGuardWarned = true;
         messages.push({
           role: "user",

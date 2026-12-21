@@ -5,7 +5,8 @@
  * and an optional live model-rung coding smoke when `--rung <id>` is supplied.
  */
 
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runPoolTurn } from "../../pool-runtime.js";
@@ -42,13 +43,32 @@ async function runLiveRungProbe(rungModel: string): Promise<{
       rungModel,
       { cwd: dir, turbo: true, skipRepoContext: true },
     );
+    const fixedText = readFileSync(join(dir, "math.js"), "utf8");
+    let checkOk = false;
+    try {
+      const checkOut = execFileSync(
+        process.execPath,
+        [
+          "--input-type=module",
+          "-e",
+          "import { double } from './math.js'; if (double(7) !== 14 || double(-3) !== -6) process.exit(1); console.log('OK');",
+        ],
+        { cwd: dir, encoding: "utf8", windowsHide: true, timeout: 5_000 },
+      );
+      checkOk = checkOut.trim() === "OK";
+    } catch {
+      checkOk = false;
+    }
+    const ok = out.stopReason === "end_turn" && checkOk;
     return {
       rung: rungModel,
-      ok: out.stopReason === "end_turn",
+      ok,
       latencyMs: Date.now() - t0,
       costUsd: out.usage.costUsd,
       steps: out.steps.length,
-      detail: out.text.slice(0, 140),
+      detail: checkOk
+        ? out.text.slice(0, 140)
+        : `FAILED verification (stop=${out.stopReason}): math.js=${fixedText.trim().slice(0, 80)}`,
     };
   } catch (err) {
     return {

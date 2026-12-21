@@ -48,6 +48,7 @@ export type PreBodyStageContext = {
   turbo: boolean;
   goal: boolean;
   readOnly: boolean;
+  noFileTools?: boolean | undefined;
   skipCompletionCheck: boolean;
   steerPendingCount: number;
   steps: readonly string[];

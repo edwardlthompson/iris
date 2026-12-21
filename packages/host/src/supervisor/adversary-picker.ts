@@ -5,6 +5,7 @@
  * distinct-family fast Flash / second local Ollama model.
  */
 
+import { isLocalModelId } from "../local-model-ref.js";
 import { canonicalModelKey } from "../benchmark-ladder.js";
 import jevSnapshot from "./jev-capabilities.json" with { type: "json" };
 
@@ -56,7 +57,7 @@ export function modelFamilyOf(modelId: string): string {
 function fastRankScore(modelId: string, distinctFamily: boolean): number {
   const lower = modelId.toLowerCase();
   let score = distinctFamily ? 100 : 20;
-  if (lower.startsWith("ollama/")) score -= 15;
+  if (isLocalModelId(lower)) score -= 15;
   if (/flash|mini|haiku|nano|fast|turbo|small/i.test(lower)) score += 30;
   if (/opus|max|pro-preview|xhigh/i.test(lower)) score -= 40;
   return score;
@@ -123,7 +124,7 @@ export function pickAdversaryReviewer(opts: {
   });
 
   for (const cand of ranked) {
-    const kind: "ollama" | "pool" = cand.toLowerCase().startsWith("ollama/") ? "ollama" : "pool";
+    const kind: "ollama" | "pool" = isLocalModelId(cand) ? "ollama" : "pool";
     const est = estimateReviewCostUsd(kind, cand);
     if (spent + est <= budget) {
       return {

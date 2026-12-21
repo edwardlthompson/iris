@@ -34,6 +34,14 @@ function scorePromptHeuristic(state: string, prompt: string): number {
 function noulHeuristic(state: string, prompt: string): number {
   const s = state.toLowerCase();
   const p = prompt.toLowerCase();
+  // Check progress/stall BEFORE `edit` substring so prompts mentioning "failing edits" don't hit is_edit_prompt (0.18).
+  if (p.includes("making_progress") || p.includes("forward progress")) {
+    const zeroEditsStalled =
+      /modified files so far:\s*0\b/.test(s) &&
+      /consecutive read-only steps:\s*(?:[6-9]|\d{2})\b/.test(s);
+    const repeatFail = /\b(repeated error|consecutive fail|stalled)\b/.test(s);
+    return zeroEditsStalled || repeatFail ? 0.2 : 0.85;
+  }
   if (p.includes("edit") || p.includes("modify")) {
     return /\b(fix|add|implement|edit|update|create|refactor|remove|delete|write|wire|restore|upgrade)\b/.test(
       s,
@@ -62,11 +70,6 @@ function noulHeuristic(state: string, prompt: string): number {
     return /\b(todo|remaining work|next steps:|not yet implemented|left as an exercise)\b/.test(s)
       ? 0.85
       : 0.1;
-  }
-  if (p.includes("making_progress")) {
-    return /\b(repeated error|consecutive fail|0 files changed after 6 steps|stalled)\b/.test(s)
-      ? 0.2
-      : 0.85;
   }
   return /\b(pass|ok|verified|present|met|complete)\b/.test(s) &&
     !/\b(fail|missing|broken|blank)\b/.test(s)
@@ -153,7 +156,7 @@ export function evaluateSystemOneDeterministic(
         confidence: 0.68,
       };
     } else if (q.type === "noul") {
-      const probability = noulHeuristic(req.state, q.prompt);
+      const probability = noulHeuristic(req.state, `${q.id} ${q.prompt}`);
       answers[q.id] = { id: q.id, type: "noul", probability, value: probability >= 0.5 };
     } else {
       answers[q.id] = { id: q.id, type: "box", present: false, bounds: null };

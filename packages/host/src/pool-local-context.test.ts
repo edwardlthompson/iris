@@ -70,9 +70,9 @@ describe("ollamaWindowTokens", () => {
     expect(await ollamaWindowTokens(base, "qwen3.5:27b")).toBe(65_536);
   });
 
-  it("assumes 32K when the model is not loaded yet", async () => {
+  it("assumes conservative 16K default when the model is not loaded yet", async () => {
     expect(await ollamaWindowTokens(base, "qwen3.5:27b")).toBe(DEFAULT_OLLAMA_WINDOW_TOKENS);
-    expect(DEFAULT_OLLAMA_WINDOW_TOKENS).toBe(32_768);
+    expect(DEFAULT_OLLAMA_WINDOW_TOKENS).toBe(16_384);
   });
 
   it("remembers the last window it saw after the model is unloaded", async () => {

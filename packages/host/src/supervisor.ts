@@ -35,7 +35,7 @@ export class Supervisor {
     if (this.#children.size >= this.config.maxConcurrent) {
       throw new Error(`maxConcurrent ${this.config.maxConcurrent} reached`);
     }
-    const proc = spawn(command, args, { stdio: "ignore" });
+    const proc = spawn(command, args, { stdio: "ignore", windowsHide: true });
     const now = Date.now();
     const child: ManagedChild = { id, proc, startedAt: now, lastActiveAt: now };
     this.#children.set(id, child);

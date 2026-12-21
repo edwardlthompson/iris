@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { REPEAT_LIMIT, repeatedFailure, repeatedFailureNote } from "./pool-guard-repeat.js";
+import {
+  REPEAT_LIMIT,
+  repeatedCommandError,
+  repeatedFailure,
+  repeatedFailureNote,
+  resetCommandRepeatsAfterEdit,
+} from "./pool-guard-repeat.js";
 
 describe("repeatedFailureNote", () => {
   it("says nothing for the first and second identical failure", () => {
@@ -59,5 +65,68 @@ describe("repeatedFailure stops the run at the limit", () => {
     repeatedFailure(counts, "edit_file", '{"path":"a.kt"}', true);
     repeatedFailure(counts, "edit_file", '{"path":"a.kt"}', true);
     expect(repeatedFailure(counts, "edit_file", '{"path":"b.kt"}', true).stop).toBe(false);
+  });
+});
+
+describe("edit-test-fix command repeat guard", () => {
+  it("resets command repeat counts after a successful file edit, allowing progress across different errors", () => {
+    const counts = new Map<string, number>();
+    const errCounts = new Map<string, number>();
+    const cmd = '{"command":"node test.mjs"}';
+    expect(repeatedFailure(counts, "propose_command", cmd, true).stop).toBe(false);
+    expect(
+      repeatedCommandError(errCounts, "propose_command", cmd, "AssertionError: A", true).stop,
+    ).toBe(false);
+    resetCommandRepeatsAfterEdit(counts);
+    expect(repeatedFailure(counts, "propose_command", cmd, true).stop).toBe(false);
+    expect(
+      repeatedCommandError(errCounts, "propose_command", cmd, "AssertionError: B", true).stop,
+    ).toBe(false);
+    resetCommandRepeatsAfterEdit(counts);
+    expect(repeatedFailure(counts, "propose_command", cmd, true).stop).toBe(false);
+    expect(
+      repeatedCommandError(errCounts, "propose_command", cmd, "AssertionError: C", true).stop,
+    ).toBe(false);
+  });
+
+  it("still stops after 3 identical command errors even with edits in between", () => {
+    const errCounts = new Map<string, number>();
+    const cmd = '{"command":"node test.mjs"}';
+    expect(
+      repeatedCommandError(
+        errCounts,
+        "propose_command",
+        cmd,
+        "src/events.ts:12:5 TS2532 undefined",
+        true,
+      ).stop,
+    ).toBe(false);
+    expect(
+      repeatedCommandError(
+        errCounts,
+        "propose_command",
+        cmd,
+        "src/events.ts:14:5 TS2532 undefined",
+        true,
+      ).stop,
+    ).toBe(false);
+    expect(
+      repeatedCommandError(
+        errCounts,
+        "propose_command",
+        cmd,
+        "src/events.ts:14:5 TS2532 undefined",
+        true,
+      ).stop,
+    ).toBe(true);
+  });
+
+  it("clears command error counts on success", () => {
+    const errCounts = new Map<string, number>();
+    const cmd = '{"command":"node test.mjs"}';
+    repeatedCommandError(errCounts, "propose_command", cmd, "boom", true);
+    repeatedCommandError(errCounts, "propose_command", cmd, "boom", true);
+    expect(repeatedCommandError(errCounts, "propose_command", cmd, "ok", false).stop).toBe(false);
+    expect(repeatedCommandError(errCounts, "propose_command", cmd, "boom", true).stop).toBe(false);
   });
 });

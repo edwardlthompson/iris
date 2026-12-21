@@ -13,6 +13,7 @@ function hasCli(cmd: string): boolean {
     execFileSync(process.platform === "win32" ? "where.exe" : "which", [cmd], {
       stdio: "ignore",
       timeout: 2_500,
+      windowsHide: true,
     });
     return true;
   } catch {

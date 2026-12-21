@@ -62,6 +62,30 @@ async function turn(
     let raw = "";
     req.on("data", (c) => (raw += c));
     req.on("end", () => {
+      if (req.url === "/api/chat") {
+        bodies.push(JSON.parse(raw) as Body);
+        const r = reply(call);
+        call += 1;
+        const message = r.tool
+          ? {
+              tool_calls: [
+                { id: `c${call}`, function: { name: r.tool.name, arguments: r.tool.args } },
+              ],
+            }
+          : { content: r.content ?? "" };
+        res.writeHead(200, { "content-type": "application/x-ndjson" });
+        res.end(
+          `${JSON.stringify({
+            model: "qwen3.5:27b",
+            message,
+            done: true,
+            done_reason: r.tool ? "tool_calls" : "stop",
+            prompt_eval_count: 100,
+            eval_count: 10,
+          })}\n`,
+        );
+        return;
+      }
       if (req.url !== "/v1/chat/completions") {
         res.writeHead(404);
         res.end();

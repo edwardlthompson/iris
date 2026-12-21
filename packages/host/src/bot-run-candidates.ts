@@ -8,6 +8,7 @@ import {
   tierCandidates,
 } from "./bot-router.js";
 import { filterLocalModels } from "./bot-multimodel.js";
+import { isLocalModelId, canonicalLocalModelId } from "./local-model-ref.js";
 import { isProviderHeld, providerOf } from "./bot-provider-holds.js";
 import { DEFAULT_REPLY_TIER, type Tier } from "./tier-shift.js";
 import type { BotTurnOpts, BotTurnResult } from "./bot-run-types.js";
@@ -55,7 +56,9 @@ export function modelCandidates(
     .filter((id) => !top.includes(id))
     .slice(0, 2);
   const local = filterLocalModels(avail)
-    .map((id) => (id.startsWith("pool:") ? id : `pool:${id}`))
+    .map((id) =>
+      isLocalModelId(id) ? canonicalLocalModelId(id) : id.startsWith("pool:") ? id : `pool:${id}`,
+    )
     .find((id) => providerLive(id) && !isModelSkipped(bot.id, id, now));
   const last = providerLive(VENICE_LAST_RESORT) ? [VENICE_LAST_RESORT] : [];
   return [...new Set([...top, ...spread, ...last, ...(local ? [local] : [])])];

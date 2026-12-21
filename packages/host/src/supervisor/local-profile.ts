@@ -8,23 +8,22 @@
  */
 
 import { canonicalModelKey } from "../benchmark-ladder.js";
+import { isLocalModelId } from "../local-model-ref.js";
 import { extractRequirementsChecklist } from "./requirements.js";
 
 export const LOCAL_MAX_TEMPERATURE = 0.2;
 export const DEFAULT_LOCAL_TEMPERATURE = 0.15;
 
-const SMALL_PARAM_RE = /(?:^|[-_/:])(?:[1-9]|1[0-9]|2[0-9]|3[0-2])b\b/i;
+const SMALL_PARAM_RE = /(?:^|[-_/:])(?:0\.5|1\.5|[1-9]|1[0-9]|2[0-9]|3[0-9])b(?:$|[-_/:a-z0-9])/i;
 
 export function isSmallOrLocalModel(modelId: string): boolean {
   const lower = String(modelId || "")
     .trim()
     .toLowerCase();
   if (!lower) return false;
-  if (lower.startsWith("ollama/") || lower.startsWith("lmstudio/") || lower.startsWith("local/")) {
-    return true;
-  }
+  if (isLocalModelId(lower)) return true;
   if (SMALL_PARAM_RE.test(lower)) return true;
-  return /\b(?:nano|micro|flash-lite|haiku-3|qwen2\.5-coder-7b)\b/i.test(lower);
+  return /\b(?:nano|micro|flash-lite|haiku-3|qwen2\.5-coder-7b|devstral-small)\b/i.test(lower);
 }
 
 /** Clamp sampling temperature for local/small coding turns to `<= 0.2`. */
@@ -44,7 +43,7 @@ function normRelPath(p: string): string {
     .toLowerCase();
 }
 
-/** Hard per-turn read-before-edit gate for local/small models. */
+/** Hard per-turn read-before-edit gate for local/small models (full normalized relative path). */
 export function enforceReadBeforeEdit(
   targetRelPath: string,
   readPathsThisTurn: ReadonlySet<string>,
@@ -52,33 +51,72 @@ export function enforceReadBeforeEdit(
   const norm = normRelPath(targetRelPath);
   if (!norm) return null;
   if (readPathsThisTurn.has(norm)) return null;
-  const base = norm.split("/").pop() ?? norm;
-  for (const r of readPathsThisTurn) {
-    if (r === norm || r.endsWith(`/${norm}`) || (base.length >= 5 && r.endsWith(`/${base}`))) {
+  for (const raw of readPathsThisTurn) {
+    const r = normRelPath(raw);
+    if (r === norm || r.endsWith(`/${norm}`) || norm.endsWith(`/${r}`)) {
       return null;
     }
   }
   return `Rejected (read-before-edit): Call read_file on "${targetRelPath}" in this turn before calling edit_file so your target snippet matches the exact lines on disk.`;
 }
 
-/** Attach strict JSON-schema constraints (`strict: true`, `additionalProperties: false`) for Ollama tool calls. */
-export function buildOllamaStrictTools(tools: readonly unknown[]): unknown[] {
+function tightenObjectSchema(schema: unknown): unknown {
+  if (!schema || typeof schema !== "object" || Array.isArray(schema)) return schema;
+  const obj = schema as Record<string, unknown>;
+  const out: Record<string, unknown> = { ...obj };
+  if (out.properties && typeof out.properties === "object" && !Array.isArray(out.properties)) {
+    const nextProps: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(out.properties as Record<string, unknown>)) {
+      nextProps[k] = tightenObjectSchema(v);
+    }
+    out.properties = nextProps;
+    // Only lock down closed objects (don't reject arbitrary JSON bags like mcp_call.arguments).
+    if (out.additionalProperties === undefined) {
+      out.additionalProperties = false;
+    }
+  }
+  if (out.items) {
+    out.items = tightenObjectSchema(out.items);
+  }
+  for (const key of ["anyOf", "oneOf", "allOf"] as const) {
+    if (Array.isArray(out[key])) {
+      out[key] = (out[key] as unknown[]).map((entry) => tightenObjectSchema(entry));
+    }
+  }
+  return out;
+}
+
+/**
+ * Recursively tightens object schemas (`additionalProperties: false` on closed objects and nested
+ * items) for local models without falsely marking optional parameters required via `strict: true`.
+ */
+export function buildOllamaStrictTools(
+  tools: readonly unknown[],
+  opts: { markStrict?: boolean } = {},
+): unknown[] {
   return tools.map((raw) => {
     if (!raw || typeof raw !== "object") return raw;
     const t = raw as { type?: string; function?: Record<string, unknown> };
     if (!t.function || typeof t.function !== "object") return raw;
     const params =
       t.function.parameters && typeof t.function.parameters === "object"
-        ? { ...(t.function.parameters as Record<string, unknown>), additionalProperties: false }
+        ? tightenObjectSchema(t.function.parameters)
         : { type: "object", properties: {}, additionalProperties: false };
-    return {
-      ...t,
-      function: {
-        ...t.function,
-        strict: true,
-        parameters: params,
-      },
+    const fn: Record<string, unknown> = {
+      ...t.function,
+      parameters: params,
     };
+    const pObj = params as { properties?: Record<string, unknown>; required?: string[] };
+    const propKeys = Object.keys(pObj.properties ?? {});
+    const reqKeys = Array.isArray(pObj.required) ? pObj.required : [];
+    // Only set `strict: true` when explicitly requested AND there are no optional properties to reject.
+    const allRequired = propKeys.every((k) => reqKeys.includes(k));
+    if (opts.markStrict && allRequired) {
+      fn.strict = true;
+    } else if ("strict" in fn) {
+      delete fn.strict;
+    }
+    return { ...t, function: fn };
   });
 }
 
@@ -93,8 +131,8 @@ export function pickDistinctPlannerModel(
     return Boolean(k) && k !== workerKey;
   });
   if (candidates.length === 0) return null;
-  // Prefer cloud/mid-tier model first when available, otherwise a distinct local Ollama model.
-  const nonLocal = candidates.find((m) => !m.toLowerCase().startsWith("ollama/"));
+  // Prefer cloud/mid-tier model first when available, otherwise a distinct local model.
+  const nonLocal = candidates.find((m) => !isLocalModelId(m));
   return nonLocal ?? candidates[0] ?? null;
 }
 

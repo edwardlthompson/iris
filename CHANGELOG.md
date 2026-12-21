@@ -18,6 +18,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 * README refreshed for bots, bot connectors, routines, browser tools, Cloud Mode, desktop dictation, app updates and crash reports, with a Status row for each.
 
+## [1.5.1](https://github.com/edwardlthompson/iris/compare/v1.5.0...v1.5.1) (2026-12-21)
+
+### Added
+
+* **local-agent:** Dynamic hardware-aware Ollama budgeter (`local-hardware-budget.ts`) adapting across NVIDIA, AMD, Apple Silicon, Windows CIM, and CPU-only hosts; native `/api/chat` NDJSON streaming (`ollama-native.ts`); canonical `ollama:` model refs (`local-model-ref.ts`); hashline edit helpers (`pool-hashline.ts`); compact local system prompts (`pool-local-prompt.ts`); 5-class `StuckDetector`; and `pnpm eval:local` + 17 Tier 0 local trap tests (`#158`–`#167`).
+* **watchdog:** Added `WD-1` watchdog rule (`AGENTS.md`), `packaging/windows/install-host-watch.ps1`, and GUI-subsystem `packaging/windows/launch-hidden.vbs` so `Iris host watch` and LiteLLM stay headless and keep host/desktop alive.
+
+### Fixed
+
+* **windows-popups:** Eliminated flashing console windows by removing `shell: process.platform === "win32"` from `git` calls in `live-edit.ts` and `workspace-file.ts`, bypassing `cursor-agent\agent.cmd` in `cli-setup-probe.ts` and `exec-cli-safe.ts` to invoke `.ps1` targets directly with `-WindowStyle Hidden`, and adding `windowsHide: true` across host subprocesses.
+* **local-reliability:** Enforced `omitTools` at tool-execution time, added capability-driven `shouldThinkForLocalTurn()` with higher `effectiveNumPredict` (up to `3072`) for thinking-mode reasoning turns, prevented `chat_only_zero_tool` from derailing pure writing/JSON/negative/`noFileTools` prompts (`noFileTools` flag), and fixed `repeatedFailure()` in `pool-guard-repeat.ts` (`resetCommandRepeatsAfterEdit()` + `repeatedCommandError()`) so edit-test-fix loops are not killed mid-progress.
+
 ## [1.5.0](https://github.com/edwardlthompson/iris/compare/v1.4.0...v1.5.0) (2026-12-21)
 
 ### Added

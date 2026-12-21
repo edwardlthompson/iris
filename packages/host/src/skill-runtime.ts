@@ -81,6 +81,7 @@ function binaryAvailable(bin: string): boolean {
     execFileSync(process.platform === "win32" ? "where.exe" : "which", [clean], {
       stdio: "ignore",
       timeout: 3_000,
+      windowsHide: true,
     });
     return true;
   } catch {

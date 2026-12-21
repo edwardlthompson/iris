@@ -294,7 +294,6 @@ import {
   type CustomCodeMode,
 } from "./p2-session-modes.js";
 import {
-  buildAudioGenSpec,
   buildCreativeUpscalePayload,
   buildVideoMotionConfig,
   detectTypographyRoute,
@@ -1614,7 +1613,9 @@ export function createControlHandler(deps: ControlDeps) {
         saveEncryptedLegKey(envVar, apiKey);
         steps.push(`Saved ${envVar} encrypted at rest (no setx command-line exposure)`);
       } catch (err) {
-        steps.push(`Could not persist encrypted key: ${err instanceof Error ? err.message : String(err)}`);
+        steps.push(
+          `Could not persist encrypted key: ${err instanceof Error ? err.message : String(err)}`,
+        );
       }
       send(ws, { type: "venice_setup_result", ok: true, modelCount: 0, steps });
       return;

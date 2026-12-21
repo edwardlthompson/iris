@@ -1127,6 +1127,7 @@ export async function handleBotExtraMessage(
           spawn("explorer.exe", ["/select,", target], {
             detached: true,
             stdio: "ignore",
+            windowsHide: true,
           }).unref();
         } else if (process.platform === "darwin") {
           spawn("open", ["-R", target], { detached: true, stdio: "ignore" }).unref();

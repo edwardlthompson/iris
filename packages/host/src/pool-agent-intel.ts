@@ -61,9 +61,11 @@ export function evaluateTurnCompletion(opts: {
   return { action: "accept" };
 }
 
+import { normalizeErrorFingerprint } from "./pool-guard-repeat.js";
+
 /**
- * Stuck-loop detector (#64): tracks (toolName, errorSignature) and consecutive errors
- * so repeated failures trigger mid-turn escalation to a stronger model rung.
+ * Stuck-loop detector (#64): tracks (toolName, normalizedErrorSignature) and consecutive errors
+ * so repeated failures trigger mid-turn escalation or loop-breaking.
  */
 export class StuckLoopTracker {
   private readonly counts = new Map<string, number>();
@@ -78,10 +80,7 @@ export class StuckLoopTracker {
     errorText: string,
   ): { escalate: boolean; reason: string; repeatCount: number } {
     this.consecutiveErrors += 1;
-    const sig = `${toolName}:${String(errorText || "")
-      .trim()
-      .slice(0, 120)
-      .toLowerCase()}`;
+    const sig = `${toolName}:${normalizeErrorFingerprint(errorText)}`;
     const next = (this.counts.get(sig) ?? 0) + 1;
     this.counts.set(sig, next);
     if (next >= 2) {

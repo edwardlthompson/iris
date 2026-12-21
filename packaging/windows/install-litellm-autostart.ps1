@@ -11,6 +11,7 @@ $ErrorActionPreference = "Stop"
 $TaskName = "Iris-LiteLLM-Proxy"
 $HostTaskName = "Iris-Host-Daemon"
 $StartLiteLlm = (Resolve-Path (Join-Path $PSScriptRoot "start-litellm.ps1")).Path
+$Launcher = (Resolve-Path (Join-Path $PSScriptRoot "launch-hidden.vbs")).Path
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 
 if ($Uninstall) {
@@ -23,15 +24,15 @@ if ($Uninstall) {
   exit 0
 }
 
-$action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$StartLiteLlm`""
+$action = New-ScheduledTaskAction -Execute "wscript.exe" -Argument "//B //NoLogo `"$Launcher`" `"$StartLiteLlm`""
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
 Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings -Description "Start local LiteLLM proxy (127.0.0.1:4000) for Iris pool mode." -Force | Out-Null
 Write-Host "Installed Scheduled Task: $TaskName (AtLogOn for $env:USERNAME)"
 
 if ($IncludeIrisHost) {
-  $hostScript = "Set-Location '$RepoRoot'; pnpm --filter @iris/host start"
-  $hAction = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -WindowStyle Hidden -Command `"$hostScript`""
+  $hostRunner = Join-Path $PSScriptRoot "start-iris.ps1"
+  $hAction = New-ScheduledTaskAction -Execute "wscript.exe" -Argument "//B //NoLogo `"$Launcher`" `"$hostRunner`""
   Register-ScheduledTask -TaskName $HostTaskName -Action $hAction -Trigger $trigger -Settings $settings -Description "Start Iris host daemon (:7842)." -Force | Out-Null
   Write-Host "Installed Scheduled Task: $HostTaskName (AtLogOn for $env:USERNAME)"
 }

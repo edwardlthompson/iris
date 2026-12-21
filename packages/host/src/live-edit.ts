@@ -56,7 +56,6 @@ async function gitRoot(cwd: string): Promise<string | null> {
     const top = await execFileAsync("git", ["rev-parse", "--show-toplevel"], {
       cwd,
       windowsHide: true,
-      shell: process.platform === "win32",
     });
     return top.stdout.trim();
   } catch {
@@ -86,7 +85,6 @@ export async function readLiveEditSnapshot(
   const opts = {
     cwd: root,
     windowsHide: true,
-    shell: process.platform === "win32",
     maxBuffer: 8_000_000,
   };
   const map = new Map<string, LiveEditedFile>();

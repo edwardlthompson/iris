@@ -10,7 +10,11 @@ export function pythonCandidates(platform: NodeJS.Platform = process.platform): 
 export function revealPathInFileManager(filePath: string): boolean {
   try {
     if (process.platform === "win32") {
-      spawn("explorer.exe", ["/select,", filePath], { detached: true, stdio: "ignore" }).unref();
+      spawn("explorer.exe", ["/select,", filePath], {
+        detached: true,
+        stdio: "ignore",
+        windowsHide: true,
+      }).unref();
     } else if (process.platform === "darwin") {
       spawn("open", ["-R", filePath], { detached: true, stdio: "ignore" }).unref();
     } else {

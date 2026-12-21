@@ -4,14 +4,14 @@ import { queryBotKb } from "./bot-kb.js";
 import { gatherDeepResearchSources } from "./deep-research.js";
 import { newTurnClock } from "./turn-clock.js";
 import type { BotAttachment, BotAttempt, BotTiming } from "./bot-threads.js";
-import { botFilesDir, readBotMemory, recordBotTurnMemory } from "./bot-memory.js";
+import { botFilesDir, recordBotTurnMemory } from "./bot-memory.js";
 import { saveBotReplyFiles } from "./bot-file-saves.js";
 import { createLogger } from "./logger.js";
 import { resolveBotChatPolicy } from "./bot-chat-prefs.js";
 import { botApproval, saveBot } from "./bots-schedules.js";
 import { autoPermitBotForTurn } from "./bot-self-permit.js";
 import { runConnectorTool } from "./connectors/tools.js";
-import { formatUserProfilePrompt, learnFromUserMessage } from "./user-profile.js";
+import { learnFromUserMessage } from "./user-profile.js";
 import { smartTriagePrompt } from "./smart-triage.js";
 import { classifyStage1 } from "@iris/router";
 import { botRouteTier } from "./bot-route.js";
@@ -27,6 +27,8 @@ import type { BotToolContext } from "./bot-peer-tools.js";
 import { PoolHttpError, probePoolStatus, runPoolTurn } from "./pool-runtime.js";
 import { askVeniceDirect } from "./venice-direct.js";
 import { askCliLegs, askOllamaDirect } from "./bot-fallback-legs.js";
+import { discoverLocalModels } from "./ollama-native.js";
+import { isLocalModelId } from "./local-model-ref.js";
 import { explicitLockPath } from "./workspace-lock.js";
 import { listLocalReadableRepos, resolveCatalogRepo } from "./cross-repo.js";
 import { runWithEditOtherRepos, runWithRepoAccess } from "./repo-access.js";
@@ -209,18 +211,14 @@ async function runBotTurnOnce(
         // ignore profile write errors
       }
     }
-    const profileBlock = formatUserProfilePrompt();
-    const memoryBlock = readBotMemory(bot.id);
-    // Avoid duplicating full conversation history when pool-runtime loads sessions.get(`bot:${bot.id}`) (X-023).
+    // Avoid injecting duplicate profile/memory into `promptText` — pool-runtime already adds them
+    // cleanly from `botMemoryId` and `formatUserProfilePrompt()`. Only append Knowledge Base hits here.
     const kbHits = queryBotKb(bot.id, opts.text, 4);
     const kbBlock = kbHits.length
       ? `[Knowledge Base (${bot.id})]\n${kbHits.map((h) => `- ${h.title} (${h.source}): ${h.text}`).join("\n")}`
       : "";
-    const ctxParts: string[] = [profileBlock];
-    if (memoryBlock) ctxParts.push(`[Persistent Bot Memory (${bot.id})]\n${memoryBlock}`);
-    if (kbBlock) ctxParts.push(kbBlock);
-    if (ctxParts.length > 0) {
-      promptText = `${ctxParts.join("\n\n")}\n\n[Current Request]\n${promptText}`;
+    if (kbBlock) {
+      promptText = `${kbBlock}\n\n[Current Request]\n${promptText}`;
     }
   }
   if (opts.files?.length) {
@@ -278,7 +276,13 @@ async function runBotTurnOnce(
     disabledTiers,
     botId: bot.id,
   });
-  const rawAvail = (await probePoolStatus()).models;
+  const [poolStatus, localModels] = await Promise.all([
+    probePoolStatus().catch(() => ({ models: [] as string[] })),
+    process.env.VITEST
+      ? Promise.resolve([] as string[])
+      : discoverLocalModels().catch(() => [] as string[]),
+  ]);
+  const rawAvail = [...new Set([...poolStatus.models, ...localModels])];
   const avail = bot.localOnly ? filterLocalModels(rawAvail) : rawAvail;
   if (bot.localOnly && !avail.length) {
     return {
@@ -415,6 +419,7 @@ async function runBotTurnOnce(
         bot.profile ?? (free && !peer ? "full" : undefined),
         bot.webSearch,
       );
+      const candIsLocal = isLocalModelId(cand);
       const turnPromise = runPoolTurn(promptText, cand, {
         // Turbo acts without asking, at the bot's own level. A bot answering another bot never runs in it.
         turbo: botLevel === "turbo" && !peer,
@@ -425,6 +430,7 @@ async function runBotTurnOnce(
         skipRepoContext: bot.mode === "chat",
         repoRoot: pinned?.root,
         webTools: bot.webSearch !== false,
+        omitTools: prof.omitTools,
         chatKey: opts.askedBy || opts.temporary ? undefined : `bot:${bot.id}`,
         // The prompt has the persona, the profile, the memory and the recent thread around the user's text. The
         // zero-tool check read their words ("write", "update", "create") as the request, so a plain answer from a
@@ -459,7 +465,12 @@ async function runBotTurnOnce(
         historyLimit: bot.mode === "chat" ? CHAT_HISTORY_MESSAGES : undefined,
         maxToolSteps: bot.mode === "chat" ? CHAT_TOOL_STEPS : undefined,
         turnLimit: capMs === undefined ? undefined : { clock, limitMs: capMs },
-        noTokenMs: index < steps.length - 1 ? NO_TOKEN_MS : undefined,
+        noTokenMs:
+          index < steps.length - 1
+            ? candIsLocal
+              ? Math.max(NO_TOKEN_MS, 90_000)
+              : NO_TOKEN_MS
+            : undefined,
       });
       out = opts.signal
         ? await Promise.race([

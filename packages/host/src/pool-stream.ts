@@ -1,4 +1,7 @@
-import { CHAT_ONLY_TOOLS, POOL_TOOLS, selectScopedTools } from "./pool-tools.js";
+import { CHAT_ONLY_TOOLS, POOL_TOOLS, selectLocalTools, selectScopedTools } from "./pool-tools.js";
+import { computeDynamicLocalBudget, type DynamicLocalBudget } from "./local-hardware-budget.js";
+import { lmStudioBaseUrl, ollamaBaseUrl, parseModelRef } from "./local-model-ref.js";
+import { postOllamaChatStream } from "./ollama-native.js";
 import {
   buildOllamaStrictTools,
   clampLocalTemperature,
@@ -25,11 +28,11 @@ export type PoolStepResult = {
   reasoningTokens?: number;
   costUsd: number;
   /** Upstream `finish_reason` (e.g. stop, length); empty when the stream never reported one. */
-  finishReason?: string;
+  finishReason?: string | undefined;
   /** True when the stream ended without a usage report. */
-  usageMissing?: boolean;
+  usageMissing?: boolean | undefined;
   /** Accumulated `reasoning_content` (thinking) from models like DeepSeek when `content` may be empty. */
-  reasoningContent?: string;
+  reasoningContent?: string | undefined;
 };
 
 // 500 is retried too: LiteLLM returns it when Venice fails, and Venice often answers the next request.
@@ -106,6 +109,14 @@ export async function postPoolStream(opts: {
   omitTools?: readonly string[] | undefined;
   reasoningEffort?: "low" | "medium" | "high" | undefined;
   temperature?: number | undefined;
+  /** Dynamic hardware/model budget computed for local inference (#160). */
+  localBudget?: DynamicLocalBudget | undefined;
+  /** Override thinking toggle on thinking-capable Ollama models. */
+  think?: boolean | undefined;
+  /** Optional structured JSON schema format for native Ollama `/api/chat`. */
+  format?: "json" | Record<string, unknown> | undefined;
+  /** Disable schema tightening on graduated HTTP 400 fallback while keeping tools active. */
+  disableStrictTools?: boolean | undefined;
   abortSignal?: AbortSignal | undefined;
   /** Override pre-first-chunk stall timeout (defaults to 90_000 ms). */
   preTokenTimeoutMs?: number | undefined;
@@ -113,23 +124,92 @@ export async function postPoolStream(opts: {
   streamIdleMs?: number | undefined;
   onDelta?: ((text: string, kind: "thought" | "text") => void) | undefined;
 }): Promise<PoolStepResult> {
+  const ref = parseModelRef(opts.model);
+  const isLocalProfile = ref.isLocal || isSmallOrLocalModel(opts.model);
   const omit = new Set(opts.omitTools ?? []);
-  const baseTools = opts.chatOnly
+  const fullBase = opts.chatOnly
     ? CHAT_ONLY_TOOLS
     : opts.scopedPrompt
       ? selectScopedTools(POOL_TOOLS, { prompt: opts.scopedPrompt })
       : POOL_TOOLS;
-  const activeTools = [...baseTools, ...(opts.extraTools ?? [])].filter(
+  const scopedBase = isLocalProfile
+    ? selectLocalTools(opts.chatOnly ? CHAT_ONLY_TOOLS : POOL_TOOLS, {
+        prompt: opts.scopedPrompt,
+        chatOnly: opts.chatOnly,
+      })
+    : fullBase;
+  const activeTools = [...scopedBase, ...(opts.extraTools ?? [])].filter(
     (tool) => !omit.has(toolName(tool)),
   );
-  const isLocalProfile = isSmallOrLocalModel(opts.model);
-  const preparedTools = isLocalProfile ? buildOllamaStrictTools(activeTools) : activeTools;
+  const preparedTools =
+    isLocalProfile && !opts.disableStrictTools ? buildOllamaStrictTools(activeTools) : activeTools;
   const effectiveTemp = isLocalProfile ? clampLocalTemperature(opts.temperature) : opts.temperature;
+
+  // Route Ollama models through native `/api/chat` so `num_ctx`, `keep_alive`, `think`, and
+  // `num_predict` actually take effect and Anthropic `cache_control` is never sent (#161).
+  if (ref.provider === "ollama") {
+    const budget =
+      opts.localBudget ??
+      computeDynamicLocalBudget(
+        {
+          gpu: null,
+          ramMb: null,
+          cpuCores: null,
+          arch: null,
+          unifiedMemory: false,
+          freeDiskMb: null,
+          probedAt: Date.now(),
+        },
+        16_384,
+        {
+          model: ref.rawModel,
+          sizeBytes: null,
+          loadedSizeBytes: null,
+          loadedVramBytes: null,
+          loadedContextLength: null,
+          nativeContextLength: null,
+          parameterBillions: null,
+          capabilities: [],
+          supportsThinking: false,
+          supportsTools: true,
+          supportsVision: false,
+          defaultTemperature: null,
+          defaultPresencePenalty: null,
+          defaultTopK: null,
+          defaultTopP: null,
+        },
+      );
+    const nativeBase = (opts.base || ollamaBaseUrl()).replace(/\/+$/, "");
+    const result = await postOllamaChatStream({
+      base: nativeBase,
+      model: ref.rawModel,
+      messages: opts.messages,
+      tools: opts.tools ? preparedTools : undefined,
+      budget: {
+        ...budget,
+        preTokenTimeoutMs: opts.preTokenTimeoutMs ?? budget.preTokenTimeoutMs,
+        streamIdleMs: opts.streamIdleMs ?? budget.streamIdleMs,
+      },
+      think: opts.think,
+      format: opts.format,
+      temperature: opts.temperature,
+      abortSignal: opts.abortSignal,
+      makeTimeoutError: (msg, pre) => new PoolStreamTimeoutError(msg, pre),
+      onDelta: opts.onDelta,
+    });
+    return { ...result, model: ref.canonical };
+  }
+
+  const targetBase = ref.provider === "lmstudio" ? lmStudioBaseUrl() : opts.base;
+  const targetModel = ref.provider === "lmstudio" ? ref.rawModel : opts.model;
   let res!: Response;
   let useReasoning = Boolean(opts.reasoningEffort) && !isLocalProfile;
-  let useCacheControl = !opts.model.toLowerCase().startsWith("ollama/");
-  const PRE_TOKEN_IDLE_MS = opts.preTokenTimeoutMs ?? 90_000;
-  const STREAM_IDLE_MS = opts.streamIdleMs ?? 300_000;
+  let useCacheControl = ref.supportsCacheControl && !isLocalProfile;
+  const PRE_TOKEN_IDLE_MS =
+    opts.preTokenTimeoutMs ??
+    (isLocalProfile ? (opts.localBudget?.preTokenTimeoutMs ?? 90_000) : 90_000);
+  const STREAM_IDLE_MS =
+    opts.streamIdleMs ?? (isLocalProfile ? (opts.localBudget?.streamIdleMs ?? 180_000) : 300_000);
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
   let idleCtrl = new AbortController();
   let sawChunk = false;
@@ -165,7 +245,7 @@ export async function postPoolStream(opts: {
       const payload = useCacheControl
         ? withPrefixCache(opts.messages, preparedTools)
         : { messages: opts.messages, tools: preparedTools };
-      res = await fetch(`${opts.base}/v1/chat/completions`, {
+      res = await fetch(`${targetBase}/v1/chat/completions`, {
         method: "POST",
         signal,
         headers: {
@@ -173,10 +253,10 @@ export async function postPoolStream(opts: {
           ...(opts.key ? { authorization: `Bearer ${opts.key}` } : {}),
         },
         body: JSON.stringify({
-          model: opts.model,
+          model: targetModel,
           messages: payload.messages,
           stream: true,
-          stream_options: { include_usage: true },
+          ...(ref.provider === "litellm" ? { stream_options: { include_usage: true } } : {}),
           ...(effectiveTemp !== undefined ? { temperature: effectiveTemp } : {}),
           ...(useReasoning && opts.reasoningEffort
             ? { reasoning_effort: opts.reasoningEffort }

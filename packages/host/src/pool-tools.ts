@@ -431,6 +431,15 @@ export const POOL_TOOLS = [
           },
           target: { type: "string" },
           replacement: { type: "string" },
+          startLine: {
+            type: "integer",
+            description:
+              "Optional 1-based start line for line-range replacement (requires endLine).",
+          },
+          endLine: {
+            type: "integer",
+            description: "Optional 1-based inclusive end line for line-range replacement.",
+          },
           edits: {
             type: "array",
             items: {
@@ -1170,8 +1179,55 @@ const DEVICE_PROMPT_RE =
 const LONG_PROCESS_PROMPT_RE =
   /\b(?:dev server|watch mode|watcher|long[- ]running|keeps? running|in the background|(?:launch|start|run) the (?:desktop |android )?(?:app|server))\b/i;
 
+/** Slim local-model toolsets (#163): keep small/local windows uncluttered (6–8 tools max). */
+export const LOCAL_CORE_CODING_TOOL_NAMES = new Set([
+  "read_file",
+  "edit_file",
+  "write_file",
+  "list_files",
+  "grep_search",
+  "propose_command",
+  "finish_turn",
+]);
+
+export const LOCAL_CORE_CHAT_TOOL_NAMES = new Set([
+  "read_file",
+  "write_file",
+  "edit_file",
+  "list_files",
+  "web_search",
+  "propose_command",
+]);
+
+/** Selects a compact 6–8 tool set for local/small models while adding obvious task-specific tools. */
+export function selectLocalTools<T extends { function: { name: string } }>(
+  tools: readonly T[],
+  opts: { prompt?: string | undefined; chatOnly?: boolean | undefined } = {},
+): T[] {
+  const p = String(opts.prompt || "");
+  const allowed = new Set(
+    opts.chatOnly ? LOCAL_CORE_CHAT_TOOL_NAMES : LOCAL_CORE_CODING_TOOL_NAMES,
+  );
+  if (opts.chatOnly) {
+    if (/\b(https?:\/\/|fetch|webpage|page|url|link)\b/i.test(p)) allowed.add("web_fetch");
+    if (/\b(memory|remember)\b/i.test(p)) allowed.add("save_memory");
+    if (/\b(delete|remove file)\b/i.test(p)) allowed.add("delete_file");
+  } else {
+    if (/\b(delete|remove file)\b/i.test(p)) allowed.add("delete_file");
+    if (/\b(search web|look up|web search|docs online|url|https?:\/\/)\b/i.test(p)) {
+      allowed.add("web_search");
+      allowed.add("web_fetch");
+    }
+    if (/\b(pdf|docx|xlsx|pptx|spreadsheet|notebook|ipynb)\b/i.test(p)) {
+      allowed.add("inspect_document");
+    }
+  }
+  const picked = tools.filter((t) => allowed.has(t.function.name));
+  return picked.length > 0 ? picked : tools.slice(0, 8);
+}
+
 /**
- * Task-scoped core toolset (#58): keeps a lean ~9 core toolset by default so mid-tier API models
+ * Task-scoped core toolset (#58): keeps a lean core toolset by default so mid-tier API models
  * don't misfire on 25+ overlapping tools, attaching specialized tools only when relevant.
  */
 export function selectScopedTools<T extends { function: { name: string } }>(

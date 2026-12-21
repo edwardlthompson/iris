@@ -1,10 +1,14 @@
 import { evaluateTurnCompletion } from "../pool-agent-intel.js";
 import { hasMalformedTextToolCall } from "../pool-tool-repair.js";
 import { advanceGreenRatchet } from "./checkpoint.js";
+import { isSmallOrLocalModel } from "./local-profile.js";
 import type { PreBodyStage } from "./pipeline-types.js";
 
 const CHAT_ONLY_FILE_RE =
-  /\b(add|column|update|edit|modify|file|spreadsheet|xlsx|xls|csv|json|pdf|chart|graph|save|write|table|calculate)\b/i;
+  /\b(?:(?:save|export|append|create|update|edit|modify)\b[\s\S]{0,40}\b(?:file|spreadsheet|xlsx|xls|csv|json|pdf|chart|graph|document|report)|[\w.-]+\.(?:csv|json|xlsx|xls|pdf|docx|pptx|md|txt))\b/i;
+
+const NO_FILE_ACTION_RE =
+  /\b(?:do not|don't|never|without)\s+(?:create|write|edit|modify|update|touch|save)\b/i;
 
 const TURBO_BAILOUT_RE =
   /(?:remaining recommendations|recommended next steps|files changed:\s*none|next steps:|would you like me to|want me to apply|not reached)/i;
@@ -92,13 +96,14 @@ export const PRE_BODY_STAGES: readonly PreBodyStage[] = [
     id: "completion_nudge",
     run: (ctx) => {
       if (ctx.chatOnly || ctx.skipCompletionCheck) return { action: "pass" };
+      const maxNudges = isSmallOrLocalModel(ctx.lastModel) ? 3 : 16;
       const completion = evaluateTurnCompletion({
         replyText: ctx.rawContent,
         modifiedCount: ctx.modifiedPaths.size,
         ranVerifyCmd: ctx.ranVerifyCmd,
         hasCommandTool: !ctx.readOnly,
         nudgesUsed: ctx.counters.continuationNudges,
-        maxNudges: 16,
+        maxNudges,
       });
       if (completion.action !== "nudge") return { action: "pass" };
       ctx.counters.continuationNudges += 1;
@@ -115,9 +120,12 @@ export const PRE_BODY_STAGES: readonly PreBodyStage[] = [
     run: (ctx) => {
       if (
         !ctx.chatOnly ||
+        ctx.readOnly ||
+        ctx.noFileTools ||
         ctx.counters.nudged ||
         ctx.steps.length !== 0 ||
-        !CHAT_ONLY_FILE_RE.test(ctx.prompt)
+        NO_FILE_ACTION_RE.test(ctx.ask || ctx.prompt) ||
+        !CHAT_ONLY_FILE_RE.test(ctx.ask || ctx.prompt)
       ) {
         return { action: "pass" };
       }
@@ -161,7 +169,7 @@ export const PRE_BODY_STAGES: readonly PreBodyStage[] = [
       if (
         !ctx.turbo ||
         ctx.chatOnly ||
-        ctx.counters.continuationNudges >= 16 ||
+        ctx.counters.continuationNudges >= (isSmallOrLocalModel(ctx.lastModel) ? 3 : 16) ||
         ctx.step >= ctx.maxSteps - 4
       ) {
         return { action: "pass" };

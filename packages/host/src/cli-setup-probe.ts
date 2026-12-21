@@ -1,12 +1,34 @@
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { parseLocateOutput, parseRegPath, type CliProbe } from "./cli-setup.js";
 
 const QUICK_MS = 4_000;
 
 /**
- * How to start a program on Windows. A .cmd or .bat shim has to run through cmd.exe, and a .ps1 script
- * through PowerShell. Node refuses to start those files directly, so they always go through these.
+ * Resolves a Windows `.cmd`/`.bat` wrapper (e.g. `cursor-agent\agent.cmd`) directly to its
+ * target `.ps1` script when it delegates straight to PowerShell, so `windowsHide: true` and
+ * `-WindowStyle Hidden` apply to the PowerShell process itself (otherwise `cmd.exe` spawns a
+ * visible grandchild `powershell.exe` console window that steals focus).
+ */
+export function resolveDirectPs1FromCmd(cmdPath: string): string | null {
+  try {
+    const text = readFileSync(cmdPath, "utf8");
+    const m = /-File\s+"([^"]+\.ps1)"/i.exec(text);
+    if (!m?.[1]) return null;
+    const raw = m[1]
+      .replace(/%SCRIPT_DIR%/gi, dirname(cmdPath))
+      .replace(/%~dp0\\?/gi, `${dirname(cmdPath)}\\`);
+    return existsSync(raw) ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * How to start a program on Windows. A .cmd or .bat shim runs through cmd.exe (unless it delegates
+ * straight to a `.ps1`, which runs directly with `-WindowStyle Hidden`), and a .ps1 script runs
+ * through PowerShell hidden so no console window flashes on top of fullscreen apps.
  */
 export function invocation(
   file: string,
@@ -14,14 +36,43 @@ export function invocation(
 ): { file: string; args: string[] } {
   const lower = file.toLowerCase();
   if (process.platform === "win32" && (lower.endsWith(".cmd") || lower.endsWith(".bat"))) {
+    const directPs1 = resolveDirectPs1FromCmd(file);
+    if (directPs1) {
+      return {
+        file: "powershell.exe",
+        args: [
+          "-NoProfile",
+          "-NonInteractive",
+          "-WindowStyle",
+          "Hidden",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-File",
+          directPs1,
+          ...args,
+        ],
+      };
+    }
     return { file: "cmd.exe", args: ["/d", "/c", file, ...args] };
   }
   if (process.platform === "win32" && lower.endsWith(".ps1")) {
     return {
       file: "powershell.exe",
-      args: ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", file, ...args],
+      args: [
+        "-NoProfile",
+        "-NonInteractive",
+        "-WindowStyle",
+        "Hidden",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        file,
+        ...args,
+      ],
     };
   }
+  // Keep `join` referenced only if needed by future shims.
+  void join;
   return { file, args: [...args] };
 }
 

@@ -147,7 +147,6 @@ export async function listChanges(cwd = lockPath()): Promise<ChangedFile[]> {
   const opts = {
     cwd: root,
     windowsHide: true,
-    shell: process.platform === "win32",
     maxBuffer: 8_000_000,
   };
   try {
@@ -174,7 +173,6 @@ export async function readDiff(name: string, cwd = lockPath()): Promise<string |
     const { stdout } = await execFileAsync("git", ["diff", "HEAD", "--", name], {
       cwd: root,
       windowsHide: true,
-      shell: process.platform === "win32",
       maxBuffer: 2_000_000,
     });
     return stdout.slice(0, 200_000);

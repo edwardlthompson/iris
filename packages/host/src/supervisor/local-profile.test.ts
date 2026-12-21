@@ -36,7 +36,7 @@ describe("Local & small-model execution profile (#106)", () => {
     }>;
     expect(strict).toHaveLength(3);
     for (const tool of strict) {
-      expect(tool.function.strict).toBe(true);
+      expect(tool.function.strict).toBeUndefined();
       expect(tool.function.parameters?.additionalProperties).toBe(false);
     }
   });

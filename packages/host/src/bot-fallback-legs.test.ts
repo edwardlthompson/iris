@@ -21,9 +21,9 @@ function fakeOllama(models: string[], reply: string | null, chatStatus = 200): t
   return (async (input: Parameters<typeof fetch>[0]) => {
     const url = String(input);
     if (url.endsWith("/api/tags")) return jsonRes({ models: models.map((name) => ({ name })) });
-    if (url.endsWith("/v1/chat/completions")) {
+    if (url.endsWith("/api/chat")) {
       if (chatStatus !== 200) return new Response("nope", { status: chatStatus });
-      return jsonRes({ choices: [{ message: { content: reply ?? "" } }] });
+      return jsonRes({ message: { content: reply ?? "" } });
     }
     return new Response("not found", { status: 404 });
   }) as typeof fetch;
@@ -35,7 +35,7 @@ describe("askOllamaDirect", () => {
       prompt: "Hello",
       fetchImpl: fakeOllama(["qwen2.5-coder:14b", "llama3:8b"], "Hi there."),
     });
-    expect(res).toEqual({ ok: true, text: "Hi there.", model: "ollama/qwen2.5-coder:14b" });
+    expect(res).toEqual({ ok: true, text: "Hi there.", model: "ollama:qwen2.5-coder:14b" });
   });
 
   it("says so when Ollama has no model installed", async () => {

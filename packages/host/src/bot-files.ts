@@ -327,6 +327,7 @@ export function openBotFileInDefaultApp(
       spawn("rundll32.exe", ["url.dll,FileProtocolHandler", full], {
         detached: true,
         stdio: "ignore",
+        windowsHide: true,
       }).unref();
     } else if (process.platform === "darwin") {
       spawn("open", [full], { detached: true, stdio: "ignore" }).unref();
@@ -365,6 +366,7 @@ export function revealBotFileInExplorer(
     spawn("explorer.exe", ["/select,", resolved.fullPath], {
       detached: true,
       stdio: "ignore",
+      windowsHide: true,
     }).unref();
   } else if (process.platform === "darwin") {
     spawn("open", ["-R", resolved.fullPath], { detached: true, stdio: "ignore" }).unref();

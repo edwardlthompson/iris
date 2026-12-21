@@ -155,12 +155,13 @@ export async function runCrossModelAdversaryGate(opts: {
       recordAdversaryLesson(opts.repoRoot, `[${o.reqId}] ${o.reason}`);
   }
 
+  const usedFallbackHeuristic = batch.source === "deterministic";
   return {
     approved: objections.length === 0,
-    reviewerModel: picked.model,
-    reviewerKind: picked.kind,
+    reviewerModel: usedFallbackHeuristic ? "deterministic-heuristic" : picked.model,
+    reviewerKind: usedFallbackHeuristic ? "pool" : picked.kind,
     latencyMs: Date.now() - t0,
-    costUsd: picked.estimatedCostUsd,
+    costUsd: usedFallbackHeuristic ? 0 : picked.estimatedCostUsd,
     round: opts.round + 1,
     itemScores,
     objections,

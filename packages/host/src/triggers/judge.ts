@@ -6,6 +6,7 @@ const OLLAMA_CHAT_URL = "http://127.0.0.1:11434/api/chat";
 /** The cheap model that answers yes or no. The same one the prompt triage uses. */
 export const JUDGE_MODEL = "openai-gpt-4o-mini-2024-07-18";
 const JUDGE_TIMEOUT_MS = 10_000;
+const LOCAL_OLLAMA_JUDGE_TIMEOUT_MS = 30_000;
 
 const SYSTEM_PROMPT = [
   "You check one rule for Iris, a personal assistant. You are given the rule and what just happened.",
@@ -124,22 +125,56 @@ export function veniceJudge(
       }
       // Try free local Ollama when no Venice key is set.
       if (opts.ollamaModel !== undefined || !process.env.VITEST) {
-        const ollamaRes = await fetchImpl(OLLAMA_CHAT_URL, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          signal: ctrl.signal,
-          body: JSON.stringify({
-            model: opts.ollamaModel ?? "llama3.2:3b",
-            stream: false,
-            messages: [
-              { role: "system", content: SYSTEM_PROMPT },
-              { role: "user", content: `Rule: ${rule}\n\nWhat happened: ${context}` },
-            ],
-          }),
-        });
-        if (ollamaRes.ok) {
-          const json = (await ollamaRes.json()) as { message?: { content?: string } };
-          return parseVerdict(json.message?.content ?? "");
+        clearTimeout(timer);
+        const localCtrl = new AbortController();
+        const localTimer = setTimeout(() => localCtrl.abort(), LOCAL_OLLAMA_JUDGE_TIMEOUT_MS);
+        try {
+          const base = (process.env.OLLAMA_HOST || "").trim()
+            ? /^https?:\/\//i.test(process.env.OLLAMA_HOST!.trim())
+              ? process.env
+                  .OLLAMA_HOST!.trim()
+                  .replace("://0.0.0.0", "://127.0.0.1")
+                  .replace(/\/+$/, "")
+              : `http://${process.env.OLLAMA_HOST!.trim().replace("0.0.0.0", "127.0.0.1").replace(/\/+$/, "")}`
+            : "http://127.0.0.1:11434";
+          const url = opts.ollamaModel !== undefined ? OLLAMA_CHAT_URL : `${base}/api/chat`;
+          let modelName = opts.ollamaModel ?? "";
+          if (!modelName) {
+            const tags = await fetchImpl(`${base}/api/tags`, { signal: AbortSignal.timeout(1_200) })
+              .then(async (r) =>
+                r.ok
+                  ? (((await r.json()) as { models?: Array<{ name?: string; model?: string }> })
+                      .models ?? [])
+                  : [],
+              )
+              .catch(() => []);
+            modelName =
+              tags
+                .map((m) => (m.name || m.model || "").trim())
+                .find((n) => n && !/(?:embed|rerank|bge)/i.test(n)) || "llama3.2:3b";
+          }
+          // Omit `num_ctx` so Ollama reuses whatever warm model slot is already loaded instead of reloading.
+          const ollamaRes = await fetchImpl(url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            signal: localCtrl.signal,
+            body: JSON.stringify({
+              model: modelName,
+              stream: false,
+              think: false,
+              options: { temperature: 0, num_predict: 32 },
+              messages: [
+                { role: "system", content: SYSTEM_PROMPT },
+                { role: "user", content: `Rule: ${rule}\n\nWhat happened: ${context}` },
+              ],
+            }),
+          });
+          if (ollamaRes.ok) {
+            const json = (await ollamaRes.json()) as { message?: { content?: string } };
+            return parseVerdict(json.message?.content ?? "");
+          }
+        } finally {
+          clearTimeout(localTimer);
         }
       }
       throw new Error("No Venice key is set, so the judgment check cannot run.");

@@ -75,9 +75,70 @@ export function elideOldToolResults(
 }
 
 /**
- * Structured context compaction: keeps system + initial user prompt intact, summarizes older
- * reads/edits/errors into a single structured handoff when total chars exceed maxChars, and
- * preserves the latest keepTail messages verbatim.
+ * Aligns a compaction cut index so we NEVER orphan `role: "tool"` messages from their preceding
+ * `assistant.tool_calls` message, and NEVER touch `messages[0]` (system) or `messages[1]` (task).
+ */
+export function alignCutEndToSafeBoundary(
+  messages: readonly CompactableMessage[],
+  rawCutEnd: number,
+): number {
+  let cut = Math.max(2, Math.min(rawCutEnd, messages.length));
+  // If `messages[cut]` is a tool result, step backward until we reach the owning assistant call.
+  while (cut > 2 && messages[cut]?.role === "tool") {
+    cut -= 1;
+  }
+  // Never leave a dangling `assistant.tool_calls` inside the removed prefix with tool replies left behind.
+  if (cut > 2 && messages[cut - 1]?.role === "assistant" && messages[cut - 1]?.tool_calls?.length) {
+    cut -= 1;
+  }
+  return Math.max(2, cut);
+}
+
+/**
+ * Overflow-safe trimmer for OOM / `finish_reason: "length"` retries: always keeps `messages[0]`
+ * (system) and `messages[1]` (original user task), plus the newest complete tool-pair groups.
+ */
+export function safeTrimForOverflow(messages: CompactableMessage[], keepTailMessages = 4): boolean {
+  if (messages.length <= 2) return false;
+  const sys = messages[0]?.role === "system" ? [messages[0]] : [];
+  const taskIdx = sys.length;
+  const task = messages[taskIdx] ? [messages[taskIdx]!] : [];
+  const headerLen = sys.length + task.length;
+  if (messages.length <= headerLen + 1) return false;
+  let start = Math.max(headerLen, messages.length - keepTailMessages);
+  // Step forward past any orphaned leading tool replies so every remaining tool reply has its call.
+  while (start < messages.length && messages[start]?.role === "tool") {
+    start += 1;
+  }
+  if (start <= headerLen) return false;
+  const kept = [...sys, ...task, ...messages.slice(start)];
+  if (kept.length >= messages.length) return false;
+  messages.length = 0;
+  messages.push(...kept);
+  return true;
+}
+
+/** Stops infinite condensation loops when repeated compactions fail to shrink below target. */
+export class CondensationLoopBreaker {
+  private nonShrinking = 0;
+  constructor(private readonly maxNonShrinking = 2) {}
+  record(beforeChars: number, afterChars: number, targetChars: number): { trip: boolean } {
+    if (afterChars <= targetChars || afterChars < beforeChars * 0.85) {
+      this.nonShrinking = 0;
+      return { trip: false };
+    }
+    this.nonShrinking += 1;
+    return { trip: this.nonShrinking >= this.maxNonShrinking };
+  }
+  reset(): void {
+    this.nonShrinking = 0;
+  }
+}
+
+/**
+ * Structured context compaction: keeps system + initial user prompt intact, never splits tool
+ * call/result pairs, summarizes older reads/edits/errors into a structured handoff, and handles
+ * oversized short histories (`length <= keepTail + 3`) by aggressively eliding stale tool results.
  */
 export function compactMessages(
   messages: CompactableMessage[],
@@ -86,9 +147,37 @@ export function compactMessages(
   pinnedWorkingState?: string,
 ): boolean {
   const total = messageChars(messages);
-  if (total <= maxChars || messages.length <= keepTail + 3) return false;
+  if (total <= maxChars) return false;
 
-  const cutEnd = Math.max(2, messages.length - keepTail);
+  if (messages.length <= keepTail + 3) {
+    // Even short histories can exceed 16K–32K from 1–2 giant file reads; shrink tool results safely.
+    let elided = elideOldToolResults(messages, {
+      triggerChars: maxChars,
+      targetChars: Math.floor(maxChars * 0.6),
+      keepRecent: 1,
+      keepChars: 400,
+    });
+    if (elided === 0) {
+      elided = elideOldToolResults(messages, {
+        triggerChars: maxChars,
+        targetChars: Math.floor(maxChars * 0.6),
+        keepRecent: 0,
+        keepChars: 1_200,
+      });
+    }
+    return elided > 0;
+  }
+
+  const cutEnd = alignCutEndToSafeBoundary(messages, messages.length - keepTail);
+  if (cutEnd <= 2) {
+    const elided = elideOldToolResults(messages, {
+      triggerChars: maxChars,
+      targetChars: Math.floor(maxChars * 0.6),
+      keepRecent: 1,
+      keepChars: 400,
+    });
+    return elided > 0;
+  }
   const middle = messages.slice(2, cutEnd);
   const edited = new Set<string>();
   const read = new Set<string>();

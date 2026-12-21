@@ -1,4 +1,5 @@
 import { execFile, spawn } from "node:child_process";
+import { resolveDirectPs1FromCmd } from "./cli-setup-probe.js";
 
 export type SafeCliResult = {
   code: number | null;
@@ -31,8 +32,37 @@ export function normalizeWindowsCli(
   if (lower.endsWith(".ps1")) {
     return {
       file: "powershell.exe",
-      args: ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", trimmed, ...args],
+      args: [
+        "-NoProfile",
+        "-NonInteractive",
+        "-WindowStyle",
+        "Hidden",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        trimmed,
+        ...args,
+      ],
     };
+  }
+  if (lower.endsWith(".cmd") || lower.endsWith(".bat")) {
+    const directPs1 = resolveDirectPs1FromCmd(trimmed);
+    if (directPs1) {
+      return {
+        file: "powershell.exe",
+        args: [
+          "-NoProfile",
+          "-NonInteractive",
+          "-WindowStyle",
+          "Hidden",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-File",
+          directPs1,
+          ...args,
+        ],
+      };
+    }
   }
   if (lower.endsWith(".exe") || lower.endsWith(".com")) {
     return { file: trimmed, args: [...args] };

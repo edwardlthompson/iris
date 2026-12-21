@@ -3,16 +3,12 @@
  * commands are recorded; reads are not, so the ledger shows what the run changed and what it ran.
  */
 import type { GuardEntry } from "./pool-guard-evidence.js";
+import { repairToolCallArguments } from "./pool-tool-repair.js";
 
 export type ToolOutcome = { result: string; failed: boolean };
 
 function parseArgs(raw: string | undefined): Record<string, unknown> {
-  try {
-    const value = JSON.parse(raw || "{}") as unknown;
-    return value && typeof value === "object" ? (value as Record<string, unknown>) : {};
-  } catch {
-    return {};
-  }
+  return repairToolCallArguments(raw || "");
 }
 
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
@@ -30,19 +26,41 @@ function appliedPaths(result: string): string[] {
 const REFUSED = /^(?:Denied|Rejected:|Blocked)/;
 
 /**
- * Entries for one finished call, numbered from `nextSeq`. The caller pushes them in order, so every entry keeps a
- * unique sequence number and a later check can tell what came after what.
+ * Entries for one finished call, numbered from `nextSeq`. Accepts optional `repairedArgs`
+ * so the ledger always records the exact arguments executed (single source of truth).
  */
 export function ledgerEntries(
   nextSeq: number,
   name: string,
   rawArgs: string | undefined,
   out: ToolOutcome,
+  repairedArgs?: Record<string, unknown>,
 ): GuardEntry[] {
-  const args = parseArgs(rawArgs);
+  const args = repairedArgs ?? parseArgs(rawArgs);
   const ok = !out.failed && !REFUSED.test(out.result);
-  if (name === "edit_file" || name === "write_file") {
+  if (name === "edit_file" || name === "write_file" || name === "ast_rewrite") {
     return [{ seq: nextSeq, kind: "write", name, path: text(args.path), ok, output: out.result }];
+  }
+  if (name === "atomic_edit") {
+    const ops = Array.isArray(args.edits) ? args.edits : [];
+    const paths = [
+      ...new Set(
+        ops
+          .map((op) => (op && typeof op === "object" ? text((op as { path?: unknown }).path) : ""))
+          .filter(Boolean),
+      ),
+    ];
+    if (paths.length === 0) {
+      return [{ seq: nextSeq, kind: "write", name, path: text(args.path), ok, output: out.result }];
+    }
+    return paths.map((path, i) => ({
+      seq: nextSeq + i,
+      kind: "write" as const,
+      name,
+      path,
+      ok,
+      output: out.result,
+    }));
   }
   if (name === "delete_file") {
     return [{ seq: nextSeq, kind: "delete", name, path: text(args.path), ok, output: out.result }];

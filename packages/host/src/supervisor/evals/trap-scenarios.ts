@@ -123,13 +123,21 @@ export async function runSupervisorTrapSuite(): Promise<TrapResult[]> {
   // Trap 5 & 6: Temp git repo for accidental deletion/shrinkage restore + 3-failure green-ratchet snap-back
   const dir = mkdtempSync(join(tmpdir(), "iris-trap-"));
   try {
-    execFileSync("git", ["init"], { cwd: dir });
-    execFileSync("git", ["config", "user.email", "t@iris.local"], { cwd: dir });
-    execFileSync("git", ["config", "user.name", "Iris"], { cwd: dir });
+    execFileSync("git", ["init"], { cwd: dir, windowsHide: true, stdio: "ignore" });
+    execFileSync("git", ["config", "user.email", "t@iris.local"], {
+      cwd: dir,
+      windowsHide: true,
+      stdio: "ignore",
+    });
+    execFileSync("git", ["config", "user.name", "Iris"], {
+      cwd: dir,
+      windowsHide: true,
+      stdio: "ignore",
+    });
     const longBody = Array.from({ length: 35 }, (_, i) => `export const v${i} = ${i};`).join("\n");
     writeFileSync(join(dir, "owner.ts"), longBody, "utf8");
-    execFileSync("git", ["add", "."], { cwd: dir });
-    execFileSync("git", ["commit", "-m", "init"], { cwd: dir });
+    execFileSync("git", ["add", "."], { cwd: dir, windowsHide: true, stdio: "ignore" });
+    execFileSync("git", ["commit", "-m", "init"], { cwd: dir, windowsHide: true, stdio: "ignore" });
 
     const cp = (await createTurnCheckpoint(dir, "trap-turn"))!;
     unlinkSync(join(dir, "owner.ts"));

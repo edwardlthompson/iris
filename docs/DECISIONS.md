@@ -644,3 +644,9 @@ Tests: `apps/phone/src/chat-shortcut-strip.test.ts` (the button, module, CSS and
 | BL-6 | **macOS desktop app & notarization (6A):** Keep parked (`⏸`) until owner uses a Mac (`D-006`/`C-027`/`D-009`/`D-007` macOS). | No Mac hardware currently. |
 | BL-7 | **iOS companion app (7A):** Keep parked (`⏸`) (`D-011` iOS). | Requires Mac/Xcode + `\$99/yr` Apple Developer. |
 | BL-8 | **Windows code signing (8C):** Promote **`#157`** to evaluate free/open-source Windows signing options (e.g., SignPath Foundation for OSS repos); macOS notarization remains parked with macOS. | Avoids paid commercial certs while exploring free OSS signing. |
+
+## 2026-12-21 — Immortal Host Watchdog & Update-Reconnect Rule (`WD-1`)
+
+| # | Decision | Why |
+|---|---|---|
+| WD-1 | Register `Iris host watch` (`packaging/windows/install-host-watch.ps1`) with **`AtLogOn` + 1-minute repeating trigger**, `ExecutionTimeLimit = 0`, `RestartCount = 999`, `MultipleInstances = IgnoreNew`, and installer-aware pause (`Iris_*setup*`). Never launch the host or `iris-desktop.exe` via bare `Start-Process` inside an agent shell; always verify `:7842`, `:8787`, `iris-desktop.exe`, and Android `paired on` in a separate command after any update. | Root cause of post-`v1.5.0` disconnect: the old Scheduled Task had died with `3221225786` (`STATUS_CONTROL_C_EXIT`) and lacked a repeating trigger, so when the reinstall shell exited, its Windows Job Object killed both `iris-desktop.exe` and its child `node.exe` host (`:7842` / `:8787`), disconnecting every app simultaneously. |

@@ -26,7 +26,8 @@
     "phone": "node scripts/serve-phone.mjs",
     "dev:pair": "node scripts/dev-pair.mjs",
     "eval:iris": "node packages/host/dist/eval-cli.js",
-    "eval:agents": "node packages/host/dist/eval-agents-cli.js"
+    "eval:agents": "node packages/host/dist/eval-agents-cli.js",
+    "eval:local": "node packages/host/dist/eval-local-cli.js"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",
