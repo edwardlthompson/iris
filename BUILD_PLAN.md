@@ -95,7 +95,7 @@ _No UX inventory items._
 
 ## News Bot to-dos
 
-_The open item is mirrored in the local agent lane above._
+_None open._ Finished News Bot items are archived in [COMPLETED_TASKS.md](COMPLETED_TASKS.md).
 
 ## Ongoing Maintenance
 

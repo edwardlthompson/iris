@@ -2,6 +2,10 @@
 
 > Archive of finished BUILD_PLAN items.
 
+## News Bot Security Pin (2026-12-21)
+
+- ✅ [AGENT][LOCAL] [P1] Pinned `github/codeql-action` `@v4` → `@v4.39.7` across `.github/workflows/codeql.yml` (`init` ×2, `analyze`) and `.github/workflows/scorecard.yml` (`upload-sarif`) to close `GHSA-r4rr-x8p7-qv2x` (High: registry/external-repo tokens exposed via job steps, debug artifacts, and the Actions cache). Verified tag `refs/tags/v4.39.7` on GitHub and `bash scripts/check-workflow-action-ref-format.sh`. — source: `docs/NEWS_INBOX.md`
+
 ## Local Agent Controller Hardening, Headless Watchdog & Adversarial Break-Test Suite (#158–#167, 2026-12-21)
 
 All **10** rows `#158`–`#167` implemented, typechecked (`15/15` projects), built (`@iris/host`), linted (`0` errors, `0` warnings), tested (Tier 0 `14/14` traps, targeted/regression suites green, `eval:agents` `8/8` traps + `91.7%` edit / `90.0%` category), and live-verified via `pnpm eval:local` (**`12/12` adversarial probes passed** against `ollama:qwen3.5:27b` on `100% GPU`). Headless watchdog (`wscript.exe //B //NoLogo launch-hidden.vbs`) verified live (`WD-1`: `:7842`, `:8787`, `iris-desktop.exe`, and 3 connected clients).
