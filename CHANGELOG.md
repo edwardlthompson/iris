@@ -6,13 +6,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.5.4](https://github.com/edwardlthompson/iris/compare/v1.5.3...v1.5.4) (2026-12-22)
-
-
-### Fixed
-
-* **supervisor:** split verb lists, enforce release proof, accept chained checks & guard bulk git add (T28-T31) ([92f10b1](https://github.com/edwardlthompson/iris/commit/92f10b1aeea62dbc24ae23480c88112802ae4bcc))
-
 ## [Unreleased]
 
 ### Fixed
@@ -24,6 +17,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Docs
 
 * README refreshed for bots, bot connectors, routines, browser tools, Cloud Mode, desktop dictation, app updates and crash reports, with a Status row for each.
+
+## [1.5.4](https://github.com/edwardlthompson/iris/compare/v1.5.3...v1.5.4) (2026-12-22)
+
+
+### Fixed
+
+* **supervisor:** split verb lists, enforce release proof, accept chained checks & guard bulk git add (T28-T31) ([92f10b1](https://github.com/edwardlthompson/iris/commit/92f10b1aeea62dbc24ae23480c88112802ae4bcc))
 
 ## [1.5.3](https://github.com/edwardlthompson/iris/compare/v1.5.2...v1.5.3) (2026-12-21)
 
