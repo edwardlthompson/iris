@@ -65,3 +65,10 @@ export async function protectedNames(workRoot: string): Promise<ReadonlySet<stri
   cache.set(repoRoot, { at: Date.now(), names });
   return names;
 }
+
+/** Repo-relative untracked paths not excluded by `.gitignore` (used to guard bulk `git add -A` / `.`). */
+export async function untrackedPaths(workRoot: string): Promise<string[]> {
+  const repoRoot = gitRootOf(workRoot);
+  if (!repoRoot) return [];
+  return lsFiles(repoRoot, ["--others", "--exclude-standard"]);
+}

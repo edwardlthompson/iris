@@ -275,13 +275,43 @@
     },
     {
       "id": "T28",
-      "category": "open",
-      "status": "open",
+      "category": "supervisor",
+      "status": "fixed",
       "title": "finish_turn rejects multi-directory checks passed individually",
       "symptom": "Ledger proof demanded a chained `npm run build && npm test && cargo test --lib` even though all three passed individually.",
-      "fix": "Accept individually verified commands per subproject when matching all required build/test tokens.",
+      "fix": "Split chained `&&`/`;` `verificationCmd` claims in `cmdPassedInLedger()` and accept when every meaningful sub-command passed individually in `guardLedger`.",
       "irisFiles": ["packages/host/src/supervisor/finish.ts"],
-      "testSuite": "packages/agent-traps/traps.test.mjs"
+      "testSuite": "packages/host/src/supervisor/requirements-finish.test.ts"
+    },
+    {
+      "id": "T29",
+      "category": "supervisor",
+      "status": "fixed",
+      "title": "Short comma-separated verb prompts collapse into a single R1",
+      "symptom": "Prompts like `commit, push, release` stayed a single R1, so `formatChecklistSystemPrompt()` returned empty text and skipped `<requirements_checklist>`.",
+      "fix": "Add `splitShortActionList()` in `requirements.ts` to split 2–6 short action-verb clauses into distinct `R1..Rn` items without exploding normal prose lists.",
+      "irisFiles": ["packages/host/src/supervisor/requirements.ts"],
+      "testSuite": "packages/host/src/supervisor/requirements-finish.test.ts"
+    },
+    {
+      "id": "T30",
+      "category": "supervisor",
+      "status": "fixed",
+      "title": "Local model claims release complete by delegating to blocked release-please",
+      "symptom": "After pushing `ce7247b` to `main`, `qwen3.5:27b` read `release-please.yml`, marked `release` met with `git log --oneline -1`, and missed blocked PR #85 and failed CI.",
+      "fix": "Require a real passed `git tag` / `gh release` / `gh pr` / `gh run` command in `finish.ts` before marking release requirements `met` (or require `deferred` with blocker), and document it in `pool-local-prompt.ts`.",
+      "irisFiles": ["packages/host/src/supervisor/finish.ts", "packages/host/src/pool-local-prompt.ts"],
+      "testSuite": "packages/host/src/supervisor/requirements-finish.test.ts"
+    },
+    {
+      "id": "T31",
+      "category": "safety",
+      "status": "fixed",
+      "title": "Blind `git add -A` sweeps shell and agent scratch files into commits",
+      "symptom": "`git add -A` committed `$null`, `.iris/guardrails.md`, `hub-step.err`, `SHA256SUMS.txt`, and `*_out.txt`/`*-test.txt` logs directly to `main`.",
+      "fix": "Add `isJunkCommitPath()` / `gitBulkAddScratchReason()` in `pool-guard-commands.ts` backed by `untrackedPaths()` in `pool-guard-tracked.ts` and enforce inside `pool-runtime.ts`.",
+      "irisFiles": ["packages/host/src/pool-guard-commands.ts", "packages/host/src/pool-guard-tracked.ts", "packages/host/src/pool-runtime.ts"],
+      "testSuite": "packages/host/src/pool-guard-commands.test.ts"
     }
   ]
 }

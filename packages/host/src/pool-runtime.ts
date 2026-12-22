@@ -102,13 +102,14 @@ import { checkFileGuard, recordFileRead } from "./pool-rules.js";
 import {
   commandGuardReason,
   deleteFileGuardReason,
+  gitBulkAddScratchReason,
   writeFileGuardReason,
 } from "./pool-guard-commands.js";
 import { unnamedControlFileReason } from "./pool-guard-control.js";
 import { checkClaims, type GuardEntry } from "./pool-guard-evidence.js";
 import { GUARDIAN_RULES } from "./pool-guard-intent.js";
 import { ledgerEntries } from "./pool-guard-ledger.js";
-import { protectedNames } from "./pool-guard-tracked.js";
+import { protectedNames, untrackedPaths } from "./pool-guard-tracked.js";
 import { captureStepSnapshot } from "./turn-snapshot.js";
 import { detectTypographyRoute, enhanceImagePrompt } from "./image-studio-pro.js";
 import { outlineLockedFile } from "./pool-outline.js";
@@ -1065,7 +1066,11 @@ export async function runPoolTurn(
   const createdThisRun = new Set<string>();
   const allowGitWrite = Boolean(opts?.turbo) && /\b(?:commit|push|release|tag)\b/i.test(ask);
   const guardCommand = async (cmd: string) => {
-    const why = commandGuardReason(cmd, await protectedAtStart, { allowGitWrite });
+    const why =
+      commandGuardReason(cmd, await protectedAtStart, { allowGitWrite }) ??
+      (allowGitWrite && /\bgit\b[^|;&\n]*\badd\b/i.test(cmd)
+        ? gitBulkAddScratchReason(cmd, await untrackedPaths(workRoot))
+        : null);
     return why ? { decision: "deny" as const, reason: why } : evaluateCommandPolicy(cmd, workRoot);
   };
   /**

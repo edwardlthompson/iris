@@ -19,8 +19,25 @@ const LIST_LINE_RE = /^\s*(?:(?:\d{1,2}[.)])|(?:[-*•])(?:\s*\[[ xX]?\])?)\s+(.
 const HEADER_SKIP_RE = /^\s*(?:#{1,6}\s|context:|background:|notes?:|constraints?:)/i;
 const MULTI_CLAUSE_SPLIT_RE =
   /\s*(?:;\s+|\.\s+(?=(?:Also|Additionally|Then|Next|Finally|Make sure|Ensure|Add|Update|Fix|Wire|Write|Run)\b)|\b(?:,\s*and\s+also\s+|\s+and\s+then\s+))/;
+const SHORT_ACTION_LIST_RE =
+  /^(?:please\s+)?(?:commit|push|release|tag|publish|build|rebuild|test|verify|install|reinstall|uninstall|sign|deploy|launch|relaunch|restart|pair|smoke|lint|typecheck|clean|check|fix|update|open|close|merge|rebase)\b/i;
 const SENTENCE_SPLIT_RE = /(?<=[.!?])\s+(?=[A-Z])/;
 const ABBREV_END_RE = /\b(?:e\.g|i\.e|vs|etc|dr|mr|mrs|ms|st|jr|sr|v\d+)\.$/i;
+
+function splitShortActionList(prose: string): string[] {
+  if (!prose.includes(",") || prose.length > 120) return [];
+  const parts = prose
+    .replace(/,\s+and\s+/i, ", ")
+    .replace(/\s+and\s+/i, ", ")
+    .split(",")
+    .map(cleanClause)
+    .filter(Boolean);
+  if (parts.length < 2 || parts.length > 6) return [];
+  const valid = parts.every(
+    (p) => p.split(/\s+/).length <= 4 && SHORT_ACTION_LIST_RE.test(p),
+  );
+  return valid ? parts : [];
+}
 
 function cleanClause(raw: string): string {
   return raw
@@ -90,8 +107,13 @@ export function extractRequirementsChecklist(prompt: string): RequirementItem[] 
     if (clauses.length >= 2) {
       rawItems = clauses;
     } else {
-      const sentences = splitSentences(withoutFences);
-      rawItems = sentences.length >= 2 ? sentences : [prose.slice(0, 280)];
+      const actionList = splitShortActionList(prose);
+      if (actionList.length >= 2) {
+        rawItems = actionList;
+      } else {
+        const sentences = splitSentences(withoutFences);
+        rawItems = sentences.length >= 2 ? sentences : [prose.slice(0, 280)];
+      }
     }
   }
 

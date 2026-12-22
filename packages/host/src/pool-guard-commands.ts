@@ -8,6 +8,31 @@ export function isScratchName(name: string): boolean {
   return /\.(?:txt|out|log|tmp|bak)$/i.test(name) || /[-_]out\b/i.test(name);
 }
 
+const JUNK_COMMIT_RE =
+  /(?:^|\/)(?:\$null|\.iris\/.*|hub-step\.err|SHA256SUMS\.txt|.*(?:_out|-out|-test|_bg)\.txt|test_out\.txt|.*\.(?:err|out|log|tmp|bak))$/i;
+const BULK_GIT_ADD_RE = /\bgit\b[^|;&\n]*\badd\s+(?:--all|-A|\.(?:\s|$|[|;&]))/i;
+
+/** True when an untracked path looks like agent/shell scratch that should not be swept up by `git add -A`. */
+export function isJunkCommitPath(relPath: string): boolean {
+  const norm = String(relPath || "")
+    .trim()
+    .replace(/\\/g, "/");
+  return Boolean(norm) && JUNK_COMMIT_RE.test(norm);
+}
+
+/** Refuse blind `git add -A` / `git add .` when untracked scratch/agent artifacts sit in the repo (T31). */
+export function gitBulkAddScratchReason(
+  command: string,
+  untrackedPaths: readonly string[],
+): string | null {
+  if (!BULK_GIT_ADD_RE.test(String(command || ""))) return null;
+  const junk = untrackedPaths.filter(isJunkCommitPath);
+  if (junk.length === 0) return null;
+  const sample = junk.slice(0, 6).join(", ");
+  const more = junk.length > 6 ? ` (+${junk.length - 6} more)` : "";
+  return `Refused: bulk \`git add\` would commit scratch/agent artifacts (${sample}${more}). Stage only intentional source files by path (or delete/gitignore those files first).`;
+}
+
 const SYSTEM_CHANGE = /\b(?:reg\s+delete|sc\s+delete|schtasks\s+\/delete|diskpart|bcdedit)\b/i;
 const DESTRUCTIVE_DEVICE_DATA =
   /\badb\b[^|;&\n]*\b(?:uninstall|shell\s+pm\s+clear)\b|\bpm\s+clear\b|\b(?:drop|truncate)\s+table\b/i;

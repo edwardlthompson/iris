@@ -83,10 +83,14 @@ function meaningfulCmdTokens(cmd: string): string[] {
   return out;
 }
 
-function cmdPassedInLedger(claimedCmd: string, ledger: readonly GuardEntry[]): boolean {
-  const needle = String(claimedCmd || "")
-    .trim()
-    .toLowerCase();
+const RELEASE_REQ_RE = /\b(?:release|publish|cut\s+v?\d|create\s+(?:a\s+)?tag)\b/i;
+const RELEASE_FALSE_POSITIVE_RE =
+  /\b(?:release\s+(?:notes?|branch|mode|build|key|config|apk|exe|binary|manifest)|memory\s+release|press\s+release)\b/i;
+const RELEASE_VERIFY_CMD_RE =
+  /\b(?:git\s+tag|git\s+ls-remote\s+--tags|gh\s+release\s+(?:view|list|create|upload)|gh\s+pr\s+(?:merge|view|list|create)|gh\s+run\s+(?:view|list|watch)|npm\s+publish|cargo\s+publish)\b/i;
+
+function singleCmdPassedInLedger(subCmd: string, ledger: readonly GuardEntry[]): boolean {
+  const needle = subCmd.trim().toLowerCase();
   if (!needle) return true;
   const tokens = meaningfulCmdTokens(needle);
   return ledger.some((e) => {
@@ -94,6 +98,30 @@ function cmdPassedInLedger(claimedCmd: string, ledger: readonly GuardEntry[]): b
     const ran = e.command.toLowerCase();
     return ran.includes(needle) || (tokens.length > 0 && tokens.every((t) => ran.includes(t)));
   });
+}
+
+function cmdPassedInLedger(claimedCmd: string, ledger: readonly GuardEntry[]): boolean {
+  const needle = String(claimedCmd || "")
+    .trim()
+    .toLowerCase();
+  if (!needle) return true;
+  if (singleCmdPassedInLedger(needle, ledger)) return true;
+  // T28: accept a chained claim when every meaningful sub-command passed individually.
+  const parts = needle
+    .split(/\s*(?:&&|;)\s*/)
+    .map((p) => p.trim())
+    .filter((p) => meaningfulCmdTokens(p).length > 0);
+  return parts.length >= 2 && parts.every((p) => singleCmdPassedInLedger(p, ledger));
+}
+
+function isReleaseRequirement(text: string): boolean {
+  return RELEASE_REQ_RE.test(text) && !RELEASE_FALSE_POSITIVE_RE.test(text);
+}
+
+function hasReleaseVerificationInLedger(ledger: readonly GuardEntry[]): boolean {
+  return ledger.some(
+    (e) => e.kind === "command" && e.ok && e.command && RELEASE_VERIFY_CMD_RE.test(e.command),
+  );
 }
 
 export function parseFinishTurnArgs(raw: Record<string, unknown>): {
@@ -164,6 +192,11 @@ export function validateFinishTurn(
     if (claim.verificationCmd && !cmdPassedInLedger(claim.verificationCmd, ctx.guardLedger)) {
       violations.push(
         `${req.id} cites verification command "${claim.verificationCmd}" which did not run and pass.`,
+      );
+    }
+    if (isReleaseRequirement(req.text) && !hasReleaseVerificationInLedger(ctx.guardLedger)) {
+      violations.push(
+        `${req.id} claims release/publish is met without verifying tag/release/PR/CI state (run git tag, gh release view, gh pr list, or gh run list — pushing to main with release-please is NOT a completed release; mark it deferred with the real blocker if blocked).`,
       );
     }
     return {

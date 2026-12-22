@@ -14,7 +14,7 @@ function readIris(rel) {
 }
 
 describe("agent-traps standalone catalog & portability", () => {
-  it("contains valid, unique T01..T28 trap entries with zero empty fields", () => {
+  it("contains valid, unique T01..T31 trap entries with zero empty fields", () => {
     assert.ok(Array.isArray(catalog.traps) && catalog.traps.length >= 25);
     const seen = new Set();
     for (const t of catalog.traps) {
@@ -148,5 +148,23 @@ describe("Iris regression wiring checks (skipped automatically when detached)", 
       !/settings\.unrestricted\s*&&\s*msg\.cloudMode !== "cloud"/.test(img),
       "Safe mode must not block ComfyUI auto-start",
     );
+  });
+
+  it("T28/T29/T30/T31: chained verification, verb-list split, release proof gate, and bulk git add scratch guard exist", () => {
+    const finish = readIris("packages/host/src/supervisor/finish.ts");
+    assert.match(finish, /singleCmdPassedInLedger/);
+    assert.match(finish, /hasReleaseVerificationInLedger/);
+
+    const reqs = readIris("packages/host/src/supervisor/requirements.ts");
+    assert.match(reqs, /splitShortActionList/);
+
+    const guard = readIris("packages/host/src/pool-guard-commands.ts");
+    assert.match(guard, /export function gitBulkAddScratchReason/);
+
+    const runtime = readIris("packages/host/src/pool-runtime.ts");
+    assert.match(runtime, /gitBulkAddScratchReason/);
+
+    const prompt = readIris("packages/host/src/pool-local-prompt.ts");
+    assert.match(prompt, /release-please is NOT a completed release/);
   });
 });
