@@ -16,6 +16,39 @@ function jsEntry(root: string, pkg: string, bin: string): string | null {
   return existsSync(candidate) ? candidate : null;
 }
 
+/** Walks up from an edited file to the workspace root so nested subprojects (e.g. examples/web) find their own tsc. */
+function findNearestJsEntry(absPath: string, absRoot: string, pkg: string, bin: string): string | null {
+  let dir = dirname(absPath);
+  const rootLow = absRoot.toLowerCase();
+  while (dir.toLowerCase().startsWith(rootLow)) {
+    const found = jsEntry(dir, pkg, bin);
+    if (found) return found;
+    const parent = dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return jsEntry(absRoot, pkg, bin);
+}
+
+/** Pins real compiler error lines ahead of noisy warnings so truncation never hides the root error. */
+export function prioritizeCompilerErrors(output: string, maxChars = 900): string {
+  const lines = output.split(/\r?\n/).map((l) => l.trimEnd()).filter(Boolean);
+  const errorRe = /(?:^|\s)(?:error(?:\[E\d+\])?:|fatal:|cannot find|unresolved\b|panicked at|undefined:)/i;
+  const errorIdx = lines.reduce<number[]>((acc, line, i) => {
+    if (errorRe.test(line)) acc.push(i);
+    return acc;
+  }, []);
+  if (!errorIdx.length) return output.slice(0, maxChars);
+  const picked = new Set<number>();
+  for (const idx of errorIdx) {
+    picked.add(idx);
+    if (idx + 1 < lines.length && /^\s*(?:-->|\^|\|)/.test(lines[idx + 1]!)) picked.add(idx + 1);
+    if (idx > 0 && /-->/.test(lines[idx - 1]!)) picked.add(idx - 1);
+  }
+  const ordered = [...picked].sort((a, b) => a - b).map((i) => lines[i]!);
+  return ordered.join("\n").slice(0, maxChars);
+}
+
 function findNearestTsconfig(absPath: string, absRoot: string): string | null {
   let dir = dirname(absPath);
   while (dir.startsWith(absRoot)) {
@@ -121,7 +154,7 @@ export async function runPostEditDiagnostics(
       const e = err as { code?: string; stderr?: string; stdout?: string; killed?: boolean };
       if (typeof e.code === "string" || e.killed) return "";
       const out = `${e.stdout || ""}\n${e.stderr || ""}`.trim();
-      return out ? `\n⚠ Cargo check failed:\n${out.slice(0, 600)}` : "";
+      return out ? `\n⚠ Cargo check failed:\n${prioritizeCompilerErrors(out, 900)}` : "";
     }
   }
   if (/\.go$/i.test(absPath)) {
@@ -136,7 +169,7 @@ export async function runPostEditDiagnostics(
       const e = err as { code?: string; stderr?: string; stdout?: string; killed?: boolean };
       if (typeof e.code === "string" || e.killed) return "";
       const out = `${e.stdout || ""}\n${e.stderr || ""}`.trim();
-      return out ? `\n⚠ go vet failed:\n${out.slice(0, 600)}` : "";
+      return out ? `\n⚠ go vet failed:\n${prioritizeCompilerErrors(out, 900)}` : "";
     }
   }
   if (/\.(?:m?js)$/i.test(absPath)) {
@@ -177,8 +210,9 @@ export async function runPostEditDiagnostics(
 
   if (/\.(?:ts|tsx|mts|cts)$/i.test(absPath)) {
     const isTestFile = /\.(?:test|spec)\.(?:ts|tsx|mts|cts)$/i.test(absPath);
-    const tsc = jsEntry(absRoot, "typescript", "tsc");
+    const tsc = findNearestJsEntry(absPath, absRoot, "typescript", "tsc");
     const cfg = findNearestTsconfig(absPath, absRoot);
+    const tscCwd = cfg ? dirname(cfg) : absRoot;
     const normRel = relPath.replace(/\\/g, "/");
     if (isTestFile) {
       const src = readFileSync(absPath, "utf8");
@@ -198,7 +232,7 @@ export async function runPostEditDiagnostics(
       if (syntErrors.length > 0)
         return `\n⚠ TypeScript test diagnostics:\n${syntErrors.slice(0, 10).join("\n")}`;
       if (!tsc || !cfg) return "";
-      const run = await runTsc(tsc, cfg, absRoot);
+      const run = await runTsc(tsc, cfg, tscCwd);
       if (!run.finished || !listsFile(run.listing, absPath)) return "";
       const lines = run.output
         .split(/\r?\n/)
@@ -208,7 +242,7 @@ export async function runPostEditDiagnostics(
     // Each skip says so, so a clean result is never mistaken for a checked file.
     if (!tsc) return "\n⚠ TypeScript check skipped: TypeScript is not installed in this repo.";
     if (!cfg) return `\n⚠ TypeScript check skipped: no tsconfig.json above ${normRel}.`;
-    const run = await runTsc(tsc, cfg, absRoot);
+    const run = await runTsc(tsc, cfg, tscCwd);
     if (!run.finished) return `\n⚠ TypeScript check did not finish for ${normRel}.`;
     if (!listsFile(run.listing, absPath)) {
       const nearest = relative(absRoot, cfg).replace(/\\/g, "/");

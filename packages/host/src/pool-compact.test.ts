@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { elideOldToolResults, messageChars, type CompactableMessage } from "./pool-compact.js";
+import {
+  elideOldToolResults,
+  messageChars,
+  upsertPinnedWorkingState,
+  type CompactableMessage,
+} from "./pool-compact.js";
 
 /** A tool result that is big in the middle and marked at both ends. */
 const result = (tag: string, size = 6000) => `${tag}-START\n${"x".repeat(size)}\n${tag}-END`;
@@ -111,5 +116,22 @@ describe("elideOldToolResults", () => {
       elideOldToolResults(msgs, { triggerChars: 1_000, targetChars: 500, keepRecent: 1 }),
     ).toBe(0);
     expect(JSON.stringify(msgs)).toBe(once);
+  });
+
+  it("upserts a single pinned <working_state> block without stacking duplicates", () => {
+    const msgs = loop([result("a"), result("b")]);
+    expect(upsertPinnedWorkingState(msgs, "<working_state>\nModified: none yet\n</working_state>")).toBe(
+      true,
+    );
+    expect(msgs[2]?.role).toBe("user");
+    expect(String(msgs[2]?.content)).toContain("Modified: none yet");
+    const lenAfterFirst = msgs.length;
+
+    expect(
+      upsertPinnedWorkingState(msgs, "<working_state>\nModified (1): a.kt\n</working_state>"),
+    ).toBe(true);
+    expect(msgs.length).toBe(lenAfterFirst);
+    expect(String(msgs[2]?.content)).toContain("Modified (1): a.kt");
+    expect(String(msgs[2]?.content)).not.toContain("Modified: none yet");
   });
 });

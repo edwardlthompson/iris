@@ -81,9 +81,16 @@ export function canonicalCallSignature(
   return `${name}|${payload}`;
 }
 
-/** Strips volatile numbers/timestamps/temp paths so repeated errors match across retries. */
+const ERROR_LINE_RE =
+  /^(?:e:\s|error\b|.*:\d+(?::\d+)?\s*(?:error|unresolved|cannot|failed)|.*\berror\s+TS\d+|.*\berror\[E\d+\]|FAIL(?:ED)?\b|AssertionError\b|SyntaxError\b|TypeError\b|ReferenceError\b|Unresolved reference|Exception in thread\b)/i;
+
+/** Strips volatile numbers/timestamps/temp paths and focuses on actual error lines (not Gradle/Cargo banners). */
 export function normalizeErrorFingerprint(text: string): string {
-  return String(text || "")
+  const raw = String(text || "");
+  const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const errorLines = lines.filter((l) => ERROR_LINE_RE.test(l));
+  const focused = errorLines.length > 0 ? errorLines.slice(0, 8).join("\n") : raw.slice(-500);
+  return focused
     .slice(0, 500)
     .toLowerCase()
     .replace(/\b\d{4}-\d{2}-\d{2}[t ]\d{2}:\d{2}:\d{2}(?:\.\d+)?z?\b/g, "<ts>")

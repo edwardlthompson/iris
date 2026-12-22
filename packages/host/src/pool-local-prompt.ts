@@ -17,7 +17,7 @@ export function buildCompactLocalSystemPrompt(opts: {
   const plat = opts.platform ?? process.platform;
   const shellHint =
     plat === "win32"
-      ? "Shell is Windows (cmd/PowerShell): do not rely on POSIX pipes like `| grep` or `| tail`."
+      ? "Shell is Windows (cmd.exe): use .\\gradlew.bat or gradlew.bat (never ./gradlew.bat), and do not pipe build/test commands through | grep, | tail, or | findstr (pipes hide errors)."
       : "Shell is POSIX sh/bash.";
 
   const lines = opts.chatOnly
@@ -47,9 +47,9 @@ export function buildCompactLocalSystemPrompt(opts: {
         shellHint,
       ];
 
-  if (opts.toolchainHint) lines.push(opts.toolchainHint.slice(0, 400));
+  if (opts.toolchainHint) lines.push(opts.toolchainHint.slice(0, 700));
   if (opts.guardrails) lines.push(opts.guardrails.slice(0, 400));
-  if (opts.checklistBlock) lines.push(opts.checklistBlock.slice(0, 600));
-  if (opts.microPlanBlock) lines.push(opts.microPlanBlock.slice(0, 600));
+  if (opts.checklistBlock) lines.push(opts.checklistBlock.slice(0, 1600));
+  if (opts.microPlanBlock) lines.push(opts.microPlanBlock.slice(0, 1200));
   return lines.filter(Boolean).join("\n");
 }

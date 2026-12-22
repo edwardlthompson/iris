@@ -18,6 +18,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 * README refreshed for bots, bot connectors, routines, browser tools, Cloud Mode, desktop dictation, app updates and crash reports, with a Status row for each.
 
+## [1.5.3](https://github.com/edwardlthompson/iris/compare/v1.5.2...v1.5.3) (2026-12-21)
+
+### Added
+
+* **agent-traps:** Added detachable, zero-dependency MIT suite `packages/agent-traps/` (`catalog.json`, `run.mjs`, `traps.test.mjs`, `README.md`) cataloging 28 real-world coding-agent traps (`T01`–`T25` fixed, `T26`–`T28` open follow-ups); runs standalone outside Iris or with Iris wiring verification inside the monorepo.
+* **failure-log:** Added automatic prompt failure logging (`packages/host/src/prompt-failure-log.ts`) and `pnpm failures` CLI (`packages/host/src/failures-cli.ts`) for fast post-mortem diagnosis.
+* **backlog:** Parked `BL-9` in `BUILD_PLAN.md` to evaluate Freefall and Opensky for optional computer-use integration.
+
+### Fixed
+
+* **local-agent & supervisor:** Fixed 25 dogfooded reliability traps across `os-sandbox.ts`, `pool-tool-repair.ts` (Windows `./` prefix, pipe, and `timeout.exe` hints), `pool-diagnostics.ts` (`prioritizeCompilerErrors` + nested `tsc`), `pool-verify.ts` (nested `package.json`/`Cargo.toml`/`gradlew`), `pool-tools.ts` (sync `taskkill /T /F` + exit drain), `pool-guard-repeat.ts`, `pool-guard-commands.ts` (block `adb uninstall`, `pm clear`, `DROP/TRUNCATE TABLE`), `pool-compact.ts` (preserve `<working_state>`), `pool-runtime.ts` (non-destructive multi-file `snapBackToGreen` clearing `modifiedPaths`), `error-redact.ts` (keystore/password flags), `finish.ts`, `requirements.ts`, `working-memory.ts`, and `.iris/guardrails.md` Adversary feedback loop (`audit-packet.ts`, `adversary.ts`, `mistake-memory.ts`, `systemone-fallback.ts`).
+* **live-chat:** Added `broadcastChat()` in `packages/host/src/control.ts` so CLI/external coding prompts stream live into the Desktop Coding chat view.
+* **image-service:** Unload Ollama models (`keep_alive: 0`) before ComfyUI generation, auto-start ComfyUI in Safe mode, and flush ComfyUI `/free` on OOM recovery (`packages/host/src/image-service.ts`).
+
 ## [1.5.2](https://github.com/edwardlthompson/iris/compare/v1.5.1...v1.5.2) (2026-12-21)
 
 ### Added

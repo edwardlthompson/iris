@@ -6,8 +6,10 @@ import { clipOutput, OutputCapture } from "./pool-output.js";
 import {
   countsAsVerification,
   formatCommandDiagnostic,
+  normalizeWindowsShellCommand,
   timeoutMessage,
 } from "./pool-tool-repair.js";
+import { runOsSandboxedCommand } from "./os-sandbox.js";
 import { runLockedCommand } from "./pool-tools.js";
 
 const dirs: string[] = [];
@@ -173,6 +175,89 @@ describe("formatCommandDiagnostic", () => {
     });
     expect(out).toContain("FAILED: RealFeedsTest");
     expect(out).not.toContain("without the pipe");
+  });
+
+  it("explains Windows cmd.exe `./` failure and silent exit 255", () => {
+    const dotErr = formatCommandDiagnostic({
+      ...base,
+      exitCode: 1,
+      cmd: "cd /d examples/android && ./gradlew.bat :app:compileDebugKotlin",
+      stdout: "'.' is not recognized as an internal or external command,",
+    });
+    expect(dotErr).toContain(".\\gradlew.bat");
+
+    const silent255 = formatCommandDiagnostic({
+      ...base,
+      exitCode: 255,
+      cmd: "gradlew.bat test",
+      stdout: "",
+    });
+    expect(silent255).toContain("exited 255");
+  });
+
+  it("pins root compiler error lines before a noisy overload dump tail", () => {
+    const noisyTail = Array.from(
+      { length: 90 },
+      (_, i) => `fun Route.overload${i}(path: String, body: () -> Unit): Route`,
+    ).join("\n");
+    const stdout = [
+      "Compiling...",
+      "e: file:///C:/repo/LanHubHost.kt:55:35 Unresolved reference 'ignoreUnknownKeys'.",
+      "e: file:///C:/repo/LanHubHost.kt:113:41 Unresolved reference 'JsonObject'.",
+      noisyTail,
+      "BUILD FAILED in 19s",
+    ].join("\n");
+    const out = formatCommandDiagnostic({
+      ...base,
+      exitCode: 1,
+      cmd: "gradlew.bat :composeApp:compileKotlin --no-daemon",
+      stdout,
+    });
+    expect(out).toContain("[Key error lines]");
+    expect(out).toContain("Unresolved reference 'ignoreUnknownKeys'");
+    expect(out).toContain("BUILD FAILED in 19s");
+  });
+});
+
+describe("normalizeWindowsShellCommand", () => {
+  it("rewrites unquoted `./*.bat` / `.cmd` / `.exe` at command boundaries on win32 only", () => {
+    expect(
+      normalizeWindowsShellCommand(
+        "cd /d examples/android && ./gradlew.bat :app:compileDebugKotlin --no-daemon",
+        "win32",
+      ),
+    ).toBe("cd /d examples/android && .\\gradlew.bat :app:compileDebugKotlin --no-daemon");
+    expect(normalizeWindowsShellCommand('echo "./gradlew.bat" && ./run.cmd', "win32")).toBe(
+      'echo "./gradlew.bat" && .\\run.cmd',
+    );
+    expect(normalizeWindowsShellCommand("./gradlew.bat test", "linux")).toBe("./gradlew.bat test");
+    expect(normalizeWindowsShellCommand("./gradlew test", "win32")).toBe("./gradlew test");
+  });
+});
+
+describe("runOsSandboxedCommand diagnostics", () => {
+  it("returns structured formatCommandDiagnostic output on non-zero exit", async () => {
+    const out = await runOsSandboxedCommand(
+      'node -e "console.error(\'SANDBOX-BOOM\');process.exit(7)"',
+      scratch(),
+      { timeoutMs: 15_000 },
+    );
+    expect(out).toContain("Command failed:");
+    expect(out).toContain("exit=7");
+    expect(out).toContain("SANDBOX-BOOM");
+  });
+});
+
+describe("detached grandchild pipe safety", () => {
+  it("settles shortly after exit even if a spawned child keeps stdout open", async () => {
+    const t0 = Date.now();
+    const out = await runLockedCommand(
+      'node -e "require(\'node:child_process\').spawn(process.execPath,[\'-e\',\'setTimeout(()=>process.exit(0),5000)\'],{cwd:require(\'node:os\').tmpdir(),detached:true,stdio:[\'ignore\',\'inherit\',\'inherit\']}).unref();console.log(\'PARENT-DONE\')"',
+      scratch(),
+      { turbo: true, allowWorktree: true, timeoutMs: 15_000 },
+    );
+    expect(out).toContain("PARENT-DONE");
+    expect(Date.now() - t0).toBeLessThan(3_500);
   });
 });
 

@@ -1,0 +1,22 @@
+{
+  "name": "agent-traps",
+  "version": "0.1.0",
+  "description": "Detachable, zero-dependency regression & trap suite for testing Agentic Coding apps (Windows/Linux shells, monorepos, local LLMs, VRAM handoff, safety guards, and supervisor loops).",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "agent-traps": "./run.mjs"
+  },
+  "exports": {
+    ".": "./run.mjs",
+    "./catalog": "./catalog.json"
+  },
+  "scripts": {
+    "test": "node --test ./traps.test.mjs",
+    "list": "node ./run.mjs --list",
+    "json": "node ./run.mjs --json"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -31,6 +31,14 @@ export type GroundTruthAuditPacket = {
 };
 
 const FRONTEND_EXT_RE = /\.(?:tsx|jsx|html|css|scss|vue|svelte)$/i;
+const IGNORED_AUDIT_PATH_RE =
+  /(?:^|\/)(?:\.iris|\.cursor|\.agent)\/|(?:^|\/)SHA256SUMS\.txt$|\.(?:log|out|tmp|bak)$/i;
+
+/** True for Iris/editor metadata or scratch logs that must never be blamed in Adversary manifests. */
+export function isIgnoredAuditPath(relPath: string): boolean {
+  const norm = String(relPath || "").trim().replace(/\\/g, "/").replace(/^\.\//, "");
+  return !norm || IGNORED_AUDIT_PATH_RE.test(norm);
+}
 
 export function fenceWorkerClaim(claim: string): string {
   const sanitized = String(claim || "")
@@ -98,17 +106,24 @@ export async function buildGroundTruthAuditPacket(opts: {
   ]);
 
   const manifest: AuditNumstatEntry[] = [];
+  const modifiedNorm = new Set(
+    [...opts.modifiedPaths].map((p) => p.replace(/\\/g, "/").replace(/^\.\//, "")),
+  );
   for (const row of numstatOut.trim().split(/\r?\n/).filter(Boolean)) {
     const [a, d, p] = row.split("\t");
     if (!p) continue;
+    const norm = p.trim().replace(/\\/g, "/").replace(/^\.\//, "");
+    if (isIgnoredAuditPath(norm)) continue;
     manifest.push({
-      path: p.trim(),
+      path: norm,
       added: Number.parseInt(a || "0", 10) || 0,
       deleted: Number.parseInt(d || "0", 10) || 0,
     });
   }
-  for (const mp of opts.modifiedPaths) {
-    const norm = mp.replace(/\\/g, "/");
+  // Prioritize files actually modified in this turn ahead of pre-existing dirty files.
+  manifest.sort((a, b) => Number(modifiedNorm.has(b.path)) - Number(modifiedNorm.has(a.path)));
+  for (const norm of modifiedNorm) {
+    if (isIgnoredAuditPath(norm)) continue;
     if (!manifest.some((m) => m.path === norm)) {
       manifest.push({ path: norm, added: 0, deleted: 0 });
     }

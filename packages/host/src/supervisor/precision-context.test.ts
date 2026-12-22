@@ -148,5 +148,23 @@ describe("Mid-turn precision guidance: X-ray, blast-radius, .test.ts diagnostics
     });
     expect(gate.stalled).toBe(true);
     expect(gate.guidance).toContain("Supervisor Stall Check at step 6");
+
+    // A 7-requirement task exploring distinct files at step 6 must NOT stall prematurely.
+    const multi = await evaluateMidTurnStallGate({
+      step: 6,
+      recentSteps: [
+        "read_file: a.kt",
+        "read_file: b.kt",
+        "grep_search: sync",
+        "grep_search: star",
+        "list_files: examples",
+        "read_file: Player.kt",
+      ],
+      modifiedCount: 0,
+      consecutiveReadSteps: 6,
+      requirementCount: 7,
+      systemOne: client,
+    });
+    expect(multi.stalled).toBe(false);
   });
 });

@@ -1,5 +1,8 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import os from "node:os";
 import path, { resolve } from "node:path";
+import { redactDiagnostic } from "./error-redact.js";
+import { recordPromptFailure, type PromptFailureCategory } from "./prompt-failure-log.js";
 import {
   applyLockedDiff,
   deleteLockedFile,
@@ -24,11 +27,13 @@ import {
 import { PoolStreamTimeoutError, postPoolStream } from "./pool-stream.js";
 import { outOfTokens } from "./token-handoff.js";
 import {
+  capReadResultForLocal,
   compactMessages,
   CondensationLoopBreaker,
   elideOldToolResults,
   messageChars,
   safeTrimForOverflow,
+  upsertPinnedWorkingState,
 } from "./pool-compact.js";
 import {
   resolveDynamicLocalBudget,
@@ -1052,11 +1057,15 @@ export async function runPoolTurn(
   // Failing calls seen in this run, by name and input: the third identical failure is named to the model.
   const repeatCounts = new Map<string, number>();
   const commandErrorCounts = new Map<string, number>();
+  // Tracks edit→failing-compile cycles per file so models pivot to build config/imports instead of rewriting blindly.
+  const fileFailCycles = new Map<string, number>();
+  const editedSinceLastCmd = new Set<string>();
   // Started now and awaited at the first command check, so the first model call does not wait for git.
   const protectedAtStart = protectedNames(workRoot);
   const createdThisRun = new Set<string>();
+  const allowGitWrite = Boolean(opts?.turbo) && /\b(?:commit|push|release|tag)\b/i.test(ask);
   const guardCommand = async (cmd: string) => {
-    const why = commandGuardReason(cmd, await protectedAtStart);
+    const why = commandGuardReason(cmd, await protectedAtStart, { allowGitWrite });
     return why ? { decision: "deny" as const, reason: why } : evaluateCommandPolicy(cmd, workRoot);
   };
   /**
@@ -1066,6 +1075,47 @@ export async function runPoolTurn(
    */
   const condensationBreaker = new CondensationLoopBreaker(2);
   const stuckDetector = new StuckDetector();
+  const recentNotes: string[] = [];
+  const poolTurnStartedAt = Date.now();
+  const pushNote = (text: string) => {
+    recentNotes.push(text.slice(0, 320));
+    if (recentNotes.length > 25) recentNotes.shift();
+  };
+  const logPoolFailure = (
+    category: PromptFailureCategory,
+    stopReason: string,
+    error: string,
+    reply = "",
+  ) => {
+    if (process.env.VITEST || depth > 0) return;
+    recordPromptFailure({
+      source: "pool",
+      category,
+      leg: parseModelRef(lastModel).provider || "pool",
+      model: lastModel,
+      stopReason,
+      cwd: workRoot,
+      prompt: ask,
+      error,
+      reply,
+      elapsedMs: Date.now() - poolTurnStartedAt,
+      steps,
+      notes: recentNotes,
+      streamId: opts?.inflightId || undefined,
+      usage,
+      ...(localBudget
+        ? {
+            localBudget: {
+              mode: localBudget.mode,
+              numCtx: localBudget.numCtx,
+              compactChars: localBudget.compactChars,
+              reason: localBudget.reason,
+            },
+          }
+        : {}),
+      dedupKey: opts?.inflightId ? `turn:${opts.inflightId}` : undefined,
+    });
+  };
   let condensationTripped = false;
   const fitWindow = (): boolean => {
     const list = messages as Parameters<typeof compactMessages>[0];
@@ -1074,19 +1124,40 @@ export async function runPoolTurn(
       modifiedPaths,
       deadEnds: turnCheckpoint?.deadEnds,
     });
-    if (!localBudget) return compactMessages(list, 320_000, 14, pinnedState);
+    if (!localBudget) {
+      const cutCloud = elideOldToolResults(list, {
+        triggerChars: 240_000,
+        targetChars: 170_000,
+        keepRecent: 3,
+        activePaths: modifiedPaths,
+      });
+      const compactedCloud = compactMessages(list, 320_000, 14, pinnedState);
+      if (cutCloud > 0) {
+        seenReads.clear();
+        if (!compactedCloud) upsertPinnedWorkingState(list, pinnedState);
+        const noteText = `Shortened ${cutCloud} old tool result${cutCloud === 1 ? "" : "s"} to keep the chat inside the model's context window.`;
+        pushNote(noteText);
+        opts?.onEvent?.({ kind: "note", text: noteText });
+      } else if (compactedCloud) {
+        seenReads.clear();
+      }
+      return compactedCloud;
+    }
     const before = messageChars(list);
     const cut = elideOldToolResults(list, {
       triggerChars: localBudget.compactChars,
       targetChars: localBudget.targetChars,
+      keepRecent: 3,
       activePaths: modifiedPaths,
     });
     if (cut > 0) {
       // The cut results can no longer be seen above, so reading the same lines again must run, not say "Already read".
       seenReads.clear();
+      const noteText = `Shortened ${cut} old tool result${cut === 1 ? "" : "s"} to keep the chat inside the model's context window.`;
+      pushNote(noteText);
       opts?.onEvent?.({
         kind: "note",
-        text: `Shortened ${cut} old tool result${cut === 1 ? "" : "s"} to keep the chat inside the model's context window.`,
+        text: noteText,
       });
     }
     const compacted = compactMessages(
@@ -1095,6 +1166,20 @@ export async function runPoolTurn(
       localBudget.keepTail,
       pinnedState,
     );
+    if (cut > 0 && !compacted) {
+      // Keep checklist, modified files, and dead-ends pinned even when only tool elision ran.
+      upsertPinnedWorkingState(list, pinnedState);
+    }
+    if (compacted && cut === 0) {
+      seenReads.clear();
+      const noteText =
+        "Compacted earlier messages to keep the chat inside the model's context window.";
+      pushNote(noteText);
+      opts?.onEvent?.({
+        kind: "note",
+        text: noteText,
+      });
+    }
     if (cut > 0 || compacted) {
       const after = messageChars(list);
       if (condensationBreaker.record(before, after, localBudget.compactChars).trip) {
@@ -1116,14 +1201,15 @@ export async function runPoolTurn(
   const loopTracker = new StuckLoopTracker();
   const triedModels = new Set<string>([model]);
   const usage: PoolTurnUsage = { inputTokens: 0, outputTokens: 0, costUsd: 0 };
+  const reqCount = requirementsChecklist.length;
   const maxSteps =
     opts?.maxToolSteps ??
     (isLocal
       ? opts?.goal
-        ? 30
+        ? Math.min(60, Math.max(30, 20 + reqCount * 6))
         : opts?.chatOnly
           ? 8
-          : 16
+          : Math.min(48, Math.max(24, 16 + reqCount * 4))
       : depth > 0
         ? 24
         : opts?.goal || opts?.turbo
@@ -1372,6 +1458,12 @@ export async function runPoolTurn(
             String(args.path).replace(/\\/g, "/").replace(/^\.\//, "").toLowerCase(),
           );
         result = await execPoolTool(name, args, workRoot);
+        if (localBudget) {
+          result = capReadResultForLocal(
+            result,
+            Math.min(18_000, Math.max(6_000, Math.floor(localBudget.compactChars * 0.3))),
+          );
+        }
         if (args.path && !args.repo) recordFileRead(resolve(workRoot, String(args.path)));
       }
       steps.push(`${name}: ${String(args.path || "").slice(0, 120)}`);
@@ -1952,9 +2044,21 @@ export async function runPoolTurn(
                 turbo: opts?.turbo,
                 allowWorktree: isWorktree,
                 sandbox: Boolean((args as Record<string, unknown>).sandbox) || isWorktree,
+                maxMemoryMb: Math.max(
+                  2_048,
+                  Math.min(12_288, Math.floor((os.totalmem() / 1_048_576) * 0.4)),
+                ),
+                timeoutMs:
+                  /\b(?:tauri\s+build|cargo\s+build\s+--release|bundleRelease|assembleRelease|packageDistribution|electron-builder|(?:npm|pnpm|yarn)\s+(?:run\s+)?build)\b/i.test(
+                    cmdStr,
+                  )
+                    ? 600_000
+                    : /\b(?:gradle|gradlew|cargo|tauri|jpackage|msiexec)\b/i.test(cmdStr)
+                      ? 360_000
+                      : 90_000,
                 signal: controller.signal,
                 onOutputChunk: (chunk) => {
-                  const clean = chunk.trim();
+                  const clean = redactDiagnostic(chunk.trim(), os.homedir());
                   if (clean)
                     opts?.onEvent?.({
                       kind: "result",
@@ -1980,8 +2084,14 @@ export async function runPoolTurn(
         }
       }
       if (countsAsVerification(cmdStr, result, failed)) ranVerifyCmd = true;
-      opts?.onEvent?.({ kind: "result", name: "propose_command", text: result.slice(0, 300) });
-      steps.push(`${name}: ${result.split("\n")[0]}`);
+      opts?.onEvent?.({
+        kind: "result",
+        name: "propose_command",
+        text: redactDiagnostic(result, os.homedir()).slice(0, 300),
+      });
+      steps.push(
+        `${name}: ${redactDiagnostic(cmdStr, os.homedir()).slice(0, 90)} -> ${redactDiagnostic(result.split("\n")[0] || "", os.homedir()).slice(0, 90)}`,
+      );
     } else if (name === "shell_session") {
       const act = String(args.action || "");
       const sid = shellSessionIdFromArgs(args as Record<string, unknown>);
@@ -2269,8 +2379,11 @@ export async function runPoolTurn(
         }
       }
       if (condensationTripped) {
+        const msg =
+          "Stopped: local context compaction failed to shrink the prompt twice in a row. Start a fresh chat or reduce attached/workspace files.";
+        logPoolFailure("compaction_loop", "guardian_stop", msg, msg);
         return {
-          text: "Stopped: local context compaction failed to shrink the prompt twice in a row. Start a fresh chat or reduce attached/workspace files.",
+          text: msg,
           model: lastModel,
           stopReason: "guardian_stop",
           steps,
@@ -2278,16 +2391,16 @@ export async function runPoolTurn(
         };
       }
       let res!: Awaited<ReturnType<typeof callModel>>;
+      const thinkThisStep = isLocal
+        ? shouldThinkForLocalTurn({
+            budget: localBudget,
+            prompt: ask,
+            chatOnly: Boolean(opts?.chatOnly),
+            allFileToolsOmitted,
+            step,
+          })
+        : undefined;
       try {
-        const thinkThisStep = isLocal
-          ? shouldThinkForLocalTurn({
-              budget: localBudget,
-              prompt: ask,
-              chatOnly: Boolean(opts?.chatOnly),
-              allFileToolsOmitted,
-              step,
-            })
-          : undefined;
         res = await callModel({
           base,
           key,
@@ -2359,6 +2472,7 @@ export async function runPoolTurn(
           extraTools,
           omitTools,
           localBudget: localBudget ?? undefined,
+          think: thinkThisStep,
           disableStrictTools: true,
           abortSignal: controller.signal,
           onDelta,
@@ -2725,10 +2839,35 @@ export async function runPoolTurn(
         const repairedArgs = repairToolCallArguments(call.function?.arguments || "");
         if (!o.failed && FILE_MUTATING_TOOLS.has(name)) {
           resetCommandRepeatsAfterEdit(repeatCounts);
+          const editedPath = String(repairedArgs.path || "").trim();
+          if (editedPath) editedSinceLastCmd.add(editedPath);
         }
         const isCmdTool = name === "propose_command" || name === "shell_session";
+        const isBuildCheckCmd =
+          isCmdTool &&
+          /\b(?:gradle|gradlew|tsc|typecheck|test|lint|verify|compile|build|pytest|ruff|mypy|cargo|go\s+(?:test|vet|build)|check)\b/i.test(
+            String(repairedArgs.command || ""),
+          );
         if (isCmdTool && !o.failed) {
           resetCommandRepeatsAfterEdit(repeatCounts);
+          if (isBuildCheckCmd) {
+            fileFailCycles.clear();
+            editedSinceLastCmd.clear();
+          }
+        }
+        let thrashWarn = "";
+        if (isBuildCheckCmd && o.failed && editedSinceLastCmd.size > 0) {
+          const hotFiles: string[] = [];
+          for (const fp of editedSinceLastCmd) {
+            const nextCount = (fileFailCycles.get(fp) ?? 0) + 1;
+            fileFailCycles.set(fp, nextCount);
+            if (nextCount >= 3) hotFiles.push(`${fp} (${nextCount}x)`);
+          }
+          editedSinceLastCmd.clear();
+          if (hotFiles.length > 0) {
+            thrashWarn = `\n\n[Supervisor Thrash Warning: ${hotFiles.join(", ")} failed build/test repeatedly after edits. Stop patching the same lines — check the file's imports, build dependencies (build.gradle.kts / package.json / Cargo.toml), or whether the data/protocol is encrypted or uses a different API before editing again.]`;
+            pushNote(`Thrash warning on ${hotFiles.join(", ")}`);
+          }
         }
         const repeat = repeatedFailure(
           repeatCounts,
@@ -2747,7 +2886,13 @@ export async function runPoolTurn(
               repairedArgs,
             )
           : { note: "", stop: false, repeats: 0 };
-        o.result += repeat.note || cmdErrRepeat.note;
+        const strike2Warn =
+          !repeat.stop &&
+          !cmdErrRepeat.stop &&
+          (repeat.repeats === 2 || cmdErrRepeat.repeats === 2)
+            ? "\n\n[Guardian warning: this exact call failed 2 times with the same error. Stop using the same failing symbol/command — verify the exact API method name (or check build config/imports) before retrying, because a 3rd identical failure will stop the run.]"
+            : "";
+        o.result += (repeat.note || cmdErrRepeat.note || strike2Warn) + thrashWarn;
         const stopRep = cmdErrRepeat.stop ? cmdErrRepeat : repeat;
         if (stopRep.stop && !repeatStop) {
           repeatStop = { name, repeats: stopRep.repeats, last: raw };
@@ -2769,10 +2914,12 @@ export async function runPoolTurn(
         }
       }
       if (repeatStop) {
+        const msg = repeatStop.stuckKind
+          ? `Stopped: ${repeatStop.name} (${repeatStop.stuckKind}) hit the loop guard, so Iris ended the run. Last result: ${repeatStop.last.slice(0, 300)}`
+          : `Stopped: ${repeatStop.name} failed ${repeatStop.repeats} times with the same input, so Iris ended the run. Last result: ${repeatStop.last.slice(0, 300)}`;
+        logPoolFailure("guardian_stop", "guardian_stop", msg, msg);
         return {
-          text: repeatStop.stuckKind
-            ? `Stopped: ${repeatStop.name} (${repeatStop.stuckKind}) hit the loop guard, so Iris ended the run. Last result: ${repeatStop.last.slice(0, 300)}`
-            : `Stopped: ${repeatStop.name} failed ${repeatStop.repeats} times with the same input, so Iris ended the run. Last result: ${repeatStop.last.slice(0, 300)}`,
+          text: msg,
           model: lastModel,
           stopReason: "guardian_stop",
           steps,
@@ -2829,7 +2976,8 @@ export async function runPoolTurn(
         if (consecutiveFailures >= 2 || loopCheck.escalate) {
           if (
             turnCheckpoint &&
-            modifiedPaths.size > 0 &&
+            modifiedPaths.size === 1 &&
+            firstErr?.name !== "propose_command" &&
             shouldSnapBackOnFailure({ consecutiveFailures, step })
           ) {
             const tombstone = await snapBackToGreen(
@@ -2839,12 +2987,26 @@ export async function runPoolTurn(
                 : "3 consecutive tool failures",
             ).catch(() => "");
             if (tombstone) {
+              modifiedPaths.clear();
               opts?.onEvent?.({ kind: "note", text: tombstone });
               messages.push({
                 role: "user",
                 content: `${tombstone}\nWorktree restored to last verified green checkpoint. Try a different approach instead of repeating this dead end.`,
               });
             }
+          } else if (
+            modifiedPaths.size > 0 &&
+            shouldSnapBackOnFailure({ consecutiveFailures, step })
+          ) {
+            consecutiveFailures = 0;
+            opts?.onEvent?.({
+              kind: "note",
+              text: "3 consecutive failures — keeping existing edits intact; pivot approach on the failing step.",
+            });
+            messages.push({
+              role: "user",
+              content: `3 consecutive tool failures occurred (${firstErr?.name || "tool"}). Existing edits in ${[...modifiedPaths].slice(0, 8).join(", ")} were NOT reverted — do not keep retrying the same failing command; diagnose the root error or move on to the remaining requirements.`,
+            });
           }
           const stronger = pickEscalationModel(model, status.models, triedModels);
           if (stronger) {
@@ -2890,14 +3052,18 @@ export async function runPoolTurn(
           recentSteps: steps,
           modifiedCount: modifiedPaths.size,
           consecutiveReadSteps,
+          requirementCount: requirementsChecklist.length,
         }).catch(() => ({ stalled: false, probability: 1, guidance: "" }));
         if (stall.stalled) {
           opts?.onEvent?.({ kind: "note", text: stall.guidance });
           messages.push({ role: "user", content: stall.guidance });
         }
       }
-      const readWarnAt = opts?.turbo || opts?.goal ? 12 : 8;
-      const readBreakAt = opts?.turbo || opts?.goal ? 24 : 16;
+      const readWarnAt =
+        opts?.turbo || opts?.goal
+          ? Math.min(20, Math.max(12, requirementsChecklist.length * 2))
+          : 8;
+      const readBreakAt = readWarnAt + (opts?.turbo || opts?.goal ? 12 : 8);
       if (!opts?.chatOnly && consecutiveReadSteps === readWarnAt && !readLoopEscalated) {
         readLoopEscalated = true;
         const stronger = pickEscalationModel(model, status.models, triedModels);
@@ -3010,12 +3176,29 @@ export async function runPoolTurn(
             compactedNode.content = `${compactedNode.content}\n\nSidecar summary:\n${sidecarNote}`;
         }
       }
+      if (steps.length || modifiedPaths.size > 0) {
+        const modLine = modifiedPaths.size
+          ? `Files modified this turn (${modifiedPaths.size}): ${[...modifiedPaths].join(", ")}\n`
+          : "Files modified this turn: none\n";
+        const passedChecks = guardLedger
+          .filter((e) => e.kind === "command" && e.ok && e.command)
+          .map((e) => e.command!.slice(0, 120));
+        const checksLine = passedChecks.length
+          ? `Passed commands this turn: ${passedChecks.slice(-6).join(" | ")}\n`
+          : "Passed commands this turn: NONE (do NOT claim any build/test passed or mark requirements ✅!)\n";
+        messages.push({
+          role: "user",
+          content: `${modLine}${checksLine}Rule: Only mark a requirement ✅ if a real diff above implements it AND a passed command above verified it; otherwise mark ⚠️ or ❌.\nTool steps executed this turn (ground your summary strictly in these facts):\n- ${steps.slice(-40).join("\n- ")}`,
+        });
+      }
       const finalRes = await callModel({
         base,
         key,
         model,
         messages,
         tools: false,
+        think: isLocal ? false : undefined,
+        localBudget: localBudget ?? undefined,
         abortSignal: controller.signal,
         onDelta,
       });
@@ -3035,14 +3218,16 @@ export async function runPoolTurn(
       ? `\n\nGuardian note: ${endClaims.map((v) => v.message).join(" ")}`
       : "";
     const finalText = [summaryText || fallback, imageNote].filter(Boolean).join("\n") + endNote;
+    logPoolFailure("max_steps", "max_steps", `Reached the ${maxSteps}-step tool limit.`, finalText);
     saveSessionTurn(opts?.chatKey, ask, finalText);
     // The Stop hook runs once the main turn is done. It cannot change the answer (A-080).
     if (depth === 0) await runLifecycleHook("Stop", { steps: steps.length }, workRoot);
-    return { text: finalText, model: lastModel, stopReason: "end_turn", steps, usage };
+    return { text: finalText, model: lastModel, stopReason: "max_steps", steps, usage };
   } catch (err) {
     if (controller.signal.aborted) {
       return { text: "Stopped.", model: lastModel, stopReason: "cancelled", steps, usage };
     }
+    logPoolFailure("exception", "error", err instanceof Error ? err.message : String(err));
     throw err;
   } finally {
     traceSpan?.end(controller.signal.aborted ? "error" : "ok", {

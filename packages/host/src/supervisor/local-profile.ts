@@ -163,7 +163,7 @@ export async function buildDistinctMicroStepPlan(opts: {
     }
   }
 
-  const reqs = extractRequirementsChecklist(opts.prompt).slice(0, 4);
+  const reqs = extractRequirementsChecklist(opts.prompt).slice(0, 10);
   const steps = [
     "1. Call `read_file` (or `grep_search`) on every target file before making any edit.",
     ...reqs.map(

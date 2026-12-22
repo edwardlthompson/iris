@@ -9,6 +9,8 @@ export function isScratchName(name: string): boolean {
 }
 
 const SYSTEM_CHANGE = /\b(?:reg\s+delete|sc\s+delete|schtasks\s+\/delete|diskpart|bcdedit)\b/i;
+const DESTRUCTIVE_DEVICE_DATA =
+  /\badb\b[^|;&\n]*\b(?:uninstall|shell\s+pm\s+clear)\b|\bpm\s+clear\b|\b(?:drop|truncate)\s+table\b/i;
 const IRIS_STOP = /\b(?:taskkill|Stop-Process|pkill|killall|kill)\b[^|;&\n]*\biris/i;
 const RECURSIVE_DELETE =
   /\b(?:Remove-Item|ri|rm|del|erase|rmdir|rd|unlink)\b[^|;&\n]*?(?:-Recurse\b|\s-(?=[a-z]{1,3}\b)[a-z]*r[a-z]*\b|\/s\b)|\brmtree\b|\brmSync\s*\([^)]*recursive/i;
@@ -16,6 +18,8 @@ const WILDCARD_DESTRUCTIVE =
   /\b(?:Remove-Item|ri|rm|del|erase|shred|truncate)\b[^|;&\n]*[*?]|\btruncate\s+-s\s*0\b/i;
 const GIT_CHANGE =
   /\bgit\b(?:[^|;&\n]*?\s)(?:reset|checkout|restore|clean|stash|rm|mv|commit|push|merge|rebase|switch|revert|cherry-pick|tag|am|apply|pull|add|update-ref)\b|\bgit\b[^|;&\n]*\bbranch\s+-[dD]\b/i;
+const GIT_DESTRUCTIVE =
+  /\bgit\b(?:[^|;&\n]*?\s)(?:reset|checkout|restore|clean|stash|rm|mv|merge|rebase|switch|revert|cherry-pick|am|apply|pull|update-ref)\b|\bgit\b[^|;&\n]*\bpush\b[^|;&\n]*(?:--force(?:-with-lease)?|\s-f\b)|\bgit\b[^|;&\n]*\bbranch\s+-[dD]\b/i;
 const WRITE_VERB =
   /\b(?:Remove-Item|ri|rm|del|erase|rmdir|rd|unlink|shred|Move-Item|mv|move|ren|Rename-Item|Set-Content|Add-Content|Out-File|Clear-Content|Copy-Item|cp|copy|xcopy|Tee-Object|tee|truncate)\b|\bsed\s+-i\b|\bWriteAll(?:Text|Bytes)\b|\bwriteFile(?:Sync)?\b|\bappendFile(?:Sync)?\b|\brenameSync\b|\brmSync\b|\.Delete\(|\bos\.(?:remove|rename)\b|\bshutil\.|\bwrite_text\b|\brmtree\b/i;
 const REDIRECT = /(?:^|[^2&>])>{1,2}\s*"?([^\s"&|;<>]+)/g;
@@ -37,10 +41,14 @@ function existingFileRefusal(name: string): string {
 export function commandGuardReason(
   command: string,
   protectedNames: ReadonlySet<string>,
+  opts?: { allowGitWrite?: boolean | undefined },
 ): string | null {
   const cmd = String(command || "");
   if (SYSTEM_CHANGE.test(cmd)) {
     return "Refused: system-level changes (registry, services, scheduled tasks, disks) are not allowed in worker runs.";
+  }
+  if (DESTRUCTIVE_DEVICE_DATA.test(cmd)) {
+    return "Refused: uninstalling apps or clearing device/table data destroys user data. For Android signature mismatches, rebuild/sign with the matching release key and use `adb install -r` — or ask the owner to uninstall explicitly.";
   }
   if (IRIS_STOP.test(cmd)) {
     return "Refused: stopping Iris processes is not allowed from a worker run. The owner controls the host.";
@@ -51,7 +59,11 @@ export function commandGuardReason(
   if (WILDCARD_DESTRUCTIVE.test(cmd)) {
     return "Refused: wildcard file deletion or zero-byte truncation is not allowed in worker runs.";
   }
-  if (GIT_CHANGE.test(cmd)) {
+  if (opts?.allowGitWrite) {
+    if (GIT_DESTRUCTIVE.test(cmd)) {
+      return "Refused: destructive git commands (reset, force-push, checkout, clean, rebase, branch -D) are not allowed even when commit/push is requested.";
+    }
+  } else if (GIT_CHANGE.test(cmd)) {
     return "Refused: git commands that change the work tree, the index or the history are not allowed in worker runs. Read-only git (status, diff, log, ls-files) is fine.";
   }
   const isProtected = (name: string) => protectedNames.has(name) && !isScratchName(name);

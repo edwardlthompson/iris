@@ -58,12 +58,37 @@ function pathMatchesLedger(
   return false;
 }
 
+const CMD_PREAMBLE_RE =
+  /^(?:cd|\/d|cmd|\/c|\/s|powershell(?:\.exe)?|pwsh(?:\.exe)?|bash|sh|&&|\|\||[;|]|2>&1|--no-daemon|--continue|--offline)$/i;
+
+function meaningfulCmdTokens(cmd: string): string[] {
+  const raw = String(cmd || "")
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean);
+  const out: string[] = [];
+  for (let i = 0; i < raw.length; i += 1) {
+    const tok = raw[i]!;
+    if (tok === "cd") {
+      // Skip `cd [/d] <dir>` so `cd /d examples\android` never satisfies an unrelated verification command.
+      if (raw[i + 1] === "/d") i += 1;
+      i += 1;
+      continue;
+    }
+    if (CMD_PREAMBLE_RE.test(tok) || /^[a-z_][a-z0-9_]*=/.test(tok)) continue;
+    out.push(tok.replace(/^["']|["']$/g, ""));
+    if (out.length >= 6) break;
+  }
+  return out;
+}
+
 function cmdPassedInLedger(claimedCmd: string, ledger: readonly GuardEntry[]): boolean {
   const needle = String(claimedCmd || "")
     .trim()
     .toLowerCase();
   if (!needle) return true;
-  const tokens = needle.split(/\s+/).filter(Boolean).slice(0, 3);
+  const tokens = meaningfulCmdTokens(needle);
   return ledger.some((e) => {
     if (e.kind !== "command" || !e.ok || !e.command) return false;
     const ran = e.command.toLowerCase();

@@ -64,8 +64,14 @@ export function elideOldToolResults(
   for (const i of eligible) {
     if (total <= opts.targetChars) break;
     const m = messages[i]!;
-    // A result that is already small is not worth a marker.
-    if (typeof m.content !== "string" || m.content.length <= keepChars * 2) continue;
+    // A result that is already small or already elided is not worth shortening again.
+    if (
+      typeof m.content !== "string" ||
+      m.content.length <= keepChars * 2 ||
+      m.content.includes("characters left out to keep the chat inside the model's context window")
+    ) {
+      continue;
+    }
     const next = elide(m.content, keepChars);
     total -= m.content.length - next.length;
     m.content = next;
@@ -136,6 +142,65 @@ export class CondensationLoopBreaker {
 }
 
 /**
+ * Caps a single `read_file` tool result for local context budgets while keeping BOTH the top
+ * (headers / newest entries in top-first logs like COMPLETED_TASKS.md) and the bottom (newest
+ * entries in append-only logs like docs/NEWS_INBOX.md), snapped to line boundaries.
+ */
+export function capReadResultForLocal(text: string, maxChars: number): string {
+  if (text.length <= maxChars || maxChars < 1_000) return text;
+  const lines = text.split("\n");
+  if (lines.length < 6) return elide(text, Math.max(400, maxChars - 160));
+  const headBudget = Math.floor(maxChars * 0.55);
+  const tailBudget = Math.floor(maxChars * 0.35);
+  const head: string[] = [];
+  let headLen = 0;
+  for (let i = 0; i < lines.length; i += 1) {
+    const l = lines[i]!;
+    if (head.length > 0 && headLen + l.length + 1 > headBudget) break;
+    head.push(l);
+    headLen += l.length + 1;
+  }
+  const tail: string[] = [];
+  let tailLen = 0;
+  for (let i = lines.length - 1; i >= head.length; i -= 1) {
+    const l = lines[i]!;
+    if (tail.length > 0 && tailLen + l.length + 1 > tailBudget) break;
+    tail.unshift(l);
+    tailLen += l.length + 1;
+  }
+  const omittedCount = lines.length - head.length - tail.length;
+  if (omittedCount <= 0) return text;
+  const firstOmittedLine = /^(\d+)\|/.exec(lines[head.length] ?? "")?.[1];
+  const hint = firstOmittedLine
+    ? `Pass start=${firstOmittedLine} count=120 (or use grep_search) to read them.`
+    : "Use read_file with start/count or grep_search to read them.";
+  return `${head.join("\n")}\n[… ${omittedCount} middle lines omitted to fit local context (${text.length} chars total). ${hint} …]\n${tail.join("\n")}`;
+}
+
+/**
+ * Keeps a single `<working_state>` message pinned right after system+task (`messages[2]`) even when
+ * only `elideOldToolResults` ran (without full middle compaction). Updates in place so it never stacks.
+ */
+export function upsertPinnedWorkingState(
+  messages: CompactableMessage[],
+  pinnedState: string,
+): boolean {
+  const block = String(pinnedState || "").trim();
+  if (!block || messages.length <= 2) return false;
+  for (let i = 2; i < messages.length; i += 1) {
+    const m = messages[i]!;
+    if (m.role === "user" && typeof m.content === "string" && m.content.includes("<working_state>")) {
+      const next = m.content.replace(/<working_state>[\s\S]*?<\/working_state>/, block);
+      if (next === m.content) return false;
+      m.content = next;
+      return true;
+    }
+  }
+  messages.splice(2, 0, { role: "user", content: block });
+  return true;
+}
+
+/**
  * Structured context compaction: keeps system + initial user prompt intact, never splits tool
  * call/result pairs, summarizes older reads/edits/errors into a structured handoff, and handles
  * oversized short histories (`length <= keepTail + 3`) by aggressively eliding stale tool results.
@@ -157,12 +222,14 @@ export function compactMessages(
       keepRecent: 1,
       keepChars: 400,
     });
-    if (elided === 0) {
-      elided = elideOldToolResults(messages, {
+    // If keeping the newest tool result still exceeds `maxChars` (e.g. one 19 KB read inside a 17 KB budget),
+    // shorten it too instead of leaving the prompt oversized and tripping CondensationLoopBreaker.
+    if (messageChars(messages) > maxChars) {
+      elided += elideOldToolResults(messages, {
         triggerChars: maxChars,
         targetChars: Math.floor(maxChars * 0.6),
         keepRecent: 0,
-        keepChars: 1_200,
+        keepChars: Math.max(1_200, Math.min(4_000, Math.floor(maxChars * 0.25))),
       });
     }
     return elided > 0;
@@ -170,12 +237,20 @@ export function compactMessages(
 
   const cutEnd = alignCutEndToSafeBoundary(messages, messages.length - keepTail);
   if (cutEnd <= 2) {
-    const elided = elideOldToolResults(messages, {
+    let elided = elideOldToolResults(messages, {
       triggerChars: maxChars,
       targetChars: Math.floor(maxChars * 0.6),
       keepRecent: 1,
       keepChars: 400,
     });
+    if (messageChars(messages) > maxChars) {
+      elided += elideOldToolResults(messages, {
+        triggerChars: maxChars,
+        targetChars: Math.floor(maxChars * 0.6),
+        keepRecent: 0,
+        keepChars: Math.max(1_200, Math.min(4_000, Math.floor(maxChars * 0.25))),
+      });
+    }
     return elided > 0;
   }
   const middle = messages.slice(2, cutEnd);

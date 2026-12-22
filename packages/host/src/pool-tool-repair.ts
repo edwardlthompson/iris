@@ -306,6 +306,73 @@ const POSIX_PROGRAMS = new Set([
 const FILTER_AFTER_PIPE =
   /\|\s*(more|findstr|select-object|head|tail|grep|egrep|sort|tee|out-string|wc|cut|sed|awk)\b/i;
 
+const WIN_DOT_SLASH_BATCH_RE = /^\.\/([A-Za-z0-9_.-]+\.(?:bat|cmd|exe))(?=$|[\s;&|])/i;
+
+/**
+ * On Windows `cmd.exe`, `./gradlew.bat` fails with `'.' is not recognized` (and can exit 255
+ * silently behind `| findstr`). Rewrites unquoted `./<name>.(bat|cmd|exe)` at command boundaries
+ * to `.\<name>.<ext>`, which works in both cmd.exe and PowerShell. Never touches quoted strings.
+ */
+export function normalizeWindowsShellCommand(
+  cmd: string,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  if (platform !== "win32" || !cmd.includes("./")) return cmd;
+  let out = "";
+  let inQuote = false;
+  let atBoundary = true;
+  for (let i = 0; i < cmd.length; i += 1) {
+    const ch = cmd[i]!;
+    if (ch === '"') {
+      inQuote = !inQuote;
+      out += ch;
+      atBoundary = false;
+      continue;
+    }
+    if (!inQuote) {
+      if (ch === "&" || ch === "|" || ch === ";") {
+        out += ch;
+        atBoundary = true;
+        continue;
+      }
+      if (atBoundary && /\s/.test(ch)) {
+        out += ch;
+        continue;
+      }
+      if (atBoundary) {
+        const m = WIN_DOT_SLASH_BATCH_RE.exec(cmd.slice(i));
+        if (m?.[1]) {
+          out += `.\\${m[1]}`;
+          i += m[0].length - 1;
+          atBoundary = false;
+          continue;
+        }
+      }
+      atBoundary = false;
+    }
+    out += ch;
+  }
+  return out;
+}
+
+const COMPILER_ERROR_LINE_RE =
+  /^(?:e:\s|error\b|.*:\d+(?::\d+)?\s*(?:error|unresolved|cannot|failed)|.*\berror\s+TS\d+|.*\berror\[E\d+\]|FAIL(?:ED)?\b|AssertionError\b|SyntaxError\b|TypeError\b|ReferenceError\b|Exception in thread\b)/i;
+
+function extractRootErrorLines(lines: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line || !COMPILER_ERROR_LINE_RE.test(line)) continue;
+    const key = line.toLowerCase().slice(0, 140);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(line.slice(0, 260));
+    if (out.length >= 20) break;
+  }
+  return out;
+}
+
 export function formatCommandDiagnostic(opts: {
   cmd: string;
   cwd: string;
@@ -317,13 +384,29 @@ export function formatCommandDiagnostic(opts: {
   const combined = [opts.stdout, opts.stderr].filter(Boolean).join("\n").trim();
   const lines = combined ? combined.split(/\r?\n/) : [];
   let tail = lines.slice(-80).join("\n");
-  // Eighty long lines can still be too much for the model, and the reply is cut at its end, where the cause is.
-  // Keep the last part, starting at a line.
+  // When compiler output is huge OR starts with noisy build preamble (e.g. Gradle daemon / > Task lines),
+  // pin unique root error lines at the top so neither local nor Venice models (nor error logs) bury them.
+  const hasBuildPreamble =
+    /^(?:To honour the JVM settings|Daemon will be stopped|> Task |Compiling |Downloading )/m.test(
+      combined.slice(0, 400),
+    );
+  const needsErrorPin =
+    combined.length > MAX_DIAGNOSTIC_TAIL_CHARS || lines.length > 80 || hasBuildPreamble;
+  const rootErrors = needsErrorPin ? extractRootErrorLines(lines) : [];
   if (tail.length > MAX_DIAGNOSTIC_TAIL_CHARS) {
-    tail = tail.slice(tail.length - MAX_DIAGNOSTIC_TAIL_CHARS);
+    const tailBudget = rootErrors.length
+      ? Math.max(1_200, MAX_DIAGNOSTIC_TAIL_CHARS - 2_000)
+      : MAX_DIAGNOSTIC_TAIL_CHARS;
+    tail = tail.slice(tail.length - tailBudget);
     const newline = tail.indexOf("\n");
     if (newline >= 0 && newline < 400) tail = tail.slice(newline + 1);
   }
+  const missingRootErrors = hasBuildPreamble
+    ? rootErrors
+    : rootErrors.filter((line) => !tail.includes(line.slice(0, 80)));
+  const pinnedErrorBlock = missingRootErrors.length
+    ? `[Key error lines]\n${missingRootErrors.join("\n").slice(0, 1_900)}\n\n[Tail]\n`
+    : "";
   const hints: string[] = [];
 
   if (/EADDRINUSE|address already in use/i.test(combined)) {
@@ -342,7 +425,11 @@ export function formatCommandDiagnostic(opts: {
   const missing = /'([\w.-]+)' is not recognized as an internal or external command/i.exec(
     combined,
   )?.[1];
-  if (missing && POSIX_PROGRAMS.has(missing.toLowerCase())) {
+  if (missing === ".") {
+    hints.push(
+      "HINT: propose_command runs in cmd.exe on Windows, where POSIX `./` fails. Use `.\\gradlew.bat` or `gradlew.bat` (or `\\` path separators) instead of `./`.",
+    );
+  } else if (missing && POSIX_PROGRAMS.has(missing.toLowerCase())) {
     // Commands run in cmd.exe on Windows. A model that pipes to tail, head or grep gets this error three times a turn.
     hints.push(
       `HINT: propose_command runs in cmd.exe on Windows, where '${missing}' is not installed. Drop the pipe: Iris returns the start and the end of long output. Use findstr only for plain ASCII text, and remember that a pipe hides the first command's exit code.`,
@@ -350,6 +437,19 @@ export function formatCommandDiagnostic(opts: {
   } else if (/is not recognized as|command not found/i.test(combined)) {
     hints.push(
       "HINT: Tool not on PATH or PowerShell syntax issue — check binary path or use `pwsh` quoting.",
+    );
+  }
+  if (
+    /Invalid syntax\. Default option is not allowed/i.test(combined) ||
+    /(?:^|[&|;\s])timeout\s+\d+\s+\S/i.test(opts.cmd)
+  ) {
+    hints.push(
+      "HINT: On Windows cmd.exe, `timeout` is a sleep command, not GNU timeout. Run the command directly without `timeout N`.",
+    );
+  }
+  if (/(?:^|[&|;\s])\.\/[A-Za-z0-9_.-]+\.(?:bat|cmd|exe)\b/i.test(opts.cmd)) {
+    hints.push(
+      "HINT: On Windows cmd.exe, `./script.bat` is invalid syntax and can silently fail with exit 255. Use `.\\gradlew.bat` or `gradlew.bat` (no `./`).",
     );
   }
   if (!combined) {
@@ -360,12 +460,16 @@ export function formatCommandDiagnostic(opts: {
       hints.push(
         `HINT: The command printed nothing and exited with ${opts.exitCode}. The filter after '|' ('${filter.toLowerCase()}') drops lines, so it can hide the first part's output or its error. Run the first part alone, without the pipe, to read why it failed.`,
       );
+    } else if (opts.exitCode === 255) {
+      hints.push(
+        "HINT: cmd.exe exited 255 with no output (often shell syntax, quoting, or `./` prefix error). Simplify the command, drop pipes/redirects, and use Windows `.\\` or bare executable names.",
+      );
     }
   }
 
   const header = `[exit=${opts.exitCode} duration=${Math.round(opts.durationMs)}ms cwd=${opts.cwd}]`;
   const hintBlock = hints.length ? `\n${hints.join("\n")}` : "";
-  return `${header}\n${tail || "(no output)"}${hintBlock}`;
+  return `${header}\n${pinnedErrorBlock}${tail || "(no output)"}${hintBlock}`;
 }
 
 /**

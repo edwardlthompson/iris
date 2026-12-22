@@ -1,4 +1,4 @@
-import { execFile, spawn } from "node:child_process";
+import { execFile, spawn, spawnSync } from "node:child_process";
 import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
@@ -7,7 +7,11 @@ import { promisify } from "node:util";
 import { retryTransient } from "./fs-transient.js";
 import { runPostEditDiagnostics } from "./pool-diagnostics.js";
 import { clipOutput, OutputCapture } from "./pool-output.js";
-import { formatCommandDiagnostic, timeoutMessage } from "./pool-tool-repair.js";
+import {
+  formatCommandDiagnostic,
+  normalizeWindowsShellCommand,
+  timeoutMessage,
+} from "./pool-tool-repair.js";
 import { newFolderTypo, shrinkNote } from "./pool-write-guards.js";
 import { lockedRepo } from "./workspace-lock.js";
 import { listReadableRepos, resolveCatalogRepo } from "./cross-repo.js";
@@ -19,10 +23,12 @@ import { listGitWorktrees, pruneGitWorktrees } from "./pool-worktree.js";
 function killPidTree(pid: number): void {
   if (process.platform === "win32") {
     try {
-      spawn("taskkill", ["/PID", String(pid), "/T", "/F"], {
+      // Wait briefly so cargo/rustc/gradle grandchildren release file locks before we return.
+      spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], {
         windowsHide: true,
         stdio: "ignore",
-      }).unref();
+        timeout: 3_000,
+      });
     } catch {
       /* ignore */
     }
@@ -53,7 +59,7 @@ function runChildWithAbort(
     cwd: string;
     shell: boolean;
     signal?: AbortSignal | undefined;
-    timeoutMs?: number;
+    timeoutMs?: number | undefined;
     onOutputChunk?: ((chunk: string) => void) | undefined;
   },
 ): Promise<string> {
@@ -73,12 +79,31 @@ function runChildWithAbort(
     const outDecoder = new StringDecoder("utf8");
     const errDecoder = new StringDecoder("utf8");
     let settled = false;
+    let exitDrainTimer: NodeJS.Timeout | undefined;
     const finish = (text: string) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      if (exitDrainTimer) clearTimeout(exitDrainTimer);
       opts.signal?.removeEventListener("abort", onAbort);
       resolvePromise(text);
+    };
+    const resolveWithCode = (code: number | null) => {
+      const rest = outDecoder.end() + errDecoder.end();
+      if (rest) capture.push(rest);
+      const clean = capture.text().trim();
+      if (code === 0) finish(clipOutput(clean, 8000) || "(no output)");
+      else {
+        const diag = formatCommandDiagnostic({
+          cmd: command,
+          cwd: opts.cwd,
+          exitCode: code ?? 1,
+          durationMs: Date.now() - startedAt,
+          stdout: clean,
+          stderr: "",
+        });
+        finish(`Command failed: ${diag}`.slice(0, 6000));
+      }
     };
     const killNow = () => {
       if (child.pid) killPidTree(child.pid);
@@ -108,23 +133,14 @@ function runChildWithAbort(
     child.stdout?.on("data", append(outDecoder));
     child.stderr?.on("data", append(errDecoder));
     child.on("error", (err) => finish(`Command failed: ${err.message}`.slice(0, 4000)));
-    child.on("close", (code) => {
-      const rest = outDecoder.end() + errDecoder.end();
-      if (rest) capture.push(rest);
-      const clean = capture.text().trim();
-      if (code === 0) finish(clipOutput(clean, 8000) || "(no output)");
-      else {
-        const diag = formatCommandDiagnostic({
-          cmd: command,
-          cwd: opts.cwd,
-          exitCode: code ?? 1,
-          durationMs: Date.now() - startedAt,
-          stdout: clean,
-          stderr: "",
-        });
-        finish(`Command failed: ${diag}`.slice(0, 6000));
-      }
+    // Detached GUI grandchildren (e.g. `start app.exe`) can inherit stdio pipes and delay `close` forever;
+    // settle shortly after the shell itself exits.
+    child.on("exit", (code) => {
+      if (settled || exitDrainTimer) return;
+      exitDrainTimer = setTimeout(() => resolveWithCode(code), 1_500);
+      exitDrainTimer.unref?.();
     });
+    child.on("close", (code) => resolveWithCode(code));
   });
 }
 
@@ -200,6 +216,7 @@ export async function runLockedCommand(
     allowWorktree?: boolean | undefined;
     sandbox?: boolean | undefined;
     maxMemoryMb?: number | undefined;
+    timeoutMs?: number | undefined;
     signal?: AbortSignal | undefined;
     onOutputChunk?: ((chunk: string) => void) | undefined;
   },
@@ -207,21 +224,23 @@ export async function runLockedCommand(
   if (!opts?.allowWorktree && resolve(root) !== resolve(lockedRepo().path))
     return "Rejected: command root is not the lock.";
   if (opts?.sandbox) {
-    const trimmed = cmd.trim();
+    const trimmed = normalizeWindowsShellCommand(cmd.trim());
     if (!trimmed) return "Rejected: empty command.";
     if (!opts?.turbo && !matchCommand(cmd)) return "Rejected: command is not allowlisted.";
     return runOsSandboxedCommand(trimmed, root, {
       maxMemoryMb: opts.maxMemoryMb,
+      timeoutMs: opts.timeoutMs,
       signal: opts.signal,
       onOutputChunk: opts.onOutputChunk,
     });
   }
   if (opts?.turbo) {
-    const trimmed = cmd.trim();
+    const trimmed = normalizeWindowsShellCommand(cmd.trim());
     if (!trimmed) return "Rejected: empty command.";
     return runChildWithAbort(trimmed, [], {
       cwd: root,
       shell: true,
+      timeoutMs: opts.timeoutMs,
       signal: opts.signal,
       onOutputChunk: opts.onOutputChunk,
     });
@@ -231,6 +250,7 @@ export async function runLockedCommand(
   return runChildWithAbort(argv[0]!, argv.slice(1), {
     cwd: root,
     shell: process.platform === "win32",
+    timeoutMs: opts?.timeoutMs,
     signal: opts?.signal,
     onOutputChunk: opts?.onOutputChunk,
   });
@@ -730,7 +750,7 @@ export const POOL_TOOLS = [
     function: {
       name: "propose_command",
       description:
-        "Run a shell command in the locked repo (e.g. git status, pnpm typecheck, pnpm lint, pnpm test, python3 scripts/agent-run.py ...). Runs immediately in Turbo mode, or after user approval otherwise.",
+        "Run a shell command in the locked repo (e.g. git status, pnpm typecheck, pnpm lint, pnpm test, gradlew.bat :app:compileDebugKotlin --no-daemon). On Windows it runs in cmd.exe: use `.\\gradlew.bat` or `gradlew.bat` (never `./gradlew.bat`), and do not pipe through `| findstr`, `| grep`, or `| tail` (pipes hide errors). Runs immediately in Turbo mode, or after user approval otherwise.",
       parameters: {
         type: "object",
         properties: { command: { type: "string" } },

@@ -132,6 +132,10 @@ export type ImageServiceDeps = {
   probe?: () => Promise<HardwareReport>;
   /** Video memory in use on the card now, in MB. Defaults to nvidia-smi. Used to measure a run. */
   gpuUsedMb?: () => Promise<number | null>;
+  /** Unloads warm local Ollama models before a local GPU image run to avoid VRAM collisions. */
+  unloadOllama?: () => Promise<void>;
+  /** Releases cached ComfyUI model weights after an out-of-memory error. */
+  freeComfy?: () => Promise<void>;
   now?: () => number;
   /** The model downloader. Defaults to the real one; tests inject a fake. */
   modelInstall?: ModelInstallDeps;
@@ -230,6 +234,51 @@ function runStreamed(
       code === 0 ? resolve() : reject(new Error(`${cmd} exited with code ${code}`)),
     );
   });
+}
+
+function ollamaBaseUrl(): string {
+  const raw = (process.env.OLLAMA_HOST || "http://127.0.0.1:11434").trim().replace(/\/$/, "");
+  return /^https?:\/\//i.test(raw) ? raw : `http://${raw}`;
+}
+
+/** Asks Ollama to unload any resident models so local image generators get full VRAM. Fail-soft. */
+async function defaultUnloadOllama(): Promise<void> {
+  const base = ollamaBaseUrl();
+  try {
+    const ps = await fetch(`${base}/api/ps`, { signal: AbortSignal.timeout(2500) });
+    if (!ps.ok) return;
+    const body = (await ps.json()) as { models?: Array<{ name?: string; model?: string }> };
+    const names = (body.models ?? [])
+      .map((m) => (typeof m.name === "string" && m.name ? m.name : m.model))
+      .filter((n): n is string => typeof n === "string" && n.length > 0);
+    await Promise.allSettled(
+      names.map((model) =>
+        fetch(`${base}/api/generate`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ model, prompt: "", keep_alive: 0 }),
+          signal: AbortSignal.timeout(4000),
+        }),
+      ),
+    );
+  } catch {
+    // Ollama may not be running; never block image generation.
+  }
+}
+
+/** Unloads cached ComfyUI weights after an OOM failure so the next stepped-down run starts clean. */
+async function defaultFreeComfy(): Promise<void> {
+  const comfyUrl = (process.env.COMFYUI_URL || "http://127.0.0.1:8188").replace(/\/$/, "");
+  try {
+    await fetch(`${comfyUrl}/free`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ unload_models: true, free_memory: true }),
+      signal: AbortSignal.timeout(3000),
+    });
+  } catch {
+    // Best-effort VRAM flush only.
+  }
 }
 
 let comfyBooting: Promise<boolean> | null = null;
@@ -418,6 +467,8 @@ export function createImageService(deps: ImageServiceDeps) {
     installed: string[],
   ): Promise<string> => {
     if (!/out of memory/i.test(reason)) return reason;
+    if (deps.freeComfy) await deps.freeComfy();
+    else if (!deps.discover) await defaultFreeComfy();
     const current = tuneFor(report, installed, (await cache.load()).memory);
     if (!current.model) return reason;
     const next = stepDown(current);
@@ -941,13 +992,19 @@ export function createImageService(deps: ImageServiceDeps) {
         return;
       }
       const settings = await readSettings();
+      const mayUseLocal =
+        msg.cloudMode !== "cloud" &&
+        (msg.engine === "auto" || !msg.engine || msg.engine === "comfyui" || msg.engine === "a1111");
       if (
         !deps.discover &&
-        settings.unrestricted &&
         msg.cloudMode !== "cloud" &&
         (msg.engine === "auto" || !msg.engine || msg.engine === "comfyui")
       ) {
         await ensureLocalComfyRunning(settings.comfyModels);
+      }
+      if (mayUseLocal) {
+        if (deps.unloadOllama) await deps.unloadOllama();
+        else if (!deps.discover) await defaultUnloadOllama();
       }
       await refresh();
       // Cloud mode (BUILD_PLAN #28): a picture made in Cloud mode runs on a cloud engine, or the phone is told why not.

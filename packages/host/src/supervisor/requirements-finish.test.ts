@@ -115,4 +115,52 @@ describe("Deterministic requirements checklist + finish_turn ledger contract (#1
     const scoped = selectScopedTools(POOL_TOOLS, { prompt: "Implement feature X" });
     expect(scoped.some((t) => t.function.name === "finish_turn")).toBe(true);
   });
+
+  it("splits multi-sentence multi-paragraph prose prompts into distinct R1..Rn items", () => {
+    const prompt = [
+      "Only allow one instance of Aetherfeed. When starring an article, make sure the star is bright yellow and high contrast. Subscriptions and articles do not seem to be syncing between desktop and Android. Articles should have image previews at the main feed.",
+      "",
+      'The podcast player does not have the skip forward and backwards 30s or 10s. It is also missing variable speed playback that other players have. It is missing the "album art" that normally comes with the podcast.',
+    ].join("\n");
+    const items = extractRequirementsChecklist(prompt);
+    expect(items.length).toBe(7);
+    expect(items[0]?.text).toContain("one instance");
+    expect(items[6]?.text).toContain("album art");
+    expect(formatChecklistSystemPrompt(items)).toContain("R7");
+  });
+
+  it("ignores cd /d preamble when matching verificationCmd against guardLedger", () => {
+    const checklist = extractRequirementsChecklist("1. Build APK\n2. Check LAN meta");
+    const guardLedger = [
+      {
+        seq: 1,
+        kind: "command" as const,
+        name: "propose_command",
+        command: "cd /d examples\\android && gradlew.bat --version",
+        ok: true,
+        output: "Gradle 9.9.4",
+      },
+    ];
+    const res = validateFinishTurn(
+      {
+        summary: "Done",
+        items: [
+          {
+            id: "R1",
+            status: "met",
+            verificationCmd: "cd /d examples\\android && gradlew.bat :app:assembleDebug",
+          },
+          {
+            id: "R2",
+            status: "met",
+            verificationCmd: "curl http://127.0.0.1:8788/v1/meta",
+          },
+        ],
+      },
+      { checklist, modifiedPaths: new Set(), guardLedger, requireAllMet: true },
+    );
+    expect(res.ok).toBe(false);
+    expect(res.violations.some((v) => v.includes(":app:assembleDebug"))).toBe(true);
+    expect(res.violations.some((v) => v.includes("/v1/meta"))).toBe(true);
+  });
 });

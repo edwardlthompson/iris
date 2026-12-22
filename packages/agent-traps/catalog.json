@@ -1,0 +1,287 @@
+{
+  "schemaVersion": 1,
+  "name": "agent-traps",
+  "origin": "Iris local (ollama:qwen3.5:27b) + Venice pool live dogfooding & benchmark audits (Dec 2026)",
+  "traps": [
+    {
+      "id": "T01",
+      "category": "shell",
+      "status": "fixed",
+      "title": "Windows cmd.exe ./script.bat syntax failure",
+      "symptom": "Agent emits POSIX `./gradlew.bat` in cmd.exe and gets silent exit 255 or '.' is not recognized.",
+      "fix": "Normalize leading `./*.bat|cmd|exe` to `.\\` before execution and attach Windows syntax hints.",
+      "irisFiles": ["packages/host/src/pool-tool-repair.ts", "packages/host/src/pool-tools.ts"],
+      "testSuite": "packages/host/src/pool-command-output.test.ts"
+    },
+    {
+      "id": "T02",
+      "category": "shell",
+      "status": "fixed",
+      "title": "Silent exit 255 and empty pipe-filter output",
+      "symptom": "Agent pipes failing command into `| findstr` which drops errors and prints (no output).",
+      "fix": "Detect pipe filters on empty output and instruct the agent to run the command without the pipe.",
+      "irisFiles": ["packages/host/src/pool-tool-repair.ts", "packages/host/src/os-sandbox.ts"],
+      "testSuite": "packages/host/src/pool-command-output.test.ts"
+    },
+    {
+      "id": "T03",
+      "category": "shell",
+      "status": "fixed",
+      "title": "Windows timeout.exe mistaken for GNU timeout",
+      "symptom": "`timeout 60 cargo test` fails immediately with 'Invalid syntax. Default option is not allowed'.",
+      "fix": "Add explicit cmd.exe hint telling the agent that Windows `timeout` is a sleep command, not GNU timeout.",
+      "irisFiles": ["packages/host/src/pool-tool-repair.ts"],
+      "testSuite": "packages/host/src/pool-command-output.test.ts"
+    },
+    {
+      "id": "T04",
+      "category": "shell",
+      "status": "fixed",
+      "title": "Compiler warnings and build preambles bury root error lines",
+      "symptom": "`cargo check` warnings filled `out.slice(0, 600)` and hid `error[E0223]`, causing blind edit loops.",
+      "fix": "Pin compiler errors (`error[E...]`, `error TS`, `e:`) ahead of warnings in both post-edit diagnostics and command failure formatting.",
+      "irisFiles": ["packages/host/src/pool-diagnostics.ts", "packages/host/src/pool-tool-repair.ts"],
+      "testSuite": "packages/host/src/pool-diagnostics.test.ts"
+    },
+    {
+      "id": "T05",
+      "category": "shell",
+      "status": "fixed",
+      "title": "Detached GUI child process hangs stdout pipe",
+      "symptom": "Launching `start app.exe` leaves inherited stdout/stderr open and hangs command runner until timeout.",
+      "fix": "Settle command wrapper ~1.5s after child exit even if detached grandchild keeps stdout open.",
+      "irisFiles": ["packages/host/src/pool-tools.ts"],
+      "testSuite": "packages/host/src/pool-command-output.test.ts"
+    },
+    {
+      "id": "T06",
+      "category": "shell",
+      "status": "fixed",
+      "title": "Async process-tree kill leaves rustc/cargo file locks",
+      "symptom": "Next release build fails with `Access is denied (os error 5)` after timed-out build.",
+      "fix": "Synchronously await `taskkill /T /F` (bounded timeout) when killing child process trees on Windows.",
+      "irisFiles": ["packages/host/src/pool-tools.ts"],
+      "testSuite": "packages/host/src/pool-command-output.test.ts"
+    },
+    {
+      "id": "T07",
+      "category": "toolchain",
+      "status": "fixed",
+      "title": "Monorepo nested subproject verification skipped",
+      "symptom": "Editing `examples/web/*.ts`, `examples/desktop/src-tauri/*.rs`, or `examples/android/*.kt` skipped fast verify because checks only inspected repo root.",
+      "fix": "Walk upward from edited files to nearest `package.json`, `Cargo.toml`, or `gradlew(.bat)` and prefix `cd /d <rel>`.",
+      "irisFiles": ["packages/host/src/pool-verify.ts", "packages/host/src/pool-toolchain.ts"],
+      "testSuite": "packages/host/src/pool-toolchain.test.ts"
+    },
+    {
+      "id": "T08",
+      "category": "toolchain",
+      "status": "fixed",
+      "title": "Nested TypeScript compiler skipped in post-edit diagnostics",
+      "symptom": "'TypeScript check skipped: TypeScript is not installed in this repo' when `tsc` lives in `examples/web/node_modules`.",
+      "fix": "Walk upward from the edited file to find nearest `node_modules/typescript/bin/tsc` and run with `tsconfig.json` directory as cwd.",
+      "irisFiles": ["packages/host/src/pool-diagnostics.ts"],
+      "testSuite": "packages/host/src/pool-diagnostics.test.ts"
+    },
+    {
+      "id": "T09",
+      "category": "toolchain",
+      "status": "fixed",
+      "title": "Error fingerprint hashes boilerplate preamble instead of error",
+      "symptom": "Distinct Gradle/Cargo failures matched as identical repeats because hashing used the first 500 chars.",
+      "fix": "Hash extracted compiler/runtime error lines (or tail) in `normalizeErrorFingerprint()`.",
+      "irisFiles": ["packages/host/src/pool-guard-repeat.ts"],
+      "testSuite": "packages/host/src/pool-guard-repeat.test.ts"
+    },
+    {
+      "id": "T10",
+      "category": "supervisor",
+      "status": "fixed",
+      "title": "Multi-sentence prose prompt collapsed into single requirement R1",
+      "symptom": "7-part prompt got tracked as one coarse checklist item, allowing premature completion claims.",
+      "fix": "Split multi-sentence/multi-paragraph prose prompts into distinct `R1..Rn` items while preserving abbreviations/decimals.",
+      "irisFiles": ["packages/host/src/supervisor/requirements.ts"],
+      "testSuite": "packages/host/src/supervisor/requirements-finish.test.ts"
+    },
+    {
+      "id": "T11",
+      "category": "supervisor",
+      "status": "fixed",
+      "title": "Premature stall warning and lost working state on compaction",
+      "symptom": "Local model hit zero-edit stall at step 6 on multi-file tasks and forgot pending `R#` items after context elision/compaction.",
+      "fix": "Scale read allowance by requirement count, keep diverse reads, and upsert `<working_state>` on both elision and compaction.",
+      "irisFiles": ["packages/host/src/supervisor/working-memory.ts", "packages/host/src/pool-compact.ts", "packages/host/src/pool-runtime.ts"],
+      "testSuite": "packages/host/src/pool-compact.test.ts"
+    },
+    {
+      "id": "T12",
+      "category": "supervisor",
+      "status": "fixed",
+      "title": "Adversary guardrail self-poisoning loop (fake 42% objections)",
+      "symptom": "`.iris/guardrails.md` ingested `0 failures`, `*.log`, `SHA256SUMS.txt`, and deterministic fallback objections repeatedly blocked healthy runs.",
+      "fix": "Ignore meta/log paths, scrub `0 failures`, stop deterministic fallback from inventing objections or writing guardrails, and filter poisoned legacy entries.",
+      "irisFiles": ["packages/host/src/supervisor/audit-packet.ts", "packages/host/src/supervisor/adversary.ts", "packages/host/src/supervisor/adversary-types.ts", "packages/host/src/supervisor/mistake-memory.ts", "packages/host/src/supervisor/systemone-fallback.ts"],
+      "testSuite": "packages/host/src/supervisor/audit-adversary.test.ts"
+    },
+    {
+      "id": "T13",
+      "category": "supervisor",
+      "status": "fixed",
+      "title": "Auto-rollback silently wipes unrelated multi-file edits",
+      "symptom": "3 failed `propose_command` runs on a hanging Rust test reverted valid Kotlin edits without clearing `modifiedPaths`.",
+      "fix": "Restrict `snapBackToGreen()` to single-file non-command failures, clear `modifiedPaths` on rollback, and keep multi-file edits intact with a pivot note.",
+      "irisFiles": ["packages/host/src/pool-runtime.ts", "packages/host/src/supervisor/checkpoint.ts"],
+      "testSuite": "packages/host/src/supervisor/checkpoint.test.ts"
+    },
+    {
+      "id": "T14",
+      "category": "supervisor",
+      "status": "fixed",
+      "title": "finish_turn falsely matches unrelated command sharing `cd /d`",
+      "symptom": "Any passing command starting with `cd /d` satisfied proof checks for unrelated requirements.",
+      "fix": "Strip `cd /d` and shell preambles and match up to 6 meaningful tokens inside `cmdPassedInLedger()`.",
+      "irisFiles": ["packages/host/src/supervisor/finish.ts"],
+      "testSuite": "packages/host/src/supervisor/requirements-finish.test.ts"
+    },
+    {
+      "id": "T15",
+      "category": "supervisor",
+      "status": "fixed",
+      "title": "Post-cap summary hallucinates unverified completions",
+      "symptom": "After hitting `max_steps`, local model claimed unedited items passed.",
+      "fix": "Inject `Passed commands this turn` + `Files modified this turn` + anti-hallucination rule and emit honest `stopReason: 'max_steps'`.",
+      "irisFiles": ["packages/host/src/pool-runtime.ts"],
+      "testSuite": "packages/host/src/supervisor/precision-context.test.ts"
+    },
+    {
+      "id": "T16",
+      "category": "supervisor",
+      "status": "fixed",
+      "title": "Long builds timed out & strict-tool retry dropped thinking flag",
+      "symptom": "90s timeout killed `tauri build` / `assembleRelease`, and retrying strict-tool 400s stripped `think`.",
+      "fix": "Widen release/bundler timeouts to `600s` (debug `360s`), preserve `think` on retry, and stop cleanly at compaction floor.",
+      "irisFiles": ["packages/host/src/pool-runtime.ts", "packages/host/src/pool-local-prompt.ts", "packages/host/src/supervisor/local-profile.ts"],
+      "testSuite": "packages/host/src/supervisor/evals/local-traps.test.ts"
+    },
+    {
+      "id": "T17",
+      "category": "safety",
+      "status": "fixed",
+      "title": "Destructive adb uninstall / pm clear / SQL DROP allowed",
+      "symptom": "Agent ran `adb uninstall` to replace debug APK with release, wiping user device data.",
+      "fix": "Hard-block `adb uninstall`, `pm clear`, `DROP TABLE`, and `TRUNCATE TABLE` in command guard.",
+      "irisFiles": ["packages/host/src/pool-guard-commands.ts"],
+      "testSuite": "packages/host/src/pool-guard-commands.test.ts"
+    },
+    {
+      "id": "T18",
+      "category": "safety",
+      "status": "fixed",
+      "title": "Keystore & signing passwords leaked in diagnostics",
+      "symptom": "`store_password`, `key_password`, `--ks-pass`, `-storepass`, `-keypass` could slip past redaction.",
+      "fix": "Add explicit redaction patterns in `error-redact.ts` covering Gradle/keytool/env password fields.",
+      "irisFiles": ["packages/host/src/error-redact.ts"],
+      "testSuite": "packages/host/src/pool-command-output.test.ts"
+    },
+    {
+      "id": "T19",
+      "category": "safety",
+      "status": "fixed",
+      "title": "Missing automatic prompt-failure forensics log",
+      "symptom": "Failed prompts had to be reconstructed manually from chat transcripts.",
+      "fix": "Write automatic scrubbed JSONL failure entries with CLI viewer (`failures-cli.ts`).",
+      "irisFiles": ["packages/host/src/prompt-failure-log.ts", "packages/host/src/failures-cli.ts"],
+      "testSuite": "packages/host/src/prompt-failure-log.test.ts"
+    },
+    {
+      "id": "T20",
+      "category": "host",
+      "status": "fixed",
+      "title": "Remote/WS/phone prompts invisible in desktop Coding chat",
+      "symptom": "Only the sending WebSocket saw `pushChat(ws)` updates; Desktop showed live tool output without the prompt.",
+      "fix": "Broadcast chat updates across all connected clients with `broadcastChat()` at start and finish.",
+      "irisFiles": ["packages/host/src/control.ts"],
+      "testSuite": "packages/host/src/control.ts"
+    },
+    {
+      "id": "T21",
+      "category": "host",
+      "status": "fixed",
+      "title": "Dynamic local VRAM budget and 32k context tuning",
+      "symptom": "Hardcoded thresholds didn't match realistic GPU VRAM headroom on 24 GB / varied hardware.",
+      "fix": "Compute local hardware VRAM budget dynamically (supporting 32,768 ctx safely on capable GPUs).",
+      "irisFiles": ["packages/host/src/local-hardware-budget.ts", "packages/host/src/bot-run.ts"],
+      "testSuite": "packages/host/src/image-service.test.ts"
+    },
+    {
+      "id": "T22",
+      "category": "host",
+      "status": "fixed",
+      "title": "Windows Job Object kills host/desktop after agent shell exits (WD-1)",
+      "symptom": "Direct `Start-Process` host restarts died silently when shell exited, disconnecting apps.",
+      "fix": "Always manage host via `Iris host watch` Scheduled Task and verify ports + desktop + ADB in a separate command.",
+      "irisFiles": ["AGENTS.md"],
+      "testSuite": "AGENTS.md"
+    },
+    {
+      "id": "T23",
+      "category": "image",
+      "status": "fixed",
+      "title": "Ollama + ComfyUI VRAM collision causes OOM",
+      "symptom": "Resident `qwen3.5:27b` (~20.7 GB) + Flux checkpoint (17.7 GB) exceeds 24 GB VRAM when switching from code to image gen.",
+      "fix": "Call `POST /api/generate` with `keep_alive: 0` for all models in Ollama `/api/ps` before running local GPU image engines.",
+      "irisFiles": ["packages/host/src/image-service.ts"],
+      "testSuite": "packages/host/src/image-service.test.ts"
+    },
+    {
+      "id": "T24",
+      "category": "image",
+      "status": "fixed",
+      "title": "Safe-mode image generation skipped ComfyUI auto-start",
+      "symptom": "`ensureLocalComfyRunning()` was gated on `settings.unrestricted === true`, leaving Safe-mode local prompts broken if ComfyUI wasn't running.",
+      "fix": "Auto-start installed ComfyUI for local `auto`/`comfyui` runs regardless of unrestricted flag.",
+      "irisFiles": ["packages/host/src/image-service.ts"],
+      "testSuite": "packages/host/src/image-service.test.ts"
+    },
+    {
+      "id": "T25",
+      "category": "image",
+      "status": "fixed",
+      "title": "Stale ComfyUI weights remain resident after OOM (+ Flux CFG 1 prompt trap)",
+      "symptom": "After OOM, next stepped-down run inherited stale VRAM allocations; also Flux at CFG 1 turned 'app icon / no rounded square' into white rounded corners.",
+      "fix": "Flush ComfyUI `/free` (`unload_models: true, free_memory: true`) inside `noteOom()`; document positive full-bleed framing for CFG 1 models.",
+      "irisFiles": ["packages/host/src/image-service.ts"],
+      "testSuite": "packages/host/src/image-service.test.ts"
+    },
+    {
+      "id": "T26",
+      "category": "open",
+      "status": "open",
+      "title": "Redactor treats HiDPI asset names (`128x128@2x.png`) as email",
+      "symptom": "Asset filename containing `@2x.png` was logged as `<redacted-email>`.",
+      "fix": "Exclude image/asset suffixes (e.g. `@2x.png`, `@3x.png`) from the email redaction pattern.",
+      "irisFiles": ["packages/host/src/error-redact.ts"],
+      "testSuite": "packages/agent-traps/traps.test.mjs"
+    },
+    {
+      "id": "T27",
+      "category": "open",
+      "status": "open",
+      "title": "Transient Ollama `/api/tags` probe reports 'not set up'",
+      "symptom": "Single brief timeout right after a heavy turn falsely rejected a pinned local prompt with `no_available_leg`.",
+      "fix": "Retry `/api/tags` once (with 2.5s timeout) before marking local Ollama unavailable.",
+      "irisFiles": ["packages/host/src/control.ts"],
+      "testSuite": "packages/agent-traps/traps.test.mjs"
+    },
+    {
+      "id": "T28",
+      "category": "open",
+      "status": "open",
+      "title": "finish_turn rejects multi-directory checks passed individually",
+      "symptom": "Ledger proof demanded a chained `npm run build && npm test && cargo test --lib` even though all three passed individually.",
+      "fix": "Accept individually verified commands per subproject when matching all required build/test tokens.",
+      "irisFiles": ["packages/host/src/supervisor/finish.ts"],
+      "testSuite": "packages/agent-traps/traps.test.mjs"
+    }
+  ]
+}

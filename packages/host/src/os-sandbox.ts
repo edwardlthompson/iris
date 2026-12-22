@@ -1,5 +1,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { resolve } from "node:path";
+import { clipOutput } from "./pool-output.js";
+import { formatCommandDiagnostic, timeoutMessage } from "./pool-tool-repair.js";
 
 const binAvailCache = new Map<string, boolean>();
 function hasPosixBin(bin: string): boolean {
@@ -128,17 +130,22 @@ $cmdText = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('$
 $psi = New-Object System.Diagnostics.ProcessStartInfo
 $psi.FileName = 'cmd.exe'
 $psi.Arguments = '/d /s /c ' + $cmdText
+$psi.WorkingDirectory = (Get-Location).Path
 $psi.UseShellExecute = $false
 $psi.CreateNoWindow = $true
+$psi.RedirectStandardInput = $true
 $psi.RedirectStandardOutput = $true
 $psi.RedirectStandardError = $true
 $p = [System.Diagnostics.Process]::Start($psi)
+$p.StandardInput.Close()
 [void][IrisJob]::AssignProcessToJobObject($job, $p.Handle)
 $outTask = $p.StandardOutput.ReadToEndAsync()
 $errTask = $p.StandardError.ReadToEndAsync()
 $p.WaitForExit()
-[Console]::Out.Write($outTask.Result)
-[Console]::Error.Write($errTask.Result)
+[void]$outTask.Wait(2000)
+[void]$errTask.Wait(2000)
+if ($outTask.IsCompleted) { [Console]::Out.Write($outTask.Result) }
+if ($errTask.IsCompleted) { [Console]::Error.Write($errTask.Result) }
 $code = $p.ExitCode
 [void][IrisJob]::CloseHandle($job)
 exit $code
@@ -230,16 +237,18 @@ export function runOsSandboxedCommand(
                 "base64",
               ),
             ],
-            { cwd: absCwd, windowsHide: true },
+            { cwd: absCwd, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] },
           )
         : spawn(posix!.bin, posix!.args, {
             cwd: absCwd,
             detached: true,
+            stdio: ["ignore", "pipe", "pipe"],
           });
 
     let out = "";
     let err = "";
     let settled = false;
+    const startedAt = Date.now();
     const onAbort = () => {
       if (settled) return;
       settled = true;
@@ -249,7 +258,7 @@ export function runOsSandboxedCommand(
       } catch {
         /* ignore */
       }
-      resolveDone("Command cancelled.");
+      resolveDone("Command failed: Stopped by user.");
     };
     const timer = setTimeout(() => {
       if (settled) return;
@@ -260,9 +269,7 @@ export function runOsSandboxedCommand(
       } catch {
         /* ignore */
       }
-      resolveDone(
-        `Command timed out after ${Math.round(timeoutMs / 1000)}s (OS sandbox terminated tree).`,
-      );
+      resolveDone(timeoutMessage(timeoutMs));
     }, timeoutMs);
 
     opts?.signal?.addEventListener("abort", onAbort, { once: true });
@@ -282,9 +289,19 @@ export function runOsSandboxedCommand(
       if (settled) return;
       settled = true;
       const cleanErr = stripPowerShellClixml(err);
-      const body = `${out}\n${cleanErr}`.trim().slice(0, 12_000);
-      if (code === 0) resolveDone(body || "Done.");
-      else resolveDone(`Command failed: exit ${code}\n${body}`.trim());
+      const body = `${out}\n${cleanErr}`.trim();
+      if (code === 0) resolveDone(body ? clipOutput(body, 8_000) : "Done.");
+      else {
+        const diag = formatCommandDiagnostic({
+          cmd: command,
+          cwd: absCwd,
+          exitCode: code ?? 1,
+          durationMs: Date.now() - startedAt,
+          stdout: out,
+          stderr: cleanErr,
+        });
+        resolveDone(`Command failed: ${diag}`.slice(0, 6_000));
+      }
     });
     child.on("error", (e) => {
       clearTimeout(timer);

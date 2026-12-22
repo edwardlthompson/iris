@@ -23,6 +23,14 @@ function normalizeRuleKey(line: string): string {
     .slice(0, 80);
 }
 
+const CORRUPT_GUARDRAIL_RE =
+  /scored\s+\d+%\s*\(<\d+%\s*threshold\)|\.iris\/guardrails\.md|lacks ground-truth implementation\/test proof in\s+\.(?:iris|cursor)\//i;
+
+/** True when a line is a transient per-turn heuristic score or self-referential metadata citation. */
+export function isCorruptedGuardrailLine(line: string): boolean {
+  return CORRUPT_GUARDRAIL_RE.test(String(line || ""));
+}
+
 export function readAdversaryGuardrails(repoRoot: string): string[] {
   const file = guardrailsPath(repoRoot);
   if (!existsSync(file)) return [];
@@ -30,7 +38,7 @@ export function readAdversaryGuardrails(repoRoot: string): string[] {
     return readFileSync(file, "utf8")
       .split(/\r?\n/)
       .map((l) => l.trim())
-      .filter((l) => l.startsWith("- "))
+      .filter((l) => l.startsWith("- ") && !isCorruptedGuardrailLine(l))
       .slice(0, MAX_GUARDRAIL_LINES);
   } catch {
     return [];
@@ -49,7 +57,9 @@ export function recordAdversaryLesson(repoRoot: string, rawLesson: string): stri
     .replace(/^[-*•]\s*/, "")
     .trim()
     .slice(0, 200);
-  if (cleaned.length < 12) return readAdversaryGuardrails(repoRoot);
+  if (cleaned.length < 12 || isCorruptedGuardrailLine(cleaned)) {
+    return readAdversaryGuardrails(repoRoot);
+  }
 
   const bullet = `- ${cleaned}`;
   const key = normalizeRuleKey(bullet);

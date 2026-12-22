@@ -29,8 +29,10 @@ import { ledgerEntries } from "../../pool-guard-ledger.js";
 import { buildWindowsJobWrapperScript, stripPowerShellClixml } from "../../os-sandbox.js";
 import { checkClaims } from "../../pool-guard-evidence.js";
 import {
+  capReadResultForLocal,
   compactMessages,
   CondensationLoopBreaker,
+  messageChars,
   safeTrimForOverflow,
   type CompactableMessage,
 } from "../../pool-compact.js";
@@ -593,5 +595,90 @@ describe("Tier 0 Local Agent Adversarial Controller Traps", () => {
       chatOnly: true,
     });
     expect(edit.map((t) => t.function.name)).toContain("write_file");
+  });
+
+  it("T21: short history with an oversized newest read falls through to keepRecent=0 and caps read_file head+tail", () => {
+    const msgs: CompactableMessage[] = [
+      { role: "system", content: "s".repeat(2_000) },
+      { role: "user", content: "Build all News Bot items and move completed ones." },
+      { role: "assistant", tool_calls: [{ id: "1" }] },
+      { role: "tool", tool_call_id: "1", content: "B".repeat(5_600) },
+      { role: "assistant", tool_calls: [{ id: "2" }] },
+      { role: "tool", tool_call_id: "2", content: "N".repeat(15_000) },
+      { role: "assistant", tool_calls: [{ id: "3" }] },
+      { role: "tool", tool_call_id: "3", content: "C".repeat(18_700) },
+    ];
+    const maxChars = 17_310;
+    const before = messageChars(msgs);
+    expect(compactMessages(msgs, maxChars, 8)).toBe(true);
+    const after = messageChars(msgs);
+    expect(after).toBeLessThanOrEqual(maxChars);
+    const breaker = new CondensationLoopBreaker(2);
+    expect(breaker.record(before, after, maxChars).trip).toBe(false);
+
+    const lines = Array.from(
+      { length: 120 },
+      (_, i) => `${i + 1}|line-${i + 1}-${"x".repeat(160)}`,
+    );
+    const capped = capReadResultForLocal(
+      `big.md\n120 lines, showing 1-120\n${lines.join("\n")}`,
+      7_500,
+    );
+    expect(capped.length).toBeLessThan(8_000);
+    expect(capped).toContain("1|line-1-");
+    expect(capped).toContain("120|line-120-");
+    expect(capped).toContain("Pass start=");
+
+    // 16K local budget leaves enough headroom for real multi-file Markdown repos without thrashing.
+    const b16 = computeDynamicLocalBudget(
+      {
+        gpu: { vendor: "nvidia", name: "GPU-24G", vramTotalMb: 24564, vramFreeMb: 4000 },
+        ramMb: 65536,
+        cpuCores: 16,
+        arch: "x64",
+        unifiedMemory: false,
+        freeDiskMb: null,
+        probedAt: 0,
+      },
+      40000,
+      baseMeta({
+        loadedSizeBytes: 16_500_000_000,
+        loadedVramBytes: 16_500_000_000,
+        loadedContextLength: 16_384,
+      }),
+    );
+    expect(b16.compactChars).toBeGreaterThanOrEqual(24_000);
+
+    const jobPs = buildWindowsJobWrapperScript("echo ok", 2048);
+    expect(jobPs).toContain("WorkingDirectory");
+    expect(jobPs).toContain("StandardInput.Close()");
+    expect(jobPs).toContain("$outTask.Wait(2000)");
+  });
+
+  it("T22: hybrid recurrent/GQA models keep 32K ctx when already resident with healthy free VRAM above spike reserve", () => {
+    const b32 = computeDynamicLocalBudget(
+      {
+        gpu: { vendor: "nvidia", name: "RTX 4090", vramTotalMb: 24564, vramFreeMb: 3469 },
+        ramMb: 65536,
+        cpuCores: 16,
+        arch: "x64",
+        unifiedMemory: false,
+        freeDiskMb: null,
+        probedAt: 0,
+      },
+      40000,
+      baseMeta({
+        parameterBillions: 27,
+        loadedSizeBytes: 17_645_772_470,
+        loadedVramBytes: 17_645_772_470,
+        loadedContextLength: 32_768,
+        fullAttentionRatio: 0.25,
+        kvHeadRatio: 4 / 24,
+      }),
+      { OLLAMA_KV_CACHE_TYPE: "q8_0" },
+    );
+    expect(b32.mode).toBe("gpu");
+    expect(b32.numCtx).toBe(32_768);
+    expect(b32.compactChars).toBeGreaterThanOrEqual(50_000);
   });
 });

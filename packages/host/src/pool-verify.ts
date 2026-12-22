@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { runBrowserAction } from "./pool-browser.js";
 import { runLockedCommand } from "./pool-tools.js";
 import { lockedRepo } from "./workspace-lock.js";
@@ -35,6 +35,26 @@ function safeTypecheck(absRoot: string): string | null {
   return existsSync(join(absRoot, "tsconfig.json")) ? "npx tsc --noEmit -p tsconfig.json" : null;
 }
 
+function findNearestManifestDir(absFile: string, absRoot: string, fileName: string): string | null {
+  let dir = dirname(absFile);
+  const rootLow = absRoot.toLowerCase();
+  while (dir.toLowerCase().startsWith(rootLow)) {
+    if (existsSync(join(dir, fileName))) return dir;
+    const parent = dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return existsSync(join(absRoot, fileName)) ? absRoot : null;
+}
+
+function prefixCd(absRoot: string, targetDir: string, cmd: string): string {
+  const rel = relative(absRoot, targetDir).replace(/\\/g, "/");
+  if (!rel) return cmd;
+  return process.platform === "win32"
+    ? `cd /d ${rel.replace(/\//g, "\\")} && ${cmd}`
+    : `cd ${rel} && ${cmd}`;
+}
+
 /** Pick a fast scoped verification command matching the modified files, or null if only docs/text changed. */
 export function detectFastVerifyCommand(
   changedPaths: string[],
@@ -44,23 +64,72 @@ export function detectFastVerifyCommand(
   const codeFiles = changedPaths.filter((p) => /\.(ts|tsx|mts|cts|js|mjs|cjs)$/i.test(p));
   const hasTs = codeFiles.some((p) => /\.(ts|tsx|mts|cts)$/i.test(p));
   const hasPy = changedPaths.some((p) => /\.py$/i.test(p));
-  const hasRs = changedPaths.some((p) => /\.rs$/i.test(p));
-  if (codeFiles.length && existsSync(join(absRoot, "package.json"))) {
-    const safeFiles = codeFiles
-      .slice(0, 8)
-      .map((f) => `"${f.replace(/"/g, "")}"`)
-      .join(" ");
-    const eslint =
-      existsSync(join(absRoot, "node_modules/.bin/eslint")) ||
-      existsSync(join(absRoot, "node_modules/.bin/eslint.cmd"));
-    const typecheck = hasTs ? safeTypecheck(absRoot) : null;
-    if (eslint)
-      return typecheck ? `npx eslint ${safeFiles} && ${typecheck}` : `npx eslint ${safeFiles}`;
-    if (hasTs) return typecheck;
-    return "pnpm lint";
+  const rsFiles = changedPaths.filter((p) => /\.rs$/i.test(p));
+  const jvmFiles = changedPaths.filter((p) => /\.(kt|kts|java)$/i.test(p));
+  if (codeFiles.length) {
+    const pkgDir = existsSync(join(absRoot, "package.json"))
+      ? absRoot
+      : findNearestManifestDir(resolve(absRoot, codeFiles[0]!), absRoot, "package.json");
+    if (pkgDir) {
+      const safeFiles = codeFiles
+        .slice(0, 8)
+        .map((f) => `"${relative(pkgDir, resolve(absRoot, f)).replace(/\\/g, "/").replace(/"/g, "")}"`)
+        .join(" ");
+      const eslint =
+        existsSync(join(pkgDir, "node_modules/.bin/eslint")) ||
+        existsSync(join(pkgDir, "node_modules/.bin/eslint.cmd"));
+      const typecheck = hasTs ? safeTypecheck(pkgDir) : null;
+      const baseCmd = eslint
+        ? typecheck
+          ? `npx eslint ${safeFiles} && ${typecheck}`
+          : `npx eslint ${safeFiles}`
+        : hasTs
+          ? typecheck
+          : "pnpm lint";
+      return baseCmd ? prefixCd(absRoot, pkgDir, baseCmd) : null;
+    }
+  }
+  if (jvmFiles.length) {
+    const win = process.platform === "win32";
+    const wrapper = win ? "gradlew.bat" : "gradlew";
+    const seen = new Set<string>();
+    const cmds: string[] = [];
+    for (const file of jvmFiles) {
+      let dir = dirname(resolve(absRoot, file));
+      while (dir.startsWith(absRoot)) {
+        if (existsSync(join(dir, wrapper)) || existsSync(join(dir, "gradlew"))) {
+          if (!seen.has(dir)) {
+            seen.add(dir);
+            const rel = relative(absRoot, dir).replace(/\\/g, "/");
+            const task =
+              existsSync(join(dir, "app", "build.gradle.kts")) ||
+              existsSync(join(dir, "app", "build.gradle"))
+                ? ":app:compileDebugKotlin --no-daemon"
+                : existsSync(join(dir, "composeApp", "build.gradle.kts"))
+                  ? ":composeApp:compileKotlin --no-daemon"
+                  : "compileKotlin --no-daemon";
+            const run = win ? "gradlew.bat" : "./gradlew";
+            const cmd = rel
+              ? win
+                ? `cd /d ${rel.replace(/\//g, "\\")} && ${run} ${task}`
+                : `cd ${rel} && ${run} ${task}`
+              : `${run} ${task}`;
+            cmds.push(cmd);
+          }
+          break;
+        }
+        const parent = dirname(dir);
+        if (parent === dir) break;
+        dir = parent;
+      }
+    }
+    if (cmds.length) return cmds[0]!;
   }
   if (hasPy) return "ruff check .";
-  if (hasRs && existsSync(join(absRoot, "Cargo.toml"))) return "cargo check";
+  if (rsFiles.length) {
+    const cargoDir = findNearestManifestDir(resolve(absRoot, rsFiles[0]!), absRoot, "Cargo.toml");
+    if (cargoDir) return prefixCd(absRoot, cargoDir, "cargo check");
+  }
   return null;
 }
 
@@ -81,7 +150,8 @@ export async function runAutoVerify(
   let ok = true;
   let output = "";
   if (cmd) {
-    output = await runLockedCommand(cmd, root, { turbo: true });
+    const timeoutMs = /\b(?:gradle|gradlew)\b/i.test(cmd) ? 360_000 : 120_000;
+    output = await runLockedCommand(cmd, root, { turbo: true, timeoutMs });
     ran = true;
     ok = !output.startsWith("Command failed:") && !output.startsWith("Rejected:");
   }

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { runPostEditDiagnostics } from "./pool-diagnostics.js";
+import { prioritizeCompilerErrors, runPostEditDiagnostics } from "./pool-diagnostics.js";
 
 const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
 const made: string[] = [];
@@ -105,4 +105,16 @@ describe("post-edit diagnostics (A-018)", () => {
     writeFileSync(file, "export const a: number = 1;\n");
     expect(await runPostEditDiagnostics(`out/${name}/ok.ts`, file, repoRoot)).toBe("");
   }, 60_000);
+
+  it("pins compiler error lines ahead of long warnings in cargo/go output", () => {
+    const noisy = [
+      ...Array.from({ length: 12 }, (_, i) => `src/lib.rs:${i + 1}:1: warning: unused import foo_${i}`),
+      "src/lib.rs:160:21: error[E0223]: ambiguous associated type",
+      "  --> src/lib.rs:160:21",
+    ].join("\n");
+    const clipped = prioritizeCompilerErrors(noisy, 220);
+    expect(clipped).toContain("error[E0223]");
+    expect(clipped).toContain("src/lib.rs:160:21");
+    expect(clipped).not.toContain("unused import foo_0");
+  });
 });

@@ -19,12 +19,44 @@ const LIST_LINE_RE = /^\s*(?:(?:\d{1,2}[.)])|(?:[-*•])(?:\s*\[[ xX]?\])?)\s+(.
 const HEADER_SKIP_RE = /^\s*(?:#{1,6}\s|context:|background:|notes?:|constraints?:)/i;
 const MULTI_CLAUSE_SPLIT_RE =
   /\s*(?:;\s+|\.\s+(?=(?:Also|Additionally|Then|Next|Finally|Make sure|Ensure|Add|Update|Fix|Wire|Write|Run)\b)|\b(?:,\s*and\s+also\s+|\s+and\s+then\s+))/;
+const SENTENCE_SPLIT_RE = /(?<=[.!?])\s+(?=[A-Z])/;
+const ABBREV_END_RE = /\b(?:e\.g|i\.e|vs|etc|dr|mr|mrs|ms|st|jr|sr|v\d+)\.$/i;
 
 function cleanClause(raw: string): string {
   return raw
     .replace(/\s+/g, " ")
     .replace(/^[,;:\-–—\s]+|[,;\s]+$/g, "")
     .trim();
+}
+
+function splitSentences(text: string): string[] {
+  const paragraphs = text
+    .split(/\n{2,}/)
+    .map((p) => cleanClause(p))
+    .filter(Boolean);
+  const out: string[] = [];
+  for (const para of paragraphs) {
+    const rough = para.split(SENTENCE_SPLIT_RE);
+    let buf = "";
+    for (const part of rough) {
+      const candidate = buf ? `${buf} ${part}` : part;
+      if (ABBREV_END_RE.test(part.trim())) {
+        buf = candidate;
+        continue;
+      }
+      const cleaned = cleanClause(candidate);
+      if (cleaned.length >= 14) {
+        out.push(cleaned);
+      } else if (cleaned && out.length > 0) {
+        out[out.length - 1] = `${out[out.length - 1]} ${cleaned}`;
+      } else if (cleaned) {
+        out.push(cleaned);
+      }
+      buf = "";
+    }
+    if (buf.trim()) out.push(cleanClause(buf));
+  }
+  return out.filter((s) => s.length >= 14);
 }
 
 /** Split a user prompt into deterministic `R1..Rn` checklist items (max 12). */
@@ -55,7 +87,12 @@ export function extractRequirementsChecklist(prompt: string): RequirementItem[] 
       .split(MULTI_CLAUSE_SPLIT_RE)
       .map(cleanClause)
       .filter((c) => c.length >= 10);
-    rawItems = clauses.length >= 2 ? clauses : [prose.slice(0, 280)];
+    if (clauses.length >= 2) {
+      rawItems = clauses;
+    } else {
+      const sentences = splitSentences(withoutFences);
+      rawItems = sentences.length >= 2 ? sentences : [prose.slice(0, 280)];
+    }
   }
 
   const deduped: string[] = [];

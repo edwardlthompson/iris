@@ -46,6 +46,7 @@ import { sentAsStep } from "./sent-as.js";
 import { botSteps, botStepLabel, claudeAliasOf, type BotStep } from "./bot-steps.js";
 import type { BotActivityItem } from "./bot-run-types.js";
 import { recordCostEntry } from "./cost-ledger.js";
+import { recordPromptFailure } from "./prompt-failure-log.js";
 import { appendVerifiedCitations } from "./bot-citations.js";
 import { resolveBotProfileTools } from "./bot-profiles.js";
 import {
@@ -99,7 +100,26 @@ export async function runBotTurn(opts: BotTurnOpts): Promise<BotTurnResult> {
   const raw = await runWithRepoAccess(repoList, () =>
     runWithEditOtherRepos(editOther, () => runBotTurnOnce(effectiveOpts, activity)),
   );
-  if (!raw.ok) return raw;
+  if (!raw.ok) {
+    if (!process.env.VITEST) {
+      recordPromptFailure({
+        source: opts.scheduled ? "schedule" : "bot",
+        category: "bot_failed",
+        leg: effectiveBot.localOnly ? "ollama" : "bot",
+        model: effectiveBot.model || "",
+        stopReason: "bot_failed",
+        cwd: botFilesDir(effectiveBot.id),
+        prompt: opts.text,
+        error: raw.error,
+        elapsedMs: raw.timing?.totalMs,
+        notes: activity
+          .filter((a) => a.kind === "note")
+          .slice(-25)
+          .map((a) => String((a as { text?: string }).text || "").slice(0, 220)),
+      });
+    }
+    return raw;
+  }
   // The feed ends with the same turn-complete line the coding chat shows.
   const reply = raw.reply;
   const result = {

@@ -31,6 +31,10 @@ export type OllamaModelMeta = {
   defaultPresencePenalty: number | null;
   defaultTopK: number | null;
   defaultTopP: number | null;
+  /** Fraction of layers that allocate a full KV cache (e.g. 0.25 for hybrid recurrent/attention models). */
+  fullAttentionRatio?: number | null;
+  /** Ratio of KV heads to query heads when exposed by Ollama model_info (GQA). */
+  kvHeadRatio?: number | null;
 };
 
 export type DynamicLocalBudget = {
@@ -228,11 +232,29 @@ export async function probeOllamaModelMeta(
             parseParamBillions(body.details.parameter_size) ?? meta.parameterBillions;
         }
         if (body.model_info && typeof body.model_info === "object") {
+          let headCount: number | null = null;
+          let headCountKv: number | null = null;
           for (const [k, v] of Object.entries(body.model_info)) {
             if (k.endsWith(".context_length") && typeof v === "number" && v >= 2_048) {
               meta.nativeContextLength = v;
-              break;
+            } else if (k.endsWith(".attention.recurrent_layers") && Array.isArray(v) && v.length) {
+              const kvLayers = v.filter((x) => x === false).length;
+              meta.fullAttentionRatio = Math.max(0.1, Math.min(1, kvLayers / v.length));
+            } else if (
+              meta.fullAttentionRatio == null &&
+              k.endsWith(".full_attention_interval") &&
+              typeof v === "number" &&
+              v > 1
+            ) {
+              meta.fullAttentionRatio = Math.max(0.1, Math.min(1, 1 / v));
+            } else if (k.endsWith(".attention.head_count") && typeof v === "number" && v > 0) {
+              headCount = v;
+            } else if (k.endsWith(".attention.head_count_kv") && typeof v === "number" && v > 0) {
+              headCountKv = v;
             }
+          }
+          if (headCount && headCountKv && headCountKv < headCount) {
+            meta.kvHeadRatio = Math.max(0.125, Math.min(1, headCountKv / headCount));
           }
         }
         meta.defaultTemperature = parseModelfileParam(body.parameters, "temperature");
@@ -247,10 +269,20 @@ export async function probeOllamaModelMeta(
   return meta;
 }
 
-function kvMbPer1kTokens(paramB: number | null, env: NodeJS.ProcessEnv): number {
-  const b = paramB ?? 14;
-  // Base estimate for 1K tokens of KV cache at f16, scaled by active quantization env var.
-  const baseF16 = b >= 60 ? 320 : b >= 24 ? 192 : b >= 12 ? 128 : 64;
+function kvMbPer1kTokens(meta: OllamaModelMeta, env: NodeJS.ProcessEnv): number {
+  const b = meta.parameterBillions ?? 14;
+  // Base estimate for 1K tokens of dense full-attention KV cache at f16.
+  const denseF16 = b >= 60 ? 320 : b >= 24 ? 192 : b >= 12 ? 128 : 64;
+  const layerFactor =
+    meta.fullAttentionRatio != null && Number.isFinite(meta.fullAttentionRatio)
+      ? Math.max(0.1, Math.min(1, meta.fullAttentionRatio))
+      : 1;
+  // Only discount GQA moderately so we keep a safe overhead cushion for compute buffers.
+  const gqaFactor =
+    meta.kvHeadRatio != null && Number.isFinite(meta.kvHeadRatio)
+      ? Math.max(0.65, Math.min(1, 0.55 + meta.kvHeadRatio * 0.45))
+      : 1;
+  const baseF16 = Math.max(32, Math.round(denseF16 * layerFactor * gqaFactor));
   const kvType = (env.OLLAMA_KV_CACHE_TYPE || "").toLowerCase();
   if (kvType.includes("q4")) return Math.round(baseF16 * 0.35);
   if (kvType.includes("q8")) return Math.round(baseF16 * 0.58);
@@ -299,7 +331,8 @@ export function computeDynamicLocalBudget(
     );
     reason = `unified-mem(${hw.ramMb}MB)`;
   } else if (hw.gpu && hw.gpu.vramFreeMb !== null && hw.gpu.vramTotalMb !== null) {
-    const reserveMb = Math.max(768, Math.min(1_536, Math.round(hw.gpu.vramTotalMb * 0.06)));
+    // vramFreeMb already excludes running desktop apps; reserve 6% (1–1.5 GiB) for sudden UI/browser spikes.
+    const reserveMb = Math.max(1_024, Math.min(1_536, Math.round(hw.gpu.vramTotalMb * 0.06)));
     const gpuPoolMb = hw.gpu.vramFreeMb + alreadyVramMb - reserveMb;
     if (isAlreadyFullyOnGpu || gpuPoolMb >= estimatedWeightsMb + 512) {
       mode = "gpu";
@@ -322,8 +355,8 @@ export function computeDynamicLocalBudget(
   }
 
   const headroomMb = availableBudgetMb - estimatedWeightsMb;
-  const per1k = kvMbPer1kTokens(meta.parameterBillions, env);
-  const envCtx = Number(env.IRIS_OLLAMA_CTX);
+  const per1k = kvMbPer1kTokens(meta, env);
+  const envCtx = Number(env.IRIS_OLLAMA_CTX || env.OLLAMA_CONTEXT_LENGTH);
   let numCtx: number;
   if (Number.isFinite(envCtx) && envCtx >= 2_048) {
     numCtx = Math.min(Math.floor(envCtx), nativeCtx);
@@ -332,18 +365,23 @@ export function computeDynamicLocalBudget(
     const cpuMax = headroomMb >= 8_192 ? 16_384 : headroomMb >= 3_072 ? 8_192 : 4_096;
     numCtx = snapCtx(cpuMax, Math.min(nativeCtx, 16_384));
   } else {
-    const kvCapK = Math.max(4, Math.floor(Math.max(0, headroomMb) / Math.max(32, per1k)));
-    const rawCtx = kvCapK * 1_024;
-    // Prefer loaded context length only if it fits inside our dynamic headroom safely.
     const cap = Math.min(nativeCtx, 32_768);
+    const kvCapK = Math.max(4, Math.floor(Math.max(0, headroomMb) / Math.max(24, per1k)));
+    const rawCtx = kvCapK * 1_024;
     numCtx = snapCtx(rawCtx, cap);
-    // Do not stay trapped at a tiny 4K loaded ctx if live VRAM headroom comfortably supports >= 8K.
-    if (
-      meta.loadedContextLength &&
-      meta.loadedContextLength >= 8_192 &&
-      meta.loadedContextLength <= numCtx
-    ) {
-      numCtx = meta.loadedContextLength;
+    // When already resident on GPU with healthy free VRAM above the spike reserve, the KV cache for
+    // `loadedContextLength` is ALREADY paid for inside `alreadyVramMb` — don't shrink it unnecessarily!
+    if (isAlreadyFullyOnGpu && meta.loadedContextLength && meta.loadedContextLength >= 8_192) {
+      const freeNow = hw.gpu?.vramFreeMb ?? null;
+      const reserveNow = hw.gpu?.vramTotalMb
+        ? Math.max(1_024, Math.min(1_536, Math.round(hw.gpu.vramTotalMb * 0.06)))
+        : 1_536;
+      const loadedSafe = Math.min(meta.loadedContextLength, cap);
+      if (freeNow === null || freeNow >= reserveNow) {
+        numCtx = Math.max(numCtx, loadedSafe);
+      } else if (loadedSafe <= numCtx) {
+        numCtx = loadedSafe;
+      }
     }
   }
 
@@ -356,9 +394,13 @@ export function computeDynamicLocalBudget(
   const toolsReserveTokens = numCtx <= 8_192 ? 1_400 : 2_200;
   const numPredict =
     numCtx <= 8_192 ? 1_536 : Math.min(4_096, Math.max(2_048, Math.floor(numCtx * 0.25)));
+  // Reserve realistic output headroom for tool-calling steps (not the full worst-case cap)
+  // and use mixed prose/code density so 16K–32K GPUs don't thrash on ordinary Markdown repos.
+  const promptReserveOutput = Math.min(numPredict, 1_536);
+  const promptCharsPerToken = 2.6;
   const usableChars = Math.max(
     4_000,
-    Math.floor((numCtx - toolsReserveTokens - numPredict) * LOCAL_CHARS_PER_TOKEN),
+    Math.floor((numCtx - toolsReserveTokens - promptReserveOutput) * promptCharsPerToken),
   );
   const compactChars = Math.max(6_000, Math.floor(usableChars * 0.78));
 
@@ -378,7 +420,7 @@ export function computeDynamicLocalBudget(
     preTokenTimeoutMs,
     streamIdleMs,
     compactChars,
-    targetChars: Math.floor(compactChars * 0.5),
+    targetChars: Math.floor(compactChars * 0.65),
     historyChars: Math.max(1_500, Math.floor(usableChars * 0.2)),
     keepTail: numCtx <= 8_192 ? 6 : 8,
     toolsReserveTokens,

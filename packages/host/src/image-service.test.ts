@@ -690,4 +690,47 @@ describe("cloud picture spend and the daily cap (BUILD_PLAN #28, #30)", () => {
     expect(sent.some((m) => m.type === "image_done")).toBe(true);
     expect(cloud.runs).toBe(1);
   });
+
+  it("unloads warm Ollama models before a local image run, but skips it for cloud mode", async () => {
+    let unloads = 0;
+    const local = new FakeImageEngine({ id: "comfyui", kind: "local" });
+    const cloud = new FakeImageEngine({ id: "venice-fake", kind: "cloud" });
+    const { svc, sent, send } = await service([local, cloud], {
+      unloadOllama: async () => {
+        unloads += 1;
+      },
+    });
+    await svc.handle(
+      { type: "image_generate", threadId: "t1", prompt: "a lamp", engine: "comfyui" },
+      send,
+    );
+    expect(sent.some((m) => m.type === "image_done")).toBe(true);
+    expect(unloads).toBe(1);
+
+    await svc.handle(
+      { type: "image_generate", threadId: "t1", prompt: "a lamp", cloudMode: "cloud" },
+      send,
+    );
+    expect(unloads).toBe(1);
+  });
+
+  it("flushes ComfyUI cached weights when a run fails out of memory", async () => {
+    let freed = 0;
+    const local = new FakeImageEngine({
+      id: "comfyui",
+      kind: "local",
+      failWith: "CUDA out of memory while allocating tensor",
+    });
+    const { svc, sent, send } = await service([local], {
+      freeComfy: async () => {
+        freed += 1;
+      },
+    });
+    await svc.handle(
+      { type: "image_generate", threadId: "t1", prompt: "a lamp", engine: "comfyui" },
+      send,
+    );
+    expect(sent.some((m) => m.type === "image_error")).toBe(true);
+    expect(freed).toBe(1);
+  });
 });

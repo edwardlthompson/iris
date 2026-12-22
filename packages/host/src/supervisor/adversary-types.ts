@@ -2,7 +2,7 @@
  * Types and citation post-filter for the Cross-Model Adversary gate (#102).
  */
 
-import type { GroundTruthAuditPacket } from "./audit-packet.js";
+import { isIgnoredAuditPath, type GroundTruthAuditPacket } from "./audit-packet.js";
 
 export const ADVERSARY_MAX_ROUNDS = 2;
 export const REQUIREMENT_MET_THRESHOLD = 0.8;
@@ -47,12 +47,15 @@ export function filterActionableObjections(
   candidates: readonly AdversaryObjection[],
   pkt: GroundTruthAuditPacket,
 ): AdversaryObjection[] {
-  const manifestPaths = pkt.manifest.map((m) => m.path.toLowerCase());
+  const manifestPaths = pkt.manifest
+    .map((m) => m.path.replace(/\\/g, "/").toLowerCase())
+    .filter((mp) => !isIgnoredAuditPath(mp));
   const haystack = `${pkt.diffHunks}\n${pkt.commandRuns.map((c) => c.tail).join("\n")}`;
 
   return candidates.filter((obj) => {
     if (!obj.reqId || !/^(?:R\d+|STUB|UI)$/i.test(obj.reqId)) return false;
     if (NITPICK_RE.test(obj.reason)) return false;
+    if (obj.citedPath && isIgnoredAuditPath(obj.citedPath)) return false;
     const citedPathOk = Boolean(
       obj.citedPath &&
       manifestPaths.some((mp) => {

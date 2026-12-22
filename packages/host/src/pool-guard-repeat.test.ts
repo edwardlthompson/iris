@@ -129,4 +129,42 @@ describe("edit-test-fix command repeat guard", () => {
     expect(repeatedCommandError(errCounts, "propose_command", cmd, "ok", false).stop).toBe(false);
     expect(repeatedCommandError(errCounts, "propose_command", cmd, "boom", true).stop).toBe(false);
   });
+
+  it("distinguishes different Gradle/Cargo errors even when the first 500 chars are identical daemon boilerplate", () => {
+    const errCounts = new Map<string, number>();
+    const cmd = '{"command":"gradlew.bat :composeApp:compileKotlin --no-daemon"}';
+    const banner =
+      "Command failed: [exit=1 duration=21000ms cwd=C:/repo]\n" +
+      "To honour the JVM settings for this build a single-use Daemon process will be forked. ".repeat(
+        8,
+      ) +
+      "\n";
+    expect(
+      repeatedCommandError(
+        errCounts,
+        "propose_command",
+        cmd,
+        `${banner}e: file:///C:/repo/Main.kt:10:5 Unresolved reference 'foo'.`,
+        true,
+      ).stop,
+    ).toBe(false);
+    expect(
+      repeatedCommandError(
+        errCounts,
+        "propose_command",
+        cmd,
+        `${banner}e: file:///C:/repo/Main.kt:20:5 Unresolved reference 'bar'.`,
+        true,
+      ).stop,
+    ).toBe(false);
+    expect(
+      repeatedCommandError(
+        errCounts,
+        "propose_command",
+        cmd,
+        `${banner}e: file:///C:/repo/Main.kt:30:5 Type mismatch: String vs Int.`,
+        true,
+      ).stop,
+    ).toBe(false);
+  });
 });

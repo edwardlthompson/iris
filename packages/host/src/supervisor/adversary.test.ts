@@ -136,4 +136,57 @@ describe("Cross-Model Adversary gate + citation filter + mistake memory (#102)",
     }
     expect(readAdversaryGuardrails(repo)).toHaveLength(MAX_GUARDRAIL_LINES);
   });
+
+  it("ignores deterministic heuristic 42% scores and filters corrupted legacy .iris/guardrails.md lines", async () => {
+    const repo = mkdtempSync(join(tmpdir(), "iris-adv-clean-"));
+    tempDirs.push(repo);
+    // Seed a corrupted legacy line (matches real rot seen in AetherFeed/.iris/guardrails.md)
+    recordAdversaryLesson(
+      repo,
+      '[R1] R1 scored 42% (<80% threshold): "Only allow one instance." lacks ground-truth implementation/test proof in .iris/guardrails.md.',
+    );
+    expect(readAdversaryGuardrails(repo)).toHaveLength(0);
+
+    // Without JEV/pool evaluator (deterministic fallback), must NOT fabricate fake objections
+    // even when requirements mention "missing" and JUnit output contains failures="0".
+    const res = await runCrossModelAdversaryGate({
+      repoRoot: repo,
+      packet: makePacket({
+        checklist: [{ id: "R1", text: "It is missing album art", status: "met" }],
+        manifest: [
+          { path: ".iris/guardrails.md", added: 1, deleted: 0 },
+          { path: "src/PlayerBar.kt", added: 10, deleted: 0 },
+        ],
+        commandRuns: [
+          {
+            command: "gradlew.bat test",
+            ok: true,
+            tail: '<testsuite tests="6" failures="0" errors="0">',
+          },
+        ],
+      }),
+      authorModel: "ollama:qwen3.5:27b",
+      poolModels: ["venice/deepseek-v4-1-flash"],
+      round: 0,
+      jevApiKey: "",
+    });
+    expect(res.approved).toBe(true);
+    expect(res.objections).toHaveLength(0);
+
+    // Real TODO stubs are still caught even in deterministic mode.
+    const withStub = await runCrossModelAdversaryGate({
+      repoRoot: repo,
+      packet: makePacket({
+        stubHits: [{ path: "src/PlayerBar.kt", snippet: "// TODO: wire artwork" }],
+        manifest: [{ path: "src/PlayerBar.kt", added: 2, deleted: 0 }],
+      }),
+      authorModel: "ollama:qwen3.5:27b",
+      poolModels: ["venice/deepseek-v4-1-flash"],
+      round: 0,
+      jevApiKey: "",
+    });
+    expect(withStub.approved).toBe(false);
+    expect(withStub.objections).toHaveLength(1);
+    expect(withStub.objections[0]?.citedPath).toBe("src/PlayerBar.kt");
+  });
 });

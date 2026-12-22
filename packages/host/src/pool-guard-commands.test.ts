@@ -110,9 +110,47 @@ describe("commandGuardReason: recursive deletes, git and Iris processes", () => 
     }
   });
 
+  it("allows add/commit/tag/push when allowGitWrite is true, while still blocking destructive git", () => {
+    expect(commandGuardReason("git add -A", tracked, { allowGitWrite: true })).toBeNull();
+    expect(
+      commandGuardReason('git commit -m "chore: release"', tracked, { allowGitWrite: true }),
+    ).toBeNull();
+    expect(
+      commandGuardReason("git tag -a v1.0.0 -m v1", tracked, { allowGitWrite: true }),
+    ).toBeNull();
+    expect(commandGuardReason("git push origin main", tracked, { allowGitWrite: true })).toBeNull();
+    expect(
+      commandGuardReason("git push --force origin main", tracked, { allowGitWrite: true }),
+    ).toMatch(/destructive/);
+    expect(commandGuardReason("git reset --hard", tracked, { allowGitWrite: true })).toMatch(
+      /destructive/,
+    );
+    expect(commandGuardReason("git clean -fd", tracked, { allowGitWrite: true })).toMatch(
+      /destructive/,
+    );
+    expect(commandGuardReason("git branch -D foo", tracked, { allowGitWrite: true })).toMatch(
+      /destructive/,
+    );
+  });
+
   it("refuses stopping Iris processes", () => {
     expect(commandGuardReason("taskkill /F /IM iris-desktop.exe", tracked)).toMatch(/Iris/);
     expect(commandGuardReason("Stop-Process -Name iris", tracked)).toMatch(/Iris/);
+  });
+
+  it("refuses adb uninstall, pm clear, and DROP TABLE to prevent wiping user data", () => {
+    expect(commandGuardReason("adb -s R52T10C5SEP uninstall org.aetherfeed.app", tracked)).toMatch(
+      /destroys user data/i,
+    );
+    expect(commandGuardReason("adb shell pm clear org.aetherfeed.app", tracked)).toMatch(
+      /destroys user data/i,
+    );
+    expect(commandGuardReason("sqlite3 db.sqlite 'DROP TABLE articles;'", tracked)).toMatch(
+      /destroys user data/i,
+    );
+    expect(
+      commandGuardReason("adb -s R52T10C5SEP install -r app-release.apk", tracked),
+    ).toBeNull();
   });
 });
 

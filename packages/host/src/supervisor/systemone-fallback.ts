@@ -71,8 +71,12 @@ function noulHeuristic(state: string, prompt: string): number {
       ? 0.85
       : 0.1;
   }
-  return /\b(pass|ok|verified|present|met|complete)\b/.test(s) &&
-    !/\b(fail|missing|broken|blank)\b/.test(s)
+  const scrubbedEvidence = s
+    .replace(/(?:failures|errors)\s*=\s*"0"/g, "zero_err")
+    .replace(/\b(?:0|no)\s+(?:fail(?:ures?|ed)?|errors?)\b/g, "zero_err");
+  return /\b(pass|passed|ok|verified|present|met|complete|build successful)\b/.test(
+    scrubbedEvidence,
+  ) && !/\b(fail(?:ed|ure)?|broken|blank)\b/.test(scrubbedEvidence)
     ? 0.88
     : 0.42;
 }

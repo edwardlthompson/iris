@@ -41,6 +41,56 @@ export function buildProjectToolchainCard(cwd: string): string {
     scripts.push("go: go test ./...");
   }
 
+  const win = process.platform === "win32";
+  const gradlew = win ? "gradlew.bat" : "./gradlew";
+  const gradleCandidates = [
+    ".",
+    "android",
+    "desktop",
+    "compose",
+    "examples/android",
+    "examples/desktop/compose",
+  ];
+  for (const rel of gradleCandidates) {
+    const dir = rel === "." ? cwd : join(cwd, rel);
+    if (!existsSync(join(dir, win ? "gradlew.bat" : "gradlew")) && !existsSync(join(dir, "gradlew")))
+      continue;
+    const isAndroidApp =
+      existsSync(join(dir, "app", "build.gradle.kts")) ||
+      existsSync(join(dir, "app", "build.gradle"));
+    const isComposeDesktop = existsSync(join(dir, "composeApp", "build.gradle.kts"));
+    if (isAndroidApp && !stacks.includes("Android/Gradle")) stacks.push("Android/Gradle");
+    else if (isComposeDesktop && !stacks.includes("Compose/Gradle")) stacks.push("Compose/Gradle");
+    else if (!stacks.includes("Gradle")) stacks.push("Gradle");
+    const task = isAndroidApp
+      ? ":app:compileDebugKotlin --no-daemon"
+      : isComposeDesktop
+        ? ":composeApp:compileKotlin --no-daemon"
+        : "compileKotlin --no-daemon";
+    const cdPrefix =
+      rel === "."
+        ? ""
+        : win
+          ? `cd /d ${rel.replace(/\//g, "\\")} && `
+          : `cd ${rel} && `;
+    scripts.push(`${rel === "." ? "gradle" : rel}: ${cdPrefix}${gradlew} ${task}`);
+  }
+
+  for (const rel of ["src-tauri", "desktop/src-tauri", "examples/desktop/src-tauri"]) {
+    const dir = join(cwd, rel);
+    if (!existsSync(join(dir, "Cargo.toml"))) continue;
+    if (!stacks.includes("Tauri/Rust")) stacks.push("Tauri/Rust");
+    const cdPrefix = win ? `cd /d ${rel.replace(/\//g, "\\")} && ` : `cd ${rel} && `;
+    scripts.push(`${rel}: ${cdPrefix}cargo check`);
+  }
+  for (const rel of ["web", "frontend", "examples/web"]) {
+    const dir = join(cwd, rel);
+    if (!existsSync(join(dir, "package.json"))) continue;
+    if (!stacks.includes("Web/Node")) stacks.push("Web/Node");
+    const cdPrefix = win ? `cd /d ${rel.replace(/\//g, "\\")} && ` : `cd ${rel} && `;
+    scripts.push(`${rel}: ${cdPrefix}npm test`);
+  }
+
   let gitShort = "";
   try {
     gitShort = execFileSync("git", ["status", "--short"], {

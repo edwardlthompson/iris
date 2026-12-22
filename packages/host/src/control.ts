@@ -331,6 +331,13 @@ import {
 } from "./quiet-digest.js";
 import { createCheckpoint, listCheckpoints, rewindToCheckpoint } from "./checkpoints.js";
 import { phoneErrorEntry, recordError } from "./error-log.js";
+import {
+  isFailureStopReason,
+  latestFailureFile,
+  promptFailureLogFile,
+  readRecentPromptFailures,
+  recordPromptFailure,
+} from "./prompt-failure-log.js";
 import { appendRepoMemory, readRepoMemory } from "./repo-memory.js";
 import { getRepoHunks, revertRepoHunk } from "./diff-hunks.js";
 import { commitRepoChanges, getRepoDiffSummary, revertRepoFile } from "./diff-review.js";
@@ -460,6 +467,7 @@ type InMsg =
   | { type: "pair_spake2"; shareP?: string; confirmP?: string }
   | { type: "status" }
   | { type: "client_error"; message?: string; stack?: string; where?: string; kind?: string }
+  | { type: "prompt_failures_get"; limit?: number }
   | { type: "stream_history"; limit?: number }
   | { type: "chat"; id?: string }
   | { type: "history"; leg?: string }
@@ -1055,6 +1063,17 @@ export function createControlHandler(deps: ControlDeps) {
   };
   const broadcast = (obj: unknown) => {
     for (const sock of sockets) send(sock, obj);
+  };
+  // Push chat history updates to every paired client viewing the same chat (so prompts sent from a phone,
+  // tablet, or CLI immediately appear live in Iris Desktop's Coding chat too).
+  const broadcastChat = (id?: string) => {
+    const repoActive = readRepoChatState(lockedRepo().path)?.activeChatId || "unified";
+    const target = id || repoActive;
+    for (const sock of sockets) {
+      if (!paired.has(sock)) continue;
+      const viewing = activeChat.get(sock) || repoActive;
+      if (viewing === target) void pushChat(sock, target);
+    }
   };
   if (!process.env.VITEST && process.env.IRIS_NO_AUTO_COMFY !== "1") {
     setImmediate(() => {
@@ -1793,6 +1812,21 @@ export function createControlHandler(deps: ControlDeps) {
     if (msg.type === "client_error") {
       // A paired phone reports an error it caught, a crash it saved, or a manual report. Unpaired sockets cannot write.
       if (paired.has(ws)) recordError(phoneErrorEntry(msg));
+      return;
+    }
+
+    if (msg.type === "prompt_failures_get") {
+      if (!paired.has(ws)) {
+        send(ws, { type: "error", reason: "unpaired" });
+        return;
+      }
+      const limit = Math.max(1, Math.min(100, Number(msg.limit) || 20));
+      send(ws, {
+        type: "prompt_failures_result",
+        latestPath: latestFailureFile(),
+        logPath: promptFailureLogFile(),
+        failures: readRecentPromptFailures(limit),
+      });
       return;
     }
 
@@ -3947,6 +3981,18 @@ export function createControlHandler(deps: ControlDeps) {
       }
       if (!snap.bestLeg) {
         setPromptStage(null);
+        const noLegMsg = noLegDetail(snap.legs, pinnedLeg(msg.preset, msg.leg));
+        recordPromptFailure({
+          source: "code",
+          category: "no_available_leg",
+          leg: String(pinnedLeg(msg.preset, msg.leg) || "auto"),
+          stopReason: "error:no_available_leg",
+          cwd: lockedRepo().path,
+          prompt: msg.text,
+          error: noLegMsg,
+          streamId,
+          dedupKey: `turn:${streamId}`,
+        });
         streamLegStep(streamId, {
           kind: "end",
           stopReason: "error:no_available_leg",
@@ -3956,7 +4002,7 @@ export function createControlHandler(deps: ControlDeps) {
         send(ws, {
           type: "error",
           reason: "no_available_leg",
-          detail: noLegDetail(snap.legs, pinnedLeg(msg.preset, msg.leg)),
+          detail: noLegMsg,
           legs: snap.legs,
         });
         broadcast({
@@ -4043,7 +4089,7 @@ export function createControlHandler(deps: ControlDeps) {
         effort: routed.pick.effort || routed.pick.level,
         chatId: activeChat.get(ws),
       });
-      pushChat(ws);
+      broadcastChat(activeChat.get(ws));
       // A route with nothing left to run does not name a model it cannot use.
       setPromptStage(routed.nothingFunded ? null : `Routing to ${routed.pick.label}…`);
       // Cloud mode, coding: a cloud coding agent runs the prompt on the chat's GitHub repo (BUILD_PLAN #25, #32).
@@ -4405,8 +4451,8 @@ export function createControlHandler(deps: ControlDeps) {
               });
               pendingNewChat = false;
               pushFilesRefresh();
-              void pushChat(ws, activeChat.get(ws));
-              setTimeout(() => void pushChat(ws, activeChat.get(ws)), 1500);
+              broadcastChat(activeChat.get(ws));
+              setTimeout(() => broadcastChat(activeChat.get(ws)), 1500);
               sent = true;
               break;
             }
@@ -4434,6 +4480,7 @@ export function createControlHandler(deps: ControlDeps) {
                       }
                     : {}),
                   ...(cwdPath ? { cwd: cwdPath } : {}),
+                  inflightId: streamId,
                   chatKey: activeChat.get(ws) ?? "unified",
                   // The prompt has the lock line and the earlier chat wrapped around the user's text. The chat
                   // remembers only the text: the rest is rebuilt on every turn and was filling a local window.
@@ -4601,6 +4648,22 @@ export function createControlHandler(deps: ControlDeps) {
                 detail: out.text.slice(0, 4000),
               });
               finishLegStream(streamId, out.text, out.stopReason || "submitted", out.usage);
+              if (isFailureStopReason(out.stopReason, out.text)) {
+                recordPromptFailure({
+                  source: "pool",
+                  leg: "pool",
+                  model: out.model,
+                  stopReason: out.stopReason,
+                  cwd: lock.path,
+                  prompt: msg.text,
+                  reply: out.text,
+                  elapsedMs: Date.now() - turnStartedAt,
+                  steps: out.steps,
+                  streamId,
+                  usage: out.usage,
+                  dedupKey: `turn:${streamId}`,
+                });
+              }
               const poolStopped =
                 out.stopReason === "cancelled" || out.stopReason === "interrupted";
               if (!poolStopped) {
@@ -4615,7 +4678,7 @@ export function createControlHandler(deps: ControlDeps) {
               });
               pendingNewChat = false;
               pushFilesRefresh();
-              void pushChat(ws, activeChat.get(ws));
+              broadcastChat(activeChat.get(ws));
               sent = true;
               break;
             }
@@ -4729,6 +4792,20 @@ export function createControlHandler(deps: ControlDeps) {
                   continue;
                 }
                 const timeoutDetail = out.text || `${pick.label} stalled with no further output.`;
+                recordPromptFailure({
+                  source: "cli",
+                  category: "timeout",
+                  leg: cliLeg,
+                  model: pick.label,
+                  stopReason: "timeout",
+                  cwd: lock.path,
+                  prompt: msg.text,
+                  error: timeoutDetail,
+                  elapsedMs: Date.now() - turnStartedAt,
+                  streamId,
+                  usage: turnUsage ?? undefined,
+                  dedupKey: `turn:${streamId}`,
+                });
                 rememberTurn(cliLeg, msg.text, `⚠️ ${timeoutDetail}`, {
                   startedAt: turnStartedAt,
                   model: pick.label,
@@ -4850,6 +4927,22 @@ export function createControlHandler(deps: ControlDeps) {
                 detail: out.text.slice(0, 4000) || `Stopped: ${out.stopReason}`,
               });
               finishLegStream(streamId, out.text, out.stopReason, turnUsage ?? undefined);
+              if (isFailureStopReason(out.stopReason, out.text)) {
+                recordPromptFailure({
+                  source: "cli",
+                  leg: cliLeg,
+                  model: pick.label,
+                  stopReason: out.stopReason,
+                  cwd: lock.path,
+                  prompt: msg.text,
+                  error: out.text || `Stopped: ${out.stopReason}`,
+                  reply: out.text,
+                  elapsedMs: Date.now() - turnStartedAt,
+                  streamId,
+                  usage: turnUsage ?? undefined,
+                  dedupKey: `turn:${streamId}`,
+                });
+              }
               // Cancelled by Stop: do not toast "Reply ready" or look like a finished answer.
               if (out.stopReason !== "cancelled") {
                 publishTurnNotice(
@@ -4869,8 +4962,8 @@ export function createControlHandler(deps: ControlDeps) {
               });
               pendingNewChat = false;
               pushFilesRefresh();
-              void pushChat(ws, activeChat.get(ws));
-              setTimeout(() => void pushChat(ws, activeChat.get(ws)), 1500);
+              broadcastChat(activeChat.get(ws));
+              setTimeout(() => broadcastChat(activeChat.get(ws)), 1500);
               sent = true;
               break;
             }
@@ -4890,6 +4983,19 @@ export function createControlHandler(deps: ControlDeps) {
             }
             if (!mayFailOver(err, runStarted)) {
               // The prompt may already be running on this leg. Another leg would run it a second time.
+              recordPromptFailure({
+                source: "code",
+                category: "unconfirmed",
+                leg,
+                model: pick.label,
+                stopReason: "error:unconfirmed",
+                cwd: lock.path,
+                prompt: msg.text,
+                error: detail,
+                elapsedMs: Date.now() - turnStartedAt,
+                streamId,
+                dedupKey: `turn:${streamId}`,
+              });
               rememberTurn(leg, msg.text, `⚠️ ${detail}`, {
                 startedAt: turnStartedAt,
                 model: pick.label,

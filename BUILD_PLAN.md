@@ -62,6 +62,7 @@ Parked on purpose per [docs/DECISIONS.md](docs/DECISIONS.md) (`BL-1`–`BL-8`). 
 - ⏸ [HUMAN] Provide Slack token & SMTP password in `~/.iris/connectors.json` (unblocks live smoke of `#135`–`#136`; `BL-2`) — scope: none (owner action)
 - ⏸ [AGENT][LOCAL] macOS desktop packaging, `caffeinate` power-inhibit, macOS Quick Capture hotkey & macOS notarization (`D-006`/`C-027`/`D-009`/`D-007` macOS, `BL-6`) — scope: apps/desktop/,packages/host/src/
 - ⏸ [AGENT][LOCAL] iOS companion app (`D-011` iOS, `BL-7` — requires macOS/Xcode + \$99/yr Apple Developer) — scope: apps/phone/
+- ⏸ [AGENT][LOCAL] Evaluate **Freefall** (FOSS voice + screen-control desktop agent, MCP stdio/HTTP, dry-run default, double-`Esc` kill switch) and **Opensky** (`saadkamal/opensky`, MIT cross-platform computer-use agent with Ollama/Whisper local mode) for optional integration into Iris as a one-stop AI hub (`BL-9`) — scope: packages/host/src/
 
 ## Synced status
 
