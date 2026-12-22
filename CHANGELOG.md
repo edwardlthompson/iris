@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.4](https://github.com/edwardlthompson/iris/compare/v1.5.3...v1.5.4) (2026-12-22)
+
+
+### Fixed
+
+* **supervisor:** split verb lists, enforce release proof, accept chained checks & guard bulk git add (T28-T31) ([92f10b1](https://github.com/edwardlthompson/iris/commit/92f10b1aeea62dbc24ae23480c88112802ae4bcc))
+
 ## [Unreleased]
 
 ### Fixed
