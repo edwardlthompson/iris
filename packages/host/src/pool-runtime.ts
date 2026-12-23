@@ -394,6 +394,42 @@ export async function probePoolStatus(opts?: { fresh?: boolean }): Promise<PoolS
   }
 }
 
+/**
+ * The local LiteLLM proxy's answer. `not_configured`: no enabled pool file. `rejected`: the proxy refused the master key.
+ * `timeout`: no answer within the wait, which a busy host can cause, so it is not the same as `offline` (nothing listening).
+ */
+export type PoolProxyState = "up" | "not_configured" | "timeout" | "offline" | "rejected" | "error";
+
+/**
+ * Asks the local LiteLLM proxy for its model list and nothing else. It never calls Venice: Venice's key and balance are
+ * read on their own, so a slow Venice answer cannot make a running proxy look offline. Shares the address and master key
+ * with probePoolStatus, which still reads Venice too.
+ */
+export async function probePoolProxy(): Promise<PoolProxyState> {
+  const cfg = readPoolConfig();
+  if (!cfg || cfg.enabled === false) return "not_configured";
+  const base = (cfg.proxyUrl || "http://127.0.0.1:4000").replace(/\/$/, "");
+  const key = readMasterKeyOrEmpty();
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 1500);
+  try {
+    const res = await fetch(`${base}/v1/models`, {
+      signal: ctrl.signal,
+      ...(key ? { headers: { authorization: `Bearer ${key}` } } : {}),
+    });
+    // Only the status matters here, so the body is dropped rather than left open.
+    await res.body?.cancel().catch(() => undefined);
+    if (res.ok) return "up";
+    if (res.status === 401 || res.status === 403) return "rejected";
+    return "error";
+  } catch {
+    // A wait that ran out is a timeout; an address that refuses or cannot be reached is offline.
+    return ctrl.signal.aborted ? "timeout" : "offline";
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function readMasterKeyOrEmpty(): string {
   return readPoolMasterKey();
 }

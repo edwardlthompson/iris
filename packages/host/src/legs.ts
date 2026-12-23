@@ -43,7 +43,7 @@ import {
   veniceMeterFromBalance,
 } from "./venice-featured.js";
 import { opencodeLegState, veniceLegState } from "./leg-auth-state.js";
-import { probePoolStatus } from "./pool-runtime.js";
+import { probePoolProxy, type PoolProxyState } from "./pool-runtime.js";
 import { readVeniceKey } from "./venice-key.js";
 import { legContextPct } from "./cli-leg-context.js";
 import {
@@ -250,13 +250,9 @@ async function commandExists(bin: string): Promise<boolean> {
   }
 }
 
-async function probeLiteLlm(): Promise<boolean> {
-  try {
-    const st = await probePoolStatus({ fresh: true });
-    return st.connected;
-  } catch {
-    return false;
-  }
+/** The local LiteLLM proxy's own answer. Venice is read separately, so a slow Venice call cannot mark the proxy down. */
+function probeLiteLlm(): Promise<PoolProxyState> {
+  return probePoolProxy();
 }
 
 let cachedHw: { at: number; report: HardwareReport } | null = null;
@@ -410,7 +406,7 @@ export async function snapshotLegs(overrides: SnapshotLegsOverrides = {}) {
     museStatus,
     ollamaModels,
     veniceLive,
-    liteLlmUp,
+    proxyState,
     opencodeBin,
     aiderBin,
     clineBin,
@@ -440,8 +436,8 @@ export async function snapshotLegs(overrides: SnapshotLegsOverrides = {}) {
       ? safeProbe("venice-live", () => fetchVeniceLiveInventory(veniceKey), capMs, null)
       : Promise.resolve(null),
     veniceKey
-      ? safeProbe("litellm", () => probeLiteLlm(), capOr(2_000), false)
-      : Promise.resolve(false),
+      ? safeProbe("litellm", () => probeLiteLlm(), capOr(2_000), "timeout")
+      : Promise.resolve<PoolProxyState>("not_configured"),
     safeProbe("bin-opencode", () => commandExists("opencode"), capOr(1_000), false),
     safeProbe("bin-aider", () => commandExists("aider"), capOr(1_000), false),
     safeProbe("bin-cline", () => commandExists("cline"), capOr(1_000), false),
@@ -449,7 +445,7 @@ export async function snapshotLegs(overrides: SnapshotLegsOverrides = {}) {
   const veniceHasBalance =
     veniceLive == null || (veniceLive.usdBalance ?? 0) > 0 || (veniceLive.diemBalance ?? 0) > 0;
   const veniceHealthy = veniceLegState(
-    { configured: Boolean(veniceKey), live: veniceLive, liteLlmUp },
+    { configured: Boolean(veniceKey), live: veniceLive, proxy: proxyState },
     "",
   ).on;
   const legs = LEG_CATALOG.map((meta) => {
@@ -513,7 +509,7 @@ export async function snapshotLegs(overrides: SnapshotLegsOverrides = {}) {
     }
     if (meta.id === "venice") {
       const configured = Boolean(veniceKey);
-      const state = veniceLegState({ configured, live: veniceLive, liteLlmUp }, meta.setup);
+      const state = veniceLegState({ configured, live: veniceLive, proxy: proxyState }, meta.setup);
       return {
         id: meta.id,
         label: meta.label,

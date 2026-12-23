@@ -840,15 +840,20 @@ const setPromptStage = (text: string | null) => {
   stageSink?.(text);
 };
 
-/** Why a prompt found no leg to run it: the pinned leg, each leg's reason, and every hold with its reset time. */
+/**
+ * Why a prompt found no leg to run it: the pinned leg, each leg's reason, every hold with its reset time, and any
+ * tier the owner has switched off.
+ */
 function noLegDetail(
   legs: Parameters<typeof describeNoLeg>[0]["legs"],
   leg: string | undefined,
+  tiersOff: readonly string[] = [],
 ): string {
   return describeNoLeg({
     legs,
     pinned: leg ?? null,
     holdNotes: Object.values(creditHoldNotes(Date.now())),
+    tiersOff,
   });
 }
 
@@ -4284,7 +4289,7 @@ export function createControlHandler(deps: ControlDeps) {
       if (routed.nothingFunded || order.length === 0) {
         const detail = [
           routed.nothingFunded ? "No funded model is available for this route." : "",
-          noLegDetail(snap.legs, pinnedLeg(routed.mode, routed.pick.leg)),
+          noLegDetail(snap.legs, pinnedLeg(routed.mode, routed.pick.leg), disabledTiers),
         ]
           .filter(Boolean)
           .join("\n\n");
@@ -5156,7 +5161,7 @@ export function createControlHandler(deps: ControlDeps) {
           const at = Date.now();
           const noLegMsg = [
             failures.join("\n"),
-            noLegDetail(snap.legs, pinnedLeg(routed.mode, routed.pick.leg)),
+            noLegDetail(snap.legs, pinnedLeg(routed.mode, routed.pick.leg), disabledTiers),
           ]
             .filter(Boolean)
             .join("\n\n");
