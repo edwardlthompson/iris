@@ -7,7 +7,11 @@ export interface WebhookHttpOptions {
   port?: number;
   host?: string;
   getSecret: (routineId: string) => string | undefined;
-  onFire: (routineId: string, rawBody: string, headers: Record<string, string>) => Promise<{
+  onFire: (
+    routineId: string,
+    rawBody: string,
+    headers: Record<string, string>,
+  ) => Promise<{
     ok: boolean;
     reason?: string;
   }>;

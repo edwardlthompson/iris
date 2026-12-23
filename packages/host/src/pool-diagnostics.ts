@@ -17,7 +17,12 @@ function jsEntry(root: string, pkg: string, bin: string): string | null {
 }
 
 /** Walks up from an edited file to the workspace root so nested subprojects (e.g. examples/web) find their own tsc. */
-function findNearestJsEntry(absPath: string, absRoot: string, pkg: string, bin: string): string | null {
+function findNearestJsEntry(
+  absPath: string,
+  absRoot: string,
+  pkg: string,
+  bin: string,
+): string | null {
   let dir = dirname(absPath);
   const rootLow = absRoot.toLowerCase();
   while (dir.toLowerCase().startsWith(rootLow)) {
@@ -32,8 +37,12 @@ function findNearestJsEntry(absPath: string, absRoot: string, pkg: string, bin: 
 
 /** Pins real compiler error lines ahead of noisy warnings so truncation never hides the root error. */
 export function prioritizeCompilerErrors(output: string, maxChars = 900): string {
-  const lines = output.split(/\r?\n/).map((l) => l.trimEnd()).filter(Boolean);
-  const errorRe = /(?:^|\s)(?:error(?:\[E\d+\])?:|fatal:|cannot find|unresolved\b|panicked at|undefined:)/i;
+  const lines = output
+    .split(/\r?\n/)
+    .map((l) => l.trimEnd())
+    .filter(Boolean);
+  const errorRe =
+    /(?:^|\s)(?:error(?:\[E\d+\])?:|fatal:|cannot find|unresolved\b|panicked at|undefined:)/i;
   const errorIdx = lines.reduce<number[]>((acc, line, i) => {
     if (errorRe.test(line)) acc.push(i);
     return acc;

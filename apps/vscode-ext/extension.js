@@ -1,4 +1,6 @@
 "use strict";
+// VS Code loads the extension's main file as CommonJS, so it has to use require() here.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
 const vscode = require("vscode");
 
 function sendIrisMessage(payload) {
@@ -19,7 +21,8 @@ function activate(context) {
     vscode.commands.registerCommand("iris.sendSelection", async () => {
       const editor = vscode.window.activeTextEditor;
       if (!editor) return vscode.window.showInformationMessage("No active editor.");
-      const sel = editor.document.getText(editor.selection) || editor.document.getText().slice(0, 4000);
+      const sel =
+        editor.document.getText(editor.selection) || editor.document.getText().slice(0, 4000);
       const line = editor.selection.active.line + 1;
       try {
         await sendIrisMessage({

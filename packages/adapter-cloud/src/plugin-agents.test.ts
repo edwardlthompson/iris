@@ -55,7 +55,9 @@ describe("cloud plugin agents (#118) and Claude readEvents (A-043)", () => {
     const codexFetch = vi
       .fn()
       .mockResolvedValueOnce(jsonResp({ id: "cx-1", url: "https://example.com/cx-1" }))
-      .mockResolvedValueOnce(jsonResp({ status: "completed", summary: "ok", pr_url: "https://github.com/a/b/pull/1" }));
+      .mockResolvedValueOnce(
+        jsonResp({ status: "completed", summary: "ok", pr_url: "https://github.com/a/b/pull/1" }),
+      );
     const codex = createCodexCloudAdapter({ apiKey: "k", fetch: codexFetch });
     const cxH = await codex.launch({ prompt: "Add test", repoUrl: "https://github.com/a/b" });
     expect((await codex.status(cxH)).state).toBe("finished");
@@ -71,7 +73,12 @@ describe("cloud plugin agents (#118) and Claude readEvents (A-043)", () => {
     const julesFetch = vi
       .fn()
       .mockResolvedValueOnce(jsonResp({ name: "sessions/jl-9" }))
-      .mockResolvedValueOnce(jsonResp({ state: "COMPLETED", outputs: [{ pullRequest: { url: "https://github.com/a/b/pull/9" } }] }));
+      .mockResolvedValueOnce(
+        jsonResp({
+          state: "COMPLETED",
+          outputs: [{ pullRequest: { url: "https://github.com/a/b/pull/9" } }],
+        }),
+      );
     const jules = createJulesCloudAdapter({ apiKey: "k", fetch: julesFetch });
     const jlH = await jules.launch({ prompt: "Polish", repoUrl: "https://github.com/a/b" });
     expect(jlH.id).toBe("jl-9");
@@ -81,7 +88,11 @@ describe("cloud plugin agents (#118) and Claude readEvents (A-043)", () => {
       .fn()
       .mockResolvedValueOnce(jsonResp({ conversation_id: "oh-5" }))
       .mockResolvedValueOnce(jsonResp({ status: "FINISHED", last_agent_message: "All green" }));
-    const oh = createOpenHandsCloudAdapter({ apiKey: "k", baseUrl: "https://oh.local", fetch: ohFetch });
+    const oh = createOpenHandsCloudAdapter({
+      apiKey: "k",
+      baseUrl: "https://oh.local",
+      fetch: ohFetch,
+    });
     const ohH = await oh.launch({ prompt: "Ship", repoUrl: "https://github.com/a/b" });
     expect((await oh.status(ohH)).summary).toBe("All green");
   });

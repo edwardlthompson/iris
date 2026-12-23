@@ -1,3 +1,5 @@
+import { refusalFromResponse } from "./refusal.js";
+
 export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 
 export function b64ToBytes(b64: string): Uint8Array {
@@ -13,8 +15,11 @@ export async function getJson<T>(
 ): Promise<T> {
   const res = await f(url, init);
   if (!res.ok) {
-    const body = (await res.text().catch(() => "")).slice(0, 200);
-    throw new Error(`${engineId} answered ${res.status}${body ? `: ${body}` : ""}`);
+    const text = await res.text().catch(() => "");
+    throw (
+      refusalFromResponse(engineId, res.status, text) ??
+      new Error(`${engineId} answered ${res.status}${text ? `: ${text.slice(0, 200)}` : ""}`)
+    );
   }
   return (await res.json()) as T;
 }

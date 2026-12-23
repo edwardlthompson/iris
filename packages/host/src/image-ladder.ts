@@ -1,3 +1,5 @@
+import type { ImageQuality } from "@iris/protocol";
+
 export type ImageLadderTier = "unrestricted" | "restricted" | "local";
 
 export type ImageLadderEntry = {
@@ -8,6 +10,8 @@ export type ImageLadderEntry = {
   tier: ImageLadderTier;
   score: number;
   priceUsd: number;
+  /** Venice's price per image at each quality, for a model that takes a quality setting. Absent: the model takes none. */
+  qualityPricesUsd?: Record<ImageQuality, number>;
   band: "Expensive" | "Balanced" | "Savings";
   notes: string;
 };
@@ -243,6 +247,8 @@ export const IMAGE_LADDER_MODELS: readonly ImageLadderEntry[] = [
     tier: "restricted",
     score: 96,
     priceUsd: 0.27,
+    // Venice's 1K prices per quality. High is the list price above: its docs say $0.26, its model page $0.27.
+    qualityPricesUsd: { low: 0.02, medium: 0.07, high: 0.27 },
     band: "Expensive",
     notes: "frontier prompt adherence & text",
   },

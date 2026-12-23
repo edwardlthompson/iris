@@ -180,7 +180,7 @@ describe("pool-runtime", () => {
     }));
     persistPoolSessions(new Map([["bot:pr", longMsgs]]));
     expect(loadPoolSessions().get("bot:pr")).toHaveLength(50);
-  });
+  }, 60_000); // About 4 s alone on this machine, so it gets the longer budget that the other slow tests have.
 
   it("nudges Turbo YOLO mode when a model tries to bail out with recommendations and no edits", async () => {
     const root = mkdtempSync(join(tmpdir(), "iris-pool-yolo-"));

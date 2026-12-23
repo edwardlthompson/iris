@@ -6,6 +6,7 @@ import type {
   ImageResult,
   ImageRunInput,
 } from "@iris/protocol";
+import { isImageRefusal } from "./refusal.js";
 
 export type ImageRegistry = {
   add(engine: ImageEngine): void;
@@ -80,6 +81,11 @@ export type RunImageJobInput = {
   jobFor?: (engineId: string, job: ImageJob) => ImageJob;
   onProgress: (p: ImageProgress) => void;
   signal: AbortSignal;
+  /**
+   * True in Safe mode: a model's refusal is its final answer, so no other engine is asked. False in Unrestricted mode:
+   * a refusal moves on, and the local model makes the picture. A technical failure always moves on.
+   */
+  stopOnRefusal?: boolean;
 };
 
 export type RunImageJobOutput = {
@@ -118,6 +124,7 @@ export async function runImageJob(input: RunImageJobInput): Promise<RunImageJobO
       return { result, tried, skipped };
     } catch (err) {
       if (input.signal.aborted) throw new Error("Image run stopped");
+      if (input.stopOnRefusal && isImageRefusal(err)) throw err;
       skipped.push({ id, reason: reasonOf(err) });
     }
   }

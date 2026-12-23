@@ -650,3 +650,16 @@ Tests: `apps/phone/src/chat-shortcut-strip.test.ts` (the button, module, CSS and
 | # | Decision | Why |
 |---|---|---|
 | WD-1 | Register `Iris host watch` (`packaging/windows/install-host-watch.ps1`) with **`AtLogOn` + 1-minute repeating trigger**, `ExecutionTimeLimit = 0`, `RestartCount = 999`, `MultipleInstances = IgnoreNew`, and installer-aware pause (`Iris_*setup*`). Never launch the host or `iris-desktop.exe` via bare `Start-Process` inside an agent shell; always verify `:7842`, `:8787`, `iris-desktop.exe`, and Android `paired on` in a separate command after any update. | Root cause of post-`v1.5.0` disconnect: the old Scheduled Task had died with `3221225786` (`STATUS_CONTROL_C_EXIT`) and lacked a repeating trigger, so when the reinstall shell exited, its Windows Job Object killed both `iris-desktop.exe` and its child `node.exe` host (`:7842` / `:8787`), disconnecting every app simultaneously. |
+
+## 2026-12-23 — No content censors in Iris (`CN-1`)
+
+Owner's direction: "Make sure there are no censors in Iris… I do not want Iris responsible for moderating content. I want the user to have ultimate freedom. Let the censorship to be left to the models."
+
+| # | Decision | Why |
+|---|---|---|
+| CN-1 | Iris blocks only two things, in every mode and before any engine runs: sexual content involving a minor, and sexual images of a named real person. Deceptive or political images, public figures and adult wording are no longer blocked. | Owner's direction. The two blocks are the legal floor. Non-sexual images of named people are a known gap, flagged for the owner. |
+| CN-2 | The Unrestricted switch picks the mode for every picture. The prompt does not. | Removes the prompt-based routing that sent ordinary prompts to Safe and adult prompts to Unrestricted. |
+| CN-3 | Unrestricted order: uncensored cloud engines (marked, listing Unrestricted) first, the local model last. A named engine is tried first in Unrestricted mode, even when it lists only Safe. | The model decides, and the local model is the owner's fallback. Safe keeps the gate for named engines. |
+| CN-4 | A model's refusal is its answer. In Safe mode it is final. In Unrestricted mode it moves to the local model. A technical failure always moves on. Refusals are typed (`ImageRefusal`). | A quota or timeout is not mistaken for a refusal, and a Safe refusal does not reroute silently. |
+| CN-5 | Venice runs with `safe_mode: false` on every job. Its content-violation and blurred flags, and HTTP 422 "Content policy violation", count as refusals. | Iris does not blur. The blur was Iris's own censor. |
+| CN-6 | Phone: no blur and no tap-to-reveal, Unrestricted pictures can be saved to the gallery, and the picker lists every engine and model. Civitai search includes NSFW by default. | These restricted the user's own pictures and results. The host keeps Unrestricted pictures sealed at rest, which is storage privacy and not moderation. |

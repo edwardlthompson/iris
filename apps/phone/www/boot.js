@@ -187,7 +187,8 @@ import {
   newerAddress,
   withTunnelRung,
 } from "./tunnel-address.js";
-import { escalatePayload } from "./escalate-ui.js";
+import { escalatePayload, escalateTargetIndex } from "./escalate-ui.js";
+import { turnOptionsHtml } from "./turn-options.js";
 import { formatTurnDateTime, renderChat, setRunBusy, setRunStage } from "./chat-ui.js";
 import { firstUnreadChatIndex, lineVisibleIn, markUnseenDivider } from "./chat-new-line.js";
 import { firstUnseenIndex, loadChatSeen, markChatSeen, saveChatSeen } from "./chat-unseen.js";
@@ -1000,12 +1001,24 @@ function refreshBotsTabData() {
   }
 }
 
+/** Whether the action bar last showed the end-of-turn line. When this changes, the chat handler repaints the bar. */
+let footerEndedPainted = false;
+
 function paintQueue() {
   saveQueue(localStorage, queued);
   refreshRunPin();
+  footerEndedPainted = turnHasEnded();
   renderQueue(
     queueBar,
-    { queued, busy: false, runners: activeRunners, planSteps, lastCheckpoint },
+    {
+      queued,
+      busy: false,
+      runners: activeRunners,
+      planSteps,
+      lastCheckpoint,
+      endOfTurn: footerEndedPainted,
+      receipt: proofReceiptStore.latest(),
+    },
     (act) => {
       if (act.action === "dismissPlan") {
         planDismissedSig = JSON.stringify(planSteps);
@@ -1027,19 +1040,8 @@ function paintQueue() {
         setStatusMsg("Stop requested");
         return;
       }
-      if (act.action === "diff") {
-        ws?.send(JSON.stringify({ type: "diff_review" }));
-        return;
-      }
-      if (act.action === "checkpoints") {
-        ws?.send(JSON.stringify({ type: "step_checkpoints_list" }));
-        return;
-      }
-      if (act.action === "rewind") {
-        ws?.send(JSON.stringify({ type: "rewind", id: act.id }));
-        lastCheckpoint = null;
-        paintQueue();
-        setStatusMsg("Rewinding to checkpoint…");
+      if (act.action === "turnMenu") {
+        openTurnOptions();
         return;
       }
       if (act.action === "remove") queued = queued.filter((q) => q.id !== act.id);
@@ -1245,10 +1247,7 @@ function tryMarkActiveChatRead(scroller = document.getElementById("list")) {
 const proofReceiptStore = createProofReceiptStore();
 /** Draws the chat, puts the New line above the first unread item (#113), and marks read only once visible. */
 function drawChat(items, itemsEl, emptyEl, opts) {
-  renderChat(items, itemsEl, emptyEl, {
-    ...(opts || {}),
-    latestProofReceipt: proofReceiptStore.latest(),
-  });
+  renderChat(items, itemsEl, emptyEl, { ...(opts || {}) });
   const key = activeChatId || "unified";
   const rKey = chatReadKey(key);
   const hasTs = Array.isArray(items) && items.some((it) => Number(it?.ts ?? it?.at ?? 0) > 0);
@@ -1570,6 +1569,80 @@ try {
   /* localStorage may be unavailable on restricted origins */
 }
 
+/** Runs the last prompt again on a stronger model. The turn options menu runs it. */
+function runOnStrongerModel() {
+  if (ws?.readyState !== 1) return;
+  sending = true;
+  holdRun = true;
+  sawBusy = false;
+  holdSince = Date.now();
+  setRunStage("Running again on a stronger model…");
+  paintQueue();
+  ws.send(JSON.stringify(escalatePayload(preset, activeLeg)));
+  void playHaptic("send");
+  setStatusMsg("Sending · stronger model…");
+}
+
+/** The chat is mid-run: the host reports it busy, or this phone sent a prompt whose final reply has not landed. */
+function chatIsBusy(m) {
+  return userStopped ? false : Boolean(m?.busy) || holdRun;
+}
+
+/** True once the host is idle and the chat's last item is a reply. Then the action bar shows the end-of-turn line. */
+function turnHasEnded() {
+  const items = lastChatMsg?.items || [];
+  const last = items[items.length - 1];
+  return Boolean(last) && last.k !== "human" && last.k !== "tool" && !chatIsBusy(lastChatMsg);
+}
+
+/** The last prompt this chat sent, read from the page. The turn options menu runs it again. */
+function lastPromptText() {
+  const human = [...document.querySelectorAll("#items .msg.human")];
+  return human[human.length - 1]?.dataset?.rawBody || "";
+}
+
+/** Sends the last prompt again as a new turn. The turn options menu runs it. */
+function runLastPromptAgain() {
+  const prompt = lastPromptText();
+  if (!prompt || !promptBox) return;
+  promptBox.value = prompt;
+  document.getElementById("send")?.click();
+}
+
+/** Opens the turn options menu for the turn that just ended: its checks, its one undo, the next steps and the retries. */
+function openTurnOptions() {
+  const receipt = proofReceiptStore.latest();
+  openSheet(
+    turnOptionsHtml({
+      receipt,
+      turnId: receipt?.turnId ? String(receipt.turnId) : "",
+      checkpointId: lastCheckpoint?.id ? String(lastCheckpoint.id) : "",
+      escalate: escalateTargetIndex(lastChatMsg?.items || [], false) >= 0,
+      followUps: true,
+      regen: Boolean(lastPromptText()),
+    }),
+    { key: "turn-options", redraw: openTurnOptions },
+  );
+}
+
+/** Undoes one turn's file changes: the turn's own snapshot when it has one, else the checkpoint from before it. */
+function undoThisTurn(turnId, checkpointId) {
+  if (ws?.readyState !== WebSocket.OPEN) {
+    setStatusMsg("Not connected to the host. Try again when Iris reconnects.", true);
+    return;
+  }
+  if (turnId) {
+    ws.send(JSON.stringify({ type: "undo_turn", turnId }));
+    setStatusMsg(`Undoing turn ${turnId}…`);
+  } else if (checkpointId) {
+    ws.send(JSON.stringify({ type: "rewind", id: checkpointId }));
+    lastCheckpoint = null;
+    paintQueue();
+    setStatusMsg("Rewinding to checkpoint…");
+  }
+  closeSheet();
+}
+
 /** Build the full renderChat option set once so every re-render uses the same handlers. */
 function chatRenderOptions(msg) {
   const m = msg || {};
@@ -1579,7 +1652,7 @@ function chatRenderOptions(msg) {
   return {
     canBranchItem: (it) => Boolean(branchTargetOf(it, branchCaps)),
     // Up from the moment the prompt is sent until the final reply (turn_complete clears holdRun).
-    busy: userStopped ? false : Boolean(m.busy) || holdRun,
+    busy: chatIsBusy(m),
     busySince: m.busySince || null,
     activity: m.activity || "",
     activeLabel,
@@ -1597,18 +1670,6 @@ function chatRenderOptions(msg) {
       sendPrompt(`Diagnose and fix this failing check:\n\n\`\`\`\n${trace}\n\`\`\``, {
         mode: "debug",
       });
-    },
-    onEscalate: () => {
-      if (ws?.readyState !== 1) return;
-      sending = true;
-      holdRun = true;
-      sawBusy = false;
-      holdSince = Date.now();
-      setRunStage("Running again on a stronger model…");
-      paintQueue();
-      ws.send(JSON.stringify(escalatePayload(preset, activeLeg)));
-      void playHaptic("send");
-      setStatusMsg("Sending · stronger model…");
     },
     onStop: () => {
       sending = false;
@@ -2916,6 +2977,8 @@ showAppLockGate();
         paintQueue();
         flushQueue();
       }
+      // The action bar's end-of-turn line appears once the host is idle and the reply is in.
+      if (turnHasEnded() !== footerEndedPainted) paintQueue();
       if (Array.isArray(msg.global))
         renderActionBar(actionBar, msg.global, (label) => {
           ws.send(JSON.stringify({ type: "approval", decision: label }));
@@ -3014,6 +3077,7 @@ showAppLockGate();
       if (msg.ok) {
         lastSnapshotId = null;
         proofReceiptStore.clear();
+        paintQueue();
         refreshRevertTurnBtn();
         ws.send(JSON.stringify({ type: "changes" }));
       }
@@ -3025,6 +3089,7 @@ showAppLockGate();
       }
     } else if (msg.type === "supervisor_receipt") {
       proofReceiptStore.ingest(msg);
+      paintQueue();
       if (msg.receipt && lastChatMsg && Array.isArray(lastChatMsg.items) && lastChatMsg.items.length > 0) {
         itemsEl.dataset.sig = "";
         drawChat(lastChatMsg.items, itemsEl, emptyEl, chatRenderOptions(lastChatMsg));
@@ -5788,14 +5853,44 @@ document.addEventListener("click", (ev) => {
     }
     return;
   }
-  const undoTurnBtn = ev.target?.closest?.("[data-undo-turn]");
-  if (undoTurnBtn) {
+  if (ev.target?.closest?.("#sheet [data-turn-close]")) {
     ev.stopPropagation();
-    const turnId = undoTurnBtn.getAttribute("data-undo-turn");
-    if (turnId && ws?.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: "undo_turn", turnId }));
-      setStatusMsg(`Undoing turn ${turnId}…`);
-    }
+    closeSheet();
+    return;
+  }
+  const turnUndoBtn = ev.target?.closest?.("[data-turn-undo], [data-turn-checkpoint]");
+  if (turnUndoBtn) {
+    ev.stopPropagation();
+    undoThisTurn(
+      turnUndoBtn.getAttribute("data-turn-undo") || "",
+      turnUndoBtn.getAttribute("data-turn-checkpoint") || "",
+    );
+    return;
+  }
+  const turnDiffBtn = ev.target?.closest?.("[data-turn-diff]");
+  if (turnDiffBtn) {
+    ev.stopPropagation();
+    if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "diff_review" }));
+    return;
+  }
+  const turnCheckpointsBtn = ev.target?.closest?.("[data-turn-checkpoints]");
+  if (turnCheckpointsBtn) {
+    ev.stopPropagation();
+    if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "step_checkpoints_list" }));
+    return;
+  }
+  // "Run the last prompt again" in the turn options menu.
+  if (ev.target?.closest?.("#sheet [data-turn-regen]")) {
+    ev.stopPropagation();
+    closeSheet();
+    runLastPromptAgain();
+    return;
+  }
+  // "Run on a stronger model" in the turn options menu.
+  if (ev.target?.closest?.("#sheet [data-escalate]")) {
+    ev.stopPropagation();
+    closeSheet();
+    runOnStrongerModel();
     return;
   }
   const overruleBtn = ev.target?.closest?.("[data-overrule-decision]");
@@ -5840,6 +5935,7 @@ document.addEventListener("click", (ev) => {
   if (followBtn) {
     ev.stopPropagation();
     const text = followBtn.getAttribute("data-followup");
+    if (followBtn.closest("#sheet")) closeSheet();
     if (text && promptBox) {
       promptBox.value = text;
       document.getElementById("send")?.click();
@@ -5854,33 +5950,6 @@ document.addEventListener("click", (ev) => {
       promptBox.value = raw;
       promptBox.focus();
       setStatusMsg("Loaded prompt for edit/fork.");
-    }
-    return;
-  }
-  const regenBtn = ev.target?.closest?.("[data-regen-msg]");
-  if (regenBtn) {
-    ev.stopPropagation();
-    let targetPrompt = "";
-    let cur = regenBtn.closest(".msg");
-    if (cur && cur.classList?.contains("human")) {
-      targetPrompt = cur.dataset?.rawBody || "";
-    } else {
-      cur = cur?.previousElementSibling;
-      while (cur) {
-        if (cur.classList?.contains("human")) {
-          targetPrompt = cur.dataset?.rawBody || "";
-          break;
-        }
-        cur = cur.previousElementSibling;
-      }
-    }
-    if (!targetPrompt) {
-      const msgs = [...document.querySelectorAll("#items .msg.human")];
-      targetPrompt = msgs[msgs.length - 1]?.dataset?.rawBody || "";
-    }
-    if (targetPrompt && promptBox) {
-      promptBox.value = targetPrompt;
-      document.getElementById("send")?.click();
     }
     return;
   }

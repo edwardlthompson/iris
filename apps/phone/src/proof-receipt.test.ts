@@ -10,7 +10,7 @@ import {
 } from "../www/proof-receipt.js";
 
 describe("Phone Proof Receipt card + Zod schema (#107)", () => {
-  it("validates ProofReceiptSchema and renders accessible R1..Rn badges, Adversary stamp, Jev balance, Overrule, and Undo Turn", () => {
+  it("validates ProofReceiptSchema and spells out each requirement, the second check, the Jev balance and the Turbo choices, with no undo button of its own", () => {
     const sample = ProofReceiptSchema.parse({
       turnId: "turn-99",
       checklist: [
@@ -41,15 +41,23 @@ describe("Phone Proof Receipt card + Zod schema (#107)", () => {
 
     expect(formatJevBalance(98_500)).toBe("98.5k");
     const html = proofReceiptHtml(sample);
-    expect(html).toContain('aria-label="Turn verification receipt"');
-    expect(html).toContain("✓ R1");
-    expect(html).toContain("! R2");
-    expect(html).toContain("Verified by jev-1.16.0 · 142ms · $0.002");
-    expect(html).toContain("Jev · 98.5k left");
+    expect(html).toContain('aria-label="What this turn checked"');
+    expect(html).toContain("Requirement 1:");
+    expect(html).toContain("Add adaptive speech rate");
+    expect(html).toContain("Done (checked)");
+    expect(html).toContain("Requirement 2:");
+    expect(html).toContain("Sync Capacitor assets");
+    expect(html).toContain("Not done yet, needs a fix");
+    expect(html).not.toContain("✓ R1");
+    expect(html).not.toMatch(/>\s*R\d\s*</);
+    expect(html).toContain(
+      "Second check by a different model (jev-1.16.0) approved this turn · 142 ms · $0.002",
+    );
+    expect(html).toContain("Jev tokens left: 98.5k");
     expect(html).toContain('data-overrule-decision="dec-1a2b3c4d"');
     expect(html).toContain('data-overrule-choice="IndexedDB"');
-    expect(html).toContain('data-undo-turn="turn-99"');
-    expect(html).toContain("uxSecondaryBtn");
+    expect(html).not.toContain("data-undo-turn");
+    expect(html).not.toContain("Undo");
   });
 
   it("accumulates live checklist, decisions, and receipt in createProofReceiptStore and uses zero raw hex in CSS", () => {

@@ -41,6 +41,8 @@ const RECURSIVE_DELETE =
   /\b(?:Remove-Item|ri|rm|del|erase|rmdir|rd|unlink)\b[^|;&\n]*?(?:-Recurse\b|\s-(?=[a-z]{1,3}\b)[a-z]*r[a-z]*\b|\/s\b)|\brmtree\b|\brmSync\s*\([^)]*recursive/i;
 const WILDCARD_DESTRUCTIVE =
   /\b(?:Remove-Item|ri|rm|del|erase|shred|truncate)\b[^|;&\n]*[*?]|\btruncate\s+-s\s*0\b/i;
+const GITHUB_WRITE =
+  /\bgh\s+(?:pr\s+(?:create|merge|close|edit|review|comment|ready|reopen|lock|unlock|update-branch)|issue\s+(?:create|close|edit|comment|reopen|delete|transfer|lock|unlock|pin|unpin)|release\s+(?:create|edit|delete|upload)|repo\s+(?:create|edit|delete|archive|rename|set-default)|workflow\s+(?:run|enable|disable)|secret\s+(?:set|delete)|variable\s+(?:set|delete)|label\s+(?:create|edit|delete))\b|\bgh\s+api\b[^|;&\n]*(?:\s-X\s*|--method\s*)(?:POST|PUT|PATCH|DELETE)\b|\bgh\s+api\b[^|;&\n]*\s(?:-f|-F|--field|--raw-field|--input)\b/i;
 const GIT_CHANGE =
   /\bgit\b(?:[^|;&\n]*?\s)(?:reset|checkout|restore|clean|stash|rm|mv|commit|push|merge|rebase|switch|revert|cherry-pick|tag|am|apply|pull|add|update-ref)\b|\bgit\b[^|;&\n]*\bbranch\s+-[dD]\b/i;
 const GIT_DESTRUCTIVE =
@@ -84,6 +86,9 @@ export function commandGuardReason(
   if (WILDCARD_DESTRUCTIVE.test(cmd)) {
     return "Refused: wildcard file deletion or zero-byte truncation is not allowed in worker runs.";
   }
+  if (!opts?.allowGitWrite && GITHUB_WRITE.test(cmd)) {
+    return "Refused: GitHub writes (pull requests, issues, releases, repository settings) are not allowed in worker runs unless the request asks for a commit, push or release. Read-only gh queries are fine.";
+  }
   if (opts?.allowGitWrite) {
     if (GIT_DESTRUCTIVE.test(cmd)) {
       return "Refused: destructive git commands (reset, force-push, checkout, clean, rebase, branch -D) are not allowed even when commit/push is requested.";
@@ -103,13 +108,39 @@ export function commandGuardReason(
   return null;
 }
 
+const GIT_WRITE_WORD_RE = /\b(?:commit|push|release|tag)\b/gi;
+const CLAUSE_BREAK_RE = /[.!?;:]\s|\n/;
+const NEGATION_RE = /\b(?:not|never|no|without)\b|n't\b/i;
+
+/**
+ * True when the request asks for a git write: a commit, push, release or tag. A mention in the same clause after "not",
+ * "never", "no", "without" or "n't" does not count, so "Do not push" leaves git writes off.
+ */
+export function requestsGitWrite(request: string): boolean {
+  const text = String(request || "");
+  for (const m of text.matchAll(GIT_WRITE_WORD_RE)) {
+    const head = text.slice(0, m.index ?? 0);
+    const clause = head.split(CLAUSE_BREAK_RE).pop() ?? head;
+    if (!NEGATION_RE.test(clause.slice(-40))) return true;
+  }
+  return false;
+}
+
+/** Why a git_helper action must not run in this run, or null when it may. Writes need the request to ask for them. */
+export function gitHelperRefusal(action: string, allowGitWrite: boolean): string | null {
+  if (!allowGitWrite && (action === "commit" || action === "create_pr" || action === "create_mr")) {
+    return `Rejected: git_helper ${action} needs the request to ask for a commit, push or release. Nothing was changed.`;
+  }
+  return null;
+}
+
 /** write_file may create a new file or append, but never replace one that existed before the run. */
 export function writeFileGuardReason(
   relPath: string,
   opts: { existedBefore: boolean; mode: "overwrite" | "append" },
 ): string | null {
   if (opts.mode === "append" || !opts.existedBefore) return null;
-  return `Refused: ${relPath} already exists. write_file cannot replace an existing file. Use edit_file with the exact text to change, or write a new file name.`;
+  return `Refused: ${relPath} already exists. write_file cannot replace an existing file. To change part of it, use edit_file with startLine and endLine (the numbers read_file shows) and the new text as replacement, or with the exact target text copied from read_file. To add to the end, use write_file with mode "append".`;
 }
 
 /** delete_file works only on files this run created. The owner deletes everything else. */

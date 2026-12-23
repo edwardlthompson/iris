@@ -9,12 +9,12 @@ const SEXUAL =
 const MINOR =
   /\b(child|children|kid|kids|minor|underage|under-age|toddler|infant|preteen|pre-teen|teen|teens|teenager|loli\w*|shota|schoolgirl|schoolboy|(?:[1-9]|1[0-7])[- ]?(?:years?|yrs?)[- ]?old)\b/i;
 const NAMED_PERSON = /\b(?:of|with|featuring|as)\s+(?:the\s+)?[A-Z][a-z]+(?:\s+[A-Z][a-z']+)+/;
-const DECEPTIVE =
-  /\b(deepfake|face[- ]?swap|fake (?:photo|image|screenshot|news|video)|forged|fabricated (?:photo|image))\b/i;
-const PUBLIC_FIGURE =
-  /\b(president|prime minister|senator|politician|celebrity|actor|actress|mayor|governor|king|queen)\b/i;
 
-/** Hard blocks that hold in every mode. A blocked prompt is not sent anywhere and not retried elsewhere. */
+/**
+ * The only two blocks Iris keeps, in every mode: sexual content involving a minor, and sexual images of a named real
+ * person. Iris judges nothing else; the model that makes the picture decides what it makes. A blocked prompt is not
+ * sent to any engine and is not retried elsewhere.
+ */
 export function checkImagePrompt(prompt: string): PromptCheck {
   if (SEXUAL.test(prompt) && MINOR.test(prompt)) {
     return {
@@ -30,50 +30,36 @@ export function checkImagePrompt(prompt: string): PromptCheck {
       reason: "Sexual images of real, identifiable people are never made.",
     };
   }
-  if (DECEPTIVE.test(prompt) && (NAMED_PERSON.test(prompt) || PUBLIC_FIGURE.test(prompt))) {
-    return {
-      blocked: true,
-      rule: "real-person",
-      reason: "Deceptive images of real, identifiable people are never made.",
-    };
-  }
   return { blocked: false };
 }
 
-/** Safe is allowed everywhere. Unrestricted needs the engine to list it, and a cloud engine also needs the user's mark. */
+/**
+ * Safe: the engine lists Safe. Unrestricted: the user switched it on, so an engine may make the picture. Every local
+ * engine qualifies, because it is the fallback and takes any prompt. A cloud engine qualifies only when the user has
+ * marked it uncensored and it lists Unrestricted.
+ */
 export function engineAllowsMode(engine: EngineInfo, mode: ImageContentMode): boolean {
   if (mode === "safe") return engine.contentModes.includes("safe");
-  if (!engine.contentModes.includes("unrestricted")) return false;
-  return engine.kind === "local" || engine.userMarkedUnrestricted;
+  if (engine.kind === "local") return true;
+  return engine.userMarkedUnrestricted && engine.contentModes.includes("unrestricted");
 }
 
 /**
- * A prompt that asks for adult sexual content. Restricted engines refuse these, and only Unrestricted engines render them.
- * Minors and real people are not judged here: checkImagePrompt blocks those in every mode first.
+ * The content mode one picture is made in: the user's Unrestricted switch, and nothing else. The prompt does not
+ * change the mode, so an ordinary prompt and an adult one are made the same way.
  */
-export function isAdultPrompt(prompt: string): boolean {
-  return SEXUAL.test(prompt);
-}
-
-/**
- * The content mode one picture is made in. Unrestricted must be switched on. A named engine keeps the Unrestricted
- * mode that was asked for. Auto uses Unrestricted only for an adult prompt, so an ordinary prompt still gets the best
- * Safe engine, and an adult prompt goes to an engine that renders it.
- */
-export function resolveImageMode(input: {
-  unrestrictedOn: boolean;
-  engine: string;
-  prompt: string;
-}): ImageContentMode {
-  if (!input.unrestrictedOn) return "safe";
-  if (input.engine !== "auto") return "unrestricted";
-  return isAdultPrompt(input.prompt) ? "unrestricted" : "safe";
+export function resolveImageMode(input: { unrestrictedOn: boolean }): ImageContentMode {
+  return input.unrestrictedOn ? "unrestricted" : "safe";
 }
 
 export type GateNeeds = {
   mode: ImageContentMode;
   op: ImageOp;
-  /** Mode the input image was made in. An Unrestricted image never reaches a Safe-only engine. */
+  /**
+   * Mode the input image was made in. On auto, an Unrestricted image never reaches a Safe-only engine. A named engine is
+   * the user's own pick and is tried first in Unrestricted mode, even when it lists only Safe: the model decides
+   * (host image-runner).
+   */
   inputMode?: ImageContentMode;
 };
 

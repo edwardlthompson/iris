@@ -46,4 +46,34 @@ describe("runGenerateImageTool", () => {
     const saved = readDocumentFile("b1", documents[0]!.id, "png");
     expect(saved?.toString("base64")).toBe(TINY_PNG_B64);
   });
+
+  it("asks for the text engine when the prompt has quoted typography", async () => {
+    const asked: Array<Record<string, unknown>> = [];
+    await runGenerateImageTool(
+      { prompt: 'a poster saying "OPEN"' },
+      { ownerId: "b1", documents: [] },
+      {
+        generate: async (opts) => {
+          asked.push({ ...opts });
+          return { ok: true, base64: TINY_PNG_B64 };
+        },
+      },
+    );
+    expect(asked[0]).toMatchObject({ preferEngine: "venice-gpt-image-2" });
+  });
+
+  it("asks for no particular engine for an ordinary prompt", async () => {
+    const asked: Array<Record<string, unknown>> = [];
+    await runGenerateImageTool(
+      { prompt: "a mountain lake at dawn" },
+      { ownerId: "b1", documents: [] },
+      {
+        generate: async (opts) => {
+          asked.push({ ...opts });
+          return { ok: true, base64: TINY_PNG_B64 };
+        },
+      },
+    );
+    expect(asked[0]).not.toHaveProperty("preferEngine");
+  });
 });

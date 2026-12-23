@@ -36,7 +36,10 @@ const IGNORED_AUDIT_PATH_RE =
 
 /** True for Iris/editor metadata or scratch logs that must never be blamed in Adversary manifests. */
 export function isIgnoredAuditPath(relPath: string): boolean {
-  const norm = String(relPath || "").trim().replace(/\\/g, "/").replace(/^\.\//, "");
+  const norm = String(relPath || "")
+    .trim()
+    .replace(/\\/g, "/")
+    .replace(/^\.\//, "");
   return !norm || IGNORED_AUDIT_PATH_RE.test(norm);
 }
 

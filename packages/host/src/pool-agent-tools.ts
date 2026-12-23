@@ -3,6 +3,7 @@ import { readdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 import { promisify } from "node:util";
 import { retryTransient } from "./fs-transient.js";
+import { closestWindowHint } from "./pool-edit-hint.js";
 import { applyEditPairs, silentRemovals, type EditPair } from "./pool-edit-match.js";
 import { runPostEditDiagnostics } from "./pool-diagnostics.js";
 import { computeExportBlastRadiusCard } from "./supervisor/blast-radius.js";
@@ -63,31 +64,7 @@ export function rejectedPathMessage(relPath: string): string {
 }
 
 function findClosestSnippet(src: string, target: string): string {
-  const probe = target
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .find((l) => l.length >= 6);
-  if (!probe) return "";
-  const lines = src.split(/\r?\n/);
-  let hit = lines.findIndex((l) => l.includes(probe));
-  if (hit === -1) {
-    const low = probe.toLowerCase();
-    hit = lines.findIndex((l) => l.toLowerCase().includes(low));
-  }
-  if (hit === -1) {
-    const token = probe
-      .split(/[^A-Za-z0-9_$]+/)
-      .filter((w) => w.length >= 6)
-      .sort((a, b) => b.length - a.length)[0];
-    if (token) hit = lines.findIndex((l) => l.includes(token));
-  }
-  if (hit === -1) return "";
-  const from = Math.max(0, hit - 8);
-  const to = Math.min(lines.length, hit + 11);
-  return lines
-    .slice(from, to)
-    .map((l, idx) => `${from + idx + 1}|${l}`)
-    .join("\n");
+  return closestWindowHint(src, target);
 }
 
 export type { EditPair };

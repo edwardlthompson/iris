@@ -53,7 +53,10 @@ export function buildProjectToolchainCard(cwd: string): string {
   ];
   for (const rel of gradleCandidates) {
     const dir = rel === "." ? cwd : join(cwd, rel);
-    if (!existsSync(join(dir, win ? "gradlew.bat" : "gradlew")) && !existsSync(join(dir, "gradlew")))
+    if (
+      !existsSync(join(dir, win ? "gradlew.bat" : "gradlew")) &&
+      !existsSync(join(dir, "gradlew"))
+    )
       continue;
     const isAndroidApp =
       existsSync(join(dir, "app", "build.gradle.kts")) ||
@@ -68,11 +71,7 @@ export function buildProjectToolchainCard(cwd: string): string {
         ? ":composeApp:compileKotlin --no-daemon"
         : "compileKotlin --no-daemon";
     const cdPrefix =
-      rel === "."
-        ? ""
-        : win
-          ? `cd /d ${rel.replace(/\//g, "\\")} && `
-          : `cd ${rel} && `;
+      rel === "." ? "" : win ? `cd /d ${rel.replace(/\//g, "\\")} && ` : `cd ${rel} && `;
     scripts.push(`${rel === "." ? "gradle" : rel}: ${cdPrefix}${gradlew} ${task}`);
   }
 

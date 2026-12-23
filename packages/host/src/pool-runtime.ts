@@ -103,6 +103,8 @@ import {
   commandGuardReason,
   deleteFileGuardReason,
   gitBulkAddScratchReason,
+  gitHelperRefusal,
+  requestsGitWrite,
   writeFileGuardReason,
 } from "./pool-guard-commands.js";
 import { unnamedControlFileReason } from "./pool-guard-control.js";
@@ -150,6 +152,7 @@ import {
 import { classifyQuotaText, QuotaLimitError } from "./quota-failure.js";
 import { runAutoVerify } from "./pool-verify.js";
 import { clearInflightRun, saveInflightRun } from "./inflight-runs.js";
+import { forgetReadsOf, readCacheKey } from "./pool-read-cache.js";
 import { webFetchUrl, webSearchDocs } from "./pool-web.js";
 import { withTempWorktree } from "./pool-worktree.js";
 import { callMcpTool, listMcpTools } from "./pool-mcp.js";
@@ -1064,7 +1067,7 @@ export async function runPoolTurn(
   // Started now and awaited at the first command check, so the first model call does not wait for git.
   const protectedAtStart = protectedNames(workRoot);
   const createdThisRun = new Set<string>();
-  const allowGitWrite = Boolean(opts?.turbo) && /\b(?:commit|push|release|tag)\b/i.test(ask);
+  const allowGitWrite = Boolean(opts?.turbo) && requestsGitWrite(ask);
   const guardCommand = async (cmd: string) => {
     const why =
       commandGuardReason(cmd, await protectedAtStart, { allowGitWrite }) ??
@@ -1452,7 +1455,7 @@ export async function runPoolTurn(
       steps.push("list_repos");
     } else if (name === "read_file") {
       opts?.onEvent?.({ kind: "tool", name: "read_file", detail: String(args.path || "") });
-      const rkey = `${args.repo || ""}|${args.path || ""}|${args.start || ""}|${args.count || ""}`;
+      const rkey = readCacheKey(args.repo, args.path, args.start, args.count);
       if (seenReads.has(rkey)) {
         result =
           "Already read above (unchanged). Use edit_file / write_file directly instead of re-reading.";
@@ -1577,6 +1580,8 @@ export async function runPoolTurn(
         );
       }
       failed = result.startsWith("Edit failed:") || result.startsWith("Rejected:");
+      // The failure text tells the model to re-read the file, so that re-read must return its text, not "unchanged".
+      if (failed && target) forgetReadsOf(seenReads, target, writeRepo);
       if (
         failed &&
         result.startsWith("Edit failed:") &&
@@ -1589,13 +1594,7 @@ export async function runPoolTurn(
       if (!failed && target) {
         if (writeRepo) otherRepoEdits.add(`${writeRepo}:${target}`);
         else modifiedPaths.add(target);
-        const normTarget = target.replace(/\\/g, "/").replace(/^\.\//, "").toLowerCase();
-        for (const k of seenReads) {
-          const kNorm = k.replace(/\\/g, "/").replace(/^\.\//, "").toLowerCase();
-          if (kNorm.startsWith(`${normTarget}|`) || kNorm.includes(`/${normTarget}|`)) {
-            seenReads.delete(k);
-          }
-        }
+        forgetReadsOf(seenReads, target, writeRepo);
         // The model's own edit is now the file's state, so refresh its mtime: its next edit is not called stale.
         if (!writeRepo) recordFileRead(resolve(writeRoot, target));
         // A step snapshot writes into the repo's git store, so it is taken only in the folder this turn works in.
@@ -1660,6 +1659,7 @@ export async function runPoolTurn(
         for (const p of applied) {
           if (!p) continue;
           modifiedPaths.add(p);
+          forgetReadsOf(seenReads, p);
           recordFileRead(resolve(workRoot, p));
         }
         void captureStepSnapshot(workRoot, steps.length, "propose_patch");
@@ -1709,9 +1709,7 @@ export async function runPoolTurn(
       if (!failed && target) {
         if (writeRepo) otherRepoEdits.add(`${writeRepo}:${target}`);
         else modifiedPaths.add(target);
-        for (const k of seenReads) {
-          if (k.startsWith(`${target}|`)) seenReads.delete(k);
-        }
+        forgetReadsOf(seenReads, target, writeRepo);
         if (!existedBefore) createdThisRun.add(writeAbs);
         if (!writeRepo) recordFileRead(writeAbs);
         if (!writeRepo) void captureStepSnapshot(writeRoot, steps.length, "edit_file");
@@ -1745,6 +1743,7 @@ export async function runPoolTurn(
       });
       result = await deleteLockedFile(target, writeRoot);
       failed = result.startsWith("Delete failed:") || result.startsWith("Rejected:");
+      if (!failed && target) forgetReadsOf(seenReads, target, writeRepo);
       opts?.onEvent?.({ kind: "result", name: "delete_file", text: result.slice(0, 300) });
       steps.push(`${name}: ${result.split("\n")[0]}`);
     } else if (name === "list_files") {
@@ -1875,17 +1874,20 @@ export async function runPoolTurn(
       const action = String(args.action || "conflicts") as
         "commit" | "create_pr" | "create_mr" | "conflicts" | "review_comments";
       opts?.onEvent?.({ kind: "tool", name: "git_helper", detail: action });
-      result = await runGitHelper(
-        action,
-        args as unknown as {
-          message?: string;
-          title?: string;
-          body?: string;
-          files?: string[];
-          targetBranch?: string;
-        },
-        workRoot,
-      ).catch((e) => `git_helper failed: ${e instanceof Error ? e.message : String(e)}`);
+      const refusal = gitHelperRefusal(action, allowGitWrite);
+      result =
+        refusal ??
+        (await runGitHelper(
+          action,
+          args as unknown as {
+            message?: string;
+            title?: string;
+            body?: string;
+            files?: string[];
+            targetBranch?: string;
+          },
+          workRoot,
+        ).catch((e) => `git_helper failed: ${e instanceof Error ? e.message : String(e)}`));
       steps.push(`git_helper: ${action}`);
     } else if (name === "lsp_symbol") {
       const lspArgs = args as unknown as LspInput;
@@ -2892,9 +2894,7 @@ export async function runPoolTurn(
             )
           : { note: "", stop: false, repeats: 0 };
         const strike2Warn =
-          !repeat.stop &&
-          !cmdErrRepeat.stop &&
-          (repeat.repeats === 2 || cmdErrRepeat.repeats === 2)
+          !repeat.stop && !cmdErrRepeat.stop && (repeat.repeats === 2 || cmdErrRepeat.repeats === 2)
             ? "\n\n[Guardian warning: this exact call failed 2 times with the same error. Stop using the same failing symbol/command — verify the exact API method name (or check build config/imports) before retrying, because a 3rd identical failure will stop the run.]"
             : "";
         o.result += (repeat.note || cmdErrRepeat.note || strike2Warn) + thrashWarn;
@@ -2909,6 +2909,7 @@ export async function runPoolTurn(
           o.failed === true,
           repairedArgs,
         );
+        if (stuck.warning) o.result += `\n\n[Guardian warning: ${stuck.warning}]`;
         if (stuck.stuck && !repeatStop) {
           repeatStop = {
             name,

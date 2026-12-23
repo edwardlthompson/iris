@@ -162,9 +162,6 @@ body.audio-only #paneSplit {
   display: block;
 }
 
-.imgBlur img {
-  filter: blur(24px);
-}
 
 .imgCheck {
   display: flex;

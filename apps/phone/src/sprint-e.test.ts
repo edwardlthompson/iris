@@ -41,7 +41,8 @@ describe("Sprint E (Image generator)", () => {
     expect(out).toContain("anamorphic");
     const typo = detectTypographyRoute('a poster with "OPEN"');
     expect(typo.hasText).toBe(true);
-    expect(typo.recommendedModel).toBe("openai/gpt-image-1");
+    // The typography route recommends the text engine, GPT Image 2 on Venice (image-studio-pro.ts).
+    expect(typo.recommendedModel).toBe("venice-gpt-image-2");
     const up = buildCreativeUpscalePayload({
       imageId: "img-1",
       creativity: 0.5,

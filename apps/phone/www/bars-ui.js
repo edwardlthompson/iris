@@ -1,4 +1,5 @@
 /** Approval, questionnaire, and queue bars (Cursor Remote chrome). */
+import { requirementsSummary } from "./proof-receipt.js";
 
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -115,7 +116,15 @@ export function runningLabel(runners = []) {
  */
 export function renderQueue(
   bar,
-  { queued = [], busy = false, runners = [], planSteps = [], lastCheckpoint = null } = {},
+  {
+    queued = [],
+    busy = false,
+    runners = [],
+    planSteps = [],
+    lastCheckpoint = null,
+    endOfTurn = false,
+    receipt = null,
+  } = {},
   onAction,
 ) {
   if (!bar) return;
@@ -139,8 +148,14 @@ export function renderQueue(
       ? "the messages below are sent in order when this turn ends"
       : "new messages will be queued";
     html += `<div class="run"><i></i><span>${esc(runningLabel(runners))}; ${tail}</span><button type="button" data-stop class="stop-gen">Stop</button></div>`;
-  } else if (lastCheckpoint) {
-    html += `<div class="run"><span>Checkpoint ready (${esc(lastCheckpoint.id)})</span><span style="display:flex;gap:6px"><button type="button" data-diff>Diff</button><button type="button" data-checkpoints>Turns</button><button type="button" data-rewind="${esc(lastCheckpoint.id)}">Undo turn</button></span></div>`;
+  } else if (endOfTurn) {
+    // The end-of-turn line, shown once the host is idle and the reply is in: the checkpoint, the requirement count,
+    // and the one Turn options button (its menu is in turn-options.js).
+    const parts = [];
+    if (lastCheckpoint?.id) parts.push(`Checkpoint ready (${esc(lastCheckpoint.id)})`);
+    const note = requirementsSummary(receipt?.checklist);
+    if (note) parts.push(esc(note));
+    html += `<div class="run"><span>${parts.join(" · ") || "Turn finished"}</span><span style="display:flex;gap:6px"><button type="button" class="turnOptionsBtn" data-turn-footer aria-haspopup="dialog">Turn options</button></span></div>`;
   }
   if (queued.length) {
     html += `<div class="qh">Queued: ${queued.length}</div>`;
@@ -162,9 +177,7 @@ export function renderQueue(
       return onAction?.({ action: "dismissPlan" });
     }
     if ("stop" in btn.dataset) return onAction?.({ action: "stop" });
-    if ("diff" in btn.dataset) return onAction?.({ action: "diff" });
-    if ("checkpoints" in btn.dataset) return onAction?.({ action: "checkpoints" });
-    if ("rewind" in btn.dataset) return onAction?.({ action: "rewind", id: btn.dataset.rewind });
+    if ("turnFooter" in btn.dataset) return onAction?.({ action: "turnMenu" });
     if (btn.dataset.a) onAction?.({ action: btn.dataset.a, id: btn.dataset.q });
   };
 }

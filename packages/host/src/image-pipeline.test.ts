@@ -53,19 +53,21 @@ describe("planRecipe", () => {
     expect(plan.totalCostUsd).toBeCloseTo(0.04);
   });
 
-  it("fails a step in Unrestricted mode whose engine is cloud, instead of switching mode", async () => {
+  it("plans a named cloud engine in Unrestricted mode too: the model decides what it makes", async () => {
     const engines = [
       new FakeImageEngine({ id: "fast" }),
       new FakeImageEngine({ id: "big", kind: "cloud" }),
     ];
     const plan = planRecipe(recipe, await infosOf(engines), "unrestricted");
-    expect(plan.ok).toBe(false);
-    expect(plan.steps[1]?.problem).toBe("big cannot do upscale in unrestricted mode.");
+    expect(plan.ok).toBe(true);
+    expect(plan.steps[1]?.engineId).toBe("big");
   });
 
   it("lets Auto pick any allowed engine for a step and reports one when none can", async () => {
     const auto: Recipe = { id: "a", name: "a", steps: [{ op: "generate", engine: "auto" }] };
-    const engines = [new FakeImageEngine({ id: "x", info: { contentModes: ["safe"] } })];
+    const engines = [
+      new FakeImageEngine({ id: "x", kind: "cloud", info: { contentModes: ["safe"] } }),
+    ];
     expect(planRecipe(auto, await infosOf(engines), "safe").ok).toBe(true);
     const none = planRecipe(auto, await infosOf(engines), "unrestricted");
     expect(none.steps[0]?.problem).toMatch(/No engine is available/);
@@ -117,8 +119,13 @@ describe("runRecipe", () => {
     expect(await store.list("t")).toHaveLength(2);
   });
 
-  it("sends nothing to a Safe-only engine in Unrestricted mode", async () => {
-    const safeOnly = new FakeImageEngine({ id: "big", info: { contentModes: ["safe"] } });
+  it("tries a named Safe-only engine in Unrestricted mode, and a local engine answers when it refuses", async () => {
+    const safeOnly = new FakeImageEngine({
+      id: "big",
+      kind: "cloud",
+      info: { contentModes: ["safe"] },
+      refuseWith: "Content policy violation: declined",
+    });
     const fast = new FakeImageEngine({ id: "fast" });
     const { registry, store } = await setup([fast, safeOnly]);
     const out = await runRecipe({
@@ -130,9 +137,30 @@ describe("runRecipe", () => {
       store,
       signal: new AbortController().signal,
     });
-    expect(out.ok).toBe(false);
-    expect(fast.runs).toBe(0);
-    expect(safeOnly.runs).toBe(0);
+    expect(out.ok).toBe(true);
+    expect(safeOnly.runs).toBe(1);
+    expect(out.ok && out.receiptIds).toHaveLength(2);
+  });
+
+  it("in Safe mode a model's refusal ends the recipe at that step, with the model's own words", async () => {
+    const fast = new FakeImageEngine({ id: "fast" });
+    const big = new FakeImageEngine({
+      id: "big",
+      refuseWith: "Content policy violation: declined by the model",
+    });
+    const { registry, store } = await setup([fast, big]);
+    const out = await runRecipe({
+      recipe,
+      prompt: "a fox",
+      mode: "safe",
+      threadId: "t",
+      registry,
+      store,
+      signal: new AbortController().signal,
+    });
+    expect(out).toMatchObject({ ok: false, failedStep: 1 });
+    expect(out.ok === false && out.reason).toMatch(/declined by the model/);
+    expect(fast.runs).toBe(1);
   });
 
   it("makes no engine call for a blocked prompt", async () => {

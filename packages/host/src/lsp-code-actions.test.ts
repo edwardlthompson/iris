@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runLspTool } from "./pool-lsp.js";
+import { closeWarmLspSessions } from "./pool-lsp-client.js";
 
 // main.ts uses `greet` without importing it, so TypeScript offers "Add import from ...".
 // clean.ts has nothing to fix. lint.js has a `var`, which the repo's ESLint config (no-var) flags.
@@ -43,8 +44,10 @@ describe("LSP code actions: TypeScript fixes and ESLint lint fixes", () => {
     writeFileSync(join(dir, "eslint.config.mjs"), ESLINT_CONFIG, "utf8");
   });
 
-  afterEach(() => {
-    rmSync(dir, { recursive: true, force: true });
+  afterEach(async () => {
+    // A warm language server keeps the folder locked on Windows, so stop the servers before the delete.
+    await closeWarmLspSessions();
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
   });
 
   const list = (path: string, line: number, column: number) =>
@@ -129,13 +132,14 @@ describe("LSP code actions: TypeScript fixes and ESLint lint fixes", () => {
     expect(readFileSync(mainPath(), "utf8")).toBe(before);
   }, 60_000);
 
-  it("offers fixes for TypeScript and JavaScript only", async () => {
-    writeFileSync(join(dir, "src", "tool.py"), "def run():\n    return missing\n", "utf8");
+  // Python, Rust and Go have language servers now, so this uses a file type that has none.
+  it("says so for a file type with no code-action support", async () => {
+    writeFileSync(join(dir, "src", "notes.txt"), "plain text\n", "utf8");
     const out = await runLspTool(
-      { action: "code_actions", path: "src/tool.py", line: 2, column: 12, index: 0 },
+      { action: "code_actions", path: "src/notes.txt", line: 1, column: 1, index: 0 },
       dir,
     );
-    expect(out).toBe("Code actions work for TypeScript and JavaScript only: src/tool.py");
+    expect(out).toBe("No code actions for .txt: src/notes.txt");
   }, 60_000);
 
   it("lists and applies an ESLint fix for a JavaScript file", async () => {

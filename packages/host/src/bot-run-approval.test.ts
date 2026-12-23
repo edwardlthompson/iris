@@ -188,10 +188,11 @@ describe("a free bot runs at its own saved level with the full toolset", () => {
     expect(lastPoolOpts()).toMatchObject({ approval: "turbo", turbo: true, chatOnly: false });
   });
 
-  it("a chat bot's research profile does not narrow a free bot", async () => {
+  // X-023: an explicit profile is kept, so a research profile keeps its chat-only limit on a chat bot.
+  it("a chat bot's explicit research profile keeps its chat-only limit", async () => {
     const bot = saveBot({ name: "Helper", systemPrompt: "Help.", profile: "research" });
     await runBotTurn(turnOpts(bot));
-    expect(lastPoolOpts()).toMatchObject({ chatOnly: false });
+    expect(lastPoolOpts()).toMatchObject({ chatOnly: true });
   });
 
   it("a scheduled codebot runs free at its saved Turbo level", async () => {

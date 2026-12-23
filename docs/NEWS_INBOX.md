@@ -475,3 +475,12 @@ Catch-up for Nov 17–18 (the daily brief did not run those mornings).
 
 **Tasks for the planning agent**
 - [x] Pin `github/codeql-action` `@v4` → `@v4.39.7` across `.github/workflows/` to close GHSA-r4rr-x8p7-qv2x (High). — Label: [AGENT][LOCAL] · Priority: P1 · https://github.com/github/codeql-action/security/advisories/GHSA-r4rr-x8p7-qv2x
+
+## 2026-12-22
+
+**Security & stack updates**
+- pnpm [12.30.1](https://github.com/pnpm/pnpm/releases/tag/v12.30.1) (17 December 2026) is the current 12.x patch after 12.29.0. It installs Git dependencies from repositories that use the SHA-256 object format and bundles `enhanced-resolve` 5.27.3 for faster symlink resolution. No new advisory on the 12.x line; this repo's `packageManager` is `pnpm@12.29.0`, so this is a routine patch bump. The tracked pnpm 13 alpha migration row is unaffected.
+
+**Tasks for the planning agent**
+- [x] Optional: bump `packageManager` and the `ci.yml` pnpm pin from pnpm 12.29.0 → 12.30.1 (patch; SHA-256-format Git deps + faster symlink resolution, no advisory). — Label: [AGENT][LOCAL] · Priority: P3 · https://github.com/pnpm/pnpm/releases/tag/v12.30.1
+  Outcome: Done 2026-12-22. `packageManager` and the `ci.yml` pin are 12.30.1, and `pnpm-lock.yaml` was regenerated with pnpm 12.30.1. Gate results are in COMPLETED_TASKS.md under News Bot to-dos (2026-12-22).

@@ -44,8 +44,15 @@ import { renderIrisForms } from "../../../apps/phone/www/bots-thread-html.js";
 import { renderRichMarkdown } from "../../../apps/phone/www/rich-markdown.js";
 import * as promptLibMod from "../../../apps/phone/www/prompt-library.js";
 const { filterPromptLibrary, upsertPromptTemplate } = promptLibMod as unknown as {
-  filterPromptLibrary: (list: Array<{ id: string; title: string; tags: string[]; text: string }>, q?: string, t?: string) => Array<{ id: string; title: string; tags: string[]; text: string }>;
-  upsertPromptTemplate: (tpl: { id?: string; title: string; tags: string; text: string }, storage: unknown) => Array<{ id: string; title: string; tags: string[]; text: string }>;
+  filterPromptLibrary: (
+    list: Array<{ id: string; title: string; tags: string[]; text: string }>,
+    q?: string,
+    t?: string,
+  ) => Array<{ id: string; title: string; tags: string[]; text: string }>;
+  upsertPromptTemplate: (
+    tpl: { id?: string; title: string; tags: string; text: string },
+    storage: unknown,
+  ) => Array<{ id: string; title: string; tags: string[]; text: string }>;
 };
 // @ts-expect-error ESM phone www helper
 import { computeRms } from "../../../apps/phone/www/voice-realtime.js";

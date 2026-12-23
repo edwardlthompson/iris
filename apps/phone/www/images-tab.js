@@ -6,7 +6,6 @@ import {
   comfyHealthLine,
   engineChoices,
   errorLine,
-  isBlurred,
   measurePlanText,
   modeBadge,
   phoneStepOps,
@@ -30,6 +29,8 @@ import {
   stepLabel,
   stepName,
   ASPECT_CHOICES,
+  qualityFromControl,
+  qualityOptionsHtml,
   SIZE_MAX,
   SIZE_MIN,
   SIZE_STEP,
@@ -116,7 +117,6 @@ export function bindImagesTab({ root, send, threadId }) {
   let favsOnly = false;
   let favSet = new Set();
   try { favSet = new Set(JSON.parse(localStorage.getItem("iris.imgFavs") || "[]")); } catch { favSet = new Set(); }
-  const revealed = new Set();
   const pictures = new Map();
   /** image id → reason string for images whose load failed on the host (so the user can retry). */
   const failed = new Map();
@@ -310,12 +310,11 @@ export function bindImagesTab({ root, send, threadId }) {
       ? shown
           .map((r) => {
             const src = pictures.get(r.id);
-            const blur = isBlurred(r, revealed) ? " imgBlur" : "";
             const pick = selecting && selected.has(r.id) ? " imgSelected" : "";
             const failReason = failed.get(r.id);
             return src
-              ? `<button type="button" class="imgThumb${blur}${pick}" data-id="${esc(r.id)}"><img alt="${esc(r.prompt)}" src="${src}" /></button>`
-              : `<button type="button" class="imgThumb${blur}${pick}" data-id="${esc(r.id)}" data-load="1">${failReason ? esc(failReason) : "Load image"}</button>`;
+              ? `<button type="button" class="imgThumb${pick}" data-id="${esc(r.id)}"><img alt="${esc(r.prompt)}" src="${src}" /></button>`
+              : `<button type="button" class="imgThumb${pick}" data-id="${esc(r.id)}" data-load="1">${failReason ? esc(failReason) : "Load image"}</button>`;
           })
           .join("")
       : `<p class="imgNote">No images match "${esc(galleryQuery)}".</p>`;
@@ -368,7 +367,7 @@ export function bindImagesTab({ root, send, threadId }) {
       src,
       alt: r.prompt,
       caption: r.contentMode === "unrestricted" ? `${r.prompt} (Encrypted · Private)` : r.prompt,
-      onSave: r.contentMode === "unrestricted" ? null : () => saveReceiptImage(r),
+      onSave: () => saveReceiptImage(r),
       onEditPrompt: () => loadPromptFromReceipt(r),
       onReceipt: () => openReceiptSheet(r),
       onStep: (dir) => {
@@ -382,7 +381,7 @@ export function bindImagesTab({ root, send, threadId }) {
 
   /** Saves each selected image in turn. Stops if the user cancels a save dialog. Unloaded images are requested, so a second tap saves them. */
   $("imgGalleryDownload").addEventListener("click", async () => {
-    const { savable, skipped } = bulkSavable(receipts, selected);
+    const { savable } = bulkSavable(receipts, selected);
     if (!savable.length) {
       note = "Select at least one image that can be saved.";
       return paint();
@@ -407,7 +406,6 @@ export function bindImagesTab({ root, send, threadId }) {
       }
     }
     const parts = [cancelled ? `Save cancelled after ${saved} of ${savable.length}.` : `Saved ${saved} of ${savable.length}.`];
-    if (skipped) parts.push(`${skipped} unrestricted kept in Iris.`);
     if (notLoaded) parts.push(`${notLoaded} still loading; tap Download again to save them.`);
     note = parts.join(" ");
     paint();
@@ -714,7 +712,10 @@ export function bindImagesTab({ root, send, threadId }) {
     openSheet(`<h3>Image settings</h3>
       <label class="imgCheck"><input type="checkbox" id="imgUnrestricted" ${state?.unrestricted ? "checked" : ""} />
       Allow Unrestricted images on this computer</label>
-      <p class="imgNote">Off by default. Only engines that allow it are used, results are blurred until tapped, and notices say only "Image ready". Some content is never made in any mode.</p>
+      <p class="imgNote">Off by default. Only engines that allow it are used. Iris does not blur or filter pictures: each model decides what it makes. Iris refuses only sexual images of minors and of real people, in every mode. Notices say only "Image ready".</p>
+      <label class="imgField"><span class="imgLabel">Quality</span>
+        <select id="imgQuality" aria-label="Image quality">${qualityOptionsHtml(state?.quality)}</select></label>
+      <p class="imgNote">Quality applies to GPT Image 2 on Venice, where the engine default is High. Other engines ignore it.</p>
       <p class="imgNote">${esc(state?.hardware || "")}</p>
       <button type="button" class="imgBtn" id="imgMeasure">Measure my engines</button>
       <button type="button" class="imgBtn" id="imgModels">Image models</button>
@@ -725,13 +726,12 @@ export function bindImagesTab({ root, send, threadId }) {
     document.getElementById("imgUnrestricted")?.addEventListener("change", (ev) => {
       send({ type: "image_settings", unrestricted: ev.target.checked });
     });
+    document.getElementById("imgQuality")?.addEventListener("change", (ev) => {
+      send({ type: "image_settings", quality: qualityFromControl(ev.target.value) });
+    });
     document.getElementById("imgModels")?.addEventListener("click", () => openModels());
   });
   function saveReceiptImage(r) {
-    if (r.contentMode === "unrestricted") {
-      note = "Unrestricted images stay encrypted inside Iris and cannot be exported to your photo gallery.";
-      return paint();
-    }
     const finishSave = async (src) => {
       const base64 = base64FromDataUrl(src);
       if (!base64) {
@@ -913,7 +913,7 @@ export function bindImagesTab({ root, send, threadId }) {
     pressTimer = setTimeout(() => {
       pressTimer = 0;
       const r = receipts.find((x) => x.id === btn.dataset.id);
-      if (!r || isBlurred(r, revealed)) return;
+      if (!r) return;
       menuOpened = true;
       openGalleryMenu(r);
     }, 480);
@@ -936,7 +936,7 @@ export function bindImagesTab({ root, send, threadId }) {
     if (!btn || btn.dataset.load || selecting) return;
     ev.preventDefault();
     const r = receipts.find((x) => x.id === btn.dataset.id);
-    if (!r || isBlurred(r, revealed)) return;
+    if (!r) return;
     openGalleryMenu(r);
   });
   $("imgGallery").addEventListener("click", (ev) => {
@@ -957,10 +957,6 @@ export function bindImagesTab({ root, send, threadId }) {
       failed.delete(r.id);
       paint();
       return send({ type: "image_get", id: r.id });
-    }
-    if (isBlurred(r, revealed)) {
-      revealed.add(r.id);
-      return paint();
     }
     const src = pictures.get(r.id);
     if (!src) return openReceiptSheet(r);
@@ -1256,7 +1252,6 @@ export function bindImagesTab({ root, send, threadId }) {
       } else if (msg.type === "image_deleted") {
         pictures.delete(msg.id);
         failed.delete(msg.id);
-        revealed.delete(msg.id);
         receipts = receipts.filter((r) => r.id !== msg.id);
         note = "Image deleted.";
       } else if (msg.type === "image_done") {

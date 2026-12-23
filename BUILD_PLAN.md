@@ -96,7 +96,9 @@ _No UX inventory items._
 
 ## News Bot to-dos
 
-_None open._ Finished News Bot items are archived in [COMPLETED_TASKS.md](COMPLETED_TASKS.md).
+_Finished News Bot items are archived in [COMPLETED_TASKS.md](COMPLETED_TASKS.md)._
+
+_No open News Bot items._
 
 ## Ongoing Maintenance
 

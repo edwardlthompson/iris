@@ -8,6 +8,7 @@ import type {
   ImageContentMode,
   ImageJob,
   ImageProgress,
+  ImageQuality,
   PresetId,
 } from "@iris/protocol";
 import {
@@ -43,6 +44,8 @@ export type ImageRunInput = {
   negativePrompt?: string;
   /** A checkpoint name for an engine that holds several. Absent means the engine's own default. */
   model?: string;
+  /** Render quality for an engine that takes one. Absent means the engine's own default. */
+  quality?: ImageQuality;
   /** generate (default), img2img or style from a reference picture, or upscale from a stored image. */
   op?: "generate" | "img2img" | "style" | "upscale" | "inpaint";
   /** Required when op is img2img, style or upscale: id of an image already on the host. */
@@ -111,7 +114,20 @@ export async function runImagePrompt(input: ImageRunInput): Promise<ImageRunOutp
     op,
     ...(op !== "generate" ? { inputMode: input.mode } : {}),
   });
-  const wanted = input.engine === "auto" ? allowed : allowed.filter((e) => e.id === input.engine);
+  // Unrestricted: a named engine is tried even when it lists only Safe, because the model decides what it makes.
+  // The local engines behind it are the fallback. Safe keeps the gate, so a named engine that is not allowed is refused.
+  const named = input.engine === "auto" ? undefined : infos.get(input.engine);
+  const namedUnrestricted =
+    input.mode === "unrestricted" && named && named.ops.includes(op) ? named : undefined;
+  const wanted =
+    input.engine === "auto"
+      ? allowed
+      : namedUnrestricted
+        ? [
+            namedUnrestricted,
+            ...allowed.filter((e) => e.kind === "local" && e.id !== namedUnrestricted.id),
+          ]
+        : allowed.filter((e) => e.id === input.engine);
   if (wanted.length === 0) {
     const named = input.engine === "auto" ? "Any engine" : `Engine ${input.engine}`;
     return {
@@ -147,16 +163,15 @@ export async function runImagePrompt(input: ImageRunInput): Promise<ImageRunOutp
   const order = ranked.order.map((o: { id: string }) => o.id);
   if (input.engine === "auto" && order.length > 1) {
     const measuredIds = new Set(
-      rows
-        .filter((r) => r.n > 0 || r.qualityN > 0)
-        .map((r) => r.engineId),
+      rows.filter((r) => r.n > 0 || r.qualityN > 0).map((r) => r.engineId),
     );
     const rankPos = new Map(order.map((id, i) => [id, i]));
     order.sort((a: string, b: string) => {
       if (input.mode === "unrestricted") {
         const aLocal = infos.get(a)?.kind === "local" ? 1 : 0;
         const bLocal = infos.get(b)?.kind === "local" ? 1 : 0;
-        if (aLocal !== bLocal) return bLocal - aLocal;
+        // Uncensored cloud engines first; the local model last, as the fallback when they refuse or fail.
+        if (aLocal !== bLocal) return aLocal - bLocal;
       }
       // Preserve measured benchmark / user rating rank when either engine has real data (E-006).
       if (measuredIds.has(a) || measuredIds.has(b)) {
@@ -164,6 +179,11 @@ export async function runImagePrompt(input: ImageRunInput): Promise<ImageRunOutp
       }
       return imageLadderScore(b) - imageLadderScore(a);
     });
+  }
+  // A named engine in Unrestricted mode is tried first; the local engines follow in ranked order.
+  if (namedUnrestricted && order.includes(namedUnrestricted.id)) {
+    order.splice(order.indexOf(namedUnrestricted.id), 1);
+    order.unshift(namedUnrestricted.id);
   }
   if (order.length === 0) {
     const why = ranked.skipped
@@ -185,6 +205,7 @@ export async function runImagePrompt(input: ImageRunInput): Promise<ImageRunOutp
     ...sizeOf(input),
     ...(input.steps ? { steps: input.steps } : {}),
     ...(input.model ? { model: input.model } : {}),
+    ...(input.quality ? { quality: input.quality } : {}),
     count: input.count ?? 1,
     op,
     contentMode: input.mode,
@@ -235,6 +256,8 @@ export async function runImagePrompt(input: ImageRunInput): Promise<ImageRunOutp
       jobFor,
       ...(picture ? { input: picture } : {}),
       signal: input.signal,
+      // Safe: a model's refusal is its answer and final. Unrestricted: a refusal moves on to the local model.
+      stopOnRefusal: input.mode === "safe",
       onProgress: (p: import("@iris/protocol").ImageProgress) => input.onProgress(p),
     });
   } catch (err) {

@@ -8,7 +8,11 @@ import {
   saveBotDraft,
 } from "../www/bot-sync-queue.js";
 import { renderRoutineSuggestionCardsHtml } from "../www/bots-suggestion-cards.js";
-import { mergeCommunityGalleryPacks, parseCommunityPackJson, renderBotGalleryHtml } from "../www/bots-tab-form.js";
+import {
+  mergeCommunityGalleryPacks,
+  parseCommunityPackJson,
+  renderBotGalleryHtml,
+} from "../www/bots-tab-form.js";
 import { renderHandoffBuilderHtml } from "../www/schedule-ops-ui.js";
 
 function memStorage() {
@@ -38,21 +42,14 @@ describe("Wave 3 phone UX (#120, #121, #123, #125)", () => {
 
     expect(
       computeFolderUnreadBadges(
-        [
-          { id: "b1", folder: "Work" },
-          { id: "b2", folder: "Work" },
-          { id: "b3" },
-        ],
+        [{ id: "b1", folder: "Work" }, { id: "b2", folder: "Work" }, { id: "b3" }],
         (b) => b.id !== "b2",
       ),
     ).toEqual({ Work: 1, General: 1 });
 
     expect(
       extractMentionInbox(
-        [
-          { text: "Hey @Alpha check this" },
-          { text: "No mention here" },
-        ],
+        [{ text: "Hey @Alpha check this" }, { text: "No mention here" }],
         ["Alpha"],
       ),
     ).toHaveLength(1);
@@ -63,11 +60,13 @@ describe("Wave 3 phone UX (#120, #121, #123, #125)", () => {
       { botId: "b1", title: "Daily PR scan", cron: "0 8 * * *", prompt: "Check PRs" },
     ]);
     expect(sug).toContain("Daily PR scan");
-    expect(sug).toContain("data-sug-add=\"0\"");
+    expect(sug).toContain('data-sug-add="0"');
 
     const custom = parseCommunityPackJson(
       JSON.stringify({
-        bots: [{ id: "c1", name: "Rust Tutor", category: "Community", rating: 4.9, version: "2.0.0" }],
+        bots: [
+          { id: "c1", name: "Rust Tutor", category: "Community", rating: 4.9, version: "2.0.0" },
+        ],
       }),
     );
     expect(mergeCommunityGalleryPacks([], custom)).toHaveLength(1);

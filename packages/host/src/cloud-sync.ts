@@ -81,7 +81,8 @@ export function readSyncedCloudKeys(
     ? parseEnvText(readFileSync(envFilePath, "utf8"))
     : {};
   const fromAuth = readJsonRecord(join(irisHome, "auth.json"));
-  const fromVault = irisHome === (process.env.IRIS_HOME || join(homedir(), ".iris")) ? loadEncryptedLegKeys() : {};
+  const fromVault =
+    irisHome === (process.env.IRIS_HOME || join(homedir(), ".iris")) ? loadEncryptedLegKeys() : {};
   const out: SyncedCloudKeys = {};
   for (const [provider, envName] of Object.entries(KEY_ENV_MAP) as Array<
     [keyof SyncedCloudKeys, string]

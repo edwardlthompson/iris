@@ -46,10 +46,7 @@ describe("pool-toolchain (#62)", () => {
       expect(card).toContain(":app:compileDebugKotlin");
       expect(card).toContain(":composeApp:compileKotlin");
 
-      const cmd = detectFastVerifyCommand(
-        ["examples/android/app/src/main/java/Main.kt"],
-        dir,
-      );
+      const cmd = detectFastVerifyCommand(["examples/android/app/src/main/java/Main.kt"], dir);
       expect(cmd).toContain(":app:compileDebugKotlin");
       expect(cmd).not.toContain("./gradlew.bat");
     } finally {

@@ -11,7 +11,7 @@ describe("P3 batch 2 image/video/audio studio", () => {
   it("enhances prompts, detects typography routing, and builds upscale/video/audio configs", () => {
     expect(enhanceImagePrompt("neon fox", "cinematic")).toContain("anamorphic lens flare");
     expect(detectTypographyRoute('poster saying "IRIS AI"').recommendedModel).toBe(
-      "openai/gpt-image-1",
+      "venice-gpt-image-2",
     );
     expect(detectTypographyRoute("mountain lake").hasText).toBe(false);
 

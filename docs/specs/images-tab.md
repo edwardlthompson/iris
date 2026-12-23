@@ -46,7 +46,7 @@ A person on the phone opens Images, types a prompt and taps Generate. The host o
 - No silent switch between modes. A Safe refusal never reroutes to an Unrestricted engine. Fallback, pools and Auto only move between engines allowed in the current mode.
 - An image made in Unrestricted mode is never uploaded to a Safe-only engine as input (img2img, style, inpaint, upscale). This also binds each step of a pipeline.
 - A style reference (`op: style`) takes a stored picture and matches its look in a new image. It has no strength: the prompt still sets the content. Only ComfyUI declares the op, and only when a Flux checkpoint, `flux1-redux-dev.safetensors` and `sigclip_vision_patch14_384.safetensors` are installed. A style run needs a Flux checkpoint and never falls back to another engine. A recipe cannot take a style step yet.
-- Unrestricted results stay on the host and reach the phone only over the sealed control channel. Thumbnails are blurred in the gallery until tapped. Notifications and the lock screen say only "Image ready", following the existing lock-screen rule in `www/notify-text.js`.
+- Unrestricted results stay on the host and reach the phone only over the sealed control channel. Notifications and the lock screen say only "Image ready", following the existing lock-screen rule in `www/notify-text.js`.
 
 ### 4. Auto mode (`packages/router/`, `packages/ledger/`)
 - Classify the prompt with rules, the way `classifyPromptCategory` does for text: photo, illustration, text in image, logo or vector, product or architecture, concept art. Also read what the job needs (op, size, input image).

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runLspTool } from "./pool-lsp.js";
-import { serverAvailable } from "./pool-lsp-client.js";
+import { closeWarmLspSessions, serverAvailable } from "./pool-lsp-client.js";
 
 // Real language servers. Each block is skipped only when its server is not installed.
 // Probe the CLI (`pyright --version`): pyright-langserver only starts when given --stdio.
@@ -26,8 +26,9 @@ describe.skipIf(!HAS_PYRIGHT)("LSP via pyright (Python)", () => {
     );
   });
 
-  afterEach(() => {
-    // Windows keeps a folder locked while the server process still has it open, so retry the delete briefly.
+  afterEach(async () => {
+    // A warm language server keeps the folder locked on Windows, so stop the servers before the retried delete.
+    await closeWarmLspSessions();
     rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
   });
 
@@ -91,7 +92,8 @@ describe.skipIf(!HAS_RUST_ANALYZER)("LSP via rust-analyzer (Rust)", () => {
     );
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await closeWarmLspSessions();
     rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
   });
 
@@ -145,7 +147,8 @@ describe.skipIf(!HAS_GOPLS)("LSP via gopls (Go)", () => {
     );
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await closeWarmLspSessions();
     rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
   });
 

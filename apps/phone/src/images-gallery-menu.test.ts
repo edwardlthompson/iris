@@ -197,11 +197,10 @@ describe("gallery search and bulk download (#47)", () => {
     expect(filterReceipts(undefined as never, "x")).toEqual([]);
   });
 
-  it("bulkSavable keeps selected standard images and counts unrestricted ones as skipped", async () => {
+  it("bulkSavable saves every selected image, Unrestricted ones included: Iris does not hold back the user's own pictures", async () => {
     const { bulkSavable } = await import("../www/images-gallery-menu.js");
     const out = bulkSavable(rows, new Set(["a1", "c3", "missing"]));
-    expect(out.savable.map((r: { id: string }) => r.id)).toEqual(["a1"]);
-    expect(out.skipped).toBe(1);
+    expect(out.savable.map((r: { id: string }) => r.id)).toEqual(["a1", "c3"]);
     expect(bulkSavable(rows, new Set()).savable).toEqual([]);
   });
 });

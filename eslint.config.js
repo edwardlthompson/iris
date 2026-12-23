@@ -41,4 +41,11 @@ export default tseslint.config(
       globals: { ...globals.node },
     },
   },
+  {
+    // The browser extension runs in Chrome or Edge, so it needs the browser globals and chrome.*.
+    files: ["apps/browser-ext/**/*.js"],
+    languageOptions: {
+      globals: { ...globals.browser, chrome: "readonly" },
+    },
+  },
 );

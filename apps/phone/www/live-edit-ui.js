@@ -341,13 +341,14 @@ export function renderLiveEditPane(el, data, opts = {}) {
   const prevFeed = el.querySelector(".leFeed");
   const wasFollowing = prevFeed ? isFollowing(prevFeed) : true;
   if (!prevFeed) {
-    el.innerHTML = `${headHtml(d, active, enabled)}${panelHtml(enabled)}<div class="leFeed" role="log" aria-live="off"></div><button type="button" class="unreadFab leToUnread" data-le-unread aria-label="Jump to first unread">↑<b class="unreadBadge" hidden></b></button><button type="button" class="leToEnd" data-le-end aria-label="Jump to the end of the Live view" hidden>↓</button><div class="leFoot">${footHtml(d)}</div>`;
+    el.innerHTML = `${headHtml(d, active, enabled)}${panelHtml(enabled)}<div class="leFeed" role="log" aria-live="off"></div><button type="button" class="unreadFab leToUnread" data-le-unread aria-label="Jump to first unread">↑<b class="unreadBadge" hidden></b></button><button type="button" class="leToEnd" data-le-end aria-label="Jump to the end of the Live view" hidden>↓<b class="unreadBadge" hidden></b></button><div class="leFoot">${footHtml(d)}</div>`;
     const newFeed = el.querySelector(".leFeed");
     newFeed.onscroll = () => {
       syncJumpToEnd(el);
       feedSyncUnread?.();
     };
     feedSyncUnread = bindJumpUnread(newFeed, el.querySelector("[data-le-unread]"), ".as", {
+      mirror: [el.querySelector("[data-le-end]")],
       onLineSeen: () => {
         liveUnreadFrom = -1;
         lastOpts.onReadMark?.(Date.now());

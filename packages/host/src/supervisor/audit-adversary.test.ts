@@ -123,16 +123,24 @@ describe("Ground-Truth Audit Packet + non-cheating Adversary picker (#101)", () 
     execFileSync("git", ["init"], { cwd: repo });
     execFileSync("git", ["config", "user.email", "t@iris.local"], { cwd: repo });
     execFileSync("git", ["config", "user.name", "Iris"], { cwd: repo });
-    execFileSync("node", [
-      "-e",
-      "const fs=require('fs');fs.mkdirSync('.iris',{recursive:true});fs.mkdirSync('.cursor',{recursive:true});fs.writeFileSync('.iris/guardrails.md','a\\n');fs.writeFileSync('.cursor/stack.json','{}\\n');fs.writeFileSync('SHA256SUMS.txt','x\\n');fs.writeFileSync('Main.kt','fun main(){}\\n');",
-    ], { cwd: repo });
+    execFileSync(
+      "node",
+      [
+        "-e",
+        "const fs=require('fs');fs.mkdirSync('.iris',{recursive:true});fs.mkdirSync('.cursor',{recursive:true});fs.writeFileSync('.iris/guardrails.md','a\\n');fs.writeFileSync('.cursor/stack.json','{}\\n');fs.writeFileSync('SHA256SUMS.txt','x\\n');fs.writeFileSync('Main.kt','fun main(){}\\n');",
+      ],
+      { cwd: repo },
+    );
     execFileSync("git", ["add", "."], { cwd: repo });
     execFileSync("git", ["commit", "-m", "init"], { cwd: repo });
-    execFileSync("node", [
-      "-e",
-      "const fs=require('fs');fs.writeFileSync('.iris/guardrails.md','b\\n');fs.writeFileSync('.cursor/stack.json','{\"x\":1}\\n');fs.writeFileSync('SHA256SUMS.txt','y\\n');fs.writeFileSync('Main.kt','fun main(){println(1)}\\n');",
-    ], { cwd: repo });
+    execFileSync(
+      "node",
+      [
+        "-e",
+        "const fs=require('fs');fs.writeFileSync('.iris/guardrails.md','b\\n');fs.writeFileSync('.cursor/stack.json','{\"x\":1}\\n');fs.writeFileSync('SHA256SUMS.txt','y\\n');fs.writeFileSync('Main.kt','fun main(){println(1)}\\n');",
+      ],
+      { cwd: repo },
+    );
 
     const pkt = await buildGroundTruthAuditPacket({
       repoRoot: repo,

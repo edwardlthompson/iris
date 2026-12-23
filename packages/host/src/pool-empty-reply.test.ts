@@ -114,7 +114,7 @@ describe("empty pool replies", () => {
       expect((err as Error).message).toMatch(/no usage reported/);
       expect((err as Error).message).not.toMatch(/\(empty reply\)/);
     });
-  });
+  }, 60_000); // About 4 s alone on this machine, so it gets the longer budget that the other slow tests have.
 
   it("treats finish_reason length with no text as a token-limit failure", async () => {
     const body = sse([
@@ -127,7 +127,7 @@ describe("empty pool replies", () => {
       expect(err).toBeInstanceOf(QuotaLimitError);
       expect((err as QuotaLimitError).kind).toBe("tokens");
     });
-  });
+  }, 60_000); // About 4 s alone on this machine, so it gets the longer budget that the other slow tests have.
 
   it("recovers reasoning_content when finish_reason is stop and content is empty", async () => {
     const body = sse([
@@ -144,5 +144,5 @@ describe("empty pool replies", () => {
       const res = await runPoolTurn("go", "pool:venice/test");
       expect(res.text).toBe("**Answer.** The cache holds three entries.");
     });
-  });
+  }, 60_000); // About 4 s alone on this machine, so it gets the longer budget that the other slow tests have.
 });

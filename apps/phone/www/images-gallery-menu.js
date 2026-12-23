@@ -95,14 +95,12 @@ export function filterReceipts(receipts, query) {
 }
 
 /**
- * The selected rows that can be saved to the gallery folder. Unrestricted images stay encrypted inside Iris,
- * so they are counted as skipped. Ids with no matching row are ignored.
+ * The selected rows, in the order listed. Every selected image is saved, Unrestricted ones included. Ids with no
+ * matching row are ignored.
  */
 export function bulkSavable(receipts, selectedIds) {
   const list = Array.isArray(receipts) ? receipts : [];
-  const picked = list.filter((r) => selectedIds?.has?.(r?.id));
-  const savable = picked.filter((r) => r.contentMode !== "unrestricted");
-  return { savable, skipped: picked.length - savable.length };
+  return { savable: list.filter((r) => selectedIds?.has?.(r?.id)) };
 }
 
 /**

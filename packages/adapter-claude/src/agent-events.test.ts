@@ -268,7 +268,7 @@ describe("agent parser", () => {
         kind: "end",
         stopReason: "submitted",
         at: 1000,
-        usage: { inputTokens: 1002, outputTokens: 50 },
+        usage: { inputTokens: 1002, outputTokens: 50, cacheReadTokens: 900, cacheWriteTokens: 100 },
       },
     ]);
   });
@@ -292,7 +292,7 @@ describe("agent parser", () => {
         kind: "end",
         stopReason: "submitted",
         at: 1000,
-        usage: { inputTokens: 152, outputTokens: 4 },
+        usage: { inputTokens: 152, outputTokens: 4, cacheReadTokens: 50, cacheWriteTokens: 100 },
       },
     ]);
   });

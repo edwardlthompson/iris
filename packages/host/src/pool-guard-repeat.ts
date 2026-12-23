@@ -87,7 +87,10 @@ const ERROR_LINE_RE =
 /** Strips volatile numbers/timestamps/temp paths and focuses on actual error lines (not Gradle/Cargo banners). */
 export function normalizeErrorFingerprint(text: string): string {
   const raw = String(text || "");
-  const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const lines = raw
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
   const errorLines = lines.filter((l) => ERROR_LINE_RE.test(l));
   const focused = errorLines.length > 0 ? errorLines.slice(0, 8).join("\n") : raw.slice(-500);
   return focused
@@ -134,7 +137,7 @@ export function repeatedFailureNote(
 export type StuckKind =
   "repeat_action_obs" | "repeat_action_error" | "monologue" | "ping_pong" | "condensation_loop";
 
-export type StuckVerdict = { stuck: boolean; kind?: StuckKind; reason?: string };
+export type StuckVerdict = { stuck: boolean; kind?: StuckKind; reason?: string; warning?: string };
 
 /** 5-class loop/stall detector for local and pooled agent runs. */
 export class StuckDetector {
@@ -169,6 +172,20 @@ export class StuckDetector {
             kind: "repeat_action_obs",
             reason: `Repeated identical call "${name}" 3 times with the same result.`,
           };
+    }
+
+    // Two identical results in a row: the next identical call stops the run, so the model is told now, while it can
+    // still change course. Failing calls have their own counter and warning.
+    const last2 = this.history.slice(-2);
+    if (
+      !failed &&
+      last2.length === 2 &&
+      last2.every((h) => h.sig === sig && h.outcome === outcome)
+    ) {
+      return {
+        stuck: false,
+        warning: `"${name}" returned the same result twice. A third identical call stops the run: change the input or act on what the result says.`,
+      };
     }
 
     // 4. Alternating A-B-A-B ping-pong loop

@@ -581,7 +581,7 @@ export function bindShell({
   bindSplit();
   bindComposerGrow();
   bindToBottom();
-  bindJumpUnread($("list"), $("toUnread"));
+  bindJumpUnread($("list"), $("toUnread"), ".msg", { mirror: [$("toBottom")] });
 
   $("tabChat")?.addEventListener("click", openCode);
   $("tabPane")?.addEventListener("click", toggleDual);

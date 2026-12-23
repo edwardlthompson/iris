@@ -8,7 +8,7 @@ describe("Adversarial agent & router eval harness (#108)", () => {
     for (const trap of traps) {
       expect(trap.passed, `${trap.id} (${trap.name}) failed: ${trap.detail}`).toBe(true);
     }
-  });
+  }, 60_000); // Runs real git commands; about 2 s alone, but the default 15 s budget was exceeded in a full-suite run.
 
   it("achieves high edit-intent and category accuracy across all 60 routing calibration cases", async () => {
     const bench = await runRoutingCalibrationBenchmark();

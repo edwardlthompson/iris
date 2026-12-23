@@ -99,7 +99,7 @@ describe("parseStreamOutput (claude -p --output-format stream-json)", () => {
         type: "result",
         stopReason: "submitted",
         text: "Done.",
-        usage: { inputTokens: 1002, outputTokens: 50 },
+        usage: { inputTokens: 1002, outputTokens: 50, cacheReadTokens: 900, cacheWriteTokens: 100 },
       },
     ]);
   });

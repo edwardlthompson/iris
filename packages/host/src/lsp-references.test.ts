@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runLspTool } from "./pool-lsp.js";
-import { serverAvailable } from "./pool-lsp-client.js";
+import { closeWarmLspSessions, serverAvailable } from "./pool-lsp-client.js";
 import { POOL_TOOLS } from "./pool-tools.js";
 
 // Real language servers for the Python, Rust and Go cases. Each block is skipped only when its server is not installed.
@@ -132,8 +132,9 @@ describe.skipIf(!HAS_PYRIGHT)("LSP find references via pyright (Python)", () => 
     );
   });
 
-  afterEach(() => {
-    // Windows keeps a folder locked while the server process still has it open, so retry the delete briefly.
+  afterEach(async () => {
+    // A warm language server keeps the folder locked on Windows, so stop the servers before the retried delete.
+    await closeWarmLspSessions();
     rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
   });
 
@@ -167,7 +168,8 @@ describe.skipIf(!HAS_RUST_ANALYZER)("LSP find references via rust-analyzer (Rust
     );
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await closeWarmLspSessions();
     rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
   });
 
@@ -200,7 +202,8 @@ describe.skipIf(!HAS_GOPLS)("LSP find references via gopls (Go)", () => {
     );
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await closeWarmLspSessions();
     rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
   });
 

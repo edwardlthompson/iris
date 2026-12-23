@@ -25,7 +25,7 @@ describe("parseTokenUsage", () => {
         cache_read_input_tokens: 900,
         output_tokens: 50,
       }),
-    ).toEqual({ inputTokens: 1002, outputTokens: 50 });
+    ).toEqual({ inputTokens: 1002, outputTokens: 50, cacheReadTokens: 900, cacheWriteTokens: 100 });
   });
 
   it("counts a field that is missing as zero", () => {

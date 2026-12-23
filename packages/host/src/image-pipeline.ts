@@ -49,7 +49,17 @@ export function planRecipe(
       op: step.op,
       ...(index > 0 ? { inputMode: mode } : {}),
     });
-    const named = step.engine === "auto" ? allowed[0] : allowed.find((e) => e.id === step.engine);
+    // Unrestricted: a named engine is planned even when it lists only Safe, because the model decides what it makes.
+    // Safe keeps the gate.
+    const namedInfo = infos.find((e) => e.id === step.engine);
+    const namedUnrestricted =
+      mode === "unrestricted" && namedInfo && namedInfo.ops.includes(step.op)
+        ? namedInfo
+        : undefined;
+    const named =
+      step.engine === "auto"
+        ? allowed[0]
+        : (allowed.find((e) => e.id === step.engine) ?? namedUnrestricted);
     if (!named) {
       const exists = infos.some((e) => e.id === step.engine);
       const why = exists
@@ -124,28 +134,37 @@ export async function runRecipe(input: RunRecipeInput): Promise<RunRecipeOutput>
   let previous: string | undefined;
   for (const step of plan.steps) {
     const info = infos.find((i: import("@iris/protocol").EngineInfo) => i.id === step.engineId)!;
-    // Re-checked at run time: the gate in planRecipe saw the engine list at planning time.
-    if (!engineAllowsMode(info, input.mode)) {
+    // Safe is re-checked at run time: the gate in planRecipe saw the engine list at planning time.
+    if (input.mode === "safe" && !engineAllowsMode(info, "safe")) {
       return {
         ok: false,
         reason: `${info.id} is not allowed in ${input.mode} mode.`,
         failedStep: step.index,
       };
     }
-    const t = translatePrompt(input.prompt, {
-      dialect: info.dialect,
-      supportsNegative: info.dialect === "tags",
-      sizes: info.sizes,
-    });
-    const job: ImageJob = {
-      prompt: t.prompt,
-      ...(t.negativePrompt ? { negativePrompt: t.negativePrompt } : {}),
-      ...t.size,
-      count: 1,
-      op: step.op,
-      contentMode: input.mode,
-      ...(previous ? { inputImageId: previous } : {}),
+    // The prompt is written for each engine that may run this step: the named engine, then the local fallbacks.
+    const jobFor = (engine: EngineInfo): ImageJob => {
+      const t = translatePrompt(input.prompt, {
+        dialect: engine.dialect,
+        supportsNegative: engine.dialect === "tags",
+        sizes: engine.sizes,
+      });
+      return {
+        prompt: t.prompt,
+        ...(t.negativePrompt ? { negativePrompt: t.negativePrompt } : {}),
+        ...t.size,
+        count: 1,
+        op: step.op,
+        contentMode: input.mode,
+        ...(previous ? { inputImageId: previous } : {}),
+      };
     };
+    // Unrestricted: the named engine is tried first, then the local engines as the fallback. Safe: only the named
+    // engine runs, and its refusal ends the recipe.
+    const fallbacks =
+      input.mode === "unrestricted"
+        ? infos.filter((e) => e.kind === "local" && e.id !== info.id && e.ops.includes(step.op))
+        : [];
     // The step's own recipe entry carries the mask id; the plan does not.
     const picture = await stepInputs(input.recipe.steps[step.index]!, previous, input.store);
     if (!picture.ok) return { ok: false, reason: picture.reason, failedStep: step.index };
@@ -153,11 +172,13 @@ export async function runRecipe(input: RunRecipeInput): Promise<RunRecipeOutput>
     try {
       const out = await runImageJob({
         registry: input.registry,
-        order: [info.id],
-        job,
+        order: [info.id, ...fallbacks.map((e) => e.id)],
+        job: jobFor(info),
+        jobFor: (id) => jobFor(infos.find((e) => e.id === id) ?? info),
         input: picture.input,
         onProgress: () => undefined,
         signal: input.signal,
+        stopOnRefusal: input.mode === "safe",
       });
       const img = out.result.images[0];
       if (!img)
@@ -166,7 +187,7 @@ export async function runRecipe(input: RunRecipeInput): Promise<RunRecipeOutput>
       await input.store.save(img.bytes, {
         id,
         threadId: input.threadId,
-        engineId: info.id,
+        engineId: out.result.engineId,
         model: out.result.model,
         seed: out.result.seed,
         width: out.result.width,

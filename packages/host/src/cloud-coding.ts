@@ -64,7 +64,11 @@ export function listCloudPlugins(env: Record<string, string | undefined> = proce
   });
 }
 
-export function saveCloudPluginKey(vendor: CloudPluginVendor, apiKey: string, extraUrl?: string): void {
+export function saveCloudPluginKey(
+  vendor: CloudPluginVendor,
+  apiKey: string,
+  extraUrl?: string,
+): void {
   const entry = CLOUD_PLUGIN_CATALOG.find((e) => e.id === vendor);
   if (!entry) throw new Error(`Unknown cloud plugin vendor: ${vendor}`);
   if (apiKey.trim()) saveEncryptedLegKey(entry.envKey, apiKey.trim());
@@ -93,7 +97,11 @@ export function buildCloudPluginAdapter(
   }
   if (vendor === "codex") {
     const baseUrl = get("CODEX_API_BASE") || undefined;
-    return createCodexCloudAdapter({ apiKey: get("CODEX_API_KEY"), ...(baseUrl ? { baseUrl } : {}), ...t });
+    return createCodexCloudAdapter({
+      apiKey: get("CODEX_API_KEY"),
+      ...(baseUrl ? { baseUrl } : {}),
+      ...t,
+    });
   }
   if (vendor === "devin") {
     return createDevinCloudAdapter({ apiKey: get("DEVIN_API_KEY"), ...t });
@@ -102,7 +110,11 @@ export function buildCloudPluginAdapter(
     return createJulesCloudAdapter({ apiKey: get("JULES_API_KEY"), ...t });
   }
   const baseUrl = get("OPENHANDS_API_URL") || undefined;
-  return createOpenHandsCloudAdapter({ apiKey: get("OPENHANDS_API_KEY"), ...(baseUrl ? { baseUrl } : {}), ...t });
+  return createOpenHandsCloudAdapter({
+    apiKey: get("OPENHANDS_API_KEY"),
+    ...(baseUrl ? { baseUrl } : {}),
+    ...t,
+  });
 }
 
 export const NOT_GITHUB_NOTE =

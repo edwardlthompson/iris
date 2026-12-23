@@ -341,6 +341,8 @@ export function fastInitialUsage(now = Date.now()) {
 
 export async function snapshotLegs(overrides: SnapshotLegsOverrides = {}) {
   const capMs = overrides.probeTimeoutMs ?? 3_000;
+  // A caller's probeTimeoutMs (a test, for one) caps every probe here, not only the first ones.
+  const capOr = (ms: number) => overrides.probeTimeoutMs ?? ms;
   const readCli = overrides.readCli ?? cliLegReadiness;
   const ide = processNameProbe(listProcessNames);
   // Actions minutes and GitHub login do not depend on the rest, so they start now and are awaited where used.
@@ -357,11 +359,18 @@ export async function snapshotLegs(overrides: SnapshotLegsOverrides = {}) {
     { authenticated: false, authLost: false, ghInstalled: false },
   );
   // Antigravity and the Claude CLI read do not depend on each other, so they run together.
-  const antiUpCheck = safeProbe("antigravity-http", () => antigravityReachable(), 1_600, false);
+  const antiUpCheck = safeProbe(
+    "antigravity-http",
+    () => antigravityReachable(),
+    capOr(1_600),
+    false,
+  );
   const [antiUp, antiModel, claude] = await Promise.all([
     antiUpCheck,
     antiUpCheck.then((up) =>
-      up ? safeProbe("antigravity-model", () => readAntigravityActiveModel(), 2_000, null) : null,
+      up
+        ? safeProbe("antigravity-model", () => readAntigravityActiveModel(), capOr(2_000), null)
+        : null,
     ),
     safeProbe("claude-cli-status", () => claudeCliStatus(), capMs, {
       installed: hasClaudeCredentials(),
@@ -378,11 +387,16 @@ export async function snapshotLegs(overrides: SnapshotLegsOverrides = {}) {
     reason: "timeout",
   });
   const flags = candidacyFlags(cursor);
-  const credits = await safeProbe("cursor-credits", () => cursorCredits().snapshot(), 1_000, {
-    remainingPct: 1,
-    bestModel: pickForPreset("balanced").id,
-    models: [],
-  });
+  const credits = await safeProbe(
+    "cursor-credits",
+    () => cursorCredits().snapshot(),
+    capOr(1_000),
+    {
+      remainingPct: 1,
+      bestModel: pickForPreset("balanced").id,
+      models: [],
+    },
+  );
   const veniceKey = readVeniceKey();
   const notReadyCli = { ready: false, authLost: false, tool: null } as Awaited<
     ReturnType<typeof cliLegReadiness>
@@ -416,14 +430,21 @@ export async function snapshotLegs(overrides: SnapshotLegsOverrides = {}) {
       authenticated: false,
       defaultModel: "Muse Spark 1.3",
     }),
-    safeProbe("ollama-models", () => (overrides.probeOllama ?? probeOllamaModels)(), 1_800, []),
+    safeProbe(
+      "ollama-models",
+      () => (overrides.probeOllama ?? probeOllamaModels)(),
+      capOr(1_800),
+      [],
+    ),
     veniceKey
       ? safeProbe("venice-live", () => fetchVeniceLiveInventory(veniceKey), capMs, null)
       : Promise.resolve(null),
-    veniceKey ? safeProbe("litellm", () => probeLiteLlm(), 2_000, false) : Promise.resolve(false),
-    safeProbe("bin-opencode", () => commandExists("opencode"), 1_000, false),
-    safeProbe("bin-aider", () => commandExists("aider"), 1_000, false),
-    safeProbe("bin-cline", () => commandExists("cline"), 1_000, false),
+    veniceKey
+      ? safeProbe("litellm", () => probeLiteLlm(), capOr(2_000), false)
+      : Promise.resolve(false),
+    safeProbe("bin-opencode", () => commandExists("opencode"), capOr(1_000), false),
+    safeProbe("bin-aider", () => commandExists("aider"), capOr(1_000), false),
+    safeProbe("bin-cline", () => commandExists("cline"), capOr(1_000), false),
   ]);
   const veniceHasBalance =
     veniceLive == null || (veniceLive.usdBalance ?? 0) > 0 || (veniceLive.diemBalance ?? 0) > 0;
@@ -727,7 +748,7 @@ export async function snapshotLegs(overrides: SnapshotLegsOverrides = {}) {
   }
   const cursorLeft = usage.products.find((p) => p.id === "cursor")?.d7Left ?? null;
   const antiGroups = antigravityGroups(usage.products, agyQuota?.ok ? agyQuota.quota : null);
-  const hw = await safeProbe("hardware", () => cachedHardware(), 2_500, null);
+  const hw = await safeProbe("hardware", () => cachedHardware(), capOr(2_500), null);
   if (!usage.products.length) {
     usage.products.push(...fastInitialUsage(now).products);
   }

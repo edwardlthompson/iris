@@ -1,12 +1,9 @@
 /** Agent-native chat thread renderer with program/model/effort/timestamp headers, markdown, tool cards, and live turn pulse. */
-import { escalateButtonHtml, escalateTargetIndex } from "./escalate-ui.js";
 import { formatElapsed, normalizeRunners, runCountLabel, runTitle } from "./run-card-model.js";
 import { extractFailureSummary, failureCardHtml } from "./quick-chips.js";
 import { bindLongPressCopy } from "./message-copy.js";
 import { renderRichMarkdown } from "./rich-markdown.js";
 import { isLoopbackUrl } from "./link-guard.js";
-import { followUpChipsHtml } from "./chat-ux.js";
-import { proofReceiptHtml } from "./proof-receipt.js";
 
 const esc = (s) =>
   String(s ?? "").replace(
@@ -330,8 +327,7 @@ export function renderChat(items, itemsEl, emptyEl, opts = {}) {
   // Condensed view (only once the host is idle): every prompt, and each turn's final reply.
   const renderItems = opts.condensed && !busy ? condenseTurns(items || []) : items || [];
 
-  const escalateAt = opts.onEscalate ? escalateTargetIndex(renderItems, busy) : -1;
-  for (const [at, it] of renderItems.entries()) {
+  for (const it of renderItems) {
     const meta = itemMeta(it);
     const row = document.createElement("div");
     row.className = `msg ${it.k === "human" ? "human" : it.k === "tool" ? "tool-row" : "assistant-row"}`;
@@ -345,16 +341,12 @@ export function renderChat(items, itemsEl, emptyEl, opts = {}) {
       const artBtn = hasPreview
         ? `<button type="button" class="rewindTurnBtn" data-open-artifact title="Open artifact preview & export">◫ Preview / Export</button>`
         : "";
-      const regenBtn = `<button type="button" class="rewindTurnBtn" data-regen-msg title="Regenerate response">↻ Regen</button>`;
       // A reply the host says this chat can branch from: a new chat starts from it.
       const branchBtn = opts.canBranchItem?.(it)
         ? `<button type="button" class="rewindTurnBtn" data-branch-from="${esc(it.branch.atMessageId)}" data-branch-leg="${esc(it.branch.leg)}" title="Branch this chat into a new one that starts from this reply">⑂ Branch</button>`
         : "";
-      const chips = !busy && at === renderItems.length - 1 ? followUpChipsHtml() : "";
-      const receiptData =
-        it.proofReceipt || (!busy && at === renderItems.length - 1 ? opts.latestProofReceipt : null);
-      const receiptCard = receiptData ? proofReceiptHtml(receiptData) : "";
-      row.innerHTML = `${renderMetaBar({ ...meta, onToggleCondensed: opts.onToggleCondensed, condensed: opts.condensed })}<div class="assistant assistantBody">${renderAgentMarkdown(meta.body)}</div>${receiptCard}<div class="msgActions">${regenBtn}${branchBtn}${artBtn}</div>${chips}${at === escalateAt ? escalateButtonHtml() : ""}`;
+      // The end-of-turn line and its Turn options button sit in the action bar (bars-ui.js). Regen is in that menu.
+      row.innerHTML = `${renderMetaBar({ ...meta, onToggleCondensed: opts.onToggleCondensed, condensed: opts.condensed })}<div class="assistant assistantBody">${renderAgentMarkdown(meta.body)}</div><div class="msgActions">${branchBtn}${artBtn}</div>`;
       row.dataset.rawBody = meta.body || "";
     }
     if (it.k !== "tool") bindMessageCopy(row, meta.body);
@@ -371,10 +363,6 @@ export function renderChat(items, itemsEl, emptyEl, opts = {}) {
   syncLiveTimer(pin || itemsEl, busy, opts.busySince);
 
   const onRunClick = (ev) => {
-    if (ev.target.closest("[data-escalate]")) {
-      opts.onEscalate?.();
-      return;
-    }
     if (ev.target.closest("[data-stop]")) {
       opts.onStop?.();
       return;

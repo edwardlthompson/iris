@@ -490,37 +490,78 @@
 .zoomStage { transform-origin: 0 0; }
 .lchart > .zoomStage { position: absolute; inset: 0; }
 
-/* Proof Receipt card (#107): semantic tokens only, >= 44px touch targets, visible focus rings. */
+/* Proof Receipt card (#107): what the turn checked, shown inside the turn options menu. Semantic tokens only, >= 44px touch targets, visible focus rings. */
 .proofReceipt {
-  margin-top: 8px;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--panel, var(--bg));
-  color: var(--text);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
+  color: var(--text);
 }
-.prHeader, .prChecklist, .prFooter {
+.prBlock {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+  flex-direction: column;
+  gap: 6px;
 }
-.prStamp, .prJevDial, .prReq {
+.prTitle {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+.prHelp {
+  margin: 0;
   font-size: 12px;
   line-height: 1.4;
-  padding: 4px 8px;
+  color: var(--muted);
+}
+.prChecklist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.prReq {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  font-size: 13px;
+  line-height: 1.4;
+  padding: 8px 10px;
   border-radius: 8px;
   border: 1px solid var(--line);
   background: var(--ctl, var(--deep));
+  color: var(--text);
 }
-.prStamp.ok, .prReq.ok { color: var(--ok); }
-.prStamp.warn, .prReq.warn { color: var(--warn); }
-.prReq.bad { color: var(--bad); }
-.prReq.muted { color: var(--muted); }
-.prJevDial { color: var(--link, var(--text2)); }
+.prReqIcon {
+  min-width: 1.2em;
+  font-weight: 600;
+}
+.prReqText {
+  flex: 1 1 180px;
+}
+.prReqStatus {
+  font-size: 12px;
+  white-space: nowrap;
+}
+.prReq.ok .prReqIcon, .prReq.ok .prReqStatus { color: var(--ok); }
+.prReq.warn .prReqIcon, .prReq.warn .prReqStatus { color: var(--warn); }
+.prReq.bad .prReqIcon, .prReq.bad .prReqStatus { color: var(--bad); }
+.prReq.muted .prReqIcon, .prReq.muted .prReqStatus { color: var(--muted); }
+.prStamp {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.prStamp.ok { color: var(--ok); }
+.prStamp.warn { color: var(--warn); }
+.prJevDial {
+  margin: 0;
+  font-size: 12px;
+  color: var(--link, var(--text2));
+}
 .prDecisionRow {
   display: flex;
   flex-wrap: wrap;
@@ -528,13 +569,81 @@
   justify-content: space-between;
   gap: 8px;
   font-size: 13px;
+  line-height: 1.4;
 }
-.prActionBtn, .prUndoBtn {
+.prDecisionText {
+  flex: 1 1 200px;
+}
+
+/* Turn options: the action bar's button, and the menu it opens (turn-options.js). */
+.turnOptionsBtn {
   min-height: 44px;
   min-width: 44px;
-  padding: 8px 12px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--ctl, var(--deep));
+  color: var(--text);
+  font-size: 13px;
 }
-.prActionBtn:focus-visible, .prUndoBtn:focus-visible {
+.turnOptionsBtn:focus-visible, .turnMenuBtn:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+.turnMenu {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px;
+  color: var(--text);
+}
+.turnMenuHead {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.turnMenuTitle {
+  margin: 0;
+  font-size: 17px;
+}
+.turnMenuSub {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.turnMenuBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.turnMenuSection {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+.turnMenuRow {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+.turnMenuHelp {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.turnMenuBtn {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--ctl, var(--deep));
+  color: var(--text);
+  font-size: 13px;
+}
+.turnMenuDanger {
+  color: var(--bad);
 }

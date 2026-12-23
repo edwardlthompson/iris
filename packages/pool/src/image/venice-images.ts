@@ -1,5 +1,13 @@
-import type { EngineInfo, ImageEngine, ImageJob, ImageProgress, ImageResult } from "@iris/protocol";
+import type {
+  EngineInfo,
+  ImageEngine,
+  ImageJob,
+  ImageProgress,
+  ImageQuality,
+  ImageResult,
+} from "@iris/protocol";
 import { b64ToBytes, pingHealth, type FetchLike } from "./http.js";
+import { ImageRefusal, refusalFromResponse } from "./refusal.js";
 
 export type VeniceImagesOptions = {
   id: string;
@@ -8,10 +16,15 @@ export type VeniceImagesOptions = {
   pricePerImageUsd: number | null;
   resolveKey: () => Promise<string | null>;
   unrestricted?: boolean;
+  /** Set for a model that takes a quality field (GPT Image 2): its price per image at each quality. Absent means no quality field is sent. */
+  qualityPricesUsd?: Record<ImageQuality, number>;
   fetch?: FetchLike;
 };
 
-/** Native Venice /image/generate endpoint supporting safe_mode: false for unrestricted models. */
+/**
+ * Venice's native /image/generate. Iris never asks Venice to blur a picture (safe_mode is always false): each model
+ * decides what it makes, and a refusal comes back as an ImageRefusal carrying the model's own words.
+ */
 export function createVeniceImagesEngine(opts: VeniceImagesOptions): ImageEngine {
   const f = opts.fetch ?? fetch;
   const base = (opts.baseUrl ?? "https://api.venice.ai/api/v1").replace(/\/$/, "");
@@ -49,7 +62,12 @@ export function createVeniceImagesEngine(opts: VeniceImagesOptions): ImageEngine
       if (!key) throw new Error(`${opts.id} has no key set`);
       const started = Date.now();
       onProgress({ step: 0, of: 1 });
-      const safeMode = !(opts.unrestricted && job.contentMode === "unrestricted");
+      // Only a model that takes quality is sent the field; the rest keep the endpoint as it was.
+      const quality = opts.qualityPricesUsd && job.quality ? job.quality : undefined;
+      const unitUsd =
+        quality && opts.qualityPricesUsd
+          ? opts.qualityPricesUsd[quality]
+          : (opts.pricePerImageUsd ?? 0);
       const res = await f(`${base}/image/generate`, {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
@@ -59,23 +77,30 @@ export function createVeniceImagesEngine(opts: VeniceImagesOptions): ImageEngine
           prompt: job.prompt,
           width: job.width,
           height: job.height,
-          safe_mode: safeMode,
+          // Never blurred. Iris filters nothing; the model's own safety answer is the one that comes back.
+          safe_mode: false,
           hide_watermark: true,
           ...(job.steps ? { steps: job.steps } : {}),
           ...(job.seed !== undefined ? { seed: job.seed } : {}),
           ...(job.negativePrompt ? { negative_prompt: job.negativePrompt } : {}),
+          ...(quality ? { quality } : {}),
         }),
       });
       if (!res.ok) {
-        const body = (await res.text().catch(() => "")).slice(0, 200);
-        throw new Error(`${opts.id} answered ${res.status}${body ? `: ${body}` : ""}`);
+        const text = await res.text().catch(() => "");
+        throw (
+          refusalFromResponse(opts.id, res.status, text) ??
+          new Error(`${opts.id} answered ${res.status}${text ? `: ${text.slice(0, 200)}` : ""}`)
+        );
       }
-      if (
-        !safeMode &&
-        (res.headers.get("x-venice-is-content-violation") === "true" ||
-          res.headers.get("x-venice-is-blurred") === "true")
-      ) {
-        throw new Error(`${opts.id} censored the image; trying next model`);
+      // Venice's own flags. A content-violation flag or a blurred picture is the model's answer, not a technical failure.
+      if (res.headers.get("x-venice-is-content-violation") === "true") {
+        throw new ImageRefusal(
+          `${opts.id} refused: Venice flagged its own output as a content violation.`,
+        );
+      }
+      if (res.headers.get("x-venice-is-blurred") === "true") {
+        throw new ImageRefusal(`${opts.id} refused: its own filter blurred the picture.`);
       }
       const out = (await res.json()) as { images?: string[] };
       onProgress({ step: 1, of: 1 });
@@ -91,7 +116,7 @@ export function createVeniceImagesEngine(opts: VeniceImagesOptions): ImageEngine
         height: job.height,
         steps: job.steps ?? null,
         seconds: (Date.now() - started) / 1000,
-        costUsd: (opts.pricePerImageUsd ?? 0) * images.length,
+        costUsd: unitUsd * images.length,
         sentPrompt: job.prompt,
         images,
       };

@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
+import { closestWindowHint } from "./pool-edit-hint.js";
 
 /** Other names a model gives the `path` argument of a file tool. */
 const PATH_ALIASES = ["file_path", "filepath", "filename", "file"] as const;
@@ -226,49 +227,14 @@ export function missingPathMessage(
  */
 export function nearestMatchHint(filePath: string, target: string): string {
   if (!filePath || !target || !existsSync(filePath)) return "";
-  let lines: string[];
+  let src: string;
   try {
-    lines = readFileSync(filePath, "utf8").split(/\r?\n/);
+    src = readFileSync(filePath, "utf8");
   } catch {
     return "";
   }
-  const needleLines = target
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean);
-  if (needleLines.length === 0) return "";
-  const firstNeedle = needleLines[0]!;
-  const tokens = firstNeedle
-    .split(/[^A-Za-z0-9_]+/)
-    .filter((t) => t.length >= 3)
-    .slice(0, 6);
-
-  let bestIdx = -1;
-  let bestScore = 0;
-  for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i]!;
-    if (line.includes(firstNeedle)) {
-      bestIdx = i;
-      bestScore = 1000;
-      break;
-    }
-    let score = 0;
-    for (const tok of tokens) {
-      if (line.includes(tok)) score += tok.length;
-    }
-    if (score > bestScore) {
-      bestScore = score;
-      bestIdx = i;
-    }
-  }
-  if (bestIdx < 0 || bestScore === 0) return "";
-  const start = Math.max(0, bestIdx - 2);
-  const end = Math.min(lines.length, bestIdx + Math.max(6, needleLines.length + 2));
-  const snippet = lines
-    .slice(start, end)
-    .map((l, idx) => `${start + idx + 1}: ${l}`)
-    .join("\n");
-  return `\nNearest match around L${start + 1}-L${end}:\n${snippet}`;
+  const hint = closestWindowHint(src, target);
+  return hint ? `\nClosest match:\n${hint}` : "";
 }
 
 /**

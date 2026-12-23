@@ -20,7 +20,8 @@ const THUMB_PY = [
 ].join("; ");
 
 export function thumbDir(baseDir?: string): string {
-  const dir = baseDir ?? join(process.env.IRIS_HOME || join(homedir(), ".iris"), "images", "thumbs");
+  const dir =
+    baseDir ?? join(process.env.IRIS_HOME || join(homedir(), ".iris"), "images", "thumbs");
   mkdirSync(dir, { recursive: true });
   return dir;
 }
@@ -31,7 +32,12 @@ export function thumbDir(baseDir?: string): string {
  */
 export async function createGalleryThumbnail(
   bytes: Uint8Array,
-  opts: { id?: string; maxPx?: number; cacheDir?: string; writeFileFn?: (p: string, b: Buffer) => void } = {},
+  opts: {
+    id?: string;
+    maxPx?: number;
+    cacheDir?: string;
+    writeFileFn?: (p: string, b: Buffer) => void;
+  } = {},
 ): Promise<{ bytes: Buffer; mime: "image/webp" | "image/png"; cached: boolean }> {
   const maxPx = Math.max(64, Math.min(1024, opts.maxPx ?? 320));
   const safeId = opts.id ? opts.id.replace(/[^A-Za-z0-9_-]/g, "_") : "";

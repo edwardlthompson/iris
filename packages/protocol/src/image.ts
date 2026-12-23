@@ -36,6 +36,11 @@ export const EngineInfoSchema = z.object({
 });
 export type EngineInfo = z.infer<typeof EngineInfoSchema>;
 
+/** The render quality a picture can be made at. Only an engine that takes one (GPT Image 2 on Venice) uses it. */
+export const IMAGE_QUALITIES = ["low", "medium", "high"] as const;
+export const ImageQualitySchema = z.enum(IMAGE_QUALITIES);
+export type ImageQuality = z.infer<typeof ImageQualitySchema>;
+
 export const ImageJobSchema = z
   .object({
     prompt: z.string().trim().min(1).max(4000),
@@ -44,6 +49,8 @@ export const ImageJobSchema = z
     height: z.number().int().min(64).max(8192),
     steps: z.number().int().min(1).max(150).optional(),
     seed: z.number().int().min(0).optional(),
+    /** Render quality for an engine that takes one (GPT Image 2 on Venice). Absent means the engine's own default. */
+    quality: ImageQualitySchema.optional(),
     /** A checkpoint file name, for an engine that holds several. Absent means the engine's own default. */
     model: z
       .string()

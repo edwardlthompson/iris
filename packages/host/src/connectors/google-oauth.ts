@@ -69,7 +69,7 @@ export async function gmailGetMessageBody(
     "";
   const body = rawB64
     ? Buffer.from(rawB64.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8")
-    : data.snippet ?? "";
+    : (data.snippet ?? "");
   return { id: data.id ?? messageId, subject: hdr("Subject"), from: hdr("From"), body };
 }
 

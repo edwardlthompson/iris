@@ -46,7 +46,8 @@ export const CLOUD_PLUGIN_CATALOG: readonly CloudPluginCatalogEntry[] = [
     extraEnvKey: "CODEX_API_BASE",
     extraLabel: "Custom Base URL (optional)",
     defaultBaseUrl: "https://api.openai.com",
-    docsNote: "Submits a remote task via Codex REST API (configurable base URL for previews/proxies).",
+    docsNote:
+      "Submits a remote task via Codex REST API (configurable base URL for previews/proxies).",
   },
   {
     id: "devin",
@@ -72,7 +73,8 @@ export const CLOUD_PLUGIN_CATALOG: readonly CloudPluginCatalogEntry[] = [
     extraEnvKey: "OPENHANDS_API_URL",
     extraLabel: "Server Base URL",
     defaultBaseUrl: "https://app.all-hands.dev",
-    docsNote: "Connects to OpenHands Cloud or any self-hosted OpenHands / Modal / Daytona endpoint.",
+    docsNote:
+      "Connects to OpenHands Cloud or any self-hosted OpenHands / Modal / Daytona endpoint.",
   },
 ];
 

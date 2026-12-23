@@ -157,7 +157,9 @@ function getStdioSession(cfg: McpServerConfig): PooledStdioSession {
                   jsonrpc: "2.0",
                   id: msg.id,
                   result: {
-                    roots: [{ uri: `file:///${lockedRepo().path.replace(/\\/g, "/")}`, name: "repo" }],
+                    roots: [
+                      { uri: `file:///${lockedRepo().path.replace(/\\/g, "/")}`, name: "repo" },
+                    ],
                   },
                 }
               : msg.method === "sampling/createMessage"

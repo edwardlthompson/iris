@@ -7,11 +7,14 @@ import type {
   ImageResult,
   ImageRunInput,
 } from "@iris/protocol";
+import { ImageRefusal } from "./refusal.js";
 
 export type FakeImageEngineOptions = {
   id: string;
   kind?: "local" | "cloud";
   failWith?: string;
+  /** The model refused the prompt: its own filter said no. Thrown as an ImageRefusal, not as a technical failure. */
+  refuseWith?: string;
   healthState?: EngineHealth;
   delayMs?: number;
   info?: Partial<EngineInfo>;
@@ -68,6 +71,7 @@ export class FakeImageEngine implements ImageEngine {
       if (this.opts.delayMs) await new Promise((r) => setTimeout(r, this.opts.delayMs));
       if (signal.aborted) throw new Error("stopped");
       if (this.opts.failWith) throw new Error(this.opts.failWith);
+      if (this.opts.refuseWith) throw new ImageRefusal(this.opts.refuseWith);
       onProgress({ step: 1, of: 2 });
       onProgress({ step: 2, of: 2 });
       const info = await this.describe();

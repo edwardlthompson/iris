@@ -22,8 +22,13 @@ import { IMAGE_LADDER_MODELS, localCheckpointScore } from "./image-ladder.js";
 import { FREE_IMAGE_MODELS } from "./image-models.js";
 import { readVeniceKey } from "./venice-key.js";
 import { recordCostEntry } from "./cost-ledger.js";
-import type { ImageEngine, PresetId } from "@iris/protocol";
-import { classifyImagePrompt, resolveImageMode } from "@iris/router";
+import {
+  IMAGE_QUALITIES,
+  type ImageEngine,
+  type ImageQuality,
+  type PresetId,
+} from "@iris/protocol";
+import { classifyImagePrompt, engineAllowsMode, resolveImageMode } from "@iris/router";
 import {
   defaultRunner,
   probeHardware,
@@ -56,8 +61,22 @@ export type ImageSettings = {
   comfyModels?: string;
   /** Local checkpoint filenames deactivated by the user so auto-routing skips them. */
   disabledModels?: string[];
+  /** The render quality the Media tab chose, for an engine that takes one. Absent means the engine's own default. */
+  quality?: ImageQuality;
 };
 const DEFAULT_SETTINGS: ImageSettings = { unrestricted: false, markedCloud: [] };
+
+/** A quality the host knows, or undefined. Used for the saved setting and for what the phone sends. */
+function qualityOrUndefined(value: unknown): ImageQuality | undefined {
+  return IMAGE_QUALITIES.find((q) => q === value);
+}
+
+/** The quality after a change: absent keeps it, null returns to the engine's default, and an unknown value keeps it. */
+function nextQuality(current: ImageQuality | undefined, asked: unknown): ImageQuality | undefined {
+  if (asked === undefined) return current;
+  if (asked === null) return undefined;
+  return qualityOrUndefined(asked) ?? current;
+}
 /** A card with less than this in use before a run is nearly idle, so the memory it reaches is mostly the run's own. */
 const IDLE_CARD_MB = 2048;
 
@@ -94,6 +113,7 @@ export function defaultCloudImageEngines(stateDir?: string): ImageEngine[] {
           pricePerImageUsd: entry.priceUsd,
           resolveKey,
           unrestricted: entry.tier === "unrestricted",
+          ...(entry.qualityPricesUsd ? { qualityPricesUsd: entry.qualityPricesUsd } : {}),
         }),
       );
     }
@@ -143,7 +163,7 @@ export type ImageServiceDeps = {
 
 export type ImageMessage =
   | { type: "image_state" }
-  | { type: "image_settings"; unrestricted: boolean }
+  | { type: "image_settings"; unrestricted?: boolean; quality?: ImageQuality | null }
   | {
       type: "image_generate";
       threadId: string;
@@ -163,6 +183,8 @@ export type ImageMessage =
       negativePrompt?: string;
       /** The checkpoint file to use on an engine that holds several. */
       model?: string;
+      /** A typography picture's text engine (image-studio-pro.ts). It is used when it is set up; otherwise the usual pick applies. */
+      preferEngine?: string;
       /** generate (default), img2img or style from a reference picture, or upscale from a gallery image. */
       op?: "generate" | "img2img" | "style" | "upscale" | "inpaint";
       /** Gallery id when op is img2img, style or upscale. */
@@ -396,6 +418,7 @@ export function createImageService(deps: ImageServiceDeps) {
   const readSettings = async (): Promise<ImageSettings> => {
     try {
       const raw = JSON.parse(await readFile(settingsFile, "utf8")) as Partial<ImageSettings>;
+      const quality = qualityOrUndefined(raw.quality);
       return {
         unrestricted: raw.unrestricted === true,
         markedCloud: Array.isArray(raw.markedCloud) ? raw.markedCloud.map(String) : [],
@@ -405,6 +428,7 @@ export function createImageService(deps: ImageServiceDeps) {
         ...(Array.isArray(raw.disabledModels)
           ? { disabledModels: raw.disabledModels.map(String) }
           : {}),
+        ...(quality ? { quality } : {}),
       };
     } catch {
       // A fresh copy: a caller that sets a field must never change the shared defaults.
@@ -608,6 +632,7 @@ export function createImageService(deps: ImageServiceDeps) {
     return {
       type: "image_state",
       unrestricted: settings.unrestricted,
+      quality: settings.quality ?? null,
       engines,
       hardware: summary,
       notice: IMAGE_NOTICE_TEXT,
@@ -679,7 +704,16 @@ export function createImageService(deps: ImageServiceDeps) {
       }
       if (msg.type === "image_settings") {
         await mkdir(deps.dir, { recursive: true });
-        const next = { ...(await readSettings()), unrestricted: msg.unrestricted === true };
+        const current = await readSettings();
+        const next: ImageSettings = {
+          ...current,
+          // A change carries only what it changes: a quality change keeps Unrestricted, and the reverse.
+          unrestricted:
+            msg.unrestricted === undefined ? current.unrestricted : msg.unrestricted === true,
+        };
+        const quality = nextQuality(current.quality, msg.quality);
+        if (quality) next.quality = quality;
+        else delete next.quality;
         await writeFile(settingsFile, JSON.stringify(next), "utf8");
         send(await state());
         return;
@@ -994,7 +1028,10 @@ export function createImageService(deps: ImageServiceDeps) {
       const settings = await readSettings();
       const mayUseLocal =
         msg.cloudMode !== "cloud" &&
-        (msg.engine === "auto" || !msg.engine || msg.engine === "comfyui" || msg.engine === "a1111");
+        (msg.engine === "auto" ||
+          !msg.engine ||
+          msg.engine === "comfyui" ||
+          msg.engine === "a1111");
       if (
         !deps.discover &&
         msg.cloudMode !== "cloud" &&
@@ -1007,9 +1044,22 @@ export function createImageService(deps: ImageServiceDeps) {
         else if (!deps.discover) await defaultUnloadOllama();
       }
       await refresh();
+      // A typography picture (image-studio-pro.ts) asks for its text engine. That engine is used only when it is set up.
+      // "auto" counts as no engine asked for, so the default service call from the agent tool can still prefer it.
+      const typography = msg.preferEngine;
+      const askedEngine = msg.engine === "auto" ? undefined : msg.engine;
+      // The text engine is used only when it is set up. In Unrestricted mode it is used only when it is uncensored too;
+      // otherwise the uncensored-first order decides.
+      const typographyInfo =
+        typography && !askedEngine ? await registry.get(typography)?.describe() : undefined;
+      const preferred =
+        typographyInfo &&
+        (!settings.unrestricted || engineAllowsMode(typographyInfo, "unrestricted"))
+          ? typography
+          : undefined;
+      const wanted = askedEngine ?? preferred;
       // Cloud mode (BUILD_PLAN #28): a picture made in Cloud mode runs on a cloud engine, or the phone is told why not.
-      const pick =
-        msg.cloudMode === "cloud" ? cloudEngineFor(msg.engine) : { id: msg.engine ?? "auto" };
+      const pick = msg.cloudMode === "cloud" ? cloudEngineFor(wanted) : { id: wanted ?? "auto" };
       if ("error" in pick) {
         send({ type: "image_error", reason: pick.error });
         return;
@@ -1065,15 +1115,12 @@ export function createImageService(deps: ImageServiceDeps) {
           threadId: msg.threadId,
           prompt: msg.prompt,
           engine: pick.id,
-          // Auto picks the content mode per prompt: an adult prompt goes to an Unrestricted engine, the rest stay Safe.
-          mode: resolveImageMode({
-            unrestrictedOn: settings.unrestricted,
-            engine: pick.id,
-            prompt: msg.prompt,
-          }),
+          // The Unrestricted switch picks the mode for every picture. Iris does not read the prompt to choose it.
+          mode: resolveImageMode({ unrestrictedOn: settings.unrestricted }),
           preset: (await deps.preset?.()) ?? "balanced",
           ...(phoneSize ? { size: phoneSize } : {}),
           ...(msg.steps ? { steps: msg.steps } : {}),
+          ...(settings.quality ? { quality: settings.quality } : {}),
           ...(msg.count ? { count: msg.count } : {}),
           ...(msg.seed !== undefined ? { seed: msg.seed } : {}),
           ...(msg.negativePrompt ? { negativePrompt: msg.negativePrompt } : {}),

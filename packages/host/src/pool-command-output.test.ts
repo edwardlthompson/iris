@@ -238,7 +238,7 @@ describe("normalizeWindowsShellCommand", () => {
 describe("runOsSandboxedCommand diagnostics", () => {
   it("returns structured formatCommandDiagnostic output on non-zero exit", async () => {
     const out = await runOsSandboxedCommand(
-      'node -e "console.error(\'SANDBOX-BOOM\');process.exit(7)"',
+      "node -e \"console.error('SANDBOX-BOOM');process.exit(7)\"",
       scratch(),
       { timeoutMs: 15_000 },
     );
@@ -252,7 +252,7 @@ describe("detached grandchild pipe safety", () => {
   it("settles shortly after exit even if a spawned child keeps stdout open", async () => {
     const t0 = Date.now();
     const out = await runLockedCommand(
-      'node -e "require(\'node:child_process\').spawn(process.execPath,[\'-e\',\'setTimeout(()=>process.exit(0),5000)\'],{cwd:require(\'node:os\').tmpdir(),detached:true,stdio:[\'ignore\',\'inherit\',\'inherit\']}).unref();console.log(\'PARENT-DONE\')"',
+      "node -e \"require('node:child_process').spawn(process.execPath,['-e','setTimeout(()=>process.exit(0),5000)'],{cwd:require('node:os').tmpdir(),detached:true,stdio:['ignore','inherit','inherit']}).unref();console.log('PARENT-DONE')\"",
       scratch(),
       { turbo: true, allowWorktree: true, timeoutMs: 15_000 },
     );

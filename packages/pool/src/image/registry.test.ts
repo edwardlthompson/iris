@@ -123,6 +123,54 @@ describe("image registry", () => {
   });
 });
 
+describe("refusals", () => {
+  const refusing = (id: string) =>
+    new FakeImageEngine({ id, refuseWith: "Content policy violation: this prompt was rejected" });
+
+  it("with stopOnRefusal, a model's refusal is the answer and no other engine is tried", async () => {
+    const reg = createImageRegistry();
+    const first = refusing("safe-a");
+    const second = new FakeImageEngine({ id: "safe-b" });
+    reg.add(first);
+    reg.add(second);
+    await expect(
+      runImageJob({
+        registry: reg,
+        order: ["safe-a", "safe-b"],
+        job,
+        onProgress: () => undefined,
+        signal: new AbortController().signal,
+        stopOnRefusal: true,
+      }),
+    ).rejects.toThrow(/Content policy violation/);
+    expect(second.runs).toBe(0);
+  });
+
+  it("without stopOnRefusal, a refusal moves on to the next engine", async () => {
+    const reg = createImageRegistry();
+    reg.add(refusing("cloud"));
+    reg.add(new FakeImageEngine({ id: "local", kind: "local" }));
+    const out = await run(reg, ["cloud", "local"]);
+    expect(out.result.engineId).toBe("local");
+    expect(out.skipped[0]?.reason).toMatch(/Content policy violation/);
+  });
+
+  it("a technical failure moves on even when stopOnRefusal is set", async () => {
+    const reg = createImageRegistry();
+    reg.add(new FakeImageEngine({ id: "a", failWith: "quota exceeded" }));
+    reg.add(new FakeImageEngine({ id: "b" }));
+    const out = await runImageJob({
+      registry: reg,
+      order: ["a", "b"],
+      job,
+      onProgress: () => undefined,
+      signal: new AbortController().signal,
+      stopOnRefusal: true,
+    });
+    expect(out.result.engineId).toBe("b");
+  });
+});
+
 describe("pool ordering", () => {
   const infos = [
     { id: "a", price: 0.04, seconds: 30 },

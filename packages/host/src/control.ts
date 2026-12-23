@@ -93,6 +93,7 @@ import {
 import { keyedTtlSingleFlight, ttlSingleFlight } from "./ttl-single-flight.js";
 import { buildRunnerTally } from "./run-tally.js";
 import { planEscalation, type LastRun } from "./escalate.js";
+import { climbHandoff, shouldClimb } from "./pool-climb-handoff.js";
 import { routePrompt } from "./route-prompt.js";
 import { repoVerifyCommands } from "./prompt-shape/repo-checks.js";
 import { sentAsStep } from "./sent-as.js";
@@ -2660,13 +2661,14 @@ export function createControlHandler(deps: ControlDeps) {
       const count = Math.min(4, Math.max(1, msg.count ?? 3));
       const model = route.recommendedModel || "venice/flux-dev";
       // Runs through the image service like any image_generate; its results reach the phone as they arrive.
+      // A typography picture names its text engine as the preferred engine; `model` is only for the other pictures.
       const out = await imageServiceFor()
         .handle(
           {
             type: "image_generate",
             threadId: "chat",
             prompt: enhanced,
-            model,
+            ...(route.recommendedModel ? { preferEngine: route.recommendedModel } : { model }),
             count,
             width: 1024,
             height: 1024,
@@ -4582,6 +4584,54 @@ export function createControlHandler(deps: ControlDeps) {
                 failures.push(`pool: ${out.text}`);
                 await continueAfterQuota(poolPlan, pick);
                 continue;
+              }
+              // A run that stopped short (step cap, loop guard, timeout) failed on this rung. Climb one rung and give the
+              // next model the same request, with a note of what the stopped attempt did. Only the stop reason decides:
+              // a finished reply that begins "Stopped:" is a success.
+              if (shouldClimb(out)) {
+                const rungBefore = rungAt;
+                const tierBefore = tier;
+                refusedModels.add(pick.id);
+                await shiftAfter(pick, true);
+                const climbed = rungAt !== rungBefore || tier !== tierBefore;
+                const at = order.findIndex((m) => m.id === pick.id);
+                const climbTo = order
+                  .slice(at + 1)
+                  .find((m) => !dead.has(m.leg) && !refusedModels.has(m.id));
+                if (climbed && climbTo) {
+                  recordPromptFailure({
+                    source: "pool",
+                    leg: "pool",
+                    model: out.model,
+                    stopReason: out.stopReason,
+                    cwd: lock.path,
+                    prompt: msg.text,
+                    reply: out.text,
+                    elapsedMs: Date.now() - turnStartedAt,
+                    steps: out.steps,
+                    streamId,
+                    usage: out.usage,
+                    dedupKey: `turn:${streamId}:${pick.id}`,
+                  });
+                  prompt = climbHandoff(prompt, {
+                    label: pick.label,
+                    stopReason: out.stopReason,
+                    steps: out.steps,
+                  });
+                  failures.push(`${pick.label}: stopped (${out.stopReason})`);
+                  broadcast({
+                    type: "turn_failover",
+                    from: pick.label,
+                    to: climbTo.label,
+                    reason: `stopped: ${out.stopReason}`,
+                  });
+                  streamLegStep(streamId, {
+                    kind: "note",
+                    text: `${pick.label} stopped (${out.stopReason}). ${climbTo.label} takes the same request, with a handoff.`,
+                    at: Date.now(),
+                  });
+                  continue;
+                }
               }
               pendingNewChat = false;
               broadcast({ type: "plan_update", steps: [] });

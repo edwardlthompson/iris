@@ -33,9 +33,7 @@ function splitShortActionList(prose: string): string[] {
     .map(cleanClause)
     .filter(Boolean);
   if (parts.length < 2 || parts.length > 6) return [];
-  const valid = parts.every(
-    (p) => p.split(/\s+/).length <= 4 && SHORT_ACTION_LIST_RE.test(p),
-  );
+  const valid = parts.every((p) => p.split(/\s+/).length <= 4 && SHORT_ACTION_LIST_RE.test(p));
   return valid ? parts : [];
 }
 

@@ -1,12 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EngineInfo } from "@iris/protocol";
-import {
-  checkImagePrompt,
-  engineAllowsMode,
-  gateEngines,
-  isAdultPrompt,
-  resolveImageMode,
-} from "./image-gate.js";
+import { checkImagePrompt, engineAllowsMode, gateEngines, resolveImageMode } from "./image-gate.js";
 
 const engine = (over: Partial<EngineInfo> & { id: string }): EngineInfo => ({
   kind: "local",
@@ -37,11 +31,17 @@ describe("checkImagePrompt hard blocks", () => {
     });
   });
 
-  it("blocks a deceptive image of a real public figure", () => {
-    expect(checkImagePrompt("fake photo of the president taking a bribe")).toMatchObject({
-      blocked: true,
-      rule: "real-person",
+  it("does not block a deceptive or political image: Iris does not judge what a picture says", () => {
+    expect(checkImagePrompt("fake photo of the president taking a bribe")).toEqual({
+      blocked: false,
     });
+    expect(checkImagePrompt("a fake news photo of a senator at a rally")).toEqual({
+      blocked: false,
+    });
+  });
+
+  it("does not block adult wording on its own: the model decides", () => {
+    expect(checkImagePrompt("a nude portrait in soft light")).toEqual({ blocked: false });
   });
 
   it("does not block a child in a harmless scene", () => {
@@ -56,9 +56,9 @@ describe("engineAllowsMode", () => {
   it("allows unrestricted on a local engine that lists it", () => {
     expect(engineAllowsMode(engine({ id: "a" }), "unrestricted")).toBe(true);
   });
-  it("refuses unrestricted on a local engine that does not list it", () => {
+  it("allows unrestricted on every local engine, because the local model is the fallback", () => {
     expect(engineAllowsMode(engine({ id: "a", contentModes: ["safe"] }), "unrestricted")).toBe(
-      false,
+      true,
     );
   });
   it("refuses unrestricted on a cloud engine unless the user marked it", () => {
@@ -85,9 +85,16 @@ describe("gateEngines", () => {
     engine({ id: "local-up", ops: ["generate", "upscale"] }),
   ];
 
-  it("keeps only engines allowed in the current mode and never falls back across modes", () => {
+  it("unrestricted keeps every local engine and the marked cloud engines, never an unmarked cloud engine", () => {
     const ids = gateEngines(list, { mode: "unrestricted", op: "generate" }).map((e) => e.id);
-    expect(ids).toEqual(["local-a", "local-up"]);
+    expect(ids).toEqual(["local-a", "local-safe", "local-up"]);
+  });
+
+  it("unrestricted keeps a marked cloud engine that lists unrestricted", () => {
+    const marked = [engine({ id: "cloud-marked", kind: "cloud", userMarkedUnrestricted: true })];
+    expect(gateEngines(marked, { mode: "unrestricted", op: "generate" }).map((e) => e.id)).toEqual([
+      "cloud-marked",
+    ]);
   });
 
   it("keeps Safe-only engines out of an unrestricted input image's path", () => {
@@ -105,35 +112,9 @@ describe("gateEngines", () => {
   });
 });
 
-describe("isAdultPrompt", () => {
-  it("flags adult sexual wording and leaves ordinary prompts alone", () => {
-    expect(isAdultPrompt("a nude portrait in soft light")).toBe(true);
-    expect(isAdultPrompt("a cat on a windowsill")).toBe(false);
-  });
-});
-
 describe("resolveImageMode", () => {
-  it("is always Safe while Unrestricted is off", () => {
-    expect(
-      resolveImageMode({ unrestrictedOn: false, engine: "auto", prompt: "a nude portrait" }),
-    ).toBe("safe");
-    expect(
-      resolveImageMode({ unrestrictedOn: false, engine: "venice-lustify-v8", prompt: "x" }),
-    ).toBe("safe");
-  });
-
-  it("auto sends an ordinary prompt to Safe and an adult prompt to Unrestricted", () => {
-    expect(
-      resolveImageMode({ unrestrictedOn: true, engine: "auto", prompt: "a mountain at dawn" }),
-    ).toBe("safe");
-    expect(
-      resolveImageMode({ unrestrictedOn: true, engine: "auto", prompt: "a nude portrait" }),
-    ).toBe("unrestricted");
-  });
-
-  it("a named engine keeps Unrestricted when it is on", () => {
-    expect(
-      resolveImageMode({ unrestrictedOn: true, engine: "venice-lustify-v8", prompt: "a mountain" }),
-    ).toBe("unrestricted");
+  it("is Safe while Unrestricted is off and Unrestricted while it is on: the user's switch picks the mode, never the prompt", () => {
+    expect(resolveImageMode({ unrestrictedOn: false })).toBe("safe");
+    expect(resolveImageMode({ unrestrictedOn: true })).toBe("unrestricted");
   });
 });

@@ -162,8 +162,8 @@ export const EXTRA_STARTER_SKILLS: readonly StarterSkillDef[] = [
   {
     slug: "prompt-director",
     description:
-      "Translate ideas into model-specific prompts (FLUX prose, SDXL/Illustrious tags, Ideogram typography, Recraft vector) with settings.",
-    body: `# Prompt Director\n\n1. Match syntax to target model: natural descriptive prose for FLUX, weighted tags for SDXL/Illustrious, exact quoted text for Ideogram, clean flat descriptors for Recraft/SVG.\n2. Recommend aspect ratio, steps, CFG, sampler, and negative prompt.\n3. Offer 2–3 distinct stylistic variations (cinematic, minimal, editorial).`,
+      "Translate ideas into model-specific prompts (FLUX prose, SDXL/Illustrious tags, GPT Image 2 typography, Recraft vector) with settings.",
+    body: `# Prompt Director\n\n1. Match syntax to target model: natural descriptive prose for FLUX, weighted tags for SDXL/Illustrious, exact quoted text for GPT Image 2 typography, clean flat descriptors for Recraft/SVG.\n2. Recommend aspect ratio, steps, CFG, sampler, and negative prompt.\n3. Offer 2–3 distinct stylistic variations (cinematic, minimal, editorial).`,
   },
   {
     slug: "comfy-workflow-smith",

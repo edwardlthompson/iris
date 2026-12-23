@@ -1,48 +1,86 @@
-# Image routing: Safe vs Unrestricted engines
+# Image routing: Safe and Unrestricted, with no content censor in Iris
 
-Status: shipped with the Auto content-mode change. Test-first: `packages/router/src/image-gate.test.ts`
-(`isAdultPrompt`, `resolveImageMode`) and `packages/host/src/image-service.test.ts`.
+Status: shipped with the no-censor change (CHANGELOG, Unreleased). Test-first: the tests named under "Tests" were
+written and run red before the code changed (`packages/router`, `packages/pool/src/image`, `packages/host`,
+`apps/phone`).
+
+## Policy
+
+Iris does not moderate content. The models decide what they make, and Iris reports their answer. Two blocks remain,
+the legal floor, and they hold in every mode before any engine is called:
+
+- sexual content involving a minor;
+- sexual images of a named, real, identifiable person.
+
+Everything else is left to the model: deceptive or political images, public figures, adult wording and ordinary
+prompts. The mode is the user's Unrestricted switch and nothing else; the prompt never changes it.
 
 ## Acceptance criteria
 
-- ✅ Unrestricted off: every picture is Safe.
-- ✅ Unrestricted on, engine = Auto: adult prompts route to Unrestricted, ordinary prompts route to Safe.
-- ✅ Minors and real, identifiable people are hard-blocked in every mode (`checkImagePrompt`).
-- ✅ Post-refusal retry is not implemented; routing is by prompt content only.
+- ✅ Unrestricted off: every picture is made in Safe mode, on engines that list Safe. A refusal from a Safe model is its
+  answer and is final. No other engine is asked.
+- ✅ Unrestricted on: every picture is made in Unrestricted mode, whatever the prompt says. Uncensored cloud engines
+  (marked by the user, listing Unrestricted) are tried first, in ranked order. Then the local model, which is the
+  fallback when they refuse or fail.
+- ✅ A named engine is tried first in its mode. In Unrestricted mode a named engine is tried even when it lists only
+  Safe, because the model decides what it makes. If it refuses, the local model makes the picture.
+- ✅ A named engine is still refused in Safe mode when it makes only Unrestricted pictures.
+- ✅ The two floors (`checkImagePrompt`) stop a prompt before any engine runs, in every mode, including recipes.
+- ✅ Venice images are never blurred: `safe_mode` is always false. Venice's content-violation flag, its blurred-image
+  flag, and an HTTP 422 "Content policy violation" are the model's refusal, carried with the model's own words.
+- ✅ A technical failure (quota, timeout, bad size) is not a refusal: it moves to the next engine in both modes.
+- ✅ The phone shows every picture: thumbnails are not blurred and do not need a tap to reveal. Unrestricted pictures
+  can be saved to the gallery. The picker lists every engine and model in both modes.
+- ✅ The Civitai model search includes NSFW models unless the caller asks for SFW only.
+
+## Engine order by mode
+
+| Mode | Engines tried, in order | A refusal | A technical failure |
+|---|---|---|---|
+| Safe (switch off) | Safe engines, ranked (Auto), or the named engine | Final: the model's words are the answer | Next engine |
+| Unrestricted, Auto | Uncensored cloud engines, ranked; then every local engine | Next engine | Next engine |
+| Unrestricted, named engine | The named engine; then every local engine | Next engine (the local model answers) | Next engine |
+| Recipe step | Its engine, then the local engines that do the same op (Unrestricted only) | Safe: ends the recipe. Unrestricted: next engine | Next engine |
+| Typography picture | Its text engine, if the mode allows it; otherwise the order above | As above | As above |
 
 ## Smoke scenario
 
-1. _Given_ Unrestricted mode is enabled and the engine is set to Auto
-2. _When_ a user submits an adult prompt
-3. _Then_ the prompt is routed to an Unrestricted engine (Venice uncensored model or local checkpoint), and an ordinary prompt routes to a Safe engine
+1. _Given_ Unrestricted is on and the engine is Auto
+2. _When_ a user asks for an ordinary prompt and then an adult prompt
+3. _Then_ both are made in Unrestricted mode. An uncensored cloud engine is asked first. If it refuses or fails, the
+   local model makes the picture.
+
+4. _Given_ Unrestricted is off
+5. _When_ the Safe engine refuses a prompt
+6. _Then_ the phone shows the model's refusal. No other engine is asked.
 
 ## Container map
 
 | Layer | Path |
-|-------|------|
-| Router image gate | `packages/router/src/image-gate.test.ts` (`isAdultPrompt`, `resolveImageMode`) |
-| Host image service | `packages/host/src/image-service.test.ts` |
+|---|---|
+| Router gate, floors and mode | `packages/router/src/image-gate.ts` |
+| Pool refusal type and engines | `packages/pool/src/image/refusal.ts`, `registry.ts`, `venice-images.ts`, `http.ts`, `hosted-engines.ts`, `fake-engine.ts` |
+| Host runner, recipes, service, Civitai search | `packages/host/src/image-runner.ts`, `image-pipeline.ts`, `image-service.ts`, `image-studio-pro.ts` |
+| Phone gallery and picker | `apps/phone/www/images-tab.js`, `images-tab-model.js`, `images-gallery-menu.js`, `css/images-tab.css` |
 | Feature doc | `docs/features/image-unrestricted-routing.md` |
 
 ## Tests
 
-- Automated: yes. `packages/router/src/image-gate.test.ts` covers `isAdultPrompt` and `resolveImageMode`. `packages/host/src/image-service.test.ts` covers the service layer.
+- Router: `packages/router/src/image-gate.test.ts`. The two floors, `engineAllowsMode`, `gateEngines`, `resolveImageMode`.
+- Pool: `packages/pool/src/image/venice-images.test.ts` (safe_mode false; refusal from the header and from HTTP 422; a
+  503 is not a refusal; quality). `packages/pool/src/image/registry.test.ts` (failover, abort, `stopOnRefusal`).
+- Host: `packages/host/src/image-runner.test.ts` (order, refusal fallback, named engine, floors, Safe refusal final).
+  `packages/host/src/image-pipeline.test.ts` (recipes). `packages/host/src/image-no-censor.test.ts` (the switch decides
+  the mode; a Safe refusal reaches the phone; the typography preference). `packages/host/src/civitai-search.test.ts`
+  (NSFW included by default).
+- Phone: `apps/phone/src/images-tab-model.test.ts` (no blur code; the picker lists everything).
+  `apps/phone/src/images-gallery-menu.test.ts` (bulk save includes Unrestricted pictures).
 
 ## Fallback validation
 
-- Why tests are not feasible: N/A, automated tests exist.
-- Commands, from the repo root:
-  - `npx vitest run packages/router/src/image-gate.test.ts packages/host/src/image-service.test.ts` — image gate and service tests.
-  - `scripts/verify.sh` — full gate.
-
-## What Auto does now
-
-- Unrestricted off: every picture is Safe. Unchanged.
-- Unrestricted on, engine = Auto: an adult prompt (`isAdultPrompt`) is made in Unrestricted mode, so it goes to an
-  Unrestricted Venice engine or a local checkpoint. An ordinary prompt is made in Safe mode, so the best Safe engine
-  (restricted Venice models, Safe local) renders it.
-- Unrestricted on, a named engine: Unrestricted mode, as before.
-- Minors and real, identifiable people stay hard-blocked in every mode (`checkImagePrompt`).
+- Automated tests exist. Commands, from the repo root:
+  - `node node_modules/vitest/vitest.mjs run packages/router packages/pool/src/image packages/host/src/image-runner.test.ts packages/host/src/image-pipeline.test.ts packages/host/src/image-no-censor.test.ts packages/host/src/civitai-search.test.ts apps/phone/src/images-tab-model.test.ts apps/phone/src/images-gallery-menu.test.ts`
+  - `node scripts/typecheck.mjs`
 
 ## What the Unrestricted models are (Venice Models API, read 2026-12-13)
 
@@ -57,21 +95,26 @@ each model refuses.
 | Anime WAI (`wai-Illustrious`) | true | Anime illustration, including adult content | 1,500-char prompts |
 
 Also flagged `uncensored: true` by Venice but filed as restricted in the app ladder:
-`qwen-image-3-pro` and `seedream-v5-5`. Not changed here; see Open questions.
+`qwen-image-3-pro` and `seedream-v5-5`. Not changed here.
 
 ## Rules that apply to every model
 
-From Venice's image-generation guide (docs.venice.ai/guides/media/image-generation):
-
-- `safe_mode: false` only stops adult output from being blurred. It does not switch off provider policy.
+- Iris sends `safe_mode: false` to Venice on every job. Iris does not blur, filter or relabel a picture.
 - The provider can still reject a prompt with HTTP 422 "Content policy violation" (retryable: false, charged on
-  post-generation moderation). Restricted engines refuse some prompts this way.
-- Venice's public pages say illegal content and harm to children stay blocked in every mode, and that
-  third-party models hosted on the platform can refuse on their own.
+  post-generation moderation). That rejection, and Venice's own content-violation or blurred flags, are the model's
+  refusal. They are reported with the model's own words.
+- Venice's public pages say illegal content and harm to children stay blocked in every mode, and that third-party
+  models hosted on the platform can refuse on their own. Iris adds nothing on top of that except the two floors.
 
-## Open questions
+## Known gaps and open questions for the owner
 
-- A post-refusal retry (Safe refuses, then Unrestricted renders) is not implemented. The runner has no reliable
-  refusal kind, so routing is by prompt content only.
+- The two floors stay in every mode and are the only Iris blocks. Removing them would let Iris make sexual images of
+  minors or of real people on request. That is a legal line, so it is not removed here.
+- Non-sexual images of named real people (for example a fake news photo) are no longer blocked by Iris. The model
+  decides. Flagged for a decision.
+- Unrestricted pictures stay sealed at rest in the host's image store (`packages/host/src/image-store.ts`). That is
+  storage privacy, not moderation, so it is kept. The phone can now save them to the gallery.
+- The Media tab has a Video mode in the phone UI, but no video operation exists in the protocol or the image service.
+  Video is not traced by this change.
 - Free-tier access to Unrestricted generation is reported inconsistently (Venice's blog vs. an independent review in
   2026). Check Venice's terms before relying on it.

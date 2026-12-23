@@ -176,14 +176,41 @@ describe("Deterministic requirements checklist + finish_turn ledger contract (#1
   it("accepts chained verificationCmd when every sub-command passed individually (T28)", () => {
     const checklist = extractRequirementsChecklist("1. Verify web and rust");
     const guardLedger = [
-      { seq: 1, kind: "command" as const, name: "propose_command", command: "npm run build", ok: true, output: "ok" },
-      { seq: 2, kind: "command" as const, name: "propose_command", command: "npm test", ok: true, output: "200 passed" },
-      { seq: 3, kind: "command" as const, name: "propose_command", command: "cargo test --lib", ok: true, output: "8 passed" },
+      {
+        seq: 1,
+        kind: "command" as const,
+        name: "propose_command",
+        command: "npm run build",
+        ok: true,
+        output: "ok",
+      },
+      {
+        seq: 2,
+        kind: "command" as const,
+        name: "propose_command",
+        command: "npm test",
+        ok: true,
+        output: "200 passed",
+      },
+      {
+        seq: 3,
+        kind: "command" as const,
+        name: "propose_command",
+        command: "cargo test --lib",
+        ok: true,
+        output: "8 passed",
+      },
     ];
     const res = validateFinishTurn(
       {
         summary: "All checks passed",
-        items: [{ id: "R1", status: "met", verificationCmd: "npm run build && npm test && cargo test --lib" }],
+        items: [
+          {
+            id: "R1",
+            status: "met",
+            verificationCmd: "npm run build && npm test && cargo test --lib",
+          },
+        ],
       },
       { checklist, modifiedPaths: new Set(), guardLedger, requireAllMet: true },
     );
@@ -193,9 +220,30 @@ describe("Deterministic requirements checklist + finish_turn ledger contract (#1
   it("rejects claiming release met without verifying tag, release, PR, or CI state (T30)", () => {
     const checklist = extractRequirementsChecklist("commit, push, release");
     const guardLedger = [
-      { seq: 1, kind: "command" as const, name: "propose_command", command: "git commit -m feat", ok: true, output: "ok" },
-      { seq: 2, kind: "command" as const, name: "propose_command", command: "git push origin main", ok: true, output: "ok" },
-      { seq: 3, kind: "command" as const, name: "propose_command", command: "git log --oneline -1", ok: true, output: "ce7247b" },
+      {
+        seq: 1,
+        kind: "command" as const,
+        name: "propose_command",
+        command: "git commit -m feat",
+        ok: true,
+        output: "ok",
+      },
+      {
+        seq: 2,
+        kind: "command" as const,
+        name: "propose_command",
+        command: "git push origin main",
+        ok: true,
+        output: "ok",
+      },
+      {
+        seq: 3,
+        kind: "command" as const,
+        name: "propose_command",
+        command: "git log --oneline -1",
+        ok: true,
+        output: "ce7247b",
+      },
     ];
     const bad = validateFinishTurn(
       {
@@ -218,7 +266,11 @@ describe("Deterministic requirements checklist + finish_turn ledger contract (#1
         items: [
           { id: "R1", status: "met", verificationCmd: "git commit -m feat" },
           { id: "R2", status: "met", verificationCmd: "git push origin main" },
-          { id: "R3", status: "deferred", note: "PR #85 blocked on action_required and Fuzz CI failed" },
+          {
+            id: "R3",
+            status: "deferred",
+            note: "PR #85 blocked on action_required and Fuzz CI failed",
+          },
         ],
       },
       { checklist, modifiedPaths: new Set(), guardLedger, requireAllMet: true },

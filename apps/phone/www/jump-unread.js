@@ -43,26 +43,45 @@ export function lineOnscreen(scroller, line) {
 
 /**
  * Wires `btn` to `scroller`: shown with a badge while unread items exist and the line is off screen.
+ * `opts.mirror` lists other jump buttons (the down arrow) whose badge repeats this one: the same count, shown and hidden at the same moments.
  * Optional `opts.onLineSeen(line)` fires when the New line scrolls into view (so callers can mark read).
  */
 export function bindJumpUnread(scroller, btn, itemSelector = ".msg", opts = {}) {
   if (!scroller || !btn || btn.dataset.bound) return () => {};
   btn.dataset.bound = "1";
   const badge = btn.querySelector(".unreadBadge");
+  const mirrors = (opts.mirror || []).filter(Boolean);
+  // Each mirror keeps the label it was drawn with. While anything is unread, the count is added to that label.
+  for (const m of mirrors) {
+    if (m.dataset.jumpLabel === undefined) m.dataset.jumpLabel = m.getAttribute("aria-label") || "";
+  }
   let lastSeenLine = null;
   const sync = () => {
     const line = scroller.querySelector(".chatNewLine");
     const count = unreadCount(scroller, itemSelector);
     const show = count > 0 && lineOffscreen(scroller, line);
     if (btn.classList.contains("show") !== show) btn.classList.toggle("show", show);
+    // The down arrow's badge repeats this one: the same count text, shown and hidden by the same rule.
+    const countText = count > 99 ? "99+" : String(count);
     if (badge) {
-      const nextText = count > 99 ? "99+" : String(count);
-      if (badge.textContent !== nextText) badge.textContent = nextText;
+      if (badge.textContent !== countText) badge.textContent = countText;
       const nextHidden = !show;
       if (badge.hidden !== nextHidden) badge.hidden = nextHidden;
     }
     const nextLabel = count ? `Jump to ${count} unread` : "Jump to first unread";
     if (btn.getAttribute("aria-label") !== nextLabel) btn.setAttribute("aria-label", nextLabel);
+    for (const m of mirrors) {
+      const mBadge = m.querySelector(".unreadBadge");
+      if (mBadge) {
+        if (mBadge.textContent !== countText) mBadge.textContent = countText;
+        if (mBadge.hidden !== !show) mBadge.hidden = !show;
+      }
+      const mBase = m.dataset.jumpLabel;
+      if (mBase) {
+        const mLabel = count ? `${mBase}, ${count} unread` : mBase;
+        if (m.getAttribute("aria-label") !== mLabel) m.setAttribute("aria-label", mLabel);
+      }
+    }
     if (line && count > 0 && line !== lastSeenLine && lineOnscreen(scroller, line)) {
       lastSeenLine = line;
       opts.onLineSeen?.(line);

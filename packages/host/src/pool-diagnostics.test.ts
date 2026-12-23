@@ -108,7 +108,10 @@ describe("post-edit diagnostics (A-018)", () => {
 
   it("pins compiler error lines ahead of long warnings in cargo/go output", () => {
     const noisy = [
-      ...Array.from({ length: 12 }, (_, i) => `src/lib.rs:${i + 1}:1: warning: unused import foo_${i}`),
+      ...Array.from(
+        { length: 12 },
+        (_, i) => `src/lib.rs:${i + 1}:1: warning: unused import foo_${i}`,
+      ),
       "src/lib.rs:160:21: error[E0223]: ambiguous associated type",
       "  --> src/lib.rs:160:21",
     ].join("\n");

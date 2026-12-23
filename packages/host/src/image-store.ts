@@ -77,7 +77,9 @@ export class ImageStore {
         return raw;
       }
       // Refuse to silently overwrite a corrupt/unreadable key file — doing so would strand encrypted images (E-042).
-      throw new Error("unrestricted.key exists but is unreadable or corrupt; refusing to overwrite.");
+      throw new Error(
+        "unrestricted.key exists but is unreadable or corrupt; refusing to overwrite.",
+      );
     } catch (err) {
       if ((err as NodeJS.ErrnoException)?.code !== "ENOENT") throw err;
     }

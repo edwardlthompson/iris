@@ -86,7 +86,12 @@ export async function outlookListEvents(
   );
   const rows = Array.isArray(data.value) ? data.value : [];
   return rows.map((r) => {
-    const ev = r as { id?: string; subject?: string; start?: { dateTime?: string }; end?: { dateTime?: string } };
+    const ev = r as {
+      id?: string;
+      subject?: string;
+      start?: { dateTime?: string };
+      end?: { dateTime?: string };
+    };
     return {
       id: ev.id ?? "",
       subject: ev.subject ?? "",

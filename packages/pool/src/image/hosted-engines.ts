@@ -1,5 +1,6 @@
 import type { EngineInfo, ImageEngine, ImageJob, ImageProgress, ImageResult } from "@iris/protocol";
 import { b64ToBytes, type FetchLike } from "./http.js";
+import { refusalFromResponse } from "./refusal.js";
 
 export interface HostedImageSpec {
   id: string;
@@ -334,7 +335,13 @@ export function createHostedImageEngine(
         body: JSON.stringify(body),
         signal,
       });
-      if (!res.ok) throw new Error(`${spec.id} HTTP ${res.status}`);
+      if (!res.ok) {
+        const text = await res.text().catch(() => "");
+        throw (
+          refusalFromResponse(spec.id, res.status, text) ??
+          new Error(`${spec.id} HTTP ${res.status}`)
+        );
+      }
       const json = (await res.json()) as Record<string, unknown>;
       const rawImgs = await extractHostedImages(spec, json, headers, f, signal);
       onProgress({ step: 1, of: 1 });

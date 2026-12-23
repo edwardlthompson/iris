@@ -135,7 +135,13 @@ describe("commandGuardReason: recursive deletes, git and Iris processes", () => 
   });
 
   it("blocks bulk git add -A / . when untracked scratch/agent artifacts exist (T31)", () => {
-    const junk = ["$null", ".iris/guardrails.md", "hub-step.err", "examples/android/test_out.txt", "src/app.ts"];
+    const junk = [
+      "$null",
+      ".iris/guardrails.md",
+      "hub-step.err",
+      "examples/android/test_out.txt",
+      "src/app.ts",
+    ];
     const whyA = gitBulkAddScratchReason("git add -A", junk);
     expect(whyA).toMatch(/\$null/);
     expect(whyA).toMatch(/\.iris\/guardrails\.md/);
@@ -159,9 +165,7 @@ describe("commandGuardReason: recursive deletes, git and Iris processes", () => 
     expect(commandGuardReason("sqlite3 db.sqlite 'DROP TABLE articles;'", tracked)).toMatch(
       /destroys user data/i,
     );
-    expect(
-      commandGuardReason("adb -s R52T10C5SEP install -r app-release.apk", tracked),
-    ).toBeNull();
+    expect(commandGuardReason("adb -s R52T10C5SEP install -r app-release.apk", tracked)).toBeNull();
   });
 });
 

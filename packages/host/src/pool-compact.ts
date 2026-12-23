@@ -189,7 +189,11 @@ export function upsertPinnedWorkingState(
   if (!block || messages.length <= 2) return false;
   for (let i = 2; i < messages.length; i += 1) {
     const m = messages[i]!;
-    if (m.role === "user" && typeof m.content === "string" && m.content.includes("<working_state>")) {
+    if (
+      m.role === "user" &&
+      typeof m.content === "string" &&
+      m.content.includes("<working_state>")
+    ) {
       const next = m.content.replace(/<working_state>[\s\S]*?<\/working_state>/, block);
       if (next === m.content) return false;
       m.content = next;

@@ -122,7 +122,9 @@ describe("voice_engines_list", () => {
           ws as unknown as WebSocket,
           sealText(key, JSON.stringify({ type: "voice_engines_list" })),
         );
-        const reply = await voiceReply(ws, before, key, VOICE_STATUS_MS + 4000);
+        // The status cap answers at VOICE_STATUS_MS on an idle machine. The wait is wider than the cap because this test
+        // checks that the list is answered, not how fast; the cap's own timing is covered by the withinMs tests.
+        const reply = await voiceReply(ws, before, key, VOICE_STATUS_MS + 12_000);
         expect(reply.type).toBe("voice_engines_result");
         expect(reply.engines).toEqual([
           expect.objectContaining({ id: "kokoro", installed: false }),

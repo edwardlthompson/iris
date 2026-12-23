@@ -8,6 +8,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.4](https://github.com/edwardlthompson/iris/compare/v1.5.3...v1.5.4) (2026-12-23)
+
+### Changed
+
+* **No content censor in Iris.** The models decide what they make, and Iris reports their answer. The only blocks left, in every mode and before any engine runs, are sexual content involving a minor and sexual images of a named real person. Deceptive or political images, public figures and adult wording are no longer blocked.
+* **Unrestricted is the user's switch.** It picks the mode for every picture. The prompt no longer decides the mode, so an ordinary prompt is made Unrestricted too when the switch is on.
+* **Unrestricted order.** Uncensored cloud engines are tried first, and the local model is the fallback when they refuse or fail. A named engine is tried first in Unrestricted mode, even when it lists only Safe.
+* **Safe refusals are final.** A Safe model's refusal is shown with its own words, and no other engine is asked. A technical failure still moves on.
+* **Venice runs with `safe_mode: false` on every job.** Venice's content-violation and blurred flags, and an HTTP 422 "Content policy violation", count as the model's refusal.
+* **Phone shows every picture.** Thumbnails are not blurred, Unrestricted pictures can be saved to the gallery, and the engine and model picker lists everything in both modes.
+* **Civitai search includes NSFW models** unless the caller asks for SFW only.
+
 ### Fixed
 
 * The phone's shell files (`app-version.js`, `boot.js` and the rest) are fetched past the browser's HTTP cache. An installed phone shows the new version after an app update, not the old one. The shell cache is now v218.

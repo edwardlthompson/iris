@@ -34,8 +34,11 @@ describe("escalate button", () => {
       leg: "claude",
     });
   });
-  it("is drawn by the chat, wired in boot.js, and cached by the service worker", () => {
-    expect(readFileSync(join(www, "chat-ui.js"), "utf8")).toContain("data-escalate");
+  it("is drawn in the turn options menu, wired in boot.js, and cached by the service worker", () => {
+    // The reply area no longer draws it: the menu does, and boot.js runs it from the open sheet.
+    expect(readFileSync(join(www, "chat-ui.js"), "utf8")).not.toContain("escalateButtonHtml");
+    expect(readFileSync(join(www, "turn-options.js"), "utf8")).toContain("escalateButtonHtml()");
+    expect(readFileSync(join(www, "boot.js"), "utf8")).toContain("#sheet [data-escalate]");
     expect(readFileSync(join(www, "boot.js"), "utf8")).toContain("escalatePayload");
     expect(readFileSync(join(www, "sw.js"), "utf8")).toContain("./escalate-ui.js");
   });

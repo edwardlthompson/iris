@@ -1,14 +1,7 @@
 // Shared contract for the pure-API cloud coding adapters (BUILD_PLAN #25).
 
 export type CloudVendor =
-  | "cursor"
-  | "claude"
-  | "antigravity"
-  | "copilot"
-  | "codex"
-  | "devin"
-  | "jules"
-  | "openhands";
+  "cursor" | "claude" | "antigravity" | "copilot" | "codex" | "devin" | "jules" | "openhands";
 
 export type CloudFetch = typeof fetch;
 

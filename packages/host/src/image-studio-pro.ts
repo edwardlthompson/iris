@@ -29,14 +29,21 @@ export function enhanceImagePrompt(prompt: string, styleId?: string): string {
     : `${clean}, highly detailed, balanced composition, crisp lighting`;
 }
 
-/** Auto-detect quoted typography in a prompt and recommend typography-capable models. */
+/**
+ * The engine that makes typography pictures: GPT Image 2 on Venice. The image ladder registers it whenever a Venice key
+ * is set, and it renders text well. Ideogram needs its own key, which this computer does not have, and its adapter calls
+ * the legacy /generate route, so it is no longer the default.
+ */
+export const TYPOGRAPHY_ENGINE = "venice-gpt-image-2";
+
+/** Auto-detect quoted typography in a prompt and recommend the engine that renders it (`recommendedModel` is an engine id). */
 export function detectTypographyRoute(prompt: string): {
   hasText: boolean;
   recommendedModel: string | null;
 } {
   const hasText =
     /"[^"]{2,60}"/.test(prompt) || /\b(?:logo|poster|sign|banner|typography|title)\b/i.test(prompt);
-  return { hasText, recommendedModel: hasText ? "ideogram" : null };
+  return { hasText, recommendedModel: hasText ? TYPOGRAPHY_ENGINE : null };
 }
 
 /** Build parameters for Creative Detail-Injection Upscaler (`Creativity`, `HDR`, `Resemblance`). */
@@ -194,7 +201,7 @@ export function buildVideoMotionConfig(opts: {
   };
 }
 
-/** Query Civitai public models/LoRAs API with safe NSFW filter by default (E-024). */
+/** Query Civitai's public models/LoRAs API. NSFW models are included unless the caller asks for SFW only. */
 export async function searchCivitaiModels(
   query: string,
   types: "Checkpoint" | "LORA" = "LORA",
@@ -202,7 +209,7 @@ export async function searchCivitaiModels(
 ): Promise<
   Array<{ id: number; name: string; type: string; triggerWords: string[]; downloadUrl: string }>
 > {
-  const nsfw = opts?.nsfw === true ? "true" : "false";
+  const nsfw = opts?.nsfw === false ? "false" : "true";
   const url = `https://civitai.com/api/v1/models?limit=8&nsfw=${nsfw}&types=${encodeURIComponent(types)}&query=${encodeURIComponent(query)}`;
   const res = await fetch(url).catch(() => null);
   if (!res?.ok) return [];

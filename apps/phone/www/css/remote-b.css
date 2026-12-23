@@ -895,7 +895,7 @@
 #list #toUnread.show {
   display: flex;
 }
-#toUnread .unreadBadge {
+#toUnread .unreadBadge, #toBottom .unreadBadge {
   position: absolute;
   top: -6px;
   right: -6px;
@@ -908,7 +908,7 @@
   background: var(--bad, #e5484d);
   color: #fff;
 }
-#toUnread .unreadBadge[hidden] {
+#toUnread .unreadBadge[hidden], #toBottom .unreadBadge[hidden] {
   display: none;
 }
 
@@ -931,7 +931,7 @@
 .unreadFab.show {
   display: flex;
 }
-.unreadFab .unreadBadge {
+.unreadFab .unreadBadge, .leToEnd .unreadBadge {
   position: absolute;
   top: -6px;
   right: -6px;
@@ -944,7 +944,7 @@
   background: var(--bad, #e5484d);
   color: #fff;
 }
-.unreadFab .unreadBadge[hidden] {
+.unreadFab .unreadBadge[hidden], .leToEnd .unreadBadge[hidden] {
   display: none;
 }
 #paneLiveView .leToUnread {

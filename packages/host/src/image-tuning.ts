@@ -235,7 +235,9 @@ export function recordPeak(
 /**
  * Translates a `Tuning` recommendation into ComfyUI CLI launch flags (E-009, #126).
  */
-export function comfyLaunchFlagsForTuning(tuning: Pick<Tuning, "precision" | "offload" | "tiledDecode">): string[] {
+export function comfyLaunchFlagsForTuning(
+  tuning: Pick<Tuning, "precision" | "offload" | "tiledDecode">,
+): string[] {
   const flags: string[] = [];
   if (tuning.offload === "sequential") flags.push("--lowvram", "--cpu-vae");
   else if (tuning.offload === "model") flags.push("--medvram");

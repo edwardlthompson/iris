@@ -34,7 +34,8 @@ async function slackApi(
   });
   if (!res.ok) throw new Error(`Slack ${method} HTTP ${res.status}`);
   const data = (await res.json()) as Record<string, unknown>;
-  if (data.ok === false) throw new Error(`Slack ${method} error: ${String(data.error || "unknown")}`);
+  if (data.ok === false)
+    throw new Error(`Slack ${method} error: ${String(data.error || "unknown")}`);
   return data;
 }
 

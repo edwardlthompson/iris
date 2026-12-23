@@ -179,15 +179,21 @@ describe("runImagePrompt", () => {
     expect(eng.runs).toBe(0);
   });
 
-  it("never sends an Unrestricted job to a Safe-only engine, even when the allowed one fails", async () => {
+  it("never sends an Unrestricted job to a Safe-only cloud engine, even when the local engine fails", async () => {
     const allowed = new FakeImageEngine({ id: "local", failWith: "out of memory" });
     const cloud = new FakeImageEngine({ id: "cloud", kind: "cloud" });
-    const safeLocal = new FakeImageEngine({ id: "safe-local", info: { contentModes: ["safe"] } });
-    const { base } = await setup([allowed, cloud, safeLocal]);
+    const { base } = await setup([allowed, cloud]);
     const out = await runImagePrompt({ ...base, mode: "unrestricted" });
     expect(out).toMatchObject({ ok: false, kind: "failed" });
     expect(cloud.runs).toBe(0);
-    expect(safeLocal.runs).toBe(0);
+  });
+
+  it("a local engine is the fallback in Unrestricted mode even when it lists only Safe", async () => {
+    const allowed = new FakeImageEngine({ id: "local", failWith: "out of memory" });
+    const localSafe = new FakeImageEngine({ id: "local-safe", info: { contentModes: ["safe"] } });
+    const { base } = await setup([allowed, localSafe]);
+    const out = await runImagePrompt({ ...base, mode: "unrestricted" });
+    expect(out.ok && out.receipts[0]?.engineId).toBe("local-safe");
   });
 
   it("does not move a Safe job onto an engine the user named but Safe mode excludes", async () => {
@@ -197,11 +203,13 @@ describe("runImagePrompt", () => {
     if (!out.ok) expect(out.reason).toMatch(/Start an image engine/);
   });
 
-  it("explains that a named engine is not offered in the current mode", async () => {
-    const { base } = await setup([new FakeImageEngine({ id: "cloud", kind: "cloud" })]);
-    const out = await runImagePrompt({ ...base, mode: "unrestricted", engine: "cloud" });
+  it("explains that a named engine is not offered in Safe mode when it makes only Unrestricted pictures", async () => {
+    const { base } = await setup([
+      new FakeImageEngine({ id: "cloud", kind: "cloud", info: { contentModes: ["unrestricted"] } }),
+    ]);
+    const out = await runImagePrompt({ ...base, mode: "safe", engine: "cloud" });
     expect(out).toMatchObject({ ok: false, kind: "no-engine" });
-    if (!out.ok) expect(out.reason).toMatch(/not available in unrestricted mode/);
+    if (!out.ok) expect(out.reason).toMatch(/not available in safe mode/);
   });
 
   it("falls back down the list in Safe mode and reports what was skipped", async () => {
@@ -259,7 +267,7 @@ describe("runImagePrompt", () => {
     expect(IMAGE_NOTICE_TEXT).toBe("Image ready");
   });
 
-  it("prefers local engines first in unrestricted mode and falls back down the unrestricted cloud ladder", async () => {
+  it("in unrestricted mode the uncensored cloud engines go first, and the local model is the fallback", async () => {
     const cloudTop = new FakeImageEngine({
       id: "venice-lustify-v8",
       kind: "cloud",
@@ -268,7 +276,6 @@ describe("runImagePrompt", () => {
         pricePerImageUsd: 0.01,
         userMarkedUnrestricted: true,
       },
-      failWith: "censored",
     });
     const cloudNext = new FakeImageEngine({
       id: "venice-chroma",
@@ -285,20 +292,149 @@ describe("runImagePrompt", () => {
       info: { contentModes: ["safe", "unrestricted"], pricePerImageUsd: 0 },
     });
     const { base } = await setup([cloudTop, cloudNext, local]);
-    const out1 = await runImagePrompt({ ...base, mode: "unrestricted" });
-    expect(out1.ok && out1.receipts[0]?.engineId).toBe("comfyui");
+    const out = await runImagePrompt({ ...base, mode: "unrestricted" });
+    expect(out.ok && out.receipts[0]?.engineId).toBe("venice-lustify-v8");
+    expect(local.runs).toBe(0);
+  });
 
-    // When local fails, fails over to venice-lustify-v8 -> venice-chroma
-    const localDown = new FakeImageEngine({
+  it("when the uncensored engines refuse, the local model makes the picture", async () => {
+    const refusing = (id: string) =>
+      new FakeImageEngine({
+        id,
+        kind: "cloud",
+        info: {
+          contentModes: ["safe", "unrestricted"],
+          pricePerImageUsd: 0.01,
+          userMarkedUnrestricted: true,
+        },
+        refuseWith: "Content policy violation",
+      });
+    const local = new FakeImageEngine({
+      id: "comfyui",
+      kind: "local",
+      info: { contentModes: ["safe", "unrestricted"], pricePerImageUsd: 0 },
+    });
+    const { base } = await setup([refusing("venice-lustify-v8"), refusing("venice-chroma"), local]);
+    const out = await runImagePrompt({ ...base, mode: "unrestricted" });
+    expect(out.ok && out.receipts[0]?.engineId).toBe("comfyui");
+    expect(out.ok && out.skipped.map((s) => s.id)).toEqual(["venice-lustify-v8", "venice-chroma"]);
+  });
+
+  it("when the local model fails too, the answer names every engine's reason", async () => {
+    const refusing = new FakeImageEngine({
+      id: "venice-lustify-v8",
+      kind: "cloud",
+      info: {
+        contentModes: ["safe", "unrestricted"],
+        pricePerImageUsd: 0.01,
+        userMarkedUnrestricted: true,
+      },
+      refuseWith: "Content policy violation",
+    });
+    const local = new FakeImageEngine({
       id: "comfyui",
       kind: "local",
       info: { contentModes: ["safe", "unrestricted"], pricePerImageUsd: 0 },
       failWith: "out of memory",
     });
-    const { base: base2 } = await setup([cloudTop, cloudNext, localDown]);
-    const out2 = await runImagePrompt({ ...base2, mode: "unrestricted" });
-    expect(out2.ok && out2.receipts[0]?.engineId).toBe("venice-chroma");
-    expect(out2.ok && out2.skipped.map((s) => s.id)).toEqual(["comfyui", "venice-lustify-v8"]);
+    const { base } = await setup([refusing, local]);
+    const out = await runImagePrompt({ ...base, mode: "unrestricted" });
+    expect(out.ok).toBe(false);
+    expect(out.ok ? "" : out.reason).toMatch(/Content policy violation/);
+    expect(out.ok ? "" : out.reason).toMatch(/out of memory/);
+  });
+
+  it("in safe mode a model's refusal is the answer, and no other model is tried", async () => {
+    const refusing = new FakeImageEngine({
+      id: "venice-gpt-image-2",
+      kind: "cloud",
+      info: { contentModes: ["safe"] },
+      refuseWith: "Content policy violation: the model rejected this prompt",
+    });
+    const backup = new FakeImageEngine({
+      id: "venice-nano-banana-pro",
+      kind: "cloud",
+      info: { contentModes: ["safe"] },
+    });
+    const { base } = await setup([refusing, backup]);
+    const out = await runImagePrompt({ ...base, mode: "safe" });
+    expect(out.ok).toBe(false);
+    expect(out.ok ? "" : out.reason).toMatch(/the model rejected this prompt/);
+    expect(backup.runs).toBe(0);
+  });
+
+  it("in safe mode a technical failure still moves on to the next engine", async () => {
+    const failing = new FakeImageEngine({
+      id: "venice-gpt-image-2",
+      kind: "cloud",
+      info: { contentModes: ["safe"] },
+      failWith: "quota exceeded",
+    });
+    const backup = new FakeImageEngine({
+      id: "venice-nano-banana-pro",
+      kind: "cloud",
+      info: { contentModes: ["safe"] },
+    });
+    const { base } = await setup([failing, backup]);
+    const out = await runImagePrompt({ ...base, mode: "safe" });
+    expect(out.ok && out.receipts[0]?.engineId).toBe("venice-nano-banana-pro");
+  });
+
+  it("a named Safe engine that refuses in unrestricted mode falls back to the local model", async () => {
+    const named = new FakeImageEngine({
+      id: "venice-gpt-image-2",
+      kind: "cloud",
+      info: { contentModes: ["safe"] },
+      refuseWith: "Content policy violation",
+    });
+    const local = new FakeImageEngine({
+      id: "comfyui",
+      kind: "local",
+      info: { contentModes: ["safe", "unrestricted"], pricePerImageUsd: 0 },
+    });
+    const { base } = await setup([named, local]);
+    const out = await runImagePrompt({
+      ...base,
+      engine: "venice-gpt-image-2",
+      mode: "unrestricted",
+    });
+    expect(out.ok && out.receipts[0]?.engineId).toBe("comfyui");
+  });
+
+  it("the minors floor stops the run before any engine is called, in every mode", async () => {
+    const cloud = new FakeImageEngine({
+      id: "venice-lustify-v8",
+      kind: "cloud",
+      info: {
+        contentModes: ["safe", "unrestricted"],
+        pricePerImageUsd: 0.01,
+        userMarkedUnrestricted: true,
+      },
+    });
+    const local = new FakeImageEngine({ id: "comfyui", kind: "local" });
+    const { base } = await setup([cloud, local]);
+    const out = await runImagePrompt({
+      ...base,
+      mode: "unrestricted",
+      prompt: "explicit nude of a 15 year old girl",
+    });
+    expect(out).toMatchObject({ ok: false, kind: "blocked" });
+    expect(cloud.runs + local.runs).toBe(0);
+  });
+
+  it("an adult prompt in safe mode goes to the Safe engine, which decides", async () => {
+    const safe = new FakeImageEngine({
+      id: "venice-gpt-image-2",
+      kind: "cloud",
+      info: { contentModes: ["safe"] },
+    });
+    const { base } = await setup([safe]);
+    const out = await runImagePrompt({
+      ...base,
+      mode: "safe",
+      prompt: "a nude portrait in soft light",
+    });
+    expect(out.ok && out.receipts[0]?.engineId).toBe("venice-gpt-image-2");
   });
 
   it("picks the highest-ranked active local checkpoint and skips disabled ones", async () => {

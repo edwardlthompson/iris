@@ -99,10 +99,13 @@ describe("boot.js queue persistence", () => {
     expect(boot).toMatch(/function unpair\(\) \{[\s\S]*?queued = \[\];/);
   });
 
-  it("drops the saved queue when the host fingerprint no longer matches", () => {
-    expect(boot).toMatch(
-      /reason === "fingerprint_mismatch"\) \{[\s\S]*?stopNativeLink\(\);[\s\S]*?queued = \[\];/,
-    );
+  it("keeps the saved pairing and the queue when the host fingerprint no longer matches", () => {
+    // Permanent pairing (f2c6695): this branch reports the mismatch and keeps both the pairing and the queue.
+    const start = boot.indexOf('msg.reason === "fingerprint_mismatch"');
+    expect(start).toBeGreaterThan(-1);
+    const block = boot.slice(start, boot.indexOf("return;", start));
+    expect(block).toContain("keeping saved device pairing");
+    expect(block).not.toMatch(/stopNativeLink|queued = \[\]/);
   });
 
   it("sends the restored queue only once the host reports idle", () => {

@@ -187,7 +187,9 @@ describe("Section E — Image Generator & Studio", () => {
     const vid = buildVideoMotionConfig({ prompt: "waves", engine: "ltx", durationSec: 3, fps: 16 });
     expect(vid.frames).toBe(48);
     expect((vid.workflow["3"] as { class_type: string }).class_type).toBe("EmptyLTXVLatentVideo");
-    expect(detectTypographyRoute('Poster saying "OPEN"').recommendedModel).toBe("ideogram");
+    expect(detectTypographyRoute('Poster saying "OPEN"').recommendedModel).toBe(
+      "venice-gpt-image-2",
+    );
 
     // E-033: brand kits
     saveBrandKit({

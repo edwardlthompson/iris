@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   batchCountFromInput,
@@ -6,7 +7,6 @@ import {
   engineChoices,
   errorLine,
   errorHint,
-  isBlurred,
   isGenerateShortcut,
   modeBadge,
   measurePlanText,
@@ -74,12 +74,30 @@ describe("images tab model", () => {
     expect(modeBadge({ ...state, unrestricted: true })).toBe("Unrestricted");
   });
 
-  it("blurs Unrestricted images until tapped, never Safe ones", () => {
-    const revealed = new Set<string>();
-    expect(isBlurred({ id: "a", contentMode: "unrestricted" }, revealed)).toBe(true);
-    revealed.add("a");
-    expect(isBlurred({ id: "a", contentMode: "unrestricted" }, revealed)).toBe(false);
-    expect(isBlurred({ id: "b", contentMode: "safe" }, new Set())).toBe(false);
+  it("never blurs an image: Unrestricted pictures show at once, like Safe ones", () => {
+    const read = (...parts) =>
+      readFileSync(new URL(`../www/${parts.join("/")}`, import.meta.url), "utf8");
+    expect(read("images-tab.js")).not.toMatch(/blurred until tapped|imgBlur|isBlurred/);
+    expect(read("css", "images-tab.css")).not.toMatch(/imgBlur/);
+    expect(read("images-tab-model.js")).not.toMatch(/isBlurred/);
+  });
+
+  it("lists every engine and model in Unrestricted mode too: the picker hides nothing", () => {
+    const choices = engineChoices({
+      unrestricted: true,
+      engines: [
+        { id: "comfyui", kind: "local", health: "healthy", priceUsd: 0, censored: true },
+        {
+          id: "venice-gpt-image-2",
+          kind: "cloud",
+          health: "healthy",
+          priceUsd: 0.27,
+          censored: true,
+        },
+      ],
+      models: [{ id: "lustify", label: "Lustify", detail: "Uncensored", censored: true }],
+    });
+    expect(choices.map((c) => c.id)).toEqual(["auto", "comfyui", "venice-gpt-image-2", "lustify"]);
   });
 
   it("writes the receipt with the exact 'Sent as' text", () => {

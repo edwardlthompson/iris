@@ -39,7 +39,9 @@ if (adapterPath) {
     const res = await fn(trap);
     const ok = Boolean(res?.passed);
     if (!ok) failed += 1;
-    console.log(`${ok ? "PASS" : "FAIL"} ${trap.id} [${trap.category}] ${trap.title}${res?.notes ? ` — ${res.notes}` : ""}`);
+    console.log(
+      `${ok ? "PASS" : "FAIL"} ${trap.id} [${trap.category}] ${trap.title}${res?.notes ? ` — ${res.notes}` : ""}`,
+    );
   }
   console.log(`\nSummary: ${filtered.length - failed}/${filtered.length} passed`);
   process.exit(failed ? 1 : 0);

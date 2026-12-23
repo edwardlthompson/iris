@@ -42,7 +42,8 @@ describe("every turn end pushes a refresh", () => {
     );
     expect(turnEnds.length).toBeGreaterThan(0);
     for (const i of turnEnds) {
-      const nearby = lines.slice(i, i + 10).join("\n");
+      // The refresh can follow the broadcast by a line or two (pendingNewChat, for one), so read 12 lines on.
+      const nearby = lines.slice(i, i + 12).join("\n");
       expect(nearby, `turn_complete at control.ts line ${i + 1}`).toMatch(/pushFilesRefresh\(\);/);
     }
   });

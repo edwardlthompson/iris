@@ -120,9 +120,9 @@ describe("elideOldToolResults", () => {
 
   it("upserts a single pinned <working_state> block without stacking duplicates", () => {
     const msgs = loop([result("a"), result("b")]);
-    expect(upsertPinnedWorkingState(msgs, "<working_state>\nModified: none yet\n</working_state>")).toBe(
-      true,
-    );
+    expect(
+      upsertPinnedWorkingState(msgs, "<working_state>\nModified: none yet\n</working_state>"),
+    ).toBe(true);
     expect(msgs[2]?.role).toBe("user");
     expect(String(msgs[2]?.content)).toContain("Modified: none yet");
     const lenAfterFirst = msgs.length;

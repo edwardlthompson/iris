@@ -49,7 +49,11 @@ describe("Wave 6 connectors & bridges (#134–#136, #154–#156)", () => {
         }),
       )
       .mockResolvedValueOnce(json({ id: "d1" }))
-      .mockResolvedValueOnce(json({ files: [{ id: "f1", name: "Notes", mimeType: "application/vnd.google-apps.document" }] }))
+      .mockResolvedValueOnce(
+        json({
+          files: [{ id: "f1", name: "Notes", mimeType: "application/vnd.google-apps.document" }],
+        }),
+      )
       .mockResolvedValueOnce(new Response("Doc body"));
 
     const tok = await refreshGoogleAccessToken({
@@ -70,7 +74,9 @@ describe("Wave 6 connectors & bridges (#134–#136, #154–#156)", () => {
     );
     expect(retried).toBe("new");
     expect((await gmailGetMessageBody("fresh-tok", "m1", f)).body).toBe("Hello Gmail");
-    expect((await gmailCreateDraft("fresh-tok", { to: "a@b.com", subject: "S", body: "B" }, f)).id).toBe("d1");
+    expect(
+      (await gmailCreateDraft("fresh-tok", { to: "a@b.com", subject: "S", body: "B" }, f)).id,
+    ).toBe("d1");
     const files = await driveSearchFiles("fresh-tok", "Notes", 5, f);
     expect(files[0]?.id).toBe("f1");
     expect(await driveReadFileText("fresh-tok", "f1", files[0]!.mimeType, f)).toBe("Doc body");
@@ -79,8 +85,22 @@ describe("Wave 6 connectors & bridges (#134–#136, #154–#156)", () => {
   it("B-011 (#135): verifies Slack HMAC and calls channels/history/postMessage", async () => {
     const raw = '{"event":{"text":"hi"}}';
     const sig = `v0=${createHmac("sha256", "sec").update(`v0:1700:${raw}`).digest("hex")}`;
-    expect(verifySlackEventSignature({ signingSecret: "sec", timestamp: "1700", rawBody: raw, signature: sig })).toBe(true);
-    expect(verifySlackEventSignature({ signingSecret: "sec", timestamp: "1700", rawBody: raw, signature: "v0=bad" })).toBe(false);
+    expect(
+      verifySlackEventSignature({
+        signingSecret: "sec",
+        timestamp: "1700",
+        rawBody: raw,
+        signature: sig,
+      }),
+    ).toBe(true);
+    expect(
+      verifySlackEventSignature({
+        signingSecret: "sec",
+        timestamp: "1700",
+        rawBody: raw,
+        signature: "v0=bad",
+      }),
+    ).toBe(false);
 
     const f = vi
       .fn()
@@ -93,7 +113,12 @@ describe("Wave 6 connectors & bridges (#134–#136, #154–#156)", () => {
   });
 
   it("B-009 / C-005 (#136): builds dot-stuffed SMTP MIME and polls external sources", async () => {
-    const mime = buildSmtpMimePayload({ from: "a@b.com", to: "c@d.com", subject: "Sub", body: "line1\n.dot" });
+    const mime = buildSmtpMimePayload({
+      from: "a@b.com",
+      to: "c@d.com",
+      subject: "Sub",
+      body: "line1\n.dot",
+    });
     expect(mime).toContain("..dot");
     drainRoutineEvents();
     const out = await pollExternalRoutineSources({
@@ -108,13 +133,37 @@ describe("Wave 6 connectors & bridges (#134–#136, #154–#156)", () => {
   it("B-009 (#154): Microsoft Graph Outlook & Teams wiring", async () => {
     const f = vi
       .fn()
-      .mockResolvedValueOnce(json({ value: [{ id: "m1", subject: "Plan", from: { emailAddress: { address: "a@x.com" } }, bodyPreview: "p" }] }))
+      .mockResolvedValueOnce(
+        json({
+          value: [
+            {
+              id: "m1",
+              subject: "Plan",
+              from: { emailAddress: { address: "a@x.com" } },
+              bodyPreview: "p",
+            },
+          ],
+        }),
+      )
       .mockResolvedValueOnce(json({ id: "dr1" }))
-      .mockResolvedValueOnce(json({ value: [{ id: "e1", subject: "Standup", start: { dateTime: "2026-12-21" }, end: { dateTime: "2026-12-21" } }] }))
+      .mockResolvedValueOnce(
+        json({
+          value: [
+            {
+              id: "e1",
+              subject: "Standup",
+              start: { dateTime: "2026-12-21" },
+              end: { dateTime: "2026-12-21" },
+            },
+          ],
+        }),
+      )
       .mockResolvedValueOnce(json({ value: [{ id: "ch1", topic: "Eng" }] }))
       .mockResolvedValueOnce(json({ id: "msg1" }));
     expect((await outlookListMessages("tok", 5, f))[0]?.subject).toBe("Plan");
-    expect((await outlookCreateDraft("tok", { to: "b@x.com", subject: "Hi", body: "B" }, f)).id).toBe("dr1");
+    expect(
+      (await outlookCreateDraft("tok", { to: "b@x.com", subject: "Hi", body: "B" }, f)).id,
+    ).toBe("dr1");
     expect((await outlookListEvents("tok", 5, f))[0]?.subject).toBe("Standup");
     expect((await teamsListChats("tok", f))[0]?.topic).toBe("Eng");
     expect((await teamsPostChatMessage("tok", "ch1", "hello", f)).id).toBe("msg1");
@@ -123,7 +172,9 @@ describe("Wave 6 connectors & bridges (#134–#136, #154–#156)", () => {
   it("B-008 (#155): parses WhatsApp, Signal & iMessage bridge payloads", () => {
     expect(
       parseInboundChannelPayload("whatsapp", {
-        entry: [{ changes: [{ value: { messages: [{ from: "1555123", text: { body: "/status" } }] } }] }],
+        entry: [
+          { changes: [{ value: { messages: [{ from: "1555123", text: { body: "/status" } }] } }] },
+        ],
       }),
     ).toMatchObject({ channel: "whatsapp", senderId: "1555123", command: "status" });
 
@@ -143,12 +194,25 @@ describe("Wave 6 connectors & bridges (#134–#136, #154–#156)", () => {
   it("B-012 (#156): Jira, Asana, Trello & Apple Mail wiring", async () => {
     const f = vi
       .fn()
-      .mockResolvedValueOnce(json({ issues: [{ key: "IRIS-1", fields: { summary: "Fix", status: { name: "Open" } } }] }))
+      .mockResolvedValueOnce(
+        json({ issues: [{ key: "IRIS-1", fields: { summary: "Fix", status: { name: "Open" } } }] }),
+      )
       .mockResolvedValueOnce(json({ data: [{ gid: "a1", name: "Task", completed: false }] }))
-      .mockResolvedValueOnce(json([{ id: "t1", name: "Card", shortUrl: "https://trello.com/c/1" }]));
-    expect((await jiraSearchIssues({ baseUrl: "https://jira.local", email: "u", apiToken: "t", jql: "project=IRIS" }, f))[0]?.key).toBe("IRIS-1");
+      .mockResolvedValueOnce(
+        json([{ id: "t1", name: "Card", shortUrl: "https://trello.com/c/1" }]),
+      );
+    expect(
+      (
+        await jiraSearchIssues(
+          { baseUrl: "https://jira.local", email: "u", apiToken: "t", jql: "project=IRIS" },
+          f,
+        )
+      )[0]?.key,
+    ).toBe("IRIS-1");
     expect((await asanaListTasks({ token: "t", projectGid: "p1" }, f))[0]?.gid).toBe("a1");
-    expect((await trelloListCards({ apiKey: "k", token: "t", boardId: "b1" }, f))[0]?.name).toBe("Card");
+    expect((await trelloListCards({ apiKey: "k", token: "t", boardId: "b1" }, f))[0]?.name).toBe(
+      "Card",
+    );
     expect(buildAppleMailReadScript(10).command).toBe("osascript");
   });
 });

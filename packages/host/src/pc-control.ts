@@ -31,7 +31,12 @@ export function buildTileWindowsCommand(
     if (!method) {
       return {
         command: "powershell.exe",
-        args: ["-NoProfile", "-NonInteractive", "-Command", "Add-Type -AssemblyName System.Windows.Forms; 'maximize-ready'"],
+        args: [
+          "-NoProfile",
+          "-NonInteractive",
+          "-Command",
+          "Add-Type -AssemblyName System.Windows.Forms; 'maximize-ready'",
+        ],
         description: "Maximize active window (approval-gated)",
       };
     }
@@ -49,7 +54,10 @@ export function buildTileWindowsCommand(
   if (platform === "linux") {
     return {
       command: "wmctrl",
-      args: layout === "maximize" ? ["-r", ":ACTIVE:", "-b", "add,maximized_vert,maximized_horz"] : ["-l"],
+      args:
+        layout === "maximize"
+          ? ["-r", ":ACTIVE:", "-b", "add,maximized_vert,maximized_horz"]
+          : ["-l"],
       description: `Linux window action (${layout}) via wmctrl`,
     };
   }

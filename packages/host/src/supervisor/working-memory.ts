@@ -23,7 +23,9 @@ export function buildPinnedWorkingState(opts: {
       .slice(0, 12)
       .map((r) => `${r.id}[${r.status}]: ${r.text.slice(0, 72)}`)
       .join(" | ");
-    lines.push(`Checklist (${opts.checklist.length - pending.length}/${opts.checklist.length} done): ${items}`);
+    lines.push(
+      `Checklist (${opts.checklist.length - pending.length}/${opts.checklist.length} done): ${items}`,
+    );
     if (pending.length > 0) {
       lines.push(`Still pending: ${pending.map((r) => r.id).join(", ")}`);
     }

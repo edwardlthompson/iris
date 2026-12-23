@@ -2,6 +2,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import type { BotAttachment } from "../bot-threads.js";
 import { createImageService, defaultCloudImageEngines } from "../image-service.js";
+import { detectTypographyRoute } from "../image-studio-pro.js";
 import { documentFilename, newDocumentId, saveDocumentFile, type ImageKind } from "./store.js";
 
 const IMAGE_MIME: Record<ImageKind, string> = {
@@ -22,6 +23,7 @@ export type GenerateImageDeps = {
     prompt: string;
     width?: number;
     height?: number;
+    preferEngine?: string;
   }) => Promise<{ ok: true; base64: string } | { ok: false; reason: string }>;
 };
 
@@ -47,6 +49,7 @@ async function defaultGenerate(opts: {
   prompt: string;
   width?: number;
   height?: number;
+  preferEngine?: string;
 }): Promise<{ ok: true; base64: string } | { ok: false; reason: string }> {
   const svc = getOrCreateImageService();
   const replies: Array<Record<string, unknown>> = [];
@@ -58,6 +61,7 @@ async function defaultGenerate(opts: {
       engine: "auto",
       ...(opts.width ? { width: opts.width } : {}),
       ...(opts.height ? { height: opts.height } : {}),
+      ...(opts.preferEngine ? { preferEngine: opts.preferEngine } : {}),
     },
     (r) => replies.push(r),
   );
@@ -90,11 +94,14 @@ export async function runGenerateImageTool(
     typeof args.height === "number" && Number.isFinite(args.height) && args.height > 0
       ? Math.round(args.height)
       : undefined;
+  // A typography picture asks for its text engine (image-studio-pro.ts); the image service uses it when it is set up.
+  const preferEngine = detectTypographyRoute(prompt).recommendedModel ?? undefined;
   const gen = await (deps.generate ?? defaultGenerate)({
     threadId: ctx.ownerId,
     prompt,
     ...(width ? { width } : {}),
     ...(height ? { height } : {}),
+    ...(preferEngine ? { preferEngine } : {}),
   });
   if (!gen.ok) return `Could not generate image: ${gen.reason}`;
   const kind = imageKindFromBase64(gen.base64);

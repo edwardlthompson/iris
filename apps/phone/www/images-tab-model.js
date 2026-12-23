@@ -34,16 +34,11 @@ export function speedText(engineId, receipts) {
 export function engineChoices(state, receipts) {
   const engines = state?.engines || [];
   const models = state?.models || [];
-  const unrestricted = state?.unrestricted === true;
   const usable = engines.filter((e) => e.health !== "down");
   
-  // In unrestricted mode, hide censored-only engines
-  const filtered = unrestricted
-    ? usable.filter((e) => !(e.censored === true && e.uncensored !== true))
-    : usable;
   
   const rank = (e) => (e.kind === "local" ? 0 : 1);
-  const rows = [...filtered].sort((a, b) => rank(a) - rank(b) || a.id.localeCompare(b.id));
+  const rows = [...usable].sort((a, b) => rank(a) - rank(b) || a.id.localeCompare(b.id));
   
   const result = [
     { id: "auto", label: "Auto", detail: "Picks the engine for each prompt" },
@@ -58,9 +53,8 @@ export function engineChoices(state, receipts) {
     }),
   ];
   
-  // Add models, filtering censored ones in unrestricted mode
+  // Every model is listed, censored or not: the model decides what it makes.
   for (const m of models || []) {
-    if (unrestricted && m.censored) continue;
     result.push({
       id: m.id,
       label: m.label || m.id,
@@ -100,10 +94,6 @@ export function receiptLines(r) {
   ];
 }
 
-/** Unrestricted images stay blurred in the gallery until tapped. */
-export function isBlurred(receipt, revealed) {
-  return receipt.contentMode === "unrestricted" && !revealed.has(receipt.id);
-}
 
 /** A fix hint for a failure the user can act on, or null. Memory failures get the plain fix, not the engine's text. */
 export function errorHint(reason) {
@@ -249,6 +239,29 @@ export function comfyHealthLine(state, receipts) {
 export const SIZE_MIN = 256;
 export const SIZE_MAX = 2048;
 export const SIZE_STEP = 64;
+
+/** The Quality choices in the Media tab's Image settings. The empty value is the engine's own default (High on GPT Image 2). */
+export const QUALITY_CHOICES = [
+  ["", "Engine default"],
+  ["low", "Low"],
+  ["medium", "Medium"],
+  ["high", "High"],
+];
+
+/** The options for the Quality select, with the saved quality selected. No quality saved selects the engine default. */
+export function qualityOptionsHtml(saved) {
+  const current = saved || "";
+  return QUALITY_CHOICES.map(
+    ([value, label]) =>
+      `<option value="${value}"${value === current ? " selected" : ""}>${label}</option>`,
+  ).join("");
+}
+
+/** The quality to send for the select's value: a known quality, or null for the engine default. */
+export function qualityFromControl(value) {
+  const hit = QUALITY_CHOICES.find(([v]) => v !== "" && v === value);
+  return hit ? hit[0] : null;
+}
 
 /** The aspect choices. "" keeps the size as chosen; any other value overrides it (see requestedSize). */
 export const ASPECT_CHOICES = [

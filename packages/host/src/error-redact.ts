@@ -18,7 +18,10 @@ const RULES: ReadonlyArray<readonly [RegExp, string]> = [
     /(?:api[_-]?key|access[_-]?token|token|password|store[_-]?password|key[_-]?password|secret|authorization)\s*[:=]\s*\S+/gi,
     "<redacted-secret>",
   ],
-  [/\b(--?(?:ks-pass|key-pass|storepass|keypass))\s+(?:pass:|env:|file:)?\S+/gi, "$1 <redacted-secret>"],
+  [
+    /\b(--?(?:ks-pass|key-pass|storepass|keypass))\s+(?:pass:|env:|file:)?\S+/gi,
+    "$1 <redacted-secret>",
+  ],
   [/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "<redacted-email>"],
   [/C:\\Users\\[^\\]+\\/gi, "<redacted-home>"],
   [/\/(?:home|Users)\/[^/\s]+\//g, "<redacted-home>/"],

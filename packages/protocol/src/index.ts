@@ -69,6 +69,7 @@ export {
   type ImageCategory,
   type ImageBenchRow,
 } from "./image-bench.js";
+export { IMAGE_QUALITIES, ImageQualitySchema, type ImageQuality } from "./image.js";
 export {
   ProofRequirementSchema,
   ProofDecisionSchema,

@@ -139,22 +139,45 @@ describe("usage meters permanent anti-disappearance invariants (#94)", () => {
     expect(hung).toBe("recovered");
   });
 
-  it("snapshotLegs resolves fast with non-empty usage.products even when probes throw EINVAL or hang forever", async () => {
-    const t0 = Date.now();
-    const snap = await snapshotLegs({
-      probeTimeoutMs: 200,
-      probeCodex: () => {
-        throw new Error("spawn EINVAL");
-      },
-      readCli: () => new Promise(() => {}),
-      readActions: () => Promise.reject(new Error("gh offline")),
-      probeGithub: () => Promise.reject(new Error("gh auth failed")),
-      probeOllama: () => new Promise(() => {}),
-    });
-    expect(Date.now() - t0).toBeLessThan(4_000);
-    expect(Array.isArray(snap.usage.products)).toBe(true);
-    expect(snap.usage.products.length).toBeGreaterThanOrEqual(1);
-    expect(snap.usage.products.some((p) => p.id === "cursor")).toBe(true);
+  it("snapshotLegs settles within its probe caps with non-empty usage.products even when probes throw EINVAL or hang forever", async () => {
+    // The caps are timers, so this runs on a fake clock and measures how long the snapshot waits on its caps. Wall-clock
+    // time would also count a real tasklist spawn, which blocks this thread on Windows for a few hundred milliseconds
+    // before any cap can fire, so the bound would depend on how loaded the machine is.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const out: { snap?: Awaited<ReturnType<typeof snapshotLegs>>; error?: unknown } = {};
+      void snapshotLegs({
+        probeTimeoutMs: 200,
+        probeCodex: () => {
+          throw new Error("spawn EINVAL");
+        },
+        readCli: () => new Promise(() => {}),
+        readActions: () => Promise.reject(new Error("gh offline")),
+        probeGithub: () => Promise.reject(new Error("gh auth failed")),
+        probeOllama: () => new Promise(() => {}),
+      }).then(
+        (snap) => {
+          out.snap = snap;
+        },
+        (error: unknown) => {
+          out.error = error;
+        },
+      );
+      let simulatedMs = 0;
+      while (!out.snap && !out.error && simulatedMs < 10_000) {
+        await vi.advanceTimersByTimeAsync(50);
+        simulatedMs += 50;
+      }
+      expect(out.error).toBeUndefined();
+      expect(out.snap, "snapshotLegs did not settle within 10 simulated seconds").toBeDefined();
+      expect(simulatedMs).toBeLessThan(4_000);
+      const snap = out.snap!;
+      expect(Array.isArray(snap.usage.products)).toBe(true);
+      expect(snap.usage.products.length).toBeGreaterThanOrEqual(1);
+      expect(snap.usage.products.some((p) => p.id === "cursor")).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   }, 10_000);
 
   describe("control plane cold-start and crash resilience", () => {

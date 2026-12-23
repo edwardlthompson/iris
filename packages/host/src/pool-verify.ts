@@ -73,7 +73,9 @@ export function detectFastVerifyCommand(
     if (pkgDir) {
       const safeFiles = codeFiles
         .slice(0, 8)
-        .map((f) => `"${relative(pkgDir, resolve(absRoot, f)).replace(/\\/g, "/").replace(/"/g, "")}"`)
+        .map(
+          (f) => `"${relative(pkgDir, resolve(absRoot, f)).replace(/\\/g, "/").replace(/"/g, "")}"`,
+        )
         .join(" ");
       const eslint =
         existsSync(join(pkgDir, "node_modules/.bin/eslint")) ||

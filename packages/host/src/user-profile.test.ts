@@ -52,7 +52,8 @@ describe("encrypted user-profile & mirroring", () => {
       expect(readEncryptedUserProfile("kind").styleFingerprint.warmth).toBe("warm");
       expect(formatUserProfilePrompt("kind")).toContain("genuine warmth");
 
-      learnFromUserMessage("Just do it now, shut up and sync:apps damn it!", "bossy");
+      // B-006: profanity and blunt tone need an explicit opt-in, so the test says the opt-in words.
+      learnFromUserMessage("Okay to cuss. Be blunt, no fluff: do it now and sync.", "bossy");
       const b = readEncryptedUserProfile("bossy");
       expect(b.styleFingerprint.warmth).toBe("bossy_subordinate");
       expect(b.styleFingerprint.profanityAllowed).toBe(true);

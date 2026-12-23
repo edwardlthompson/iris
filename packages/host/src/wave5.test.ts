@@ -5,9 +5,13 @@ import { buildDesktopCaptureCommand, buildTileWindowsCommand } from "./pc-contro
 
 describe("Wave 5 heavy local bot tools (#128–#133)", () => {
   it("B-018 (#129): builds approval-gated window tiling & screenshot commands for Windows and Linux", () => {
-    expect(buildTileWindowsCommand("left-right", "win32")?.args.join(" ")).toContain("TileHorizontally");
+    expect(buildTileWindowsCommand("left-right", "win32")?.args.join(" ")).toContain(
+      "TileHorizontally",
+    );
     expect(buildTileWindowsCommand("maximize", "linux")?.command).toBe("wmctrl");
-    expect(buildDesktopCaptureCommand("C:\\tmp\\shot.png", "win32")?.args.join(" ")).toContain("CopyFromScreen");
+    expect(buildDesktopCaptureCommand("C:\\tmp\\shot.png", "win32")?.args.join(" ")).toContain(
+      "CopyFromScreen",
+    );
     expect(buildDesktopCaptureCommand("/tmp/shot.png", "linux")?.command).toBe("scrot");
   });
 
@@ -31,7 +35,12 @@ describe("Wave 5 heavy local bot tools (#128–#133)", () => {
   });
 
   it("B-017/B-026/B-027/B-028 (#128,#131–#133): probes all 6 local bot tools with platform install hints", () => {
-    const fakeExec = (bin: string) => (bin === "ffmpeg" ? "ffmpeg version 7.1" : (() => { throw new Error("ENOENT"); })());
+    const fakeExec = (bin: string) =>
+      bin === "ffmpeg"
+        ? "ffmpeg version 7.1"
+        : (() => {
+            throw new Error("ENOENT");
+          })();
     const res = probeLocalBotTools("win32", fakeExec as never);
     expect(res).toHaveLength(6);
     expect(res.find((t) => t.id === "ffmpeg")?.installed).toBe(true);
