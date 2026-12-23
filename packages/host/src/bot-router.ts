@@ -88,6 +88,11 @@ export function benchmarkSnapshotPath(): string | null {
   return candidates.find((p) => existsSync(p)) ?? null;
 }
 
+/** The benchmark band a model sits in, or null when the snapshot does not place it. */
+export function benchmarkBandOf(modelId: string): Tier | null {
+  return loadBenchmarkMetrics().get(canonicalModelKey(modelId))?.band ?? null;
+}
+
 function loadBenchmarkMetrics(): Map<string, BenchEntry> {
   const path = benchmarkSnapshotPath();
   if (

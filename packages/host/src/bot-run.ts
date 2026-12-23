@@ -32,7 +32,12 @@ import { isLocalModelId } from "./local-model-ref.js";
 import { explicitLockPath } from "./workspace-lock.js";
 import { listLocalReadableRepos, resolveCatalogRepo } from "./cross-repo.js";
 import { runWithEditOtherRepos, runWithRepoAccess } from "./repo-access.js";
-import { modelCandidates, VENICE_LAST_RESORT } from "./bot-run-candidates.js";
+import {
+  modelCandidates,
+  modelInEnabledTier,
+  replyReason,
+  VENICE_LAST_RESORT,
+} from "./bot-run-candidates.js";
 import {
   isProviderExhausted,
   isProviderHeld,
@@ -337,6 +342,10 @@ async function runBotTurnOnce(
   const isLocalCand = (c: string) => filterLocalModels([c]).length > 0;
   const cloudCands = rawCandidates.filter((c) => !isLocalCand(c));
   const localCands = rawCandidates.filter((c) => isLocalCand(c));
+  // The last resort is tried only when its tier is on (see modelInEnabledTier).
+  const lastResort = modelInEnabledTier(VENICE_LAST_RESORT, disabledTiers)
+    ? VENICE_LAST_RESORT
+    : undefined;
   // A scheduled run on cloud uses its one cloud path and no other model (BUILD_PLAN #27).
   const rawSteps = botSteps({
     cloudPath: opts.cloudPath?.id,
@@ -344,7 +353,7 @@ async function runBotTurnOnce(
     rungIndex: coding?.rungIndex,
     localCands,
     otherCands: [...cloudCands],
-    venice: VENICE_LAST_RESORT,
+    venice: lastResort,
   });
   const needsConnectorTools =
     bot.mode === "chat" &&
@@ -451,12 +460,15 @@ async function runBotTurnOnce(
         repoRoot: pinned?.root,
         webTools: bot.webSearch !== false,
         omitTools: prof.omitTools,
-        chatKey: opts.askedBy || opts.temporary ? undefined : `bot:${bot.id}`,
+        // A scheduled run keeps no chat: it neither reads nor writes the bot's saved chat. Its memory is the last-run
+        // summary in its prompt (bot-delta.ts). Owner chats keep their history.
+        chatKey: opts.askedBy || opts.temporary || opts.scheduled ? undefined : `bot:${bot.id}`,
         // The prompt has the persona, the profile, the memory and the recent thread around the user's text. The
         // zero-tool check read their words ("write", "update", "create") as the request, so a plain answer from a
         // bot with tools was rejected as work claimed without tools. The chat also kept all of it on every turn.
         historyPrompt: coding ? coding.sentText : opts.text,
         botMemoryId: bot.id,
+        noThreadReplay: opts.scheduled === true,
         holdForApproval: opts.holdForApproval,
         botTools,
         images: opts.images,
@@ -599,7 +611,13 @@ async function runBotTurnOnce(
       reply: {
         text: citedText,
         model: out.model,
-        why: opts.cloudPath ? opts.cloudPath.reason : picked.reason,
+        why: opts.cloudPath
+          ? opts.cloudPath.reason
+          : replyReason({
+              picked: picked.modelId,
+              pickedReason: picked.reason,
+              answered: out.model,
+            }),
         usage: out.usage,
         stopReason: out.stopReason,
         heldFor: out.heldFor,

@@ -36,7 +36,8 @@ export function botSteps(opts: {
   rungIndex?: number | undefined;
   localCands: string[];
   otherCands: string[];
-  venice: string;
+  /** The last resort, when its tier is on. Left out otherwise. */
+  venice?: string | undefined;
 }): BotStep[] {
   const pool = (cand: string): BotStep => ({ kind: "pool", cand });
   if (opts.cloudPath) return [pool(opts.cloudPath)];
@@ -49,7 +50,7 @@ export function botSteps(opts: {
       else if (m.leg === "pool") steps.push(pool(m.id.startsWith("pool:") ? m.id : `pool:${m.id}`));
     }
     for (const c of opts.localCands) steps.push(pool(c));
-    steps.push(pool(opts.venice));
+    if (opts.venice) steps.push(pool(opts.venice));
     return dedupe(steps);
   }
   return dedupe([...opts.otherCands, ...opts.localCands].map(pool));

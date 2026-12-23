@@ -392,7 +392,7 @@ export function renderBotForm(editing, ladderModels, availableSkills = [], disab
     `<label>Schedule timezone (IANA, optional)<input id="btTimezone" value="${escHtml(s?.timezone || "")}" placeholder="e.g. America/New_York"></label>` +
     `<div style="display:flex;gap:8px;flex-wrap:wrap">` +
     `<label style="flex:1;min-width:90px">Max retries<input id="btMaxRetries" type="number" min="0" max="5" value="${s?.maxRetries != null ? escHtml(String(s.maxRetries)) : "1"}"></label>` +
-    `<label style="flex:1;min-width:90px">Timeout (sec)<input id="btTimeoutSec" type="number" min="30" max="900" value="${s?.timeoutSec != null ? escHtml(String(s.timeoutSec)) : "240"}"></label>` +
+    `<label style="flex:1;min-width:90px">Timeout (sec)<input id="btTimeoutSec" type="number" min="30" max="3600" value="${s?.timeoutSec != null ? escHtml(String(s.timeoutSec)) : "240"}"></label>` +
     `<label style="flex:1;min-width:90px">Priority<select id="btPriority"><option value="normal"${!s?.priority || s?.priority === "normal" ? " selected" : ""}>Normal</option><option value="high"${s?.priority === "high" ? " selected" : ""}>High</option><option value="low"${s?.priority === "low" ? " selected" : ""}>Low</option></select></label>` +
     `</div>` +
     `<label>Notify<select id="btNotify">` +

@@ -23,6 +23,8 @@ import { createScheduleKeepAwake, type KeepAwake } from "./keep-awake.js";
 import { runWithRetryPolicy } from "./p2-schedule-ops.js";
 import { runPoolTurn } from "./pool-runtime.js";
 import { recordRunHistory } from "./schedule-nl.js";
+import { scheduledStopMessage } from "./schedule-stop.js";
+import { scheduleTimeoutSec } from "./schedule-timeout.js";
 import { recordDeadLetter } from "./triggers/webhook-server.js";
 import { explicitLockPath } from "./workspace-lock.js";
 
@@ -177,7 +179,7 @@ export async function executeSchedule(
     if (bot) {
       const result = await runWithRetryPolicy(
         sched.model || bot.model || "auto",
-        async () =>
+        async (_model, signal) =>
           runBotTurn({
             bot: { ...bot, model: sched.model || bot.model },
             text: deltaPrompt,
@@ -188,15 +190,22 @@ export async function executeSchedule(
             holdForApproval: !opts?.approveHeld,
             scheduled: true,
             cloudPath,
+            signal,
           }),
         {
           maxRetries: sched.maxRetries ?? 1,
-          timeoutMs: (sched.timeoutSec ?? 240) * 1_000,
+          timeoutMs: scheduleTimeoutSec(sched, bot) * 1_000,
         },
       );
       if (!result.ok) {
         failedTiming = result.timing;
         throw new Error(result.error);
+      }
+      // A turn that stopped at its step limit, a guard or a compaction limit still returns text. Record it as a failure.
+      const stopped = scheduledStopMessage(result.reply);
+      if (stopped) {
+        failedTiming = result.reply.timing;
+        throw new Error(stopped);
       }
       return recordOutcome(
         sched,

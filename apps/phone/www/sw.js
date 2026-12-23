@@ -1,5 +1,5 @@
 /** Shell cache plus notification taps that open the approval sheet. */
-const CACHE = "iris-shell-v337";
+const CACHE = "iris-shell-v338";
 const ASSETS = [
   "./",
   "./index.html",

@@ -632,6 +632,8 @@ export async function runPoolTurn(
     chatKey?: string | undefined;
     /** Set for a chat bot's turn: its save_memory notes go to its own file, and its prompt reads them. Repo bots leave it unset. */
     botMemoryId?: string | undefined;
+    /** A scheduled run with no saved chat does not rebuild history from the bot's thread. Its memory notes still apply. */
+    noThreadReplay?: boolean | undefined;
     newChat?: boolean | undefined;
     depth?: number | undefined;
     cwd?: string | undefined;
@@ -814,7 +816,7 @@ export async function runPoolTurn(
   }
 
   let history = opts?.chatKey ? (sessions.get(opts.chatKey) ?? []) : [];
-  if (history.length === 0 && opts?.botMemoryId) {
+  if (history.length === 0 && opts?.botMemoryId && !opts.noThreadReplay) {
     const rawEntries = readBotThread(opts.botMemoryId, 500).filter(
       (e) => (e.role === "user" || e.role === "bot") && e.text,
     );

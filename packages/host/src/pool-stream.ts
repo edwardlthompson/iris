@@ -66,6 +66,25 @@ function withPrefixCache(
 }
 const RETRY_DELAYS_MS = [1500, 4000];
 
+/**
+ * Socket errors that mean the connection dropped or never opened. The request got no answer, so sending it again is safe.
+ * ECONNREFUSED is left out on purpose: nothing is listening, and a few seconds will not change that.
+ */
+const TRANSIENT_NETWORK_CODES = new Set([
+  "ECONNRESET",
+  "EPIPE",
+  "ETIMEDOUT",
+  "UND_ERR_CONNECT_TIMEOUT",
+  "UND_ERR_SOCKET",
+]);
+
+/** True for a "fetch failed" whose socket cause is in TRANSIENT_NETWORK_CODES. */
+function isDroppedConnection(err: unknown): boolean {
+  if (!(err instanceof TypeError) || !/fetch failed/i.test(err.message)) return false;
+  const code = (err as { cause?: { code?: unknown } }).cause?.code;
+  return typeof code === "string" && TRANSIENT_NETWORK_CODES.has(code);
+}
+
 async function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
   if (signal?.aborted) throw new Error("aborted");
   await new Promise<void>((resolve, reject) => {
@@ -259,25 +278,33 @@ export async function postPoolStream(opts: {
       const payload = useCacheControl
         ? withPrefixCache(opts.messages, preparedTools)
         : { messages: opts.messages, tools: preparedTools };
-      res = await fetch(`${targetBase}/v1/chat/completions`, {
-        method: "POST",
-        signal,
-        headers: {
-          "content-type": "application/json",
-          ...(opts.key ? { authorization: `Bearer ${opts.key}` } : {}),
-        },
-        body: JSON.stringify({
-          model: targetModel,
-          messages: payload.messages,
-          stream: true,
-          ...(ref.provider === "litellm" ? { stream_options: { include_usage: true } } : {}),
-          ...(effectiveTemp !== undefined ? { temperature: effectiveTemp } : {}),
-          ...(useReasoning && opts.reasoningEffort
-            ? { reasoning_effort: opts.reasoningEffort }
-            : {}),
-          ...(opts.tools ? { tools: payload.tools } : {}),
-        }),
-      });
+      try {
+        res = await fetch(`${targetBase}/v1/chat/completions`, {
+          method: "POST",
+          signal,
+          headers: {
+            "content-type": "application/json",
+            ...(opts.key ? { authorization: `Bearer ${opts.key}` } : {}),
+          },
+          body: JSON.stringify({
+            model: targetModel,
+            messages: payload.messages,
+            stream: true,
+            ...(ref.provider === "litellm" ? { stream_options: { include_usage: true } } : {}),
+            ...(effectiveTemp !== undefined ? { temperature: effectiveTemp } : {}),
+            ...(useReasoning && opts.reasoningEffort
+              ? { reasoning_effort: opts.reasoningEffort }
+              : {}),
+            ...(opts.tools ? { tools: payload.tools } : {}),
+          }),
+        });
+      } catch (err) {
+        // The connection dropped before any reply. Send the same request again after the 5xx back-off.
+        if (!isDroppedConnection(err) || attempt === RETRY_DELAYS_MS.length) throw err;
+        clearIdle();
+        await sleepAbortable(RETRY_DELAYS_MS[attempt]!, opts.abortSignal);
+        continue;
+      }
       if (res.status === 400 && useCacheControl) {
         clearIdle();
         useCacheControl = false;

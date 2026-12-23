@@ -11,30 +11,38 @@ export interface RetryPolicy {
 /** Execute a scheduled/background model run with exponential backoff on 429/5xx + fallback cascade. */
 export async function runWithRetryPolicy<T>(
   primaryModel: string,
-  fn: (model: string) => Promise<T>,
+  fn: (model: string, signal: AbortSignal) => Promise<T>,
   policy: RetryPolicy = {},
 ): Promise<T> {
   const models = [primaryModel, ...(policy.fallbackModels || [])];
   const maxRetries = Math.max(0, policy.maxRetries ?? 2);
   const baseMs = Math.max(10, policy.baseDelayMs ?? 150);
+  const limitMs = policy.timeoutMs ?? 60_000;
   let lastErr: unknown;
   for (const model of models) {
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      // The limit stops this attempt too: its signal aborts, so a run that outlived its limit cannot
+      // keep writing while a retry starts. A plain race stopped only the wait, not the work.
+      const controller = new AbortController();
+      let timer: ReturnType<typeof setTimeout> | undefined;
       try {
         return await Promise.race([
-          fn(model),
-          new Promise<never>((_, rej) =>
-            setTimeout(
-              () => rej(new Error(`Timeout after ${policy.timeoutMs ?? 60_000}ms`)),
-              policy.timeoutMs ?? 60_000,
-            ),
-          ),
+          fn(model, controller.signal),
+          new Promise<never>((_, rej) => {
+            timer = setTimeout(() => {
+              const timedOut = new Error(`Timeout after ${limitMs}ms`);
+              controller.abort(timedOut);
+              rej(timedOut);
+            }, limitMs);
+          }),
         ]);
       } catch (err) {
         lastErr = err;
         const msg = err instanceof Error ? err.message : String(err);
         if (!/(429|500|502|503|504|rate|timeout)/i.test(msg)) break;
         if (attempt < maxRetries) await new Promise((r) => setTimeout(r, baseMs * 2 ** attempt));
+      } finally {
+        clearTimeout(timer);
       }
     }
   }

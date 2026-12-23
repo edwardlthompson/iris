@@ -2,6 +2,7 @@ import type { BotToolContext, PeerAnswer } from "./bot-peer-tools.js";
 import type { BotAttachment } from "./bot-threads.js";
 import type { IrisBot } from "./bots-schedules.js";
 import {
+  benchmarkBandOf,
   isModelSkipped,
   orderReplyModels,
   rankVeniceBotModels,
@@ -60,8 +61,36 @@ export function modelCandidates(
       isLocalModelId(id) ? canonicalLocalModelId(id) : id.startsWith("pool:") ? id : `pool:${id}`,
     )
     .find((id) => providerLive(id) && !isModelSkipped(bot.id, id, now));
-  const last = providerLive(VENICE_LAST_RESORT) ? [VENICE_LAST_RESORT] : [];
+  const lastResortOn =
+    providerLive(VENICE_LAST_RESORT) && modelInEnabledTier(VENICE_LAST_RESORT, disabled);
+  const last = lastResortOn ? [VENICE_LAST_RESORT] : [];
   return [...new Set([...top, ...spread, ...last, ...(local ? [local] : [])])];
+}
+
+/**
+ * Whether the owner's tier switches let a model be tried. With no tier switched off, every model may be tried. With one
+ * off, a model may be tried only when the benchmark snapshot places it in a tier that is still on. A model the snapshot
+ * does not place is refused, because its tier cannot be checked.
+ */
+export function modelInEnabledTier(modelId: string, disabled: readonly Tier[] = []): boolean {
+  if (!disabled.length) return true;
+  const band = benchmarkBandOf(modelId);
+  return band !== null && !disabled.includes(band);
+}
+
+/**
+ * The reason a bot reply gives. When the model the router picked is the one that answered, that is the router's reason.
+ * When another model answered, the reason names the model that answered and the router's pick, so the record never gives
+ * a model that did not answer as the reason for the answer.
+ */
+export function replyReason(opts: {
+  picked: string;
+  pickedReason: string;
+  answered: string;
+}): string {
+  const bare = (id: string) => id.replace(/^pool:/, "");
+  if (bare(opts.picked) === bare(opts.answered)) return opts.pickedReason;
+  return `Answered by ${bare(opts.answered)}; the router had picked ${bare(opts.picked)} (${opts.pickedReason}).`;
 }
 
 /** Builds tool context allowing a bot to delegate a sub-question to a peer bot. */

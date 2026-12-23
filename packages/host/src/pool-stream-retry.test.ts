@@ -29,6 +29,11 @@ async function withProxy<T>(
     }
     const status = statuses[Math.min(hits, statuses.length - 1)]!;
     hits += 1;
+    if (status === 0) {
+      // Status 0 drops the connection before any reply, as a flaky network does.
+      req.socket.destroy();
+      return;
+    }
     if (status === 200) {
       res.writeHead(200, { "content-type": "text/event-stream" });
       res.end(ANSWER);
@@ -48,6 +53,44 @@ async function withProxy<T>(
 
 const ask = (base: string) =>
   postPoolStream({ base, key: "", model: "venice/test", messages: [], tools: false });
+
+describe("a pool call retries a dropped connection", () => {
+  // A connection that drops before any reply surfaces as "fetch failed". Such a drop is a flaky network, not a bad request.
+  it("returns the answer when the retry gets through", async () => {
+    await withProxy([0, 200], async (base, hits) => {
+      const res = await ask(base);
+      expect(res.ok).toBe(true);
+      expect(res.content).toBe("hi");
+      expect(hits()).toBe(2);
+    });
+  }, 20_000);
+
+  it("gives up after two retries and surfaces the network error", async () => {
+    await withProxy([0], async (base, hits) => {
+      await expect(ask(base)).rejects.toThrow(/fetch failed/);
+      expect(hits()).toBe(3);
+    });
+  }, 20_000);
+
+  it("does not retry a refused connection, because nothing is listening to come back", async () => {
+    // Open a port and close it, so the connection is refused rather than sent to an invalid port.
+    const srv = createServer();
+    await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", () => resolve()));
+    const port = (srv.address() as { port: number }).port;
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+    const started = Date.now();
+    const err = await postPoolStream({
+      base: `http://127.0.0.1:${port}`,
+      key: "",
+      model: "venice/test",
+      messages: [],
+      tools: false,
+    }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(TypeError);
+    expect((err as { cause?: { code?: string } }).cause?.code).toBe("ECONNREFUSED");
+    expect(Date.now() - started).toBeLessThan(1_000);
+  });
+});
 
 // The LiteLLM log shows Venice answering 500 to one request and 200 to the next, so a short retry can get the answer.
 // The retries wait 1.5 s and then 4 s, which is why these two tests take a few seconds.
