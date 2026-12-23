@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 1 · LOCAL 1 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 0 · **1 open**
+**Remaining:** AGENT 2 · LOCAL 2 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 0 · **2 open**
 <!-- /remaining-tally -->
 
 **Sprint state:** [`docs/STATE.md`](docs/STATE.md) · **Decisions:** [`docs/DECISIONS.md`](docs/DECISIONS.md) · **Finished work:** [COMPLETED_TASKS.md](COMPLETED_TASKS.md) · **Product index:** [docs/PRODUCT_WORK_ORDER.md](docs/PRODUCT_WORK_ORDER.md)
@@ -42,6 +42,7 @@ Bot parity plan: [docs/specs/bot-parity-plan.md](docs/specs/bot-parity-plan.md).
 
 <!-- local-agent-lane:begin -->
 - 🔲 [AGENT][LOCAL] [P2] Smoke the Android app on Android 18 Beta 2 (API 38, build DP21.261204.009). Beta 2 is mostly fixes. Check background-service memory, main-thread MessageQueue assumptions, and share or capture intents that rely on an implicit URI grant. ([source](https://developer.android.com/about/versions/18/release-notes)) — scope: docs/NEWS_INBOX.md Blocked on device/BIOS (re-checked 2026-12-20): `8bf09993` (`CPH2655`) is still on Android 17 (API 37, `CP2A.260605.016`), `R52T10C5SEP` (`SM_T875`) is on Android 13 (API 33), and `VirtualizationFirmwareEnabled=False` prevents booting `android18-beta2.avd` until AMD SVM is enabled in BIOS.
+- 🔲 [AGENT][LOCAL] [P1] Audit CI workflows for `pull_request_target` jobs that run unmerged fork-PR code (Miasma pattern); convert to `pull_request` + approval gates where found, and rotate any CI-readable secrets as a precaution. ([source](https://thehackernews.com/2026/12/attackers-run-malicious-code-in-gemini.html)) — scope: docs/NEWS_INBOX.md
 <!-- local-agent-lane:end -->
 
 ### Cloud agent (Cursor Cloud)
@@ -63,6 +64,12 @@ Parked on purpose per [docs/DECISIONS.md](docs/DECISIONS.md) (`BL-1`–`BL-8`). 
 - ⏸ [AGENT][LOCAL] macOS desktop packaging, `caffeinate` power-inhibit, macOS Quick Capture hotkey & macOS notarization (`D-006`/`C-027`/`D-009`/`D-007` macOS, `BL-6`) — scope: apps/desktop/,packages/host/src/
 - ⏸ [AGENT][LOCAL] iOS companion app (`D-011` iOS, `BL-7` — requires macOS/Xcode + \$99/yr Apple Developer) — scope: apps/phone/
 - ⏸ [AGENT][LOCAL] Evaluate **Freefall** (FOSS voice + screen-control desktop agent, MCP stdio/HTTP, dry-run default, double-`Esc` kill switch) and **Opensky** (`saadkamal/opensky`, MIT cross-platform computer-use agent with Ollama/Whisper local mode) for optional integration into Iris as a one-stop AI hub (`BL-9`) — scope: packages/host/src/
+
+## News Bot to-dos
+
+_Finished News Bot items are archived in [COMPLETED_TASKS.md](COMPLETED_TASKS.md)._
+
+- [ ] Bump Tauri to `2.14.x` when crates.io lists it. Blocked: the newest `tauri` 2.x on crates.io is `2.13.1` (checked 2026-12-23). The removed runtime types are unused in Iris; see [docs/specs/tauri-2-14-bump-plan.md](docs/specs/tauri-2-14-bump-plan.md). — Label: [AGENT][LOCAL] · Priority: P2 · https://v2.tauri.app/release/tauri-runtime-wry/
 
 ## Synced status
 
@@ -93,12 +100,6 @@ _No UX inventory items._
 - **Feedback audit (2026-12-06):** inbox empty, no F-xxx rows. See gitignored `CODE_REVIEW.md`.
 - **Cloud Mode (Pure API):** when the PC host is unreachable, the phone, PWA and desktop keep working through cloud/API paths. Default is always Local; Cloud and Auto need confirmation. Spec: [docs/features/cloud-mode.md](docs/features/cloud-mode.md), judgment calls in [that doc](docs/features/cloud-mode.md#judgment-calls-2026-12-12). Not in that doc: the bot monthly caps in `bot-multimodel.ts` still use UTC months, as a separate ledger left for a follow-up.
 - **Image generator gaps (audit 2026-12-12):** no open rows. Rows 35 and 36 are archived.
-
-## News Bot to-dos
-
-_Finished News Bot items are archived in [COMPLETED_TASKS.md](COMPLETED_TASKS.md)._
-
-_No open News Bot items._
 
 ## Ongoing Maintenance
 

@@ -22,7 +22,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-* The phone's shell files (`app-version.js`, `boot.js` and the rest) are fetched past the browser's HTTP cache. An installed phone shows the new version after an app update, not the old one. The shell cache is now v218.
+* **Scheduled bot runs record a stop as a failure.** A run that stops (a guard stop, the step limit, or a timeout with no reply) is no longer recorded as a success. A finished reply, even one that starts with "Stopped:", and an owner's cancel are not failures.
+* **Scheduled runs do not replay the bot's chat.** A scheduled run no longer carries the bot's earlier chat messages into its prompt.
+* **The last-resort model obeys the tier switches.** The bot's last-resort Venice model (GPT-5.4 Mini, Balanced) runs only while its tier is on, so it does not run with Balanced switched off.
+* **The reply's reason names the model that answered.** When the model that answered is not the router's first pick, the reason says both.
+* **A dropped connection is retried.** A pool call whose connection drops is retried twice. A refused connection is not retried, because nothing is listening to come back.
+* **Scheduled runs keep going on read-only tools.** `list_repos`, `git_diff`, `load_skill`, `inspect_document`, `semantic_search`, `get_outline` and `find_references` no longer stop a scheduled run for approval.
+* **Longer schedule timeouts.** The phone's timeout field goes up to 3600 seconds (it was 900). A bot that reads every repo gets an hour when no timeout is set. Other schedules keep four minutes.
+* The phone's shell files (`app-version.js`, `boot.js` and the rest) are fetched past the browser's HTTP cache. An installed phone shows the new version after an app update, not the old one. The shell cache is now v338.
 * After a new build, the phone reads the tunnel address from the gist in full, instead of trusting a cached "unchanged" answer that could leave a stale tunnel route in place.
 * CI: the feature spec for bot connectors and cloud mode has the required sections, the template index lists the daily benchmarks workflow, the template-gaps block in `BUILD_PLAN.md` is in sync, and the repo-catalog test no longer depends on the OS path separator.
 

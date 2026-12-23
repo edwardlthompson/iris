@@ -484,3 +484,33 @@ Catch-up for Nov 17–18 (the daily brief did not run those mornings).
 **Tasks for the planning agent**
 - [x] Optional: bump `packageManager` and the `ci.yml` pnpm pin from pnpm 12.29.0 → 12.30.1 (patch; SHA-256-format Git deps + faster symlink resolution, no advisory). — Label: [AGENT][LOCAL] · Priority: P3 · https://github.com/pnpm/pnpm/releases/tag/v12.30.1
   Outcome: Done 2026-12-22. `packageManager` and the `ci.yml` pin are 12.30.1, and `pnpm-lock.yaml` was regenerated with pnpm 12.30.1. Gate results are in COMPLETED_TASKS.md under News Bot to-dos (2026-12-22).
+
+## 2026-12-23
+
+**Security & stack updates**
+- pnpm [GHSA-288g-9q44-phgg](https://github.com/advisories/GHSA-288g-9q44-phgg) (high, CVSS 7.4, 22 December 2026): environment secrets can be exfiltrated through env-placeholder expansion in the `userAgent` setting read from an untrusted `pnpm-workspace.yaml`. Affects `>= 10.7.0 < 10.34.10` and `>= 11.0.0 < 11.28.0`; fixed in `10.34.10`, `11.28.0`, and `12.7.0`. **Clearance:** this repo runs `packageManager: pnpm@12.30.1`, which is above the `12.7.0` fix line. No action needed.
+- Tauri [v2.14.0](https://v2.tauri.app/release/tauri-runtime-wry/) (12 December 2026) is breaking for `tauri-runtime-wry`. The Wry runtime now dispatches webview, application, and event-loop-target operations through main-thread closures, removing the public `WebviewMessage`, `ApplicationMessage`, and `EventLoopWindowTargetMessage` enums plus the `Message::Webview` / `Message::Application` / `Message::EventLoopWindowTarget` variants, and adding `Message::TaskWithEventLoop`. This repo pins `tauri = "2.13.1"` and `tauri-build = "2.8.1"` in `apps/desktop/src-tauri/Cargo.toml`.
+- Gradle 9.9.5 is not released. Only a `gradle-9.9.5-20261223060207` snapshot exists and the 9.9.5 pull requests are still queued, so the released target on that line remains 9.9.4 (10 December 2026).
+- `@vitejs/plugin-legacy` [GHSA-5wmx-27c](https://github.com/vitejs/vite/security/advisories/) (moderate, CVSS 6.1, fixed in `8.2.7`): DOM clobbering of the injected loader enables XSS or blocks app load. **Clearance:** no `@vitejs/plugin-legacy` usage anywhere in this repo.
+
+**Product, competitor & hardware inspiration**
+- None verified new this window. Android 18 Beta 2 and the Obsidian 1.16.2 items were already logged on 2026-12-22.
+
+**Tasks for the planning agent**
+- [x] Audit `apps/desktop/src-tauri` for pattern matches on `WebviewMessage`, `ApplicationMessage`, `EventLoopWindowTargetMessage`, and the removed `Message::*` variants before taking Tauri `2.14.x`; then plan the `2.13.1` to `2.14.x` bump. Label: [AGENT][LOCAL] Priority: P2 https://v2.tauri.app/release/tauri-runtime-wry/ (done 2026-12-23: plan in docs/specs/tauri-2-14-bump-plan.md; the bump stays open in BUILD_PLAN.md)
+
+### 2026-12-23 (second run)
+
+**Security & stack updates**
+
+- GitHub Actions advisory [GHSA-r4rr-x8p7-qv2x](https://github.com/github/codeql-action/security/advisories/GHSA-r4rr-x8p7-qv2x) (14 December 2026, High): vulnerable `github/codeql-action` releases (< 3.39.7 / < 4.39.7) can leak `registries` and `external-repository-token` credentials into later job steps, debug artifacts, and the Actions cache (restorable by fork PRs). Fixed in `4.39.7` / `3.39.7` with CodeQL CLI `2.27.7`. Floating `@v3`/`@v4` tags resolve to the patched release, but SHA pinning is deterministic. Related: the [Miasma campaign](https://thehackernews.com/2026/12/attackers-run-malicious-code-in-gemini.html) (21 December 2026) ran attacker code in unmerged fork PRs of Gemini CLI, tRPC, and others via `pull_request_target` builds and exfiltrated secrets as public workflow artifacts — treat CI-readable secrets as potentially exposed and audit `pull_request_target` usage.
+- Node.js [26.15.1](https://nodejs.org/en/blog/release) LTS (17 December 2026) fixes the critical V8 `JSON.parse` corruption CVE-2026-143945 affecting all Node 26 releases through 26.15.0; Node 22 and 24 lines are not affected.
+
+**Product, competitor & hardware inspiration**
+
+- Obsidian [1.16.2 desktop + mobile](https://obsidian.md/changelog/2026-12-22-desktop-v1.16.2/) (22 December 2026): searchable file menus, command pinning with hotkey jump, and one-tap Android widgets for quick note capture — a clean pattern for any note- or list-heavy app.
+
+**Tasks for the planning agent**
+
+- [x] Pin `github/codeql-action` to a specific patched release (`@4.39.7` / `@3.39.7` or a commit SHA) instead of a floating tag, closing GHSA-r4rr-x8p7-qv2x deterministically. Label: [AGENT][LOCAL] · Priority: P1 · https://github.com/github/codeql-action/security/advisories/GHSA-r4rr-x8p7-qv2x — Done 2026-12-21 in commit 82faba5; this run logged it again.
+- [ ] Audit CI workflows for `pull_request_target` jobs that run unmerged fork-PR code (Miasma pattern); convert to `pull_request` + approval gates where found, and rotate any CI-readable secrets as a precaution. Label: [AGENT][LOCAL] · Priority: P1 · https://thehackernews.com/2026/12/attackers-run-malicious-code-in-gemini.html

@@ -2,6 +2,10 @@
 
 > Archive of finished BUILD_PLAN items.
 
+## News Bot to-dos (2026-12-23)
+
+- ✅ [AGENT][LOCAL] [P2] Audit `apps/desktop/src-tauri` for the removed Tauri runtime types, and plan the `2.13.1` → `2.14.x` bump. Result: no file under `apps/desktop/src-tauri` names `WebviewMessage`, `ApplicationMessage`, `EventLoopWindowTargetMessage`, `Message::Webview`, `Message::Application` or `Message::EventLoopWindowTarget`; the only hits are dependency lines. `Cargo.lock` already resolves `tauri-runtime-wry` 2.14.0 through `tauri` 2.13.1. The plan is in `docs/specs/tauri-2-14-bump-plan.md`. The bump itself is not done: crates.io's newest `tauri` 2.x is 2.13.1 (checked 2026-12-23), so it stays an open row under News Bot to-dos in BUILD_PLAN.md. — source: `docs/NEWS_INBOX.md`
+
 ## News Bot Security Pin (2026-12-21)
 
 - ✅ [AGENT][LOCAL] [P1] Pinned `github/codeql-action` `@v4` → `@v4.39.7` across `.github/workflows/codeql.yml` (`init` ×2, `analyze`) and `.github/workflows/scorecard.yml` (`upload-sarif`) to close `GHSA-r4rr-x8p7-qv2x` (High: registry/external-repo tokens exposed via job steps, debug artifacts, and the Actions cache). Verified tag `refs/tags/v4.39.7` on GitHub and `bash scripts/check-workflow-action-ref-format.sh`. — source: `docs/NEWS_INBOX.md`
