@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
 ## [1.0.0](https://github.com/edwardlthompson/iris/compare/v1.5.4...v1.0.0) (2026-12-23)
 
 
@@ -246,8 +248,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * **host:** cache Antigravity brain directory scan for 5s ([729c088](https://github.com/edwardlthompson/iris/commit/729c08880d2025b387d77561a341c861ac03158a))
 * **host:** fast-path file reads and cache 8787 static assets ([98e635d](https://github.com/edwardlthompson/iris/commit/98e635dde29dc128f28db411cb900e3a0d63f906))
 * **host:** run 8787 UI server in worker thread and cache source scans ([6ef64e2](https://github.com/edwardlthompson/iris/commit/6ef64e284511c205a443c4adab2d1318e817f481))
-
-## [Unreleased]
 
 ## [1.5.4](https://github.com/edwardlthompson/iris/compare/v1.5.3...v1.5.4) (2026-12-23)
 
