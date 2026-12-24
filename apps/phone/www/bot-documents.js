@@ -1,3 +1,5 @@
+import { exportFileName } from "./export-file-name.js";
+
 /** A short size for a document chip: "812 B", "14 KB", "2.1 MB". */
 export function formatBytes(n) {
   if (!Number.isFinite(n) || n < 0) return "";
@@ -13,10 +15,11 @@ export function formatBytes(n) {
  * - Desktop browser: tries showSaveFilePicker (if gesture-valid) or Blob <a download>.
  */
 export async function saveBotDocument(
-  { filename, mime, base64 },
+  { filename: rawName, mime, base64 },
   win = globalThis,
   opts = {},
 ) {
+  const filename = exportFileName(rawName);
   const nativeSave = win.Capacitor?.Plugins?.IrisLink?.saveDocument;
   if (typeof nativeSave === "function") {
     const res = await nativeSave({ filename, mime, base64 });

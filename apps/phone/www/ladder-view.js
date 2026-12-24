@@ -1,6 +1,7 @@
 // The frontier ladder overlay (Sprint 28, row 35): every card from the ladder page on one full-screen chart.
 // Opened from Settings. Android Back closes it first, then the sheet or the app as before (window.irisBack).
 // The logic is in ladder-model.js; this file only draws it.
+import { exportFileName } from "./export-file-name.js";
 import {
   byScore,
   detailLines,
@@ -816,7 +817,8 @@ export function createLadder({
   }
 
   /** Saves a finished PNG canvas: the Android folder picker, the Tauri Save As dialog, or a browser download. */
-  function savePng(canvas, fileName) {
+  function savePng(canvas, rawName) {
+    const fileName = exportFileName(rawName);
     canvas.toBlob(async (blob) => {
       if (!blob) return;
       const detail = root?.querySelector("#lDetail");

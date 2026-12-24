@@ -1,4 +1,5 @@
 /** Mirror Cursor editor tabs into the Files strip + search. */
+import { exportFileName } from "./export-file-name.js";
 import { sortAlpha } from "./list-sort.js";
 import { withScrollKept } from "./files-live.js";
 
@@ -181,7 +182,7 @@ async function exportChartPng(file) {
   const text = String(file?.text || "");
   const svg = text.match(/<svg[\s\S]*?<\/svg>/)?.[0];
   if (!svg) return;
-  const name = "iris-model-ladder.png";
+  const name = exportFileName("iris-model-ladder.png");
   let handle = null;
   if (window.showSaveFilePicker) {
     try {

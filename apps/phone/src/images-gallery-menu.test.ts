@@ -137,7 +137,13 @@ describe("saveGalleryImage", () => {
     expect(
       await saveGalleryImage(DOC, win, { onHostSave: (doc: unknown) => hostSaves.push(doc) }),
     ).toBe("saved");
-    expect(hostSaves).toEqual([{ filename: "fox.png", mime: "image/png", base64: "QUJD" }]);
+    expect(hostSaves).toEqual([
+      {
+        filename: expect.stringMatching(/^fox-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.png$/),
+        mime: "image/png",
+        base64: "QUJD",
+      },
+    ]);
   });
 
   it("uses showSaveFilePicker on Desktop when available", async () => {
@@ -178,7 +184,8 @@ describe("saveGalleryImage", () => {
       },
     };
     expect(await saveGalleryImage(DOC, win)).toBe("downloaded");
-    expect(clicks).toEqual(["fox.png"]);
+    expect(clicks).toHaveLength(1);
+    expect(clicks[0]).toMatch(/^fox-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.png$/);
   });
 });
 

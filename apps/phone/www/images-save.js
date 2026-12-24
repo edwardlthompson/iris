@@ -1,3 +1,5 @@
+import { exportFileName } from "./export-file-name.js";
+
 /**
  * Saves a gallery PNG via Android ACTION_CREATE_DOCUMENT, Chromium Save As, or a download link.
  * Mirrors ladder-view / bot-documents so Desktop and Android both get a folder/file picker.
@@ -15,7 +17,7 @@ function detectImageFormat(base64, fallbackName) {
 
 export async function saveGalleryImage({ filename, base64 }, win = globalThis, opts = {}) {
   const fmt = detectImageFormat(base64, filename);
-  const resolvedName = String(filename || `iris.${fmt.ext}`).replace(/\.(png|jpe?g|webp)$/i, `.${fmt.ext}`);
+  const resolvedName = exportFileName(String(filename || `iris.${fmt.ext}`).replace(/\.(png|jpe?g|webp)$/i, `.${fmt.ext}`));
   const nativeSave = win.Capacitor?.Plugins?.IrisLink?.saveImage;
   if (typeof nativeSave === "function") {
     const res = await nativeSave({ filename: resolvedName, base64 });

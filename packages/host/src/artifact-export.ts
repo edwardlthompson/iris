@@ -1,7 +1,8 @@
 import { spawn } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { exportFileName, uniqueExportName } from "./export-names.js";
 import { renderDocument } from "./documents/render.js";
 import type { Block } from "./documents/spec-blocks.js";
 
@@ -63,8 +64,11 @@ export async function exportReplyArtifact(opts: {
   const fmt = opts.format;
   const safeBase =
     (opts.title || "iris-export").replace(/[^a-z0-9_-]+/gi, "-").slice(0, 48) || "iris-export";
-  const fileName = `${safeBase}.${fmt}`;
-  const outPath = join(exportsDir(), `${Date.now()}-${fileName}`);
+  const dir = exportsDir();
+  const fileName = uniqueExportName(exportFileName(`${safeBase}.${fmt}`), (n) =>
+    existsSync(join(dir, n)),
+  );
+  const outPath = join(dir, fileName);
   const content = String(opts.content || "");
 
   if (fmt === "csv") {

@@ -109,7 +109,7 @@ export function openBotFileViewer(file, { onSave = null, doc = document } = {}) 
           `<div class="bfRich" style="text-align:center;padding:24px">` +
           `<p><strong>${esc(file.filename)}</strong> (${sizeLabel(file.bytes)})</p>` +
           `<p class="hint">Inline PDF previews are restricted in Android WebView.</p>` +
-          `<a class="opt" href="${src}" download="${esc(file.filename)}" style="display:inline-block;margin-top:8px;text-decoration:none">⬇ Download / Open PDF</a>` +
+          `<a class="opt" href="${src}" data-export-name="${esc(file.filename)}" style="display:inline-block;margin-top:8px;text-decoration:none">⬇ Download / Open PDF</a>` +
           `</div>`
         );
       }
