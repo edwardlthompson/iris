@@ -1,8 +1,10 @@
 import { execFile, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { access, mkdir, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { readVeniceKey } from "./venice-key.js";
 
@@ -12,17 +14,57 @@ export const VENICE_MODELS_URL = "https://api.venice.ai/api/v1/models";
 
 /**
  * Models Venice has retired. A saved list can still hold them from before the retirement, so they are dropped
- * before the pool uses any list. The daily benchmark job reports the same ids as retired when Venice stops listing them.
+ * before the pool uses any list. The daily Venice check also records the ids it sees Venice stop listing
+ * (persistedRetiredVeniceIds), so a later retirement is dropped without a code change.
  */
 export const VENICE_RETIRED_MODELS: readonly { id: string; retiredOn: string }[] = [
   { id: "minimax-m2-5", retiredOn: "2026-12-03" },
+  // Venice stopped listing it. retiredOn is the day Iris's saved list dropped it (commit df7bb28), not Venice's own end date.
+  { id: "z-ai-glm-5-turbo", retiredOn: "2026-12-19" },
 ];
 
 const RETIRED_VENICE_IDS = new Set(VENICE_RETIRED_MODELS.map((m) => m.id));
 
-/** The list without the models Venice has retired. Order is kept. */
-export function dropRetiredVeniceModels(ids: readonly string[]): string[] {
-  return ids.filter((id) => !RETIRED_VENICE_IDS.has(id));
+/** The worker list the daily Venice check keeps in the repo's phone assets (scripts/refresh-benchmarks.mjs). */
+const WORKER_LIST_PATH = fileURLToPath(
+  new URL("../../../apps/phone/www/venice-models.json", import.meta.url),
+);
+
+/**
+ * The ids the daily Venice check recorded as retired (its `retiredModels`). Empty when the file is missing or damaged,
+ * so a packaged build still drops the built-in list.
+ */
+export function persistedRetiredVeniceIds(path: string = WORKER_LIST_PATH): string[] {
+  try {
+    const parsed = JSON.parse(readFileSync(path, "utf8")) as { retiredModels?: unknown };
+    if (!Array.isArray(parsed.retiredModels)) return [];
+    return parsed.retiredModels
+      .map((r) => (r && typeof r === "object" ? (r as { id?: unknown }).id : undefined))
+      .filter((id): id is string => typeof id === "string" && id.length > 0);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * The recorded retirements that today's live Venice list does not show. A record kept from an earlier day yields to a
+ * live listing, so a model Venice briefly left off its list stays in the pool once it is listed again.
+ */
+export function recordedRetiredNotLive(
+  recorded: readonly string[],
+  live: readonly string[],
+): string[] {
+  const listed = new Set(live);
+  return recorded.filter((id) => !listed.has(id));
+}
+
+/** The list without the models Venice has retired: the built-in list plus any extra ids. Order is kept. */
+export function dropRetiredVeniceModels(
+  ids: readonly string[],
+  extraRetired: readonly string[] = [],
+): string[] {
+  const retired = new Set([...RETIRED_VENICE_IDS, ...extraRetired]);
+  return ids.filter((id) => !retired.has(id));
 }
 
 export const FEATURED_LINKS = {

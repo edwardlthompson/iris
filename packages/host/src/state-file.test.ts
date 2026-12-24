@@ -239,6 +239,8 @@ const NOT_STATE_READS: Record<string, string> = {
     "readLog reads the last turns of the chat log for a prompt and is read-only. The log is rotated by a read that throws on failure.",
   "venice-models-cache.ts":
     "A cache of the Venice model list. rememberVeniceModels saves the list it is given; a damaged cache reads as none, and the next fetch replaces it.",
+  "venice-featured.ts":
+    "persistedRetiredVeniceIds only reads the worker list that the daily Venice check writes (venice-models.json). The file's writes are the LiteLLM and OpenCode configs, rebuilt from the lists on each save, so an unreadable worker list leaves the built-in retired list in place and erases nothing.",
 };
 
 /** The modules in which an empty read sits beside a write (see NOT_STATE_READS). */

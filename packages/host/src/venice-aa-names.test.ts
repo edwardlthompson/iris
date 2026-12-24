@@ -1,6 +1,23 @@
-import { describe, expect, it } from "vitest";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { resetAaTableCache } from "./aa-table.js";
 import { canonicalModelKey } from "./benchmark-ladder.js";
 import { aaPriceOf, aaStaticScoreOf } from "./aa-tier.js";
+
+// The AA prices and scores below come from a frozen copy of the snapshot's coding rows, so the daily refresh cannot
+// move them. The live file is read only by the app.
+const FROZEN_AA = fileURLToPath(new URL("../fixtures/aa-coding-snapshot.json", import.meta.url));
+let savedSnapshotEnv: string | undefined;
+beforeAll(() => {
+  savedSnapshotEnv = process.env.IRIS_LADDER_SNAPSHOT;
+  process.env.IRIS_LADDER_SNAPSHOT = FROZEN_AA;
+  resetAaTableCache();
+});
+afterAll(() => {
+  if (savedSnapshotEnv === undefined) delete process.env.IRIS_LADDER_SNAPSHOT;
+  else process.env.IRIS_LADDER_SNAPSHOT = savedSnapshotEnv;
+  resetAaTableCache();
+});
 
 // Venice writes its ids with hyphens and a vendor prefix ("z-ai-glm-5-3"); AA writes names with spaces and a colon
 // ("Z.ai: GLM 5.3"). These pairs are the same model, so they must resolve to one key.

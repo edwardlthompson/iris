@@ -1,4 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import { resetAaTableCache } from "./aa-table.js";
 import {
   buildLadderPlan,
   COMPLICATION_TITLES,
@@ -11,6 +15,38 @@ import {
 import type { LadderModel } from "./model-ladder.js";
 import { ladderInventory } from "./model-ladder.js";
 import { canonicalModelKey, type AaCategoryLadders } from "./benchmark-ladder.js";
+
+// The rungs below are locked to the 10 Dec 2026 prices. They are written to a fixture before anything is computed from
+// the AA table, since the live snapshot moves daily: a test that read it would go red at every refresh. This runs at
+// load, not in a hook, because one describe block computes its rungs while the file is collected.
+const rungFixtureDir = mkdtempSync(path.join(tmpdir(), "iris-ladder-plan-"));
+const rungSnapshotEnvBefore = process.env.IRIS_LADDER_SNAPSHOT;
+const rungSnapshotFile = path.join(rungFixtureDir, "ladder-snapshot.json");
+writeFileSync(
+  rungSnapshotFile,
+  JSON.stringify({
+    savedAt: Date.now(),
+    aaCoding: [
+      { name: "Step 3.5 Flash", cost: 0.3, score: 32.6 },
+      { name: "Gemma 4 31B", cost: 0.34, score: 33.3 },
+      { name: "Qwen 3.6 Plus", cost: 1.95, score: 43.9 },
+      { name: "GPT-6.1 Terra", cost: 5, score: 48.8 },
+      { name: "Claude Sonnet 5.5", cost: 10, score: 52.8 },
+      { name: "Gemini 4 Neon", cost: 15, score: 54 },
+      { name: "GPT-6.2 Astra", cost: 40, score: 54.8 },
+    ],
+  }),
+  "utf8",
+);
+process.env.IRIS_LADDER_SNAPSHOT = rungSnapshotFile;
+resetAaTableCache();
+
+afterAll(() => {
+  if (rungSnapshotEnvBefore === undefined) delete process.env.IRIS_LADDER_SNAPSHOT;
+  else process.env.IRIS_LADDER_SNAPSHOT = rungSnapshotEnvBefore;
+  resetAaTableCache();
+  rmSync(rungFixtureDir, { recursive: true, force: true });
+});
 
 const QUOTA = {
   cursorLeft: 100,

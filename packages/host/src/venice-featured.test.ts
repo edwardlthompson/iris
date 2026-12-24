@@ -1,9 +1,14 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   WHY_FEATURED_HINTS,
   buildLiteLlmVeniceConfig,
   buildOpenCodeLiteLlmConfig,
   dropRetiredVeniceModels,
+  persistedRetiredVeniceIds,
+  recordedRetiredNotLive,
   validateVeniceApiKey,
 } from "./venice-featured.js";
 
@@ -18,6 +23,37 @@ describe("retired Venice models", () => {
   it("leaves a list with no retired model unchanged", () => {
     const ids = ["minimax-m4", "claude-opus-5-5"];
     expect(dropRetiredVeniceModels(ids)).toEqual(ids);
+  });
+
+  it("drops z-ai-glm-5-turbo, which Venice retired", () => {
+    expect(dropRetiredVeniceModels(["z-ai-glm-5-turbo", "z-ai-glm-5-3"])).toEqual(["z-ai-glm-5-3"]);
+  });
+
+  it("also drops the ids the daily Venice check recorded as retired", () => {
+    expect(dropRetiredVeniceModels(["qwen-x", "minimax-m4"], ["qwen-x"])).toEqual(["minimax-m4"]);
+  });
+
+  it("reads the ids the daily check recorded, and none when there is no record", () => {
+    const dir = mkdtempSync(join(tmpdir(), "iris-retired-"));
+    const file = join(dir, "venice-models.json");
+    writeFileSync(
+      file,
+      JSON.stringify({
+        models: ["minimax-m4"],
+        retiredModels: [{ id: "qwen-x", retiredOn: "2026-12-23" }],
+      }),
+      "utf8",
+    );
+    expect(persistedRetiredVeniceIds(file)).toEqual(["qwen-x"]);
+    expect(persistedRetiredVeniceIds(join(dir, "missing.json"))).toEqual([]);
+  });
+
+  it("a recorded retirement that Venice lists again today is not dropped", () => {
+    expect(recordedRetiredNotLive(["qwen-x", "old-y"], ["qwen-x", "qwen-z"])).toEqual(["old-y"]);
+  });
+
+  it("with no live list, every recorded retirement still applies", () => {
+    expect(recordedRetiredNotLive(["qwen-x"], [])).toEqual(["qwen-x"]);
   });
 });
 

@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { resetAaTableCache } from "./aa-table.js";
 import {
   findBetterLocalModelUpgrade,
   listFeasibleLocalModels,
@@ -8,6 +10,21 @@ import {
 import { ladderInventory } from "./model-ladder.js";
 import { buildLadderPlan } from "./ladder-plan.js";
 import type { HardwareReport } from "./image-hardware.js";
+
+// The AA scores and prices below come from a frozen copy of the snapshot's coding rows, so the daily refresh cannot
+// move them. The live file is read only by the app.
+const FROZEN_AA = fileURLToPath(new URL("../fixtures/aa-coding-snapshot.json", import.meta.url));
+let savedSnapshotEnv: string | undefined;
+beforeAll(() => {
+  savedSnapshotEnv = process.env.IRIS_LADDER_SNAPSHOT;
+  process.env.IRIS_LADDER_SNAPSHOT = FROZEN_AA;
+  resetAaTableCache();
+});
+afterAll(() => {
+  if (savedSnapshotEnv === undefined) delete process.env.IRIS_LADDER_SNAPSHOT;
+  else process.env.IRIS_LADDER_SNAPSHOT = savedSnapshotEnv;
+  resetAaTableCache();
+});
 
 const hw = (over: Partial<HardwareReport> & { free?: number; total?: number }): HardwareReport => {
   const { free, total, ...rest } = over;

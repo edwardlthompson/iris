@@ -4,7 +4,8 @@
  * Checks apps/phone/www/ladder-snapshot.json; if missing or older than 24h (or --force), downloads the LLMBenchmark.ai
  * export once and writes the snapshot: every category's cards and its chart geometry (see ladder-build.js). The phone
  * reads that file and never downloads the export itself.
- * Scheduled daily by .github/workflows/benchmarks-daily.yml, and run at host startup and every 24h by packages/host.
+ * Run at host startup and hourly by packages/host. The job skips itself while the snapshot is under 24h old, so a failed
+ * download is retried within the hour. No pull request is opened: the host's copy is the one the router reads.
  */
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -63,6 +64,18 @@ export function reconcileVeniceModels(previous, live) {
   };
 }
 
+/**
+ * The record of ids Venice stopped listing: each with the day it was first seen missing. An id stays on the record until
+ * Venice lists it again. The run's `retired` list shows only what changed in that run, so it cannot keep the record.
+ */
+export function mergeRetiredModels(previousRecord, newlyRetired, liveIds, dayIso) {
+  const live = new Set(liveIds);
+  const kept = previousRecord.filter((r) => typeof r?.id === "string" && !live.has(r.id));
+  const known = new Set(kept.map((r) => r.id));
+  const added = newlyRetired.filter((id) => !known.has(id)).map((id) => ({ id, retiredOn: dayIso }));
+  return [...kept, ...added];
+}
+
 /** Reads Venice's live model list and rewrites the worker list file. Throws when Venice cannot be read. */
 export async function refreshVeniceList({
   fetchImpl = fetch,
@@ -70,22 +83,31 @@ export async function refreshVeniceList({
   now = Date.now,
 } = {}) {
   let previous = [];
+  let previousRecord = [];
   try {
-    previous = JSON.parse(readFileSync(path, "utf8")).models ?? [];
+    const saved = JSON.parse(readFileSync(path, "utf8"));
+    previous = saved.models ?? [];
+    previousRecord = Array.isArray(saved.retiredModels) ? saved.retiredModels : [];
   } catch {
     previous = [];
+    previousRecord = [];
   }
   const res = await fetchImpl(VENICE_MODELS_URL, { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
   if (!res.ok) throw new Error(`Venice model list HTTP ${res.status}`);
   const body = await res.json();
   const live = Array.isArray(body?.data) ? body.data.map((m) => String(m?.id ?? "")) : [];
   const result = reconcileVeniceModels(previous, live);
+  const liveIds = live.filter(Boolean);
+  const dayIso = new Date(now()).toISOString().slice(0, 10);
+  // An empty answer is an outage, not a list of retirements, so the record is kept as it was.
+  const retiredModels =
+    liveIds.length > 0 ? mergeRetiredModels(previousRecord, result.retired, liveIds, dayIso) : previousRecord;
   writeFileSync(
     path,
-    `${JSON.stringify({ savedAt: now(), ...result }, null, 2)}\n`,
+    `${JSON.stringify({ savedAt: now(), ...result, retiredModels }, null, 2)}\n`,
     "utf8",
   );
-  return result;
+  return { ...result, retiredModels };
 }
 
 if (import.meta.url === `file://${process.argv[1].replace(/\\/g, "/")}` || process.argv[1]?.endsWith("refresh-benchmarks.mjs")) {
@@ -94,13 +116,30 @@ if (import.meta.url === `file://${process.argv[1].replace(/\\/g, "/")}` || proce
       console.error("Benchmark refresh failed:", err);
       process.exit(1);
     })
-    .then(() =>
-      refreshVeniceList().then(
+    .then(() => {
+      // The Venice list is due once a day, so an hourly run does not rewrite it between days.
+      if (!force && !veniceListIsDue(veniceSavedAt())) return undefined;
+      return refreshVeniceList().then(
         (r) =>
           console.log(
-            `Venice worker list: ${r.models.length} models, added ${r.added.length}, retired ${r.retired.length}.`,
+            `Venice worker list: ${r.models.length} models, added ${r.added.length}, retired ${r.retired.length}, on the retired record ${r.retiredModels.length}.`,
           ),
         (err) => console.error(`Venice worker list not refreshed; keeping the old list: ${err.message}`),
-      ),
-    );
+      );
+    });
+}
+
+/** The Venice list is due once a day: an hourly run does not rewrite it between days. */
+export function veniceListIsDue(savedAt, now = Date.now()) {
+  return typeof savedAt !== "number" || now - savedAt >= MAX_AGE_MS;
+}
+
+/** The savedAt of the Venice list on disk, or undefined when there is none yet. */
+function veniceSavedAt(path = VENICE_LIST_PATH) {
+  try {
+    const saved = JSON.parse(readFileSync(path, "utf8"));
+    return typeof saved.savedAt === "number" ? saved.savedAt : undefined;
+  } catch {
+    return undefined;
+  }
 }

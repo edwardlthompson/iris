@@ -1,5 +1,5 @@
-import { AA_CODING_MODELS } from "./aa-prices.js";
 import { canonicalModelKey } from "./benchmark-ladder.js";
+import { aaTableState, type AaRow } from "./aa-table.js";
 
 /** The four routing tiers, cheapest first in the names: free, savings, balanced, expensive. */
 export type AaTier = "expensive" | "balanced" | "savings" | "free";
@@ -27,13 +27,18 @@ const NAME_TIER: ReadonlyArray<[RegExp, AaTier]> = [
   [/opus|fable|ultra|pro|max|astra|terra/i, "balanced"],
 ];
 
+/** The AA row for a canonical key, from the snapshot the daily job keeps current. */
+function aaEntry(key: string): AaRow | undefined {
+  return aaTableState().table.get(key);
+}
+
 /**
  * The price lookup key: the canonical name. A trailing effort word is dropped only when the full name is not an AA
  * model, so "Opus 5.5 High" finds "Opus 5.5" while "Qwen 3.8 Max" keeps its own key.
  */
 function priceKey(text: string): string {
   const full = canonicalModelKey(text);
-  if (AA_CODING_MODELS[full]) return full;
+  if (aaEntry(full)) return full;
   return full.replace(/ (minimal|low|medium|high|xhigh|max)$/, "");
 }
 
@@ -41,7 +46,7 @@ function priceKey(text: string): string {
 export function aaPriceOf(model: { id: string; label: string }): number | undefined {
   if (model.id.startsWith("ollama:")) return 0;
   for (const text of [model.label, model.id]) {
-    const hit = AA_CODING_MODELS[priceKey(text)];
+    const hit = aaEntry(priceKey(text));
     if (hit) return hit.price;
   }
   return undefined;
@@ -50,8 +55,8 @@ export function aaPriceOf(model: { id: string; label: string }): number | undefi
 /** The static AA coding score for a model, or undefined when AA does not list it. The live ladder takes precedence. */
 export function aaStaticScoreOf(model: { id: string; label: string }): number | undefined {
   for (const text of [model.label, model.id]) {
-    const hit = AA_CODING_MODELS[priceKey(text)];
-    if (hit) return hit.score;
+    const hit = aaEntry(priceKey(text));
+    if (hit) return hit.score ?? undefined;
   }
   return undefined;
 }

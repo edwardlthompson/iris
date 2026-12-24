@@ -10,7 +10,8 @@ import { configureHoldFile } from "./credit-memory.js";
 import { installProcessErrorLog } from "./error-log.js";
 import { createLogger } from "./logger.js";
 import { startLegUsageRefresh } from "./legs.js";
-import { benchmarkRefreshScript, irisRepoRoot } from "./benchmark-refresh.js";
+import { BENCHMARK_CHECK_INTERVAL_MS, benchmarkRefreshScript, irisRepoRoot } from "./benchmark-refresh.js";
+import { aaTableIsStale } from "./aa-table.js";
 import { listTransportRungs, startHostRuntime } from "./runtime.js";
 import { hostUsage, wantsHelp } from "./cli-args.js";
 import { irisHome } from "./iris-home.js";
@@ -87,9 +88,9 @@ async function main(): Promise<void> {
   console.log("Ctrl+C to stop.");
   console.log("");
 
-  // Daily 24h benchmark freshness check: runs at startup and every 24h. The job skips itself while the snapshot is
-  // under 24 hours old. Its path comes from this package, not the folder the host was started in, and a failure is
-  // logged rather than dropped.
+  // Benchmark freshness check: runs at startup and every hour. The job skips itself while the snapshot is under 24 hours
+  // old, so a failed download is retried within the hour. Its path comes from this package, not the folder the host was
+  // started in, and a failure is logged rather than dropped.
   const runBenchmarkCheck = () => {
     const child = spawn(process.execPath, [benchmarkRefreshScript()], {
       cwd: irisRepoRoot(),
@@ -103,11 +104,14 @@ async function main(): Promise<void> {
     child.on("error", (err) => console.error(`Benchmark refresh could not start: ${err.message}`));
     child.on("exit", (code) => {
       if (code) console.error(`Benchmark refresh failed (exit ${code}): ${stderr.trim()}`);
+      if (aaTableIsStale()) {
+        console.error("The AA benchmark snapshot is over 36 hours old; the hourly check keeps retrying.");
+      }
     });
     child.unref();
   };
   runBenchmarkCheck();
-  setInterval(runBenchmarkCheck, 24 * 60 * 60 * 1000).unref();
+  setInterval(runBenchmarkCheck, BENCHMARK_CHECK_INTERVAL_MS).unref();
   // The dials' readings stay current on the host's own timer, whether or not a window is polling it.
   startLegUsageRefresh();
 

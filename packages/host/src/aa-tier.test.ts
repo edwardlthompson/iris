@@ -1,7 +1,39 @@
-import { describe, expect, it } from "vitest";
-import { canonicalModelKey } from "./benchmark-ladder.js";
-import { AA_CODING_MODELS } from "./aa-prices.js";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { resetAaTableCache } from "./aa-table.js";
 import { aaPriceOf, bandForOutputPrice, tierForModel } from "./aa-tier.js";
+
+// The AA prices these tests rely on come from a fixture, so they do not move when the daily snapshot does.
+const fixtureDir = mkdtempSync(path.join(tmpdir(), "iris-aa-tier-"));
+const savedSnapshotEnv = process.env.IRIS_LADDER_SNAPSHOT;
+
+beforeAll(() => {
+  const file = path.join(fixtureDir, "ladder-snapshot.json");
+  writeFileSync(
+    file,
+    JSON.stringify({
+      savedAt: Date.now(),
+      aaCoding: [
+        { name: "Anthropic: Claude Sonnet 5.5", cost: 10, score: 61 },
+        { name: "Claude Opus 5.5", cost: 20, score: 63 },
+        { name: "Grok 4.7", cost: 6, score: 55 },
+        { name: "DeepSeek V4 Pro", cost: 3.96, score: 50 },
+      ],
+    }),
+    "utf8",
+  );
+  process.env.IRIS_LADDER_SNAPSHOT = file;
+  resetAaTableCache();
+});
+
+afterAll(() => {
+  if (savedSnapshotEnv === undefined) delete process.env.IRIS_LADDER_SNAPSHOT;
+  else process.env.IRIS_LADDER_SNAPSHOT = savedSnapshotEnv;
+  resetAaTableCache();
+  rmSync(fixtureDir, { recursive: true, force: true });
+});
 
 describe("bandForOutputPrice", () => {
   it("bands by AA output price: Expensive from $5, Balanced from $1.50, Savings below", () => {
@@ -16,9 +48,9 @@ describe("bandForOutputPrice", () => {
 });
 
 describe("AA price table", () => {
-  it("uses the same keys as canonicalModelKey, so an AA name finds its own price", () => {
-    for (const name of ["Anthropic: Claude Sonnet 5.5", "OpenAI: GPT-6.2 Astra", "Z.ai: GLM 5"]) {
-      expect(AA_CODING_MODELS[canonicalModelKey(name)]).toBeDefined();
+  it("finds each AA name under its own key, so an AA name finds its own price", () => {
+    for (const name of ["Anthropic: Claude Sonnet 5.5", "Grok 4.7", "DeepSeek V4 Pro"]) {
+      expect(aaPriceOf({ id: "x", label: name })).toBeDefined();
     }
   });
 

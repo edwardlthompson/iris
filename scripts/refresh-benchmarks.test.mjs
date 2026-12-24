@@ -5,7 +5,14 @@ import path from "node:path";
 import test from "node:test";
 import { stalenessBadge, guardrails } from "./lib/refresh-benchmarks-core.mjs";
 import { readFile } from "node:fs/promises";
-import { reconcileVeniceModels, refreshVeniceList, snapshotAgeMs } from "./refresh-benchmarks.mjs";
+import { reconcileVeniceModels, refreshVeniceList, snapshotAgeMs, veniceListIsDue } from "./refresh-benchmarks.mjs";
+
+test("the Venice list is refreshed at most once a day, so hourly checks do not rewrite it", () => {
+  const now = Date.parse("2026-12-24T12:00:00Z");
+  assert.equal(veniceListIsDue(now - 23 * 3_600_000, now), false);
+  assert.equal(veniceListIsDue(now - 25 * 3_600_000, now), true);
+  assert.equal(veniceListIsDue(undefined, now), true);
+});
 
 test("a missing ladder snapshot is infinitely old, so the next run refreshes it", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "iris-bench-"));
@@ -72,4 +79,52 @@ test("refreshVeniceList throws on an HTTP error and leaves the saved list alone"
     /HTTP 503/,
   );
   assert.deepEqual(JSON.parse(await readFile(file, "utf8")).models, ["qwen-3-8-max"]);
+});
+
+test("a retirement stays on the record after later runs find nothing new", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "iris-venice-"));
+  const file = path.join(dir, "venice-models.json");
+  await writeFile(file, JSON.stringify({ models: ["z-ai-glm-5-turbo", "qwen-3-8-max"] }), "utf8");
+  const fetchImpl = async () => ({ ok: true, json: async () => ({ data: [{ id: "qwen-3-8-max" }] }) });
+  await refreshVeniceList({ fetchImpl, path: file, now: () => Date.parse("2026-12-23T12:00:00Z") });
+  assert.deepEqual(JSON.parse(await readFile(file, "utf8")).retiredModels, [
+    { id: "z-ai-glm-5-turbo", retiredOn: "2026-12-23" },
+  ]);
+  // The next day Venice still does not list it. Nothing is newly retired, but the record keeps the first date.
+  const next = await refreshVeniceList({ fetchImpl, path: file, now: () => Date.parse("2026-12-24T12:00:00Z") });
+  assert.deepEqual(next.retired, []);
+  assert.deepEqual(JSON.parse(await readFile(file, "utf8")).retiredModels, [
+    { id: "z-ai-glm-5-turbo", retiredOn: "2026-12-23" },
+  ]);
+});
+
+test("a retired id that Venice lists again comes off the record", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "iris-venice-"));
+  const file = path.join(dir, "venice-models.json");
+  await writeFile(
+    file,
+    JSON.stringify({ models: ["qwen-3-8-max"], retiredModels: [{ id: "z-ai-glm-5-turbo", retiredOn: "2026-12-23" }] }),
+    "utf8",
+  );
+  const fetchImpl = async () => ({
+    ok: true,
+    json: async () => ({ data: [{ id: "qwen-3-8-max" }, { id: "z-ai-glm-5-turbo" }] }),
+  });
+  await refreshVeniceList({ fetchImpl, path: file, now: () => Date.parse("2026-12-24T12:00:00Z") });
+  assert.deepEqual(JSON.parse(await readFile(file, "utf8")).retiredModels, []);
+});
+
+test("an empty Venice answer is an outage, so the record stays as it was", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "iris-venice-"));
+  const file = path.join(dir, "venice-models.json");
+  await writeFile(
+    file,
+    JSON.stringify({ models: ["qwen-3-8-max"], retiredModels: [{ id: "z-ai-glm-5-turbo", retiredOn: "2026-12-23" }] }),
+    "utf8",
+  );
+  const fetchImpl = async () => ({ ok: true, json: async () => ({ data: [] }) });
+  await refreshVeniceList({ fetchImpl, path: file, now: () => Date.parse("2026-12-24T12:00:00Z") });
+  assert.deepEqual(JSON.parse(await readFile(file, "utf8")).retiredModels, [
+    { id: "z-ai-glm-5-turbo", retiredOn: "2026-12-23" },
+  ]);
 });

@@ -40,6 +40,8 @@ import { claudeUsageRow } from "./claude-usage-row.js";
 import {
   dropRetiredVeniceModels,
   fetchVeniceLiveInventory,
+  persistedRetiredVeniceIds,
+  recordedRetiredNotLive,
   veniceMeterFromBalance,
 } from "./venice-featured.js";
 import { opencodeLegState, veniceLegState } from "./leg-auth-state.js";
@@ -681,6 +683,7 @@ export async function snapshotLegs(overrides: SnapshotLegsOverrides = {}) {
   if (veniceKey) rememberVeniceModels(veniceHome(), veniceLiveIds);
   const veniceIds = dropRetiredVeniceModels(
     chooseVeniceModels(veniceLiveIds, veniceKey ? recallVeniceModels(veniceHome()) : []),
+    recordedRetiredNotLive(persistedRetiredVeniceIds(), veniceLiveIds),
   );
   if (veniceKey) {
     const meter = veniceMeterFromBalance(veniceLive?.usdBalance ?? null);

@@ -1,4 +1,4 @@
-import { AA_CODING_MODELS } from "./aa-prices.js";
+import { aaTableState } from "./aa-table.js";
 import { isLocalModelId } from "./local-model-ref.js";
 
 /** Normalize a provider-prefixed model ID (e.g. `pool:venice/claude-sonnet-5-5`) into an AA lookup key. */
@@ -16,7 +16,7 @@ function lookupKey(model: string): string {
 /**
  * Fallback USD cost estimate when upstream proxy headers omit `x-litellm-response-cost` (e.g.
  * custom Venice aliases or CLI subscription runs). Returns `0` for local models.
- * Uses `AA_CODING_MODELS` output USD/M prices with typical input=0.25x, cacheRead=0.1x input,
+ * Uses the AA output USD/M prices from the ladder snapshot, with typical input=0.25x, cacheRead=0.1x input,
  * cacheWrite=1.25x input ratios when exact per-tier tables aren't present.
  */
 export function estimateTurnCostUsd(opts: {
@@ -35,10 +35,11 @@ export function estimateTurnCostUsd(opts: {
   const freshIn = Math.max(0, totalIn - cacheRead - cacheWrite);
 
   const key = lookupKey(opts.model);
-  let outPerM = AA_CODING_MODELS[key]?.price;
+  const table = aaTableState().table;
+  let outPerM = table.get(key)?.price;
   if (outPerM === undefined) {
     // Prefix/partial match against AA catalog (e.g. "claude sonnet 5 5" or "qwen 3 8 27b").
-    for (const [k, v] of Object.entries(AA_CODING_MODELS)) {
+    for (const [k, v] of table) {
       if (key.includes(k) || k.includes(key)) {
         outPerM = v.price;
         break;

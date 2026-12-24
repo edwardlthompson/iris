@@ -1,0 +1,1007 @@
+{
+  "note": "Frozen copy of the aaCoding rows from apps/phone/www/ladder-snapshot.json (dataDate 2026-12-23). Tests pin to this file so the daily refresh cannot move their expectations.",
+  "savedAt": 1798078238748,
+  "dataDate": "2026-12-23",
+  "aaCoding": [
+    {
+      "name": "OpenAI: GPT-6.2 Astra",
+      "score": 54.8,
+      "cost": 40
+    },
+    {
+      "name": "Anthropic: Claude Fable 5.2",
+      "score": 54.2,
+      "cost": 40
+    },
+    {
+      "name": "Google: Gemini 4 Neon",
+      "score": 54,
+      "cost": 15
+    },
+    {
+      "name": "Anthropic: Claude Opus 5.5",
+      "score": 53.2,
+      "cost": 20
+    },
+    {
+      "name": "Anthropic: Claude Opus 4.7",
+      "score": 53,
+      "cost": 25
+    },
+    {
+      "name": "OpenAI: GPT-5.3-Codex",
+      "score": 53,
+      "cost": 14
+    },
+    {
+      "name": "Google: Gemini 4 Carbon",
+      "score": 52.9,
+      "cost": 20
+    },
+    {
+      "name": "Anthropic: Claude Sonnet 5.5",
+      "score": 52.8,
+      "cost": 10
+    },
+    {
+      "name": "Anthropic: Claude Fable 5",
+      "score": 52.7,
+      "cost": 50
+    },
+    {
+      "name": "OpenAI: GPT-6.2 Sol",
+      "score": 52.2,
+      "cost": 10
+    },
+    {
+      "name": "OpenAI: GPT-6.1 Terra",
+      "score": 48.8,
+      "cost": 5
+    },
+    {
+      "name": "Anthropic: Claude Opus 4.6",
+      "score": 47.3,
+      "cost": 25
+    },
+    {
+      "name": "OpenAI: GPT-5.2",
+      "score": 47,
+      "cost": 14
+    },
+    {
+      "name": "MoonshotAI: Kimi K3.1 Pro",
+      "score": 46.3,
+      "cost": 10
+    },
+    {
+      "name": "Google: Gemini 4 Hydrogen",
+      "score": 46.2,
+      "cost": 7.5
+    },
+    {
+      "name": "OpenAI: GPT-5.4",
+      "score": 46.2,
+      "cost": 15
+    },
+    {
+      "name": "OpenAI: GPT-5.1",
+      "score": 45.5,
+      "cost": 10
+    },
+    {
+      "name": "OpenAI: GPT-6 Astra",
+      "score": 45.1,
+      "cost": 50
+    },
+    {
+      "name": "Anthropic: Claude Opus 4.5",
+      "score": 43.9,
+      "cost": 25
+    },
+    {
+      "name": "Qwen: Qwen3.6 Plus",
+      "score": 43.9,
+      "cost": 1.95
+    },
+    {
+      "name": "Xiaomi: MiMo-V2.5",
+      "score": 41.7,
+      "cost": 2
+    },
+    {
+      "name": "OpenAI: GPT-5.6 Sol",
+      "score": 41.4,
+      "cost": 30
+    },
+    {
+      "name": "Z.ai: GLM 5",
+      "score": 41.3,
+      "cost": 2.395
+    },
+    {
+      "name": "OpenAI: GPT-6.1 Sol",
+      "score": 41,
+      "cost": 10
+    },
+    {
+      "name": "Google: Gemini 4 Argon",
+      "score": 40.7,
+      "cost": 20
+    },
+    {
+      "name": "Anthropic: Claude Opus 4.8",
+      "score": 40,
+      "cost": 25
+    },
+    {
+      "name": "Meta: Muse Wonder",
+      "score": 39.9,
+      "cost": 20
+    },
+    {
+      "name": "Xiaomi: MiMo-V2.5-Pro",
+      "score": 39.4,
+      "cost": 1.8
+    },
+    {
+      "name": "MiniMax: MiniMax M2.7",
+      "score": 39.4,
+      "cost": 1.8
+    },
+    {
+      "name": "Anthropic: Claude Fable 5.1",
+      "score": 39.3,
+      "cost": 50
+    },
+    {
+      "name": "Anthropic: Claude Opus 5",
+      "score": 38.9,
+      "cost": 25
+    },
+    {
+      "name": "OpenAI: GPT-5.5",
+      "score": 38.5,
+      "cost": 30
+    },
+    {
+      "name": "Qwen: Qwen3.5 397B A17B",
+      "score": 38.3,
+      "cost": 2.34
+    },
+    {
+      "name": "SpaceXSI: Grok 4.20",
+      "score": 37.9,
+      "cost": 2.5
+    },
+    {
+      "name": "Qwen: Qwen4 Max",
+      "score": 37.5,
+      "cost": 4.275
+    },
+    {
+      "name": "OpenAI: o3",
+      "score": 37.1,
+      "cost": 8
+    },
+    {
+      "name": "OpenAI: GPT-5.2-Codex",
+      "score": 37.1,
+      "cost": 14
+    },
+    {
+      "name": "Anthropic: Claude Sonnet 4.6",
+      "score": 36.2,
+      "cost": 15
+    },
+    {
+      "name": "StepFun: Step 3.7 Flash",
+      "score": 35.6,
+      "cost": 1.15
+    },
+    {
+      "name": "Google: Gemini 3 Flash Preview",
+      "score": 35.2,
+      "cost": 3
+    },
+    {
+      "name": "OpenAI: GPT-5.1-Codex",
+      "score": 34.8,
+      "cost": 10
+    },
+    {
+      "name": "MiniMax: MiniMax M2.5",
+      "score": 34.8,
+      "cost": 1.2
+    },
+    {
+      "name": "Tencent: Hy4",
+      "score": 34.3,
+      "cost": 1.2505
+    },
+    {
+      "name": "DeepSeek: DeepSeek V3.2",
+      "score": 34.1,
+      "cost": 0.61
+    },
+    {
+      "name": "Anthropic: Claude Haiku 5.5",
+      "score": 33.9,
+      "cost": 0.5
+    },
+    {
+      "name": "Google: Gemini 3.5 Flash",
+      "score": 33.3,
+      "cost": 9
+    },
+    {
+      "name": "Google: Gemma 4 31B",
+      "score": 33.3,
+      "cost": 0.355
+    },
+    {
+      "name": "Z.ai: GLM 5 Turbo",
+      "score": 33.3,
+      "cost": 4
+    },
+    {
+      "name": "OpenAI: GPT-5.1-Codex-Mini",
+      "score": 33.3,
+      "cost": 2
+    },
+    {
+      "name": "Tencent: Hy3 preview",
+      "score": 33,
+      "cost": 0.6
+    },
+    {
+      "name": "MiniMax: MiniMax M4",
+      "score": 32.9,
+      "cost": 3.1
+    },
+    {
+      "name": "OpenAI: GPT-5",
+      "score": 32.6,
+      "cost": 10
+    },
+    {
+      "name": "StepFun: Step 3.5 Flash",
+      "score": 32.6,
+      "cost": 0.3
+    },
+    {
+      "name": "Z.ai: GLM 5V Turbo",
+      "score": 32.6,
+      "cost": 4
+    },
+    {
+      "name": "Qwen: Qwen3.5-27B",
+      "score": 32.2,
+      "cost": 1.56
+    },
+    {
+      "name": "Z.ai: GLM 4.7",
+      "score": 31.8,
+      "cost": 1.75
+    },
+    {
+      "name": "Meta: Muse Ember",
+      "score": 31.3,
+      "cost": 0.5
+    },
+    {
+      "name": "Qwen: Qwen3.8 Max (0902)",
+      "score": 31.3,
+      "cost": 6
+    },
+    {
+      "name": "DeepSeek: DeepSeek V3.1 Terminus",
+      "score": 31.1,
+      "cost": 1
+    },
+    {
+      "name": "MoonshotAI: Kimi K2 Thinking",
+      "score": 31.1,
+      "cost": 2.5
+    },
+    {
+      "name": "DeepSeek: DeepSeek V4.1 Flash 1017",
+      "score": 31,
+      "cost": 0.588
+    },
+    {
+      "name": "Qwen: Qwen3.6 35B A3B",
+      "score": 30.3,
+      "cost": 0.9
+    },
+    {
+      "name": "Qwen: Qwen3.5-122B-A10B",
+      "score": 30.3,
+      "cost": 2.08
+    },
+    {
+      "name": "Xiaomi: MiMo-V2.6-Pro",
+      "score": 29.4,
+      "cost": 0.87
+    },
+    {
+      "name": "Google: Gemini 3.1 Pro Preview",
+      "score": 28.9,
+      "cost": 12
+    },
+    {
+      "name": "Amazon Ergo",
+      "score": 28.8,
+      "cost": 3
+    },
+    {
+      "name": "MiniMax: MiniMax M2.1",
+      "score": 28.8,
+      "cost": 1.2
+    },
+    {
+      "name": "NVIDIA: Nemotron 3 Super",
+      "score": 28.8,
+      "cost": 0.4
+    },
+    {
+      "name": "SpaceXSI: Grok 4.3",
+      "score": 28.4,
+      "cost": 2.5
+    },
+    {
+      "name": "Z.ai: GLM 5.4",
+      "score": 28.2,
+      "cost": 4.4
+    },
+    {
+      "name": "DeepSeek: DeepSeek V3.2 Exp",
+      "score": 28,
+      "cost": 0.41
+    },
+    {
+      "name": "Qwen: Qwen3.6 27B",
+      "score": 28,
+      "cost": 2.7
+    },
+    {
+      "name": "Z.ai: GLM 5.3",
+      "score": 27.8,
+      "cost": 4.4
+    },
+    {
+      "name": "MoonshotAI: Kimi K2.6",
+      "score": 27.4,
+      "cost": 4
+    },
+    {
+      "name": "SpaceXSI: Grok 4.7",
+      "score": 27.3,
+      "cost": 6
+    },
+    {
+      "name": "OpenAI: GPT-5.6 Terra",
+      "score": 26.9,
+      "cost": 12
+    },
+    {
+      "name": "Z.ai: GLM 5.1",
+      "score": 26.9,
+      "cost": 4
+    },
+    {
+      "name": "MoonshotAI: Kimi K2.5",
+      "score": 26.9,
+      "cost": 3
+    },
+    {
+      "name": "Z.ai: GLM 4.6",
+      "score": 26.9,
+      "cost": 2
+    },
+    {
+      "name": "OpenAI: GPT-5.4 Mini",
+      "score": 26.6,
+      "cost": 4.5
+    },
+    {
+      "name": "Google: Gemini 2.5 Pro",
+      "score": 26.5,
+      "cost": 10
+    },
+    {
+      "name": "Baidu: ERNIE-5.5-Flash-Preview",
+      "score": 26.5,
+      "cost": 1.13
+    },
+    {
+      "name": "Inception: Mercury 2",
+      "score": 26.5,
+      "cost": 0.75
+    },
+    {
+      "name": "Qwen: Qwen3.7 Max",
+      "score": 26.1,
+      "cost": 4.425
+    },
+    {
+      "name": "Z.ai: GLM 5.2",
+      "score": 25.9,
+      "cost": 4.4
+    },
+    {
+      "name": "MiniMax: MiniMax M2",
+      "score": 25.8,
+      "cost": 1.02
+    },
+    {
+      "name": "OpenAI: GPT-5 Mini",
+      "score": 25.5,
+      "cost": 2
+    },
+    {
+      "name": "inclusionAI: Ling 3.1 Flash",
+      "score": 25.3,
+      "cost": 0.225
+    },
+    {
+      "name": "OpenAI: GPT-6 Sol",
+      "score": 25.3,
+      "cost": 10
+    },
+    {
+      "name": "StepFun: Step 5",
+      "score": 25.1,
+      "cost": 2.7
+    },
+    {
+      "name": "OpenAI: GPT-5.4 Nano",
+      "score": 25.1,
+      "cost": 1.25
+    },
+    {
+      "name": "Z.ai: GLM 5.3 Flash",
+      "score": 25,
+      "cost": 0.5
+    },
+    {
+      "name": "Meta: Muse Spark 1.3",
+      "score": 24.4,
+      "cost": 4.25
+    },
+    {
+      "name": "Qwen: Qwen3.7 Plus",
+      "score": 24,
+      "cost": 1.6
+    },
+    {
+      "name": "MoonshotAI: Kimi K2 0905",
+      "score": 23.5,
+      "cost": 2.5
+    },
+    {
+      "name": "MiniMax: MiniMax M3.1 Flash",
+      "score": 23.3,
+      "cost": 0.6
+    },
+    {
+      "name": "MoonshotAI: Kimi K2.7 Code",
+      "score": 22.9,
+      "cost": 4
+    },
+    {
+      "name": "StepFun: Step 5 Preview",
+      "score": 22.5,
+      "cost": 2.7
+    },
+    {
+      "name": "MiniMax: MiniMax M3",
+      "score": 22.5,
+      "cost": 1.2
+    },
+    {
+      "name": "Xiaomi: MiMo-V2.6-Flash",
+      "score": 22.2,
+      "cost": 0.28
+    },
+    {
+      "name": "Z.ai: GLM 4.5",
+      "score": 22,
+      "cost": 2.2
+    },
+    {
+      "name": "Anthropic: Claude 3.7 Sonnet",
+      "score": 21.2,
+      "cost": 15
+    },
+    {
+      "name": "Z.ai: GLM 4.5 Air",
+      "score": 20.5,
+      "cost": 1.1
+    },
+    {
+      "name": "Mistral: Mistral Large 4",
+      "score": 19.9,
+      "cost": 2.1
+    },
+    {
+      "name": "Google: Gemma 4 26B A4B",
+      "score": 19.3,
+      "cost": 0.6
+    },
+    {
+      "name": "Thinking Machines: Inkling 2 Small",
+      "score": 19.2,
+      "cost": 1
+    },
+    {
+      "name": "OpenAI: GPT-6 Luna",
+      "score": 18.9,
+      "cost": 0.5
+    },
+    {
+      "name": "Qwen: Qwen3 Coder 480B A35B",
+      "score": 18.9,
+      "cost": 1
+    },
+    {
+      "name": "Tencent: Hy4 flash",
+      "score": 18.6,
+      "cost": 0.281
+    },
+    {
+      "name": "Qwen: Qwen3.5-35B-A3B",
+      "score": 18.6,
+      "cost": 1.3
+    },
+    {
+      "name": "Qwen: Qwen3 Coder Next",
+      "score": 18.2,
+      "cost": 0.8
+    },
+    {
+      "name": "Mistral: Mistral Medium 3.5",
+      "score": 17.6,
+      "cost": 7.5
+    },
+    {
+      "name": "inclusionAI: Ling 3.2 Flash",
+      "score": 17.4,
+      "cost": 0.9
+    },
+    {
+      "name": "inclusionAI: Ling 3.2 Air",
+      "score": 17.4,
+      "cost": 1
+    },
+    {
+      "name": "Upstage: Solar Mini 4.5",
+      "score": 16.8,
+      "cost": 0.12
+    },
+    {
+      "name": "DeepSeek: DeepSeek V4.1 Flash",
+      "score": 16.2,
+      "cost": 0.75
+    },
+    {
+      "name": "Qwen: Qwen4 35B A3B",
+      "score": 16.1,
+      "cost": 0.36
+    },
+    {
+      "name": "DeepSeek: R1 0528",
+      "score": 15.9,
+      "cost": 2.233
+    },
+    {
+      "name": "MoonshotAI: Kimi K2 0711",
+      "score": 15.9,
+      "cost": 2.3
+    },
+    {
+      "name": "Google: Gemini 3.8 Flash",
+      "score": 15.5,
+      "cost": 3.75
+    },
+    {
+      "name": "Qwen: Qwen3 Coder 30B A3B Instruct",
+      "score": 15.2,
+      "cost": 0.44
+    },
+    {
+      "name": "OpenAI: o4 Mini",
+      "score": 15.2,
+      "cost": 4.4
+    },
+    {
+      "name": "DeepSeek: DeepSeek V3 0324",
+      "score": 15.2,
+      "cost": 1.379375
+    },
+    {
+      "name": "SpaceXSI: Grok 4.6",
+      "score": 14.9,
+      "cost": 6
+    },
+    {
+      "name": "OpenAI: gpt-oss-120b",
+      "score": 14.4,
+      "cost": 0.6
+    },
+    {
+      "name": "Qwen: Qwen3 235B A22B Instruct 2507",
+      "score": 14.4,
+      "cost": 0.675
+    },
+    {
+      "name": "Qwen: Qwen3.5-9B",
+      "score": 14.3,
+      "cost": 0.15
+    },
+    {
+      "name": "Mistral: Mistral Small 4",
+      "score": 14,
+      "cost": 0.6
+    },
+    {
+      "name": "Google: Gemini 3.7 Flash",
+      "score": 13.6,
+      "cost": 3.75
+    },
+    {
+      "name": "OpenAI: GPT-4.1",
+      "score": 13.6,
+      "cost": 8
+    },
+    {
+      "name": "Z.ai: GLM 4.7 Flash",
+      "score": 12.9,
+      "cost": 0.4
+    },
+    {
+      "name": "NVIDIA: Nemotron 3 Nano 30B A3B",
+      "score": 12.9,
+      "cost": 0.24
+    },
+    {
+      "name": "Google: Gemini 2.5 Flash",
+      "score": 12.9,
+      "cost": 2.5
+    },
+    {
+      "name": "OpenAI: o1",
+      "score": 12.9,
+      "cost": 60
+    },
+    {
+      "name": "Cohere: Command A",
+      "score": 12.8,
+      "cost": 10
+    },
+    {
+      "name": "NVIDIA: Nemotron 3 Ultra",
+      "score": 12.7,
+      "cost": 2.2
+    },
+    {
+      "name": "DeepSeek: DeepSeek V4 Flash Vision Exp",
+      "score": 12.1,
+      "cost": 0.6468
+    },
+    {
+      "name": "DeepSeek: DeepSeek V4 Flash 0731",
+      "score": 12.1,
+      "cost": 0.27
+    },
+    {
+      "name": "MoonshotAI: Kimi K3",
+      "score": 12.1,
+      "cost": 15
+    },
+    {
+      "name": "OpenAI: GPT-5 Nano",
+      "score": 12.1,
+      "cost": 0.4
+    },
+    {
+      "name": "Arcee AI: Trinity Large Thinking",
+      "score": 11.6,
+      "cost": 0.8
+    },
+    {
+      "name": "Kimi-Linear-48B-A3B-Instruct",
+      "score": 11.4,
+      "cost": 1
+    },
+    {
+      "name": "Qwen: Qwen3 VL 235B A22B Instruct",
+      "score": 11.4,
+      "cost": 1.39
+    },
+    {
+      "name": "xAI: Grok 3",
+      "score": 11.4,
+      "cost": 15
+    },
+    {
+      "name": "Qwen: Qwen3.8 2.4T A95B",
+      "score": 11.1,
+      "cost": 6
+    },
+    {
+      "name": "DeepSeek: DeepSeek V4 Pro 0813",
+      "score": 11,
+      "cost": 3.96
+    },
+    {
+      "name": "SpaceXSI: Grok 4.5",
+      "score": 10.6,
+      "cost": 6
+    },
+    {
+      "name": "Mistral: Mistral Medium 3.1",
+      "score": 10.6,
+      "cost": 2.2
+    },
+    {
+      "name": "Thinking Machines: Inkling 2 Mini",
+      "score": 10.3,
+      "cost": 0.3
+    },
+    {
+      "name": "Qwen: Qwen3 Next 80B A3B Instruct",
+      "score": 9.8,
+      "cost": 1.1
+    },
+    {
+      "name": "Z.ai: GLM 4.6V",
+      "score": 8.7,
+      "cost": 0.9
+    },
+    {
+      "name": "Google: Gemini 3.1 Flash Lite",
+      "score": 8.5,
+      "cost": 1.5
+    },
+    {
+      "name": "OpenAI: GPT-4o",
+      "score": 8.3,
+      "cost": 10
+    },
+    {
+      "name": "OpenAI: GPT-4o (2024-08-06)",
+      "score": 8.3,
+      "cost": 10
+    },
+    {
+      "name": "Anthropic: Claude Sonnet 5",
+      "score": 8.1,
+      "cost": 10
+    },
+    {
+      "name": "Qwen: Qwen3.8 27B",
+      "score": 7.9,
+      "cost": 2.55
+    },
+    {
+      "name": "Meta: Muse Spark Open",
+      "score": 7.8,
+      "cost": 4.25
+    },
+    {
+      "name": "Upstage: Solar Pro 3",
+      "score": 7.6,
+      "cost": 0.6
+    },
+    {
+      "name": "OpenAI: gpt-oss-20b",
+      "score": 7.6,
+      "cost": 0.165
+    },
+    {
+      "name": "OpenAI: GPT-4.1 Mini",
+      "score": 7.6,
+      "cost": 1.6
+    },
+    {
+      "name": "Meta: Muse Spark 1.2",
+      "score": 7.1,
+      "cost": 4.25
+    },
+    {
+      "name": "Google: Gemini 3.6 Flash",
+      "score": 7.1,
+      "cost": 3.75
+    },
+    {
+      "name": "Amazon: Nova Premier 1.0",
+      "score": 6.8,
+      "cost": 12.5
+    },
+    {
+      "name": "Meta: Llama 4 Maverick",
+      "score": 6.8,
+      "cost": 1
+    },
+    {
+      "name": "OpenAI: o3 Mini",
+      "score": 6.4,
+      "cost": 4.4
+    },
+    {
+      "name": "NVIDIA: Nemotron 3.5 Super VL",
+      "score": 6.1,
+      "cost": 0.5
+    },
+    {
+      "name": "OpenAI: GPT-5.6 Luna",
+      "score": 6.1,
+      "cost": 1.2
+    },
+    {
+      "name": "Meta: Muse Spark 1.1",
+      "score": 6.1,
+      "cost": 4.25
+    },
+    {
+      "name": "Z.ai: GLM 4.5V",
+      "score": 6.1,
+      "cost": 1.8
+    },
+    {
+      "name": "Amazon: Nova Pro 1.0",
+      "score": 6.1,
+      "cost": 3.2
+    },
+    {
+      "name": "Qwen: Qwen3 VL 30B A3B Instruct",
+      "score": 5.7,
+      "cost": 0.8
+    },
+    {
+      "name": "Qwen: Qwen3 30B A3B Instruct 2507",
+      "score": 5.7,
+      "cost": 0.3
+    },
+    {
+      "name": "Qwen: Qwen3 30B A3B",
+      "score": 4.5,
+      "cost": 0.5
+    },
+    {
+      "name": "Qwen: Qwen3 14B",
+      "score": 4.5,
+      "cost": 0.29
+    },
+    {
+      "name": "Qwen2.5 72B Instruct",
+      "score": 4.5,
+      "cost": 0.4
+    },
+    {
+      "name": "Upstage: Solar Pro 4",
+      "score": 4.1,
+      "cost": 0.9
+    },
+    {
+      "name": "Qwen: Qwen3 VL 8B Instruct",
+      "score": 3.8,
+      "cost": 0.75
+    },
+    {
+      "name": "Mistral: Mistral Medium 3",
+      "score": 3.8,
+      "cost": 2.2
+    },
+    {
+      "name": "OpenAI: GPT-4.1 Nano",
+      "score": 3.8,
+      "cost": 0.4
+    },
+    {
+      "name": "Google: Gemma 3 27B",
+      "score": 3.8,
+      "cost": 0.305
+    },
+    {
+      "name": "Microsoft: Phi 4",
+      "score": 3.8,
+      "cost": 0.14
+    },
+    {
+      "name": "Google: Gemini 3.5 Flash Lite",
+      "score": 3.5,
+      "cost": 2.5
+    },
+    {
+      "name": "Google: Gemini 2.5 Flash Lite",
+      "score": 3.4,
+      "cost": 0.4
+    },
+    {
+      "name": "Qwen: Qwen3 32B",
+      "score": 3,
+      "cost": 0.4
+    },
+    {
+      "name": "Meta: Llama 3.3 70B Instruct",
+      "score": 3,
+      "cost": 0.71
+    },
+    {
+      "name": "Meta: Llama 3.1 70B Instruct",
+      "score": 3,
+      "cost": 0.72
+    },
+    {
+      "name": "Anthropic: Claude 3.5 Haiku",
+      "score": 2.3,
+      "cost": 4
+    },
+    {
+      "name": "KT: Mi:dm K 3.0 Pro",
+      "score": 2.1,
+      "cost": 0.8
+    },
+    {
+      "name": "Thinking Machines: Inkling",
+      "score": 2.1,
+      "cost": 5
+    },
+    {
+      "name": "Thinking Machines: Inkling Small",
+      "score": 1.9,
+      "cost": 1.2
+    },
+    {
+      "name": "IBM: Granite 4.0 Micro",
+      "score": 1.5,
+      "cost": 0.112
+    },
+    {
+      "name": "Meta: Llama 4 Scout",
+      "score": 1.5,
+      "cost": 0.3
+    },
+    {
+      "name": "Amazon: Nova Micro 1.0",
+      "score": 1.5,
+      "cost": 0.14
+    },
+    {
+      "name": "Upstage: Solar Mini 4",
+      "score": 1,
+      "cost": 0.04
+    },
+    {
+      "name": "Google: Gemma 3 4B",
+      "score": 0.8,
+      "cost": 0.075
+    },
+    {
+      "name": "Google: Gemma 3 12B",
+      "score": 0.8,
+      "cost": 0.3
+    },
+    {
+      "name": "Amazon: Nova Lite 1.0",
+      "score": 0.8,
+      "cost": 0.24
+    },
+    {
+      "name": "Meta: Llama 3.1 8B Instruct",
+      "score": 0.8,
+      "cost": 0.15
+    },
+    {
+      "name": "NVIDIA: Nemotron 3.5 Lightning",
+      "score": 0.5,
+      "cost": 0.16
+    },
+    {
+      "name": "Tencent: Hy3",
+      "score": 0.5,
+      "cost": 0.528
+    }
+  ]
+}

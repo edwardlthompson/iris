@@ -1,5 +1,5 @@
 {
-  "savedAt": 1798034537910,
+  "savedAt": 1798082814415,
   "models": [
     "gemini-4-carbon",
     "gemini-4-argon",
@@ -12,6 +12,7 @@
     "gemini-3-5-flash-lite",
     "z-ai-glm-5-3",
     "z-ai-glm-5-3-flash",
+    "z-ai-glm-5-4",
     "zai-org-glm-5-2",
     "z-ai-glm-5v-turbo",
     "olafangensan-glm-4.7-flash-heretic",
@@ -98,6 +99,7 @@
     "abliteration-abliterated-model-large-v2",
     "abliteration-abliterated-model-large-flash",
     "abliteration-abliterated-model-large-flash-v2",
+    "arlen-1",
     "llama-3.2-3b",
     "llama-3.3-70b",
     "muse-wonder",
@@ -149,5 +151,6 @@
     "hy4"
   ],
   "added": [],
-  "retired": []
+  "retired": [],
+  "retiredModels": []
 }
