@@ -279,13 +279,6 @@
       "owner": "maintainer"
     },
     {
-      "path": ".github/workflows/benchmarks-daily.yml",
-      "purpose": "Daily benchmarks snapshot workflow",
-      "read_when": "release",
-      "update_when": "milestone_boundary",
-      "owner": "maintainer"
-    },
-    {
       "path": ".github/workflows/jev-sync-weekly.yml",
       "purpose": "Weekly JEV SystemOne capabilities snapshot sync workflow",
       "read_when": "release",

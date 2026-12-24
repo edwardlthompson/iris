@@ -10,7 +10,11 @@ import { configureHoldFile } from "./credit-memory.js";
 import { installProcessErrorLog } from "./error-log.js";
 import { createLogger } from "./logger.js";
 import { startLegUsageRefresh } from "./legs.js";
-import { BENCHMARK_CHECK_INTERVAL_MS, benchmarkRefreshScript, irisRepoRoot } from "./benchmark-refresh.js";
+import {
+  BENCHMARK_CHECK_INTERVAL_MS,
+  benchmarkRefreshScript,
+  irisRepoRoot,
+} from "./benchmark-refresh.js";
 import { aaTableIsStale } from "./aa-table.js";
 import { listTransportRungs, startHostRuntime } from "./runtime.js";
 import { hostUsage, wantsHelp } from "./cli-args.js";
@@ -105,7 +109,9 @@ async function main(): Promise<void> {
     child.on("exit", (code) => {
       if (code) console.error(`Benchmark refresh failed (exit ${code}): ${stderr.trim()}`);
       if (aaTableIsStale()) {
-        console.error("The AA benchmark snapshot is over 36 hours old; the hourly check keeps retrying.");
+        console.error(
+          "The AA benchmark snapshot is over 36 hours old; the hourly check keeps retrying.",
+        );
       }
     });
     child.unref();
