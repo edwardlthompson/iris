@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.0](https://github.com/edwardlthompson/iris/compare/v1.5.4...v1.6.0) (2026-12-24)
+
+
+### Added
+
+* **exports:** stamp every export with its date and time ([0795755](https://github.com/edwardlthompson/iris/commit/0795755fe99e447596a2fafb01e7f6ac211debe3))
+* **host:** read the AA ladder at runtime and check it hourly ([db0fd9a](https://github.com/edwardlthompson/iris/commit/db0fd9aac9e7967fb7e5d1e0a6a00954cfa435d2))
+
+
+### Fixed
+
+* **desktop:** read far enough into the live UI answer to see UI_VERSION ([16f0dd7](https://github.com/edwardlthompson/iris/commit/16f0dd706c7d0ac4c56839f10d4c87d46cbf9d23))
+* **host:** keep unreadable owner state and guard restarts (R-01 to R-18) ([b36558d](https://github.com/edwardlthompson/iris/commit/b36558df0bdf047bbf3aa3f6f0c474541c964f0b))
+* **host:** let git merge run in turbo runs that ask for a commit ([3b09c0a](https://github.com/edwardlthompson/iris/commit/3b09c0a4ede084e09cf2a484903d150abb1bd95c))
+* **host:** stop the Venice proxy check from waiting on Venice ([5e8f19d](https://github.com/edwardlthompson/iris/commit/5e8f19d05eb2ac18a890dd79f03ac62fd2399bb1))
+* **host:** the fallback adversary approves only settled checklist items (R-19) ([c38c9da](https://github.com/edwardlthompson/iris/commit/c38c9da3dbd39f0ca6cb5f7f49d404a81aefb424))
+
 ## [Unreleased]
 
 ## [1.5.4](https://github.com/edwardlthompson/iris/compare/v1.5.3...v1.5.4) (2026-12-23)

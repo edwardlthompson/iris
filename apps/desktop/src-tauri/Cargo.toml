@@ -1,6 +1,6 @@
 [package]
 name = "iris-desktop"
-version = "1.5.4" # x-release-please-version
+version = "1.6.0" # x-release-please-version
 edition = "2021"
 description = "Iris desktop shell"
 
