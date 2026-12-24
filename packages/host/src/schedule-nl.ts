@@ -1,7 +1,8 @@
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { cronMatchesDate } from "./bots-schedules.js";
+import { jsonArray, readStateFile } from "./state-file.js";
 
 export interface ParsedSchedule {
   cron: string;
@@ -156,14 +157,10 @@ export function computeRunDiff(prevText: string, nextText: string): string {
 
 export function recordRunHistory(botId: string, summary: string): RunHistoryEntry {
   const file = historyFile();
-  let all: RunHistoryEntry[] = [];
-  if (existsSync(file)) {
-    try {
-      all = JSON.parse(readFileSync(file, "utf8")) as RunHistoryEntry[];
-    } catch {
-      all = [];
-    }
-  }
+  // Rule R-02: the history is written back with this run added, so an unreadable history is kept aside.
+  const all = readStateFile(file, [] as RunHistoryEntry[], (text) =>
+    jsonArray<RunHistoryEntry>(text),
+  );
   const prev = [...all].reverse().find((r) => r.botId === botId);
   const entry: RunHistoryEntry = {
     botId,
@@ -177,14 +174,10 @@ export function recordRunHistory(botId: string, summary: string): RunHistoryEntr
 }
 
 export function listRunHistory(botId?: string): RunHistoryEntry[] {
-  const file = historyFile();
-  if (!existsSync(file)) return [];
-  try {
-    const all = JSON.parse(readFileSync(file, "utf8")) as RunHistoryEntry[];
-    return (botId ? all.filter((r) => r.botId === botId) : all).slice(-30).reverse();
-  } catch {
-    return [];
-  }
+  const all = readStateFile(historyFile(), [] as RunHistoryEntry[], (text) =>
+    jsonArray<RunHistoryEntry>(text),
+  );
+  return (botId ? all.filter((r) => r.botId === botId) : all).slice(-30).reverse();
 }
 
 /** Evaluate event-driven triggers (file_watch mtime or webhook/RSS change). */

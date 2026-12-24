@@ -1,11 +1,12 @@
 import { execFile, spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { existsSync, mkdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
+import { irisHome } from "./iris-home.js";
+import { jsonObject, readStateFile } from "./state-file.js";
 
 const execFileAsync = promisify(execFile);
-const AUTH_FILE = join(homedir(), ".iris", "github-auth.json");
+const authFile = (): string => join(irisHome(), "github-auth.json");
 const GH_WIN_PATH = "C:\\Program Files\\GitHub CLI\\gh.exe";
 const CACHE_TTL_MS = 60_000;
 
@@ -34,17 +35,13 @@ function ghCommand(): string | null {
 }
 
 function readStored(): StoredGithubAuth {
-  try {
-    if (!existsSync(AUTH_FILE)) return {};
-    return JSON.parse(readFileSync(AUTH_FILE, "utf8")) as StoredGithubAuth;
-  } catch {
-    return {};
-  }
+  // Rule R-02: an unreadable file is kept aside, never treated as empty and written over at the next sign-in.
+  return readStateFile<StoredGithubAuth>(authFile(), {}, jsonObject);
 }
 
 function writeStored(data: StoredGithubAuth): void {
-  mkdirSync(dirname(AUTH_FILE), { recursive: true });
-  writeFileSync(AUTH_FILE, JSON.stringify(data, null, 2), "utf8");
+  mkdirSync(dirname(authFile()), { recursive: true });
+  writeFileSync(authFile(), JSON.stringify(data, null, 2), "utf8");
 }
 
 export function getGithubAuthEnv(): Record<string, string> {
@@ -159,9 +156,13 @@ export async function saveGithubToken(
 export async function clearGithubToken(): Promise<GithubAuthStatus> {
   delete process.env.GITHUB_TOKEN;
   try {
-    if (existsSync(AUTH_FILE)) unlinkSync(AUTH_FILE);
-  } catch {
-    /* ignore */
+    if (existsSync(authFile())) unlinkSync(authFile());
+  } catch (err) {
+    // A token that stays on disk after sign-out must not be reported as removed, so the failure is raised.
+    console.error(
+      `[iris] could not remove the saved GitHub token: ${err instanceof Error ? err.message : String(err)}`,
+    );
+    throw err;
   }
   hadValidToken = false;
   cached = null;
@@ -209,8 +210,10 @@ export function startGhWebLogin(
       onProgress({ stage: "code", code: codeMatch[1], url: "https://github.com/login/device" });
       try {
         proc.stdin.write("\n");
-      } catch {
-        /* ignore */
+      } catch (err) {
+        console.error(
+          `[iris] GitHub sign-in could not confirm the code prompt: ${err instanceof Error ? err.message : String(err)}`,
+        );
       }
     }
   };

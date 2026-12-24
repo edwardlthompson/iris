@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import {
@@ -9,6 +9,7 @@ import {
 } from "./approval-ladder.js";
 import { DEFAULT_REPLY_TIER, parseTier, type Tier } from "./tier-shift.js";
 import { parseBotProfile, type BotProfile } from "./bot-profiles.js";
+import { jsonArray, readStateFile } from "./state-file.js";
 
 export type BotSearchFocus = "web" | "academic" | "finance" | "social" | "code";
 
@@ -133,14 +134,8 @@ function irisFile(name: string): string {
 }
 
 function readJson<T>(name: string): T[] {
-  const file = irisFile(name);
-  if (!existsSync(file)) return [];
-  try {
-    const raw = JSON.parse(readFileSync(file, "utf8")) as unknown;
-    return Array.isArray(raw) ? (raw as T[]) : [];
-  } catch {
-    return [];
-  }
+  // Rule R-02: an unreadable list is kept aside, never treated as empty and written over.
+  return readStateFile<T[]>(irisFile(name), [], jsonArray);
 }
 
 function writeJson<T>(name: string, items: T[]): void {
@@ -237,6 +232,20 @@ export function parseReplyTier(value: unknown): ReplyTier | null {
   return value === "auto" ? "auto" : parseTier(value);
 }
 
+/** The longest bot instructions or schedule prompt the host saves. Longer text is refused with a message, never cut. */
+export const BOT_TEXT_MAX = 4000;
+
+/** Trims user text, and refuses it when it is over the limit, so the owner sees the refusal rather than a cut copy. */
+function textWithinLimit(kind: string, raw: string): string {
+  const text = raw.trim();
+  if (text.length > BOT_TEXT_MAX) {
+    throw new Error(
+      `${kind}: ${text.length.toLocaleString("en-US")} characters. The limit is 4,000. Shorten it and save again.`,
+    );
+  }
+  return text;
+}
+
 export function saveBot(
   input: Partial<Omit<IrisBot, "approval" | "replyTier" | "repoAccess">> & {
     name: string;
@@ -255,7 +264,7 @@ export function saveBot(
   const bot: IrisBot = {
     id: input.id || newId(),
     name: input.name.trim().slice(0, 60),
-    systemPrompt: input.systemPrompt.trim().slice(0, 4000),
+    systemPrompt: textWithinLimit("Bot instructions", input.systemPrompt),
     model: input.model?.trim() || undefined,
     mode: input.mode === "repo" || input.mode === "chat" ? input.mode : (prev?.mode ?? "chat"),
     repoScope: repoScopeFor(input, prev),
@@ -342,7 +351,7 @@ export function saveSchedule(
     id: input.id || newId(),
     name: input.name.trim().slice(0, 80),
     cron: input.cron.trim(),
-    prompt: input.prompt.trim().slice(0, 4000),
+    prompt: textWithinLimit("Schedule prompt", input.prompt),
     botId: input.botId || undefined,
     model: input.model?.trim() || undefined,
     mode: input.mode === "repo" ? "repo" : "chat",

@@ -2,10 +2,11 @@
  * The connector settings file, ~/.iris/connectors.json (or IRIS_HOME). Read on each tool call, so a
  * change takes effect without restarting the host. Values are never logged.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { decryptAtRest, encryptAtRest } from "../at-rest-crypto.js";
+import { readStateFile } from "../state-file.js";
 
 export type ConnectorSettings = Record<string, Record<string, unknown>>;
 
@@ -29,11 +30,11 @@ export function writeConnectorSettings(
 
 /** Every entry in connectors.json (supports both encrypted and legacy plaintext). */
 export function readConnectorSettings(file: string = connectorSettingsFile()): ConnectorSettings {
-  if (!existsSync(file)) return {};
-  try {
-    const content = decryptAtRest(readFileSync(file, "utf8").trim());
-    const raw = JSON.parse(content) as unknown;
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  // Rule R-02: a file that cannot be decrypted or parsed is kept aside, never written over as empty.
+  return readStateFile<ConnectorSettings>(file, {}, (text) => {
+    const raw = JSON.parse(decryptAtRest(text.trim())) as unknown;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw))
+      throw new Error("expected a JSON object");
     const out: ConnectorSettings = {};
     for (const [id, value] of Object.entries(raw as Record<string, unknown>)) {
       if (value && typeof value === "object" && !Array.isArray(value)) {
@@ -41,9 +42,7 @@ export function readConnectorSettings(file: string = connectorSettingsFile()): C
       }
     }
     return out;
-  } catch {
-    return {};
-  }
+  });
 }
 
 /** One text setting of a connector, or undefined when it is missing or blank. */

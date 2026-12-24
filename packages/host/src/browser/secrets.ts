@@ -15,10 +15,16 @@ function secretsDir(): string {
 function masterKey(): Buffer {
   const keyFile = join(secretsDir(), ".key");
   if (existsSync(keyFile)) {
+    // Rule R-18: a key file that exists is never replaced. A new key would make every saved login unreadable.
     const stored = readFileSync(keyFile, "utf8").trim();
     const unsealed = unprotectWithNativeOs(stored) ?? stored;
     const raw = Buffer.from(unsealed, "hex");
-    if (raw.length === 32) return raw;
+    if (raw.length !== 32) {
+      throw new Error(
+        `The key for saved bot logins (${keyFile}) cannot be read, so it was not replaced and nothing was saved. Restore that file, or move it aside by hand to start a new key.`,
+      );
+    }
+    return raw;
   }
   const key = randomBytes(32);
   const hex = key.toString("hex");
@@ -43,25 +49,48 @@ function normalizeOrigin(urlOrOrigin: string): string {
   }
 }
 
-function readStore(botId: string): Record<string, SecretFields> {
+/** Rule R-18: the bot's saved logins. Throws when the file exists and cannot be read. A missing file is empty. */
+function readStoreStrict(botId: string): Record<string, SecretFields> {
   const file = storePath(botId);
   if (!existsSync(file)) return {};
+  const [ivHex, tagHex, dataHex] = readFileSync(file, "utf8").trim().split(":");
+  if (!ivHex || !tagHex || !dataHex) throw new Error("the file is not in the expected format");
+  const decipher = createDecipheriv("aes-256-gcm", masterKey(), Buffer.from(ivHex, "hex"));
+  decipher.setAuthTag(Buffer.from(tagHex, "hex"));
+  const plain = Buffer.concat([
+    decipher.update(Buffer.from(dataHex, "hex")),
+    decipher.final(),
+  ]).toString("utf8");
+  const parsed = JSON.parse(plain) as unknown;
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("the saved logins are not an object");
+  }
+  return parsed as Record<string, SecretFields>;
+}
+
+/** Reads for listing and lookup. An unreadable store is logged and treated as empty, and it is not written over. */
+function readStore(botId: string): Record<string, SecretFields> {
   try {
-    const [ivHex, tagHex, dataHex] = readFileSync(file, "utf8").trim().split(":");
-    if (!ivHex || !tagHex || !dataHex) return {};
-    const decipher = createDecipheriv("aes-256-gcm", masterKey(), Buffer.from(ivHex, "hex"));
-    decipher.setAuthTag(Buffer.from(tagHex, "hex"));
-    const plain = Buffer.concat([
-      decipher.update(Buffer.from(dataHex, "hex")),
-      decipher.final(),
-    ]).toString("utf8");
-    const parsed = JSON.parse(plain) as unknown;
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? (parsed as Record<string, SecretFields>)
-      : {};
-  } catch {
+    return readStoreStrict(botId);
+  } catch (err) {
+    console.error(`[iris] saved logins for bot ${botId} could not be read: ${messageOf(err)}`);
     return {};
   }
+}
+
+/** Reads before a save or delete. An unreadable store stops the write, so no other login is erased. */
+function readStoreForWrite(botId: string): Record<string, SecretFields> {
+  try {
+    return readStoreStrict(botId);
+  } catch (err) {
+    throw new Error(
+      `The saved logins for this bot cannot be read (${messageOf(err)}), so nothing was written. Move ${storePath(botId)} aside by hand, then save again.`,
+    );
+  }
+}
+
+function messageOf(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
 }
 
 function writeStore(botId: string, data: Record<string, SecretFields>): void {
@@ -80,7 +109,7 @@ function writeStore(botId: string, data: Record<string, SecretFields>): void {
 export function saveBotSecret(botId: string, origin: string, fields: SecretFields): string[] {
   const key = normalizeOrigin(origin);
   if (!key) throw new Error("Valid origin required.");
-  const store = readStore(botId);
+  const store = readStoreForWrite(botId);
   store[key] = { ...(store[key] || {}), ...fields };
   writeStore(botId, store);
   return Object.keys(store[key] || {});
@@ -110,7 +139,7 @@ export function resolveSecretForOrigin(
 
 export function deleteBotSecret(botId: string, origin: string): boolean {
   const key = normalizeOrigin(origin);
-  const store = readStore(botId);
+  const store = readStoreForWrite(botId);
   if (!(key in store)) return false;
   delete store[key];
   writeStore(botId, store);

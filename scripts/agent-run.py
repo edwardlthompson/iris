@@ -20,10 +20,13 @@ from agent_run_env import child_env  # noqa: E402
 
 def run_python_module(module: str, args: list[str]) -> int:
     """Run a Python module from scripts/lib/ with argparse-style args."""
+    env = child_env()
+    # child_env() drops PYTHONPATH, so -m could not find the module in scripts/lib. Put that folder on the path here.
+    env["PYTHONPATH"] = str(LIB)
     proc = subprocess.run(
         [sys.executable, "-m", module, *args],
         cwd=ROOT,
-        env=child_env(),
+        env=env,
     )
     return proc.returncode
 

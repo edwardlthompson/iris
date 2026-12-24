@@ -186,6 +186,9 @@ def main_cli() -> int:
     adb = "yes" if _adb() else "no"
     kvm = _kvm()
 
+    # Assigned before the branch: the text output below reads it too, and a name bound only in the JSON branch
+    # raised UnboundLocalError on the text path.
+    mcp = ROOT / ".cursor" / "mcp.json"
     if args.json:
         result: dict = {
             "cpus": cpu,
@@ -204,7 +207,6 @@ def main_cli() -> int:
             result["inotify_max_user_watches"] = watches
             if watches < 100_000:
                 result["warn_inotify"] = "low inotify watches"
-        mcp = ROOT / ".cursor" / "mcp.json"
         result["mcp"] = mcp.is_file()
         if ram is not None and ram < 16 and ollama == "up":
             result["warn_ram"] = "RAM < 16G with Ollama up"

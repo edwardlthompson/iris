@@ -1,6 +1,7 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
+import { irisHome } from "./iris-home.js";
+import { jsonObject, readStateFile } from "./state-file.js";
 
 export interface ModelHarnessStat {
   runs: number;
@@ -11,19 +12,13 @@ export interface ModelHarnessStat {
   lastAt: number;
 }
 
-const DEFAULT_PATH = path.join(os.homedir(), ".iris", "harness-bench.json");
+const defaultPath = (): string => path.join(irisHome(), "harness-bench.json");
 
-export function readHarnessScores(filePath = DEFAULT_PATH): Record<string, ModelHarnessStat> {
-  if (!fs.existsSync(filePath)) return {};
-  try {
-    const parsed = JSON.parse(fs.readFileSync(filePath, "utf8")) as Record<
-      string,
-      ModelHarnessStat
-    >;
-    return parsed && typeof parsed === "object" ? parsed : {};
-  } catch {
-    return {};
-  }
+export function readHarnessScores(filePath = defaultPath()): Record<string, ModelHarnessStat> {
+  // Rule R-02: recordHarnessScore writes these counts back with one more run, so an unreadable file is kept aside.
+  return readStateFile(filePath, {} as Record<string, ModelHarnessStat>, (text) =>
+    jsonObject<Record<string, ModelHarnessStat>>(text),
+  );
 }
 
 /** Record empirical pass/steps/cost for a model inside Iris's own harness. */
@@ -32,10 +27,10 @@ export function recordHarnessScore(
   passed: boolean,
   steps: number,
   costUsd: number,
-  filePath = DEFAULT_PATH,
+  filePath = defaultPath(),
 ): ModelHarnessStat {
   const cleanId = String(modelId || "unknown").replace(/^pool:/, "");
-  const all = filePath === DEFAULT_PATH && process.env.VITEST ? {} : readHarnessScores(filePath);
+  const all = filePath === defaultPath() && process.env.VITEST ? {} : readHarnessScores(filePath);
   const prev = all[cleanId] || {
     runs: 0,
     passes: 0,
@@ -54,7 +49,7 @@ export function recordHarnessScore(
     avgCostUsd: Number(((prev.avgCostUsd * prev.runs + costUsd) / runs).toFixed(4)),
     lastAt: Date.now(),
   };
-  if (filePath !== DEFAULT_PATH || !process.env.VITEST) {
+  if (filePath !== defaultPath() || !process.env.VITEST) {
     all[cleanId] = next;
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
     fs.writeFileSync(filePath, JSON.stringify(all, null, 2), "utf8");
@@ -68,7 +63,7 @@ export function recordHarnessScore(
  */
 export function applySelfBenchToLadders<
   T extends Record<string, Record<string, number> | undefined>,
->(ladders: T | undefined, filePath = DEFAULT_PATH): T | undefined {
+>(ladders: T | undefined, filePath = defaultPath()): T | undefined {
   if (!ladders) return ladders;
   const scores = readHarnessScores(filePath);
   const entries = Object.entries(scores).filter(([, s]) => s.runs >= 3);
@@ -94,9 +89,9 @@ export function applySelfBenchToLadders<
 }
 
 /** Complexity adjustment (-5..+10) from Iris's own pass/fail history for a model. */
-export function complexityBiasForModel(modelId: string, filePath = DEFAULT_PATH): number {
+export function complexityBiasForModel(modelId: string, filePath = defaultPath()): number {
   const cleanId = String(modelId || "").replace(/^pool:/, "");
-  const all = filePath === DEFAULT_PATH && process.env.VITEST ? {} : readHarnessScores(filePath);
+  const all = filePath === defaultPath() && process.env.VITEST ? {} : readHarnessScores(filePath);
   const stat = all[cleanId];
   if (!stat || stat.runs < 3) return 0;
   if (stat.passRate < 0.5) return 10;

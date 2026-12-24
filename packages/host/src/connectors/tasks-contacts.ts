@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { jsonArray, readStateFile } from "../state-file.js";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -69,14 +70,8 @@ function tasksPath(): string {
 }
 
 export function listLocalTasks(): LocalTask[] {
-  const fp = tasksPath();
-  if (!existsSync(fp)) return [];
-  try {
-    const rows = JSON.parse(readFileSync(fp, "utf8")) as unknown;
-    return Array.isArray(rows) ? (rows as LocalTask[]) : [];
-  } catch {
-    return [];
-  }
+  // Rule R-02: saveLocalTask and deleteLocalTask write this list back, so an unreadable list is kept aside.
+  return readStateFile(tasksPath(), [] as LocalTask[], (text) => jsonArray<LocalTask>(text));
 }
 
 export function saveLocalTask(input: {

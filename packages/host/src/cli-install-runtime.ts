@@ -6,6 +6,7 @@ import type { CliCatalogEntry, CliToolId } from "./cli-setup-catalog.js";
 import { checkCliTools, type CliToolStatus } from "./cli-setup.js";
 import { invocation, productionProbe } from "./cli-setup-probe.js";
 import type { InstallDeps } from "./cli-install.js";
+import { irisHome } from "./iris-home.js";
 
 /**
  * The real work behind "Install all": running the fixed install commands, opening a sign-in window,
@@ -76,7 +77,7 @@ function openSignInWindow(
   }
   if (!status.path || !entry.signInArgs)
     return { opened: false, message: "This tool has no automated sign-in." };
-  const dir = join(homedir(), ".iris", "cli-signin");
+  const dir = join(irisHome(), "cli-signin");
   mkdirSync(dir, { recursive: true });
   const launcher = join(dir, `${entry.id}.cmd`);
   const command = `call "${status.path}" ${entry.signInArgs.join(" ")}`.trim();
@@ -213,7 +214,7 @@ async function signedIn(entry: CliCatalogEntry, status: CliToolStatus): Promise<
   }
   if (check.kind === "acp") {
     if (!status.path || !entry.acp) return false;
-    const cwd = join(homedir(), ".iris", "acp-check");
+    const cwd = join(irisHome(), "acp-check");
     mkdirSync(cwd, { recursive: true });
     return (await acpHandshake(status.path, entry.acp.args, cwd, entry.acp.authMethod)).ok;
   }
@@ -236,7 +237,7 @@ export function createInstallRuntime(): InstallDeps {
     openSignIn: async (entry, status) => openSignInWindow(entry, status),
     acpCheck: async (entry, status) => {
       if (!status.path || !entry.acp) return { ok: false, detail: "no ACP server" };
-      const cwd = join(homedir(), ".iris", "acp-check");
+      const cwd = join(irisHome(), "acp-check");
       mkdirSync(cwd, { recursive: true });
       return acpHandshake(status.path, entry.acp.args, cwd, entry.acp.authMethod);
     },

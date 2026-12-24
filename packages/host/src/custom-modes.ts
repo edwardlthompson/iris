@@ -1,6 +1,7 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { jsonArray, readStateFile } from "./state-file.js";
 
 export type CustomMode = {
   id: string;
@@ -17,14 +18,18 @@ function modesPath(): string {
 }
 
 export function listCustomModes(): CustomMode[] {
-  const file = modesPath();
-  if (!existsSync(file)) return [];
-  try {
-    const parsed = JSON.parse(readFileSync(file, "utf8"));
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
+  // Rule R-02: an unreadable list is kept aside, never treated as empty and written over.
+  return readStateFile<CustomMode[]>(modesPath(), [], jsonArray);
+}
+
+/** Rule R-06: instructions over the 4,000-character limit are refused with the reason, never cut silently. */
+function refuseOverLimit(text: string): string {
+  if (text.length > 4000) {
+    throw new Error(
+      `Mode instructions: ${text.length.toLocaleString("en-US")} characters. The limit is 4,000. Shorten them and save again.`,
+    );
   }
+  return text;
 }
 
 export function saveCustomMode(input: {
@@ -40,7 +45,7 @@ export function saveCustomMode(input: {
     name: String(input.name || "Custom Mode")
       .trim()
       .slice(0, 60),
-    systemPrompt: String(input.systemPrompt || "").slice(0, 4000),
+    systemPrompt: refuseOverLimit(String(input.systemPrompt || "").trim()),
     allowedTools: Array.isArray(input.allowedTools) ? input.allowedTools.map(String) : [],
     updatedAt: Date.now(),
   };

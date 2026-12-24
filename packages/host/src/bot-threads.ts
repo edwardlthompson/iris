@@ -1,8 +1,9 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { atomicWriteJson, safeReadJson } from "./atomic-store.js";
 import type { BotActivityItem } from "./bot-run-types.js";
+import { readStateFile } from "./state-file.js";
 
 /** A document a bot made. The file stays on this host until the user saves it from the phone. */
 export type BotAttachment = { id: string; filename: string; mime: string; bytes: number };
@@ -98,24 +99,25 @@ export function noteScheduleRunStarted(
   return appendBotThread(botId, { role: "schedule", text: `Running ${name} now…`, at });
 }
 
-export function readBotThread(botId: string, limit = 60): BotThreadEntry[] {
-  const file = threadFile(botId);
-  if (!existsSync(file)) return [];
+/** The thread's lines, read through readStateFile (R-02). A missing file has no lines. */
+function threadLines(file: string): string[] {
+  return readStateFile(file, [] as string[], (text) => text.split(/\r?\n/).filter(Boolean));
+}
+
+/** One thread line as an entry, or null when the line does not parse. */
+function parseThreadLine(line: string): BotThreadEntry | null {
   try {
-    const lines = readFileSync(file, "utf8").split(/\r?\n/).filter(Boolean);
-    return lines
-      .slice(-limit)
-      .map((l) => {
-        try {
-          return JSON.parse(l) as BotThreadEntry;
-        } catch {
-          return null;
-        }
-      })
-      .filter((x): x is BotThreadEntry => x !== null);
+    return JSON.parse(line) as BotThreadEntry;
   } catch {
-    return [];
+    return null;
   }
+}
+
+export function readBotThread(botId: string, limit = 60): BotThreadEntry[] {
+  return threadLines(threadFile(botId))
+    .slice(-limit)
+    .map(parseThreadLine)
+    .filter((x): x is BotThreadEntry => x !== null);
 }
 
 /** Aggregated run and spend counts for one bot. */
@@ -168,29 +170,24 @@ export function setBotThreadVote(
   vote: "up" | "down" | null,
 ): BotThreadEntry[] {
   const file = threadFile(botId);
-  if (!existsSync(file)) return [];
   try {
-    const raw = readFileSync(file, "utf8").split(/\r?\n/).filter(Boolean);
+    const raw = threadLines(file);
     const start = Math.max(0, raw.length - 1000);
-    const entries = raw
-      .slice(start)
-      .map((l) => {
-        try {
-          return JSON.parse(l) as BotThreadEntry;
-        } catch {
-          return null;
-        }
-      })
-      .filter((x): x is BotThreadEntry => x !== null);
-    if (idx < 0 || idx >= entries.length) return entries;
-    const entry = { ...entries[idx]! };
+    // Rule R-02: a line that does not parse is written back byte for byte; only the voted entry's line changes.
+    const rows = raw.slice(start).map((line) => ({ line, entry: parseThreadLine(line) }));
+    const parsed = rows.filter(
+      (r): r is { line: string; entry: BotThreadEntry } => r.entry !== null,
+    );
+    if (idx < 0 || idx >= parsed.length) return parsed.map((r) => r.entry);
+    const target = parsed[idx]!;
+    const entry = { ...target.entry };
     if (vote === "up" || vote === "down") entry.vote = vote;
     else delete entry.vote;
-    entries[idx] = entry;
-    const preserved = raw.slice(0, start);
-    const nextLines = [...preserved, ...entries.map((e) => JSON.stringify(e))];
+    target.entry = entry;
+    target.line = JSON.stringify(entry);
+    const nextLines = [...raw.slice(0, start), ...rows.map((r) => r.line)];
     writeFileSync(file, nextLines.length ? `${nextLines.join("\n")}\n` : "", "utf8");
-    return entries;
+    return parsed.map((r) => r.entry);
   } catch {
     return readBotThread(botId, 1000);
   }

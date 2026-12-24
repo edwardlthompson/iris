@@ -1,7 +1,8 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { ReadStateSchema, type ReadState } from "@iris/protocol";
+import { readStateFile } from "./state-file.js";
 
 /** Path to the host's synced read-state file (respects IRIS_HOME for tests and portable installs). */
 export function readStatePath(): string {
@@ -21,14 +22,12 @@ export function mergeReadMark(state: ReadState, threadKey: string, lastReadAt: n
 
 /** Load the validated read-state map from disk, returning `{}` when missing or invalid. */
 export function loadHostReadState(file = readStatePath()): ReadState {
-  if (!existsSync(file)) return {};
-  try {
-    const raw = JSON.parse(readFileSync(file, "utf8")) as unknown;
-    const parsed = ReadStateSchema.safeParse(raw);
-    return parsed.success ? parsed.data : {};
-  } catch {
-    return {};
-  }
+  // Rule R-02: the saved state is written back whole, so an unreadable file is kept aside, never read as empty.
+  return readStateFile(file, {} as ReadState, (text) => {
+    const parsed = ReadStateSchema.safeParse(JSON.parse(text));
+    if (!parsed.success) throw new Error("it does not match the read-state format");
+    return parsed.data;
+  });
 }
 
 /** Atomically write the read-state map to disk. */

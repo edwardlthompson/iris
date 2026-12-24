@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { jsonArray, readStateFile } from "./state-file.js";
 
 export interface CustomCodeMode {
   id: string;
@@ -47,13 +48,10 @@ function modesFile(): string {
 }
 
 export function listCustomModes(): CustomCodeMode[] {
-  const f = modesFile();
-  if (!existsSync(f)) return [];
-  try {
-    return JSON.parse(readFileSync(f, "utf8")) as CustomCodeMode[];
-  } catch {
-    return [];
-  }
+  // Rule R-02: the saved modes are written back whole, so an unreadable list is kept aside, never read as empty.
+  return readStateFile(modesFile(), [] as CustomCodeMode[], (text) =>
+    jsonArray<CustomCodeMode>(text),
+  );
 }
 
 export function saveCustomMode(mode: CustomCodeMode): CustomCodeMode[] {

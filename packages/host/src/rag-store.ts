@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { homedir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { promisify } from "node:util";
+import { jsonArray, readStateFile } from "./state-file.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -45,13 +46,8 @@ function cosine(a: Record<string, number>, b: Record<string, number>): number {
 }
 
 export function loadRagIndex(): RagChunk[] {
-  const file = ragPath();
-  if (!existsSync(file)) return [];
-  try {
-    return JSON.parse(readFileSync(file, "utf8")) as RagChunk[];
-  } catch {
-    return [];
-  }
+  // Rule R-02: the index is written back with its new chunks, so an unreadable index is kept aside, never read as empty.
+  return readStateFile(ragPath(), [] as RagChunk[], (text) => jsonArray<RagChunk>(text));
 }
 
 function saveRagIndex(chunks: RagChunk[]): void {

@@ -305,26 +305,25 @@ export async function probePoolStatus(opts?: { fresh?: boolean }): Promise<PoolS
     poolStatusCache = { key: cacheKey, at: Date.now(), status, ttlMs: POOL_FAILED_TTL_MS };
     return status;
   };
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 1500);
   try {
-    const res = await fetch(`${base}/v1/models`, {
-      signal: ctrl.signal,
-      ...(key ? { headers: { authorization: `Bearer ${key}` } } : {}),
-    });
-    if (!res.ok) {
+    // Rule R-16: the model list comes from the answer the bots' check shares, so one window makes one proxy request.
+    const answer = await askProxyModels(base, key, { fresh: opts?.fresh });
+    if (answer.kind === "http") {
       return remember({
         configured: true,
         connected: false,
         models: [],
         defaultModel: cfg.defaultModel ?? null,
         remainingPct: 0,
-        summary: `LiteLLM HTTP ${res.status}`,
+        summary: `LiteLLM HTTP ${answer.status}`,
         disabledReason: "proxy_error",
       });
     }
-    const body = (await res.json()) as { data?: Array<{ id?: string }> };
-    const models = (body.data ?? []).map((m) => m.id || "").filter(Boolean);
+    // An answer that failed, or whose body is not a model list, is the same offline state as a refused connection.
+    if (answer.kind !== "ok" || answer.body === null) {
+      throw new Error("the proxy did not answer with a model list");
+    }
+    const models = (answer.body.data ?? []).map((m) => m.id || "").filter(Boolean);
     const veniceKey = !cfg.pools || cfg.pools.includes("venice") ? readVeniceKey(irisDir()) : "";
     const veniceLive = veniceKey
       ? await fetchVeniceLiveInventory(veniceKey).catch(() => null)
@@ -389,8 +388,6 @@ export async function probePoolStatus(opts?: { fresh?: boolean }): Promise<PoolS
       summary: "LiteLLM proxy offline (:4000)",
       disabledReason: "proxy_offline",
     });
-  } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -409,25 +406,66 @@ export async function probePoolProxy(): Promise<PoolProxyState> {
   const cfg = readPoolConfig();
   if (!cfg || cfg.enabled === false) return "not_configured";
   const base = (cfg.proxyUrl || "http://127.0.0.1:4000").replace(/\/$/, "");
-  const key = readMasterKeyOrEmpty();
+  const answer = await askProxyModels(base, readMasterKeyOrEmpty());
+  if (answer.kind === "ok") return "up";
+  if (answer.kind === "http") {
+    return answer.status === 401 || answer.status === 403 ? "rejected" : "error";
+  }
+  return answer.reason;
+}
+
+/** The answer to one /v1/models request. `failed` is no usable answer: a wait that ran out, or nothing listening. */
+type ModelsAnswer =
+  | { kind: "ok"; body: { data?: Array<{ id?: string }> } | null }
+  | { kind: "http"; status: number }
+  | { kind: "failed"; reason: "timeout" | "offline" };
+
+/**
+ * Rule R-16 (docs/IRIS_RULES.md): the status snapshot and the bots' check ask the proxy the same question. The answer is
+ * kept for a few seconds and shared, so a status poll followed by a bot check makes one request, not two.
+ */
+const MODELS_ANSWER_SHARE_MS = 10_000;
+let modelsAnswer: { key: string; at: number; answer: ModelsAnswer } | null = null;
+
+async function askProxyModels(
+  base: string,
+  key: string,
+  opts?: { fresh?: boolean | undefined },
+): Promise<ModelsAnswer> {
+  const cacheKey = `${base}|${key}`;
+  if (
+    !opts?.fresh &&
+    modelsAnswer &&
+    modelsAnswer.key === cacheKey &&
+    Date.now() - modelsAnswer.at < MODELS_ANSWER_SHARE_MS
+  ) {
+    return modelsAnswer.answer;
+  }
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 1500);
+  let answer: ModelsAnswer;
   try {
     const res = await fetch(`${base}/v1/models`, {
       signal: ctrl.signal,
       ...(key ? { headers: { authorization: `Bearer ${key}` } } : {}),
     });
-    // Only the status matters here, so the body is dropped rather than left open.
-    await res.body?.cancel().catch(() => undefined);
-    if (res.ok) return "up";
-    if (res.status === 401 || res.status === 403) return "rejected";
-    return "error";
+    if (res.ok) {
+      const body = (await res.json().catch(() => null)) as {
+        data?: Array<{ id?: string }>;
+      } | null;
+      answer = { kind: "ok", body };
+    } else {
+      await res.body?.cancel().catch(() => undefined);
+      answer = { kind: "http", status: res.status };
+    }
   } catch {
     // A wait that ran out is a timeout; an address that refuses or cannot be reached is offline.
-    return ctrl.signal.aborted ? "timeout" : "offline";
+    answer = { kind: "failed", reason: ctrl.signal.aborted ? "timeout" : "offline" };
   } finally {
     clearTimeout(timer);
   }
+  modelsAnswer = { key: cacheKey, at: Date.now(), answer };
+  return answer;
 }
 
 function readMasterKeyOrEmpty(): string {

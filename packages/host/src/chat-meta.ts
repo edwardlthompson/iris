@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { jsonObject, readStateFile } from "./state-file.js";
 
 export type ChatMeta = {
   chatId: string;
@@ -18,16 +19,10 @@ function metaPath(): string {
 }
 
 function readAll(): Record<string, ChatMeta> {
-  const f = metaPath();
-  if (!existsSync(f)) return {};
-  try {
-    const raw = JSON.parse(readFileSync(f, "utf8")) as unknown;
-    return raw && typeof raw === "object" && !Array.isArray(raw)
-      ? (raw as Record<string, ChatMeta>)
-      : {};
-  } catch {
-    return {};
-  }
+  // Rule R-02: setChatMeta writes this map back, so an unreadable map is kept aside, never read as empty.
+  return readStateFile(metaPath(), {} as Record<string, ChatMeta>, (text) =>
+    jsonObject<Record<string, ChatMeta>>(text),
+  );
 }
 
 export function listChatMetas(): ChatMeta[] {

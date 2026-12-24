@@ -1,9 +1,10 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
+import { jsonArray, readStateFile } from "./state-file.js";
 import { lockedRepo } from "./workspace-lock.js";
 
 const execFileAsync = promisify(execFile);
@@ -23,22 +24,20 @@ function checkpointsFile(): string {
   return join(dir, "checkpoints.json");
 }
 
+/** Rule R-02: an unreadable list is kept aside by readStateFile, and a failure to keep it throws before any write. */
 function readAll(): RepoCheckpoint[] {
-  const file = checkpointsFile();
-  if (!existsSync(file)) return [];
-  try {
-    const raw = JSON.parse(readFileSync(file, "utf8")) as unknown;
-    return Array.isArray(raw) ? (raw as RepoCheckpoint[]) : [];
-  } catch {
-    return [];
-  }
+  return readStateFile(checkpointsFile(), [] as RepoCheckpoint[], (text) =>
+    jsonArray<RepoCheckpoint>(text),
+  );
 }
 
 function writeAll(items: RepoCheckpoint[]): void {
   try {
     writeFileSync(checkpointsFile(), JSON.stringify(items.slice(-30), null, 2), "utf8");
-  } catch {
-    /* ignore */
+  } catch (err) {
+    console.error(
+      `[iris] could not write checkpoints.json: ${err instanceof Error ? err.message : String(err)}`,
+    );
   }
 }
 
@@ -97,12 +96,29 @@ export function listCheckpoints(root = lockedRepo().path): RepoCheckpoint[] {
 export async function rewindToCheckpoint(
   id?: string,
   root = lockedRepo().path,
-): Promise<{ ok: boolean; message: string; checkpoint?: RepoCheckpoint }> {
+): Promise<{ ok: boolean; message: string; checkpoint?: RepoCheckpoint; recoveryRef?: string }> {
   const absRoot = resolve(root);
   const list = listCheckpoints(absRoot);
   const cp = id ? list.find((c) => c.id === id) : list[0];
   if (!cp) return { ok: false, message: "No checkpoint found for this repo." };
   try {
+    // Rule R-03: the tracked changes this rewind discards are kept under refs/iris/recovery first. If the snapshot
+    // cannot be taken, the error stops the rewind here, before anything is discarded.
+    const { stdout: pendingOut } = await execFileAsync("git", ["stash", "create"], {
+      cwd: absRoot,
+      windowsHide: true,
+      timeout: 8_000,
+    });
+    const pending = pendingOut.trim();
+    let recoveryRef: string | undefined;
+    if (pending) {
+      recoveryRef = `refs/iris/recovery/${Date.now()}-${pending.slice(0, 8)}`;
+      await execFileAsync("git", ["update-ref", recoveryRef, pending], {
+        cwd: absRoot,
+        windowsHide: true,
+        timeout: 8_000,
+      });
+    }
     await execFileAsync("git", ["checkout", "HEAD", "--", "."], {
       cwd: absRoot,
       windowsHide: true,
@@ -115,10 +131,12 @@ export async function rewindToCheckpoint(
         timeout: 15_000,
       });
     }
+    const kept = recoveryRef ? ` Discarded edits were kept at ${recoveryRef}.` : "";
     return {
       ok: true,
-      message: `Rewound repo to checkpoint ${cp.id} (${cp.label || "pre-turn snapshot"}).`,
+      message: `Rewound repo to checkpoint ${cp.id} (${cp.label || "pre-turn snapshot"}).${kept}`,
       checkpoint: cp,
+      ...(recoveryRef ? { recoveryRef } : {}),
     };
   } catch (err) {
     return {
@@ -143,17 +161,13 @@ function stepCheckpointsPath(): string {
 }
 
 export function listStepCheckpoints(root?: string): StepCheckpoint[] {
-  const file = stepCheckpointsPath();
-  if (!existsSync(file)) return [];
-  try {
-    const rows = JSON.parse(readFileSync(file, "utf8")) as StepCheckpoint[];
-    if (!Array.isArray(rows)) return [];
-    if (!root) return rows;
-    const abs = resolve(root);
-    return rows.filter((r) => r.root === abs);
-  } catch {
-    return [];
-  }
+  // Rule R-02: recordStepCheckpoint writes this list back, so an unreadable list is kept aside, never read as empty.
+  const rows = readStateFile(stepCheckpointsPath(), [] as StepCheckpoint[], (text) =>
+    jsonArray<StepCheckpoint>(text),
+  );
+  if (!root) return rows;
+  const abs = resolve(root);
+  return rows.filter((r) => r.root === abs);
 }
 
 export function recordStepCheckpoint(root: string, tool: string, target: string): StepCheckpoint {

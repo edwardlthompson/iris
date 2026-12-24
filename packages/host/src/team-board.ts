@@ -1,5 +1,6 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { jsonArray, readStateFile } from "./state-file.js";
 
 export type TeamTask = {
   id: string;
@@ -17,14 +18,8 @@ function boardPath(repoRoot: string): string {
 }
 
 export function listTeamTasks(repoRoot: string): TeamTask[] {
-  const file = boardPath(repoRoot);
-  if (!existsSync(file)) return [];
-  try {
-    const parsed = JSON.parse(readFileSync(file, "utf8"));
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
+  // Rule R-02: the board is written back whole, so an unreadable board is kept aside, never read as empty.
+  return readStateFile(boardPath(repoRoot), [] as TeamTask[], (text) => jsonArray<TeamTask>(text));
 }
 
 function saveBoard(repoRoot: string, tasks: TeamTask[]): TeamTask[] {

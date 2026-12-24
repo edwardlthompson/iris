@@ -8,12 +8,13 @@
 
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolveDynamicLocalBudget } from "../../local-hardware-budget.js";
 import { ollamaBaseUrl, parseModelRef } from "../../local-model-ref.js";
 import { discoverLocalModels } from "../../ollama-native.js";
 import { runPoolTurn } from "../../pool-runtime.js";
+import { irisHome } from "../../iris-home.js";
 
 type ProbeResult = {
   id: string;
@@ -621,7 +622,7 @@ async function main(): Promise<void> {
   };
 
   try {
-    const outDir = join(homedir(), ".iris", "evals");
+    const outDir = join(irisHome(), "evals");
     mkdirSync(outDir, { recursive: true });
     writeFileSync(
       join(outDir, "latest-local-adversarial.json"),

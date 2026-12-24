@@ -7,8 +7,8 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
+import { irisHome } from "./iris-home.js";
 
 /**
  * The live stream, kept per prompt, so a device that joins in the middle of a prompt can scroll back.
@@ -37,7 +37,7 @@ export type StreamTurn = {
 let current: { id: string; file: string; seq: number; pending: TaggedEvent | null } | null = null;
 
 function dir(): string {
-  return process.env.IRIS_STREAM_DIR ?? join(homedir(), ".iris", "stream");
+  return process.env.IRIS_STREAM_DIR ?? join(irisHome(), "stream");
 }
 
 function writeLine(file: string, value: unknown): void {

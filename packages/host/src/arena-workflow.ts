@@ -1,7 +1,8 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { recordHarnessScore } from "./self-bench.js";
+import { jsonArray, readStateFile } from "./state-file.js";
 
 export interface WorkflowNode {
   id: string;
@@ -24,13 +25,8 @@ function wfPath(): string {
 }
 
 export function listWorkflows(): WorkflowGraph[] {
-  const f = wfPath();
-  if (!existsSync(f)) return [];
-  try {
-    return JSON.parse(readFileSync(f, "utf8")) as WorkflowGraph[];
-  } catch {
-    return [];
-  }
+  // Rule R-02: saveWorkflow writes this list back, so an unreadable list is kept aside, never read as empty.
+  return readStateFile(wfPath(), [] as WorkflowGraph[], (text) => jsonArray<WorkflowGraph>(text));
 }
 
 export function saveWorkflow(graph: WorkflowGraph): WorkflowGraph[] {

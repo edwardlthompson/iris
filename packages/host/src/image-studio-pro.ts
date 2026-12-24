@@ -5,6 +5,7 @@ import { basename, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { atomicWriteJson, safeReadJson } from "./atomic-store.js";
+import { irisHome } from "./iris-home.js";
 
 export const STYLE_PRESETS: Record<string, string> = {
   photorealistic: "ultra-detailed 8k photograph, natural lighting, 50mm lens, sharp focus",
@@ -343,10 +344,10 @@ export async function downloadCivitaiModelToComfy(
     process.env.COMFYUI_MODELS_DIR ||
     join(
       process.env.COMFYUI_DIR ||
-        [join(homedir(), "ComfyUI"), "C:\\ComfyUI", join(homedir(), ".iris", "comfyui")].find((d) =>
+        [join(homedir(), "ComfyUI"), "C:\\ComfyUI", join(irisHome(), "comfyui")].find((d) =>
           existsSync(d),
         ) ||
-        join(homedir(), ".iris", "comfyui"),
+        join(irisHome(), "comfyui"),
       "models",
     );
   const sub = kind === "Checkpoint" ? "checkpoints" : "loras";

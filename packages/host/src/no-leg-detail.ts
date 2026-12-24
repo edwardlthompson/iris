@@ -20,6 +20,7 @@ const REASONS: Record<string, string> = {
     "the LiteLLM proxy did not answer in time. It is checked again on the next refresh.",
   no_credits: "the Venice balance is empty. Recharge Venice to run it.",
   auth_lost: "Venice rejected the API key. Paste a new key in Setup.",
+  not_installed: "not installed on this PC. Open Setup to install it, then tap Reconnect.",
 };
 
 const TIER_NAMES: Record<string, string> = {

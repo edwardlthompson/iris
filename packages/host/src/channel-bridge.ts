@@ -1,7 +1,8 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { decryptAtRest, encryptAtRest } from "./at-rest-crypto.js";
+import { jsonObject, readStateFile } from "./state-file.js";
 
 export interface ChannelBridgeConfig {
   discordWebhook?: string;
@@ -16,12 +17,10 @@ function configPath(irisHome?: string): string {
 }
 
 export function readChannelConfig(filePath = configPath()): ChannelBridgeConfig {
-  if (!existsSync(filePath)) return {};
-  try {
-    return JSON.parse(decryptAtRest(readFileSync(filePath, "utf8").trim())) as ChannelBridgeConfig;
-  } catch {
-    return {};
-  }
+  // Rule R-02: saveChannelConfig writes the whole config back, so an unreadable config is kept aside, never read as empty.
+  return readStateFile(filePath, {} as ChannelBridgeConfig, (text) =>
+    jsonObject<ChannelBridgeConfig>(decryptAtRest(text.trim())),
+  );
 }
 
 export function saveChannelConfig(cfg: ChannelBridgeConfig, filePath = configPath()): void {

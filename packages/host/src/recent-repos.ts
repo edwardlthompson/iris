@@ -1,5 +1,6 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { jsonArray, readStateFile } from "./state-file.js";
 
 /** How many recently locked repos the release watch follows. */
 export const RECENT_REPOS_MAX = 10;
@@ -10,15 +11,13 @@ export function recordRecentRepo(list: string[], path: string): string[] {
   return [path, ...list.filter((p) => p.toLowerCase() !== k)].slice(0, RECENT_REPOS_MAX);
 }
 
-/** The saved list, or none when the file is missing or unreadable. */
+/** The saved list. A file that cannot be read is kept aside (rule R-02), and the list starts empty. */
 export function readRecentRepos(file: string): string[] {
-  try {
-    const rows = JSON.parse(readFileSync(file, "utf8")) as unknown;
-    if (!Array.isArray(rows)) return [];
-    return rows.filter((p): p is string => typeof p === "string").slice(0, RECENT_REPOS_MAX);
-  } catch {
-    return [];
-  }
+  return readStateFile(file, [] as string[], (text) =>
+    jsonArray<unknown>(text)
+      .filter((p): p is string => typeof p === "string")
+      .slice(0, RECENT_REPOS_MAX),
+  );
 }
 
 /** Records a repo the phone has locked to. A failed write does not stop the lock. */

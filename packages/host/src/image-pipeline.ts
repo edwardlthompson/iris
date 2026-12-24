@@ -1,4 +1,5 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
+import { jsonArray, readStateFile } from "./state-file.js";
 import path from "node:path";
 import { runImageJob, type ImageRegistry } from "@iris/pool";
 import type {
@@ -217,12 +218,8 @@ export async function runRecipe(input: RunRecipeInput): Promise<RunRecipeOutput>
 export function createRecipeStore(dir: string) {
   const file = path.join(dir, "image-recipes.json");
   const read = async (): Promise<Recipe[]> => {
-    try {
-      const raw = JSON.parse(await readFile(file, "utf8")) as unknown;
-      return Array.isArray(raw) ? (raw as Recipe[]) : [];
-    } catch {
-      return [];
-    }
+    // Rule R-02: save and remove write this list back, so an unreadable list is kept aside, never read as empty.
+    return readStateFile(file, [] as Recipe[], (text) => jsonArray<Recipe>(text));
   };
   return {
     list: read,

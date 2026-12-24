@@ -16,6 +16,7 @@ import {
   chatMemoryHint,
   type ChatMemoryRow,
 } from "./chat-memory.js";
+import { jsonObject, readStateFile } from "./state-file.js";
 
 /** The live chat log keeps this many lines. Older rows move to the archive, not the hot path. */
 export const CHAT_LOG_KEEP_LINES = 300;
@@ -72,26 +73,20 @@ function repoStateKey(repoPath: string): string {
 
 export type RepoChatState = { activeChatId?: string | null; since?: number };
 
+/** Every repo's chat state. Rule R-02: saveRepoChatState writes all of them back, so an unreadable file is kept aside. */
+function readRepoChatStates(): Record<string, RepoChatState> {
+  return readStateFile(repoChatStateFile(), {} as Record<string, RepoChatState>, (text) =>
+    jsonObject<Record<string, RepoChatState>>(text),
+  );
+}
+
 export function readRepoChatState(repoPath: string): RepoChatState | null {
-  try {
-    const all = JSON.parse(readFileSync(repoChatStateFile(), "utf8")) as Record<
-      string,
-      RepoChatState
-    >;
-    return all?.[repoStateKey(repoPath)] ?? null;
-  } catch {
-    return null;
-  }
+  return readRepoChatStates()[repoStateKey(repoPath)] ?? null;
 }
 
 export function saveRepoChatState(repoPath: string, patch: RepoChatState): void {
   mkdirSync(irisDir(), { recursive: true });
-  let all: Record<string, RepoChatState> = {};
-  try {
-    all = JSON.parse(readFileSync(repoChatStateFile(), "utf8")) as Record<string, RepoChatState>;
-  } catch {
-    all = {};
-  }
+  const all = readRepoChatStates();
   const key = repoStateKey(repoPath);
   all[key] = { ...(all[key] || {}), ...patch };
   writeFileSync(repoChatStateFile(), JSON.stringify(all, null, 2));

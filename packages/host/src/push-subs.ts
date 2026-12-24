@@ -1,7 +1,8 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { decryptAtRest, encryptAtRest } from "./at-rest-crypto.js";
+import { jsonArray, readStateFile } from "./state-file.js";
 import { assertSafePublicUrlWithDns } from "./ssrf-guard.js";
 
 export type PushSubProvider = "ntfy" | "unifiedpush" | "webpush";
@@ -30,26 +31,22 @@ function writeAll(items: PushSubscriptionRecord[]): void {
 
 /** List configured self-hosted push endpoints (auth tokens redacted from UI views — D-001). */
 export function listPushSubs(opts?: { includeSecrets?: boolean }): PushSubscriptionRecord[] {
-  const fp = subsFile();
-  if (!existsSync(fp)) return [];
-  try {
-    const parsed = JSON.parse(decryptAtRest(readFileSync(fp, "utf8").trim())) as unknown;
-    const rows = Array.isArray(parsed) ? (parsed as PushSubscriptionRecord[]) : [];
-    if (opts?.includeSecrets) return rows;
-    return rows.map((r) => {
-      const copy: PushSubscriptionRecord = {
-        id: r.id,
-        label: r.label,
-        provider: r.provider,
-        endpoint: r.endpoint,
-        createdAt: r.createdAt,
-      };
-      if (r.authToken) copy.authToken = "***";
-      return copy;
-    });
-  } catch {
-    return [];
-  }
+  // Rule R-02: savePushSub and removePushSub write this list back with its secrets, so an unreadable list is kept aside.
+  const rows = readStateFile(subsFile(), [] as PushSubscriptionRecord[], (text) =>
+    jsonArray<PushSubscriptionRecord>(decryptAtRest(text.trim())),
+  );
+  if (opts?.includeSecrets) return rows;
+  return rows.map((r) => {
+    const copy: PushSubscriptionRecord = {
+      id: r.id,
+      label: r.label,
+      provider: r.provider,
+      endpoint: r.endpoint,
+      createdAt: r.createdAt,
+    };
+    if (r.authToken) copy.authToken = "***";
+    return copy;
+  });
 }
 
 export async function savePushSub(input: {

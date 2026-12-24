@@ -1,6 +1,7 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { jsonArray, readStateFile } from "./state-file.js";
 
 export type IdentityDocName = "SOUL.md" | "USER.md" | "IDENTITY.md" | "DREAMS.md";
 export const IDENTITY_DOC_NAMES: readonly IdentityDocName[] = [
@@ -18,13 +19,8 @@ function identityDir(): string {
 
 /** Read an editable OpenClaw/Hermes-style identity document (B-003). */
 export function readIdentityDoc(name: IdentityDocName): string {
-  const fp = join(identityDir(), name);
-  if (!existsSync(fp)) return "";
-  try {
-    return readFileSync(fp, "utf8");
-  } catch {
-    return "";
-  }
+  // Rule R-02: a document that cannot be read is kept aside, so a save from an empty editor cannot erase it.
+  return readStateFile(join(identityDir(), name), "", (text) => text);
 }
 
 export function writeIdentityDoc(name: IdentityDocName, content: string): string {
@@ -91,16 +87,11 @@ export function addTypedMemory(
 
 /** Return non-expired typed memory entries sorted by confidence & recency (B-004). */
 export function listTypedMemory(botId: string, now = Date.now()): TypedMemoryEntry[] {
-  const fp = typedMemFile(botId);
-  if (!existsSync(fp)) return [];
-  try {
-    const rows = JSON.parse(readFileSync(fp, "utf8")) as TypedMemoryEntry[];
-    return Array.isArray(rows)
-      ? rows
-          .filter((r) => !r.expiresAt || r.expiresAt > now)
-          .sort((a, b) => b.confidence - a.confidence || b.createdAt - a.createdAt)
-      : [];
-  } catch {
-    return [];
-  }
+  // Rule R-02: addTypedMemory writes this list back, so an unreadable list must be kept aside, not read as empty.
+  const rows = readStateFile(typedMemFile(botId), [] as TypedMemoryEntry[], (text) =>
+    jsonArray<TypedMemoryEntry>(text),
+  );
+  return rows
+    .filter((r) => !r.expiresAt || r.expiresAt > now)
+    .sort((a, b) => b.confidence - a.confidence || b.createdAt - a.createdAt);
 }

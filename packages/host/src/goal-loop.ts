@@ -1,6 +1,7 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { jsonObject, readStateFile } from "./state-file.js";
 
 export interface GoalCriterion {
   id: string;
@@ -28,13 +29,10 @@ function goalFile(): string {
 }
 
 function readAll(): Record<string, GoalRunState> {
-  const fp = goalFile();
-  if (!existsSync(fp)) return {};
-  try {
-    return JSON.parse(readFileSync(fp, "utf8")) as Record<string, GoalRunState>;
-  } catch {
-    return {};
-  }
+  // Rule R-02: writeAll saves this map back, so an unreadable map is kept aside, never read as empty.
+  return readStateFile(goalFile(), {} as Record<string, GoalRunState>, (text) =>
+    jsonObject<Record<string, GoalRunState>>(text),
+  );
 }
 
 function writeAll(map: Record<string, GoalRunState>): void {

@@ -104,6 +104,8 @@ import { applyWorkspaceImport, scanWorkspaceImport } from "./workspace-import.js
 import { runCostReplay } from "./cost-replay.js";
 import { fetchDevPreview, probeDevPorts } from "./dev-preview.js";
 import { anyRepoTurnBusy, repoTurnBusy, repoTurnEnded, repoTurnStarted } from "./repo-turns.js";
+import { liveStreamRuns } from "./live-runs.js";
+import { jsonObject, readStateFile } from "./state-file.js";
 import { legFilter, pinnedLeg } from "./leg-scope.js";
 import { withHostErrorReply } from "./host-error.js";
 import {
@@ -419,6 +421,7 @@ import { readClaudeSessions, startClaudeActivityWatch } from "./claude-activity.
 import { startPermissionWatch } from "./permission-bridge.js";
 import { recordPairTiming } from "./pair-timing.js";
 import { fmtTime, listAllHistory, loadChatView } from "./unified-chat.js";
+import { irisHome } from "./iris-home.js";
 
 export type ControlDeps = {
   pairing: PairingService;
@@ -1044,18 +1047,17 @@ export function createControlHandler(deps: ControlDeps) {
   let pendingBranchFrom: string | null = null;
   /** Set by branch_chat with a reply id: the branch stops after that reply instead of copying the whole chat. */
   let pendingBranchAt: string | null = null;
-  const uiSettingsPath = () => join(deps.stateDir || join(homedir(), ".iris"), "ui-settings.json");
+  const uiSettingsPath = () => join(deps.stateDir || irisHome(), "ui-settings.json");
   const readUiSettings = (): Record<string, string> => {
-    try {
-      const raw = JSON.parse(readFileSync(uiSettingsPath(), "utf8")) as Record<string, unknown>;
-      const out: Record<string, string> = {};
-      for (const [k, v] of Object.entries(raw || {})) {
-        if (typeof v === "string") out[k] = v;
-      }
-      return out;
-    } catch {
-      return {};
+    // Rule R-02: saveUiSettings writes this map back, so an unreadable map is kept aside, never read as empty.
+    const raw = readStateFile(uiSettingsPath(), {} as Record<string, unknown>, (text) =>
+      jsonObject<Record<string, unknown>>(text),
+    );
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(raw)) {
+      if (typeof v === "string") out[k] = v;
     }
+    return out;
   };
   const saveUiSettings = (patch: Record<string, unknown>): Record<string, string> => {
     const cur = readUiSettings();
@@ -2549,7 +2551,7 @@ export function createControlHandler(deps: ControlDeps) {
       }));
       const upgrade = findBetterLocalModelUpgrade(hw, installedTags, aaCoding);
       if (upgrade) {
-        const seenPath = join(homedir(), ".iris", "local-upgrade-seen.json");
+        const seenPath = join(irisHome(), "local-upgrade-seen.json");
         let lastSeenId = "";
         try {
           lastSeenId = JSON.parse(readFileSync(seenPath, "utf8"))?.id || "";
@@ -2644,7 +2646,8 @@ export function createControlHandler(deps: ControlDeps) {
         send(ws, { type: "host_restart_result", ok: false, reason: "not_offered" });
         return;
       }
-      if (anyRepoTurnBusy() && msg.force !== true) {
+      // Rule R-01: a run may be writing from another process, so the stream folder counts too, not only this process's turns.
+      if ((anyRepoTurnBusy() || liveStreamRuns().length > 0) && msg.force !== true) {
         send(ws, { type: "host_restart_result", ok: false, reason: "turn_running" });
         return;
       }
@@ -2937,7 +2940,14 @@ export function createControlHandler(deps: ControlDeps) {
     }
 
     if (msg.type === "bot_save") {
-      const bot = saveBot(msg);
+      let bot: ReturnType<typeof saveBot>;
+      try {
+        bot = saveBot(msg);
+      } catch (err) {
+        // Rule R-06: a refused save says why; the owner's text is not cut.
+        send(ws, { type: "error", reason: err instanceof Error ? err.message : String(err) });
+        return;
+      }
       broadcast({ type: "bots_list", bots: botsWithUsage(), saved: bot });
       return;
     }
@@ -3287,7 +3297,14 @@ export function createControlHandler(deps: ControlDeps) {
     }
 
     if (msg.type === "schedule_save") {
-      const sched = saveSchedule(msg);
+      let sched: ReturnType<typeof saveSchedule>;
+      try {
+        sched = saveSchedule(msg);
+      } catch (err) {
+        // Rule R-06: a refused save says why; the owner's prompt is not cut.
+        send(ws, { type: "error", reason: err instanceof Error ? err.message : String(err) });
+        return;
+      }
       broadcast({ type: "schedules_list", schedules: listSchedules(), saved: sched });
       return;
     }

@@ -89,8 +89,11 @@ export async function runBotTurn(opts: BotTurnOpts): Promise<BotTurnResult> {
     : autoPermitBotForTurn(opts.bot, opts.text, (updated) => {
         try {
           saveBot(updated);
-        } catch {
-          // ignore persistence errors during unit tests with synthetic bot ids
+        } catch (err) {
+          // The owner's auto-permit change is not on disk, so the failure is logged rather than dropped.
+          console.error(
+            `[iris] could not save the bot's auto-permit change: ${err instanceof Error ? err.message : String(err)}`,
+          );
         }
       });
   const effectiveOpts: BotTurnOpts = { ...opts, bot: effectiveBot };
@@ -232,8 +235,10 @@ async function runBotTurnOnce(
     if (!opts.scheduled && !opts.temporary) {
       try {
         learnFromUserMessage(opts.text);
-      } catch {
-        // ignore profile write errors
+      } catch (err) {
+        console.error(
+          `[iris] could not save what the bot learned from this message: ${err instanceof Error ? err.message : String(err)}`,
+        );
       }
     }
     // Avoid injecting duplicate profile/memory into `promptText` — pool-runtime already adds them
@@ -590,8 +595,10 @@ async function runBotTurnOnce(
           reply: citedText,
           model: out.model,
         });
-      } catch {
-        // ignore memory write failures
+      } catch (err) {
+        console.error(
+          `[iris] could not save this turn to the bot's memory: ${err instanceof Error ? err.message : String(err)}`,
+        );
       }
     }
     recordBotSpend(bot.id, out.usage.costUsd);

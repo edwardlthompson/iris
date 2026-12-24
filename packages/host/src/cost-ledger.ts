@@ -1,7 +1,7 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { breakdownBy, entryTokens, type BreakdownRow } from "./cost-breakdown.js";
+import { irisHome } from "./iris-home.js";
 
 export type CostKind = "repo" | "chat" | "bot" | "image";
 export type CostWindowKey = "daily" | "weekly" | "monthly" | "yearly" | "all";
@@ -72,7 +72,7 @@ export interface CostLeaderboardReport {
   chatUsage: Record<string, PersistentChatUsage>;
 }
 
-const DEFAULT_LEDGER_PATH = path.join(os.homedir(), ".iris", "cost-ledger.jsonl");
+const defaultLedgerPath = (): string => path.join(irisHome(), "cost-ledger.jsonl");
 const DAY_MS = 86_400_000;
 const WINDOW_MS: Record<CostWindowKey, number> = {
   daily: DAY_MS,
@@ -82,8 +82,8 @@ const WINDOW_MS: Record<CostWindowKey, number> = {
   all: Number.POSITIVE_INFINITY,
 };
 
-export function recordCostEntry(entry: CostLedgerEntry, filePath = DEFAULT_LEDGER_PATH): void {
-  if (filePath === DEFAULT_LEDGER_PATH && process.env.VITEST) return;
+export function recordCostEntry(entry: CostLedgerEntry, filePath = defaultLedgerPath()): void {
+  if (filePath === defaultLedgerPath() && process.env.VITEST) return;
   const clean: CostLedgerEntry = {
     ts: Number.isFinite(entry.ts) ? entry.ts : Date.now(),
     kind: entry.kind,
@@ -159,7 +159,7 @@ export function turnCostEntries(turn: {
   return rows;
 }
 
-export function readCostEntries(filePath = DEFAULT_LEDGER_PATH): CostLedgerEntry[] {
+export function readCostEntries(filePath = defaultLedgerPath()): CostLedgerEntry[] {
   if (!fs.existsSync(filePath)) return [];
   const raw = fs.readFileSync(filePath, "utf8");
   const out: CostLedgerEntry[] = [];
@@ -172,7 +172,7 @@ export function readCostEntries(filePath = DEFAULT_LEDGER_PATH): CostLedgerEntry
         out.push(parsed);
       }
     } catch {
-      // ignore malformed trailing line
+      // best-effort: a malformed line is skipped. The ledger is append-only, so one bad line never hides the others.
     }
   }
   return out;
@@ -255,7 +255,7 @@ function summarizeWindow(entries: CostLedgerEntry[], cutoffTs: number): CostWind
 
 export function queryCostLeaderboard(
   nowMs = Date.now(),
-  filePath = DEFAULT_LEDGER_PATH,
+  filePath = defaultLedgerPath(),
 ): CostLeaderboardReport {
   const entries = readCostEntries(filePath);
   const windows = {

@@ -118,7 +118,9 @@ describe("Per-turn git restore points, green ratchet, and deletion guard (#99)",
     });
     expect(allowed.restoredDeleted).toEqual([]);
     expect(existsSync(join(repo, "keep.ts"))).toBe(false);
-  });
+    // This test runs several git commands. Under the full suite's load they once went past the default 15 s limit (the
+    // whole file passes in about 4 s alone), so it gets the same limit as the test above it.
+  }, 45_000);
 
   it("blocks destructive git -C flags, branch -D, and wildcard deletions in commandGuardReason", () => {
     const protectedSet = new Set(["core.ts"]);

@@ -1,7 +1,8 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { z } from "zod";
+import { readStateFile } from "./state-file.js";
 
 const defaultRunsFile = (): string =>
   join(process.env.IRIS_HOME || join(homedir(), ".iris"), "cli-runs.json");
@@ -38,21 +39,24 @@ const RecordSchema = z.object({
 });
 
 function readRecords(file: string): CliRunRecord[] {
-  if (!existsSync(file)) return [];
-  try {
-    const parsed = z.array(RecordSchema).safeParse(JSON.parse(readFileSync(file, "utf8")));
-    return parsed.success ? parsed.data : [];
-  } catch {
-    return [];
-  }
+  // Rule R-02: a registry that cannot be read is kept aside before the next write could replace it.
+  return readStateFile<CliRunRecord[]>(file, [], (text) => {
+    const parsed = z.array(RecordSchema).safeParse(JSON.parse(text));
+    if (!parsed.success) throw new Error("records do not match the registry shape");
+    return parsed.data;
+  });
 }
 
 function writeRecords(file: string, records: CliRunRecord[]): void {
   try {
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, `${JSON.stringify(records, null, 2)}\n`, "utf8");
-  } catch {
-    // Best effort: a run that is not recorded is still ended by its own tree kill when the host stops cleanly.
+  } catch (err) {
+    // The run is still ended by its own tree kill when the host stops cleanly, but a stop check that reads this file
+    // would be wrong, so the failure goes to the host log.
+    console.error(
+      `[iris] could not write the CLI run registry: ${err instanceof Error ? err.message : String(err)}`,
+    );
   }
 }
 

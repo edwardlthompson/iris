@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, extname, join } from "node:path";
 import { inspectDocumentTool } from "./pool-doc-inspect.js";
+import { jsonArray, readStateFile } from "./state-file.js";
 
 export type BotKbChunk = {
   id: string;
@@ -57,30 +58,16 @@ export function cosineSim(a: number[], b: number[]): number {
 }
 
 export function listBotKb(botId: string): Array<Omit<BotKbChunk, "vec">> {
-  const file = kbFile(botId);
-  if (!existsSync(file)) return [];
-  try {
-    const rows = JSON.parse(readFileSync(file, "utf8")) as BotKbChunk[];
-    if (!Array.isArray(rows)) return [];
-    return rows.map((row) => {
-      const copy = { ...row } as Partial<BotKbChunk>;
-      delete copy.vec;
-      return copy as Omit<BotKbChunk, "vec">;
-    });
-  } catch {
-    return [];
-  }
+  return readAllChunks(botId).map((row) => {
+    const copy = { ...row } as Partial<BotKbChunk>;
+    delete copy.vec;
+    return copy as Omit<BotKbChunk, "vec">;
+  });
 }
 
+/** Rule R-02: ingest and delete write this list back, so an unreadable list is kept aside, never read as empty. */
 function readAllChunks(botId: string): BotKbChunk[] {
-  const file = kbFile(botId);
-  if (!existsSync(file)) return [];
-  try {
-    const rows = JSON.parse(readFileSync(file, "utf8"));
-    return Array.isArray(rows) ? rows : [];
-  } catch {
-    return [];
-  }
+  return readStateFile(kbFile(botId), [] as BotKbChunk[], (text) => jsonArray<BotKbChunk>(text));
 }
 
 export function ingestBotKb(

@@ -39,12 +39,12 @@ function cleanupTempIndex(tmpIndex: string): void {
   try {
     rmSync(tmpIndex, { force: true });
   } catch {
-    /* ignore */
+    /* best-effort: a temp index left behind is harmless; every run picks a new name */
   }
   try {
     rmSync(`${tmpIndex}.lock`, { force: true });
   } catch {
-    /* ignore */
+    /* best-effort: a stale lock file for a temp index is harmless; every run picks a new name */
   }
 }
 
@@ -76,7 +76,7 @@ export async function captureWorktreeCommit(
       try {
         copyFileSync(realIndex, tmpIndex);
       } catch {
-        /* fallback to fresh index */
+        /* best-effort: a fresh temp index is the documented fallback when the real index cannot be copied */
       }
     }
     const [head] = await Promise.all([
@@ -148,23 +148,38 @@ export async function restoreWorktreeToRef(
   const absRoot = resolve(repoRoot);
   const tmpIndex = makeTempIndexPath();
   try {
+    // Rule R-03: the current work, including untracked files, is kept under refs/iris/recovery before anything is
+    // deleted or overwritten. If that copy cannot be made, nothing is restored.
+    const recovery = await captureWorktreeCommit(absRoot, "pre-restore recovery");
+    if (!recovery) return false;
+    await runGit(absRoot, [
+      "update-ref",
+      `refs/iris/recovery/${Date.now()}-${recovery.slice(0, 8)}`,
+      recovery,
+    ]);
     const [lsTreeOut, trackedOut, untrackedOut] = await Promise.all([
       runGit(absRoot, ["ls-tree", "-r", "--name-only", refOrCommit]),
       runGit(absRoot, ["ls-files"]),
       runGit(absRoot, ["ls-files", "--others", "--exclude-standard"]),
     ]);
     const targetFiles = new Set(lsTreeOut.split(/\r?\n/).filter(Boolean));
+    let failedDeletes = 0;
     for (const file of [...trackedOut.split(/\r?\n/), ...untrackedOut.split(/\r?\n/)].filter(
       Boolean,
     )) {
       if (!targetFiles.has(file)) {
         try {
           rmSync(join(absRoot, file), { force: true });
-        } catch {
-          /* ignore */
+        } catch (err) {
+          // A file that stays would make the restore look complete when it is not. Stop here instead.
+          failedDeletes += 1;
+          console.error(
+            `[iris] restore could not delete ${file}: ${err instanceof Error ? err.message : String(err)}`,
+          );
         }
       }
     }
+    if (failedDeletes > 0) return false;
     if (targetFiles.size > 0) {
       await runGit(
         absRoot,
@@ -238,8 +253,10 @@ export async function pruneOldCheckpoints(repoRoot: string, keepTurns = 40): Pro
     try {
       await runGit(absRoot, ["update-ref", "-d", ref]);
       deleted += 1;
-    } catch {
-      /* ignore individual ref failure */
+    } catch (err) {
+      console.error(
+        `[iris] could not prune checkpoint ref ${ref}: ${err instanceof Error ? err.message : String(err)}`,
+      );
     }
   }
   return deleted;

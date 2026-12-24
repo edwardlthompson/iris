@@ -11,6 +11,7 @@ import { MAX_ROUTINES_PER_BOT, RUN_RECORDS_KEPT, RunLimiter } from "./limits.js"
 import { pollFeedNewItems } from "./rss-feed.js";
 import { checkWatchUrl, checkWatchedPage, type WatchState } from "./watch-page.js";
 import { drainRoutineEvents, recordDeadLetter, verifyWebhookAuth } from "./webhook-server.js";
+import { jsonArray, readStateFile } from "../state-file.js";
 
 export type GithubFilter = "any" | "pr" | "issue" | "mention";
 const GITHUB_FILTERS: readonly GithubFilter[] = ["any", "pr", "issue", "mention"];
@@ -120,14 +121,8 @@ function routinesFile(): string {
 }
 
 export function listRoutines(): Routine[] {
-  const file = routinesFile();
-  if (!existsSync(file)) return [];
-  try {
-    const raw = JSON.parse(readFileSync(file, "utf8")) as unknown;
-    return Array.isArray(raw) ? (raw as Routine[]) : [];
-  } catch {
-    return [];
-  }
+  // Rule R-02: an unreadable list is kept aside, never treated as empty and written over.
+  return readStateFile<Routine[]>(routinesFile(), [], jsonArray);
 }
 
 function writeRoutines(items: Routine[]): void {

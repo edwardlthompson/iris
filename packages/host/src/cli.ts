@@ -13,6 +13,7 @@ import { startLegUsageRefresh } from "./legs.js";
 import { benchmarkRefreshScript, irisRepoRoot } from "./benchmark-refresh.js";
 import { listTransportRungs, startHostRuntime } from "./runtime.js";
 import { hostUsage, wantsHelp } from "./cli-args.js";
+import { irisHome } from "./iris-home.js";
 
 /** Publish code for phone auto-pair (`GET /pair-code.json` via serve-phone). */
 async function publishPairCode(fingerprint: string, port: number): Promise<void> {
@@ -23,7 +24,7 @@ async function publishPairCode(fingerprint: string, port: number): Promise<void>
     rungs,
     ts: Date.now(),
   });
-  const dir = join(homedir(), ".iris");
+  const dir = irisHome();
   await mkdir(dir, { recursive: true });
   await writeFile(join(dir, "pair-code.json"), payload, "utf8");
 }
@@ -39,7 +40,7 @@ async function publishHostRoot(): Promise<void> {
   // A host run from a release build's temporary checkout would leave a path that is deleted after the build, so the
   // last good root stays on disk instead.
   if (isTemporaryCheckout(root, tmpdir(), join(homedir(), "iris-rel"))) return;
-  const dir = join(homedir(), ".iris");
+  const dir = irisHome();
   await mkdir(dir, { recursive: true });
   await writeFile(join(dir, "host-root.txt"), root, "utf8");
 }

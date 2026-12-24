@@ -1,7 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { jsonObject, readStateFile } from "./state-file.js";
 
 export type McpToolAnnotations = {
   readOnlyHint?: boolean;
@@ -115,14 +116,10 @@ function connectorsFile(): string {
 }
 
 export function loadConnectorCredentials(): Record<string, ConnectorCredential> {
-  const file = connectorsFile();
-  if (!existsSync(file)) return {};
-  try {
-    const raw = JSON.parse(readFileSync(file, "utf8")) as unknown;
-    return raw && typeof raw === "object" ? (raw as Record<string, ConnectorCredential>) : {};
-  } catch {
-    return {};
-  }
+  // Rule R-02: the credentials are written back whole, so an unreadable file is kept aside, never read as empty.
+  return readStateFile(connectorsFile(), {} as Record<string, ConnectorCredential>, (text) =>
+    jsonObject<Record<string, ConnectorCredential>>(text),
+  );
 }
 
 export function saveConnectorCredential(id: string, patch: ConnectorCredential): void {

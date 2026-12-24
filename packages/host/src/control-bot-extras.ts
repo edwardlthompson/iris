@@ -51,7 +51,7 @@ import { runCodeInterpreter } from "./code-interpreter.js";
 import { callHaService, listHaEntities, resolveHaConfig } from "./connectors/home-assistant.js";
 import { requestNodeAction, type NodeActionKind, type NodePlatform } from "./node-actions.js";
 import { finishTaskRecording, recordTaskStep, startTaskRecording } from "./teach-task.js";
-import { listSchedules, saveBot, saveSchedule } from "./bots-schedules.js";
+import { BOT_TEXT_MAX, listSchedules, saveBot, saveSchedule } from "./bots-schedules.js";
 import {
   listAllSkillsWithShadowing,
   listSkillResources,
@@ -772,6 +772,17 @@ export async function handleBotExtraMessage(
       const parsed = parseIrisBotBundle(String(m.json || ""));
       if (!parsed) {
         reply({ type: "bot_bundle_error", error: "Invalid .irisbot.json bundle." });
+        return true;
+      }
+      // Rule R-06: an over-length text refuses the whole bundle before anything is saved, so no half-import is left.
+      const tooLong = [parsed.bot.systemPrompt, ...parsed.schedules.map((s) => s.prompt)].find(
+        (text) => String(text ?? "").trim().length > BOT_TEXT_MAX,
+      );
+      if (tooLong !== undefined) {
+        reply({
+          type: "bot_bundle_error",
+          error: `A bot instruction or schedule prompt in this bundle is ${String(tooLong).trim().length.toLocaleString("en-US")} characters. The limit is 4,000. Shorten it and import again.`,
+        });
         return true;
       }
       const bot = saveBot(parsed.bot);

@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { jsonObject, readStateFile } from "./state-file.js";
 
 /**
  * A persistent index of local repos for the news sweep. Each repo gets one record: its structure, what it is about, the
@@ -168,15 +169,14 @@ function buildRecord(repo: RepoInput, now: number, prev?: RepoRecord): RepoRecor
 }
 
 export function loadSweepIndex(file: string): SweepIndex {
-  try {
-    const data = JSON.parse(readFileSync(file, "utf8")) as Partial<SweepIndex>;
-    if (data && data.version === 1 && data.repos && typeof data.repos === "object") {
-      return { version: 1, repos: data.repos };
+  // Rule R-02: saveSweepIndex writes this index back with the repos it holds, so an unreadable index is kept aside.
+  return readStateFile(file, { version: 1, repos: {} } as SweepIndex, (text) => {
+    const data = jsonObject<Partial<SweepIndex>>(text);
+    if (data.version !== 1 || !data.repos || typeof data.repos !== "object") {
+      throw new Error("it is not a repo sweep index");
     }
-  } catch {
-    // Missing or unreadable: start empty.
-  }
-  return { version: 1, repos: {} };
+    return { version: 1, repos: data.repos };
+  });
 }
 
 export function saveSweepIndex(file: string, index: SweepIndex): void {

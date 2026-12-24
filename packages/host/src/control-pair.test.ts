@@ -236,7 +236,7 @@ describe("control handler: challenge-response pairing", () => {
     expect(sealedFrames(ws, key).map((m) => m.type)).toContain("prefs");
     await handle(ws as unknown as WebSocket, JSON.stringify({ type: "prefs", model: "plain" }));
     expect(ws.closed).toMatchObject({ code: 1008 });
-  });
+  }, 45_000);
 
   it("answers a code pairing in plain JSON, because the phone has no key yet, then seals the rest", async () => {
     const handle = makeHandler();

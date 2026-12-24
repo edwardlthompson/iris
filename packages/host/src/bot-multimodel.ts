@@ -1,7 +1,8 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { IrisBot } from "./bots-schedules.js";
+import { jsonObject, readStateFile } from "./state-file.js";
 
 function spendFile(): string {
   const dir = process.env.IRIS_HOME || join(homedir(), ".iris");
@@ -15,16 +16,10 @@ export function monthKey(now: Date = new Date()): string {
 }
 
 function readSpendMap(): Record<string, Record<string, number>> {
-  const file = spendFile();
-  if (!existsSync(file)) return {};
-  try {
-    const parsed = JSON.parse(readFileSync(file, "utf8")) as unknown;
-    return parsed && typeof parsed === "object"
-      ? (parsed as Record<string, Record<string, number>>)
-      : {};
-  } catch {
-    return {};
-  }
+  // Rule R-02: recordBotSpend writes this map back, so an unreadable map is kept aside, never read as empty.
+  return readStateFile(spendFile(), {} as Record<string, Record<string, number>>, (text) =>
+    jsonObject<Record<string, Record<string, number>>>(text),
+  );
 }
 
 /** 7.1 Filters available model IDs to local-only runtimes (Ollama / LM Studio / local). */

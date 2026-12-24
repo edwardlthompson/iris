@@ -1,6 +1,7 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { jsonArray, readStateFile } from "./state-file.js";
 
 /**
  * Background subagents (A-035, A-043). A spawn_subagents call with background set starts its workers and returns at once,
@@ -33,14 +34,10 @@ function storePath(): string {
 }
 
 function loadPersisted(): BackgroundSubagent[] {
-  const fp = storePath();
-  if (!existsSync(fp)) return [];
-  try {
-    const raw = JSON.parse(readFileSync(fp, "utf8")) as unknown;
-    return Array.isArray(raw) ? (raw as BackgroundSubagent[]) : [];
-  } catch {
-    return [];
-  }
+  // Rule R-02: the store is written back merged with what it held, so an unreadable store is kept aside.
+  return readStateFile(storePath(), [] as BackgroundSubagent[], (text) =>
+    jsonArray<BackgroundSubagent>(text),
+  );
 }
 
 function persistStates(): void {

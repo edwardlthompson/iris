@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { jsonArray, readStateFile } from "./state-file.js";
 
 export type InlineDiffComment = {
   id: string;
@@ -24,14 +25,10 @@ function commentsPath(root: string): string {
 }
 
 export function listDiffComments(root: string): InlineDiffComment[] {
-  const f = commentsPath(root);
-  if (!existsSync(f)) return [];
-  try {
-    const parsed = JSON.parse(readFileSync(f, "utf8")) as unknown;
-    return Array.isArray(parsed) ? (parsed as InlineDiffComment[]) : [];
-  } catch {
-    return [];
-  }
+  // Rule R-02: addDiffComment and resolveDiffComment write this list back, so an unreadable list is kept aside.
+  return readStateFile(commentsPath(root), [] as InlineDiffComment[], (text) =>
+    jsonArray<InlineDiffComment>(text),
+  );
 }
 
 export function addDiffComment(

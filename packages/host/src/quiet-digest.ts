@@ -1,7 +1,8 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { QuietHoursConfig } from "./budget-guard.js";
+import { jsonArray, readStateFile } from "./state-file.js";
 
 export type DigestItem = {
   botId: string;
@@ -27,14 +28,8 @@ export function isQuietHours(cfg: QuietHoursConfig, date = new Date()): boolean 
 }
 
 export function readDigestQueue(): DigestItem[] {
-  const file = digestFile();
-  if (!existsSync(file)) return [];
-  try {
-    const raw = JSON.parse(readFileSync(file, "utf8")) as unknown;
-    return Array.isArray(raw) ? (raw as DigestItem[]) : [];
-  } catch {
-    return [];
-  }
+  // Rule R-02: the queue is written back trimmed, so an unreadable queue is kept aside, never read as empty.
+  return readStateFile(digestFile(), [] as DigestItem[], (text) => jsonArray<DigestItem>(text));
 }
 
 /** Queue an overnight scheduled briefing for the Morning Digest instead of firing a middle-of-the-night alert. */

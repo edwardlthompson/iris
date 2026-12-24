@@ -4,8 +4,9 @@
  * into `<repoRoot>/.iris/guardrails.md` (strictly capped at <= 15 bullet lines).
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { readStateFile } from "../state-file.js";
 
 export const MAX_GUARDRAIL_LINES = 15;
 
@@ -32,17 +33,14 @@ export function isCorruptedGuardrailLine(line: string): boolean {
 }
 
 export function readAdversaryGuardrails(repoRoot: string): string[] {
-  const file = guardrailsPath(repoRoot);
-  if (!existsSync(file)) return [];
-  try {
-    return readFileSync(file, "utf8")
+  // Rule R-02: recordAdversaryLesson writes these lines back, so an unreadable file is kept aside, never read as empty.
+  return readStateFile(guardrailsPath(repoRoot), [] as string[], (text) =>
+    text
       .split(/\r?\n/)
       .map((l) => l.trim())
       .filter((l) => l.startsWith("- ") && !isCorruptedGuardrailLine(l))
-      .slice(0, MAX_GUARDRAIL_LINES);
-  } catch {
-    return [];
-  }
+      .slice(0, MAX_GUARDRAIL_LINES),
+  );
 }
 
 export function formatGuardrailsPromptBlock(repoRoot: string): string {

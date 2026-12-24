@@ -1,9 +1,12 @@
+import { randomBytes } from "node:crypto";
 import { execFile, spawn, spawnSync } from "node:child_process";
+import { readdirSync, unlinkSync } from "node:fs";
 import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { promisify } from "node:util";
+import { irisHome } from "./iris-home.js";
 import { retryTransient } from "./fs-transient.js";
 import { runPostEditDiagnostics } from "./pool-diagnostics.js";
 import { clipOutput, OutputCapture } from "./pool-output.js";
@@ -297,6 +300,13 @@ export async function writeLockedFile(
       // A model stuck on one error rewrites the same file again and again. Say that nothing changed, so it looks elsewhere.
       return `Rejected: no change. ${clean} already holds exactly this content (${lines} lines), so writing it again fixes nothing. Look at the line the error or failing check names, and change that line.`;
     }
+    // Rule R-08: the bytes this overwrite replaces are kept under IRIS_HOME first. If that copy cannot be kept, nothing
+    // is written, so a rewrite never destroys the only copy of a file.
+    const previous = await readFile(absTarget).catch(() => null);
+    const kept = previous === null ? null : await keepBeforeOverwrite(absRoot, clean, previous);
+    if (previous !== null && kept === null) {
+      return `Rejected: could not keep a copy of ${clean} before overwriting it, so nothing was written. The host log names the cause.`;
+    }
     await mkdir(dirname(absTarget), { recursive: true });
     await retryTransient(() => writeFile(absTarget, content, "utf8"));
     const notes =
@@ -305,10 +315,79 @@ export async function writeLockedFile(
         ? `\nNote: this created the new folder "${typo.made}", next to the existing "${typo.near}". If that was a typo, delete the new file and write it under "${typo.near}" instead.`
         : "");
     const diag = await runPostEditDiagnostics(clean, absTarget, root);
-    return `Wrote ${clean} (${lines} lines)${notes}${diag}`;
+    const keptNote = kept ? `\nPrevious content kept at ${kept}.` : "";
+    return `Wrote ${clean} (${lines} lines)${notes}${keptNote}${diag}`;
   } catch (err) {
     return `Write failed: ${err instanceof Error ? err.message : String(err)}`.slice(0, 500);
   }
+}
+
+/** Rule R-08: the newest copies kept for each file. Older copies of the same file are removed when a new one is made. */
+const BACKUP_COPIES_PER_FILE = 20;
+let lastBackupStamp = 0;
+
+/** A millisecond stamp that always increases in this process, so backup names sort in the order they were written. */
+function nextBackupStamp(): number {
+  lastBackupStamp = Math.max(Date.now(), lastBackupStamp + 1);
+  return lastBackupStamp;
+}
+
+/** Names are `<stamp>-<hex>-<repo>-<file>`, so everything after the first two parts identifies the file. */
+function pruneBackupCopies(dir: string): void {
+  const byFile = new Map<string, string[]>();
+  for (const name of readdirSync(dir)) {
+    const parts = name.split("-");
+    if (parts.length < 3) continue;
+    const fileKey = parts.slice(2).join("-");
+    byFile.set(fileKey, [...(byFile.get(fileKey) ?? []), name]);
+  }
+  for (const names of byFile.values()) {
+    names.sort();
+    for (const old of names.slice(0, Math.max(0, names.length - BACKUP_COPIES_PER_FILE))) {
+      try {
+        unlinkSync(join(dir, old));
+      } catch (err) {
+        console.error(
+          `[iris] could not remove an old backup copy ${old}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
+  }
+}
+
+/**
+ * Rule R-08: the bytes an overwrite is about to replace are written under IRIS_HOME/write-backups first. Returns the
+ * copy's path, or null when it cannot be written (the reason goes to the host log). Tidying older copies never blocks
+ * the overwrite: a failure there is logged and the new copy is kept.
+ */
+async function keepBeforeOverwrite(
+  absRoot: string,
+  clean: string,
+  bytes: Buffer,
+): Promise<string | null> {
+  const dir = join(irisHome(), "write-backups");
+  const safe = (s: string) => s.replace(/[^A-Za-z0-9._-]+/g, "_");
+  const file = join(
+    dir,
+    `${nextBackupStamp()}-${randomBytes(3).toString("hex")}-${safe(basename(absRoot))}-${safe(clean).slice(-120)}`,
+  );
+  try {
+    await mkdir(dir, { recursive: true });
+    await writeFile(file, bytes, { flag: "wx" });
+  } catch (err) {
+    console.error(
+      `[iris] could not keep a copy of ${clean} before overwriting it: ${err instanceof Error ? err.message : String(err)}`,
+    );
+    return null;
+  }
+  try {
+    pruneBackupCopies(dir);
+  } catch (err) {
+    console.error(
+      `[iris] could not tidy the old backup copies: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+  return file;
 }
 
 export function fileWindow(text: string, startArg?: string, countArg?: string): string {

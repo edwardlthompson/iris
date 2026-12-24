@@ -1,7 +1,8 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { z } from "zod";
+import { readStateFile } from "./state-file.js";
 
 /** A program's own meter, as its app showed it at a time while the app was open. */
 export type LastSeen = {
@@ -56,15 +57,12 @@ const LastSeenSchema = z.object({
 });
 
 function load(file: string): SnapshotState {
-  if (!existsSync(file)) return {};
-  try {
-    const parsed = z
-      .record(z.string(), LastSeenSchema)
-      .safeParse(JSON.parse(readFileSync(file, "utf8")));
-    return parsed.success ? parsed.data : {};
-  } catch {
-    return {};
-  }
+  // Rule R-02: remember() writes this state back with the new readings, so an unreadable file is kept aside.
+  return readStateFile(file, {} as SnapshotState, (text) => {
+    const parsed = z.record(z.string(), LastSeenSchema).safeParse(JSON.parse(text));
+    if (!parsed.success) throw new Error("it does not match the usage snapshot format");
+    return parsed.data;
+  });
 }
 
 /**

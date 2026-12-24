@@ -109,7 +109,8 @@ export const POST_BODY_STAGES: readonly PostBodyStage[] = [
         action: "continue",
         stage: "build_plan_checkoff",
         appendAssistant: ctx.replyBody,
-        appendUser: `You have not updated BUILD_PLAN.md yet, and ${openRows} item(s) are still marked 🔲 open. Continue completing and verifying the remaining open items, update BUILD_PLAN.md (change verified 🔲 items to ✅), and only then give your final summary.`,
+        // Rule R-15: a row changes from 🔲 to ✅ only with evidence, so the check-off names the command or test behind it.
+        appendUser: `You have not updated BUILD_PLAN.md yet, and ${openRows} item(s) are still marked 🔲 open. Continue completing the remaining open items. Change an item from 🔲 to ✅ only with evidence: the command or test you ran in this turn and its result for that item. Then update BUILD_PLAN.md, and only then give your final summary.`,
       };
     },
   },
@@ -160,6 +161,18 @@ export const POST_BODY_STAGES: readonly PostBodyStage[] = [
           stage: "guardian_claims",
           appendAssistant: ctx.replyBody,
           appendUser: `GUARDIAN REJECTED YOUR REPORT. ${why} Run the build or test now, quote its summary line exactly, and report only what that run shows.`,
+        };
+      }
+      // Rule R-14: a success claim that the run still contradicts after its one nudge (or with no step left to nudge) is
+      // not passed. The turn fails and names the claim, so the owner never reads an unverified success as a pass.
+      if (blocking.length && !ctx.chatOnly) {
+        const why = blocking.map((v) => v.message).join(" ");
+        return {
+          action: "throw",
+          stage: "guardian_claims",
+          error: new Error(
+            `The guardian did not pass this reply. It claims success that the run does not show. ${why} Nothing in it is marked verified.`,
+          ),
         };
       }
       const guardianNote = claims.length

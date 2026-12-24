@@ -1,22 +1,19 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
+import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { proofMatches } from "@iris/relay-core";
+import { irisHome } from "./iris-home.js";
+import { jsonArray, readStateFile } from "./state-file.js";
 
 export type DeviceRecord = { token: string; pairedAt: string };
 
-function devicesFile(file = join(homedir(), ".iris", "devices.json")): string {
+function devicesFile(file = join(irisHome(), "devices.json")): string {
   return file;
 }
 
+/** Rule R-02: an unreadable list is kept aside, never treated as empty and written over. */
 async function readDevices(file: string): Promise<DeviceRecord[]> {
-  try {
-    const parsed = JSON.parse(await readFile(file, "utf8")) as DeviceRecord[];
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
+  return readStateFile<DeviceRecord[]>(file, [], jsonArray);
 }
 
 /** The token of every paired phone, for the publisher that seals each phone's tunnel address. */

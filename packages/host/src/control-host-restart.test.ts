@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { WebSocket } from "ws";
@@ -8,6 +8,7 @@ import { openText, proofFor, sealText, sessionKeyFor } from "@iris/relay-core";
 import { createControlHandler, type ControlDeps } from "./control.js";
 import { issueDeviceToken } from "./devices.js";
 import type { PairingService } from "./pairing.js";
+import { LIVE_RUN_WINDOW_MS } from "./live-runs.js";
 import { repoTurnEnded, repoTurnStarted } from "./repo-turns.js";
 
 // The control handler starts Claude Code's permission watch and never stops it. Keep it off the live Iris folder.
@@ -119,5 +120,65 @@ describe("host_restart control message", () => {
     const forced = await ask(handle, ws, key, { type: "host_restart", force: true });
     expect(forced).toEqual([expect.objectContaining({ type: "host_restart_result", ok: true })]);
     expect(hostRestart).toHaveBeenCalledTimes(1);
+  });
+
+  describe("while a run stream is live (R-01)", () => {
+    const savedStreamDir = process.env.IRIS_STREAM_DIR;
+    let streams: string;
+
+    beforeEach(() => {
+      streams = join(root, "stream");
+      mkdirSync(streams, { recursive: true });
+      process.env.IRIS_STREAM_DIR = streams;
+    });
+
+    afterEach(() => {
+      if (savedStreamDir === undefined) delete process.env.IRIS_STREAM_DIR;
+      else process.env.IRIS_STREAM_DIR = savedStreamDir;
+    });
+
+    const event = (kind: string) => JSON.stringify({ kind, at: Date.now() });
+
+    it("refuses a restart while another process is still writing a run, though no turn runs here", async () => {
+      writeFileSync(join(streams, "run-live.jsonl"), `${event("start")}\n${event("thought")}\n`);
+      const hostRestart = vi.fn();
+      const handle = makeHandler(hostRestart);
+      const { ws, key } = await pairedSocket(handle);
+
+      const refused = await ask(handle, ws, key, { type: "host_restart" });
+      expect(refused).toEqual([
+        expect.objectContaining({ type: "host_restart_result", ok: false, reason: "turn_running" }),
+      ]);
+      expect(hostRestart).not.toHaveBeenCalled();
+
+      const forced = await ask(handle, ws, key, { type: "host_restart", force: true });
+      expect(forced).toEqual([expect.objectContaining({ type: "host_restart_result", ok: true })]);
+      expect(hostRestart).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not refuse a restart for a run whose stream has ended", async () => {
+      writeFileSync(join(streams, "run-done.jsonl"), `${event("start")}\n${event("end")}\n`);
+      const hostRestart = vi.fn();
+      const handle = makeHandler(hostRestart);
+      const { ws, key } = await pairedSocket(handle);
+
+      const replies = await ask(handle, ws, key, { type: "host_restart" });
+      expect(replies).toEqual([expect.objectContaining({ type: "host_restart_result", ok: true })]);
+      expect(hostRestart).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not refuse a restart for a stream not written within the live window", async () => {
+      const file = join(streams, "run-stale.jsonl");
+      writeFileSync(file, `${event("start")}\n${event("thought")}\n`);
+      const old = new Date(Date.now() - LIVE_RUN_WINDOW_MS - 60_000);
+      utimesSync(file, old, old);
+      const hostRestart = vi.fn();
+      const handle = makeHandler(hostRestart);
+      const { ws, key } = await pairedSocket(handle);
+
+      const replies = await ask(handle, ws, key, { type: "host_restart" });
+      expect(replies).toEqual([expect.objectContaining({ type: "host_restart_result", ok: true })]);
+      expect(hostRestart).toHaveBeenCalledTimes(1);
+    });
   });
 });

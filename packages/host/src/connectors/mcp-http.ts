@@ -1,7 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { decryptAtRest, encryptAtRest } from "../at-rest-crypto.js";
+import { jsonObject, readStateFile } from "../state-file.js";
 import { irisHomeDir } from "./config.js";
 import type { FetchFn } from "./google.js";
 
@@ -26,15 +27,10 @@ export function mcpOAuthStoreFile(home: string = irisHomeDir()): string {
 export function readMcpOAuthTokens(
   file: string = mcpOAuthStoreFile(),
 ): Record<string, StoredMcpToken> {
-  if (!existsSync(file)) return {};
-  try {
-    const raw = JSON.parse(decryptAtRest(readFileSync(file, "utf8").trim())) as unknown;
-    return raw && typeof raw === "object" && !Array.isArray(raw)
-      ? (raw as Record<string, StoredMcpToken>)
-      : {};
-  } catch {
-    return {};
-  }
+  // Rule R-02: saveMcpOAuthToken writes this map back, so an unreadable map is kept aside, never read as empty.
+  return readStateFile(file, {} as Record<string, StoredMcpToken>, (text) =>
+    jsonObject<Record<string, StoredMcpToken>>(decryptAtRest(text.trim())),
+  );
 }
 
 export function saveMcpOAuthToken(

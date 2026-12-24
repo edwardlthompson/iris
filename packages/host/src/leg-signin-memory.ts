@@ -1,6 +1,7 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { irisDir } from "./pool-context.js";
+import { jsonArray, readStateFile } from "./state-file.js";
 
 /**
  * Legs that have been signed in at least once on this PC. A leg that was never signed in is "not set up", not
@@ -11,13 +12,10 @@ function memoryFile(): string {
 }
 
 function readIds(file: string): string[] {
-  if (!existsSync(file)) return [];
-  try {
-    const raw: unknown = JSON.parse(readFileSync(file, "utf8"));
-    return Array.isArray(raw) ? raw.filter((v): v is string => typeof v === "string") : [];
-  } catch {
-    return [];
-  }
+  // Rule R-02: the sign-in list is written back with a new id added, so an unreadable list is kept aside.
+  return readStateFile(file, [] as string[], (text) =>
+    jsonArray<unknown>(text).filter((v): v is string => typeof v === "string"),
+  );
 }
 
 export function wasEverSignedIn(legId: string, file = memoryFile()): boolean {

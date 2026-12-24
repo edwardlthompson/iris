@@ -1,8 +1,8 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { agyAcpVersionWarning, agyVersionWarning } from "@iris/usage";
+import { irisHome } from "./iris-home.js";
 
 const ROOT = join(import.meta.dirname, "..", "..", "..");
 
@@ -75,7 +75,7 @@ export function setupLeg(id: string): string {
     return "Installing the Codex CLI. Sign in when it finishes. https://github.com/openai/codex";
   }
   if (id === "pool") {
-    const cfg = join(homedir(), ".iris", "litellm-config.yaml");
+    const cfg = join(irisHome(), "litellm-config.yaml");
     const script = ps1("start-litellm.ps1");
     if (existsSync(cfg) && existsSync(script)) {
       launch(script, []);

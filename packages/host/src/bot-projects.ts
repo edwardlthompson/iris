@@ -1,6 +1,7 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { jsonArray, readStateFile } from "./state-file.js";
 
 export interface BotProjectWorkspace {
   id: string;
@@ -20,14 +21,10 @@ function projectsFile(): string {
 
 /** List true Project/Folder workspaces with shared instructions and KB namespaces (B-007). */
 export function listBotProjects(): BotProjectWorkspace[] {
-  const fp = projectsFile();
-  if (!existsSync(fp)) return [];
-  try {
-    const rows = JSON.parse(readFileSync(fp, "utf8")) as unknown;
-    return Array.isArray(rows) ? (rows as BotProjectWorkspace[]) : [];
-  } catch {
-    return [];
-  }
+  // Rule R-02: saveBotProject writes this list back, so an unreadable list is kept aside, never read as empty.
+  return readStateFile(projectsFile(), [] as BotProjectWorkspace[], (text) =>
+    jsonArray<BotProjectWorkspace>(text),
+  );
 }
 
 export function saveBotProject(input: {

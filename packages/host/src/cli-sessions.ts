@@ -1,6 +1,7 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { irisHome } from "./iris-home.js";
+import { jsonObject, readStateFile } from "./state-file.js";
 
 /**
  * Which ACP session each chat uses on each command-line leg, so a later prompt resumes it with
@@ -22,16 +23,10 @@ const forkKey = (leg: string): string => `${leg}|#canFork`;
 const keyOf = (leg: string, chatKey: string): string => `${leg}|${chatKey}`;
 
 export function createCliSessionStore(
-  file: string = join(homedir(), ".iris", "cli-sessions.json"),
+  file: string = join(irisHome(), "cli-sessions.json"),
 ): CliSessionStore {
-  const read = (): Shape => {
-    try {
-      const parsed: unknown = JSON.parse(readFileSync(file, "utf8"));
-      return parsed && typeof parsed === "object" ? (parsed as Shape) : {};
-    } catch {
-      return {};
-    }
-  };
+  // Rule R-02: set() writes this map back, so an unreadable map is kept aside, never read as empty.
+  const read = (): Shape => readStateFile(file, {} as Shape, (text) => jsonObject<Shape>(text));
   const write = (data: Shape): void => {
     try {
       mkdirSync(dirname(file), { recursive: true });

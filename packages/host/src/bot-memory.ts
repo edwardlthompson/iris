@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { jsonObject, readStateFile } from "./state-file.js";
 
 /** Notes kept on disk for one bot, in characters. The oldest lines go first. */
 const STORE_LIMIT = 48_000;
@@ -181,16 +182,8 @@ function profileFactsFile(): string {
 }
 
 export function readProfileFacts(): Record<string, string> {
-  const file = profileFactsFile();
-  if (!existsSync(file)) return {};
-  try {
-    const raw = JSON.parse(readFileSync(file, "utf8")) as unknown;
-    return raw && typeof raw === "object" && !Array.isArray(raw)
-      ? (raw as Record<string, string>)
-      : {};
-  } catch {
-    return {};
-  }
+  // Rule R-02: an unreadable file is kept aside, never treated as empty and written over by the next fact.
+  return readStateFile<Record<string, string>>(profileFactsFile(), {}, jsonObject);
 }
 
 export function setProfileFact(key: string, value: string): Record<string, string> {
