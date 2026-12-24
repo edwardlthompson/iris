@@ -43,6 +43,9 @@ export const DEVICES = { phone: "8bf09993", tablet: "R52T10C5SEP" };
 export const RELEASE_CERT_SHA256 =
   "026082f42eca7b18bd169b28a6ff8fdb61b1e291653e8478e9745f701b6f919f";
 export const CORDOVA_FILES = ["cordova.js", "cordova_plugins.js"];
+// The host's live pairing record (~/.iris/pair-code.json). A copy in www would ship inside the APK,
+// so it is never copied into the bundle, and a copy left there by an earlier build is reported as stale.
+export const NEVER_SHIP = ["pair-code.json"];
 // Drift that predates the loop. The loop reports it and leaves the bundle copy alone.
 export const KNOWN_DRIFT = {
   "venice-models.json": "drift predates the loop; the bundle copy is left alone",
@@ -364,7 +367,7 @@ export function forwardProblem(result, serial) {
 }
 
 export function shippedFiles(names) {
-  return names.filter((name) => !CORDOVA_FILES.includes(name)).sort();
+  return names.filter((name) => !CORDOVA_FILES.includes(name) && !NEVER_SHIP.includes(name)).sort();
 }
 
 export function driftReport({ www, assets }) {
