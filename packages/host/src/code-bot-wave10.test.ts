@@ -51,7 +51,16 @@ describe("Code Bot Waves 10-11 parity", () => {
   });
 
   it("requires explicit approval for desktop computer-use mutations and returns empty MCP defs when unconfigured (A-039, A-061)", async () => {
-    const denied = await runComputerAction({ action: "click", x: 10, y: 10, approved: false });
+    // computer-use answers "Windows only" before it checks approval, so pin the platform this rule is
+    // written for. The approval rule does not depend on the OS; this keeps it tested on Linux too.
+    const real = Object.getOwnPropertyDescriptor(process, "platform");
+    Object.defineProperty(process, "platform", { value: "win32" });
+    let denied: Awaited<ReturnType<typeof runComputerAction>>;
+    try {
+      denied = await runComputerAction({ action: "click", x: 10, y: 10, approved: false });
+    } finally {
+      if (real) Object.defineProperty(process, "platform", real);
+    }
     expect(denied.ok).toBe(false);
     expect(denied.message).toContain("approval");
     const dir = mkdtempSync(join(tmpdir(), "iris-w10mcp-"));

@@ -369,6 +369,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm --filter @iris/usage build
+      - name: Install Pillow for the gallery thumbnail test
+        run: python3 -m pip install --user "pillow==12.1.1"
       - run: pnpm test
 
   android-structure:
