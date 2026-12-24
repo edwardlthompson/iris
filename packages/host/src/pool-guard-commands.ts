@@ -46,7 +46,7 @@ const GITHUB_WRITE =
 const GIT_CHANGE =
   /\bgit\b(?:[^|;&\n]*?\s)(?:reset|checkout|restore|clean|stash|rm|mv|commit|push|merge|rebase|switch|revert|cherry-pick|tag|am|apply|pull|add|update-ref)\b|\bgit\b[^|;&\n]*\bbranch\s+-[dD]\b/i;
 const GIT_DESTRUCTIVE =
-  /\bgit\b(?:[^|;&\n]*?\s)(?:reset|checkout|restore|clean|stash|rm|mv|merge|rebase|switch|revert|cherry-pick|am|apply|pull|update-ref)\b|\bgit\b[^|;&\n]*\bpush\b[^|;&\n]*(?:--force(?:-with-lease)?|\s-f\b)|\bgit\b[^|;&\n]*\bbranch\s+-[dD]\b/i;
+  /\bgit\b(?:[^|;&\n]*?\s)(?:reset|checkout|restore|clean|stash|rm|mv|rebase|switch|revert|cherry-pick|am|apply|pull|update-ref)\b|\bgit\b[^|;&\n]*\bpush\b[^|;&\n]*(?:--force(?:-with-lease)?|\s-f\b)|\bgit\b[^|;&\n]*\bbranch\s+-[dD]\b/i;
 const WRITE_VERB =
   /\b(?:Remove-Item|ri|rm|del|erase|rmdir|rd|unlink|shred|Move-Item|mv|move|ren|Rename-Item|Set-Content|Add-Content|Out-File|Clear-Content|Copy-Item|cp|copy|xcopy|Tee-Object|tee|truncate)\b|\bsed\s+-i\b|\bWriteAll(?:Text|Bytes)\b|\bwriteFile(?:Sync)?\b|\bappendFile(?:Sync)?\b|\brenameSync\b|\brmSync\b|\.Delete\(|\bos\.(?:remove|rename)\b|\bshutil\.|\bwrite_text\b|\brmtree\b/i;
 const REDIRECT = /(?:^|[^2&>])>{1,2}\s*"?([^\s"&|;<>]+)/g;

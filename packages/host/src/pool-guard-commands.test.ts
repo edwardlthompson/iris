@@ -134,6 +134,17 @@ describe("commandGuardReason: recursive deletes, git and Iris processes", () => 
     );
   });
 
+  it("allows git merge when the request asks for a git write, and still refuses it otherwise", () => {
+    expect(
+      commandGuardReason("git merge --no-ff origin/main", tracked, { allowGitWrite: true }),
+    ).toBeNull();
+    expect(commandGuardReason("git merge --abort", tracked, { allowGitWrite: true })).toBeNull();
+    expect(commandGuardReason("git merge origin/main", tracked)).toMatch(/change the work tree/);
+    expect(commandGuardReason("git pull origin main", tracked, { allowGitWrite: true })).toMatch(
+      /destructive/,
+    );
+  });
+
   it("blocks bulk git add -A / . when untracked scratch/agent artifacts exist (T31)", () => {
     const junk = [
       "$null",
