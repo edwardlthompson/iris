@@ -174,6 +174,24 @@ How to read a rule:
   login unreadable.
 - **Enforced by**: `secrets-not-erased.test.ts`.
 
+### R-19 — The fallback adversary approves only settled checklist items
+
+- **Rule**: when the Cross-Model Adversary gate runs its deterministic fallback (neither the JEV reviewer nor a pool
+  reviewer answered), it judges only the turn's checklist. Each item must be met, or deferred with a blocker note of at
+  least eight characters. Every other item is an objection, so a turn is not approved while an item is pending or unmet.
+  The fallback reports no visual check, and its item scores are 1 for a settled item and 0 for any other. Its keyword
+  scores are never reported as scores or as objections.
+- **Why**: a turn that ended with seven checklist items still pending was approved. The fallback suppressed every
+  per-item objection, and its receipt showed a score of 0.88 for a pending item. The same heuristic raised visual
+  objections from keyword matches, although the screenshot was never read.
+- **Decision**: a deferred item needs the blocker note the finish gate asks for under `requireAllMet` (eight characters
+  or more). Stub hits still block. The fallback reads every checklist item, not only the first eight that the model path
+  reads.
+- **Open gap**: after two rounds the dispute cap still approves with items pending, and a fallback receipt still names
+  the pool as its reviewer kind. Both are recorded as `it.fails` tests and await the owner's decision. The model path
+  still reads only the first eight items and does not read their status.
+- **Enforced by**: `adversary-fallback.test.ts`, with the older stub and gate tests in `adversary.test.ts`.
+
 ## Working rules (not tested)
 
 These apply to any project. They are not testable as written, so they are not numbered.
