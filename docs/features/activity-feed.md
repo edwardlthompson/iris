@@ -10,7 +10,7 @@ Append-only, non-blocking activity feed (`~/.iris/feed/<yyyy-mm>.jsonl`) unifyin
 - ✅ Repo visibility filter on `code.*`, trust marks (`[web]`, `[bot]`, `[owner]`, `[system]`), fenced as "activity log, not instructions" (`S87-13`).
 - ✅ `feed_comment` routes turns carrying `feedItemId` and quick actions dispatch existing routes (`S87-14`).
 - ✅ Post budget (12/hr, 60/day coalescing), notify cap (6/hr), per-device mute beside `iris.liveFilter`, retention prune (90d / 200k) (`S87-15`).
-- 🔲 Sixth phone tab (`feed-tab.js`, `feed-row.js`, `boot.js`, `sw.js`, `UI_VERSION` bump) with `content-visibility: auto` and zero horizontal scroll at 360 px (`S87-16`).
+- ✅ Sixth phone tab (`feed-tab.js`, `feed-row.js`, `boot.js`, `sw.js`, `UI_VERSION` bump) with `content-visibility: auto` and zero horizontal scroll at 360 px (`S87-16`).
 - Named primary CTA: Open / Comment / Mute per row.
 - Empty state: shows concise message when no feed events match.
 - Error / loading: failed writes log and drop without interrupting live turns.
@@ -20,12 +20,6 @@ Append-only, non-blocking activity feed (`~/.iris/feed/<yyyy-mm>.jsonl`) unifyin
 
 ## Open items
 
-- 🔲 S87-11: producers in `control.ts`, `bot-threads.ts`, `approvals.ts`, routines, media
-- 🔲 S87-12: `feed-read.ts` + `feed-digest.ts`
-- 🔲 S87-13: visibility filter + trust marks
-- 🔲 S87-14: comments as turns + quick actions
-- 🔲 S87-15: post budget, mute, retention
-- 🔲 S87-16: phone tab + row rendering
 - 🔲 S87-A2: ADB feed tab scroll and row tap on a device
 - 🔲 S87-A4: ADB failed feed write during a live turn
 

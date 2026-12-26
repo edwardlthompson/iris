@@ -1,6 +1,7 @@
 import { exportFileName, installExportNames } from "./export-file-name.js";
 import { loadQueue, saveQueue } from "./queue-store.js";
 import { createProofReceiptStore } from "./proof-receipt.js";
+import { bindFeedTab } from "./feed-tab.js";
 import { createVoiceEngines } from "./voice-engines-controller.js";
 import {
   bindShell,
@@ -4486,6 +4487,20 @@ function openAudioTab() {
   audioTab.open();
 }
 
+/** The Feed tab is built on first open (S87-16). */
+let feedTab = null;
+function openFeedTab() {
+  const root = document.getElementById("feedView");
+  if (!root) return;
+  feedTab ??= bindFeedTab({
+    root,
+    send: (m) => {
+      if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m));
+    },
+  });
+  feedTab.open();
+}
+
 bindShell({
   onUnpair: unpair,
   onRestartHost: () => sendHostRestart(false),
@@ -4494,6 +4509,7 @@ bindShell({
   onBotsTab: refreshBotsTabData,
   onImagesTab: openImagesTab,
   onAudioTab: openAudioTab,
+  onFeedTab: openFeedTab,
   getOverflow: () => ({
     connected: !!ws && ws.readyState === WebSocket.OPEN,
     host: hostEl?.value || "",

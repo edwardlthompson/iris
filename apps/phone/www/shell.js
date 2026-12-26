@@ -37,7 +37,7 @@ const store = {
 
 let mode = (() => {
   const m = store.get("mode");
-  return m === "pane" || m === "files" || m === "bots" || m === "images" || m === "audio" ? m : "chat";
+  return m === "pane" || m === "files" || m === "bots" || m === "images" || m === "audio" || m === "feed" ? m : "chat";
 })();
 /** The view that sits beside the chat in dual pane: Files, or Bots for a side chat while the agent codes. */
 let side = store.get("side") === "bots" ? "bots" : "files";
@@ -46,7 +46,8 @@ let single =
   store.get("single") === "files" ||
   store.get("single") === "bots" ||
   store.get("single") === "images" ||
-  store.get("single") === "audio"
+  store.get("single") === "audio" ||
+  store.get("single") === "feed"
     ? store.get("single")
     : "chat";
 /** Whether the user last turned dual pane on for Code. Kept across Bots and Images, so returning to Code restores it. */
@@ -70,6 +71,7 @@ export function applyViews() {
   const bots = $("botsView");
   const images = $("imagesView");
   const audio = $("audioView");
+  const feed = $("feedView");
   const triple = mode === "triple" && isLandscape();
   const dual = mode === "pane" || (mode === "triple" && !triple);
   const filesOn = mode === "files" || dual || triple;
@@ -82,6 +84,7 @@ export function applyViews() {
   document.body.classList.toggle("bots-only", mode === "bots");
   document.body.classList.toggle("images-only", mode === "images");
   document.body.classList.toggle("audio-only", mode === "audio");
+  document.body.classList.toggle("feed-only", mode === "feed");
   if (livePane && mainEl && pane) {
     if (triple) {
       if (livePane.parentElement !== mainEl) mainEl.insertBefore(livePane, pane);
@@ -98,12 +101,14 @@ export function applyViews() {
   bots?.classList.toggle("active", botsOn);
   images?.classList.toggle("active", mode === "images");
   audio?.classList.toggle("active", mode === "audio");
+  feed?.classList.toggle("active", mode === "feed");
   for (const [id, on] of [
     ["tabChat", mode === "chat" || dual || triple],
     ["tabFiles", filesOn],
     ["tabBots", botsOn],
     ["tabImages", mode === "images"],
     ["tabAudio", mode === "audio"],
+    ["tabFeed", mode === "feed"],
   ]) {
     const el = $(id);
     if (!el) continue;
@@ -257,7 +262,8 @@ export function setMode(next, _opts = {}) {
     next === "files" ||
     next === "bots" ||
     next === "images" ||
-    next === "audio"
+    next === "audio" ||
+    next === "feed"
       ? next
       : "chat";
   if (mode === "pane" || mode === "triple") side = "files";
@@ -575,6 +581,7 @@ export function bindShell({
   onBotsTab,
   onImagesTab,
   onAudioTab,
+  onFeedTab,
 } = {}) {
   const build = $("uiBuild");
   if (build) build.textContent = `UI ${UI_BUILD}`;
@@ -599,6 +606,10 @@ export function bindShell({
   $("tabAudio")?.addEventListener("click", () => {
     setMode("audio");
     onAudioTab?.();
+  });
+  $("tabFeed")?.addEventListener("click", () => {
+    setMode("feed");
+    onFeedTab?.();
   });
   $("shade")?.addEventListener("click", backSheet);
   // Close and Back on any menu step down one level. The click stops here, so the menu's own close handler
