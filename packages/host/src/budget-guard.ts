@@ -1,6 +1,9 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { monthKey } from "./bot-multimodel.js";
+import type { IrisBot } from "./bots-schedules.js";
+import { readCostEntries } from "./cost-ledger.js";
 
 export type QuietHoursConfig = {
   enabled: boolean;
@@ -142,4 +145,59 @@ export function getBudgetSummary(spentUsd: number): {
     savedUsd30d: Math.round(savedUsd30d * 100) / 100,
     turns30d,
   };
+}
+
+export type BotSpendCapCheck =
+  | { allowed: true; spentUsd: number; capUsd: number | null; remainingUsd: number | null }
+  | {
+      allowed: false;
+      spentUsd: number;
+      capUsd: number;
+      remainingUsd: 0;
+      reason: string;
+      reply: string;
+    };
+
+/** Sum one bot's spend in the current local calendar month from `cost-ledger.jsonl` (S87-01). */
+export function botMonthlySpendFromLedger(
+  botId: string,
+  now: Date = new Date(),
+  filePath?: string,
+): number {
+  const month = monthKey(now);
+  let sum = 0;
+  for (const e of readCostEntries(filePath)) {
+    if (e.kind !== "bot" || e.targetId !== botId) continue;
+    if (monthKey(new Date(e.ts || 0)) !== month) continue;
+    sum += Math.max(0, Number(e.costUsd) || 0);
+  }
+  return Math.round(sum * 1_000_000) / 1_000_000;
+}
+
+/** Check a bot's monthly cap against ledger spend; refusal is a settled reply, not an error. */
+export function checkBotSpendCap(
+  bot: Pick<IrisBot, "id" | "name" | "monthlyCapUsd">,
+  now: Date = new Date(),
+  filePath?: string,
+): BotSpendCapCheck {
+  const spentUsd = botMonthlySpendFromLedger(bot.id, now, filePath);
+  const cap =
+    typeof bot.monthlyCapUsd === "number" && Number.isFinite(bot.monthlyCapUsd) && bot.monthlyCapUsd > 0
+      ? bot.monthlyCapUsd
+      : null;
+  if (cap === null) return { allowed: true, spentUsd, capUsd: null, remainingUsd: null };
+  if (spentUsd >= cap) {
+    const label = bot.name || bot.id;
+    const reason = `${label} reached its $${cap.toFixed(2)} monthly spend cap ($${spentUsd.toFixed(2)} spent).`;
+    return {
+      allowed: false,
+      spentUsd,
+      capUsd: cap,
+      remainingUsd: 0,
+      reason,
+      reply: `Held by budget: ${reason} Raise the cap on the bot card to continue.`,
+    };
+  }
+  const remainingUsd = Math.round((cap - spentUsd) * 1_000_000) / 1_000_000;
+  return { allowed: true, spentUsd, capUsd: cap, remainingUsd };
 }

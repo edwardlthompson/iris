@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { randomBytes } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -51,8 +52,8 @@ export type IrisBot = {
   replyTier?: Tier | "auto" | undefined;
   /** Phase 7.1: restrict this bot to local-only runtimes (Ollama / LM Studio). */
   localOnly?: boolean | undefined;
-  /** Phase 7.4: optional monthly spend cap in USD for this bot. */
-  monthlyCapUsd?: number | undefined;
+  /** Phase 7.4 / S87-01: optional monthly spend cap in USD for this bot (`null` = uncapped). */
+  monthlyCapUsd?: number | null | undefined;
   /** Phase 5: starred primary bot that suggests routines. */
   primary?: boolean | undefined;
   /** Attached skill slugs loaded from ~/.iris/skills/ or workspace skills. */
@@ -246,8 +247,22 @@ function textWithinLimit(kind: string, raw: string): string {
   return text;
 }
 
+export const BotMonthlyCapUsdSchema = z.number().finite().positive().nullable();
+
+export function monthlyCapUsdFor(
+  input: { monthlyCapUsd?: unknown },
+  prev: IrisBot | undefined,
+): number | null {
+  if (input.monthlyCapUsd === undefined) return prev?.monthlyCapUsd ?? null;
+  const parsed = BotMonthlyCapUsdSchema.safeParse(input.monthlyCapUsd);
+  if (!parsed.success) {
+    throw new Error("Monthly spend cap must be a positive USD amount or null.");
+  }
+  return parsed.data;
+}
+
 export function saveBot(
-  input: Partial<Omit<IrisBot, "approval" | "replyTier" | "repoAccess">> & {
+  input: Partial<Omit<IrisBot, "approval" | "replyTier" | "repoAccess" | "monthlyCapUsd">> & {
     name: string;
     systemPrompt: string;
     /** From the phone, so any value may arrive. An unknown level keeps the saved one, or Ask. */
@@ -256,6 +271,8 @@ export function saveBot(
     replyTier?: unknown;
     /** From the phone: a list of repo names, `null` for every repo, or left out to keep the saved list. */
     repoAccess?: unknown;
+    /** Positive USD cap, `null` to clear, or omitted to keep previous (`null` for new bots). */
+    monthlyCapUsd?: unknown;
   },
 ): IrisBot {
   const bots = listBots();
@@ -289,10 +306,7 @@ export function saveBot(
       parseReplyTier(input.replyTier) ??
       (prev ? (prev.replyTier === "auto" ? "auto" : botReplyTier(prev)) : "auto"),
     localOnly: input.localOnly ?? prev?.localOnly ?? false,
-    monthlyCapUsd:
-      typeof input.monthlyCapUsd === "number" && input.monthlyCapUsd > 0
-        ? input.monthlyCapUsd
-        : prev?.monthlyCapUsd,
+    monthlyCapUsd: monthlyCapUsdFor(input, prev),
     primary: input.primary ?? prev?.primary ?? false,
     // A save that sends no skills keeps the saved list. An empty list clears it.
     skills: input.skills !== undefined ? cleanSkillNames(input.skills) : prev?.skills,
