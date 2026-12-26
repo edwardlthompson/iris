@@ -46,6 +46,7 @@ import {
   precedingUserPrompt,
   unseenDividerHtml,
 } from "./bots-thread-html.js";
+import { ledgerPanelHtml } from "./ledger-panel.js";
 import { closeSheet, openSheet } from "./shell.js";
 import { openImagePreview } from "./image-preview.js";
 import { readPhoto } from "./photo-shrink.js";
@@ -116,6 +117,9 @@ export function createBotsTab(rootEl, actions) {
   let routinesOpen = false;
   let routineEditing = null;
   let routinesLoaded = false;
+  let ledgerOpen = false;
+  let ledgerRows = [];
+  let ledgerAudit = null;
   let ladderModels = [];
   let availableSkills = [];
   // The local checkouts a repo bot can be pinned to, from the host's repo list.
@@ -267,6 +271,7 @@ export function createBotsTab(rootEl, actions) {
 
   function renderMain() {
     if (editing) return renderBotForm(editing, ladderModels, availableSkills, disabledTiers, repoNames);
+    if (ledgerOpen) return ledgerPanelHtml({ rows: ledgerRows, audit: ledgerAudit });
     if (routinesOpen) return routinesPanelHtml({ routines, bots, editing: routineEditing, loading: !routinesLoaded });
     const bot = bots.find((b) => b.id === selectedId) || bots[0] || null;
     if (!bot) {
@@ -557,6 +562,7 @@ export function createBotsTab(rootEl, actions) {
         `<div class="botsRailMenuLabel">Density</div>${botsDensitySwitchHtml(density)}` +
         `<button type="button" class="botsRailMenuItem" data-bt="gallery">🏛 Bot gallery</button>` +
         `<button type="button" class="botsRailMenuItem" data-bt="routines">Routines</button>` +
+        `<button type="button" class="botsRailMenuItem" data-bt="ledger">Team ledger</button>` +
         `<button type="button" class="botsRailMenuItem" data-bt="import">Import bot</button>` +
         `</div>`
       : "";
@@ -929,6 +935,17 @@ export function createBotsTab(rootEl, actions) {
       mobileView = "detail";
       render();
       rootEl.querySelector("#btMonthlyCap")?.focus?.();
+    } else if (act === "ledger") {
+      editing = null;
+      routinesOpen = false;
+      railMenuOpen = false;
+      ledgerOpen = true;
+      mobileView = "detail";
+      actions.onLedgerList?.();
+      render();
+    } else if (act === "closeLedger") {
+      ledgerOpen = false;
+      render();
     } else if (act === "routines") {
       editing = null;
       railMenuOpen = false;

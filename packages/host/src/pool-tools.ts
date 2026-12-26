@@ -22,9 +22,10 @@ import { readDiff, readNamedFile } from "./workspace-file.js";
 import { runOsSandboxedCommand } from "./os-sandbox.js";
 import { inspectSqliteSchema, runReadOnlySqliteQuery } from "./pool-db.js";
 import { listGitWorktrees, pruneGitWorktrees } from "./pool-worktree.js";
-import { botApproval, listBots, type IrisBot } from "./bots-schedules.js";
+import { botApproval, listBots, listSchedules, type IrisBot } from "./bots-schedules.js";
 import { lookupPeer, newBotCallBudget, type BotCallBudget } from "./bot-peers.js";
 import { listLedgerRows, LedgerRowSchema, newLedgerId, saveLedgerRow } from "./ledger.js";
+import { runLedgerAudit } from "./ledger-audit.js";
 import { validateLedgerTransition } from "./ledger-rules.js";
 import { listRoutines, saveRoutine } from "./triggers/routines.js";
 import type { ApprovalLevel } from "./approval-ladder.js";
@@ -484,11 +485,11 @@ export async function execLedgerTool(
     return JSON.stringify(listLedgerRows(), null, 2);
   }
   if (name === "ledger_audit") {
-    const rows = listLedgerRows();
-    const routines = listRoutines();
-    const missingRoutine = rows.filter((r) => r.routineId && !routines.some((rt) => rt.id === r.routineId));
-    const orphanRoutines = routines.filter((rt) => !rows.some((r) => r.routineId === rt.id));
-    return JSON.stringify({ rows: rows.length, missingRoutine, orphanRoutines }, null, 2);
+    return JSON.stringify(
+      runLedgerAudit({ rows: listLedgerRows(), routines: listRoutines(), schedules: listSchedules() }),
+      null,
+      2,
+    );
   }
   if (name === "ledger_save") {
     const raw = (args.row && typeof args.row === "object" ? args.row : args) as Record<string, unknown>;
