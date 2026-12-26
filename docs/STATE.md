@@ -1,7 +1,7 @@
-Row: S87-16 (AGENT, complete — sprint/88-feed finished)
-Branch: sprint/88-feed
-Feature doc: docs/features/activity-feed.md
-Last green commit: 86686f9
-Done in this row: Added 6th Feed tab (index.html, feed-tab.js, feed-row.js, boot.js, shell.js, sw.js iris-shell-v341, UI_VERSION 341) and feed-tab.test.ts.
-Next exact step: Commit S87-16, branch sprint/89-openui from sprint/88-feed, start S87-17 (vendor OpenUI).
+Row: S87-17 (AGENT, in progress)
+Branch: sprint/89-openui
+Feature doc: docs/features/openui-integration.md
+Last green commit: 64786bd
+Done in this row: Vendored @openuidev/browser-bundle@0.2.4 (MIT) into apps/phone/www/vendor/openui/ with SHA256SUMS.txt + LICENSE, added both to sw.js (iris-shell-v342), bumped UI_VERSION to 342, created openui-vendor.test.ts and docs/features/openui-integration.md.
+Next exact step: Verify openui-vendor.test.ts + sw-assets.test.ts, commit S87-17, start S87-18 (packages/host/src/openui/library.ts + prompt.ts).
 Blockers: none
