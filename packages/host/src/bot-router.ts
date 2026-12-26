@@ -4,8 +4,10 @@ import { canonicalModelKey } from "./benchmark-ladder.js";
 import { shouldSoftThrottle } from "./budget-guard.js";
 import { getCurrentPoolSpendUsd, probePoolStatus } from "./pool-runtime.js";
 import { DEFAULT_REPLY_TIER, TIERS, parseTier, type Tier } from "./tier-shift.js";
+import { LEDGER_TOOLS } from "./bot-tool-defs.js";
+import { LedgerRowSchema, newLedgerId, type LedgerRow } from "./ledger.js";
 
-export type BotArchetype = "chat" | "research" | "reasoning" | "fast";
+export type BotArchetype = "chat" | "research" | "reasoning" | "fast" | "orchestrator";
 
 export type RankedBotModel = {
   modelId: string;
@@ -18,7 +20,7 @@ export type RankedBotModel = {
   band: Tier | null;
 };
 
-const ARCHETYPE_METRICS: Record<Exclude<BotArchetype, "fast">, ReadonlySet<string>> = {
+const ARCHETYPE_METRICS: Record<Exclude<BotArchetype, "fast" | "orchestrator">, ReadonlySet<string>> = {
   chat: new Set([
     "scale-seal:scale_multichallenge",
     "aa-api:aa_ifbench",
@@ -73,6 +75,63 @@ let cachedSnapshot: {
 } | null = null;
 
 export { benchmarkSnapshotPath };
+
+export const ORCHESTRATOR_MAX_WORKERS = 5;
+
+/** Five schema-driven questions asked on first use of an orchestrator PM bot (S87-08). */
+export const ORCHESTRATOR_INTERVIEW_QUESTIONS = [
+  { id: "assigneeBotId", column: 1, prompt: "Which worker bot owns this task (id or name)?" },
+  { id: "brief", column: 2, prompt: "What is the concise job brief (max 400 characters)?" },
+  {
+    id: "allowedToolKinds",
+    column: 3,
+    prompt: "Which tool kinds may it use (comma-separated: read, search, write, shell, browser, peer, ledger)?",
+  },
+  { id: "approval", column: 4, prompt: "What approval level applies (ultra, ask, auto, turbo)?" },
+  {
+    id: "triggerAndDone",
+    column: 5,
+    prompt: "When should it run (5-field cron) and what marks it done (cron | done-when)?",
+  },
+] as const;
+
+/** Tools granted to an archetype: only `orchestrator` carries the six PM ledger tools. */
+export function archetypeTools(archetype: BotArchetype): typeof LEDGER_TOOLS {
+  return archetype === "orchestrator" ? LEDGER_TOOLS : [];
+}
+
+/** Map answers from the 5-question interview onto columns 1–6, producing a `proposed` LedgerRow only. */
+export function buildProposedLedgerRowFromInterview(answers: {
+  assigneeBotId: string;
+  brief: string;
+  allowedToolKinds: string | string[];
+  approval: string;
+  trigger: string;
+  doneWhen: string;
+  tz?: string;
+}): LedgerRow {
+  const kinds = Array.isArray(answers.allowedToolKinds)
+    ? answers.allowedToolKinds
+    : String(answers.allowedToolKinds || "")
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+  return LedgerRowSchema.parse({
+    id: newLedgerId(),
+    assigneeBotId: String(answers.assigneeBotId || "").trim(),
+    brief: String(answers.brief || "").trim(),
+    allowedToolKinds: kinds,
+    approval: String(answers.approval || "ask").trim().toLowerCase(),
+    trigger: String(answers.trigger || "").trim(),
+    tz: String(answers.tz || "UTC").trim() || "UTC",
+    doneWhen: String(answers.doneWhen || "").trim(),
+    status: "proposed",
+    ownerApproved: false,
+    routineId: null,
+    lastRunId: null,
+    createdAt: Date.now(),
+  });
+}
 
 /** The benchmark band a model sits in, or null when the snapshot does not place it. */
 export function benchmarkBandOf(modelId: string): Tier | null {
@@ -130,6 +189,9 @@ function loadBenchmarkMetrics(): Map<string, BenchEntry> {
 /** Infer the best chatbot archetype from a bot's persona + task prompt. */
 export function inferBotArchetype(text: string): BotArchetype {
   const t = String(text || "");
+  if (/\b(orchestrat|project manager|\bpm\b|delegate|team ledger|coordinate bots)\b/i.test(t)) {
+    return "orchestrator";
+  }
   if (/\b(news|brief|headline|search|trend|weather|price|stock|crypto|digest|latest)\b/i.test(t)) {
     return "research";
   }
@@ -150,7 +212,10 @@ export function rankVeniceBotModels(
   availableModels: string[],
 ): RankedBotModel[] {
   const bench = loadBenchmarkMetrics();
-  const metricSet = archetype === "fast" ? ARCHETYPE_METRICS.chat : ARCHETYPE_METRICS[archetype];
+  const metricSet =
+    archetype === "fast" || archetype === "orchestrator"
+      ? ARCHETYPE_METRICS[archetype === "orchestrator" ? "reasoning" : "chat"]
+      : ARCHETYPE_METRICS[archetype];
   const out: RankedBotModel[] = [];
   for (const rawId of availableModels) {
     if (!rawId || rawId.endsWith("/*")) continue;

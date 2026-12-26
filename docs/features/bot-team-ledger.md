@@ -11,7 +11,7 @@ Global bot-team delegation ledger (`~/.iris/ledger/rows.json`) with per-bot mont
 - ✅ Six PM tools (`ledger_list`, `ledger_audit`, `ledger_save`, `delegate_run`, `delegate_now`, `review_worker`) wired with approval ladder kinds (`S87-05`).
 - ✅ `ledger-audit.ts` detects orphan routines, missing routines, and claimed-but-unset rows; `ledger-panel.js` renders keep/pause/delete table in Bots tab (`S87-06`).
 - ✅ Worker prompt injects active ledger rows newest-first, capped at 8 rows / 1,200 chars (`S87-07`).
-- 🔲 `orchestrator` archetype in `bot-router.ts` carries ledger tools and 5-question interview producing `proposed` rows only (`S87-08`).
+- ✅ `orchestrator` archetype in `bot-router.ts` carries ledger tools and 5-question interview producing `proposed` rows only (`S87-08`).
 - 🔲 Seven-column job-description step in bot creation (`S87-09`).
 - Named primary CTA: Save / Raise / Keep / Pause / Delete per row.
 - Empty state: shows helpful hint when no ledger rows exist.

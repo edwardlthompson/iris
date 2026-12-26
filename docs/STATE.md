@@ -1,7 +1,7 @@
-Row: S87-07 (AGENT, in progress)
+Row: S87-08 (AGENT, in progress)
 Branch: sprint/87-ledger
 Feature doc: docs/features/bot-team-ledger.md
-Last green commit: 3fd980f
-Done in this row: Added formatLedgerPromptBlock (newest-first, <=8 rows, <=1,200 chars) in pool-context.ts with pool-context-ledger.test.ts.
-Next exact step: Verify pool-context-ledger.test.ts, eslint, typecheck; commit S87-07; start S87-08 (orchestrator archetype in bot-router.ts).
+Last green commit: f14cc56
+Done in this row: Added orchestrator archetype, archetypeTools, 5-question ORCHESTRATOR_INTERVIEW_QUESTIONS, and buildProposedLedgerRowFromInterview in bot-router.ts with unit tests.
+Next exact step: Verify bot-router-orchestrator.test.ts, eslint, typecheck; commit S87-08; start S87-09 (job-description step in bot creation).
 Blockers: none
