@@ -26,6 +26,7 @@ import {
   encodeBotShareLink,
   escHtml as esc,
   parseMonthlyCapInput,
+  readJobDescription,
   readRepoAccess,
   readSkillChoices,
   renderBotForm,
@@ -1016,6 +1017,7 @@ export function createBotsTab(rootEl, actions) {
       const pinned = Boolean(rootEl.querySelector("#btPinned")?.checked);
       const rawCap = rootEl.querySelector("#btMonthlyCap")?.value?.trim();
       const monthlyCapUsd = parseMonthlyCapInput(rawCap);
+      const remit = readJobDescription(rootEl);
       const timezone = rootEl.querySelector("#btTimezone")?.value?.trim() || undefined;
       const rawRetries = rootEl.querySelector("#btMaxRetries")?.value?.trim();
       const maxRetries = rawRetries !== "" && rawRetries != null ? Number(rawRetries) : undefined;
@@ -1038,6 +1040,7 @@ export function createBotsTab(rootEl, actions) {
           localOnly,
           primary,
           ...(monthlyCapUsd !== undefined ? { monthlyCapUsd } : {}),
+          ...(remit ? { remit } : {}),
           profile,
           skills,
           repoScope,

@@ -334,6 +334,45 @@ export function parseMonthlyCapInput(raw) {
   return Number.isFinite(n) && n > 0 ? n : undefined;
 }
 
+export const REMIT_TOOL_KINDS = ["read", "search", "write", "shell", "browser", "peer", "ledger"];
+
+/** Seven-column job-description remit step shown in bot creation/edit (S87-09). */
+export function botJobDescriptionHtml(remit = {}) {
+  const kinds = new Set(Array.isArray(remit?.allowedToolKinds) ? remit.allowedToolKinds : ["read", "search"]);
+  const chips = REMIT_TOOL_KINDS.map(
+    (k) =>
+      `<label class="btSkillChip"><input type="checkbox" data-bt-remit-kind="${k}"${kinds.has(k) ? " checked" : ""}> ${k}</label>`,
+  ).join("");
+  return (
+    `<fieldset id="btRemitStep" class="btRemitStep">` +
+    `<legend>Job description (remit)</legend>` +
+    `<label>1. Brief (max 400 chars)<textarea id="btRemitBrief" rows="2" maxlength="400" placeholder="What is this bot responsible for?">${escHtml(remit?.brief || "")}</textarea></label>` +
+    `<div class="btSkillsField"><span class="btSkillsLabel">2. Allowed tool kinds</span><div class="btSkillsGrid">${chips}</div></div>` +
+    `<label>3. Approval<select id="btRemitApproval">${APPROVAL_OPTIONS.map((o) => `<option value="${o.value}"${(remit?.approval || "ask") === o.value ? " selected" : ""}>${escHtml(o.label)}</option>`).join("")}</select></label>` +
+    `<label>4. Trigger<input id="btRemitTrigger" value="${escHtml(remit?.trigger || "")}" placeholder="e.g. 0 7 * * * or manual"></label>` +
+    `<label>5. Timezone<input id="btRemitTz" value="${escHtml(remit?.tz || "UTC")}" placeholder="e.g. America/New_York"></label>` +
+    `<label>6. Done when<input id="btRemitDoneWhen" value="${escHtml(remit?.doneWhen || "")}" placeholder="How do we know the run succeeded?"></label>` +
+    `<label>7. Notify / check<input id="btRemitCheck" value="${escHtml(remit?.check || "")}" placeholder="Verification check or notify rule"></label>` +
+    `</fieldset>`
+  );
+}
+
+/** Read the seven-column remit step from the open form; returns undefined when absent or blank. */
+export function readJobDescription(root) {
+  if (!root?.querySelector?.("#btRemitStep")) return undefined;
+  const brief = root.querySelector("#btRemitBrief")?.value?.trim().slice(0, 400) || "";
+  const allowedToolKinds = [...root.querySelectorAll("[data-bt-remit-kind]:checked")].map((el) =>
+    el.getAttribute("data-bt-remit-kind"),
+  );
+  const approval = root.querySelector("#btRemitApproval")?.value || "ask";
+  const trigger = root.querySelector("#btRemitTrigger")?.value?.trim() || "";
+  const tz = root.querySelector("#btRemitTz")?.value?.trim() || "UTC";
+  const doneWhen = root.querySelector("#btRemitDoneWhen")?.value?.trim() || "";
+  const check = root.querySelector("#btRemitCheck")?.value?.trim() || "";
+  if (!brief && !trigger && !doneWhen && !check) return undefined;
+  return { brief, allowedToolKinds, approval, trigger, tz, doneWhen, check };
+}
+
 export function renderBotForm(editing, ladderModels, availableSkills = [], disabledTiers = [], repoNames = []) {
   const b = editing.bot;
   const s = editing.sched;
@@ -417,6 +456,7 @@ export function renderBotForm(editing, ladderModels, availableSkills = [], disab
     `<option value="change"${s?.notifyOn === "change" ? " selected" : ""}>Only notify if output changed</option>` +
     `<option value="error"${s?.notifyOn === "error" ? " selected" : ""}>Only notify on errors</option>` +
     `</select></label>` +
+    botJobDescriptionHtml(b.remit) +
     `</div>` +
     `<div class="botsFormFoot">` +
     `<button type="button" class="botsPrimaryBtn" data-bt="save">Save Bot</button>` +

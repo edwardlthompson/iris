@@ -12,7 +12,7 @@ Global bot-team delegation ledger (`~/.iris/ledger/rows.json`) with per-bot mont
 - ✅ `ledger-audit.ts` detects orphan routines, missing routines, and claimed-but-unset rows; `ledger-panel.js` renders keep/pause/delete table in Bots tab (`S87-06`).
 - ✅ Worker prompt injects active ledger rows newest-first, capped at 8 rows / 1,200 chars (`S87-07`).
 - ✅ `orchestrator` archetype in `bot-router.ts` carries ledger tools and 5-question interview producing `proposed` rows only (`S87-08`).
-- 🔲 Seven-column job-description step in bot creation (`S87-09`).
+- ✅ Seven-column job-description step in bot creation (`S87-09`).
 - Named primary CTA: Save / Raise / Keep / Pause / Delete per row.
 - Empty state: shows helpful hint when no ledger rows exist.
 - Error / loading: validation failures return explicit errors; unreadable ledger fails safe without silent overwrite.
@@ -22,12 +22,6 @@ Global bot-team delegation ledger (`~/.iris/ledger/rows.json`) with per-bot mont
 
 ## Open items
 
-- 🔲 S87-04: `ledger-rules.ts` (overlap, cascade, verify-before-active, approval narrowing)
-- 🔲 S87-05: six PM tools in `bot-tool-defs.ts`, `pool-tools.ts`, `approval-ladder.ts`
-- 🔲 S87-06: `ledger-audit.ts` + `apps/phone/www/ledger-panel.js`
-- 🔲 S87-07: prompt line injection in `pool-context.ts` (8 rows / 1,200 chars)
-- 🔲 S87-08: `orchestrator` archetype + 5-question interview in `bot-router.ts`
-- 🔲 S87-09: seven-column job-description step in `bots-tab-form.js` / `bots-tab.js`
 - 🔲 S87-A1: ADB check of ledger panel at 360 px on a device
 
 ## Smoke scenario

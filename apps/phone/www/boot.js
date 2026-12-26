@@ -857,6 +857,7 @@ const botsTab = createBotsTab(document.getElementById("botsView"), {
     ws?.send(JSON.stringify({ type: "routine_run_now", id }));
     setStatusMsg("Running routine…");
   },
+  onLedgerList: () => ws?.send(JSON.stringify({ type: "ledger_list" })),
   onNotice: (text, err) => setStatusMsg(text, err),
   onMcpInspect: () => ws?.send(JSON.stringify({ type: "mcp_tools_inspect" })),
   // The routing tiers a bot form shows are the coding chat's own list, so a switch in either place is one switch.
