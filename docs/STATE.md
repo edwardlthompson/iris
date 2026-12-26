@@ -1,7 +1,7 @@
-Row: S87-17 (AGENT, in progress)
+Row: S87-18 (AGENT, in progress)
 Branch: sprint/89-openui
 Feature doc: docs/features/openui-integration.md
-Last green commit: 64786bd
-Done in this row: Vendored @openuidev/browser-bundle@0.2.4 (MIT) into apps/phone/www/vendor/openui/ with SHA256SUMS.txt + LICENSE, added both to sw.js (iris-shell-v342), bumped UI_VERSION to 342, created openui-vendor.test.ts and docs/features/openui-integration.md.
-Next exact step: Verify openui-vendor.test.ts + sw-assets.test.ts, commit S87-17, start S87-18 (packages/host/src/openui/library.ts + prompt.ts).
+Last green commit: a854a0e
+Done in this row: Created packages/host/src/openui/library.ts (exact 8 components), prompt.ts (generated from @openuidev/lang-core@1.4.2), and openui-library.test.ts (drift + 9th-component refusal).
+Next exact step: Verify openui-library.test.ts, eslint, typecheck; commit S87-18; start S87-19 (apps/phone/www/openui-island.js).
 Blockers: none
