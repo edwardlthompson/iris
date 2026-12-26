@@ -317,6 +317,23 @@ function runOnCloudFieldHtml(sched) {
   );
 }
 
+/** Format remaining monthly cap text for a bot card (S87-02). Empty string when uncapped. */
+export function botCapRemainingLabel(bot, spentUsd = 0) {
+  const cap = Number(bot?.monthlyCapUsd);
+  if (!Number.isFinite(cap) || cap <= 0) return "";
+  const spent = Math.max(0, Number(spentUsd) || 0);
+  if (spent >= cap) return `held by budget ($${cap.toFixed(2)} cap)`;
+  return `$${(cap - spent).toFixed(2)} left of $${cap.toFixed(2)}`;
+}
+
+/** Parse `#btMonthlyCap`: blank clears (`null`), positive finite number saves, invalid returns `undefined`. */
+export function parseMonthlyCapInput(raw) {
+  const text = String(raw ?? "").trim();
+  if (!text) return null;
+  const n = Number(text);
+  return Number.isFinite(n) && n > 0 ? n : undefined;
+}
+
 export function renderBotForm(editing, ladderModels, availableSkills = [], disabledTiers = [], repoNames = []) {
   const b = editing.bot;
   const s = editing.sched;
@@ -388,7 +405,7 @@ export function renderBotForm(editing, ladderModels, availableSkills = [], disab
     `<label class="btSkillChip"><input type="checkbox" id="btPrimary"${b.primary ? " checked" : ""}> Primary bot</label>` +
     `<label class="btSkillChip"><input type="checkbox" id="btPinned"${b.pinned ? " checked" : ""}> Pinned</label>` +
     `</div>` +
-    `<label>Monthly spend cap (USD, optional)<input id="btMonthlyCap" type="number" min="0" step="0.5" value="${b.monthlyCapUsd != null ? escHtml(String(b.monthlyCapUsd)) : ""}" placeholder="No cap"></label>` +
+    `<label>Monthly spend cap (USD, optional)<input id="btMonthlyCap" type="number" min="0.01" step="0.01" value="${b.monthlyCapUsd != null ? escHtml(String(b.monthlyCapUsd)) : ""}" placeholder="No cap (leave blank to clear)"></label>` +
     `<label>Schedule timezone (IANA, optional)<input id="btTimezone" value="${escHtml(s?.timezone || "")}" placeholder="e.g. America/New_York"></label>` +
     `<div style="display:flex;gap:8px;flex-wrap:wrap">` +
     `<label style="flex:1;min-width:90px">Max retries<input id="btMaxRetries" type="number" min="0" max="5" value="${s?.maxRetries != null ? escHtml(String(s.maxRetries)) : "1"}"></label>` +

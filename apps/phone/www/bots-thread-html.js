@@ -313,13 +313,20 @@ export function messageHtml(e, idx, bot, imageCache = null, opts = {}) {
   const asked = isPeer && e.question ? `<div class="bmAsk">Asked: ${esc(e.question)}</div>` : "";
   const cls = isUser ? "user" : isPeer ? "peer" : e.role === "schedule" ? "schedule" : "bot";
   const followUps = opts?.isLatestBot && e.role === "bot" && e.ok !== false ? botFollowUpChipsHtml() : "";
+  const isCapHit =
+    e.heldByBudget === true ||
+    /\bheld by budget\b|reached its \$[\d.]+\s+monthly spend cap/i.test(String(e.text ?? ""));
+  const capBanner = isCapHit
+    ? `<div class="botCapHit" data-cap-hit="1"><strong>held by budget</strong> — ${esc(e.budgetReason || e.text || "Monthly spend cap reached.")} <button type="button" class="botsBtn" data-bt="raiseCap" data-id="${esc(bot.id)}">Raise</button></div>`
+    : "";
   return (
     `<div class="botMsg ${cls}" data-idx="${idx}">` +
     `<div class="bmMeta"><span>${who}${e.scheduled ? " · ⏰" : ""}${model}${when ? ` · ${when}` : ""}</span>${actions}</div>` +
     asked +
+    capBanner +
     activityHtml(e.activity) +
     thinkingHtml(e.thinking, { label: "Thought process" }) +
-    renderRichBody(e.text, isUser) +
+    (isCapHit && !e.budgetReason ? "" : renderRichBody(e.text, isUser)) +
     details +
     docsHtml(e.attachments, bot.id, imageCache) +
     followUps +

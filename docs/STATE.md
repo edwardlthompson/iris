@@ -1,7 +1,7 @@
-Row: S87-01 (AGENT, in progress)
+Row: S87-02 (AGENT, in progress)
 Branch: sprint/87-ledger
 Feature doc: docs/features/bot-team-ledger.md
-Last green commit: b288a67
-Done in this row: Added zod-validated monthlyCapUsd (default null) to bots-schedules.ts and ledger-backed checkBotSpendCap / botMonthlySpendFromLedger to budget-guard.ts with unit tests beside both.
-Next exact step: Verify tests, typecheck, and lint; commit S87-01; start S87-02.
+Last green commit: 834e7d3
+Done in this row: Added botCapRemainingLabel, parseMonthlyCapInput, remaining cap badge on bot card, blank-to-clear save, held by budget banner with Raise button in thread, and raiseCap focus handler.
+Next exact step: Run phone cap + form tests, commit S87-02, start S87-03 (create docs/features/bot-team-ledger.md + ledger.ts).
 Blockers: none

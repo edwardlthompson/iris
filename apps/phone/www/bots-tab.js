@@ -19,11 +19,13 @@ import {
 import {
   BOT_TEMPLATES,
   COMMUNITY_BOT_GALLERY,
+  botCapRemainingLabel,
   botSaveBundle,
   cronLabel,
   decodeBotShareLink,
   encodeBotShareLink,
   escHtml as esc,
+  parseMonthlyCapInput,
   readRepoAccess,
   readSkillChoices,
   renderBotForm,
@@ -497,6 +499,9 @@ export function createBotsTab(rootEl, actions) {
       (b.folder ? `<span class="botHealthTag">${esc(b.folder)}</span>` : "") +
       (s ? `<span>⏰ ${esc(cronLabel(s.cron))}</span>` : "") +
       `<span class="botUsageTag${high ? " high" : ""}">${high ? "⚠ " : ""}${esc(formatBotUsage(u))}</span>` +
+      (botCapRemainingLabel(b, b.monthSpendUsd ?? u.costUsd)
+        ? `<span class="botCapTag" data-bt-cap>${esc(botCapRemainingLabel(b, b.monthSpendUsd ?? u.costUsd))}</span>`
+        : "") +
       healthTag +
       `</div></div>`
     );
@@ -915,6 +920,15 @@ export function createBotsTab(rootEl, actions) {
       editing = { isNew: false, bot: { ...bot }, sched: schedFor(bot.id) ? { ...schedFor(bot.id) } : null };
       mobileView = "detail";
       render();
+    } else if (act === "raiseCap") {
+      const bot = bots.find((b) => b.id === (el.dataset.id || selectedId));
+      if (!bot) return;
+      selectedId = bot.id;
+      moreOpen = false;
+      editing = { isNew: false, bot: { ...bot }, sched: schedFor(bot.id) ? { ...schedFor(bot.id) } : null };
+      mobileView = "detail";
+      render();
+      rootEl.querySelector("#btMonthlyCap")?.focus?.();
     } else if (act === "routines") {
       editing = null;
       railMenuOpen = false;
@@ -984,7 +998,7 @@ export function createBotsTab(rootEl, actions) {
       const primary = Boolean(rootEl.querySelector("#btPrimary")?.checked);
       const pinned = Boolean(rootEl.querySelector("#btPinned")?.checked);
       const rawCap = rootEl.querySelector("#btMonthlyCap")?.value?.trim();
-      const monthlyCapUsd = rawCap ? Number(rawCap) : undefined;
+      const monthlyCapUsd = parseMonthlyCapInput(rawCap);
       const timezone = rootEl.querySelector("#btTimezone")?.value?.trim() || undefined;
       const rawRetries = rootEl.querySelector("#btMaxRetries")?.value?.trim();
       const maxRetries = rawRetries !== "" && rawRetries != null ? Number(rawRetries) : undefined;
@@ -1006,7 +1020,7 @@ export function createBotsTab(rootEl, actions) {
           pinned,
           localOnly,
           primary,
-          ...(Number.isFinite(monthlyCapUsd) && monthlyCapUsd >= 0 ? { monthlyCapUsd } : {}),
+          ...(monthlyCapUsd !== undefined ? { monthlyCapUsd } : {}),
           profile,
           skills,
           repoScope,
