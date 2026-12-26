@@ -160,24 +160,28 @@ describe("createCliStatusReader", () => {
 });
 
 describe("resolveDirectNodeFromCmd", () => {
-  it("resolves npm .cmd shims straight to their JS entrypoint without cmd.exe", () => {
-    const dir = mkdtempSync(join(tmpdir(), "iris-cmd-shim-"));
-    try {
-      const target = join(dir, "node_modules", "@openai", "codex", "bin");
-      mkdirSync(target, { recursive: true });
-      const jsFile = join(target, "codex.js");
-      writeFileSync(jsFile, "console.log('ok');", "utf8");
-      const cmdFile = join(dir, "codex.cmd");
-      writeFileSync(
-        cmdFile,
-        `endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js" %*\n`,
-        "utf8",
-      );
-      const hit = resolveDirectNodeFromCmd(cmdFile);
-      expect(hit).not.toBeNull();
-      expect(hit?.script.toLowerCase()).toBe(jsFile.toLowerCase());
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
+  // Reads .cmd shims and joins Windows paths by design, so this runs on Windows only.
+  it.runIf(process.platform === "win32")(
+    "resolves npm .cmd shims straight to their JS entrypoint without cmd.exe",
+    () => {
+      const dir = mkdtempSync(join(tmpdir(), "iris-cmd-shim-"));
+      try {
+        const target = join(dir, "node_modules", "@openai", "codex", "bin");
+        mkdirSync(target, { recursive: true });
+        const jsFile = join(target, "codex.js");
+        writeFileSync(jsFile, "console.log('ok');", "utf8");
+        const cmdFile = join(dir, "codex.cmd");
+        writeFileSync(
+          cmdFile,
+          `endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js" %*\n`,
+          "utf8",
+        );
+        const hit = resolveDirectNodeFromCmd(cmdFile);
+        expect(hit).not.toBeNull();
+        expect(hit?.script.toLowerCase()).toBe(jsFile.toLowerCase());
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
 });

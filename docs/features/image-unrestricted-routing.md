@@ -66,6 +66,8 @@ prompts. The mode is the user's Unrestricted switch and nothing else; the prompt
 
 ## Tests
 
+Automated: yes
+
 - Router: `packages/router/src/image-gate.test.ts`. The two floors, `engineAllowsMode`, `gateEngines`, `resolveImageMode`.
 - Pool: `packages/pool/src/image/venice-images.test.ts` (safe_mode false; refusal from the header and from HTTP 422; a
   503 is not a refusal; quality). `packages/pool/src/image/registry.test.ts` (failover, abort, `stopOnRefusal`).

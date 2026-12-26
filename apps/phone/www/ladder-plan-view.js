@@ -1,5 +1,6 @@
 // Routing ladder settings page (opened from Settings → "Routing ladder"). Draws ladderPlanView() as a sheet. Every list is
 // drawn as bars, highest score first: the same rows as the Model Ladder's routing list.
+import { exportFileName } from "./export-file-name.js";
 import { openSheet } from "./shell.js";
 import { closeButtonHtml } from "./close-button.js";
 import {
@@ -102,6 +103,7 @@ function wirePageControls() {
     if (!ctx) return;
     ctx.scale(SCALE, SCALE);
     drawRoutingPng(ctx, layout);
+    const routingName = exportFileName("iris-routing-ladder.png");
     canvas.toBlob(async (blob) => {
       if (!blob) return;
       const tauriInvoke = window.__TAURI_INTERNALS__?.invoke;
@@ -111,7 +113,7 @@ function wirePageControls() {
           const bytes = new Uint8Array(buf);
           let bin = "";
           for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
-          await tauriInvoke("save_file_dialog", { filename: "iris-routing-ladder.png", base64: btoa(bin) });
+          await tauriInvoke("save_file_dialog", { filename: routingName, base64: btoa(bin) });
           return;
         } catch {
           /* fall through to browser download */
@@ -120,7 +122,7 @@ function wirePageControls() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = "iris-routing-ladder.png";
+      a.download = routingName;
       a.style.display = "none";
       document.body.appendChild(a);
       a.click();

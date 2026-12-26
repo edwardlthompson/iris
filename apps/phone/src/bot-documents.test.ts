@@ -29,7 +29,10 @@ describe("documents a bot made", () => {
       Capacitor: { Plugins: { IrisLink: { saveDocument } } },
     } as unknown as typeof globalThis;
     expect(await saveBotDocument(DOC, win)).toBe("saved");
-    expect(saveDocument).toHaveBeenCalledWith(DOC);
+    expect(saveDocument).toHaveBeenCalledWith({
+      ...DOC,
+      filename: expect.stringMatching(/^Sales-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.xlsx$/),
+    });
   });
 
   it("reports a cancelled save as cancelled, not as an error", async () => {
@@ -56,7 +59,8 @@ describe("documents a bot made", () => {
       document: { createElement: () => link, body: { appendChild: () => {} } },
     } as unknown as typeof globalThis;
     expect(await saveBotDocument(DOC, win)).toBe("downloaded");
-    expect(clicked).toEqual([{ download: "Sales.xlsx" }]);
+    expect(clicked).toHaveLength(1);
+    expect(clicked[0]?.download).toMatch(/^Sales-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.xlsx$/);
   });
 
   it("uses host Downloads fallback when running inside Tauri Desktop", async () => {
@@ -66,7 +70,10 @@ describe("documents a bot made", () => {
       atob: (s: string) => globalThis.atob(s),
     } as unknown as typeof globalThis;
     expect(await saveBotDocument(DOC, win, { onHostSave })).toBe("saved");
-    expect(onHostSave).toHaveBeenCalledWith(DOC);
+    expect(onHostSave).toHaveBeenCalledWith({
+      ...DOC,
+      filename: expect.stringMatching(/^Sales-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.xlsx$/),
+    });
   });
 
   it("gives every save chip a 44px target in the stylesheet", () => {

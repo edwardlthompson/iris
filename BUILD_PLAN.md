@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 2 · LOCAL 2 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 0 · **2 open**
+**Remaining:** AGENT 2 · LOCAL 2 · CLOUD 0 · AUTO 2 · HUMAN 0 · ADB 0 · **4 open**
 <!-- /remaining-tally -->
 
 **Sprint state:** [`docs/STATE.md`](docs/STATE.md) · **Decisions:** [`docs/DECISIONS.md`](docs/DECISIONS.md) · **Finished work:** [COMPLETED_TASKS.md](COMPLETED_TASKS.md) · **Product index:** [docs/PRODUCT_WORK_ORDER.md](docs/PRODUCT_WORK_ORDER.md)
@@ -78,7 +78,8 @@ Auto-managed. Do not hand-edit inside the markers.
 **Open PRs:**
 
 <!-- open-prs-sync:begin -->
-_No open Dependabot or Release Please PRs._
+- 🔲 [AUTO] Merge Dependabot [#77](https://github.com/edwardlthompson/iris/pull/77) (chore(deps): bump the node-dependencies group in /examples/node with 4 updates)
+- 🔲 [AUTO] Merge Dependabot [#76](https://github.com/edwardlthompson/iris/pull/76) (chore(deps): bump androidx.core:core-ktx from 1.19.1 to 1.20.0 in /examples/android in the android-dependencies group)
 <!-- open-prs-sync:end -->
 
 **Template gaps:**

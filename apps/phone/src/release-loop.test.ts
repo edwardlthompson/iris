@@ -439,6 +439,21 @@ describe("files copied into the bundle", () => {
     ]);
   });
 
+  it("never ships the host's pairing record, even when it sits in www", () => {
+    expect(loop.NEVER_SHIP).toContain("pair-code.json");
+    expect(loop.shippedFiles(["index.html", "pair-code.json", "sw.js"])).toEqual([
+      "index.html",
+      "sw.js",
+    ]);
+  });
+
+  it("flags a pair-code.json left in the bundle from an earlier build", () => {
+    const shipped = loop.shippedFiles(["index.html", "pair-code.json"]);
+    expect(
+      loop.staleBundleFiles({ assetNames: ["index.html", "pair-code.json"], shipped }),
+    ).toEqual(["pair-code.json"]);
+  });
+
   it("flags old copies left behind after a www file was removed", () => {
     expect(
       loop.staleBundleFiles({
