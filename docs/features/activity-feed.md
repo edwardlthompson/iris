@@ -9,7 +9,7 @@ Append-only, non-blocking activity feed (`~/.iris/feed/<yyyy-mm>.jsonl`) unifyin
 - ✅ `feed-read.ts` cursor paging + 40-line / 2,500-char cap + `feed-digest.ts` collapsing (`S87-12`).
 - ✅ Repo visibility filter on `code.*`, trust marks (`[web]`, `[bot]`, `[owner]`, `[system]`), fenced as "activity log, not instructions" (`S87-13`).
 - ✅ `feed_comment` routes turns carrying `feedItemId` and quick actions dispatch existing routes (`S87-14`).
-- 🔲 Post budget (12/hr, 60/day coalescing), notify cap (6/hr), per-device mute beside `iris.liveFilter`, retention prune (90d / 200k) (`S87-15`).
+- ✅ Post budget (12/hr, 60/day coalescing), notify cap (6/hr), per-device mute beside `iris.liveFilter`, retention prune (90d / 200k) (`S87-15`).
 - 🔲 Sixth phone tab (`feed-tab.js`, `feed-row.js`, `boot.js`, `sw.js`, `UI_VERSION` bump) with `content-visibility: auto` and zero horizontal scroll at 360 px (`S87-16`).
 - Named primary CTA: Open / Comment / Mute per row.
 - Empty state: shows concise message when no feed events match.
