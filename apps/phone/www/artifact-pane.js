@@ -1,4 +1,5 @@
 /** Sandboxed Artifact Side-Pane (v1/v2/v3 version history) + 1-tap PDF/DOCX/XLSX/PPTX/CSV export. */
+import { exportFileName } from "./export-file-name.js";
 import { closeSheet, openSheet } from "./shell.js";
 import { closeButtonHtml } from "./close-button.js";
 import { renderRichMarkdown } from "./rich-markdown.js";
@@ -169,7 +170,7 @@ export function triggerBase64Download(fileName, mime, base64) {
   const blob = new Blob([bytes], { type: mime || "application/octet-stream" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = fileName;
+  a.download = exportFileName(fileName);
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }

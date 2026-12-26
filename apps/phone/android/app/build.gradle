@@ -9,8 +9,8 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         // major*10000 + minor*100 + patch. Android refuses to install a lower code over an installed app, so this must
         // rise with every release. 10101 is 1.1.1, the build already on the test devices.
-        versionCode 10504
-        versionName "1.5.4" // x-release-please-version
+        versionCode 10600
+        versionName "1.6.0" // x-release-please-version
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

@@ -49,7 +49,7 @@ export function bindAudioTab({ root, send }) {
               `<div class="hint" style="margin-bottom:6px">${esc(c.prompt)}</div>` +
               (c.src
                 ? `<audio controls src="${esc(c.src)}" style="width:100%;height:36px"></audio>` +
-                  `<div style="margin-top:6px"><a class="opt" href="${esc(c.src)}" download="iris-audio-${i + 1}.wav" style="display:inline-block;text-decoration:none">⬇ Download WAV</a></div>`
+                  `<div style="margin-top:6px"><a class="opt" href="${esc(c.src)}" data-export-name="iris-audio-${i + 1}.wav" style="display:inline-block;text-decoration:none">⬇ Download WAV</a></div>`
                 : `<div class="hint">${esc(c.note || "Spec queued.")}</div>`) +
               `</div>`,
           )

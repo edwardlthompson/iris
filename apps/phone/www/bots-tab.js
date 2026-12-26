@@ -3,6 +3,7 @@
  * Desktop: 2-column split-pane. Mobile (<=720px): full-screen Master-Detail
  * with 1-thumb bot switcher pills, compact header + overflow sheet, and Voice Call overlay.
  */
+import { exportFileName } from "./export-file-name.js";
 import { speakText, stopSpeaking, toggleBotMic } from "./bot-voice.js";
 import { joinDictation } from "./voice.js";
 import { dayLabel, daySeparatorHtml } from "./run-time.js";
@@ -1102,7 +1103,7 @@ export function createBotsTab(rootEl, actions) {
       const bot = bots.find((b) => b.id === selectedId);
       if (!bot) return;
       const payload = JSON.stringify({ bot, schedule: schedFor(bot.id) }, null, 2);
-      const filename = `${bot.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.iris-bot.json`;
+      const filename = exportFileName(`${bot.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.iris-bot.json`);
       const isTauri = Boolean(
         window.__TAURI__ ||
           window.__TAURI_INTERNALS__ ||
@@ -1274,7 +1275,7 @@ export function createBotsTab(rootEl, actions) {
       moreOpen = false;
       render();
       const md = formatBotThreadMarkdown(bot, entries);
-      const fname = `${bot.name.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "bot"}-thread.md`;
+      const fname = exportFileName(`${bot.name.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "bot"}-thread.md`);
       const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -1297,7 +1298,7 @@ export function createBotsTab(rootEl, actions) {
         )
         .join("");
       const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(bot.name)}</title><style>body{font-family:system-ui,sans-serif;max-width:800px;margin:24px auto;padding:0 16px;color:#0f172a}@media print{article{break-inside:avoid}}</style></head><body><h1>${esc(bot.name)}</h1>${rows}</body></html>`;
-      const fname = `${bot.name.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "bot"}-thread.html`;
+      const fname = exportFileName(`${bot.name.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "bot"}-thread.html`);
       const blob = new Blob([html], { type: "text/html;charset=utf-8" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");

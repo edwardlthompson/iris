@@ -875,6 +875,22 @@ fn should_open_live_ui(page_url: &str, live: bool) -> bool {
     live && page_url.contains("tauri.localhost")
 }
 
+/// How many bytes of the live UI's answer to /app-version.js the probe keeps. The HTTP headers and the top of the file
+/// come before `UI_VERSION` (at byte 524 today), so the old 512-byte window never reached it and the desktop kept the
+/// baked-in page. 4096 covers the whole answer, which is under 1 KB.
+const PROBE_BYTES: usize = 4096;
+
+/// The part of a live UI answer that the probe looks at.
+fn probe_window(answer: &[u8]) -> &[u8] {
+    &answer[..answer.len().min(PROBE_BYTES)]
+}
+
+/// True when a live UI answer carries its UI number inside the probe window.
+fn answer_shows_live_ui(answer: &[u8]) -> bool {
+    let marker = b"UI_VERSION";
+    probe_window(answer).windows(marker.len()).any(|w| w == marker)
+}
+
 /// True when this computer is serving the phone UI on port 8787.
 fn live_ui_reachable() -> bool {
     use std::net::{SocketAddr, TcpStream};
@@ -890,9 +906,10 @@ fn live_ui_reachable() -> bool {
     {
         return false;
     }
-    let mut buf = [0u8; 512];
-    let n = stream.read(&mut buf).unwrap_or(0);
-    String::from_utf8_lossy(&buf[..n]).contains("UI_VERSION")
+    let mut answer = Vec::new();
+    // Reads up to the probe window, or until the server closes. A timeout keeps whatever arrived.
+    let _ = stream.take(PROBE_BYTES as u64).read_to_end(&mut answer);
+    answer_shows_live_ui(&answer)
 }
 
 fn main() {
@@ -1019,6 +1036,26 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::{decode_base64, should_open_live_ui, trusted_link, trusted_update};
+
+    /// The answer the host gives for /app-version.js: its headers, then the file. The UI number sits past byte 512.
+    fn live_answer() -> Vec<u8> {
+        let head = "HTTP/1.1 200 OK\r\ncontent-type: application/javascript; charset=utf-8\r\netag: \"my03fh2z.97-ga\"\r\ncache-control: no-cache\r\nx-content-type-options: nosniff\r\nx-frame-options: DENY\r\nreferrer-policy: no-referrer\r\nDate: Thu, 24 Dec 2026 12:25:08 GMT\r\nConnection: close\r\n\r\n";
+        let body = "/** The app's version, shown in Settings → About and compared with the latest GitHub release. */\nexport const APP_VERSION = \"1.5.4\"; // x-release-please-version\n\n/** The UI build: the number in the shell cache name in sw.js. Bump both together. */\nexport const UI_VERSION = 338;\n";
+        format!("{head}{body}").into_bytes()
+    }
+
+    #[test]
+    fn the_probe_sees_the_ui_number_in_a_live_answer() {
+        let answer = live_answer();
+        let at = answer.windows(10).position(|w| w == b"UI_VERSION").expect("fixture has the marker");
+        assert!(at > 512, "the fixture must put the marker past the old 512-byte window");
+        assert!(super::answer_shows_live_ui(&answer));
+    }
+
+    #[test]
+    fn the_probe_refuses_an_answer_without_the_ui_number() {
+        assert!(!super::answer_shows_live_ui(b"HTTP/1.1 404 Not Found\r\n\r\nNot found"));
+    }
 
     #[test]
     fn opens_the_live_ui_only_from_the_baked_page() {

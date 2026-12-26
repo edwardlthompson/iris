@@ -1,3 +1,4 @@
+import { exportFileName, installExportNames } from "./export-file-name.js";
 import { loadQueue, saveQueue } from "./queue-store.js";
 import { createProofReceiptStore } from "./proof-receipt.js";
 import { createVoiceEngines } from "./voice-engines-controller.js";
@@ -314,6 +315,8 @@ const ladder = createLadder({
   },
   onSaveFile: (doc) => ws?.send(JSON.stringify({ type: "document_save_desktop", ...doc })),
 });
+
+installExportNames(document);
 
 const form = document.getElementById("pair-form");
 const codeEl = document.getElementById("gateInput");
@@ -674,7 +677,7 @@ function showBotMemorySheet(msg) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${(bot?.name || botId).toLowerCase().replace(/[^a-z0-9]+/g, "-")}-memory.json`;
+    a.download = exportFileName(`${(bot?.name || botId).toLowerCase().replace(/[^a-z0-9]+/g, "-")}-memory.json`);
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
@@ -2284,10 +2287,11 @@ function bindSocket(socket) {
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
-        a.download = `${msg.bundle.slug}.iris-skill.json`;
+        const fileName = exportFileName(`${msg.bundle.slug}.iris-skill.json`);
+        a.download = fileName;
         a.click();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
-        if (skillMgrOpen) paintSkillManager(`Exported ${msg.bundle.slug}.iris-skill.json ✓`);
+        if (skillMgrOpen) paintSkillManager(`Exported ${fileName} ✓`);
       }
     } else if (msg.type === "skill_bundle_imported") {
       if (Array.isArray(msg.skills)) cachedSkillsDetailed = msg.skills;
@@ -3460,7 +3464,7 @@ showAppLockGate();
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `iris-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      link.download = exportFileName("iris-backup.json");
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 5_000);
       setStatusMsg(`Backup exported (${a?.fileCount || 0} files) ✓`);
@@ -3649,7 +3653,7 @@ showAppLockGate();
           `<p class="hint">Engine: ${esc(msg.engine || "tts")}</p>` +
           (src
             ? `<audio controls src="${src}" style="width:100%;margin:8px 0"></audio>` +
-              `<a class="opt" href="${src}" download="audio-overview.wav">⬇ Download WAV</a>`
+              `<a class="opt" href="${src}" data-export-name="audio-overview.wav">⬇ Download WAV</a>`
             : "") +
           `<pre style="white-space:pre-wrap;font-size:12px;max-height:40vh;overflow:auto;margin-top:8px">${esc(msg.script || "")}</pre>` +
           `<button type="button" class="opt" id="aoClose" style="margin-top:8px">Close</button>`,
@@ -5324,7 +5328,7 @@ function exportCodingTranscript() {
     lines.push(`## ${who}`, "", body.trim(), "");
   }
   const content = lines.join("\n");
-  const filename = `iris-chat-${activeChatId || "main"}.md`;
+  const filename = exportFileName(`iris-chat-${activeChatId || "main"}.md`);
   if (ws?.readyState === WebSocket.OPEN) {
     const bytes = new TextEncoder().encode(content);
     let bin = "";

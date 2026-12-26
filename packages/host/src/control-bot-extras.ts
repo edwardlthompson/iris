@@ -1,10 +1,11 @@
 import { execFile, spawn } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
+import { exportFileName, uniqueExportName } from "./export-names.js";
 import {
   deleteBotMemoryLine,
   deleteProfileFact,
@@ -1098,11 +1099,15 @@ export async function handleBotExtraMessage(
       return true;
     }
     case "document_save_desktop": {
-      const safeName =
-        basename(String(m.filename || "document.txt")).replace(/[<>:"/\\|?*]/g, "_") ||
-        "document.txt";
       const dlDir = join(homedir(), "Downloads");
       mkdirSync(dlDir, { recursive: true });
+      const safeName = uniqueExportName(
+        exportFileName(
+          basename(String(m.filename || "document.txt")).replace(/[<>:"/\\|?*]/g, "_") ||
+            "document.txt",
+        ),
+        (n) => existsSync(join(dlDir, n)),
+      );
       let target: string | null = join(dlDir, safeName);
       if (process.platform === "win32") {
         const ps = [
