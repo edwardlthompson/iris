@@ -6,7 +6,7 @@ Opt-in OpenUI Lang 1.0 rendering island inside Iris with vendored offline assets
 
 - ✅ Vendored `@openuidev/browser-bundle@0.2.4` (MIT) into `apps/phone/www/vendor/openui/` with `SHA256SUMS.txt` and `LICENSE`; cached in `sw.js` (`iris-shell-v342`, `UI_VERSION = 342`) with zero external CDN requests (`S87-17`).
 - ✅ Eight-component library (`Card`, `Text`, `Table`, `BarChart`, `TaskList`, `Button`, `Form`, `CodeBlock`) + shipped prompt generated via `@openuidev/lang-core` with drift test (`S87-18`).
-- 🔲 `openui-island.js` progressive mount/chunk/swap/dispose lifecycle with mandatory markdown fallback and visible parse-error notice (`S87-19`).
+- ✅ `openui-island.js` progressive mount/chunk/swap/dispose lifecycle with mandatory markdown fallback and visible parse-error notice (`S87-19`).
 - 🔲 `openui-actions.js` maps the six verbs to existing routes with identical refusals (`S87-20`).
 - 🔲 `create_document` HTML routes through the island while keeping the HTML file format for one release (`S87-21`).
 - 🔲 Final specs, README, CHANGELOG, and version bump (`S87-22`).
