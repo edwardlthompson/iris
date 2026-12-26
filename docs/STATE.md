@@ -1,7 +1,7 @@
-Row: S87-06 (AGENT, in progress)
+Row: S87-07 (AGENT, in progress)
 Branch: sprint/87-ledger
 Feature doc: docs/features/bot-team-ledger.md
-Last green commit: 6795161
-Done in this row: Created ledger-audit.ts + test and apps/phone/www/ledger-panel.js + test; wiring ledger-panel into bots-tab.js and runLedgerAudit into pool-tools.ts.
-Next exact step: Wire ledger-panel in bots-tab.js and runLedgerAudit in pool-tools.ts, verify tests/eslint/typecheck, commit S87-06, start S87-07.
+Last green commit: 3fd980f
+Done in this row: Added formatLedgerPromptBlock (newest-first, <=8 rows, <=1,200 chars) in pool-context.ts with pool-context-ledger.test.ts.
+Next exact step: Verify pool-context-ledger.test.ts, eslint, typecheck; commit S87-07; start S87-08 (orchestrator archetype in bot-router.ts).
 Blockers: none

@@ -10,6 +10,37 @@ import { buildRepoMap } from "./pool-repomap.js";
 import { loadScopedRules } from "./pool-rules.js";
 import { readIdeFlowContext } from "./ide-flow.js";
 import { lockedRepo } from "./workspace-lock.js";
+import { listLedgerRows, type LedgerRow } from "./ledger.js";
+
+export const LEDGER_PROMPT_MAX_ROWS = 8;
+export const LEDGER_PROMPT_MAX_CHARS = 1200;
+
+/** Format active ledger rows for worker prompt injection: newest first, <=8 rows, <=1,200 chars (S87-07). */
+export function formatLedgerPromptBlock(rows?: readonly LedgerRow[]): string {
+  const source = rows ?? (() => {
+    try {
+      return listLedgerRows();
+    } catch {
+      return [];
+    }
+  })();
+  const active = source
+    .filter((r) => r.status === "active")
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .slice(0, LEDGER_PROMPT_MAX_ROWS);
+  if (active.length === 0) return "";
+  const header = "Active team ledger (newest first):";
+  const lines: string[] = [header];
+  let len = header.length;
+  for (const r of active) {
+    const line = `- [${r.assigneeBotId}] (${r.trigger}) ${r.brief.replace(/\s+/g, " ").trim()}`;
+    const nextLen = len + 1 + line.length;
+    if (nextLen > LEDGER_PROMPT_MAX_CHARS) break;
+    lines.push(line);
+    len = nextLen;
+  }
+  return lines.length > 1 ? lines.join("\n") : header.slice(0, LEDGER_PROMPT_MAX_CHARS);
+}
 
 const execFileAsync = promisify(execFile);
 
@@ -132,6 +163,8 @@ export async function buildRepoContext(root = lockedRepo().path): Promise<string
   if (scopedRules) parts.push(`Scoped workspace rules (.iris/rules/*.mdc):\n${scopedRules}`);
   const ideFlow = await readIdeFlowContext().catch(() => "");
   if (ideFlow) parts.push(`Active IDE flow:\n${ideFlow}`);
+  const ledgerBlock = formatLedgerPromptBlock();
+  if (ledgerBlock) parts.push(ledgerBlock);
   return parts.join("\n\n");
 }
 
