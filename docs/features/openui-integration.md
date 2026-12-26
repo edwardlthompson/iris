@@ -8,7 +8,7 @@ Opt-in OpenUI Lang 1.0 rendering island inside Iris with vendored offline assets
 - ✅ Eight-component library (`Card`, `Text`, `Table`, `BarChart`, `TaskList`, `Button`, `Form`, `CodeBlock`) + shipped prompt generated via `@openuidev/lang-core` with drift test (`S87-18`).
 - ✅ `openui-island.js` progressive mount/chunk/swap/dispose lifecycle with mandatory markdown fallback and visible parse-error notice (`S87-19`).
 - ✅ `openui-actions.js` maps the six verbs to existing routes with identical refusals (`S87-20`).
-- 🔲 `create_document` HTML routes through the island while keeping the HTML file format for one release (`S87-21`).
+- ✅ `create_document` HTML routes through the island while keeping the HTML file format for one release (`S87-21`).
 - 🔲 Final specs, README, CHANGELOG, and version bump (`S87-22`).
 - Named primary CTA: render/fallback notice & action buttons inside cards.
 - Empty state: falls back seamlessly to markdown when no `ui` tree is present.

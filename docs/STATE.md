@@ -1,7 +1,7 @@
-Row: S87-20 (AGENT, in progress)
+Row: S87-21 (AGENT, in progress)
 Branch: sprint/89-openui
 Feature doc: docs/features/openui-integration.md
-Last green commit: 4a040b4
-Done in this row: Created apps/phone/www/openui-actions.js (six-verb route dispatch + refusals) and openui-actions.test.ts.
-Next exact step: Verify openui-actions.test.ts + eslint, commit S87-20, start S87-21 (route create_document html through island).
+Last green commit: 74f2011
+Done in this row: Added packages/host/src/openui/document-adapter.ts + test and renderHtmlDocumentThroughIsland in openui-island.js + test.
+Next exact step: Verify tests/eslint/typecheck, commit S87-21, start S87-22 (docs, specs, README, CHANGELOG, version).
 Blockers: none

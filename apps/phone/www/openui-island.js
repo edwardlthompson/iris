@@ -123,3 +123,15 @@ export function createOpenUIIsland({ container, markdown = "", openUI = globalTh
     },
   };
 }
+
+/** Route an HTML document payload through the island while keeping companion markdown visible (S87-21). */
+export function renderHtmlDocumentThroughIsland({ container, openui, markdown = "", openUI = globalThis.__OpenUI } = {}) {
+  const island = createOpenUIIsland({ container, markdown, openUI });
+  const result = island.push(openui || "");
+  const settled = island.settle();
+  const mdHtml = `<div class="openuiCompanionMd" data-doc-markdown>${esc(markdown)}</div>`;
+  if (container && settled?.ok) {
+    container.innerHTML = `${container.innerHTML}${mdHtml}`;
+  }
+  return { island, result: settled ?? result, markdownPresent: Boolean(markdown) };
+}
