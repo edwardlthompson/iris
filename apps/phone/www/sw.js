@@ -1,5 +1,5 @@
 /** Shell cache plus notification taps that open the approval sheet. */
-const CACHE = "iris-shell-v342";
+const CACHE = "iris-shell-v344";
 const ASSETS = [
   "./",
   "./index.html",
@@ -15,6 +15,8 @@ const ASSETS = [
   "./ledger-panel.js",
   "./vendor/openui/openui-bundle.min.js",
   "./vendor/openui/openui-styles.css",
+  "./openui-island.js",
+  "./openui-actions.js",
   "./usage-cache.js",
   "./proof-receipt.js",
   "./turn-options.js",
@@ -230,7 +232,11 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const path = new URL(req.url).pathname;
   if (/\.(js|css|html)$/.test(path)) {
-    event.respondWith(fetch(req, { cache: "no-cache" }));
+    event.respondWith(
+      fetch(req, { cache: "no-cache" }).catch(() =>
+        caches.match(req, { ignoreSearch: true }).then((hit) => hit || (req.mode === "navigate" ? caches.match("./index.html") : Response.error())),
+      ),
+    );
     return;
   }
   event.respondWith(

@@ -99,4 +99,19 @@ describe("the service worker caches what the page loads", () => {
     expect(sw).toContain('new Request(url, { cache: "reload" })');
     expect(sw).toContain("cache.addAll(ASSETS.map(fresh))");
   });
+
+  it("caches OpenUI assets and falls back to Cache Storage when offline", () => {
+    const cached = precached();
+    for (const file of [
+      "vendor/openui/openui-bundle.min.js",
+      "vendor/openui/openui-styles.css",
+      "openui-island.js",
+      "openui-actions.js",
+    ]) {
+      expect(cached.has(file)).toBe(true);
+    }
+    expect(sw).toMatch(
+      /fetch\(req, \{ cache: "no-cache" \}\)\.catch\([\s\S]*?caches\.match\(req, \{ ignoreSearch: true \}\)/,
+    );
+  });
 });
