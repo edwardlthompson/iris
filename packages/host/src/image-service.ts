@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { emitProducerEvent } from "./feed/feed-producers.js";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, stat, unlink, writeFile } from "node:fs/promises";
 import { cloudRemainingUsd } from "./pool-spend-day.js";
@@ -1185,6 +1186,12 @@ export function createImageService(deps: ImageServiceDeps) {
               turns: 1,
             });
           }
+        }
+        if (out.ok) {
+          emitProducerEvent("media.image_done", {
+            actor: "image-service",
+            summary: `Generated ${out.receipts.length} image(s)`,
+          });
         }
         send(
           out.ok

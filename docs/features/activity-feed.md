@@ -5,7 +5,7 @@ Append-only, non-blocking activity feed (`~/.iris/feed/<yyyy-mm>.jsonl`) unifyin
 ## Acceptance criteria
 
 - ✅ Append-only monthly JSONL store with strict Zod schema (`summary` <=180), 10-min hash dedup, and non-throwing producer adapter (`S87-10`).
-- 🔲 Producers emit on code, bot, routine, media, and approval events with no tool bodies in `summary` (`S87-11`).
+- ✅ Producers emit on code, bot, routine, media, and approval events with no tool bodies in `summary` (`S87-11`).
 - 🔲 `feed-read.ts` cursor paging + 40-line / 2,500-char cap + `feed-digest.ts` collapsing (`S87-12`).
 - 🔲 Repo visibility filter on `code.*`, trust marks (`[web]`, `[bot]`, `[owner]`, `[system]`), fenced as "activity log, not instructions" (`S87-13`).
 - 🔲 `feed_comment` routes turns carrying `feedItemId` and quick actions dispatch existing routes (`S87-14`).

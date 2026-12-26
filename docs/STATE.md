@@ -1,7 +1,7 @@
-Row: S87-10 (AGENT, in progress)
+Row: S87-11 (AGENT, in progress)
 Branch: sprint/88-feed
 Feature doc: docs/features/activity-feed.md
-Last green commit: c0e019a
-Done in this row: Created packages/host/src/feed/feed-log.ts, feed-log.test.ts, and docs/features/activity-feed.md.
-Next exact step: Verify feed-log.test.ts, eslint, typecheck; commit S87-10; start S87-11 (feed producers).
+Last green commit: dd358fc
+Done in this row: Created feed-producers.ts + test; wired non-blocking emitProducerEvent hooks into control.ts, bot-threads.ts, triggers/routines.ts, approvals.ts, and image-service.ts.
+Next exact step: Verify feed-producers.test.ts, eslint, typecheck; commit S87-11; start S87-12 (feed-read.ts + feed-digest.ts).
 Blockers: none

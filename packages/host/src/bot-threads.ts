@@ -1,4 +1,5 @@
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { emitProducerEvent } from "./feed/feed-producers.js";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { atomicWriteJson, safeReadJson } from "./atomic-store.js";
@@ -81,6 +82,13 @@ export function appendBotThread(
     appendFileSync(threadFile(botId), `${JSON.stringify(full)}\n`, "utf8");
   } catch {
     /* ignore */
+  }
+  if (full.role === "bot" || full.role === "schedule") {
+    emitProducerEvent("bot.turn_end", {
+      actor: botId,
+      refs: [botId],
+      summary: full.text || `${full.role} turn finished`,
+    });
   }
   return full;
 }

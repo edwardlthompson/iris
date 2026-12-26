@@ -12,6 +12,7 @@ import { pollFeedNewItems } from "./rss-feed.js";
 import { checkWatchUrl, checkWatchedPage, type WatchState } from "./watch-page.js";
 import { drainRoutineEvents, recordDeadLetter, verifyWebhookAuth } from "./webhook-server.js";
 import { jsonArray, readStateFile } from "../state-file.js";
+import { emitProducerEvent } from "../feed/feed-producers.js";
 
 export type GithubFilter = "any" | "pr" | "issue" | "mention";
 const GITHUB_FILTERS: readonly GithubFilter[] = ["any", "pr", "issue", "mention"];
@@ -196,6 +197,12 @@ export function saveTickResults(updated: Routine[]): void {
 
 /** Adds a run record and keeps only the newest ones. */
 export function addRunRecord(routine: Routine, record: RunRecord): Routine {
+  emitProducerEvent("routine.ran", {
+    actor: routine.botId || routine.id,
+    refs: [routine.id],
+    interrupt: record.outcome === "error" ? "notify" : "badge",
+    summary: `${routine.name}: ${record.outcome} — ${record.detail}`,
+  });
   return { ...routine, runs: [...routine.runs, record].slice(-RUN_RECORDS_KEPT) };
 }
 

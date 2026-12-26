@@ -4,6 +4,7 @@ import { applyHostReadMark, loadHostReadState } from "./read-state.js";
 import { listBotWorkspaceAndDocs } from "./bot-files.js";
 import { respondSpake2Server, verifySpake2Client, type Spake2ServerState } from "./spake2-pair.js";
 import { createLogger } from "./logger.js";
+import { emitProducerEvent } from "./feed/feed-producers.js";
 import { killTree } from "@iris/adapter-acp";
 import {
   checkVeniceStackStatus,
@@ -1070,6 +1071,16 @@ export function createControlHandler(deps: ControlDeps) {
     return cur;
   };
   const broadcast = (obj: unknown) => {
+    const rec = obj && typeof obj === "object" ? (obj as Record<string, unknown>) : null;
+    if (rec?.type === "turn_complete") {
+      const stop = String(rec.stopReason ?? "");
+      const stopped = stop === "stopped" || stop === "cancelled" || stop === "abort";
+      emitProducerEvent(stopped ? "code.stopped" : "code.turn_end", {
+        actor: stopped ? "owner" : String(rec.model ?? rec.leg ?? "code"),
+        repo: lockedRepo().name || null,
+        summary: String(rec.text ?? rec.model ?? "Code turn complete"),
+      });
+    }
     for (const sock of sockets) send(sock, obj);
   };
   // Push chat history updates to every paired client viewing the same chat (so prompts sent from a phone,

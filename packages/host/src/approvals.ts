@@ -1,4 +1,5 @@
 /** Phone Allow/Deny resumes a host-side tool approval (Cursor canUseTool shape). */
+import { emitProducerEvent } from "./feed/feed-producers.js";
 
 type Waiter = (decision: string) => void;
 
@@ -16,6 +17,7 @@ export function requestPhoneApproval(
   labels = ["Allow", "Deny"],
 ): Promise<string> {
   send(labels);
+  emitProducerEvent("approval.requested", { actor: "system", refs: [id], summary: `Approval requested (${labels.join("/")})` });
   return new Promise((resolve) => {
     pending.set(id, resolve);
   });
@@ -47,6 +49,7 @@ export function settleApproval(id: string, decision: string): boolean {
   const wait = pending.get(id);
   if (!wait) return false;
   pending.delete(id);
+  emitProducerEvent("approval.settled", { actor: "owner", refs: [id], summary: `Approval ${id}: ${decision}` });
   wait(decision);
   return true;
 }
