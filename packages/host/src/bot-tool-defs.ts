@@ -111,6 +111,87 @@ export const BOT_TOOLS = [
   },
 ];
 
+/** Six PM delegation-ledger tools carried by the orchestrator archetype (S87-05). */
+export const LEDGER_TOOLS = [
+  {
+    type: "function",
+    function: {
+      name: "ledger_list",
+      description: "List global bot-team ledger rows.",
+      parameters: { type: "object", properties: {} },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "ledger_audit",
+      description: "Audit ledger rows against routines, schedules, and run records.",
+      parameters: { type: "object", properties: {} },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "ledger_save",
+      description:
+        "Save or update a ledger row (proposed/paused/blocked/done). PM cannot activate directly.",
+      parameters: {
+        type: "object",
+        properties: { row: { type: "object", description: "LedgerRow JSON payload" } },
+        required: ["row"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "delegate_run",
+      description: "Create a proposed ledger row and a disabled routine linked to a worker bot.",
+      parameters: {
+        type: "object",
+        properties: {
+          assigneeBotId: { type: "string" },
+          brief: { type: "string", description: "Max 400 chars" },
+          allowedToolKinds: { type: "array", items: { type: "string" } },
+          approval: { type: "string", enum: ["ultra", "ask", "auto", "turbo"] },
+          trigger: { type: "string", description: "5-field cron expression" },
+          tz: { type: "string" },
+          doneWhen: { type: "string" },
+          name: { type: "string" },
+        },
+        required: ["assigneeBotId", "brief", "allowedToolKinds", "approval", "trigger", "doneWhen"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "delegate_now",
+      description: "Ask a worker bot immediately via bot-peers (respects the 4-ask cap).",
+      parameters: {
+        type: "object",
+        properties: {
+          bot: { type: "string" },
+          message: { type: "string" },
+        },
+        required: ["bot", "message"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "review_worker",
+      description: "Review a worker's latest routine run (spends tokens on failing runs only).",
+      parameters: {
+        type: "object",
+        properties: { ledgerId: { type: "string" } },
+        required: ["ledgerId"],
+      },
+    },
+  },
+];
+
 /** One line added to a bot's system prompt, so it knows the tools exist. */
 export const BOT_TOOL_NOTE =
   "You can ask other Iris bots with ask_bot (list_bots shows who is there), make files with create_document, generate/display images with generate_image, update your own permissions/skills/repo access with bot_configure_self, and remember user preferences/goals with update_user_profile. You can search the owner's mail (mail_search in Thunderbird, gmail_search in Gmail), save an unsent draft with mail_draft, list calendar_events from Google, Continuum, and Thunderbird, add a Google event with calendar_add_event, query Linear/Notion/Remote MCP, and list GitHub items with github_items.";

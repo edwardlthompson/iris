@@ -8,7 +8,7 @@ Global bot-team delegation ledger (`~/.iris/ledger/rows.json`) with per-bot mont
 - ✅ Phone bot form edits/clears `monthlyCapUsd`, bot card displays remaining cap, and cap-hit thread messages show reason + `Raise` button (`S87-02`).
 - ✅ Ledger rows conform to strict Zod schema at `~/.iris/ledger/rows.json` with atomic writes honoring `IRIS_HOME` (`S87-03`).
 - ✅ Overlap, verify-before-active (with Turbo PM bypass), cascade delete, and approval narrowing rules enforced (`S87-04`).
-- 🔲 Six PM tools (`ledger_list`, `ledger_audit`, `ledger_save`, `delegate_run`, `delegate_now`, `review_worker`) wired with approval ladder kinds (`S87-05`).
+- ✅ Six PM tools (`ledger_list`, `ledger_audit`, `ledger_save`, `delegate_run`, `delegate_now`, `review_worker`) wired with approval ladder kinds (`S87-05`).
 - 🔲 `ledger-audit.ts` detects orphan routines, missing routines, and claimed-but-unset rows; `ledger-panel.js` renders keep/pause/delete table in Bots tab (`S87-06`).
 - 🔲 Worker prompt injects active ledger rows newest-first, capped at 8 rows / 1,200 chars (`S87-07`).
 - 🔲 `orchestrator` archetype in `bot-router.ts` carries ledger tools and 5-question interview producing `proposed` rows only (`S87-08`).

@@ -22,6 +22,12 @@ import { readDiff, readNamedFile } from "./workspace-file.js";
 import { runOsSandboxedCommand } from "./os-sandbox.js";
 import { inspectSqliteSchema, runReadOnlySqliteQuery } from "./pool-db.js";
 import { listGitWorktrees, pruneGitWorktrees } from "./pool-worktree.js";
+import { botApproval, listBots, type IrisBot } from "./bots-schedules.js";
+import { lookupPeer, newBotCallBudget, type BotCallBudget } from "./bot-peers.js";
+import { listLedgerRows, LedgerRowSchema, newLedgerId, saveLedgerRow } from "./ledger.js";
+import { validateLedgerTransition } from "./ledger-rules.js";
+import { listRoutines, saveRoutine } from "./triggers/routines.js";
+import type { ApprovalLevel } from "./approval-ladder.js";
 
 function killPidTree(pid: number): void {
   if (process.platform === "win32") {
@@ -443,6 +449,134 @@ export async function execPoolTool(
     if (targetRepo.error) return targetRepo.error;
     const diff = await readDiff(String(args.path || "."), targetRepo.root);
     return diff || "(no diff)";
+  }
+  if (
+    name === "ledger_list" ||
+    name === "ledger_audit" ||
+    name === "ledger_save" ||
+    name === "delegate_run" ||
+    name === "delegate_now" ||
+    name === "review_worker"
+  ) {
+    return execLedgerTool(name, args);
+  }
+  return "Unknown tool.";
+}
+
+export type LedgerToolContext = {
+  callerBotId?: string | undefined;
+  pmApproval?: ApprovalLevel | undefined;
+  chain?: string[] | undefined;
+  budget?: BotCallBudget | undefined;
+  bots?: readonly IrisBot[] | undefined;
+  askPeer?: ((bot: IrisBot, message: string) => Promise<string>) | undefined;
+  reviewRun?: ((ledgerId: string, detail: string) => Promise<string>) | undefined;
+};
+
+/** Execute one of the six PM ledger tools (S87-05). */
+export async function execLedgerTool(
+  name: string,
+  args: Record<string, unknown>,
+  ctx: LedgerToolContext = {},
+): Promise<string> {
+  const bots = ctx.bots ? [...ctx.bots] : listBots();
+  if (name === "ledger_list") {
+    return JSON.stringify(listLedgerRows(), null, 2);
+  }
+  if (name === "ledger_audit") {
+    const rows = listLedgerRows();
+    const routines = listRoutines();
+    const missingRoutine = rows.filter((r) => r.routineId && !routines.some((rt) => rt.id === r.routineId));
+    const orphanRoutines = routines.filter((rt) => !rows.some((r) => r.routineId === rt.id));
+    return JSON.stringify({ rows: rows.length, missingRoutine, orphanRoutines }, null, 2);
+  }
+  if (name === "ledger_save") {
+    const raw = (args.row && typeof args.row === "object" ? args.row : args) as Record<string, unknown>;
+    const parsed = LedgerRowSchema.safeParse({
+      ...raw,
+      id: typeof raw.id === "string" && raw.id ? raw.id : newLedgerId(),
+      createdAt: typeof raw.createdAt === "number" ? raw.createdAt : Date.now(),
+    });
+    if (!parsed.success) return JSON.stringify({ ok: false, error: parsed.error.message });
+    if (parsed.data.status === "active") {
+      return JSON.stringify({
+        ok: false,
+        error: "PM cannot activate a ledger row directly; save it as proposed for owner approval.",
+      });
+    }
+    const worker = bots.find((b) => b.id === parsed.data.assigneeBotId);
+    const err = validateLedgerTransition(parsed.data, {
+      existingRows: listLedgerRows(),
+      routines: listRoutines(),
+      workerApproval: botApproval(worker),
+      pmApproval: ctx.pmApproval,
+    });
+    if (err) return JSON.stringify({ ok: false, error: err });
+    const saved = saveLedgerRow(parsed.data);
+    return JSON.stringify({ ok: true, row: saved });
+  }
+  if (name === "delegate_run") {
+    const assigneeBotId = String(args.assigneeBotId ?? "").trim();
+    const worker = bots.find((b) => b.id === assigneeBotId);
+    if (!worker) return JSON.stringify({ ok: false, error: `Unknown worker bot "${assigneeBotId}".` });
+    const id = newLedgerId();
+    const parsed = LedgerRowSchema.safeParse({
+      id,
+      assigneeBotId,
+      brief: String(args.brief ?? ""),
+      allowedToolKinds: Array.isArray(args.allowedToolKinds) ? args.allowedToolKinds : [],
+      approval: args.approval,
+      trigger: String(args.trigger ?? ""),
+      tz: typeof args.tz === "string" && args.tz.trim() ? args.tz.trim() : "UTC",
+      doneWhen: String(args.doneWhen ?? ""),
+      status: "proposed",
+      ownerApproved: false,
+      createdAt: Date.now(),
+    });
+    if (!parsed.success) return JSON.stringify({ ok: false, error: parsed.error.message });
+    const err = validateLedgerTransition(parsed.data, {
+      existingRows: listLedgerRows(),
+      routines: listRoutines(),
+      workerApproval: botApproval(worker),
+      pmApproval: ctx.pmApproval,
+    });
+    if (err) return JSON.stringify({ ok: false, error: err });
+    const routine = saveRoutine({
+      botId: assigneeBotId,
+      name: String(args.name ?? parsed.data.brief.slice(0, 60)).trim() || "Delegated run",
+      trigger: { kind: "schedule", cron: parsed.data.trigger, timezone: parsed.data.tz },
+      prompt: parsed.data.brief,
+      enabled: false,
+    });
+    const row = saveLedgerRow({ ...parsed.data, routineId: routine.id, status: "proposed" });
+    return JSON.stringify({ ok: true, row, routine });
+  }
+  if (name === "delegate_now") {
+    const budget = ctx.budget ?? newBotCallBudget();
+    const chain = ctx.chain ?? (ctx.callerBotId ? [ctx.callerBotId] : []);
+    const lookup = lookupPeer({
+      bots,
+      ref: String(args.bot ?? ""),
+      chain,
+      budget,
+    });
+    if (!lookup.ok) return JSON.stringify({ ok: false, error: lookup.reason });
+    budget.left -= 1;
+    const message = String(args.message ?? "").trim();
+    const answer = ctx.askPeer ? await ctx.askPeer(lookup.bot, message) : `Queued for ${lookup.bot.name}`;
+    return JSON.stringify({ ok: true, botId: lookup.bot.id, answer, budgetLeft: budget.left });
+  }
+  if (name === "review_worker") {
+    const ledgerId = String(args.ledgerId ?? "").trim();
+    const row = listLedgerRows().find((r) => r.id === ledgerId);
+    if (!row) return JSON.stringify({ ok: false, error: `Unknown ledger row "${ledgerId}".` });
+    const routine = row.routineId ? listRoutines().find((rt) => rt.id === row.routineId) : undefined;
+    const last = routine?.runs[routine.runs.length - 1];
+    if (!last || last.outcome === "ran") {
+      return JSON.stringify({ ok: true, status: "skipped_passing", tokensSpent: 0 });
+    }
+    const review = ctx.reviewRun ? await ctx.reviewRun(ledgerId, last.detail) : `Failed run: ${last.detail}`;
+    return JSON.stringify({ ok: true, status: "reviewed_failure", review });
   }
   return "Unknown tool.";
 }

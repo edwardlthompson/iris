@@ -110,6 +110,12 @@ const BOT_TOOL_KINDS = new Map<string, ToolKind>([
   ["connector_draft", "edit"],
   ["connector_create", "other"],
   ["connector_delete", "delete"],
+  ["ledger_list", "read"],
+  ["ledger_audit", "read"],
+  ["ledger_save", "edit"],
+  ["delegate_run", "edit"],
+  ["delegate_now", "other"],
+  ["review_worker", "read"],
 ]);
 
 /** Per-action connector approval classification (B-056): reads run at Ask, drafts are edits, sends/mutations ask at Auto & Ask. */
