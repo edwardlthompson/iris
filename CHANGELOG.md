@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.0](https://github.com/edwardlthompson/iris/compare/v1.6.0...v1.7.0) (2026-12-26)
+
+### Added
+
+* **ledger (`S87-01`–`S87-09`):** Zod-validated per-bot `monthlyCapUsd` (default `null`) enforced from `cost-ledger.jsonl` with settled `held by budget` replies and phone `Raise` button; global atomic delegation ledger (`~/.iris/ledger/rows.json`), overlap/verify-before-active/cascade/narrowing rules, six PM tools + approval kinds, audit report + Bots tab ledger table, worker prompt injection (`8` rows / `1,200` chars), `orchestrator` archetype with 5-question interview, and 7-column job-description remit step.
+* **feed (`S87-10`–`S87-16`):** Append-only monthly JSONL activity feed (`~/.iris/feed/<yyyy-mm>.jsonl`) with 10-min hash dedup and non-throwing adapter, producers across code/bot/routine/media/approval, cursor paging + 40-line / 2,500-char cap + actor digest fallback, repo visibility filter + trust marks (`[web]`, `[bot]`, `[owner]`, `[system]`), `feed_comment` turns + 5 quick actions, 12/hr & 60/day post budget + 6/hr notify cap + mute/retention, and a 6th phone tab (`UI_VERSION = 341`).
+* **openui (`S87-17`–`S87-22`):** Vendored `@openuidev/browser-bundle@0.2.4` (MIT) into `apps/phone/www/vendor/openui/` (`SHA256SUMS.txt`, `sw.js` `iris-shell-v342`), eight-component library + shipped `@openuidev/lang-core@1.4.2` prompt with drift test, progressive streaming island with mandatory markdown fallback, six-verb action dispatch, `create_document` HTML coexistence adapter, and final specs/docs.
+
 ## [1.6.0](https://github.com/edwardlthompson/iris/compare/v1.5.4...v1.6.0) (2026-12-24)
 
 

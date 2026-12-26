@@ -9,7 +9,7 @@ Opt-in OpenUI Lang 1.0 rendering island inside Iris with vendored offline assets
 - ✅ `openui-island.js` progressive mount/chunk/swap/dispose lifecycle with mandatory markdown fallback and visible parse-error notice (`S87-19`).
 - ✅ `openui-actions.js` maps the six verbs to existing routes with identical refusals (`S87-20`).
 - ✅ `create_document` HTML routes through the island while keeping the HTML file format for one release (`S87-21`).
-- 🔲 Final specs, README, CHANGELOG, and version bump (`S87-22`).
+- ✅ Final specs, README, CHANGELOG, and version bump (`S87-22`).
 - Named primary CTA: render/fallback notice & action buttons inside cards.
 - Empty state: falls back seamlessly to markdown when no `ui` tree is present.
 - Error / loading: parse error renders the markdown plus a visible notice.
@@ -26,11 +26,6 @@ Opt-in OpenUI Lang 1.0 rendering island inside Iris with vendored offline assets
 
 ## Open items
 
-- 🔲 S87-18: `packages/host/src/openui/library.ts` + `prompt.ts`
-- 🔲 S87-19: `apps/phone/www/openui-island.js`
-- 🔲 S87-20: `apps/phone/www/openui-actions.js`
-- 🔲 S87-21: route `create_document` html through island
-- 🔲 S87-22: final docs, README, CHANGELOG, version bump
 - 🔲 S87-A3: ADB OpenUI cold start with no network
 - 🔲 S87-H1: Owner decision on vendored bundle size/licence (default in force: vendored MIT)
 

@@ -55,6 +55,9 @@ Iris works best with **Venice + LiteLLM + OpenCode**.
 - **Zero-OAuth Local Connectors:** Search Thunderbird mail, read calendars (Google Calendar + Continuum `.ics`), and inspect GitHub PRs/issues via `gh` — credentials stay on your PC.
 - **Media & Audio Studio:** Generate images and video via local **ComfyUI** (launched silently on Windows with `pythonw.exe` + auto-reconnect watchdog and VRAM probe) or cloud engines, plus generative **Audio** (music & speech TTS) and Windows desktop dictation.
 - **Live UI OTA Sync & Updates:** Desktop and USB-connected Android load live UI updates immediately, while signed GitHub releases deliver in-app updates with one tap.
+- **Bot-Team Ledger & Spend Caps:** Zod-validated per-bot monthly spend caps with `held by budget` + `Raise` controls, global delegation ledger (`~/.iris/ledger/rows.json`), six PM tools, audit table, and an `orchestrator` archetype (`docs/features/bot-team-ledger.md`).
+- **Unified Activity Feed:** Append-only `~/.iris/feed/<yyyy-mm>.jsonl` log unifying code, bot, routine, media, and approval events with repo visibility filtering, trust marks, noise budgets, and a sixth Feed tab (`docs/features/activity-feed.md`).
+- **OpenUI Island (Opt-In):** Offline-vendored `@openuidev/browser-bundle@0.2.4` (MIT) with an eight-component library, shipped `@openuidev/lang-core@1.4.2` prompt, mandatory markdown fallback, and safe six-verb action dispatch (`docs/features/openui-integration.md`).
 
 ## Compare: Where Iris Stands Today
 
