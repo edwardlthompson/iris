@@ -1,7 +1,7 @@
-Row: S87-02 (AGENT, in progress)
+Row: S87-03 (AGENT, in progress)
 Branch: sprint/87-ledger
 Feature doc: docs/features/bot-team-ledger.md
-Last green commit: 834e7d3
-Done in this row: Added botCapRemainingLabel, parseMonthlyCapInput, remaining cap badge on bot card, blank-to-clear save, held by budget banner with Raise button in thread, and raiseCap focus handler.
-Next exact step: Run phone cap + form tests, commit S87-02, start S87-03 (create docs/features/bot-team-ledger.md + ledger.ts).
+Last green commit: beeab84
+Done in this row: Created packages/host/src/ledger.ts (Zod schema, atomic writes under IRIS_HOME/ledger/rows.json), ledger.test.ts, and docs/features/bot-team-ledger.md.
+Next exact step: Verify ledger.test.ts, eslint, typecheck; commit S87-03; start S87-04 (ledger-rules.ts).
 Blockers: none
