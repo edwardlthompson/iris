@@ -1,4 +1,5 @@
 import type { RepoSignals } from "@iris/router";
+import { sourceOf } from "./route-source.js";
 
 /** The four routing tiers, cheapest first. Expensive is the top price band (it was Max); Free is $0 local models. */
 export type Tier = "free" | "savings" | "balanced" | "expensive";
@@ -105,12 +106,55 @@ export function shiftTier(input: TierShiftInput): TierShift {
 
 /**
  * Puts the new tier's models right after the model that just stopped, so the failover loop tries them next.
- * Models already in the order are skipped. Mutates and returns `order`.
+ * Models already in the order are skipped. When `preserveSource` is true, each inserted model lands inside
+ * its own source group (after `stopped` when same source, else at the tail of its matching source group)
+ * so source order never scrambles mid-run (S90-05). Mutates and returns `order`.
  */
-export function insertAfter<T extends { id: string }>(order: T[], stopped: T, extra: T[]): T[] {
+export function insertAfter<
+  T extends {
+    id: string;
+    leg?: string | undefined;
+    label?: string | undefined;
+    vendor?: string | undefined;
+  },
+>(order: T[], stopped: T, extra: T[], opts?: { preserveSource?: boolean }): T[] {
   const fresh = extra.filter((m) => !order.some((o) => o.id === m.id));
+  if (!opts?.preserveSource || !stopped.leg) {
+    const at = order.findIndex((o) => o.id === stopped.id);
+    order.splice(at + 1, 0, ...fresh);
+    return order;
+  }
+  const stoppedSrc = sourceOf({
+    id: stopped.id,
+    leg: stopped.leg,
+    label: stopped.label,
+    vendor: stopped.vendor,
+  });
+  const sameSrc: T[] = [];
+  const otherSrc: T[] = [];
+  for (const m of fresh) {
+    const src = m.leg
+      ? sourceOf({ id: m.id, leg: m.leg, label: m.label, vendor: m.vendor })
+      : stoppedSrc;
+    if (src === stoppedSrc) sameSrc.push(m);
+    else otherSrc.push(m);
+  }
   const at = order.findIndex((o) => o.id === stopped.id);
-  order.splice(at + 1, 0, ...fresh);
+  order.splice(at + 1, 0, ...sameSrc);
+  for (const m of otherSrc) {
+    const mSrc = m.leg
+      ? sourceOf({ id: m.id, leg: m.leg, label: m.label, vendor: m.vendor })
+      : stoppedSrc;
+    let lastInGroup = -1;
+    for (let i = 0; i < order.length; i += 1) {
+      const o = order[i]!;
+      if (o.leg && sourceOf({ id: o.id, leg: o.leg, label: o.label, vendor: o.vendor }) === mSrc) {
+        lastInGroup = i;
+      }
+    }
+    if (lastInGroup >= 0) order.splice(lastInGroup + 1, 0, m);
+    else order.push(m);
+  }
   return order;
 }
 

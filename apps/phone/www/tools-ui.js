@@ -3,6 +3,17 @@ import { agDialIndicators, agDialLabel } from "./ag-dial.js";
 import { closeButtonHtml } from "./close-button.js";
 import { manualModels } from "./model-picker.js";
 import { cleanDisabledTiers, tierChecklist, toggleTier } from "./routing-tiers-model.js";
+import {
+  DEFAULT_SOURCE_ORDER,
+  LEG_ORDER_KEY,
+  cleanSourceOrder,
+  firstChoicesHtml,
+  moveSource,
+  reorderSourceDrop,
+  setSourceOrderDragging,
+  sourceLabel,
+  sourceOrderListHtml,
+} from "./routing-source-order-model.js";
 import { closeSheet, openSheet } from "./shell.js";
 import { staleLabel, staleTooltip } from "./usage-stale.js";
 import { historySheetHtml } from "./history-handoff.js";
@@ -810,8 +821,38 @@ export function showRepoSheet(repos, currentPath, { onPick, onClone, onCreate, o
  * Routing menu: Auto or Manual on top, then a checklist of the tiers Auto may use. Ticking a tier saves at once and
  * leaves the sheet open; the last tier left on cannot be switched off.
  */
-export function showPresetSheet(current, { onPick, disabledTiers = [], onTiers } = {}) {
+function loadSavedLegOrder() {
+  try {
+    return cleanSourceOrder(JSON.parse(globalThis.localStorage?.getItem(LEG_ORDER_KEY) || "null"));
+  } catch {
+    return [...DEFAULT_SOURCE_ORDER];
+  }
+}
+
+function saveLegOrderLocal(next) {
+  try {
+    globalThis.localStorage?.setItem(LEG_ORDER_KEY, JSON.stringify(next));
+  } catch {
+    /* private/full storage: in-memory order still works for this session */
+  }
+}
+
+export function showPresetSheet(
+  current,
+  { onPick, disabledTiers = [], onTiers, legOrder, models = [], onOrder } = {},
+) {
   let off = cleanDisabledTiers(disabledTiers);
+  let order = cleanSourceOrder(legOrder ?? loadSavedLegOrder());
+  let hasSavedOrder = Boolean(legOrder?.length);
+  if (!hasSavedOrder) {
+    try {
+      hasSavedOrder = Boolean(globalThis.localStorage?.getItem(LEG_ORDER_KEY));
+    } catch {
+      hasSavedOrder = false;
+    }
+  }
+  let lastLiveMsg = "";
+  let pendingFocus = null;
   const paint = () => {
     const modes = PRESETS.map((p) => {
       const cur = p.id === current ? " cur" : "";
@@ -823,14 +864,53 @@ export function showPresetSheet(current, { onPick, disabledTiers = [], onTiers }
         return `<button type="button" class="opt tierOpt${t.on ? " cur" : ""}" role="checkbox" aria-checked="${t.on}" data-tier="${t.id}"${t.last ? " aria-disabled=\"true\"" : ""}><span class="lbl">${t.on ? "☑" : "☐"} ${t.label}<span class="sub">${t.on ? note : `${t.hint} · off, Auto skips it`}</span></span></button>`;
       })
       .join("");
+    const liveHtml = `<div id="srcOrderLive" role="status" aria-live="polite" aria-atomic="true" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)">${esc(lastLiveMsg)}</div>`;
+    const orderHtml =
+      `<h4>Source order</h4>${liveHtml}${sourceOrderListHtml(order, { models, hasSavedPrefs: hasSavedOrder })}` +
+      `<h4>First choice per tier</h4>${firstChoicesHtml(order, off, models)}`;
     openSheet(
-      `<h3>Routing</h3>${modes}<h4>Tiers Auto may use</h4>${tiers}${closeButtonHtml()}`,
+      `<h3>Routing</h3>${modes}<h4>Tiers Auto may use</h4>${tiers}${orderHtml}${closeButtonHtml()}`,
     );
     const sheet = document.getElementById("sheet");
     if (!sheet) return;
+    if (pendingFocus) {
+      const sel = pendingFocus.reset
+        ? `[data-src-reset="1"]`
+        : `[data-src-move="${pendingFocus.id}"][data-src-dir="${pendingFocus.dir}"]:not([disabled]), [data-src-move="${pendingFocus.id}"]:not([disabled])`;
+      sheet.querySelector?.(sel)?.focus?.();
+      pendingFocus = null;
+    }
     if (sheet._irisPick) sheet.removeEventListener("click", sheet._irisPick);
     const h = (ev) => {
       if (ev.target.closest("[data-close]")) return;
+      const mv = ev.target.closest("[data-src-move]");
+      if (mv) {
+        const id = mv.getAttribute("data-src-move");
+        const delta = Number(mv.getAttribute("data-src-dir"));
+        const next = moveSource(order, id, delta);
+        if (next.join() === order.join()) return;
+        order = next;
+        hasSavedOrder = true;
+        const pos = order.indexOf(id) + 1;
+        lastLiveMsg = `Moved ${sourceLabel(id)} to position ${pos} of ${order.length}.`;
+        pendingFocus = { id, dir: delta };
+        saveLegOrderLocal(order);
+        onOrder?.(order);
+        sheet.removeEventListener("click", h);
+        paint();
+        return;
+      }
+      if (ev.target.closest("[data-src-reset]")) {
+        order = [...DEFAULT_SOURCE_ORDER];
+        hasSavedOrder = true;
+        lastLiveMsg = "Source order reset to default.";
+        pendingFocus = { reset: true };
+        saveLegOrderLocal(order);
+        onOrder?.(order);
+        sheet.removeEventListener("click", h);
+        paint();
+        return;
+      }
       const tier = ev.target.closest("[data-tier]");
       if (tier) {
         const next = toggleTier(off, tier.getAttribute("data-tier"));
@@ -849,6 +929,47 @@ export function showPresetSheet(current, { onPick, disabledTiers = [], onTiers }
     };
     sheet._irisPick = h;
     sheet.addEventListener("click", h);
+    // Pointer drag addition (S90-09): suppress status repaints while dragging, repaint once on drop/end.
+    if (sheet._irisDrag) {
+      sheet.removeEventListener("dragstart", sheet._irisDrag.start);
+      sheet.removeEventListener("dragover", sheet._irisDrag.over);
+      sheet.removeEventListener("drop", sheet._irisDrag.drop);
+      sheet.removeEventListener("dragend", sheet._irisDrag.end);
+    }
+    let draggedId = "";
+    const onDragStart = (ev) => {
+      const row = ev.target?.closest?.("[data-src-row]");
+      if (!row) return;
+      draggedId = row.getAttribute("data-src-row") || "";
+      setSourceOrderDragging(Boolean(draggedId));
+    };
+    const onDragOver = (ev) => {
+      if (draggedId && ev.target?.closest?.("[data-src-row]")) ev.preventDefault();
+    };
+    const onDrop = (ev) => {
+      const targetRow = ev.target?.closest?.("[data-src-row]");
+      const targetId = targetRow?.getAttribute("data-src-row") || "";
+      const fromId = draggedId;
+      draggedId = "";
+      setSourceOrderDragging(false);
+      if (!fromId || !targetId || fromId === targetId) return;
+      ev.preventDefault();
+      const next = reorderSourceDrop(order, fromId, targetId);
+      if (next.join() === order.join()) return;
+      order = next;
+      saveLegOrderLocal(order);
+      onOrder?.(order);
+      paint();
+    };
+    const onDragEnd = () => {
+      draggedId = "";
+      setSourceOrderDragging(false);
+    };
+    sheet._irisDrag = { start: onDragStart, over: onDragOver, drop: onDrop, end: onDragEnd };
+    sheet.addEventListener("dragstart", onDragStart);
+    sheet.addEventListener("dragover", onDragOver);
+    sheet.addEventListener("drop", onDrop);
+    sheet.addEventListener("dragend", onDragEnd);
   };
   paint();
 }

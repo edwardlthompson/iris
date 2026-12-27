@@ -3,6 +3,7 @@
 // tier is that tier's top score. Stage 1 picks the model for each prompt, so this list is a ranking, not the order
 // Iris tries. Pure markup, no DOM.
 import { LEG_NAMES, TIER_TITLES, scoreText } from "./ladder-plan-model.js";
+import { orderRowsBySource } from "./routing-source-order-model.js";
 
 const TIER_ORDER = ["free", "savings", "balanced", "expensive"];
 
@@ -52,7 +53,9 @@ export function routingChartTiers(plan, { scoredOnly = false } = {}) {
     ...t,
     rows: t.models.map((m, i) => ({
       rank: i + 1,
+      id: m.id,
       label: m.label,
+      legId: m.leg,
       leg: LEG_NAMES[m.leg] ?? m.leg,
       aaScore: typeof m.aaScore === "number" ? m.aaScore : null,
       score: scoreText(m.aaScore),
@@ -80,7 +83,10 @@ export function filterFrontierAndTopLocal(rows) {
   );
 }
 
-export function routingFlatRows(plan, { scoredOnly = false, frontierOnly = false } = {}) {
+export function routingFlatRows(
+  plan,
+  { scoredOnly = false, frontierOnly = false, myOrder = false, legOrder } = {},
+) {
   const rows = routingChartTiers(plan, { scoredOnly }).flatMap((t) =>
     t.rows.map((r) => ({ ...r, tier: t.tier, tierTitle: t.title })),
   );
@@ -94,6 +100,13 @@ export function routingFlatRows(plan, { scoredOnly = false, frontierOnly = false
       return sb - sa || a.i - b.i;
     })
     .map(({ r }, idx) => ({ ...r, position: idx + 1 }));
+  if (myOrder) {
+    return orderRowsBySource(legOrder, sorted).map((r, idx) => ({
+      ...r,
+      position: idx + 1,
+      first: idx === 0,
+    }));
+  }
   if (!frontierOnly) return sorted;
   return filterFrontierAndTopLocal(sorted).map((r, idx) => ({ ...r, position: idx + 1 }));
 }
@@ -120,7 +133,7 @@ export function routingBarRowsHtml(rows, { scale = 0 } = {}) {
             `<span class="rrk">${i + 1}.</span>` +
             `<i class="rdot" style="background:${colour}" title="${esc(title)}"></i>` +
             `<span class="rnm">${esc(r.label)}${frontierTag}${dlTag}</span>` +
-            `<span class="rleg">${esc(r.leg)}</span>` +
+            `<span class="rleg">${esc(r.sourceLabel ? `${r.sourceLabel} · ${r.leg}` : r.leg)}</span>` +
             `<span class="rsc">${esc(r.score)}</span>` +
             `<span class="rbar"><i style="width:${barPercent(r.value, scale)}%;background:${colour}"></i></span>` +
             `</div>`
@@ -151,7 +164,7 @@ export function tierLegendHtml() {
  */
 export function routingChartHtml(
   plan,
-  { scoredOnly = false, legend = true, frontierOnly = false } = {},
+  { scoredOnly = false, legend = true, frontierOnly = false, myOrder = false, legOrder } = {},
 ) {
   if (!plan || !Array.isArray(plan.tiers)) {
     return `<div class="ldetail">Waiting for the routing ladder from your Iris host. Open Settings → Routing ladder to request it.</div>`;
@@ -160,16 +173,18 @@ export function routingChartHtml(
   const anyScored = routingChartTiers(plan).some((t) => t.models.some((m) => typeof m.aaScore === "number"));
   scoredOnly = scoredOnly && anyScored;
   const hidden = routingChartTiers(plan, { scoredOnly }).reduce((n, t) => n + t.hidden, 0);
-  const base = plan.aaAvailable
-    ? frontierOnly
-      ? "Ladder rungs only: frontier models and local models beating the lowest frontier rung."
-      : "Highest Artificial Analysis coding score first, funded models only. Bold marks the top score in each tier: stage 1 picks the model for each prompt, so this is a ranking, not the order Iris tries."
-    : "No live Artificial Analysis ladder yet, so models are in tier order, and the bars fill once the scores load.";
+  const base = myOrder
+    ? "Order Iris tries based on your configured source order, funded models only. Bars remain scaled by Artificial Analysis score."
+    : plan.aaAvailable
+      ? frontierOnly
+        ? "Ladder rungs only: frontier models and local models beating the lowest frontier rung."
+        : "Highest Artificial Analysis coding score first, funded models only. Bold marks the top score in each tier: stage 1 picks the model for each prompt, so this is a ranking, not the order Iris tries."
+      : "No live Artificial Analysis ladder yet, so models are in tier order, and the bars fill once the scores load.";
   const note = scoredOnly && hidden > 0 ? `${base} ${hidden} untested hidden.` : base;
   const key = legend ? tierLegendHtml() : "";
   // The bars share one scale: the plan's top score, so a row's bar reads the same whichever list it is in.
   const top = Math.max(0, ...routingFlatRows(plan).map((r) => r.aaScore ?? 0));
-  const rows = routingFlatRows(plan, { scoredOnly, frontierOnly }).map((r) => ({
+  const rows = routingFlatRows(plan, { scoredOnly, frontierOnly, myOrder, legOrder }).map((r) => ({
     ...r,
     value: r.aaScore,
   }));
@@ -219,10 +234,13 @@ ${ROUTING_ROW_CSS}
  * legend and a coloured dot per row. Untested models are always left out, so the export only lists scored models.
  * Returns the size and the rows, so the caller can size its canvas before drawing.
  */
-export function routingPngLayout(plan, { width = 1600, frontierOnly = false } = {}) {
-  const rows = routingFlatRows(plan, { scoredOnly: true, frontierOnly });
+export function routingPngLayout(
+  plan,
+  { width = 1600, frontierOnly = false, myOrder = false, legOrder } = {},
+) {
+  const rows = routingFlatRows(plan, { scoredOnly: true, frontierOnly, myOrder, legOrder });
   const height = 150 + rows.length * 32 + 30;
-  return { width, height, rows, frontierOnly };
+  return { width, height, rows, frontierOnly, myOrder };
 }
 
 /**
@@ -230,7 +248,7 @@ export function routingPngLayout(plan, { width = 1600, frontierOnly = false } = 
  * lookups, so it can be tested with a recording context.
  */
 export function drawRoutingPng(ctx, layout) {
-  const { width: W, height: H, rows, frontierOnly = false } = layout;
+  const { width: W, height: H, rows, frontierOnly = false, myOrder = false } = layout;
   const FONT = "system-ui, -apple-system, sans-serif";
   const BAR_X = 760;
   const BAR_W = 520;
@@ -238,13 +256,23 @@ export function drawRoutingPng(ctx, layout) {
   ctx.fillRect(0, 0, W, H);
   ctx.fillStyle = "#e6edf3";
   ctx.font = `bold 28px ${FONT}`;
-  ctx.fillText(frontierOnly ? "Iris Routing Ladder · Ladder Rungs" : "Iris Routing Ladder", 32, 46);
+  ctx.fillText(
+    myOrder
+      ? "Iris Routing Ladder · My Order"
+      : frontierOnly
+        ? "Iris Routing Ladder · Ladder Rungs"
+        : "Iris Routing Ladder",
+    32,
+    46,
+  );
   ctx.fillStyle = "#9aa0a6";
   ctx.font = `16px ${FONT}`;
   ctx.fillText(
-    frontierOnly
-      ? "Frontier & top local models beating the lowest frontier rung · Source: Artificial Analysis"
-      : "Order Iris routes to, highest Artificial Analysis coding score first · untested models left out · Source: Artificial Analysis",
+    myOrder
+      ? "Order Iris tries based on your configured source order · bars scaled by AA score · untested models left out"
+      : frontierOnly
+        ? "Frontier & top local models beating the lowest frontier rung · Source: Artificial Analysis"
+        : "Highest Artificial Analysis coding score first · stage 1 picks per prompt · untested models left out · Source: Artificial Analysis",
     32,
     74,
   );
@@ -283,7 +311,8 @@ export function drawRoutingPng(ctx, layout) {
     ctx.fillText(String(r.label).slice(0, 46), 90, y + 19);
     ctx.fillStyle = "#9aa0a6";
     ctx.font = `12px ${FONT}`;
-    ctx.fillText(String(r.leg).slice(0, 22), 390, y + 19);
+    const legText = r.sourceLabel ? `${r.sourceLabel} · ${r.leg}` : String(r.leg);
+    ctx.fillText(legText.slice(0, 28), 390, y + 19);
     ctx.fillStyle = "rgba(128,128,128,0.25)";
     ctx.fillRect(BAR_X, y + 10, BAR_W, 8);
     ctx.fillStyle = TIER_COLOUR[r.tier] ?? "#4caf50";

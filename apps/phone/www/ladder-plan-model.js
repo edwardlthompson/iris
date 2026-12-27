@@ -1,6 +1,7 @@
 // Routing ladder settings page, pure logic (no DOM). Turns the host's ladderPlan (status message) into the rows the
 // page draws: funded models per tier, and per complication type, ordered by Artificial Analysis score.
 import { imageLadderCards } from "./image-ladder-data.js";
+import { orderRowsBySource } from "./routing-source-order-model.js";
 
 export const TIER_TITLES = {
   free: "Free",
@@ -31,7 +32,9 @@ export function scoreText(score) {
  */
 function rowOf(model) {
   return {
+    id: model.id,
     label: model.label,
+    legId: model.leg,
     leg: LEG_NAMES[model.leg] ?? model.leg,
     score: scoreText(model.aaScore),
     value: typeof model.aaScore === "number" ? model.aaScore : null,
@@ -146,8 +149,9 @@ export function sortByScore(rows) {
 }
 
 /**
- * A list as the settings page shows it: highest score first. The top score keeps its `first` mark (bold). That mark is
- * a score, not an order of tries: stage 1 picks the model for each prompt, so no model is tried first.
+ * A list as the settings page shows it in score modes: highest score first. The top score keeps its `first` mark (bold),
+ * which marks the top score — stage 1 picks the model for each prompt. In My order mode (`orderedTierRows`), the list
+ * is the order Iris tries across your configured sources.
  */
 export function pageRows(rows) {
   const ordered = sortByScore(rows);
@@ -169,4 +173,19 @@ export function scoredRows(rows) {
  */
 export function combinedTierRows(tiers) {
   return sortByScore(tiers.flatMap((t) => pageRows(t.rows).map((r) => ({ ...r, tier: r.tier ?? t.key }))));
+}
+
+/**
+ * Every tier's models ordered by the owner's source order, keeping score order inside each source group.
+ * Distinct from `pageRows`: `first` marks the first model tried in order mode, not the top score (S90-10).
+ */
+export function orderedTierRows(tiers, legOrder) {
+  const scored = sortByScore(
+    (tiers || []).flatMap((t) => (t.rows || []).map((r) => ({ ...r, tier: r.tier ?? t.key }))),
+  );
+  return orderRowsBySource(legOrder, scored).map((r, idx) => ({
+    ...r,
+    rank: idx + 1,
+    first: idx === 0,
+  }));
 }

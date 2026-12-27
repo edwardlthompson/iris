@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { insertAfter, shiftTier } from "./tier-shift.js";
+import { insertAfter, shiftTier, snapTier } from "./tier-shift.js";
 
 describe("insertAfter (the next attempts after a shift)", () => {
   it("puts the new models right after the model that stopped", () => {
@@ -139,5 +139,39 @@ describe("shiftRung (mid-run move one rung, not one band)", () => {
   it("holds on an empty ladder", () => {
     const s = shiftRung({ floor: 0, current: 0, top: -1, failuresOnTier: 1, repo: calm });
     expect(s).toMatchObject({ index: 0, move: "hold" });
+  });
+});
+
+describe("source-order preservation in snapTier and insertAfter (S90-05)", () => {
+  it("never lands snapTier on a disabled tier", () => {
+    expect(snapTier("balanced", ["balanced", "savings"])).toBe("free");
+    expect(snapTier("free", ["free", "savings"])).toBe("balanced");
+    expect(snapTier("expensive", ["expensive"])).toBe("balanced");
+  });
+
+  it("escalates within source 2 before moving to source 3 when preserveSource is set", () => {
+    const order = [
+      { id: "pool:venice/gemini-lite", leg: "pool", label: "Gemini Lite" },
+      { id: "claude:haiku-5.5", leg: "claude", label: "Haiku" },
+      { id: "ollama:qwen", leg: "ollama", label: "Qwen Local" },
+    ];
+    insertAfter(
+      order,
+      order[1]!,
+      [
+        { id: "claude:sonnet-5.5", leg: "claude", label: "Sonnet" },
+        { id: "pool:venice/gemini-pro", leg: "pool", label: "Gemini Pro" },
+        { id: "ollama:qwen-big", leg: "ollama", label: "Qwen Big" },
+      ],
+      { preserveSource: true },
+    );
+    expect(order.map((m) => m.id)).toEqual([
+      "pool:venice/gemini-lite",
+      "pool:venice/gemini-pro",
+      "claude:haiku-5.5",
+      "claude:sonnet-5.5",
+      "ollama:qwen",
+      "ollama:qwen-big",
+    ]);
   });
 });

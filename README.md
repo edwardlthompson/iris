@@ -43,6 +43,7 @@ Iris works best with **Venice + LiteLLM + OpenCode**.
 - **LiteLLM** tracks every dollar locally with **0% gateway fee**, powering Iris's usage dial, soft-throttle caps, and per-bot budgets with real numbers.
 - **OpenCode** delivers a high-quality agent experience without locking you into a single lab.
 - **Daily LLMBenchmark.ai rankings** keep the in-app **75-model Model Ladder** and automatic fallback routing up to date — if a leg runs out of quota or errors out, Iris automatically promotes the next funded rung.
+- **Manual source order** lets you sequence CLI legs, pool model vendors (e.g. Google/Gemini before Claude), the remaining pool, and local Ollama inside your enabled price tiers, with arrow/drag reordering, live first-choice previews, a **My order** ladder view, and matching PNG export.
 
 **[Get started in a few clicks →](docs/features/venice-featured-path.md)**
 

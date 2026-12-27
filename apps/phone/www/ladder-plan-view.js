@@ -4,9 +4,16 @@ import { exportFileName } from "./export-file-name.js";
 import { openSheet } from "./shell.js";
 import { closeButtonHtml } from "./close-button.js";
 import {
+  isSourceOrderDragging,
+  LEG_ORDER_KEY,
+  cleanSourceOrder,
+  orderStateMessage,
+} from "./routing-source-order-model.js";
+import {
   DEFAULT_RUNG_CATEGORY,
   combinedTierRows,
   ladderPlanView,
+  orderedTierRows,
   pageRows,
   scoredRows,
 } from "./ladder-plan-model.js";
@@ -50,15 +57,25 @@ let hideUntested = savedPrefs.hideUntested === true;
 let combinedList = savedPrefs.combinedList === true;
 /** "Ladder rungs only": show only frontier models and local models beating the lowest frontier rung. */
 let frontierOnly = savedPrefs.frontierOnly === true;
+/** "My order": fourth list mode showing models in the owner's source order (S90-10). */
+let myOrder = savedPrefs.myOrder === true;
+
+function readSavedLegOrder() {
+  try {
+    return cleanSourceOrder(JSON.parse(globalThis.localStorage?.getItem(LEG_ORDER_KEY) || "null"));
+  } catch {
+    return cleanSourceOrder(null);
+  }
+}
 
 /** The list options the page is drawn with, as the toggles stand. */
 function pageOptions() {
-  return { hideUntested, combinedList, frontierOnly };
+  return { hideUntested, combinedList, frontierOnly, myOrder, legOrder: readSavedLegOrder() };
 }
 
 /** The category the rung bar shows. It survives a status repaint, so a dropdown choice sticks. */
 let selectedRungCategory = DEFAULT_RUNG_CATEGORY;
-/** The last plan the page drew, so a chip tap can repaint without waiting for the next status. */
+/** Last plan drawn, so a chip tap can repaint without waiting for the next status. */
 let lastPlan = null;
 let pageControlsWired = false;
 
@@ -80,14 +97,18 @@ function wirePageControls() {
     }
     if (
       !lastPlan ||
-      (box?.id !== "lpHideUntested" && box?.id !== "lpCombined" && box?.id !== "lpFrontierOnly")
+      (box?.id !== "lpHideUntested" &&
+        box?.id !== "lpCombined" &&
+        box?.id !== "lpFrontierOnly" &&
+        box?.id !== "lpMyOrder")
     ) {
       return;
     }
     if (box.id === "lpHideUntested") hideUntested = box.checked === true;
     else if (box.id === "lpCombined") combinedList = box.checked === true;
-    else frontierOnly = box.checked === true;
-    writePrefs({ hideUntested, combinedList, frontierOnly });
+    else if (box.id === "lpFrontierOnly") frontierOnly = box.checked === true;
+    else myOrder = box.checked === true;
+    writePrefs({ hideUntested, combinedList, frontierOnly, myOrder });
     repaintLadderPlanSheet(lastPlan);
     document.getElementById(box.id)?.focus?.();
   });
@@ -95,7 +116,11 @@ function wirePageControls() {
     const btn = e.target?.closest?.("#lpSavePng");
     if (!btn || !lastPlan) return;
     const SCALE = 2.4;
-    const layout = routingPngLayout(lastPlan, { frontierOnly });
+    const layout = routingPngLayout(lastPlan, {
+      frontierOnly,
+      myOrder,
+      legOrder: readSavedLegOrder(),
+    });
     const canvas = document.createElement("canvas");
     canvas.width = Math.round(layout.width * SCALE);
     canvas.height = Math.round(layout.height * SCALE);
@@ -204,7 +229,13 @@ function listHtml(ranked, scale, hide) {
  */
 export function ladderPlanHtml(
   plan,
-  { hideUntested: hide = false, combinedList: one = false, frontierOnly: rungsOnly = false } = {},
+  {
+    hideUntested: hide = false,
+    combinedList: one = false,
+    frontierOnly: rungsOnly = false,
+    myOrder: orderMode = false,
+    legOrder,
+  } = {},
 ) {
   // Before the host's first status, the page says so. "Nothing funded" would claim the host has no models.
   if (!plan) {
@@ -215,9 +246,11 @@ export function ladderPlanHtml(
     );
   }
   const view = ladderPlanView(plan);
-  const note = view.aaAvailable
-    ? "Each bar is the model's score, highest first, and the three tier lists share one scale. Bold marks the top score in each tier: stage 1 picks the model for each prompt, so this is not the order Iris tries. Only models with quota left are shown."
-    : "Artificial Analysis scores are not loaded yet, so the bars are empty and each list keeps leg order. Only models with quota left are shown.";
+  const note = orderMode
+    ? "Order Iris tries based on your configured source order, with bars still scaled by Artificial Analysis score. Bold marks the top entry in your order. Only models with quota left are shown."
+    : view.aaAvailable
+      ? "Each bar is the model's score, highest first, and the three tier lists share one scale. Bold marks the top score in each tier: stage 1 picks the model for each prompt, so this is not the order Iris tries. Only models with quota left are shown."
+      : "Artificial Analysis scores are not loaded yet, so the bars are empty and each list keeps leg order. Only models with quota left are shown.";
   // The tier lists share one scale, so a Savings bar and an Expensive bar compare directly.
   const planTop = Math.max(
     0,
@@ -229,6 +262,7 @@ export function ladderPlanHtml(
     `<label><input type="checkbox" id="lpHideUntested"${hide ? " checked" : ""}> Hide untested</label>` +
     `<label><input type="checkbox" id="lpCombined"${one ? " checked" : ""}> One list by score</label>` +
     `<label><input type="checkbox" id="lpFrontierOnly"${rungsOnly ? " checked" : ""}> Ladder rungs only</label>` +
+    `<label><input type="checkbox" id="lpMyOrder"${orderMode ? " checked" : ""}> My order</label>` +
     `<button type="button" class="opt uxInlineBtn" id="lpSavePng" style="margin-left:auto">Save PNG</button>` +
     `</div>`;
   const filterRungsOnly = (rows) => {
@@ -240,14 +274,28 @@ export function ladderPlanHtml(
     );
   };
   // Either one list across the tiers, highest score first, or one list per tier. Both keep each row's tier colour.
-  const tierHeading = rungsOnly
-    ? "Ladder rungs (frontier & top local)"
-    : one
-      ? "All tiers, highest score first"
-      : "By performance tier";
+  const tierHeading = orderMode
+    ? "My order (source sequence)"
+    : rungsOnly
+      ? "Ladder rungs (frontier & top local)"
+      : one
+        ? "All tiers, highest score first"
+        : "By performance tier";
   const allCombined = combinedTierRows(view.tiers);
-  const tierBody =
-    one || rungsOnly
+  const myOrdered = orderMode ? orderedTierRows(view.tiers, legOrder) : [];
+  const orderNotice = orderMode
+    ? orderStateMessage({
+        order: legOrder,
+        models: myOrdered,
+        hasSavedPrefs: Array.isArray(legOrder) && legOrder.length > 0,
+      })
+    : "";
+  const orderNoticeHtml = orderNotice
+    ? `<p class="hint srcStateMsg" data-src-state="1">${esc(orderNotice)}</p>`
+    : "";
+  const tierBody = orderMode
+    ? `<section class="lpTier">${orderNoticeHtml}${tierLegendHtml()}${listHtml(myOrdered, planTop, hide)}</section>`
+    : one || rungsOnly
       ? `<section class="lpTier">${tierLegendHtml()}${listHtml(filterRungsOnly(allCombined), planTop, hide)}</section>`
       : view.tiers
           .map(
@@ -299,6 +347,10 @@ export function openLadderPlanSheet(plan) {
  * keeps its heading in the DOM, so checking the heading alone would reopen it full-screen on the next status.
  */
 export function repaintLadderPlanSheet(plan) {
+  if (isSourceOrderDragging()) {
+    lastPlan = plan;
+    return;
+  }
   const sheet = document.getElementById("sheet");
   if (!sheet?.classList.contains("open")) return;
   if (sheet.querySelector("h3")?.textContent !== "Routing ladder") return;

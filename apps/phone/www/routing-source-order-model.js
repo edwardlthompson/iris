@@ -1,0 +1,247 @@
+// Manual source ordering for routing (S90-07..S90-14), pure logic with no DOM lookups.
+// Mirrors packages/host/src/route-source.ts vocabulary exactly.
+
+export const LEG_ORDER_KEY = "iris.legOrder";
+
+export const SOURCE_LABELS = Object.freeze({
+  "leg:claude": "Claude Code",
+  "leg:cursor": "Cursor",
+  "leg:antigravity": "Antigravity",
+  "leg:grok": "Grok Build",
+  "leg:codex": "OpenAI Codex",
+  "vendor:google": "Google (pool)",
+  "vendor:openai": "OpenAI (pool)",
+  "vendor:anthropic": "Anthropic (pool)",
+  "vendor:deepseek": "DeepSeek (pool)",
+  "vendor:alibaba": "Alibaba / Qwen (pool)",
+  "vendor:minimax": "MiniMax (pool)",
+  "vendor:moonshot": "Moonshot / Kimi (pool)",
+  "vendor:xai": "xAI / Grok (pool)",
+  "vendor:muse": "Muse / Llama (pool)",
+  pool: "Pool (other vendors)",
+  "leg:ollama": "Local (Ollama)",
+});
+
+export const KNOWN_SOURCE_IDS = Object.freeze(Object.keys(SOURCE_LABELS));
+const KNOWN_SET = new Set(KNOWN_SOURCE_IDS);
+
+export const DEFAULT_SOURCE_ORDER = Object.freeze([
+  "leg:claude",
+  "leg:cursor",
+  "leg:antigravity",
+  "leg:grok",
+  "leg:codex",
+  "pool",
+  "leg:ollama",
+]);
+
+const VENDOR_PATTERNS = [
+  ["vendor:google", /(?:^|\/|\b)(?:google|gemini|gemma)(?:$|[-_./:\s0-9])/i],
+  ["vendor:openai", /(?:^|\/|\b)(?:openai|gpt|o[134])(?:$|[-_./:\s0-9])/i],
+  ["vendor:anthropic", /(?:^|\/|\b)(?:anthropic|claude)(?:$|[-_./:\s0-9])/i],
+  ["vendor:deepseek", /(?:^|\/|\b)deepseek(?:$|[-_./:\s0-9])/i],
+  ["vendor:alibaba", /(?:^|\/|\b)(?:alibaba|qwen|qwq)(?:$|[-_./:\s0-9])/i],
+  ["vendor:minimax", /(?:^|\/|\b)minimax(?:$|[-_./:\s0-9])/i],
+  ["vendor:moonshot", /(?:^|\/|\b)(?:moonshot|kimi)(?:$|[-_./:\s0-9])/i],
+  ["vendor:xai", /(?:^|\/|\b)(?:xai|x-ai|grok)(?:$|[-_./:\s0-9])/i],
+  ["vendor:muse", /(?:^|\/|\b)(?:muse|meta|llama)(?:$|[-_./:\s0-9])/i],
+];
+
+const esc = (s) =>
+  String(s ?? "").replace(
+    /[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
+  );
+
+export function sourceLabel(id) {
+  return SOURCE_LABELS[id] ?? String(id);
+}
+
+/** Shared drag flag so status repaints defer while the owner drags a source row (S90-09). */
+let sourceOrderDragging = false;
+
+export function setSourceOrderDragging(active) {
+  sourceOrderDragging = Boolean(active);
+}
+
+export function isSourceOrderDragging() {
+  return sourceOrderDragging;
+}
+
+/** Keeps known, unique source ids in order; drops unknown entries. Empty falls back to DEFAULT_SOURCE_ORDER. */
+export function cleanSourceOrder(raw) {
+  if (!Array.isArray(raw)) return [...DEFAULT_SOURCE_ORDER];
+  const seen = new Set();
+  const out = [];
+  for (const item of raw) {
+    if (typeof item === "string" && KNOWN_SET.has(item) && !seen.has(item)) {
+      seen.add(item);
+      out.push(item);
+    }
+  }
+  return out.length ? out : [...DEFAULT_SOURCE_ORDER];
+}
+
+/** Resolves a model's routing source: leg when not `pool`, else pool vendor, else `pool`. */
+export function sourceOfModel(model) {
+  const leg = model?.legId ?? model?.leg ?? "";
+  if (leg && leg !== "pool") {
+    const legSrc = `leg:${leg}`;
+    if (KNOWN_SET.has(legSrc)) return legSrc;
+    return "pool";
+  }
+  const haystack = [model?.vendor, model?.id, model?.label].filter(Boolean).join(" ");
+  for (const [src, re] of VENDOR_PATTERNS) {
+    if (re.test(haystack)) return src;
+  }
+  return "pool";
+}
+
+/** Swaps a source up (-1) or down (+1). Out-of-bounds moves return the list unchanged. */
+export function moveSource(order, id, delta) {
+  const list = cleanSourceOrder(order);
+  const idx = list.indexOf(id);
+  const target = idx + delta;
+  if (idx < 0 || target < 0 || target >= list.length) return list;
+  const next = [...list];
+  const [moved] = next.splice(idx, 1);
+  next.splice(target, 0, moved);
+  return next;
+}
+
+/** Moves `fromId` to the position currently occupied by `toId`. */
+export function reorderSourceDrop(order, fromId, toId) {
+  const list = cleanSourceOrder(order);
+  const from = list.indexOf(fromId);
+  const to = list.indexOf(toId);
+  if (from < 0 || to < 0 || from === to) return list;
+  const next = [...list];
+  const [moved] = next.splice(from, 1);
+  next.splice(to, 0, moved);
+  return next;
+}
+
+/** Groups rows by source in `order`, preserving within-source order and appending omitted sources. */
+export function orderRowsBySource(order, rows) {
+  const effective = cleanSourceOrder(order);
+  const explicitSet = new Set(effective);
+  const full = [...effective];
+  for (const id of DEFAULT_SOURCE_ORDER) {
+    if (!explicitSet.has(id)) {
+      explicitSet.add(id);
+      full.push(id);
+    }
+  }
+  const buckets = new Map(full.map((s) => [s, []]));
+  for (const row of rows || []) {
+    const src = sourceOfModel(row);
+    const key = explicitSet.has(src) ? src : "pool";
+    buckets.get(key)?.push({ ...row, sourceId: src, sourceLabel: sourceLabel(src) });
+  }
+  return full.flatMap((s) => buckets.get(s) ?? []);
+}
+
+const TIER_IDS = ["free", "savings", "balanced", "expensive"];
+const TIER_TITLES = {
+  free: "Free",
+  savings: "Savings",
+  balanced: "Balanced",
+  expensive: "Expensive",
+};
+
+/** Computes the first qualifying funded model the source order would pick for each enabled tier (S90-08). */
+export function firstChoicesByTier(order, disabledTiers, models) {
+  const off = new Set(Array.isArray(disabledTiers) ? disabledTiers : []);
+  const enabled = TIER_IDS.filter((t) => !off.has(t));
+  const pool = Array.isArray(models) ? models : [];
+  const funded = pool.filter(
+    (m) => m && (typeof m.remainingPct !== "number" || m.remainingPct > 0) && !m.heldMinutes,
+  );
+  return enabled.map((tier) => {
+    const maxIdx = TIER_IDS.indexOf(tier);
+    const eligible = funded
+      .filter((m) => !m.level || (TIER_IDS.indexOf(m.level) >= 0 && TIER_IDS.indexOf(m.level) <= maxIdx && !off.has(m.level)))
+      .sort((a, b) => (b.score ?? b.aaScore ?? -1) - (a.score ?? a.aaScore ?? -1));
+    const ordered = orderRowsBySource(order, eligible);
+    const pick = ordered[0] ?? null;
+    return {
+      tier,
+      title: TIER_TITLES[tier],
+      model: pick,
+      sourceId: pick ? pick.sourceId : null,
+      sourceLabel: pick ? pick.sourceLabel : null,
+    };
+  });
+}
+
+/** Renders one preview line per enabled tier under the source order list. */
+export function firstChoicesHtml(order, disabledTiers, models) {
+  const rows = firstChoicesByTier(order, disabledTiers, models);
+  if (!rows.length) return `<p class="hint srcPreviewEmpty">No enabled tiers.</p>`;
+  const lines = rows
+    .map((r) => {
+      const val = r.model
+        ? `${esc(r.model.label || r.model.id)} · ${esc(r.sourceLabel)}`
+        : "no funded model";
+      return `<div class="srcPreviewLine" data-src-preview="${esc(r.tier)}"><strong>${esc(r.title)}:</strong> ${val}</div>`;
+    })
+    .join("");
+  return `<div class="srcPreview" aria-label="First choice per enabled tier">${lines}</div>`;
+}
+
+/** Returns a plain sentence explaining edge states for the source order list (S90-13). */
+export function orderStateMessage({ order, models = [], hasSavedPrefs = true } = {}) {
+  const list = cleanSourceOrder(order);
+  const all = Array.isArray(models) ? models : [];
+  const funded = all.filter(
+    (m) => m && (typeof m.remainingPct !== "number" || m.remainingPct > 0) && !m.heldMinutes,
+  );
+  if (all.length > 0 && funded.length === 0) {
+    return "Every source is exhausted right now. Wait for a quota reset or enable another tier.";
+  }
+  if (list.length === 1) {
+    return `Only one source (${sourceLabel(list[0])}) is in your order. Use Reset order to restore all default sources.`;
+  }
+  if (all.length > 0) {
+    const fundedSources = new Set(funded.map((m) => sourceOfModel(m)));
+    const unfunded = list.filter((id) => {
+      if (id === "pool") return !funded.some((m) => m.leg === "pool" || m.legId === "pool");
+      return !fundedSources.has(id);
+    });
+    if (unfunded.length > 0 && unfunded.length < list.length) {
+      return `No funded models in ${unfunded.map(sourceLabel).join(", ")}; Iris skips to the next funded source.`;
+    }
+  }
+  if (!hasSavedPrefs) {
+    return "No saved source order yet — using the default order until you move a source.";
+  }
+  return "";
+}
+
+/** Renders the ordered source list markup with 44px Move up / Move down buttons and Reset row. */
+export function sourceOrderListHtml(order, { models = [], hasSavedPrefs = true } = {}) {
+  const list = cleanSourceOrder(order);
+  const note = orderStateMessage({ order: list, models, hasSavedPrefs });
+  const noteHtml = note
+    ? `<p class="hint srcStateMsg" data-src-state="1">${esc(note)}</p>`
+    : "";
+  const items = list
+    .map((id, i) => {
+      const label = sourceLabel(id);
+      const upDis = i === 0 ? " disabled" : "";
+      const dnDis = i === list.length - 1 ? " disabled" : "";
+      return (
+        `<li class="srcOrderRow" draggable="true" data-src-row="${esc(id)}" style="display:flex;align-items:center;gap:6px;margin:4px 0">` +
+        `<span class="srcOrderName" style="flex:1;min-width:0;overflow-wrap:anywhere">${esc(label)}</span>` +
+        `<button type="button" class="opt" data-src-move="${esc(id)}" data-src-dir="-1" aria-label="Move ${esc(label)} up" style="min-width:44px;min-height:44px"${upDis}>↑</button>` +
+        `<button type="button" class="opt" data-src-move="${esc(id)}" data-src-dir="1" aria-label="Move ${esc(label)} down" style="min-width:44px;min-height:44px"${dnDis}>↓</button>` +
+        `</li>`
+      );
+    })
+    .join("");
+  return (
+    `${noteHtml}` +
+    `<ol class="srcOrderList" aria-label="Routing source order" style="list-style:none;padding:0;margin:6px 0">${items}</ol>` +
+    `<button type="button" class="opt" data-src-reset="1" style="min-height:44px">Reset order</button>`
+  );
+}
