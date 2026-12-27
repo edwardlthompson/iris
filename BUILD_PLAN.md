@@ -46,7 +46,7 @@ Bot parity plan: [docs/specs/bot-parity-plan.md](docs/specs/bot-parity-plan.md).
 - 🔲 [AGENT][LOCAL] [P2] Smoke the Android app on Android 18 Beta 2 (API 38, build DP21.261204.009). Beta 2 is mostly fixes. Check background-service memory, main-thread MessageQueue assumptions, and share or capture intents that rely on an implicit URI grant. ([source](https://developer.android.com/about/versions/18/release-notes)) — scope: docs/NEWS_INBOX.md
 - ✅ [AGENT][LOCAL] **S90-01** Source id, vendor derivation and default order (pure) — depends: none · scope: packages/host/src/route-source.ts, packages/host/src/route-source.test.ts
 - ✅ [AGENT][LOCAL] **S90-02** `legOrder` in prefs, fail-closed, with reset — depends: S90-01 · scope: packages/host/src/prefs.ts, packages/host/src/prefs.test.ts
-- 🔲 [AGENT][LOCAL] **S90-03** Router: order candidates by source, keep the tier ceiling — depends: S90-02 · scope: packages/host/src/route-prompt.ts, packages/host/src/route-source-order.test.ts
+- ✅ [AGENT][LOCAL] **S90-03** Router: order candidates by source, keep the tier ceiling — depends: S90-02 · scope: packages/host/src/route-prompt.ts, packages/host/src/route-source-order.test.ts
 - 🔲 [AGENT][LOCAL] **S90-04** Skip an exhausted source without ending the walk — depends: S90-03 · scope: packages/host/src/route-prompt.ts, packages/host/src/route-source-order.test.ts
 - 🔲 [AGENT][LOCAL] **S90-05** `snapTier` and `shiftRung` keep source order — depends: S90-04 · scope: packages/host/src/tier-shift.ts, packages/host/src/tier-shift.test.ts
 - 🔲 [AGENT][LOCAL] **S90-06** Route reason names the source and the fall-through — depends: S90-05 · scope: packages/host/src/route-prompt.ts, packages/host/src/route-note.ts, packages/host/src/route-source-order.test.ts

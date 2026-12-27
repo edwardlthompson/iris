@@ -17,6 +17,7 @@ import {
 } from "./benchmark-ladder.js";
 import { aaScoreOf, aaScoresFor } from "./aa-order.js";
 import { routeNote } from "./route-note.js";
+import { orderSources, parseSourceOrder, sourceOf, type SourceId } from "./route-source.js";
 import { DIFFICULTY_FOR_TIER, snapTier, type Tier } from "./tier-shift.js";
 import {
   complexityIndex,
@@ -255,6 +256,8 @@ export function routePrompt(opts: {
   aaLadders?: Partial<AaCategoryLadders> | undefined;
   /** Tiers the user switched off. No model from one is picked, and a route aimed at one moves to the nearest tier left on. */
   disabledTiers?: readonly Tier[] | undefined;
+  /** Optional owner-configured source order (S90-03). Ceiling filters first; source order decides who is tried first. */
+  sourceOrder?: readonly string[] | undefined;
   /** The prompt asks for depth (for example "in depth" or "be thorough"). Lets difficulty 5 reach the dearest rung. */
   asksForDepth?: boolean | undefined;
   /** Optional Step-1 LLM triage override (category, difficulty, deepest flag, and the tier that difficulty stands for). */
@@ -362,9 +365,13 @@ export function routePrompt(opts: {
       opts.triage?.complexity !== undefined || opts.triage?.difficulty === undefined
         ? complexityIndex(rungs, complexity, depth)
         : difficultyIndex(rungs, difficulty, depth);
+    const hasCustomOrder = Array.isArray(opts.sourceOrder) && opts.sourceOrder.length > 0;
+    const effectiveOrder: SourceId[] | null = hasCustomOrder
+      ? parseSourceOrder(opts.sourceOrder)
+      : null;
     const wanted = Math.max(0, Math.min(rawIdx + safetyShift, cap));
     // A named preset is the owner's own tier choice, so only Auto keeps the chat on its last agent.
-    const index = named
+    let index = named
       ? wanted
       : stickyRungIndex(
           rungs,
@@ -372,8 +379,39 @@ export function routePrompt(opts: {
           opts.previousLeg,
           (r) => preferNativeCli(r.model, fundedOnRungs).leg,
         );
-    const picked = rungs[index]!;
-    const pick = preferNativeCli(picked.model, fundedOnRungs);
+    let picked = rungs[index]!;
+    let pick = preferNativeCli(picked.model, fundedOnRungs);
+    if (effectiveOrder) {
+      // Ceiling (cap) filters what qualifies; sourceOrder decides which qualifying model is tried first.
+      // Use all funded candidates under the ceiling (not only Pareto-frontier rungs) so an owner's
+      // preferred source is never hidden by a higher-scoring model from another source.
+      const capPrice = cap >= 0 ? rungs[cap]!.price : -1;
+      const tierRank = (lvl: string) => ["free", "savings", "balanced", "expensive"].indexOf(lvl);
+      const maxBand = named ? tierRank(named) : tierRank("expensive");
+      const qualifyingModels = fundedOnRungs.filter((m) => {
+        if (cap < 0) return false;
+        const r = rungs.find((x) => x.model.id === m.id);
+        if (r) return r.price <= capPrice;
+        if (named && tierRank(m.level) > maxBand) return false;
+        return aaScoreOf(m, aaScores) !== null;
+      });
+      const scoreSorted = [...qualifyingModels].sort(
+        (a, b) =>
+          (aaScoreOf(b, aaScores) ?? -1) - (aaScoreOf(a, aaScores) ?? -1) ||
+          legPriority(b) - legPriority(a) ||
+          b.remainingPct - a.remainingPct,
+      );
+      const bySource = orderSources(effectiveOrder, scoreSorted);
+      if (bySource.length > 0) {
+        const chosen = bySource[0]!;
+        pick = chosen;
+        const foundIdx = rungs.findIndex((r) => r.model.id === chosen.id);
+        if (foundIdx >= 0) {
+          index = foundIdx;
+          picked = rungs[foundIdx]!;
+        }
+      }
+    }
     const rungNote = `difficulty ${difficulty}, rung ${index + 1} of ${rungs.length}`;
     const baseNote = routeNote({
       mode: "auto",
@@ -466,7 +504,19 @@ export function routePrompt(opts: {
   });
 
   let aaBestScore: number | null = null;
-  if (aaScores) {
+  const hasFallbackOrder = Array.isArray(opts.sourceOrder) && opts.sourceOrder.length > 0;
+  if (hasFallbackOrder && eligible.length) {
+    const scoreRanked = [...eligible].sort((a, b) => {
+      const sa = aaScoreOf(a, aaScores) ?? -1;
+      const sb = aaScoreOf(b, aaScores) ?? -1;
+      return sb - sa || legPriority(b) - legPriority(a) || b.remainingPct - a.remainingPct;
+    });
+    const ordered = orderSources(opts.sourceOrder, scoreRanked);
+    if (ordered[0]) {
+      pick = ordered[0];
+      aaBestScore = aaScoreOf(pick, aaScores);
+    }
+  } else if (aaScores) {
     let best: LadderModel | null = null;
     let bestScore = -1;
     for (const m of eligible) {
@@ -481,7 +531,8 @@ export function routePrompt(opts: {
       aaBestScore = bestScore;
     }
   }
-  pick = preferNativeCli(pick, eligible);
+  if (!hasFallbackOrder) pick = preferNativeCli(pick, eligible);
+  void sourceOf;
   // The model this prompt would have gone to if nothing were on hold, so the feed can say what moved.
   const wanted = pickDownLadder(preset, { ...quota, creditsOut: {} }, tierOn, aaScores);
   const heldMinutes = holds[wanted.id];
