@@ -842,6 +842,14 @@ export function showPresetSheet(
 ) {
   let off = cleanDisabledTiers(disabledTiers);
   let order = cleanSourceOrder(legOrder ?? loadSavedLegOrder());
+  let hasSavedOrder = Boolean(legOrder?.length);
+  if (!hasSavedOrder) {
+    try {
+      hasSavedOrder = Boolean(globalThis.localStorage?.getItem(LEG_ORDER_KEY));
+    } catch {
+      hasSavedOrder = false;
+    }
+  }
   const paint = () => {
     const modes = PRESETS.map((p) => {
       const cur = p.id === current ? " cur" : "";
@@ -854,7 +862,7 @@ export function showPresetSheet(
       })
       .join("");
     const orderHtml =
-      `<h4>Source order</h4>${sourceOrderListHtml(order)}` +
+      `<h4>Source order</h4>${sourceOrderListHtml(order, { models, hasSavedPrefs: hasSavedOrder })}` +
       `<h4>First choice per tier</h4>${firstChoicesHtml(order, off, models)}`;
     openSheet(
       `<h3>Routing</h3>${modes}<h4>Tiers Auto may use</h4>${tiers}${orderHtml}${closeButtonHtml()}`,

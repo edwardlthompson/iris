@@ -189,9 +189,42 @@ export function firstChoicesHtml(order, disabledTiers, models) {
   return `<div class="srcPreview" aria-label="First choice per enabled tier">${lines}</div>`;
 }
 
-/** Renders the ordered source list markup with 44px Move up / Move down buttons and Reset row. */
-export function sourceOrderListHtml(order) {
+/** Returns a plain sentence explaining edge states for the source order list (S90-13). */
+export function orderStateMessage({ order, models = [], hasSavedPrefs = true } = {}) {
   const list = cleanSourceOrder(order);
+  const all = Array.isArray(models) ? models : [];
+  const funded = all.filter(
+    (m) => m && (typeof m.remainingPct !== "number" || m.remainingPct > 0) && !m.heldMinutes,
+  );
+  if (all.length > 0 && funded.length === 0) {
+    return "Every source is exhausted right now. Wait for a quota reset or enable another tier.";
+  }
+  if (list.length === 1) {
+    return `Only one source (${sourceLabel(list[0])}) is in your order. Use Reset order to restore all default sources.`;
+  }
+  if (all.length > 0) {
+    const fundedSources = new Set(funded.map((m) => sourceOfModel(m)));
+    const unfunded = list.filter((id) => {
+      if (id === "pool") return !funded.some((m) => m.leg === "pool" || m.legId === "pool");
+      return !fundedSources.has(id);
+    });
+    if (unfunded.length > 0 && unfunded.length < list.length) {
+      return `No funded models in ${unfunded.map(sourceLabel).join(", ")}; Iris skips to the next funded source.`;
+    }
+  }
+  if (!hasSavedPrefs) {
+    return "No saved source order yet — using the default order until you move a source.";
+  }
+  return "";
+}
+
+/** Renders the ordered source list markup with 44px Move up / Move down buttons and Reset row. */
+export function sourceOrderListHtml(order, { models = [], hasSavedPrefs = true } = {}) {
+  const list = cleanSourceOrder(order);
+  const note = orderStateMessage({ order: list, models, hasSavedPrefs });
+  const noteHtml = note
+    ? `<p class="hint srcStateMsg" data-src-state="1">${esc(note)}</p>`
+    : "";
   const items = list
     .map((id, i) => {
       const label = sourceLabel(id);
@@ -207,6 +240,7 @@ export function sourceOrderListHtml(order) {
     })
     .join("");
   return (
+    `${noteHtml}` +
     `<ol class="srcOrderList" aria-label="Routing source order" style="list-style:none;padding:0;margin:6px 0">${items}</ol>` +
     `<button type="button" class="opt" data-src-reset="1" style="min-height:44px">Reset order</button>`
   );

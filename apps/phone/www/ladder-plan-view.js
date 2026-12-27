@@ -3,7 +3,12 @@
 import { exportFileName } from "./export-file-name.js";
 import { openSheet } from "./shell.js";
 import { closeButtonHtml } from "./close-button.js";
-import { isSourceOrderDragging, LEG_ORDER_KEY, cleanSourceOrder } from "./routing-source-order-model.js";
+import {
+  isSourceOrderDragging,
+  LEG_ORDER_KEY,
+  cleanSourceOrder,
+  orderStateMessage,
+} from "./routing-source-order-model.js";
 import {
   DEFAULT_RUNG_CATEGORY,
   combinedTierRows,
@@ -278,8 +283,18 @@ export function ladderPlanHtml(
         : "By performance tier";
   const allCombined = combinedTierRows(view.tiers);
   const myOrdered = orderMode ? orderedTierRows(view.tiers, legOrder) : [];
+  const orderNotice = orderMode
+    ? orderStateMessage({
+        order: legOrder,
+        models: myOrdered,
+        hasSavedPrefs: Array.isArray(legOrder) && legOrder.length > 0,
+      })
+    : "";
+  const orderNoticeHtml = orderNotice
+    ? `<p class="hint srcStateMsg" data-src-state="1">${esc(orderNotice)}</p>`
+    : "";
   const tierBody = orderMode
-    ? `<section class="lpTier">${tierLegendHtml()}${listHtml(myOrdered, planTop, hide)}</section>`
+    ? `<section class="lpTier">${orderNoticeHtml}${tierLegendHtml()}${listHtml(myOrdered, planTop, hide)}</section>`
     : one || rungsOnly
       ? `<section class="lpTier">${tierLegendHtml()}${listHtml(filterRungsOnly(allCombined), planTop, hide)}</section>`
       : view.tiers

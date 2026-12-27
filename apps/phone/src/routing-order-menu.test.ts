@@ -16,6 +16,7 @@ import {
   firstChoicesHtml,
   isSourceOrderDragging,
   moveSource,
+  orderStateMessage,
   reorderSourceDrop,
   setSourceOrderDragging,
   sourceOrderListHtml,
@@ -187,5 +188,32 @@ describe("PNG export follows active mode (S90-12)", () => {
     expect(byOrder.rows.map((r) => r.label)).toEqual(["Gemini Lite", "Haiku 5.5"]);
     const byScore = routingPngLayout(plan, { myOrder: false });
     expect(byScore.rows.map((r) => r.label)).toEqual(["Haiku 5.5", "Gemini Lite"]);
+  });
+});
+
+describe("Empty, single-source, unfunded, and all-exhausted states (S90-13)", () => {
+  it("renders explicit sentences for every degenerate state instead of an empty list", () => {
+    expect(orderStateMessage({ order: ["vendor:google"], models: [{ id: "pool:venice/gemini-lite", leg: "pool", remainingPct: 100 }] })).toContain("Only one source");
+    expect(
+      orderStateMessage({
+        order: ["vendor:google", "leg:claude"],
+        models: [
+          { id: "pool:venice/gemini-lite", leg: "pool", remainingPct: 0 },
+          { id: "claude:haiku", leg: "claude", remainingPct: 0 },
+        ],
+      }),
+    ).toContain("Every source is exhausted");
+    expect(
+      orderStateMessage({
+        order: ["vendor:google", "leg:claude"],
+        models: [{ id: "claude:haiku", leg: "claude", remainingPct: 100 }],
+      }),
+    ).toContain("No funded models in Google (pool)");
+    expect(orderStateMessage({ order: DEFAULT_SOURCE_ORDER, models: [], hasSavedPrefs: false })).toContain(
+      "No saved source order yet",
+    );
+    expect(sourceOrderListHtml(["vendor:google"], { models: [], hasSavedPrefs: true })).toContain(
+      'data-src-state="1"',
+    );
   });
 });
