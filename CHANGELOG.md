@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
 ## [1.8.0](https://github.com/edwardlthompson/iris/compare/v1.7.0...v1.8.0) (2026-12-27)
 
 
@@ -39,8 +41,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 * **openui:** serve cached shell and OpenUI assets offline (S87-A3) ([d102972](https://github.com/edwardlthompson/iris/commit/d1029726686929f0004e2347f5a6f9a059ef8db4))
-
-## [Unreleased]
 
 ## [1.7.0](https://github.com/edwardlthompson/iris/compare/v1.6.0...v1.7.0) (2026-12-26)
 
