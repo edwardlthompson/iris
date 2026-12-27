@@ -1,7 +1,7 @@
-Row: S90-15 (AGENT, complete — block end)
-Branch: sprint/90-order
-Feature doc: docs/features/routing-source-order.md
-Last green commit: 5862aa6
-Done in this row: Finalized docs/features/routing-source-order.md, added README routing line, CHANGELOG Unreleased entry, sw.js shell cache v376 (+ routing-source-order-model.js), and app-version.js UI_VERSION 376.
-Next exact step: Block complete (stop condition: S90-15 done). Awaiting owner approval before push/PR and physical-device ADB rows S90-A1/S90-A2 (S90-H1 default remains in force).
-Blockers: none
+Row: S92-01 (AGENT, done)
+Branch: sprint/91-llamacpp
+Feature doc: docs/features/llamacpp-leg.md
+Last green commit: a9f7f4a
+Done in this row: Registered llamacpp leg with capability profile, legPriority=0, $0 cost reporting, LEG_NAMES.llamacpp, LL-1 decision (S91->S92 shift), and docs/features/llamacpp-leg.md.
+Next exact step: S92-02 (brief S91-02) — packages/host/src/llamacpp-server.ts supervisor.
+Blockers: none (S92-10 will stop on absent llama-server.exe unless installed on PC)

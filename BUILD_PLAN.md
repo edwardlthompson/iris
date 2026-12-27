@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 1 · LOCAL 1 · CLOUD 0 · AUTO 0 · HUMAN 1 · ADB 2 · **4 open**
+**Remaining:** AGENT 11 · LOCAL 11 · CLOUD 0 · AUTO 0 · HUMAN 2 · ADB 5 · **18 open**
 <!-- /remaining-tally -->
 
 **Sprint state:** [`docs/STATE.md`](docs/STATE.md) · **Decisions:** [`docs/DECISIONS.md`](docs/DECISIONS.md) · **Finished work:** [COMPLETED_TASKS.md](COMPLETED_TASKS.md) · **Product index:** [docs/PRODUCT_WORK_ORDER.md](docs/PRODUCT_WORK_ORDER.md)
@@ -66,6 +66,17 @@ Bot parity plan: [docs/specs/bot-parity-plan.md](docs/specs/bot-parity-plan.md).
 - ✅ [AGENT][LOCAL] **S91-05** Add `Source order` (`Ladder`) sort option to bottom usage dials and usage sheet following the user's source ladder — depends: S91-04 · scope: apps/phone/www/list-sort.js, apps/phone/www/tools-ui.js, apps/phone/www/boot.js, apps/phone/src/list-sort.test.ts
 - ✅ [AGENT][LOCAL] **S91-06** Mobile portrait tab titles as emojis (`💻` Code, `📁` Files, `🤖` Bots, `🖼️` Media, `🎵` Audio, `🔔` Feed) with `aria-label`/`title` preserved and text kept in landscape/desktop — depends: S91-05 · scope: apps/phone/www/index.html, apps/phone/www/css/remote-a.css, apps/phone/src/shell-chrome.test.ts
 - ✅ [AGENT][LOCAL] **S91-07** Tests, Prettier/typecheck/lint, bump `UI 379`, commit, rebuild & install Desktop + connected Android, `WD-1` check, and live browser smoke (desktop + 360px portrait) — scope: apps/phone/www/app-version.js, apps/phone/www/sw.js
+- ✅ [AGENT][LOCAL] **S92-01** (brief S91-01) Register the `llamacpp` leg with capability profile — scope: packages/host/src/llamacpp-leg.ts, packages/host/src/model-ladder.ts, apps/phone/www/ladder-plan-model.js
+- 🔲 [AGENT][LOCAL] **S92-02** (brief S91-02) Supervise `llama-server`: locate, spawn, health, stop — scope: packages/host/src/llamacpp-server.ts
+- 🔲 [AGENT][LOCAL] **S92-03** (brief S91-03) Canonical launch flags, context pref, port pref — scope: packages/host/src/llamacpp-flags.ts
+- 🔲 [AGENT][LOCAL] **S92-04** (brief S91-04) VRAM guard and ComfyUI contention — scope: packages/host/src/llamacpp-vram-guard.ts
+- 🔲 [AGENT][LOCAL] **S92-05** (brief S91-05) Catalog entry for Muse Glimmer 1.5, pinned and checksummed — scope: packages/host/src/llamacpp-catalog.ts
+- 🔲 [AGENT][LOCAL] **S92-06** (brief S91-06) Download, verify, install and select — scope: packages/host/src/llamacpp-install.ts
+- 🔲 [AGENT][LOCAL] **S92-07** (brief S91-07) Remove Qwen from catalog, free tier and disk (depends on S92-10 passing) — scope: packages/host/src/local-llm-catalog.ts
+- 🔲 [AGENT][LOCAL] **S92-08** (brief S91-08) Leg health and failure reasons in the UI — scope: apps/phone/www/llamacpp-health-model.js
+- 🔲 [AGENT][LOCAL] **S92-09** (brief S91-09) Labels: `LEG_NAMES`, route state, frontier view, `leg:llamacpp` — scope: apps/phone/www/ladder-plan-model.js, packages/host/src/route-source.ts, apps/phone/www/routing-source-order-model.js
+- 🔲 [AGENT][LOCAL] **S92-10** (brief S91-10) Migration on this PC, with a smoke prompt (stopped: no `llama-server` binary on PC) — scope: docs/features/llamacpp-leg.md
+- 🔲 [AGENT][LOCAL] **S92-11** (brief S91-11) Docs, CHANGELOG, version — scope: docs/features/llamacpp-leg.md, README.md, CHANGELOG.md
 <!-- local-agent-lane:end -->
 
 ### Cloud agent (Cursor Cloud)
@@ -85,6 +96,10 @@ _None open._
 - 🔲 [ADB] **S90-A1** Order list at 360 px, arrows reachable — depends: S90-14
 - 🔲 [ADB] **S90-A2** Drag while a status repaint lands — depends: S90-14
 - 🔲 [HUMAN] **S90-H1** Confirm: source vocabulary and default order (default in force: section 3 of S90 brief)
+- 🔲 [ADB] **S92-A1** (brief S91-A1) Cold start to first token — depends: S92-10
+- 🔲 [ADB] **S92-A2** (brief S91-A2) Idle stop releases VRAM — depends: S92-10
+- 🔲 [ADB] **S92-A3** (brief S91-A3) ComfyUI holds VRAM, leg reports it — depends: S92-04
+- 🔲 [HUMAN] **S92-H1** (brief S91-H1) Confirm the quant and whether to keep the Ollama leg (default: Q4_K_M, keep Ollama leg)
 
 ### Backlog (paused rows, grouped 2026-12-26 — `BL-1`, `BL-2`, `BL-6`, `BL-7`)
 

@@ -8,7 +8,16 @@ import { aaScoreOf, type AaScores } from "./aa-order.js";
 
 export type LadderModel = {
   id: string;
-  leg: "cursor" | "antigravity" | "claude" | "pool" | "grok" | "muse" | "codex" | "ollama";
+  leg:
+    | "cursor"
+    | "antigravity"
+    | "claude"
+    | "pool"
+    | "grok"
+    | "muse"
+    | "codex"
+    | "ollama"
+    | "llamacpp";
   /** The tier, from the model's AA output price (see aa-tier.ts) or "free" for local models. */
   level: "free" | "expensive" | "balanced" | "savings";
   label: string;
@@ -444,6 +453,7 @@ export function levelIndex(level: string): number {
  * 1 = Venice / LiteLLM pool fallback
  */
 export function legPriority(m: Pick<LadderModel, "id" | "leg">): number {
+  if (m.leg === "llamacpp") return 0;
   if (m.leg === "pool") return 1;
   if (m.leg === "claude") return 3;
   if (m.leg === "antigravity" && (m.id.includes("gemini") || m.id === "ag:flash")) return 3;

@@ -665,3 +665,9 @@ Owner's direction: "Make sure there are no censors in Iris… I do not want Iris
 | CN-4 | A model's refusal is its answer. In Safe mode it is final. In Unrestricted mode it moves to the local model. A technical failure always moves on. Refusals are typed (`ImageRefusal`). | A quota or timeout is not mistaken for a refusal, and a Safe refusal does not reroute silently. |
 | CN-5 | Venice runs with `safe_mode: false` on every job. Its content-violation and blurred flags, and HTTP 422 "Content policy violation", count as refusals. | Iris does not blur. The blur was Iris's own censor. |
 | CN-6 | Phone: no blur and no tap-to-reveal, Unrestricted pictures can be saved to the gallery, and the picker lists every engine and model. Civitai search includes NSFW by default. | These restricted the user's own pictures and results. The host keeps Unrestricted pictures sealed at rest, which is storage privacy and not moderation. |
+
+## 2026-12-27 — `llama.cpp` Leg & Muse Glimmer 1.5 (`LL-1`)
+
+| # | Decision | Why |
+|---|---|---|
+| LL-1 | Shift brief rows `S91-01`–`S91-11` (`S91-A1`–`A3`, `S91-H1`) to `S92-01`–`S92-11` on `BUILD_PLAN.md` while committing on branch `sprint/91-llamacpp`. Pin `bartowski/Muse-Glimmer-1.5-30B-GGUF` `Muse-Glimmer-1.5-30B-Q4_K_M.gguf` (`17,306,348,160` bytes, sha256 `70c3bdbb72b581b457ec7b53199b9a6411f857f9212faa4c6ae908d302cf3b32`), fallback `AtomicChat/Muse-Glimmer-1.5-30B-GGUF` (`16,935,315,776` bytes, sha256 `0e9c64737b4d660a0e7399714792e7a2f55d75fef205e7354e6deec5136feb5e`). Keep `ollama` leg intact; never delete Qwen before `S92-10` passes. | `S91` was already taken on `BUILD_PLAN.md` by the routing UI block (`de63d19`/`a9f7f4a`). `bartowski` publishes the exact `Q4_K_M` quant required by the brief (`unsloth` publishes `UD-Q4_K_XL` only, and `dflash-...Q4_K_M` is a 1.88 GB draft model). |

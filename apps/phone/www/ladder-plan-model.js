@@ -19,6 +19,7 @@ export const LEG_NAMES = {
   codex: "OpenAI Codex",
   pool: "Venice pool",
   ollama: "Local",
+  llamacpp: "llama.cpp (local)",
 };
 
 /** The score as the page shows it: AA's percentage, or a plain note when AA does not list the model. */
