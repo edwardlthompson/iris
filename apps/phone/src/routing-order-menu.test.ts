@@ -43,11 +43,9 @@ describe("Routing menu source order list (S90-07)", () => {
     expect(cleanSourceOrder(["vendor:google", "unknown", "vendor:google"])).toEqual([
       "vendor:google",
     ]);
-    expect(reorderSourceDrop(["vendor:google", "leg:claude", "pool"], "pool", "vendor:google")).toEqual([
-      "pool",
-      "vendor:google",
-      "leg:claude",
-    ]);
+    expect(
+      reorderSourceDrop(["vendor:google", "leg:claude", "pool"], "pool", "vendor:google"),
+    ).toEqual(["pool", "vendor:google", "leg:claude"]);
     expect(toolsUi).toContain("saveLegOrderLocal(order);");
     expect(toolsUi).toContain("onOrder?.(order);");
   });
@@ -56,16 +54,39 @@ describe("Routing menu source order list (S90-07)", () => {
 describe("First choice per enabled tier preview (S90-08)", () => {
   it("renders one line per enabled tier naming the model the order would pick first", () => {
     const models = [
-      { id: "pool:venice/gemini-2.5-flash-lite", leg: "pool", label: "Gemini 2.5 Flash Lite", level: "savings", score: 32, remainingPct: 100 },
-      { id: "claude:haiku-5.5", leg: "claude", label: "Claude Haiku 5.5", level: "savings", score: 55, remainingPct: 100 },
-      { id: "ollama:qwen", leg: "ollama", label: "Local Qwen", level: "free", score: 40, remainingPct: 100 },
+      {
+        id: "pool:venice/gemini-2.5-flash-lite",
+        leg: "pool",
+        label: "Gemini 2.5 Flash Lite",
+        level: "savings",
+        score: 32,
+        remainingPct: 100,
+      },
+      {
+        id: "claude:haiku-5.5",
+        leg: "claude",
+        label: "Claude Haiku 5.5",
+        level: "savings",
+        score: 55,
+        remainingPct: 100,
+      },
+      {
+        id: "ollama:qwen",
+        leg: "ollama",
+        label: "Local Qwen",
+        level: "free",
+        score: 40,
+        remainingPct: 100,
+      },
     ];
     const order = ["vendor:google", "leg:claude", "pool", "leg:ollama"];
     const disabled = ["balanced", "expensive"];
     const rows = firstChoicesByTier(order, disabled, models);
     expect(rows).toHaveLength(2);
     expect(rows.find((r) => r.tier === "free")?.model?.id).toBe("ollama:qwen");
-    expect(rows.find((r) => r.tier === "savings")?.model?.id).toBe("pool:venice/gemini-2.5-flash-lite");
+    expect(rows.find((r) => r.tier === "savings")?.model?.id).toBe(
+      "pool:venice/gemini-2.5-flash-lite",
+    );
 
     const html = firstChoicesHtml(order, disabled, models);
     expect(html.match(/data-src-preview=/g)?.length).toBe(2);
@@ -84,11 +105,9 @@ describe("Drag with repaint suppression (S90-09)", () => {
     expect(isSourceOrderDragging()).toBe(false);
     expect(toolsUi).toContain("setSourceOrderDragging(Boolean(draggedId))");
     expect(toolsUi).toContain("reorderSourceDrop(order, fromId, targetId)");
-    expect(reorderSourceDrop(["leg:claude", "vendor:google", "pool"], "pool", "leg:claude")).toEqual([
-      "pool",
-      "leg:claude",
-      "vendor:google",
-    ]);
+    expect(
+      reorderSourceDrop(["leg:claude", "vendor:google", "pool"], "pool", "leg:claude"),
+    ).toEqual(["pool", "leg:claude", "vendor:google"]);
   });
 });
 
@@ -100,13 +119,27 @@ describe("Ladder page My order mode (S90-10)", () => {
         {
           tier: "savings",
           models: [
-            { id: "claude:haiku-5.5", label: "Claude Haiku 5.5", leg: "claude", tier: "savings", aaScore: 55 },
-            { id: "pool:venice/gemini-2.5-flash-lite", label: "Gemini 2.5 Flash Lite", leg: "pool", tier: "savings", aaScore: 32 },
+            {
+              id: "claude:haiku-5.5",
+              label: "Claude Haiku 5.5",
+              leg: "claude",
+              tier: "savings",
+              aaScore: 55,
+            },
+            {
+              id: "pool:venice/gemini-2.5-flash-lite",
+              label: "Gemini 2.5 Flash Lite",
+              leg: "pool",
+              tier: "savings",
+              aaScore: 32,
+            },
           ],
         },
         {
           tier: "free",
-          models: [{ id: "ollama:qwen", label: "Local Qwen", leg: "ollama", tier: "free", aaScore: 40 }],
+          models: [
+            { id: "ollama:qwen", label: "Local Qwen", leg: "ollama", tier: "free", aaScore: 40 },
+          ],
         },
       ],
       complications: [],
@@ -138,12 +171,23 @@ describe("Four mode-conditional strings (S90-11)", () => {
   it("reports order Iris tries in order mode and keeps ranking wording in score modes across all four surfaces", () => {
     const plan = {
       aaAvailable: true,
-      tiers: [{ tier: "savings", models: [{ id: "claude:haiku-5.5", label: "Haiku", leg: "claude", tier: "savings", aaScore: 55 }] }],
+      tiers: [
+        {
+          tier: "savings",
+          models: [
+            { id: "claude:haiku-5.5", label: "Haiku", leg: "claude", tier: "savings", aaScore: 55 },
+          ],
+        },
+      ],
       complications: [],
     };
     expect(readFileSync(join(www, "ladder-plan-model.js"), "utf8")).toContain("order Iris tries");
-    expect(readFileSync(join(www, "ladder-plan-view.js"), "utf8")).toContain("Order Iris tries based on your configured source order");
-    expect(routingChartHtml(plan, { myOrder: true, legOrder: ["leg:claude"] })).toContain("Order Iris tries based on your configured source order");
+    expect(readFileSync(join(www, "ladder-plan-view.js"), "utf8")).toContain(
+      "Order Iris tries based on your configured source order",
+    );
+    expect(routingChartHtml(plan, { myOrder: true, legOrder: ["leg:claude"] })).toContain(
+      "Order Iris tries based on your configured source order",
+    );
     expect(routingChartHtml(plan, { myOrder: false })).toContain("not the order Iris tries");
 
     const texts: string[] = [];
@@ -173,8 +217,20 @@ describe("PNG export follows active mode (S90-12)", () => {
         {
           tier: "savings",
           models: [
-            { id: "claude:haiku-5.5", label: "Haiku 5.5", leg: "claude", tier: "savings", aaScore: 55 },
-            { id: "pool:venice/gemini-lite", label: "Gemini Lite", leg: "pool", tier: "savings", aaScore: 32 },
+            {
+              id: "claude:haiku-5.5",
+              label: "Haiku 5.5",
+              leg: "claude",
+              tier: "savings",
+              aaScore: 55,
+            },
+            {
+              id: "pool:venice/gemini-lite",
+              label: "Gemini Lite",
+              leg: "pool",
+              tier: "savings",
+              aaScore: 32,
+            },
           ],
         },
       ],
@@ -193,7 +249,12 @@ describe("PNG export follows active mode (S90-12)", () => {
 
 describe("Empty, single-source, unfunded, and all-exhausted states (S90-13)", () => {
   it("renders explicit sentences for every degenerate state instead of an empty list", () => {
-    expect(orderStateMessage({ order: ["vendor:google"], models: [{ id: "pool:venice/gemini-lite", leg: "pool", remainingPct: 100 }] })).toContain("Only one source");
+    expect(
+      orderStateMessage({
+        order: ["vendor:google"],
+        models: [{ id: "pool:venice/gemini-lite", leg: "pool", remainingPct: 100 }],
+      }),
+    ).toContain("Only one source");
     expect(
       orderStateMessage({
         order: ["vendor:google", "leg:claude"],
@@ -209,9 +270,9 @@ describe("Empty, single-source, unfunded, and all-exhausted states (S90-13)", ()
         models: [{ id: "claude:haiku", leg: "claude", remainingPct: 100 }],
       }),
     ).toContain("No funded models in Google (pool)");
-    expect(orderStateMessage({ order: DEFAULT_SOURCE_ORDER, models: [], hasSavedPrefs: false })).toContain(
-      "No saved source order yet",
-    );
+    expect(
+      orderStateMessage({ order: DEFAULT_SOURCE_ORDER, models: [], hasSavedPrefs: false }),
+    ).toContain("No saved source order yet");
     expect(sourceOrderListHtml(["vendor:google"], { models: [], hasSavedPrefs: true })).toContain(
       'data-src-state="1"',
     );
@@ -223,7 +284,9 @@ describe("Order list accessibility (S90-14)", () => {
     const html = sourceOrderListHtml(DEFAULT_SOURCE_ORDER);
     expect(html).toContain('<ol class="srcOrderList" aria-label="Routing source order"');
     expect(html).toContain('<li class="srcOrderRow"');
-    expect(toolsUi).toContain('id="srcOrderLive" role="status" aria-live="polite" aria-atomic="true"');
+    expect(toolsUi).toContain(
+      'id="srcOrderLive" role="status" aria-live="polite" aria-atomic="true"',
+    );
     expect(toolsUi).toContain("Moved ${sourceLabel(id)} to position ${pos} of ${order.length}.");
     expect(toolsUi).toContain("sheet.querySelector?.(sel)?.focus?.()");
   });

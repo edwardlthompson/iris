@@ -74,7 +74,10 @@ describe("UI prefs", () => {
   });
 
   it("round-trips legOrder, drops unknown source ids, falls back to default when empty, and resets cleanly (S90-02)", async () => {
-    await savePrefs({ legOrder: ["vendor:google", "bogus:x", "leg:claude", "vendor:google"] }, file);
+    await savePrefs(
+      { legOrder: ["vendor:google", "bogus:x", "leg:claude", "vendor:google"] },
+      file,
+    );
     expect((await readPrefs(file)).legOrder).toEqual(["vendor:google", "leg:claude"]);
     expect(parseLegOrder((await readPrefs(file)).legOrder)).toEqual([
       "vendor:google",

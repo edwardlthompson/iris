@@ -111,31 +111,40 @@ export function shiftTier(input: TierShiftInput): TierShift {
  * so source order never scrambles mid-run (S90-05). Mutates and returns `order`.
  */
 export function insertAfter<
-  T extends { id: string; leg?: string | undefined; label?: string | undefined; vendor?: string | undefined },
->(
-  order: T[],
-  stopped: T,
-  extra: T[],
-  opts?: { preserveSource?: boolean },
-): T[] {
+  T extends {
+    id: string;
+    leg?: string | undefined;
+    label?: string | undefined;
+    vendor?: string | undefined;
+  },
+>(order: T[], stopped: T, extra: T[], opts?: { preserveSource?: boolean }): T[] {
   const fresh = extra.filter((m) => !order.some((o) => o.id === m.id));
   if (!opts?.preserveSource || !stopped.leg) {
     const at = order.findIndex((o) => o.id === stopped.id);
     order.splice(at + 1, 0, ...fresh);
     return order;
   }
-  const stoppedSrc = sourceOf({ id: stopped.id, leg: stopped.leg, label: stopped.label, vendor: stopped.vendor });
+  const stoppedSrc = sourceOf({
+    id: stopped.id,
+    leg: stopped.leg,
+    label: stopped.label,
+    vendor: stopped.vendor,
+  });
   const sameSrc: T[] = [];
   const otherSrc: T[] = [];
   for (const m of fresh) {
-    const src = m.leg ? sourceOf({ id: m.id, leg: m.leg, label: m.label, vendor: m.vendor }) : stoppedSrc;
+    const src = m.leg
+      ? sourceOf({ id: m.id, leg: m.leg, label: m.label, vendor: m.vendor })
+      : stoppedSrc;
     if (src === stoppedSrc) sameSrc.push(m);
     else otherSrc.push(m);
   }
   const at = order.findIndex((o) => o.id === stopped.id);
   order.splice(at + 1, 0, ...sameSrc);
   for (const m of otherSrc) {
-    const mSrc = m.leg ? sourceOf({ id: m.id, leg: m.leg, label: m.label, vendor: m.vendor }) : stoppedSrc;
+    const mSrc = m.leg
+      ? sourceOf({ id: m.id, leg: m.leg, label: m.label, vendor: m.vendor })
+      : stoppedSrc;
     let lastInGroup = -1;
     for (let i = 0; i < order.length; i += 1) {
       const o = order[i]!;

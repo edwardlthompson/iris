@@ -11,11 +11,7 @@ const QUOTA: QuotaInput = {
   grokOn: false,
   poolOn: true,
   poolLeft: 100,
-  poolModels: [
-    "venice/gemini-2.5-flash-lite",
-    "venice/qwen-3-6-plus",
-    "venice/deepseek-v3.2",
-  ],
+  poolModels: ["venice/gemini-2.5-flash-lite", "venice/qwen-3-6-plus", "venice/deepseek-v3.2"],
 };
 
 const AA = {

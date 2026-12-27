@@ -52,10 +52,7 @@ describe("route-source (S90-01)", () => {
       { id: "pool:venice/gemini-b", leg: "pool", label: "Gemini B" },
       { id: "grok-4.7:low", leg: "cursor", label: "Cursor Grok" },
     ];
-    const ordered = orderSources(
-      ["vendor:google", "leg:claude", "pool", "leg:ollama"],
-      candidates,
-    );
+    const ordered = orderSources(["vendor:google", "leg:claude", "pool", "leg:ollama"], candidates);
     expect(ordered.map((m) => m.id)).toEqual([
       "pool:venice/gemini-a",
       "pool:venice/gemini-b",
