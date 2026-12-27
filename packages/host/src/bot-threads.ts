@@ -128,6 +128,52 @@ export function readBotThread(botId: string, limit = 60): BotThreadEntry[] {
     .filter((x): x is BotThreadEntry => x !== null);
 }
 
+/**
+ * Formats recent bot conversation turns (including scheduled briefings) so stateless CLI legs
+ * (like Claude Code) and post-schedule follow-ups never suffer cross-leg amnesia.
+ */
+export function formatRecentBotThread(
+  botId: string,
+  maxEntries = 20,
+  maxChars = 48_000,
+  excludeTrailingUserText?: string,
+): string {
+  const raw = readBotThread(botId, Math.max(maxEntries + 8, 28));
+  const filtered = raw.filter((e) => {
+    if (e.role !== "user" && e.role !== "bot" && e.role !== "schedule") return false;
+    if (e.ok === false) return false;
+    const text = String(e.text ?? "").trim();
+    if (!text) return false;
+    if (e.role === "schedule" && /^Running .+ now…$/.test(text)) return false;
+    return true;
+  });
+  const norm = (s: string) => s.replace(/\s+/g, " ").trim();
+  if (excludeTrailingUserText && filtered.length) {
+    const last = filtered[filtered.length - 1]!;
+    if (last.role === "user" && norm(last.text) === norm(excludeTrailingUserText)) {
+      filtered.pop();
+    }
+  }
+  const tail = filtered.slice(-maxEntries);
+  if (!tail.length) return "";
+  const lines: string[] = [];
+  let used = 0;
+  for (let i = tail.length - 1; i >= 0; i -= 1) {
+    const e = tail[i]!;
+    const label =
+      e.role === "user" ? "Owner" : e.role === "schedule" ? "Bot (scheduled briefing)" : "Bot";
+    const clipped = String(e.text ?? "")
+      .trim()
+      .slice(0, 16_000);
+    const line = `${label}: ${clipped}`;
+    if (lines.length > 0 && used + line.length + 1 > maxChars) break;
+    lines.push(line);
+    used += line.length + 1;
+  }
+  lines.reverse();
+  return `[Recent conversation — continue seamlessly from this context; do NOT ignore prior questions or proposals]\n${lines.join("\n\n")}`;
+}
+
 /** Aggregated run and spend counts for one bot. */
 export type BotUsageSummary = {
   runs: number;

@@ -7,7 +7,7 @@ export function buildDeltaPrompt(threadId: string, basePrompt: string): string {
     .reverse()
     .find((e) => (e.role === "bot" || e.role === "schedule") && e.ok !== false && e.text);
   if (!lastBot) return basePrompt;
-  const excerpt = lastBot.text.trim().slice(0, 700);
+  const excerpt = lastBot.text.trim().slice(0, 6_000);
   return `${basePrompt}\n\n[Previous run summary — avoid repeating unchanged items; highlight what is new or changed since this run:]\n${excerpt}`;
 }
 

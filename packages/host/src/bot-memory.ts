@@ -4,9 +4,9 @@ import { join } from "node:path";
 import { jsonObject, readStateFile } from "./state-file.js";
 
 /** Notes kept on disk for one bot, in characters. The oldest lines go first. */
-const STORE_LIMIT = 48_000;
+const STORE_LIMIT = 200_000;
 /** Notes a bot reads in its prompt, in characters. */
-const PROMPT_LIMIT = 12_000;
+const PROMPT_LIMIT = 48_000;
 
 function botMemoryDir(): string {
   return join(process.env.IRIS_HOME || join(homedir(), ".iris"), "bot-memory");
@@ -75,11 +75,11 @@ export function recordBotTurnMemory(
   const promptClean = String(turn.prompt || "")
     .replace(/\s+/g, " ")
     .trim()
-    .slice(0, 320);
+    .slice(0, 2_000);
   const replyClean = String(turn.reply || "")
     .replace(/\s+/g, " ")
     .trim()
-    .slice(0, 700);
+    .slice(0, 6_000);
   if (!promptClean && !replyClean) return;
   const stamp = new Date(turn.at ?? Date.now()).toISOString().slice(0, 16).replace("T", " ");
   const modelTag = turn.model ? ` (${turn.model})` : "";
@@ -95,7 +95,7 @@ export function recordBotTurnMemory(
 export function formatBotConversationHistory(
   entries: ReadonlyArray<{ role?: string; text?: string; at?: number }>,
   currentPrompt: string,
-  maxChars = 16_000,
+  maxChars = 48_000,
 ): string {
   const list = [...entries];
   const last = list[list.length - 1];
@@ -121,7 +121,7 @@ export function formatBotConversationHistory(
             : String(e.role || "Event");
     const body = String(e.text || "")
       .trim()
-      .slice(0, 2400);
+      .slice(0, 12_000);
     return `[${who}]\n${body}`;
   });
   const joined = lines.join("\n\n");

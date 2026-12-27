@@ -320,19 +320,94 @@ export function deleteSkillPackage(name: string, irisHome?: string): boolean {
   return true;
 }
 
-/** Formats selected skill names into a compact instruction block for bot or coding prompts. */
+const COMPACT_SKILL_THRESHOLD = 3;
+const COMPACT_SKILL_DESC_CHARS = 160;
+const FULL_SKILL_BODY_CHARS = 3500;
+const DEFAULT_SKILLS_PROMPT_BUDGET = 12_000;
+const MAX_MATCHED_FULL_SKILLS = 2;
+
+/**
+ * Formats selected skill names into a prompt block. Small selections (<=3 skills) include full
+ * bodies; larger sets (e.g. 30+ skills on News Bot / Argus) emit a compact index plus up to two
+ * keyword-matched full bodies so local 32k models never hit compaction loops and cloud turns stay lean.
+ */
 export function formatSkillsPrompt(
   names: readonly string[] | undefined,
   repoRoot: string,
   irisHome?: string,
+  opts?: { matchText?: string | undefined; maxTotalChars?: number | undefined },
 ): string {
   if (!names?.length) return "";
-  const blocks: string[] = [];
-  for (const name of names) {
-    const content = loadSkillContent(name, repoRoot, irisHome);
-    if (!content.startsWith("Skill not found:")) {
-      blocks.push(`<skill name="${name}">\n${content.slice(0, 3500).trim()}\n</skill>`);
-    }
+  const budget = opts?.maxTotalChars ?? DEFAULT_SKILLS_PROMPT_BUDGET;
+  const discovered = listAllSkillsWithShadowing(repoRoot, irisHome);
+  const byName = new Map(discovered.map((s) => [s.name.toLowerCase(), s]));
+  const selected: DiscoveredSkill[] = [];
+  const seen = new Set<string>();
+  for (const rawName of names) {
+    const key = String(rawName || "")
+      .trim()
+      .toLowerCase();
+    if (!key || seen.has(key)) continue;
+    const hit = byName.get(key);
+    if (!hit) continue;
+    seen.add(key);
+    selected.push(hit);
   }
-  return blocks.length ? `Active Skills:\n${blocks.join("\n\n")}` : "";
+  if (!selected.length) return "";
+
+  if (selected.length <= COMPACT_SKILL_THRESHOLD) {
+    const blocks: string[] = [];
+    let total = 0;
+    for (const s of selected) {
+      const content = loadSkillContent(s.name, repoRoot, irisHome);
+      if (content.startsWith("Skill not found:")) continue;
+      const body = content.slice(0, FULL_SKILL_BODY_CHARS).trim();
+      const block = `<skill name="${s.name}">\n${body}\n</skill>`;
+      if (blocks.length > 0 && total + block.length > budget) break;
+      blocks.push(block);
+      total += block.length;
+    }
+    return blocks.length ? `Active Skills:\n${blocks.join("\n\n")}` : "";
+  }
+
+  const indexLines = selected.map((s) => {
+    const desc = (s.description || "Custom skill")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, COMPACT_SKILL_DESC_CHARS);
+    return `- ${s.name}: ${desc}`;
+  });
+  let out = `Active Skills (${selected.length}; call load_skill(name) to read any full guide):\n${indexLines.join("\n")}`;
+
+  const query = String(opts?.matchText || "").toLowerCase();
+  if (query.trim()) {
+    const tokens = new Set(query.split(/[^a-z0-9]+/).filter((t) => t.length >= 4));
+    const ranked = selected
+      .map((s) => {
+        const slug = s.name.toLowerCase();
+        const slugWords = slug.split(/[-_]+/).filter((w) => w.length >= 4);
+        let score = query.includes(slug) ? 5 : 0;
+        for (const w of slugWords) {
+          if (tokens.has(w)) score += 2;
+        }
+        return { skill: s, score };
+      })
+      .filter((x) => x.score >= 2)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, MAX_MATCHED_FULL_SKILLS);
+    const fullBlocks: string[] = [];
+    let used = out.length;
+    for (const { skill } of ranked) {
+      const content = loadSkillContent(skill.name, repoRoot, irisHome);
+      if (content.startsWith("Skill not found:")) continue;
+      const room = budget - used - 64;
+      if (room < 600) break;
+      const body = content.slice(0, Math.min(FULL_SKILL_BODY_CHARS, room)).trim();
+      const block = `<skill name="${skill.name}">\n${body}\n</skill>`;
+      fullBlocks.push(block);
+      used += block.length + 2;
+    }
+    if (fullBlocks.length) out = `${out}\n\n${fullBlocks.join("\n\n")}`;
+  }
+  return out;
 }

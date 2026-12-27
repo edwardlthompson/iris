@@ -271,7 +271,7 @@ export function botPrompt(
   writable = false,
 ): string {
   const skillsBlock = bot.skills?.length
-    ? `${formatSkillsPrompt(bot.skills, explicitLockPath() || process.cwd())}\n\n`
+    ? `${formatSkillsPrompt(bot.skills, explicitLockPath() || process.cwd(), undefined, { matchText: text })}\n\n`
     : "";
   if (askedBy) {
     return `${skillsBlock}Persona (${bot.name}): ${bot.systemPrompt}\n\nAnother Iris bot, ${askedBy}, asks you: ${text}\n\nAnswer that question on its own terms, in a few sentences. Do not greet or sign off.`;

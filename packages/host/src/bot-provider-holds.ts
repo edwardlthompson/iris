@@ -13,7 +13,7 @@ export const PROVIDER_HOLD_MS = 30 * 60_000;
 // Venice's own 402 reads "Insufficient USD or Diem balance", so the wording allows words between "insufficient"
 // and "balance". A Venice 402 is a spent balance by itself.
 const EXHAUSTED =
-  /balance is exhausted|no balance|insufficient (?:[a-z]+ ){0,4}(?:balance|credits?|funds)|venice http 402/i;
+  /balance is exhausted|no balance|insufficient (?:[a-z]+ ){0,4}(?:balance|credits?|funds)|venice http 402|error code:\s*402[\s\S]{0,160}model group 'venice\/|model group 'venice\/[\s\S]{0,160}(?:error code:\s*402|"code"\s*:\s*"402")/i;
 
 const holds = new Map<string, number>();
 

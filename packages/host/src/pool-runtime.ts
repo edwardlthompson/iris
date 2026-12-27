@@ -536,6 +536,18 @@ export function clearPoolSession(chatKey?: string): void {
   persistPoolSessions(s);
 }
 
+/** Append settled non-pool turns (CLI replies, scheduled briefings) into the live pool session + disk. */
+export function recordPoolSessionEntries(
+  chatKey: string,
+  entries: Array<{ role: "user" | "assistant"; content: string }>,
+): void {
+  if (!chatKey || !entries.length) return;
+  const s = getSessions();
+  const prev = s.get(chatKey) ?? [];
+  s.set(chatKey, [...prev, ...entries].slice(-MAX_SESSION_MESSAGES));
+  persistPoolSessions(s);
+}
+
 /** Manually compact a pool session's persisted history with optional focus instructions (/compact, A-056). */
 export function compactPoolSession(chatKey: string, focus?: string): string {
   const s = getSessions();

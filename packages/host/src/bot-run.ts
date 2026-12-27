@@ -3,7 +3,12 @@ import { fileURLToPath } from "node:url";
 import { queryBotKb } from "./bot-kb.js";
 import { gatherDeepResearchSources } from "./deep-research.js";
 import { newTurnClock } from "./turn-clock.js";
-import type { BotAttachment, BotAttempt, BotTiming } from "./bot-threads.js";
+import {
+  formatRecentBotThread,
+  type BotAttachment,
+  type BotAttempt,
+  type BotTiming,
+} from "./bot-threads.js";
 import { botFilesDir, recordBotTurnMemory } from "./bot-memory.js";
 import { saveBotReplyFiles } from "./bot-file-saves.js";
 import { createLogger } from "./logger.js";
@@ -24,7 +29,12 @@ import {
   selectBestBotModel,
 } from "./bot-router.js";
 import type { BotToolContext } from "./bot-peer-tools.js";
-import { PoolHttpError, probePoolStatus, runPoolTurn } from "./pool-runtime.js";
+import {
+  PoolHttpError,
+  probePoolStatus,
+  recordPoolSessionEntries,
+  runPoolTurn,
+} from "./pool-runtime.js";
 import { askVeniceDirect } from "./venice-direct.js";
 import { askCliLegs, askOllamaDirect } from "./bot-fallback-legs.js";
 import { discoverLocalModels } from "./ollama-native.js";
@@ -242,8 +252,12 @@ async function runBotTurnOnce(
         disabledTiers,
       })
     : null;
-  // Only repo bots receive coding prompt-shaping (`## Done when` / `## Checks`); chat bots keep the user's own words.
-  const sentPrompt = coding && bot.mode !== "chat" ? coding.sentText : opts.text;
+  const isPmBot =
+    bot.isOrchestrator === true || inferBotArchetype(bot.systemPrompt || "") === "orchestrator";
+  // Only locked coding repo bots receive coding prompt-shaping (`## Done when` / `## Checks`). Chat bots,
+  // PM/orchestrator bots, and free multi-repo bots (`repoScope: "all"`) keep the user's own words.
+  const shapeAsCoding = Boolean(coding) && bot.mode !== "chat" && !isPmBot && !free;
+  const sentPrompt = shapeAsCoding && coding ? coding.sentText : opts.text;
   let promptText = botPrompt(bot, sentPrompt, opts.askedBy, readRepos, botLevel === "turbo");
   if (!opts.askedBy && !process.env.VITEST) {
     if (!opts.scheduled && !opts.temporary) {
@@ -265,8 +279,6 @@ async function runBotTurnOnce(
       promptText = `${kbBlock}\n\n[Current Request]\n${promptText}`;
     }
   }
-  const isPmBot =
-    bot.isOrchestrator === true || inferBotArchetype(bot.systemPrompt || "") === "orchestrator";
   if (isPmBot) {
     promptText = `${PM_BOT_NOTE}\n\n${promptText}`;
   }
@@ -290,12 +302,11 @@ async function runBotTurnOnce(
   if (opts.sourcesOnly) {
     promptText = `[STRICT SOURCES-ONLY MODE: Answer strictly using attached files, Knowledge Base excerpts, and verified sources above. If a claim is not supported by them, state that clearly.]\n\n${promptText}`;
   }
-  if (
-    /\b(thunderbird|mail_search|calendar_events)\b/i.test(
-      `${bot.systemPrompt || ""}\n${opts.text}`,
-    ) &&
-    !process.env.VITEST
-  ) {
+  const wantsThunderbirdSnapshot =
+    /\b(mail_search|calendar_events)\b/i.test(`${bot.systemPrompt || ""}\n${opts.text}`) ||
+    (bot.mode === "chat" && /\bthunderbird\b/i.test(`${bot.systemPrompt || ""}\n${opts.text}`)) ||
+    /\bthunderbird\b/i.test(opts.text);
+  if (wantsThunderbirdSnapshot && !process.env.VITEST) {
     const [tbCal, tbMail] = await Promise.all([
       runConnectorTool("calendar_events", { source: "thunderbird", days: 7 }).catch(() => ""),
       runConnectorTool("mail_search", { query: "", limit: 10 }).catch(() => ""),
@@ -307,7 +318,7 @@ async function runBotTurnOnce(
     for (const line of coding.stageLines?.length ? coding.stageLines : [coding.note]) {
       activity.push({ kind: "note", text: line, at: turnStart });
     }
-    if (bot.mode !== "chat") {
+    if (shapeAsCoding && coding) {
       const sent = sentAsStep(coding, turnStart);
       if (sent) activity.push(sent);
     }
@@ -321,7 +332,11 @@ async function runBotTurnOnce(
     }),
     disabled: disabledTiers,
   });
-  const tier = route.tier;
+  // PM orchestrators coordinate multi-repo work and ledger tools, so avoid tiny `savings` models unless explicitly pinned.
+  const tier =
+    isPmBot && !named && route.tier === "savings" && !disabledTiers.includes("balanced")
+      ? "balanced"
+      : route.tier;
   botLog.info(`${bot.name}: ${route.reason}`);
   const picked = await selectBestBotModel({
     prompt: opts.text,
@@ -384,12 +399,14 @@ async function runBotTurnOnce(
     otherCands: [...cloudCands],
     venice: lastResort,
   });
-  const needsConnectorTools =
-    bot.mode === "chat" &&
+  // PM/orchestrator ledger tools and connector tools only live in the pool runtime, so try pool models
+  // ahead of CLI legs for any bot that needs them (regardless of chat vs repo mode).
+  const needsPoolTools =
+    isPmBot ||
     /\b(calendar_events|mail_search|thunderbird|gmail_search|linear_|notion_|mcp_http_|bot_configure_self)\b/i.test(
       `${bot.systemPrompt || ""}\n${opts.text}`,
     );
-  const steps = needsConnectorTools
+  const steps = needsPoolTools
     ? [
         ...rawSteps.filter(
           (st) => st.kind !== "cli" && !(st.kind === "pool" && isLocalCand(st.cand)),
@@ -398,6 +415,26 @@ async function runBotTurnOnce(
         ...rawSteps.filter((st) => st.kind === "pool" && isLocalCand(st.cand)),
       ]
     : rawSteps;
+  const recentThreadBlock =
+    !opts.askedBy && !opts.temporary && !opts.scheduled
+      ? formatRecentBotThread(bot.id, 20, 48_000, opts.text)
+      : "";
+  const buildCliPrompt = (connectorCliPath: string): string => {
+    const ledgerCliPath = fileURLToPath(new URL("./ledger-cli.js", import.meta.url));
+    const parts = [];
+    if (recentThreadBlock) parts.push(recentThreadBlock);
+    parts.push(promptText);
+    if (isPmBot) {
+      parts.push(
+        `[Iris PM Ledger CLI Bridge: To run ledger_list, ledger_audit, ledger_save, delegate_run, or review_worker from this CLI session, execute: node "${ledgerCliPath}" <toolName> '<jsonArgs>'. (delegate_now requires an active pool turn and is unavailable on CLI fallback.)]`,
+      );
+    }
+    parts.push(
+      `[Iris Connector CLI Bridge: To run calendar_events, mail_search, linear_issues, notion_search, or other Iris connector tools from this CLI session, execute: node "${connectorCliPath}" <toolName> '<jsonArgs>']`,
+    );
+    return parts.join("\n\n");
+  };
+  let answeredByCli = false;
   const stepLabel = (st: BotStep): string => botStepLabel(st);
   // Show the model before the first call goes out, so the phone can name it while routing and the first call start.
   report({
@@ -439,7 +476,7 @@ async function runBotTurnOnce(
       const alias = step.leg === "claude" ? claudeAliasOf(step.model) : undefined;
       activity.push({ kind: "start", model: stepLabel(step), at: Date.now() });
       const connectorCliPath = fileURLToPath(new URL("./connector-cli.js", import.meta.url));
-      const cliPrompt = `${promptText}\n\n[Iris Connector CLI Bridge: To run calendar_events, mail_search, linear_issues, notion_search, or other Iris connector tools from this CLI session, execute: node "${connectorCliPath}" <toolName> '<jsonArgs>']`;
+      const cliPrompt = buildCliPrompt(connectorCliPath);
       const cliOut = await tryBotCliFallback({
         botId: bot.id,
         prompt: cliPrompt,
@@ -452,6 +489,7 @@ async function runBotTurnOnce(
         ...(alias ? { claudeAlias: alias } : {}),
       });
       if (cliOut) {
+        answeredByCli = true;
         out = {
           text: cliOut.text,
           model: cliOut.model,
@@ -485,7 +523,8 @@ async function runBotTurnOnce(
         onApproval: askPhone,
         chatOnly: peer || (bot.mode === "chat" && prof.chatOnly),
         cwd: bot.mode === "chat" ? botFilesDir(bot.id) : undefined,
-        skipRepoContext: bot.mode === "chat",
+        // Free multi-repo bots (repoScope: "all") must NOT inherit an unrelated active locked repo (e.g. Continuum Calendar).
+        skipRepoContext: free,
         repoRoot: pinned?.root,
         webTools: bot.webSearch !== false,
         omitTools: prof.omitTools,
@@ -575,7 +614,7 @@ async function runBotTurnOnce(
   }
   if (!out && !bot.localOnly && !bot.model && !opts.cloudPath) {
     const connectorCliPath = fileURLToPath(new URL("./connector-cli.js", import.meta.url));
-    const cliPrompt = `${promptText}\n\n[Iris Connector CLI Bridge: To run calendar_events, mail_search, linear_issues, notion_search, or other Iris connector tools from this CLI session, execute: node "${connectorCliPath}" <toolName> '<jsonArgs>']`;
+    const cliPrompt = buildCliPrompt(connectorCliPath);
     const cliOut = await tryBotCliFallback({
       botId: bot.id,
       prompt: cliPrompt,
@@ -586,6 +625,7 @@ async function runBotTurnOnce(
       onAttempt: (a) => attempts.push(a),
     });
     if (cliOut) {
+      answeredByCli = true;
       out = {
         text: cliOut.text,
         model: cliOut.model,
@@ -614,6 +654,22 @@ async function runBotTurnOnce(
   if (out) {
     const citedText = appendVerifiedCitations(out.text, out.steps);
     if (!opts.askedBy && !opts.temporary && !process.env.VITEST) {
+      try {
+        if (opts.scheduled) {
+          recordPoolSessionEntries(`bot:${bot.id}`, [
+            { role: "assistant", content: `[Scheduled briefing]\n${citedText.slice(0, 32_000)}` },
+          ]);
+        } else if (answeredByCli) {
+          recordPoolSessionEntries(`bot:${bot.id}`, [
+            { role: "user", content: opts.text },
+            { role: "assistant", content: citedText.slice(0, 32_000) },
+          ]);
+        }
+      } catch (err) {
+        console.error(
+          `[iris] could not sync this turn into pool session memory: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
       try {
         recordBotTurnMemory(bot.id, {
           prompt: opts.text,
