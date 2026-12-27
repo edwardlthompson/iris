@@ -37,7 +37,7 @@
 - ✅ `S93-10` memory decay & extractive compression replacing 6,000-char truncation.
 - ✅ `S93-11` protected-branch push guard refusing `main`, allowing sprint branches.
 - ✅ `S93-12` argument-level allowlist matching (compound shell commands ask; bare `git status` passes).
-- 🔲 `S93-13` ledger `delegate_run` task → branch → worktree creation and cleanup on delete.
+- ✅ `S93-13` ledger `delegate_run` task → branch → worktree creation and cleanup on delete.
 - 🔲 `S93-14` KoboldCpp 4 API dialects reference note & llamafile single-file distribution note.
 
 ## Smoke scenario
@@ -73,7 +73,7 @@
 
 ## Open items
 
-- 🔲 `S93-13`–`S93-14`
+- 🔲 `S93-14`
 - ❌ `S93-06` (`ArmorerLabs/Armorer-Gauntlet` HTTP 404 — licence unreadable)
 
 ## Reference architecture notes (`S93-14`)
