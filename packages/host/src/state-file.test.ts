@@ -227,6 +227,8 @@ const NOT_STATE_READS: Record<string, string> = {
     "The heartbeat checklist is read only. The one write creates the default template when the file is missing; a read error never writes back what was read.",
   "image-studio-pro.ts":
     "extractComfyWorkflowInputs parses JSON pasted into the page and reads no file. The file's other write downloads a model to its own path.",
+  "pool-context.ts":
+    "formatLedgerPromptBlock only reads the team ledger via listLedgerRows to inject a prompt summary; it never writes the ledger back. The file's only write is persistPoolSessions (pool-sessions.json), so an unreadable ledger leaves rows.json untouched.",
   "pool-lsp.ts":
     "The silent return means ESLint is not available. The write saves a source file after a code fix is applied to its text, and that read throws on failure, so a failed read cannot overwrite the file.",
   "prefs.ts":

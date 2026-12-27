@@ -335,7 +335,7 @@ describe("a chat bot's turn keeps full memory and bounded tool steps", () => {
     expect(calls.at(-1)?.messages).toHaveLength(12);
   });
 
-  it("a chat bot makes at most eight tool steps, then answers", async () => {
+  it("a chat bot makes at most sixteen tool steps, then answers", async () => {
     answerFor = (call) =>
       call.tools
         ? askTools(call.model, [{ name: "list_bots", args: { step: calls.length } }])
@@ -343,9 +343,9 @@ describe("a chat bot's turn keeps full memory and bounded tool steps", () => {
     const res = await turnFor(chatBot("Eye", "venice/good", "turbo"));
     if (!res.ok) throw new Error(res.error);
     expect(res.reply.text).toBe("Summary.");
-    // Eight requests that ask for a tool, then the request for the summary.
-    expect(calls.filter((c) => c.tools)).toHaveLength(8);
-    expect(calls).toHaveLength(9);
+    // Sixteen requests that ask for a tool, then the request for the summary.
+    expect(calls.filter((c) => c.tools)).toHaveLength(16);
+    expect(calls).toHaveLength(17);
   });
 });
 
