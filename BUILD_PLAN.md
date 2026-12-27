@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 9 · LOCAL 9 · CLOUD 0 · AUTO 0 · HUMAN 2 · ADB 5 · **16 open**
+**Remaining:** AGENT 8 · LOCAL 8 · CLOUD 0 · AUTO 0 · HUMAN 2 · ADB 5 · **15 open**
 <!-- /remaining-tally -->
 
 **Sprint state:** [`docs/STATE.md`](docs/STATE.md) · **Decisions:** [`docs/DECISIONS.md`](docs/DECISIONS.md) · **Finished work:** [COMPLETED_TASKS.md](COMPLETED_TASKS.md) · **Product index:** [docs/PRODUCT_WORK_ORDER.md](docs/PRODUCT_WORK_ORDER.md)
@@ -84,7 +84,7 @@ Bot parity plan: [docs/specs/bot-parity-plan.md](docs/specs/bot-parity-plan.md).
 - ✅ [AGENT][LOCAL] **S93-05** (brief S92-05) Blind relay as a tunnel rung (opencode-remote, AGPL reference only) — scope: packages/host/src/blind-relay.ts
 - ❌ [AGENT][LOCAL] **S93-06** (brief S92-06) "Ready for instructions" push state — stopped: `ArmorerLabs/Armorer-Gauntlet` HTTP 404 / licence unreadable — scope: none
 - ✅ [AGENT][LOCAL] **S93-07** (brief S92-07) Router eval harness with cost-quality threshold (RouteLLM) — scope: packages/host/src/router-eval.ts
-- 🔲 [AGENT][LOCAL] **S93-08** (brief S92-08) `cascade` as a route verb (llm-cost-gateway) — scope: packages/host/src/route-cascade.ts
+- ✅ [AGENT][LOCAL] **S93-08** (brief S92-08) `cascade` as a route verb (llm-cost-gateway) — scope: packages/host/src/route-cascade.ts
 - 🔲 [AGENT][LOCAL] **S93-09** (brief S92-09) Circuit breaker and per-source monthly budget (model-router) — scope: packages/host/src/source-breaker.ts
 - 🔲 [AGENT][LOCAL] **S93-10** (brief S92-10) Memory decay and extractive compression (ai-memory) — scope: packages/host/src/bot-memory.ts
 - 🔲 [AGENT][LOCAL] **S93-11** (brief S92-11) Protected-branch push guard (agent-guardrails) — scope: packages/host/src/branch-guard.ts

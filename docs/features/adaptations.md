@@ -32,7 +32,7 @@
 - ✅ `S93-05` blind relay forwarding sealed frames without reading them or holding keys.
 - ❌ `S93-06` `"Ready for instructions"` push state — **STOPPED**: `ArmorerLabs/Armorer-Gauntlet` HTTP 404 / licence unreadable.
 - ✅ `S93-07` router eval harness reporting cost and pass rate across 3 thresholds.
-- 🔲 `S93-08` `cascade` first-class route verb recording every attempt.
+- ✅ `S93-08` `cascade` first-class route verb recording every attempt.
 - 🔲 `S93-09` per-source circuit breaker (3 failures/hr → 1h open) + monthly budget cap.
 - 🔲 `S93-10` memory decay & extractive compression replacing 6,000-char truncation.
 - 🔲 `S93-11` protected-branch push guard refusing `main`, allowing sprint branches.
@@ -73,7 +73,7 @@
 
 ## Open items
 
-- 🔲 `S93-08`–`S93-14`
+- 🔲 `S93-09`–`S93-14`
 - ❌ `S93-06` (`ArmorerLabs/Armorer-Gauntlet` HTTP 404 — licence unreadable)
 
 ## Reference architecture notes (`S93-14`)
