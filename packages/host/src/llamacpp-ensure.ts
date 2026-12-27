@@ -9,8 +9,13 @@ import { readSelectedLlamacppModel } from "./llamacpp-install.js";
 import { createLlamacppSupervisor } from "./llamacpp-server.js";
 import { createLlamacppVramGuard } from "./llamacpp-vram-guard.js";
 
+// Normal Windows desktop apps hold ~3.7-4.2 GB VRAM on a 24 GB RTX 4090 (~19.4 GB free).
+// Measured Muse Glimmer 1.5 Q4_K_M Vulkan0 load adds ~15.8 GB (4.1 GB free remaining), so 18 GB
+// allows normal desktop use while still blocking launches when ComfyUI actively holds VRAM.
+export const LLAMACPP_RUNTIME_MIN_FREE_VRAM_GB = 18;
+
 export const sharedLlamacppSupervisor = createLlamacppSupervisor({
-  vramGuard: createLlamacppVramGuard(),
+  vramGuard: createLlamacppVramGuard({ minFreeVramGb: LLAMACPP_RUNTIME_MIN_FREE_VRAM_GB }),
 });
 
 export type EnsureLlamacppResult =
