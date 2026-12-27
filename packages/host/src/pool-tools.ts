@@ -22,6 +22,7 @@ import { readDiff, readNamedFile } from "./workspace-file.js";
 import { runOsSandboxedCommand } from "./os-sandbox.js";
 import { inspectSqliteSchema, runReadOnlySqliteQuery } from "./pool-db.js";
 import { listGitWorktrees, pruneGitWorktrees } from "./pool-worktree.js";
+import { matchAllowlistedArgs } from "./arg-allowlist.js";
 import { botApproval, listBots, listSchedules, type IrisBot } from "./bots-schedules.js";
 import { lookupPeer, newBotCallBudget, type BotCallBudget } from "./bot-peers.js";
 import { listLedgerRows, LedgerRowSchema, newLedgerId, saveLedgerRow } from "./ledger.js";
@@ -178,11 +179,7 @@ export function userContent(prompt: string, images?: PoolImage[]): string | unkn
 }
 
 export function matchCommand(cmd: string): string[] | null {
-  const parts = cmd.trim().split(/\s+/);
-  const hit = ALLOW.find(
-    (row) => row.length === parts.length && row.every((part, i) => part === parts[i]),
-  );
-  return hit ? [...hit] : null;
+  return matchAllowlistedArgs(cmd, ALLOW);
 }
 
 export function diffPaths(diff: string): string[] | null {
