@@ -52,3 +52,17 @@ function autoNote(input: RouteNoteInput): string {
   const cap = capped ? `, capped at ${titleOf(input.preset ?? "")}` : "";
   return `${title}: Stage 1 rated it ${titleOf(stage1.preset)}${cap}.`;
 }
+
+/** Formats the source-order clause for a route reason / reply footer (S90-06). */
+export function sourceRouteReason(input: {
+  pickedSource: string;
+  skippedSources?: readonly string[] | undefined;
+  allExhausted?: boolean | undefined;
+}): string {
+  if (input.allExhausted) return "all sources exhausted";
+  const skipped = (input.skippedSources ?? []).filter(Boolean);
+  if (skipped.length > 0) {
+    return `${skipped.join(", ")} exhausted, next ${input.pickedSource}`;
+  }
+  return `source ${input.pickedSource}`;
+}

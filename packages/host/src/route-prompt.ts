@@ -16,7 +16,7 @@ import {
   computePromptComplexity,
 } from "./benchmark-ladder.js";
 import { aaScoreOf, aaScoresFor } from "./aa-order.js";
-import { routeNote } from "./route-note.js";
+import { routeNote, sourceRouteReason } from "./route-note.js";
 import { orderSources, parseSourceOrder, sourceOf, type SourceId } from "./route-source.js";
 import { DIFFICULTY_FOR_TIER, snapTier, type Tier } from "./tier-shift.js";
 import {
@@ -459,8 +459,12 @@ export function routePrompt(opts: {
       skipped: null,
     });
     const agentNote = named ? "" : agentNoteFor(opts.previousLeg, pick.leg);
-    const skipNote = skippedSources.length
-      ? ` · ${skippedSources.join(", ")} exhausted, next ${sourceOf(pick)}`
+    const skipNote = effectiveOrder
+      ? ` · ${sourceRouteReason({
+          pickedSource: sourceOf(pick),
+          skippedSources,
+          allExhausted: pick.remainingPct <= 0,
+        })}`
       : "";
     const note = `${baseNote} · ${rungNote} · AA ${aaClass.category} (${picked.score}%)${agentNote}${skipNote}`;
     // The full ladder, funded or not, so a suggested rung that is held or out of quota can be named.
@@ -604,8 +608,12 @@ export function routePrompt(opts: {
       });
   const withAa =
     aaBestScore != null ? `${baseNote} · AA ${aaClass.category} (${aaBestScore}%)` : baseNote;
-  const fallbackSkipNote = fallbackSkipped.length
-    ? ` · ${fallbackSkipped.join(", ")} exhausted, next ${sourceOf(pick)}`
+  const fallbackSkipNote = hasFallbackOrder
+    ? ` · ${sourceRouteReason({
+        pickedSource: sourceOf(pick),
+        skippedSources: fallbackSkipped,
+        allExhausted: pick.remainingPct <= 0,
+      })}`
     : "";
   const note =
     (preset !== wantedPreset

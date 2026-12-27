@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { routeNote, sourceRouteReason } from "./route-note.js";
 import { routePrompt, type QuotaInput } from "./route-prompt.js";
 import { sourceOf } from "./route-source.js";
 
@@ -80,5 +81,32 @@ describe("routePrompt source order (S90-03)", () => {
     expect(sourceOf(res.pick)).toBe("leg:claude");
     expect(res.skippedSources).toEqual(["vendor:google"]);
     expect(res.note).toContain("vendor:google exhausted, next leg:claude");
+  });
+});
+
+describe("sourceRouteReason (S90-06)", () => {
+  it("formats direct source, single fall-through, multiple fall-throughs, and all-exhausted reasons", () => {
+    expect(sourceRouteReason({ pickedSource: "vendor:google" })).toBe("source vendor:google");
+    expect(
+      sourceRouteReason({ pickedSource: "leg:claude", skippedSources: ["vendor:google"] }),
+    ).toBe("vendor:google exhausted, next leg:claude");
+    expect(
+      sourceRouteReason({
+        pickedSource: "leg:ollama",
+        skippedSources: ["vendor:google", "leg:claude"],
+      }),
+    ).toBe("vendor:google, leg:claude exhausted, next leg:ollama");
+    expect(sourceRouteReason({ pickedSource: "leg:ollama", allExhausted: true })).toBe(
+      "all sources exhausted",
+    );
+    expect(
+      routeNote({
+        mode: "auto",
+        named: "savings",
+        preset: "savings",
+        stage1: null,
+        pickLabel: "Gemini Lite",
+      }),
+    ).toContain("Savings preset");
   });
 });
