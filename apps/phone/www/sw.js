@@ -1,5 +1,5 @@
 /** Shell cache plus notification taps that open the approval sheet. */
-const CACHE = "iris-shell-v375";
+const CACHE = "iris-shell-v376";
 const ASSETS = [
   "./",
   "./index.html",
@@ -175,6 +175,7 @@ const ASSETS = [
   "./ladder-routing-chart.js",
   "./composer-keys.js",
   "./routing-tiers-model.js",
+  "./routing-source-order-model.js",
   "./ladder-access.js",
   "./slash-preview.js",
   "./branch-chat.js",

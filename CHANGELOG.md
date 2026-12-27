@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+* **order:** manual routing source order (`S90-01`–`S90-15`) — `route-source.ts`, fail-closed `legOrder` prefs with reset, tier-ceiling + source-order routing, exhausted-source skip & reason formatting, Routing menu arrow/drag list with live per-tier preview & a11y, ladder **My order** mode, conditional wording, and PNG export.
+
 ## [1.8.1](https://github.com/edwardlthompson/iris/compare/v1.8.0...v1.8.1) (2026-12-27)
 
 
