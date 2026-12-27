@@ -111,7 +111,11 @@ function wirePageControls() {
     const btn = e.target?.closest?.("#lpSavePng");
     if (!btn || !lastPlan) return;
     const SCALE = 2.4;
-    const layout = routingPngLayout(lastPlan, { frontierOnly });
+    const layout = routingPngLayout(lastPlan, {
+      frontierOnly,
+      myOrder,
+      legOrder: readSavedLegOrder(),
+    });
     const canvas = document.createElement("canvas");
     canvas.width = Math.round(layout.width * SCALE);
     canvas.height = Math.round(layout.height * SCALE);

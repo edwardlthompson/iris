@@ -234,10 +234,13 @@ ${ROUTING_ROW_CSS}
  * legend and a coloured dot per row. Untested models are always left out, so the export only lists scored models.
  * Returns the size and the rows, so the caller can size its canvas before drawing.
  */
-export function routingPngLayout(plan, { width = 1600, frontierOnly = false } = {}) {
-  const rows = routingFlatRows(plan, { scoredOnly: true, frontierOnly });
+export function routingPngLayout(
+  plan,
+  { width = 1600, frontierOnly = false, myOrder = false, legOrder } = {},
+) {
+  const rows = routingFlatRows(plan, { scoredOnly: true, frontierOnly, myOrder, legOrder });
   const height = 150 + rows.length * 32 + 30;
-  return { width, height, rows, frontierOnly };
+  return { width, height, rows, frontierOnly, myOrder };
 }
 
 /**
@@ -308,7 +311,8 @@ export function drawRoutingPng(ctx, layout) {
     ctx.fillText(String(r.label).slice(0, 46), 90, y + 19);
     ctx.fillStyle = "#9aa0a6";
     ctx.font = `12px ${FONT}`;
-    ctx.fillText(String(r.leg).slice(0, 22), 390, y + 19);
+    const legText = r.sourceLabel ? `${r.sourceLabel} · ${r.leg}` : String(r.leg);
+    ctx.fillText(legText.slice(0, 28), 390, y + 19);
     ctx.fillStyle = "rgba(128,128,128,0.25)";
     ctx.fillRect(BAR_X, y + 10, BAR_W, 8);
     ctx.fillStyle = TIER_COLOUR[r.tier] ?? "#4caf50";

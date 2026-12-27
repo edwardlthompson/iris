@@ -3,7 +3,12 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { ladderPlanView, orderedTierRows } from "../www/ladder-plan-model.js";
-import { drawRoutingPng, routingChartHtml, routingFlatRows } from "../www/ladder-routing-chart.js";
+import {
+  drawRoutingPng,
+  routingChartHtml,
+  routingFlatRows,
+  routingPngLayout,
+} from "../www/ladder-routing-chart.js";
 import {
   DEFAULT_SOURCE_ORDER,
   cleanSourceOrder,
@@ -156,5 +161,31 @@ describe("Four mode-conditional strings (S90-11)", () => {
     texts.length = 0;
     drawRoutingPng(ctx, { width: 1600, height: 300, rows: [], myOrder: false });
     expect(texts.join(" ")).toContain("stage 1 picks per prompt");
+  });
+});
+
+describe("PNG export follows active mode (S90-12)", () => {
+  it("matches source order in routingPngLayout when myOrder is enabled and keeps score order otherwise", () => {
+    const plan = {
+      aaAvailable: true,
+      tiers: [
+        {
+          tier: "savings",
+          models: [
+            { id: "claude:haiku-5.5", label: "Haiku 5.5", leg: "claude", tier: "savings", aaScore: 55 },
+            { id: "pool:venice/gemini-lite", label: "Gemini Lite", leg: "pool", tier: "savings", aaScore: 32 },
+          ],
+        },
+      ],
+      complications: [],
+    };
+    const byOrder = routingPngLayout(plan, {
+      myOrder: true,
+      legOrder: ["vendor:google", "leg:claude"],
+    });
+    expect(byOrder.myOrder).toBe(true);
+    expect(byOrder.rows.map((r) => r.label)).toEqual(["Gemini Lite", "Haiku 5.5"]);
+    const byScore = routingPngLayout(plan, { myOrder: false });
+    expect(byScore.rows.map((r) => r.label)).toEqual(["Haiku 5.5", "Gemini Lite"]);
   });
 });
