@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { isProviderExhausted } from "./bot-provider-holds.js";
 import { appendBotThread, formatRecentBotThread } from "./bot-threads.js";
@@ -115,10 +116,8 @@ describe("bot-router & amnesia regression suite", () => {
   });
 
   it("wires PM pool-first ordering, skipRepoContext: free, non-free/non-PM coding shaping, balanced floor, Thunderbird guard, and CLI bridges in bot-run.ts", () => {
-    const src = readFileSync(join(process.cwd(), "src", "bot-run.ts"), "utf8").replace(
-      /\r\n/g,
-      "\n",
-    );
+    const here = dirname(fileURLToPath(import.meta.url));
+    const src = readFileSync(join(here, "bot-run.ts"), "utf8").replace(/\r\n/g, "\n");
     expect(src).toContain(
       'const shapeAsCoding = Boolean(coding) && bot.mode !== "chat" && !isPmBot && !free;',
     );
@@ -131,7 +130,7 @@ describe("bot-router & amnesia regression suite", () => {
     expect(src).toContain("recordPoolSessionEntries(`bot:${bot.id}`");
     expect(src).toContain("const wantsThunderbirdSnapshot =");
     expect(src).toContain("ledger-cli.js");
-    const ledgerCli = readFileSync(join(process.cwd(), "src", "ledger-cli.ts"), "utf8");
+    const ledgerCli = readFileSync(join(here, "ledger-cli.ts"), "utf8");
     expect(ledgerCli).toContain("ledger_list");
     expect(ledgerCli).toContain("delegate_now");
   });
