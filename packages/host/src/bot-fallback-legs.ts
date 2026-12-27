@@ -1,6 +1,7 @@
 import { CLI_IDLE_TIMEOUT_MS, runCliLegTurn } from "./cli-leg-run.js";
 import type { CliLegId } from "./cli-leg-specs.js";
 import { isProviderHeld, noteProviderExhausted } from "./bot-provider-holds.js";
+import { ensureLlamacppReady } from "./llamacpp-ensure.js";
 import { isEmbeddingOnlyModelName, ollamaBaseUrl } from "./local-model-ref.js";
 import { resolveDynamicLocalBudget } from "./local-hardware-budget.js";
 import { quotaNoticeIn } from "./quota-hold.js";
@@ -151,6 +152,52 @@ export async function askOllamaDirect(opts: {
     ).trim();
     if (!text) return { ok: false, error: "Ollama returned an empty reply" };
     return { ok: true, text, model: `ollama:${model}` };
+  } catch (err) {
+    return { ok: false, error: (err instanceof Error ? err.message : String(err)).slice(0, 200) };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Asks the local supervised llama.cpp server (`Muse Glimmer 1.5`) via OpenAI-compatible `/v1/chat/completions`. */
+export async function askLlamacppDirect(opts: {
+  prompt: string;
+  timeoutMs?: number;
+  maxTokens?: number;
+  fetchImpl?: typeof fetch;
+}): Promise<FallbackReply> {
+  const fetchImpl = opts.fetchImpl ?? fetch;
+  const ready = await ensureLlamacppReady({ fetchFn: fetchImpl });
+  if (!ready.ok) return { ok: false, error: ready.reason };
+  const ctrl = new AbortController();
+  const timer = setTimeout(
+    () => ctrl.abort(),
+    Math.min(opts.timeoutMs ?? OLLAMA_TIMEOUT_MS, OLLAMA_TIMEOUT_MS),
+  );
+  try {
+    const res = await fetchImpl(`${ready.baseUrl}/v1/chat/completions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: ctrl.signal,
+      body: JSON.stringify({
+        model: ready.modelId,
+        stream: false,
+        max_tokens: opts.maxTokens ?? 1500,
+        temperature: 0.2,
+        messages: [
+          { role: "system", content: "You are Iris. Answer concisely and accurately." },
+          { role: "user", content: opts.prompt },
+        ],
+      }),
+    });
+    if (!res.ok) return { ok: false, error: `llama.cpp HTTP ${res.status}` };
+    const json = (await res.json()) as {
+      choices?: Array<{ message?: { content?: string; reasoning_content?: string } }>;
+    };
+    const msg = json.choices?.[0]?.message;
+    const text = (msg?.content?.trim() || msg?.reasoning_content?.trim() || "").trim();
+    if (!text) return { ok: false, error: "llama.cpp returned an empty reply" };
+    return { ok: true, text, model: `llamacpp:${ready.modelId}` };
   } catch (err) {
     return { ok: false, error: (err instanceof Error ? err.message : String(err)).slice(0, 200) };
   } finally {

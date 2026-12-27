@@ -4952,7 +4952,7 @@ export function createControlHandler(deps: ControlDeps) {
               sent = true;
               break;
             }
-            if (leg === "pool" || leg === "ollama") {
+            if (leg === "pool" || leg === "ollama" || leg === "llamacpp") {
               const prefsNow = await readPrefs(files.prefs);
               const approval = parseApprovalLevel(prefsNow.approval) ?? DEFAULT_APPROVAL_LEVEL;
               const turbo = !prepared.readOnly && (prepared.useSandbox || approval === "turbo");

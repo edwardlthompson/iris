@@ -4,7 +4,7 @@
  * streaming, local-profile guards, adversary selection, and subagents.
  */
 
-export type LocalProviderKind = "ollama" | "lmstudio" | "litellm";
+export type LocalProviderKind = "ollama" | "lmstudio" | "llamacpp" | "litellm";
 
 export type ParsedModelRef = {
   provider: LocalProviderKind;
@@ -38,12 +38,12 @@ export function parseModelRef(modelId: string | undefined | null): ParsedModelRe
 
   let s = original;
   // Unwrap `pool:` only when it wraps a local provider prefix (e.g. `pool:ollama/qwen3.5:27b`).
-  if (/^pool:(?:ollama|lmstudio|local)[:/]/i.test(s)) {
+  if (/^pool:(?:ollama|lmstudio|llamacpp|local)[:/]/i.test(s)) {
     s = s.slice(5);
   }
   if (/^local[:/]/i.test(s)) {
     const rest = s.slice(6).trim();
-    if (/^(?:ollama|lmstudio)[:/]/i.test(rest)) {
+    if (/^(?:ollama|lmstudio|llamacpp)[:/]/i.test(rest)) {
       s = rest;
     } else {
       return {
@@ -54,6 +54,16 @@ export function parseModelRef(modelId: string | undefined | null): ParsedModelRe
         supportsCacheControl: false,
       };
     }
+  }
+  if (/^llamacpp[:/]/i.test(s)) {
+    const rest = s.slice(9).trim();
+    return {
+      provider: "llamacpp",
+      rawModel: rest,
+      canonical: `llamacpp:${rest}`,
+      isLocal: true,
+      supportsCacheControl: false,
+    };
   }
   if (/^ollama[:/]/i.test(s)) {
     const rest = s.slice(7).trim();
@@ -97,8 +107,20 @@ export function isLmStudioModelId(modelId: string | undefined | null): boolean {
   return parseModelRef(modelId).provider === "lmstudio";
 }
 
+export function isLlamacppModelId(modelId: string | undefined | null): boolean {
+  return parseModelRef(modelId).provider === "llamacpp";
+}
+
 export function canonicalLocalModelId(modelId: string | undefined | null): string {
   return parseModelRef(modelId).canonical;
+}
+
+/** Normalized llama.cpp server base URL honoring `IRIS_LLAMACPP_URL` / `LLAMACPP_URL`. */
+export function llamacppBaseUrl(env: NodeJS.ProcessEnv = process.env): string {
+  const raw = (env.IRIS_LLAMACPP_URL || env.LLAMACPP_URL || "").trim();
+  if (!raw) return "http://127.0.0.1:8080";
+  const withScheme = /^https?:\/\//i.test(raw) ? raw : `http://${raw}`;
+  return withScheme.replace("://0.0.0.0", "://127.0.0.1").replace(/\/+$/, "");
 }
 
 /** Normalized Ollama base URL honoring `OLLAMA_HOST` (including scheme-less `host:port`). */

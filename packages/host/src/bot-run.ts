@@ -37,7 +37,7 @@ import {
   runPoolTurn,
 } from "./pool-runtime.js";
 import { askVeniceDirect } from "./venice-direct.js";
-import { askCliLegs, askOllamaDirect } from "./bot-fallback-legs.js";
+import { askCliLegs, askLlamacppDirect, askOllamaDirect } from "./bot-fallback-legs.js";
 import { discoverLocalModels } from "./ollama-native.js";
 import { isLocalModelId } from "./local-model-ref.js";
 import { explicitLockPath } from "./workspace-lock.js";
@@ -805,6 +805,19 @@ async function runBotTurnOnce(
     );
   }
   failures.push(`Ollama: ${local.error}`);
+  const llamacppLeft = timeLeft();
+  const llamacppReply = await askLlamacppDirect({
+    prompt: promptText,
+    ...(llamacppLeft === undefined ? {} : { timeoutMs: Math.max(1, llamacppLeft) }),
+  });
+  if (llamacppReply.ok) {
+    return fallbackReply(
+      llamacppReply.text,
+      llamacppReply.model,
+      `Pool failed (${lastErr || "none"}), llama.cpp answered.`,
+    );
+  }
+  failures.push(`llama.cpp: ${llamacppReply.error}`);
   return {
     ok: false,
     error: `${lastErr || "all candidate models failed"}. ${failures.join(". ")}`,

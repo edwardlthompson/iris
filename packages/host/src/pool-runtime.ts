@@ -42,7 +42,13 @@ import {
   shouldThinkForLocalTurn,
   type DynamicLocalBudget,
 } from "./local-hardware-budget.js";
-import { lmStudioBaseUrl, ollamaBaseUrl, parseModelRef } from "./local-model-ref.js";
+import { ensureLlamacppReady } from "./llamacpp-ensure.js";
+import {
+  llamacppBaseUrl,
+  lmStudioBaseUrl,
+  ollamaBaseUrl,
+  parseModelRef,
+} from "./local-model-ref.js";
 import { buildCompactLocalSystemPrompt } from "./pool-local-prompt.js";
 import {
   FILE_MUTATING_TOOLS,
@@ -811,11 +817,25 @@ export async function runPoolTurn(
 }> {
   const modelRef = parseModelRef(modelId);
   const isOllama = modelRef.provider === "ollama";
+  const isLlamacpp = modelRef.provider === "llamacpp";
   const isLocal = modelRef.isLocal;
+  let llamacppUrl = llamacppBaseUrl();
+  if (isLlamacpp && !process.env.VITEST) {
+    const ready = await ensureLlamacppReady();
+    if (!ready.ok) {
+      throw new Error(`llama.cpp unavailable: ${ready.reason}`);
+    }
+    llamacppUrl = ready.baseUrl;
+  }
   const cfg = isLocal
     ? {
         enabled: true,
-        proxyUrl: modelRef.provider === "lmstudio" ? lmStudioBaseUrl() : ollamaBaseUrl(),
+        proxyUrl:
+          modelRef.provider === "lmstudio"
+            ? lmStudioBaseUrl()
+            : isLlamacpp
+              ? llamacppUrl
+              : ollamaBaseUrl(),
         monthlyCapUsd: 0,
       }
     : readPoolConfig();

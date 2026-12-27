@@ -14,6 +14,7 @@ import { probePoolStatus } from "./pool-runtime.js";
 vi.mock("./bot-fallback-legs.js", () => ({
   askCliLegs: vi.fn(async () => ({ ok: false, error: "fallbacks are off in tests" })),
   askOllamaDirect: vi.fn(async () => ({ ok: false, error: "fallbacks are off in tests" })),
+  askLlamacppDirect: vi.fn(async () => ({ ok: false, error: "fallbacks are off in tests" })),
 }));
 
 // The router's first pick is replaced, so each test decides it. The candidate filters (failures) are the real ones.
