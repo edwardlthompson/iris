@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 8 · LOCAL 8 · CLOUD 0 · AUTO 0 · HUMAN 2 · ADB 5 · **15 open**
+**Remaining:** AGENT 7 · LOCAL 7 · CLOUD 0 · AUTO 0 · HUMAN 2 · ADB 5 · **14 open**
 <!-- /remaining-tally -->
 
 **Sprint state:** [`docs/STATE.md`](docs/STATE.md) · **Decisions:** [`docs/DECISIONS.md`](docs/DECISIONS.md) · **Finished work:** [COMPLETED_TASKS.md](COMPLETED_TASKS.md) · **Product index:** [docs/PRODUCT_WORK_ORDER.md](docs/PRODUCT_WORK_ORDER.md)
@@ -70,7 +70,7 @@ Bot parity plan: [docs/specs/bot-parity-plan.md](docs/specs/bot-parity-plan.md).
 - ✅ [AGENT][LOCAL] **S92-02** (brief S91-02) Supervise `llama-server`: locate, spawn, health, stop — scope: packages/host/src/llamacpp-server.ts
 - ✅ [AGENT][LOCAL] **S92-03** (brief S91-03) Canonical launch flags, context pref, port pref — scope: packages/host/src/llamacpp-flags.ts
 - ✅ [AGENT][LOCAL] **S92-04** (brief S91-04) VRAM guard and ComfyUI contention — scope: packages/host/src/llamacpp-vram-guard.ts
-- 🔲 [AGENT][LOCAL] **S92-05** (brief S91-05) Catalog entry for Muse Glimmer 1.5, pinned and checksummed — scope: packages/host/src/llamacpp-catalog.ts
+- ✅ [AGENT][LOCAL] **S92-05** (brief S91-05) Catalog entry for Muse Glimmer 1.5, pinned and checksummed — scope: packages/host/src/llamacpp-catalog.ts
 - 🔲 [AGENT][LOCAL] **S92-06** (brief S91-06) Download, verify, install and select — scope: packages/host/src/llamacpp-install.ts
 - 🔲 [AGENT][LOCAL] **S92-07** (brief S91-07) Remove Qwen from catalog, free tier and disk (depends on S92-10 passing) — scope: packages/host/src/local-llm-catalog.ts
 - 🔲 [AGENT][LOCAL] **S92-08** (brief S91-08) Leg health and failure reasons in the UI — scope: apps/phone/www/llamacpp-health-model.js
