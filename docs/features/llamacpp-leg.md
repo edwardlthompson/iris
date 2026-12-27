@@ -10,7 +10,7 @@
 - ✅ VRAM guard reuses `image-hardware.ts` probe; refuses spawn below `20 GB` free with `ComfyUI is holding VRAM (<x> GB free, 20 needed)` and `stop_comfyui` action.
 - ✅ Pinned catalog entry for `muse-glimmer-1.5-30b` (`Q4_K_M`, Apache 2.0, `bartowski/Muse-Glimmer-1.5-30B-GGUF` sha256 verified, fallback `AtomicChat`).
 - ✅ Resumable download with SHA-256 verification, delete-on-mismatch, move into `~/.iris/models/llamacpp/`, single-model selection.
-- 🔲 UI health states (`ready`, `loading`, `stopped`, `no_binary`, `low_vram`, `model_missing`, `failed`) with reason + action; failed legs dimmed, never hidden.
+- ✅ UI health states (`ready`, `loading`, `stopped`, `no_binary`, `low_vram`, `model_missing`, `failed`) with reason + action; failed legs dimmed, never hidden.
 - 🔲 Frontier view shows `"ready now"` while ready and `"not routed"` when not; routing source id `leg:llamacpp` wired.
 - 🔲 Migration on this PC (`S92-10` / brief `S91-10`): binary version logged, Glimmer downloaded + verified, `/health` 200, two smoke prompts with timings recorded below.
 - 🔲 Qwen removal (`S92-07` / brief `S91-07`): only runs **after** `S92-10` passes; `ladder-snapshot.json` and `venice-models.json` untouched.
@@ -52,7 +52,7 @@
 - ✅ `S92-04` VRAM guard
 - ✅ `S92-05` catalog entry
 - ✅ `S92-06` download & install
-- 🔲 `S92-08` UI health states
+- ✅ `S92-08` UI health states
 - 🔲 `S92-09` labels & frontier view
 - 🔲 `S92-10` PC migration + smoke prompt (requires `llama-server.exe` on this PC)
 - 🔲 `S92-07` remove Qwen (blocked on `S92-10` passing)
