@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const readme = await readFile(join(root, "README.md"), "utf8");
+const statusDoc = await readFile(join(root, "docs/STATUS.md"), "utf8");
 
 test("the README does not mention Tailscale, which is no longer a route", () => {
   assert.doesNotMatch(readme, /tailscale/i);
@@ -32,12 +33,12 @@ test("every local link in the README points at a file in the repo", async () => 
   assert.deepEqual(missing, []);
 });
 
-test("the README sets out each claim with its status and where it is checked", () => {
-  assert.match(readme, /^\| Claim\s*\| Status\s*\| Checked by\s*\|$/m);
+test("docs/STATUS.md sets out each claim with its status and where it is checked", () => {
+  assert.match(statusDoc, /^\| Claim\s*\| Status\s*\| Checked by\s*\|$/m);
 });
 
 test("every file the claims table names exists", async () => {
-  const lines = readme.split("\n");
+  const lines = statusDoc.split("\n");
   const header = lines.findIndex((line) => /^\| Claim\s*\|/.test(line));
   assert.notEqual(header, -1);
   const named = new Set();
@@ -71,7 +72,7 @@ function claimRows(text) {
 
 test("a claim that names an open check cites a feature doc with an open 🔲 item", async () => {
   const mismatches = [];
-  for (const cells of claimRows(readme)) {
+  for (const cells of claimRows(statusDoc)) {
     const [, , status, checkedBy] = cells;
     const doc = /\]\(([^)]+\.md)\)/.exec(checkedBy);
     if (!doc) continue;
@@ -84,7 +85,7 @@ test("a claim that names an open check cites a feature doc with an open 🔲 ite
 });
 
 test("every claim status starts with Built or Not wired", () => {
-  const bad = claimRows(readme)
+  const bad = claimRows(statusDoc)
     .map((cells) => cells[2])
     .filter((status) => !/^(Built|Not wired)\b/.test(status));
   assert.deepEqual(bad, []);
