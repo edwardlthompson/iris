@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 * **order:** manual routing source order (`S90-01`–`S90-15`) — `route-source.ts`, fail-closed `legOrder` prefs with reset, tier-ceiling + source-order routing, exhausted-source skip & reason formatting, Routing menu arrow/drag list with live per-tier preview & a11y, ladder **My order** mode, conditional wording, and PNG export.
+* **llamacpp:** local `llama.cpp` leg (`S92-01`–`S92-06`, `S92-08`, `S92-09`, `S92-11` / brief `S91-*`) — capability profile, `llama-server` supervisor, canonical launch flags (`-fa --jinja -ngl 99`, `q8_0` KV cache), 20 GB ComfyUI VRAM guard, pinned SHA-256 **Muse Glimmer 1.5 30B** (`Q4_K_M`) catalog entry, resumable installer with single-model selection, 7-state health UI, and `leg:llamacpp` frontier labels. PC migration (`S92-10`) and Qwen removal (`S92-07`) wait on `llama-server.exe` installation.
 
 ## [1.8.1](https://github.com/edwardlthompson/iris/compare/v1.8.0...v1.8.1) (2026-12-27)
 

@@ -56,13 +56,13 @@
 - ✅ `S92-09` labels & frontier view
 - 🔲 `S92-10` PC migration + smoke prompt (requires `llama-server.exe` on this PC)
 - 🔲 `S92-07` remove Qwen (blocked on `S92-10` passing)
-- 🔲 `S92-11` docs, README, CHANGELOG, version
+- ✅ `S92-11` docs, README, CHANGELOG, version
 - 🔲 `S92-A1`–`S92-A3` ADB device checks
 - 🔲 `S92-H1` confirm quant and whether to keep Ollama leg (default: Q4_K_M, keep Ollama leg)
 
 ## Migration measurements (S92-10)
 
-_Pending `llama-server.exe` installation on this PC._
+_STOPPED (Section 9 stop condition #1, 2026-12-27): `llama-server.exe` is not installed on this PC (only DaVinci Resolve's `llama.dll` exists; `PATH` and `%LOCALAPPDATA%\llama.cpp\` have no `llama-server`). Live GPU readout: `NVIDIA GeForce RTX 4090, 24564 MiB total, 19745 MiB free (19.28 GB), 4398 MiB used`. Existing Ollama model `hf.co/unsloth/Qwen3.6-27B-GGUF:IQ4_XS` (16 GB) was left **untouched** per Section 1. Install `llama-server.exe` (e.g. `winget install ggml.llamacpp` or place the release binary in `%LOCALAPPDATA%\llama.cpp\`), ensure ≥20 GB free VRAM, then resume `S92-10` → `S92-07`._
 
 ## Notes
 
