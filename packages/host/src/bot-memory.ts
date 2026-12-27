@@ -39,12 +39,126 @@ function newestLines(text: string, max: number): string {
   return firstBreak === -1 ? tail : tail.slice(firstBreak + 1);
 }
 
-/** This bot's own notes, newest last, as far as the prompt reads them. Empty when it has none. */
-export function readBotMemory(botId: string): string {
+const DAY_MS = 86_400_000;
+const HOT_DAYS = 7;
+const WARM_DAYS = 30;
+const WARM_LINE_MAX = 280;
+const COLD_LINE_MAX = 140;
+const FILLER_START =
+  /^(?:sure[,!.]?|certainly[,!.]?|of course[,!.]?|happy to help[,!.]?|let me|i(?:'ll| will) now|here(?:'s| is) (?:a|an|the)|hope this helps|please let me know|feel free to)\b/i;
+const FACT_SIGNAL =
+  /\b(?:decided|decision|pinned|fixed|resolved|prefers?|requires?|always|never|must|stopped|dropped|removed|added|updated|installed|verified|sha256|commit|branch|port|error|failed|passed|usd|gb|mb|ms|tok\/s)\b|[0-9]{2,}|https?:\/\/|`[^`]+`|->|=>|[A-Z]{2,}-[0-9]+/i;
+
+export type MemoryDecayTier = "hot" | "warm" | "cold";
+
+/** Classifies a memory entry timestamp into hot (<7d), warm (7-30d), or cold (>30d). */
+export function memoryDecayTier(timestampMs: number | null, now = Date.now()): MemoryDecayTier {
+  if (timestampMs === null || !Number.isFinite(timestampMs)) return "warm";
+  const ageDays = Math.max(0, (now - timestampMs) / DAY_MS);
+  if (ageDays < HOT_DAYS) return "hot";
+  if (ageDays <= WARM_DAYS) return "warm";
+  return "cold";
+}
+
+function parseLineTimestamp(line: string): number | null {
+  const m = /^- \[(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2}))?\]/.exec(line);
+  if (!m?.[1]) return null;
+  const iso = m[2] ? `${m[1]}T${m[2]}:00Z` : `${m[1]}T00:00:00Z`;
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+/**
+ * Extractive fact compression (ai-memory MIT pattern, S93-10 / brief S92-10):
+ * drops filler prose and retains fact-bearing sentences (numbers, decisions, paths, IDs).
+ */
+export function extractKeyFacts(text: string, maxChars: number): string {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (clean.length <= maxChars) return clean;
+  const sentences = clean
+    .split(/(?<=[.!?])\s+|\s*;\s*/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const scored = sentences.map((sentence, idx) => {
+    let score = 0;
+    if (FILLER_START.test(sentence)) score -= 3;
+    const isFact = FACT_SIGNAL.test(sentence) || /\d/.test(sentence);
+    if (FACT_SIGNAL.test(sentence)) score += 4;
+    if (/\d/.test(sentence)) score += 2;
+    if (isFact && sentence.length <= 160) score += 1;
+    return { sentence, idx, score, isFact };
+  });
+  const candidates = scored.some((x) => x.isFact) ? scored.filter((x) => x.isFact) : scored;
+  const kept = [...candidates]
+    .sort((a, b) => b.score - a.score || a.idx - b.idx)
+    .reduce<typeof scored>((acc, item) => {
+      const used = acc.reduce((sum, x) => sum + x.sentence.length + 1, 0);
+      if (used + item.sentence.length <= maxChars || acc.length === 0) acc.push(item);
+      return acc;
+    }, [])
+    .sort((a, b) => a.idx - b.idx)
+    .map((x) => x.sentence)
+    .join(" ");
+  if (kept.length <= maxChars) return kept;
+  return `${kept.slice(0, Math.max(0, maxChars - 1)).trimEnd()}…`;
+}
+
+function compressMemoryLine(line: string, targetBodyChars: number): string {
+  const prefixMatch = /^(- \[[^\]]+\](?:\s*\([^)]+\))?\s*)/.exec(line);
+  const prefix = prefixMatch?.[1] ?? "";
+  const body = line.slice(prefix.length);
+  if (body.length <= targetBodyChars) return line;
+  return `${prefix}${extractKeyFacts(body, targetBodyChars)}`;
+}
+
+/**
+ * Applies per-tier decay and extractive compression so old notes compress instead of disappearing,
+ * recent (hot) notes survive whole, and the final prompt memory never exceeds `maxChars`.
+ */
+export function compressMemoryByDecay(
+  text: string,
+  maxChars = PROMPT_LIMIT,
+  now = Date.now(),
+): string {
+  const lines = text
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length === 0) return "";
+  const entries = lines.map((line) => ({
+    line,
+    tier: memoryDecayTier(parseLineTimestamp(line), now),
+  }));
+  const joinAll = () => entries.map((e) => e.line).join("\n");
+  if (joinAll().length <= maxChars) return joinAll();
+
+  for (const entry of entries) {
+    if (entry.tier === "cold") entry.line = compressMemoryLine(entry.line, COLD_LINE_MAX);
+  }
+  if (joinAll().length <= maxChars) return joinAll();
+
+  for (const entry of entries) {
+    if (entry.tier === "warm") entry.line = compressMemoryLine(entry.line, WARM_LINE_MAX);
+  }
+  if (joinAll().length <= maxChars) return joinAll();
+
+  for (const entry of entries) {
+    if (entry.tier === "cold") entry.line = compressMemoryLine(entry.line, 80);
+  }
+  const out = joinAll();
+  return out.length <= maxChars ? out : newestLines(out, maxChars);
+}
+
+/** This bot's own notes, newest last, compressed by age tier so the prompt stays under its cap. */
+export function readBotMemory(botId: string, opts?: { maxChars?: number; now?: number }): string {
   const file = botMemoryPath(botId);
   if (!existsSync(file)) return "";
   try {
-    return newestLines(readFileSync(file, "utf8").trim(), PROMPT_LIMIT);
+    return compressMemoryByDecay(
+      readFileSync(file, "utf8").trim(),
+      opts?.maxChars ?? PROMPT_LIMIT,
+      opts?.now ?? Date.now(),
+    );
   } catch {
     return "";
   }
@@ -76,10 +190,10 @@ export function recordBotTurnMemory(
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 2_000);
-  const replyClean = String(turn.reply || "")
+  const rawReply = String(turn.reply || "")
     .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 6_000);
+    .trim();
+  const replyClean = rawReply.length <= 6_000 ? rawReply : extractKeyFacts(rawReply, 6_000);
   if (!promptClean && !replyClean) return;
   const stamp = new Date(turn.at ?? Date.now()).toISOString().slice(0, 16).replace("T", " ");
   const modelTag = turn.model ? ` (${turn.model})` : "";
