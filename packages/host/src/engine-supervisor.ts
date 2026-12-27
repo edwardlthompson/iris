@@ -1,0 +1,143 @@
+/**
+ * Multi-engine supervision state machine and GPU monitor read (S93-04 / brief S92-04).
+ * Pattern adapted from benji0383/LLM-Manager (MIT, commit a536608d4c1564c03c3cf524dd7db07fac6acc70; see NOTICE).
+ */
+import { probeHardware } from "./image-hardware.js";
+import type { createLlamacppSupervisor } from "./llamacpp-server.js";
+
+export type EngineState = "stopped" | "loading" | "ready" | "failed";
+
+export type GpuMonitorReading = {
+  name: string | null;
+  totalMb: number | null;
+  usedMb: number | null;
+  freeMb: number | null;
+};
+
+export type EngineSnapshot = {
+  id: string;
+  label: string;
+  state: EngineState;
+  reason: string | null;
+  updatedAt: number;
+};
+
+export type EngineStartOutcome = { ok: true } | { ok: false; reason: string };
+
+export interface EngineAdapter {
+  id: string;
+  label: string;
+  start(): Promise<EngineStartOutcome>;
+  stop(): Promise<boolean>;
+}
+
+export type MultiEngineSupervisorOpts = {
+  readGpu?: () => Promise<GpuMonitorReading>;
+  now?: () => number;
+};
+
+async function defaultReadGpu(): Promise<GpuMonitorReading> {
+  const hw = await probeHardware();
+  const totalMb = hw.gpu?.vramTotalMb ?? null;
+  const freeMb = hw.gpu?.vramFreeMb ?? null;
+  const usedMb = totalMb !== null && freeMb !== null ? Math.max(0, totalMb - freeMb) : null;
+  return { name: hw.gpu?.name ?? null, totalMb, usedMb, freeMb };
+}
+
+/**
+ * Supervises multiple inference engines independently using the common four-state lifecycle:
+ * stopped -> loading -> ready | failed. A failure or throw on one engine never blocks another.
+ */
+export function createMultiEngineSupervisor(
+  adapters: readonly EngineAdapter[],
+  opts: MultiEngineSupervisorOpts = {},
+) {
+  const now = opts.now ?? Date.now;
+  const readGpuFn = opts.readGpu ?? defaultReadGpu;
+  const registry = new Map<string, EngineAdapter>();
+  const states = new Map<string, EngineSnapshot>();
+
+  for (const adapter of adapters) {
+    registry.set(adapter.id, adapter);
+    states.set(adapter.id, {
+      id: adapter.id,
+      label: adapter.label,
+      state: "stopped",
+      reason: null,
+      updatedAt: now(),
+    });
+  }
+
+  function setSnapshot(id: string, state: EngineState, reason: string | null): EngineSnapshot {
+    const adapter = registry.get(id)!;
+    const snap: EngineSnapshot = { id, label: adapter.label, state, reason, updatedAt: now() };
+    states.set(id, snap);
+    return snap;
+  }
+
+  return {
+    status(id: string): EngineSnapshot | null {
+      return states.get(id) ?? null;
+    },
+
+    statusAll(): EngineSnapshot[] {
+      return [...states.values()];
+    },
+
+    async readGpu(): Promise<GpuMonitorReading> {
+      return readGpuFn();
+    },
+
+    async start(id: string): Promise<EngineSnapshot> {
+      const adapter = registry.get(id);
+      if (!adapter) {
+        return {
+          id,
+          label: id,
+          state: "failed",
+          reason: `Unknown engine: ${id}`,
+          updatedAt: now(),
+        };
+      }
+      setSnapshot(id, "loading", null);
+      try {
+        const res = await adapter.start();
+        if (res.ok) return setSnapshot(id, "ready", null);
+        return setSnapshot(id, "failed", res.reason);
+      } catch (err) {
+        return setSnapshot(id, "failed", err instanceof Error ? err.message : String(err));
+      }
+    },
+
+    async stop(id: string): Promise<EngineSnapshot | null> {
+      const adapter = registry.get(id);
+      if (!adapter) return null;
+      try {
+        await adapter.stop();
+        return setSnapshot(id, "stopped", null);
+      } catch (err) {
+        return setSnapshot(id, "failed", err instanceof Error ? err.message : String(err));
+      }
+    },
+  };
+}
+
+/** First concrete EngineAdapter implementation: wraps the existing llama.cpp server supervisor. */
+export function createLlamacppEngineAdapter(
+  supervisor: ReturnType<typeof createLlamacppSupervisor>,
+  opts: Parameters<ReturnType<typeof createLlamacppSupervisor>["start"]>[0] = {},
+): EngineAdapter {
+  const port = opts.port;
+  return {
+    id: "llamacpp",
+    label: "llama.cpp (local)",
+    async start(): Promise<EngineStartOutcome> {
+      const res = await supervisor.start(opts);
+      if (res.ok) return { ok: true };
+      return { ok: false, reason: res.reason };
+    },
+    async stop(): Promise<boolean> {
+      return supervisor.stop(port);
+    },
+  };
+}

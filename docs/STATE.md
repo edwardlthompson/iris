@@ -1,7 +1,7 @@
-Row: S93-03 (AGENT, done)
+Row: S93-04 (AGENT, done)
 Branch: sprint/92-adapt
 Feature doc: docs/features/adaptations.md
-Last green commit: aff650f
-Done in this row: Added packages/host/src/local-score.ts (whichllm MIT pattern) with recency-aware scoring, disk cache, manual override precedence, and wired localScore into model-ladder.ts and rungCandidates in ladder-plan.ts so scored local models earn a $0 rung while unscored stay free tier.
-Next exact step: S93-04 (brief S92-04) — packages/host/src/engine-supervisor.ts (LLM-Manager MIT) multi-engine state machine + GPU read + llamacpp adapter.
+Last green commit: 99ff002
+Done in this row: Added packages/host/src/engine-supervisor.ts (LLM-Manager MIT pattern) with stopped/loading/ready/failed state machine, GPU monitor read reusing probeHardware, independent multi-engine supervision, and createLlamacppEngineAdapter.
+Next exact step: S93-05 (brief S92-05) — packages/host/src/blind-relay.ts (opencode-remote AGPL-3.0 reference only, clean-room).
 Blockers: S93-06 stopped (ArmorerLabs/Armorer-Gauntlet HTTP 404).
