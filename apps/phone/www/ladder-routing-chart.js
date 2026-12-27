@@ -164,7 +164,7 @@ export function tierLegendHtml() {
  */
 export function routingChartHtml(
   plan,
-  { scoredOnly = false, legend = true, frontierOnly = false } = {},
+  { scoredOnly = false, legend = true, frontierOnly = false, myOrder = false, legOrder } = {},
 ) {
   if (!plan || !Array.isArray(plan.tiers)) {
     return `<div class="ldetail">Waiting for the routing ladder from your Iris host. Open Settings → Routing ladder to request it.</div>`;
@@ -173,16 +173,18 @@ export function routingChartHtml(
   const anyScored = routingChartTiers(plan).some((t) => t.models.some((m) => typeof m.aaScore === "number"));
   scoredOnly = scoredOnly && anyScored;
   const hidden = routingChartTiers(plan, { scoredOnly }).reduce((n, t) => n + t.hidden, 0);
-  const base = plan.aaAvailable
-    ? frontierOnly
-      ? "Ladder rungs only: frontier models and local models beating the lowest frontier rung."
-      : "Highest Artificial Analysis coding score first, funded models only. Bold marks the top score in each tier: stage 1 picks the model for each prompt, so this is a ranking, not the order Iris tries."
-    : "No live Artificial Analysis ladder yet, so models are in tier order, and the bars fill once the scores load.";
+  const base = myOrder
+    ? "Order Iris tries based on your configured source order, funded models only. Bars remain scaled by Artificial Analysis score."
+    : plan.aaAvailable
+      ? frontierOnly
+        ? "Ladder rungs only: frontier models and local models beating the lowest frontier rung."
+        : "Highest Artificial Analysis coding score first, funded models only. Bold marks the top score in each tier: stage 1 picks the model for each prompt, so this is a ranking, not the order Iris tries."
+      : "No live Artificial Analysis ladder yet, so models are in tier order, and the bars fill once the scores load.";
   const note = scoredOnly && hidden > 0 ? `${base} ${hidden} untested hidden.` : base;
   const key = legend ? tierLegendHtml() : "";
   // The bars share one scale: the plan's top score, so a row's bar reads the same whichever list it is in.
   const top = Math.max(0, ...routingFlatRows(plan).map((r) => r.aaScore ?? 0));
-  const rows = routingFlatRows(plan, { scoredOnly, frontierOnly }).map((r) => ({
+  const rows = routingFlatRows(plan, { scoredOnly, frontierOnly, myOrder, legOrder }).map((r) => ({
     ...r,
     value: r.aaScore,
   }));
@@ -243,7 +245,7 @@ export function routingPngLayout(plan, { width = 1600, frontierOnly = false } = 
  * lookups, so it can be tested with a recording context.
  */
 export function drawRoutingPng(ctx, layout) {
-  const { width: W, height: H, rows, frontierOnly = false } = layout;
+  const { width: W, height: H, rows, frontierOnly = false, myOrder = false } = layout;
   const FONT = "system-ui, -apple-system, sans-serif";
   const BAR_X = 760;
   const BAR_W = 520;
@@ -251,13 +253,23 @@ export function drawRoutingPng(ctx, layout) {
   ctx.fillRect(0, 0, W, H);
   ctx.fillStyle = "#e6edf3";
   ctx.font = `bold 28px ${FONT}`;
-  ctx.fillText(frontierOnly ? "Iris Routing Ladder · Ladder Rungs" : "Iris Routing Ladder", 32, 46);
+  ctx.fillText(
+    myOrder
+      ? "Iris Routing Ladder · My Order"
+      : frontierOnly
+        ? "Iris Routing Ladder · Ladder Rungs"
+        : "Iris Routing Ladder",
+    32,
+    46,
+  );
   ctx.fillStyle = "#9aa0a6";
   ctx.font = `16px ${FONT}`;
   ctx.fillText(
-    frontierOnly
-      ? "Frontier & top local models beating the lowest frontier rung · Source: Artificial Analysis"
-      : "Order Iris routes to, highest Artificial Analysis coding score first · untested models left out · Source: Artificial Analysis",
+    myOrder
+      ? "Order Iris tries based on your configured source order · bars scaled by AA score · untested models left out"
+      : frontierOnly
+        ? "Frontier & top local models beating the lowest frontier rung · Source: Artificial Analysis"
+        : "Highest Artificial Analysis coding score first · stage 1 picks per prompt · untested models left out · Source: Artificial Analysis",
     32,
     74,
   );

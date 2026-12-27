@@ -1,7 +1,7 @@
-Row: S90-10 (AGENT, complete)
+Row: S90-11 (AGENT, complete)
 Branch: sprint/90-order
 Feature doc: docs/features/routing-source-order.md
-Last green commit: a1f76c3
-Done in this row: Added legId/id to rowOf, orderedTierRows in ladder-plan-model.js, persisted My order mode in ladder-plan-view.js, source-order path in routingFlatRows/routingBarRowsHtml, and tests.
-Next exact step: S90-11 — update the four "not an order" strings conditionally for order mode.
+Last green commit: 5662054
+Done in this row: Updated all four strings/comments across ladder-plan-model.js, ladder-plan-view.js, and ladder-routing-chart.js conditionally for My order mode with tests for each surface.
+Next exact step: S90-12 — update routingPngLayout and Save PNG click handler to follow myOrder and legOrder.
 Blockers: none

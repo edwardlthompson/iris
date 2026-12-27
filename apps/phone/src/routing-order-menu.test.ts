@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { ladderPlanView, orderedTierRows } from "../www/ladder-plan-model.js";
-import { routingFlatRows } from "../www/ladder-routing-chart.js";
+import { drawRoutingPng, routingChartHtml, routingFlatRows } from "../www/ladder-routing-chart.js";
 import {
   DEFAULT_SOURCE_ORDER,
   cleanSourceOrder,
@@ -125,5 +125,36 @@ describe("Ladder page My order mode (S90-10)", () => {
       "Local Qwen",
     ]);
     expect(flat[0].position).toBe(1);
+  });
+});
+
+describe("Four mode-conditional strings (S90-11)", () => {
+  it("reports order Iris tries in order mode and keeps ranking wording in score modes across all four surfaces", () => {
+    const plan = {
+      aaAvailable: true,
+      tiers: [{ tier: "savings", models: [{ id: "claude:haiku-5.5", label: "Haiku", leg: "claude", tier: "savings", aaScore: 55 }] }],
+      complications: [],
+    };
+    expect(readFileSync(join(www, "ladder-plan-model.js"), "utf8")).toContain("order Iris tries");
+    expect(readFileSync(join(www, "ladder-plan-view.js"), "utf8")).toContain("Order Iris tries based on your configured source order");
+    expect(routingChartHtml(plan, { myOrder: true, legOrder: ["leg:claude"] })).toContain("Order Iris tries based on your configured source order");
+    expect(routingChartHtml(plan, { myOrder: false })).toContain("not the order Iris tries");
+
+    const texts: string[] = [];
+    const ctx = {
+      fillStyle: "",
+      font: "",
+      fillRect: () => {},
+      fillText: (t: string) => texts.push(t),
+      beginPath: () => {},
+      arc: () => {},
+      fill: () => {},
+      measureText: (t: string) => ({ width: t.length * 7 }),
+    };
+    drawRoutingPng(ctx, { width: 1600, height: 300, rows: [], myOrder: true });
+    expect(texts.join(" ")).toContain("Order Iris tries based on your configured source order");
+    texts.length = 0;
+    drawRoutingPng(ctx, { width: 1600, height: 300, rows: [], myOrder: false });
+    expect(texts.join(" ")).toContain("stage 1 picks per prompt");
   });
 });

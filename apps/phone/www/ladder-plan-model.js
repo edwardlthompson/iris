@@ -149,8 +149,9 @@ export function sortByScore(rows) {
 }
 
 /**
- * A list as the settings page shows it: highest score first. The top score keeps its `first` mark (bold). That mark is
- * a score, not an order of tries: stage 1 picks the model for each prompt, so no model is tried first.
+ * A list as the settings page shows it in score modes: highest score first. The top score keeps its `first` mark (bold),
+ * which marks the top score — stage 1 picks the model for each prompt. In My order mode (`orderedTierRows`), the list
+ * is the order Iris tries across your configured sources.
  */
 export function pageRows(rows) {
   const ordered = sortByScore(rows);

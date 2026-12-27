@@ -237,9 +237,11 @@ export function ladderPlanHtml(
     );
   }
   const view = ladderPlanView(plan);
-  const note = view.aaAvailable
-    ? "Each bar is the model's score, highest first, and the three tier lists share one scale. Bold marks the top score in each tier: stage 1 picks the model for each prompt, so this is not the order Iris tries. Only models with quota left are shown."
-    : "Artificial Analysis scores are not loaded yet, so the bars are empty and each list keeps leg order. Only models with quota left are shown.";
+  const note = orderMode
+    ? "Order Iris tries based on your configured source order, with bars still scaled by Artificial Analysis score. Bold marks the top entry in your order. Only models with quota left are shown."
+    : view.aaAvailable
+      ? "Each bar is the model's score, highest first, and the three tier lists share one scale. Bold marks the top score in each tier: stage 1 picks the model for each prompt, so this is not the order Iris tries. Only models with quota left are shown."
+      : "Artificial Analysis scores are not loaded yet, so the bars are empty and each list keeps leg order. Only models with quota left are shown.";
   // The tier lists share one scale, so a Savings bar and an Expensive bar compare directly.
   const planTop = Math.max(
     0,
