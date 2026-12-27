@@ -1,7 +1,7 @@
-Row: S90-09 (AGENT, complete)
+Row: S90-10 (AGENT, complete)
 Branch: sprint/90-order
 Feature doc: docs/features/routing-source-order.md
-Last green commit: 221ddae
-Done in this row: Added sourceOrderDragging guard to repaintLadderPlanSheet in ladder-plan-view.js, pointer drag handlers in tools-ui.js, and tests in routing-order-menu.test.ts.
-Next exact step: S90-10 — add "My order" fourth mode to ladder page (preserving legId in rowOf).
+Last green commit: a1f76c3
+Done in this row: Added legId/id to rowOf, orderedTierRows in ladder-plan-model.js, persisted My order mode in ladder-plan-view.js, source-order path in routingFlatRows/routingBarRowsHtml, and tests.
+Next exact step: S90-11 — update the four "not an order" strings conditionally for order mode.
 Blockers: none

@@ -3,6 +3,7 @@
 // tier is that tier's top score. Stage 1 picks the model for each prompt, so this list is a ranking, not the order
 // Iris tries. Pure markup, no DOM.
 import { LEG_NAMES, TIER_TITLES, scoreText } from "./ladder-plan-model.js";
+import { orderRowsBySource } from "./routing-source-order-model.js";
 
 const TIER_ORDER = ["free", "savings", "balanced", "expensive"];
 
@@ -52,7 +53,9 @@ export function routingChartTiers(plan, { scoredOnly = false } = {}) {
     ...t,
     rows: t.models.map((m, i) => ({
       rank: i + 1,
+      id: m.id,
       label: m.label,
+      legId: m.leg,
       leg: LEG_NAMES[m.leg] ?? m.leg,
       aaScore: typeof m.aaScore === "number" ? m.aaScore : null,
       score: scoreText(m.aaScore),
@@ -80,7 +83,10 @@ export function filterFrontierAndTopLocal(rows) {
   );
 }
 
-export function routingFlatRows(plan, { scoredOnly = false, frontierOnly = false } = {}) {
+export function routingFlatRows(
+  plan,
+  { scoredOnly = false, frontierOnly = false, myOrder = false, legOrder } = {},
+) {
   const rows = routingChartTiers(plan, { scoredOnly }).flatMap((t) =>
     t.rows.map((r) => ({ ...r, tier: t.tier, tierTitle: t.title })),
   );
@@ -94,6 +100,13 @@ export function routingFlatRows(plan, { scoredOnly = false, frontierOnly = false
       return sb - sa || a.i - b.i;
     })
     .map(({ r }, idx) => ({ ...r, position: idx + 1 }));
+  if (myOrder) {
+    return orderRowsBySource(legOrder, sorted).map((r, idx) => ({
+      ...r,
+      position: idx + 1,
+      first: idx === 0,
+    }));
+  }
   if (!frontierOnly) return sorted;
   return filterFrontierAndTopLocal(sorted).map((r, idx) => ({ ...r, position: idx + 1 }));
 }
@@ -120,7 +133,7 @@ export function routingBarRowsHtml(rows, { scale = 0 } = {}) {
             `<span class="rrk">${i + 1}.</span>` +
             `<i class="rdot" style="background:${colour}" title="${esc(title)}"></i>` +
             `<span class="rnm">${esc(r.label)}${frontierTag}${dlTag}</span>` +
-            `<span class="rleg">${esc(r.leg)}</span>` +
+            `<span class="rleg">${esc(r.sourceLabel ? `${r.sourceLabel} · ${r.leg}` : r.leg)}</span>` +
             `<span class="rsc">${esc(r.score)}</span>` +
             `<span class="rbar"><i style="width:${barPercent(r.value, scale)}%;background:${colour}"></i></span>` +
             `</div>`

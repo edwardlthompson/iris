@@ -50,7 +50,9 @@ describe("ladderPlanView", () => {
     const view = ladderPlanView(plan);
     expect(view.tiers.map((t) => t.title)).toEqual(["Savings", "Expensive"]);
     expect(view.tiers[0]!.rows[0]).toEqual({
+      id: "claude:haiku-5.5",
       label: "Claude Haiku 5.5",
+      legId: "claude",
       leg: "Claude Code",
       score: "AA 48%",
       value: 48,
@@ -61,7 +63,9 @@ describe("ladderPlanView", () => {
   it("marks unscored models plainly and maps the leg to its name", () => {
     const row = ladderPlanView(plan).tiers[0]!.rows[1]!;
     expect(row).toEqual({
+      id: "pool:x",
       label: "DeepSeek V4.1 Flash",
+      legId: "pool",
       leg: "Venice pool",
       score: "no AA score",
       value: null,
@@ -77,7 +81,9 @@ describe("ladderPlanView", () => {
         title: "Math and proofs",
         rows: [
           {
+            id: "claude:fable-5.2",
             label: "Claude Fable 5.2",
+            legId: "claude",
             leg: "Claude Code",
             score: "AA 70%",
             value: 70,

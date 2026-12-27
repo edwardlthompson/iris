@@ -3,11 +3,12 @@
 import { exportFileName } from "./export-file-name.js";
 import { openSheet } from "./shell.js";
 import { closeButtonHtml } from "./close-button.js";
-import { isSourceOrderDragging } from "./routing-source-order-model.js";
+import { isSourceOrderDragging, LEG_ORDER_KEY, cleanSourceOrder } from "./routing-source-order-model.js";
 import {
   DEFAULT_RUNG_CATEGORY,
   combinedTierRows,
   ladderPlanView,
+  orderedTierRows,
   pageRows,
   scoredRows,
 } from "./ladder-plan-model.js";
@@ -51,10 +52,20 @@ let hideUntested = savedPrefs.hideUntested === true;
 let combinedList = savedPrefs.combinedList === true;
 /** "Ladder rungs only": show only frontier models and local models beating the lowest frontier rung. */
 let frontierOnly = savedPrefs.frontierOnly === true;
+/** "My order": fourth list mode showing models in the owner's source order (S90-10). */
+let myOrder = savedPrefs.myOrder === true;
+
+function readSavedLegOrder() {
+  try {
+    return cleanSourceOrder(JSON.parse(globalThis.localStorage?.getItem(LEG_ORDER_KEY) || "null"));
+  } catch {
+    return cleanSourceOrder(null);
+  }
+}
 
 /** The list options the page is drawn with, as the toggles stand. */
 function pageOptions() {
-  return { hideUntested, combinedList, frontierOnly };
+  return { hideUntested, combinedList, frontierOnly, myOrder, legOrder: readSavedLegOrder() };
 }
 
 /** The category the rung bar shows. It survives a status repaint, so a dropdown choice sticks. */
@@ -81,14 +92,18 @@ function wirePageControls() {
     }
     if (
       !lastPlan ||
-      (box?.id !== "lpHideUntested" && box?.id !== "lpCombined" && box?.id !== "lpFrontierOnly")
+      (box?.id !== "lpHideUntested" &&
+        box?.id !== "lpCombined" &&
+        box?.id !== "lpFrontierOnly" &&
+        box?.id !== "lpMyOrder")
     ) {
       return;
     }
     if (box.id === "lpHideUntested") hideUntested = box.checked === true;
     else if (box.id === "lpCombined") combinedList = box.checked === true;
-    else frontierOnly = box.checked === true;
-    writePrefs({ hideUntested, combinedList, frontierOnly });
+    else if (box.id === "lpFrontierOnly") frontierOnly = box.checked === true;
+    else myOrder = box.checked === true;
+    writePrefs({ hideUntested, combinedList, frontierOnly, myOrder });
     repaintLadderPlanSheet(lastPlan);
     document.getElementById(box.id)?.focus?.();
   });
@@ -205,7 +220,13 @@ function listHtml(ranked, scale, hide) {
  */
 export function ladderPlanHtml(
   plan,
-  { hideUntested: hide = false, combinedList: one = false, frontierOnly: rungsOnly = false } = {},
+  {
+    hideUntested: hide = false,
+    combinedList: one = false,
+    frontierOnly: rungsOnly = false,
+    myOrder: orderMode = false,
+    legOrder,
+  } = {},
 ) {
   // Before the host's first status, the page says so. "Nothing funded" would claim the host has no models.
   if (!plan) {
@@ -230,6 +251,7 @@ export function ladderPlanHtml(
     `<label><input type="checkbox" id="lpHideUntested"${hide ? " checked" : ""}> Hide untested</label>` +
     `<label><input type="checkbox" id="lpCombined"${one ? " checked" : ""}> One list by score</label>` +
     `<label><input type="checkbox" id="lpFrontierOnly"${rungsOnly ? " checked" : ""}> Ladder rungs only</label>` +
+    `<label><input type="checkbox" id="lpMyOrder"${orderMode ? " checked" : ""}> My order</label>` +
     `<button type="button" class="opt uxInlineBtn" id="lpSavePng" style="margin-left:auto">Save PNG</button>` +
     `</div>`;
   const filterRungsOnly = (rows) => {
@@ -241,14 +263,18 @@ export function ladderPlanHtml(
     );
   };
   // Either one list across the tiers, highest score first, or one list per tier. Both keep each row's tier colour.
-  const tierHeading = rungsOnly
-    ? "Ladder rungs (frontier & top local)"
-    : one
-      ? "All tiers, highest score first"
-      : "By performance tier";
+  const tierHeading = orderMode
+    ? "My order (source sequence)"
+    : rungsOnly
+      ? "Ladder rungs (frontier & top local)"
+      : one
+        ? "All tiers, highest score first"
+        : "By performance tier";
   const allCombined = combinedTierRows(view.tiers);
-  const tierBody =
-    one || rungsOnly
+  const myOrdered = orderMode ? orderedTierRows(view.tiers, legOrder) : [];
+  const tierBody = orderMode
+    ? `<section class="lpTier">${tierLegendHtml()}${listHtml(myOrdered, planTop, hide)}</section>`
+    : one || rungsOnly
       ? `<section class="lpTier">${tierLegendHtml()}${listHtml(filterRungsOnly(allCombined), planTop, hide)}</section>`
       : view.tiers
           .map(

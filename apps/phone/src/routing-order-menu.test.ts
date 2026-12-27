@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { ladderPlanView, orderedTierRows } from "../www/ladder-plan-model.js";
+import { routingFlatRows } from "../www/ladder-routing-chart.js";
 import {
   DEFAULT_SOURCE_ORDER,
   cleanSourceOrder,
@@ -81,5 +83,47 @@ describe("Drag with repaint suppression (S90-09)", () => {
       "leg:claude",
       "vendor:google",
     ]);
+  });
+});
+
+describe("Ladder page My order mode (S90-10)", () => {
+  it("preserves legId in rowOf, orders rows by source instead of score, and ranks first source first", () => {
+    const plan = {
+      aaAvailable: true,
+      tiers: [
+        {
+          tier: "savings",
+          models: [
+            { id: "claude:haiku-5.5", label: "Claude Haiku 5.5", leg: "claude", tier: "savings", aaScore: 55 },
+            { id: "pool:venice/gemini-2.5-flash-lite", label: "Gemini 2.5 Flash Lite", leg: "pool", tier: "savings", aaScore: 32 },
+          ],
+        },
+        {
+          tier: "free",
+          models: [{ id: "ollama:qwen", label: "Local Qwen", leg: "ollama", tier: "free", aaScore: 40 }],
+        },
+      ],
+      complications: [],
+    };
+    const view = ladderPlanView(plan);
+    expect(view.tiers[0].rows[1].legId).toBe("pool");
+    expect(view.tiers[0].rows[1].leg).toBe("Venice pool");
+
+    const order = ["vendor:google", "leg:claude", "leg:ollama"];
+    const rows = orderedTierRows(view.tiers, order);
+    expect(rows[0].label).toBe("Gemini 2.5 Flash Lite");
+    expect(rows[0].rank).toBe(1);
+    expect(rows[0].first).toBe(true);
+    expect(rows[0].sourceLabel).toBe("Google (pool)");
+    expect(rows[1].label).toBe("Claude Haiku 5.5");
+    expect(rows[1].first).toBe(false);
+
+    const flat = routingFlatRows(plan, { myOrder: true, legOrder: order });
+    expect(flat.map((r) => r.label)).toEqual([
+      "Gemini 2.5 Flash Lite",
+      "Claude Haiku 5.5",
+      "Local Qwen",
+    ]);
+    expect(flat[0].position).toBe(1);
   });
 });
