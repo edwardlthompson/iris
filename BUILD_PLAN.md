@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 6 · LOCAL 6 · CLOUD 0 · AUTO 0 · HUMAN 2 · ADB 5 · **13 open**
+**Remaining:** AGENT 5 · LOCAL 5 · CLOUD 0 · AUTO 0 · HUMAN 2 · ADB 5 · **12 open**
 <!-- /remaining-tally -->
 
 **Sprint state:** [`docs/STATE.md`](docs/STATE.md) · **Decisions:** [`docs/DECISIONS.md`](docs/DECISIONS.md) · **Finished work:** [COMPLETED_TASKS.md](COMPLETED_TASKS.md) · **Product index:** [docs/PRODUCT_WORK_ORDER.md](docs/PRODUCT_WORK_ORDER.md)
@@ -87,7 +87,7 @@ Bot parity plan: [docs/specs/bot-parity-plan.md](docs/specs/bot-parity-plan.md).
 - ✅ [AGENT][LOCAL] **S93-08** (brief S92-08) `cascade` as a route verb (llm-cost-gateway) — scope: packages/host/src/route-cascade.ts
 - ✅ [AGENT][LOCAL] **S93-09** (brief S92-09) Circuit breaker and per-source monthly budget (model-router) — scope: packages/host/src/source-breaker.ts
 - ✅ [AGENT][LOCAL] **S93-10** (brief S92-10) Memory decay and extractive compression (ai-memory) — scope: packages/host/src/bot-memory.ts
-- 🔲 [AGENT][LOCAL] **S93-11** (brief S92-11) Protected-branch push guard (agent-guardrails) — scope: packages/host/src/branch-guard.ts
+- ✅ [AGENT][LOCAL] **S93-11** (brief S92-11) Protected-branch push guard (agent-guardrails) — scope: packages/host/src/branch-guard.ts
 - 🔲 [AGENT][LOCAL] **S93-12** (brief S92-12) Argument-level allowlist matching (local-agent-guard) — scope: packages/host/src/arg-allowlist.ts, packages/host/src/pool-tools.ts
 - 🔲 [AGENT][LOCAL] **S93-13** (brief S92-13) Task to branch to worktree on a ledger row (agent-orchestrator) — scope: packages/host/src/ledger-worktree.ts
 - 🔲 [AGENT][LOCAL] **S93-14** (brief S92-14) Multi-dialect adapter note and llamafile distribution note — scope: docs/features/adaptations.md
