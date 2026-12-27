@@ -7,7 +7,7 @@
 - ✅ `llamacpp` is registered in `LadderModel["leg"]`, `legPriority` (ranked after paid legs and pool), and `LEG_NAMES.llamacpp = "llama.cpp (local)"`, with capability profile (`headless: true`, `streaming: true`, `toolApproval: true`, `imageInput: false`, `planMode: false`, `modelSelect: false`, `resume: false`, `costReporting: true` at `$0`, `baseUrlOverride: false`).
 - ✅ Supervisor locates `llama-server` (pref → `PATH` → `%LOCALAPPDATA%\llama.cpp\llama-server.exe` → `/usr/local/bin/llama-server`), spawns detached with log under `~/.iris/logs/`, polls `/health` + model name up to 90s (failing with last 40 log lines), reuses one instance per port, and kills the tree on stop.
 - ✅ Canonical launch flags (`-m`, `-c`, `-fa`, `--jinja`, `-ngl 99`, `--cache-type-k q8_0`, `--cache-type-v q8_0`, `--parallel 1`, `--host 127.0.0.1`, `--port`), context default `32768` clamped `[8192, 65536]`, port default `8080`.
-- 🔲 VRAM guard reuses `image-hardware.ts` probe; refuses spawn below `20 GB` free with `ComfyUI is holding VRAM (<x> GB free, 20 needed)` and `stop_comfyui` action.
+- ✅ VRAM guard reuses `image-hardware.ts` probe; refuses spawn below `20 GB` free with `ComfyUI is holding VRAM (<x> GB free, 20 needed)` and `stop_comfyui` action.
 - 🔲 Pinned catalog entry for `muse-glimmer-1.5-30b` (`Q4_K_M`, Apache 2.0, `bartowski/Muse-Glimmer-1.5-30B-GGUF` sha256 verified, fallback `AtomicChat`).
 - 🔲 Resumable download with SHA-256 verification, delete-on-mismatch, move into `~/.iris/models/llamacpp/`, single-model selection.
 - 🔲 UI health states (`ready`, `loading`, `stopped`, `no_binary`, `low_vram`, `model_missing`, `failed`) with reason + action; failed legs dimmed, never hidden.
@@ -49,7 +49,7 @@
 
 - ✅ `S92-02` supervisor
 - ✅ `S92-03` flags
-- 🔲 `S92-04` VRAM guard
+- ✅ `S92-04` VRAM guard
 - 🔲 `S92-05` catalog entry
 - 🔲 `S92-06` download & install
 - 🔲 `S92-08` UI health states
