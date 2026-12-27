@@ -15,6 +15,7 @@ describe("llamacpp launch flags (S92-03 / brief S91-03)", () => {
       "-c",
       "32768",
       "-fa",
+      "on",
       "--jinja",
       "-ngl",
       "99",

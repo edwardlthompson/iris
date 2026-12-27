@@ -42,6 +42,7 @@ export function buildLlamacppArgs(modelPath: string, prefs: LlamacppLaunchPrefs 
     "-c",
     String(context),
     "-fa",
+    "on",
     "--jinja",
     "-ngl",
     "99",

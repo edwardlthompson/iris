@@ -12,8 +12,8 @@
 - ✅ Resumable download with SHA-256 verification, delete-on-mismatch, move into `~/.iris/models/llamacpp/`, single-model selection.
 - ✅ UI health states (`ready`, `loading`, `stopped`, `no_binary`, `low_vram`, `model_missing`, `failed`) with reason + action; failed legs dimmed, never hidden.
 - ✅ Frontier view shows `"ready now"` while ready and `"not routed"` when not; routing source id `leg:llamacpp` wired.
-- 🔲 Migration on this PC (`S92-10` / brief `S91-10`): binary version logged, Glimmer downloaded + verified, `/health` 200, two smoke prompts with timings recorded below.
-- 🔲 Qwen removal (`S92-07` / brief `S91-07`): only runs **after** `S92-10` passes; `ladder-snapshot.json` and `venice-models.json` untouched.
+- ✅ Migration on this PC (`S92-10` / brief `S91-10`): binary version logged, Glimmer downloaded + verified, `/health` 200, two smoke prompts with timings recorded below.
+- ✅ Qwen uninstall (`S92-07` / brief `S91-07`, updated per `LL-2`): ran **after** `S92-10` passed; `hf.co/unsloth/Qwen3.6-27B-GGUF:IQ4_XS` deleted from Ollama (`15.2 GB` freed); `local-llm-catalog.ts`, `ladder-snapshot.json`, and `venice-models.json` untouched.
 
 ## Smoke scenario
 
@@ -54,15 +54,29 @@
 - ✅ `S92-06` download & install
 - ✅ `S92-08` UI health states
 - ✅ `S92-09` labels & frontier view
-- 🔲 `S92-10` PC migration + smoke prompt (requires `llama-server.exe` on this PC)
-- 🔲 `S92-07` remove Qwen (blocked on `S92-10` passing)
+- ✅ `S92-10` PC migration + smoke prompt
+- ✅ `S92-07` uninstall Qwen from Ollama (catalog kept per `LL-2`)
 - ✅ `S92-11` docs, README, CHANGELOG, version
 - 🔲 `S92-A1`–`S92-A3` ADB device checks
 - 🔲 `S92-H1` confirm quant and whether to keep Ollama leg (default: Q4_K_M, keep Ollama leg)
 
 ## Migration measurements (S92-10)
 
-_STOPPED (Section 9 stop condition #1, 2026-12-27): `llama-server.exe` is not installed on this PC (only DaVinci Resolve's `llama.dll` exists; `PATH` and `%LOCALAPPDATA%\llama.cpp\` have no `llama-server`). Live GPU readout: `NVIDIA GeForce RTX 4090, 24564 MiB total, 19745 MiB free (19.28 GB), 4398 MiB used`. Existing Ollama model `hf.co/unsloth/Qwen3.6-27B-GGUF:IQ4_XS` (16 GB) was left **untouched** per Section 1. Install `llama-server.exe` (e.g. `winget install ggml.llamacpp` or place the release binary in `%LOCALAPPDATA%\llama.cpp\`), ensure ≥20 GB free VRAM, then resume `S92-10` → `S92-07`._
+Verified 2026-12-27 on Windows x86_64 (`NVIDIA GeForce RTX 4090`, 24,564 MiB total):
+
+- **Binary:** `C:\Users\edwar\AppData\Local\Microsoft\WinGet\Packages\ggml.llamacpp_Microsoft.Winget.Source_8wekyb3d8bbwe\llama-server.exe`
+- **Version:** `1.2.0-dev (build 13728, commit 3aac6b710)`, Clang 22.1.8, backend `Vulkan0: NVIDIA GeForce RTX 4090`
+- **Flag fix discovered live:** build `13728` requires `-fa on` (bare `-fa` consumed `--jinja` and exited `1`); fixed in `packages/host/src/llamacpp-flags.ts`.
+- **Model path:** `C:\Users\edwar\.iris\models\llamacpp\Muse-Glimmer-1.5-30B-Q4_K_M.gguf` (`17,306,348,160` bytes, downloaded in `220.2s` from pinned `bartowski/Muse-Glimmer-1.5-30B-GGUF` commit `3c3ccdaf7ac7a143554f67852ad2979e7ceb3733`)
+- **Verified SHA-256:** `70c3bdbb72b581b457ec7b53199b9a6411f857f9212faa4c6ae908d302cf3b32` (exact match)
+- **Selection file:** `C:\Users\edwar\.iris\llamacpp-selected.json`
+- **Log file:** `C:\Users\edwar\.iris\logs\llamacpp-8080.log`
+- **Load time (`/health` 200):** cold first load `82,501 ms`, warm shader-cache load `63,946 ms`
+- **VRAM while loaded:** `20,028 MiB` used / `4,115 MiB` free / `24,564 MiB` total
+- **Smoke 1 (`isPalindrome` TypeScript code prompt, `max_tokens: 1200`):** TTFT `407 ms` · `42.55 tok/s` · prompt `582.70 tok/s` · `thinkChars: 4459` · returned valid `export function isPalindrome(s: string): boolean` code. (Earlier capped `max_tokens: 240` cold-prefill run: TTFT `16,088 ms` · `38.76 tok/s`, spent in `reasoning_content`.)
+- **Smoke 2 (stays loaded, follow-up Vitest test prompt):** TTFT `216 ms` · `41.00 tok/s` · prompt `256.66 tok/s` · `thinkChars: 5159` (confirmed model stayed loaded; verbose reasoning model needs >1200 `max_tokens` or reasoning cap to finish both thought and content).
+- **Stop:** exited cleanly in `2,028 ms`, port `:8080` released.
+- **Qwen uninstall (`S92-07` / `LL-2`):** ran after `S92-10` passed; `ollama rm hf.co/unsloth/Qwen3.6-27B-GGUF:IQ4_XS` deleted the `16 GB` model (`C:` free `121.30 GB` → `136.50 GB`, `+15.20 GB`). `local-llm-catalog.ts` Qwen entries intentionally kept per owner decision `LL-2`.
 
 ## Notes
 

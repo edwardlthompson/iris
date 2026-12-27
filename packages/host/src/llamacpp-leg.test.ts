@@ -54,4 +54,12 @@ describe("llamacpp leg registration (S92-01 / brief S91-01)", () => {
     expect(model.level).toBe("free");
     expect(model.id).toBe("llamacpp:muse-glimmer-1.5-30b");
   });
+
+  it("records live S92-10 migration measurements and smoke prompt in the feature doc", () => {
+    const doc = readFileSync(join(here, "../../../docs/features/llamacpp-leg.md"), "utf8");
+    expect(doc).toContain("70c3bdbb72b581b457ec7b53199b9a6411f857f9212faa4c6ae908d302cf3b32");
+    expect(doc).toContain("42.55 tok/s");
+    expect(doc).toContain("TTFT `407 ms`");
+    expect(doc).toContain("isPalindrome");
+  });
 });

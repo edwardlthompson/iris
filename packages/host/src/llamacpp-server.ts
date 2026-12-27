@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, openSync, readFileSync, closeSync } from "node:fs";
+import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, closeSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 
@@ -53,7 +53,21 @@ export function locateLlamaServerBinary(opts: LocateOptions = {}): string | null
     for (const name of names) candidates.push(join(dir, name));
   }
   const localAppData = opts.localAppData ?? process.env.LOCALAPPDATA;
-  if (localAppData) candidates.push(join(localAppData, "llama.cpp", "llama-server.exe"));
+  if (localAppData) {
+    candidates.push(join(localAppData, "llama.cpp", "llama-server.exe"));
+    const wingetRoot = join(localAppData, "Microsoft", "WinGet", "Packages");
+    if (exists(wingetRoot)) {
+      try {
+        for (const entry of readdirSync(wingetRoot)) {
+          if (entry.toLowerCase().startsWith("ggml.llamacpp")) {
+            candidates.push(join(wingetRoot, entry, "llama-server.exe"));
+          }
+        }
+      } catch {
+        /* ignore unreadable WinGet package dir */
+      }
+    }
+  }
   candidates.push("/usr/local/bin/llama-server");
   return candidates.find((p) => exists(p)) ?? null;
 }
