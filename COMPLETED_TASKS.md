@@ -12,6 +12,7 @@
 - ✅ [HUMAN] **S90-H1** (`OD-1`): keep source vocabulary & default order (`CLI legs → pool → ollama`).
 - ✅ [HUMAN] **S92-H1** (`OD-2`): keep `Q4_K_M` (~17.3 GB) for Muse Glimmer 1.5 and keep the empty `Ollama (Local)` leg.
 - ✅ [ADB] **S90-A1**: Routing `Source order` single-line rows & `↑`/`↓` arrows reachable on OnePlus 13 (`8bf09993`).
+- ✅ [ADB] **S90-A2**: Touch pointer-event drag verified live on OnePlus 13 (`8bf09993`, `UI 381`): finger swipe moved `Claude Code` above `Antigravity` and updated `First choice per tier` (scroll position preserved on repaint).
 - ✅ [ADB] **S92-A1**–**S92-A3**: RTX 4090 Vulkan0 cold start → first token (`407 ms` TTFT, `42.55 tok/s`, leg `Active ✓`), stop releases `:8080` (`2.0 s`, `20,044 MiB` free), ComfyUI VRAM contention guard (`19.5 GB free, 20 needed`).
 
 ## Phone Release #194, S87-01..S87-22, Owner Decisions & Pre-Merge Checks (2026-12-26)

@@ -889,6 +889,8 @@ export function showPresetSheet(
   let lastLiveMsg = "";
   let pendingFocus = null;
   const paint = () => {
+    const prevSheet = document.getElementById("sheet");
+    const prevScroll = prevSheet?.scrollTop || 0;
     const tiers = tierChecklist(off)
       .map((t) => {
         const note = t.last ? `${t.hint} · keep at least one on` : t.hint;
@@ -917,6 +919,7 @@ export function showPresetSheet(
     openSheet(`<h3>Routing</h3><h4>Spending</h4>${spendingModes}${orderHtml}${closeButtonHtml()}`);
     const sheet = document.getElementById("sheet");
     if (!sheet) return;
+    if (prevScroll > 0) sheet.scrollTop = prevScroll;
     if (pendingFocus) {
       const sel = pendingFocus.auto
         ? "#srcOrderAuto"

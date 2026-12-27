@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 2 · LOCAL 2 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 1 · **3 open**
+**Remaining:** AGENT 2 · LOCAL 2 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 0 · **2 open**
 <!-- /remaining-tally -->
 
 **Sprint state:** [`docs/STATE.md`](docs/STATE.md) · **Decisions:** [`docs/DECISIONS.md`](docs/DECISIONS.md) · **Finished work:** [COMPLETED_TASKS.md](COMPLETED_TASKS.md) · **Product index:** [docs/PRODUCT_WORK_ORDER.md](docs/PRODUCT_WORK_ORDER.md)
@@ -10,7 +10,7 @@ This file is the live board. Finished rows move to COMPLETED_TASKS.md.
 
 ## Board status (2026-12-27)
 
-**Today (2026-12-27):** archived as done in [COMPLETED_TASKS.md](COMPLETED_TASKS.md): `S90-01`–`S90-15`, `S91-01`–`S91-07`, `S92-01`–`S92-11` (`llama.cpp` leg + Muse Glimmer 1.5 + `LEG_CATALOG` card & uninstall), `S93-01`–`S93-05` & `S93-07`–`S93-14` (`sprint/92-adapt`), cross-bot read-only feed awareness (`feed-context.ts`), `S90-H1`/`S92-H1` (`OD-1`/`OD-2`), `S90-A1`, and `S92-A1`–`S92-A3`. Only `S93-06` (stopped — `ArmorerLabs/Armorer-Gauntlet` HTTP 404), the open Android 18 Beta 2 row, and `S90-A2` (touch drag re-test on `UI 381` APK) remain on the live board below.
+**Today (2026-12-27):** archived as done in [COMPLETED_TASKS.md](COMPLETED_TASKS.md): `S90-01`–`S90-15`, `S91-01`–`S91-07`, `S92-01`–`S92-11` (`llama.cpp` leg + Muse Glimmer 1.5 + `LEG_CATALOG` card & uninstall), `S93-01`–`S93-05` & `S93-07`–`S93-14` (`sprint/92-adapt`), cross-bot read-only feed awareness (`feed-context.ts`), `S90-H1`/`S92-H1` (`OD-1`/`OD-2`), `S90-A1`, `S90-A2`, and `S92-A1`–`S92-A3`. Only `S93-06` (stopped — `ArmorerLabs/Armorer-Gauntlet` HTTP 404) and the open Android 18 Beta 2 row remain on the live board below.
 
 **Prior (2026-12-26):** archived as done: #172, #174, #177, #186 (superseded), #187–#196, `S87-01`–`S87-22`, `S87-H1`/`H2`, and `S87-A1`–`A4` (see [COMPLETED_TASKS.md](COMPLETED_TASKS.md)). `#117`–`#157`, `#158`–`#163` are also archived. Owner confirmed `BL-1` (Google Cloud OAuth), `BL-2` (Slack/SMTP), and `#197` stay paused in Backlog.
 
@@ -59,7 +59,7 @@ Rows here are `🔲 [HUMAN]` (a decision from the owner) or `🔲 [ADB]` (the pa
 
 _None prior. The restart approval in #191 covers repeat host restarts. #186 is superseded and archived._
 
-- 🔲 [ADB] **S90-A2** Drag while a status repaint lands — pointer-event touch handler added in `UI 381`; pending live re-test on `8bf09993`
+_None open._
 
 ### Backlog (paused rows, grouped 2026-12-26 — `BL-1`, `BL-2`, `BL-6`, `BL-7`)
 
