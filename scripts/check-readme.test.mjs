@@ -49,8 +49,9 @@ test("every file the claims table names exists", async () => {
   assert.ok(named.size >= 10, `expected at least 10 named files, found ${named.size}`);
   const missing = [];
   for (const file of named) {
+    const target = file.endsWith(".md") && !file.startsWith("docs/") ? join(root, "docs", file) : join(root, file);
     try {
-      await access(join(root, file));
+      await access(target);
     } catch {
       missing.push(file);
     }
@@ -77,7 +78,8 @@ test("a claim that names an open check cites a feature doc with an open 🔲 ite
     const doc = /\]\(([^)]+\.md)\)/.exec(checkedBy);
     if (!doc) continue;
     const namesOpen = /\bopen\b/i.test(status);
-    const text = await readFile(join(root, doc[1]), "utf8");
+    const rel = doc[1].startsWith("docs/") ? doc[1] : `docs/${doc[1]}`;
+    const text = await readFile(join(root, rel), "utf8");
     const hasOpen = text.includes("🔲");
     if (namesOpen && !hasOpen) mismatches.push(`${doc[1]}: "${status}"`);
   }
