@@ -2,7 +2,8 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { readPrefs, savePrefs } from "./prefs.js";
+import { parseLegOrder, readPrefs, resetLegOrder, savePrefs } from "./prefs.js";
+import { DEFAULT_SOURCE_ORDER } from "./route-source.js";
 
 describe("UI prefs", () => {
   let dir: string;
@@ -70,5 +71,33 @@ describe("UI prefs", () => {
       if (saved === undefined) delete process.env.IRIS_HOME;
       else process.env.IRIS_HOME = saved;
     }
+  });
+
+  it("round-trips legOrder, drops unknown source ids, falls back to default when empty, and resets cleanly (S90-02)", async () => {
+    await savePrefs({ legOrder: ["vendor:google", "bogus:x", "leg:claude", "vendor:google"] }, file);
+    expect((await readPrefs(file)).legOrder).toEqual(["vendor:google", "leg:claude"]);
+    expect(parseLegOrder((await readPrefs(file)).legOrder)).toEqual([
+      "vendor:google",
+      "leg:claude",
+    ]);
+
+    await savePrefs({ legOrder: [] }, file);
+    expect((await readPrefs(file)).legOrder).toBeUndefined();
+    expect(parseLegOrder((await readPrefs(file)).legOrder)).toEqual([...DEFAULT_SOURCE_ORDER]);
+
+    await savePrefs({ approval: "auto", legOrder: ["vendor:anthropic", "pool"] }, file);
+    await resetLegOrder(file);
+    const after = await readPrefs(file);
+    expect(after.approval).toBe("auto");
+    expect(after.legOrder).toBeUndefined();
+  });
+
+  it("refuses to overwrite an unreadable ui-prefs.json when saving or resetting legOrder (S90-02)", async () => {
+    writeFileSync(file, "{corrupt");
+    await expect(savePrefs({ legOrder: ["vendor:google"] }, file)).rejects.toThrow(
+      /not valid JSON/,
+    );
+    await expect(resetLegOrder(file)).rejects.toThrow(/not valid JSON/);
+    expect(readFileSync(file, "utf8")).toBe("{corrupt");
   });
 });

@@ -2,8 +2,29 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { z } from "zod";
 import { parseApprovalLevel } from "./approval-ladder.js";
+import { DEFAULT_SOURCE_ORDER, isKnownSourceId, type SourceId } from "./route-source.js";
 import { parseDisabledTiers, parseTier } from "./tier-shift.js";
+
+const LegOrderSchema = z.array(z.unknown()).transform((items): SourceId[] => {
+  const seen = new Set<SourceId>();
+  const out: SourceId[] = [];
+  for (const item of items) {
+    if (isKnownSourceId(item) && !seen.has(item)) {
+      seen.add(item);
+      out.push(item);
+    }
+  }
+  return out;
+});
+
+/** Validates a stored/incoming source order with zod; unknown ids drop out and empty means default. */
+export function parseLegOrder(raw: unknown): SourceId[] {
+  const parsed = LegOrderSchema.safeParse(raw);
+  if (!parsed.success || parsed.data.length === 0) return [...DEFAULT_SOURCE_ORDER];
+  return parsed.data;
+}
 
 export type UiPrefs = {
   preset?: string | undefined;
@@ -13,6 +34,8 @@ export type UiPrefs = {
   approval?: string | undefined;
   /** Routing tiers the user switched off (savings, balanced, expensive). Auto never picks a model from one. */
   disabledTiers?: string[] | undefined;
+  /** Owner-configured routing source order (S90-02). Empty or omitted falls back to DEFAULT_SOURCE_ORDER. */
+  legOrder?: string[] | undefined;
   /** Keep going until the repo's check passes (goal mode, A-028). Off unless the owner turns it on. */
   goal?: boolean | undefined;
   /** Commit each file set a passing check covered (A-055). Off unless the owner turns it on. */
@@ -80,6 +103,11 @@ export async function savePrefs(patch: UiPrefs, file?: string): Promise<UiPrefs>
   // The whole list is replaced, so re-checking a tier removes it. An empty list turns every tier back on.
   if (Array.isArray(patch.disabledTiers))
     next.disabledTiers = parseDisabledTiers(patch.disabledTiers);
+  if (Array.isArray(patch.legOrder)) {
+    const cleaned = LegOrderSchema.safeParse(patch.legOrder);
+    if (cleaned.success && cleaned.data.length > 0) next.legOrder = cleaned.data;
+    else delete next.legOrder;
+  }
   if (typeof patch.goal === "boolean") next.goal = patch.goal;
   if (typeof patch.autoCommit === "boolean") next.autoCommit = patch.autoCommit;
   if (typeof patch.fast === "boolean") next.fast = patch.fast;
@@ -93,4 +121,9 @@ export async function savePrefs(patch: UiPrefs, file?: string): Promise<UiPrefs>
     throw err;
   }
   return next;
+}
+
+/** Resets legOrder back to the default order while preserving every other preference (fail-closed on unreadable file). */
+export async function resetLegOrder(file?: string): Promise<UiPrefs> {
+  return savePrefs({ legOrder: [] }, file);
 }
