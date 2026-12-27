@@ -8,6 +8,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.8.0](https://github.com/edwardlthompson/iris/compare/v1.7.0...v1.8.0) (2026-12-27)
+
+
+### Added
+
+* **feed:** S87-10 append-only monthly JSONL feed log with dedup and non-throwing adapter ([dd358fc](https://github.com/edwardlthompson/iris/commit/dd358fc4a6a55b26e6ed131dee7ef806db9acab2))
+* **feed:** S87-11 wire feed producers on code, bot, routine, media, and approval events ([b59cfc7](https://github.com/edwardlthompson/iris/commit/b59cfc7ab0a4a56ebb810fc0f49994b1ee1c1521))
+* **feed:** S87-12 cursor paging, 40-line/2500-char read cap, and actor digest fallback ([69e69d8](https://github.com/edwardlthompson/iris/commit/69e69d80d4dfe5cf782984cd89bce5a5668e4656))
+* **feed:** S87-13 repo visibility filter, actor trust marks, and fenced log block ([da58b47](https://github.com/edwardlthompson/iris/commit/da58b479bf5c2cb5b7b47ebad45e5962bb9abf1e))
+* **feed:** S87-14 comments as turns, 30-min approval expiry, and five quick actions ([cb188fc](https://github.com/edwardlthompson/iris/commit/cb188fc2dade2a56254a7f49206681a2e6eda9a6))
+* **feed:** S87-15 per-actor post budget, notify rate cap, mute prefs, and retention prune ([86686f9](https://github.com/edwardlthompson/iris/commit/86686f93d765ff3e02eadca9f2929f0fbfde0a13))
+* **feed:** S87-16 add sixth Feed tab, row renderer, sw.js cache v341, and UI_VERSION bump ([64786bd](https://github.com/edwardlthompson/iris/commit/64786bdb8c9c24dfbe0e4c64bbeb29a4c786e089))
+* **iris:** ship UI 371, chat limit sync, collapsible skills, and mobile bot fixes ([08f141c](https://github.com/edwardlthompson/iris/commit/08f141c41aad3e6b87902f891009f07f50aadc15))
+* **iris:** ship UI 375, auto-PM, exports, delegate_now fix, and CI cleanup ([bfdc888](https://github.com/edwardlthompson/iris/commit/bfdc8884a4471d92df5ca8f397b48aa0c1382d0e))
+* **ledger:** S87-01 zod-validated per-bot spend cap and ledger enforcement ([834e7d3](https://github.com/edwardlthompson/iris/commit/834e7d3f8af39a9bcef93ca4649ed25b266c2e78))
+* **ledger:** S87-02 phone spend cap control, remaining chip, and Raise button ([beeab84](https://github.com/edwardlthompson/iris/commit/beeab84f4251edbe927b21f78c4fe4b79d267f3a))
+* **ledger:** S87-03 zod ledger schema, atomic store, and feature doc ([77aa663](https://github.com/edwardlthompson/iris/commit/77aa663c2d7fe7c1728019aca64262d662573532))
+* **ledger:** S87-04 overlap, verify-before-active, cascade delete, and narrowing rules ([011634e](https://github.com/edwardlthompson/iris/commit/011634ea09d20cd17e88e73935a3feed24b58b4f))
+* **ledger:** S87-05 six PM ledger tools and approval ladder kinds ([6795161](https://github.com/edwardlthompson/iris/commit/679516157a3cfd550cb726c529709c0a4cc3256b))
+* **ledger:** S87-06 ledger audit report and Bots tab ledger table ([3fd980f](https://github.com/edwardlthompson/iris/commit/3fd980fc7b3cbc9e6d18ef22b6e07713dd6345ab))
+* **ledger:** S87-07 inject newest active ledger rows into worker prompt (8 rows / 1,200 chars) ([f14cc56](https://github.com/edwardlthompson/iris/commit/f14cc56bb943e6671d185075b2b32404f9febf51))
+* **ledger:** S87-08 orchestrator archetype with ledger tools and 5-question interview ([f99049d](https://github.com/edwardlthompson/iris/commit/f99049d4a1602a89871228c84eaa91e8f5fea802))
+* **ledger:** S87-09 seven-column job-description remit step in bot creation ([c0e019a](https://github.com/edwardlthompson/iris/commit/c0e019ae2705c9f73da0597430ea4a8803537e9e))
+* **openui:** S87-17 vendor @openuidev/browser-bundle@0.2.4 (MIT) with SHA-256 and SW cache v342 ([a854a0e](https://github.com/edwardlthompson/iris/commit/a854a0e7e26bb11c839fbb63bfe28d0ca01a7b5a))
+* **openui:** S87-18 eight-component library, lang-core prompt, and drift test ([85d4357](https://github.com/edwardlthompson/iris/commit/85d43571c1edf8cded7ec5d7acaf6087a42070ec))
+* **openui:** S87-19 progressive OpenUI island with markdown fallback and clean dispose ([4a040b4](https://github.com/edwardlthompson/iris/commit/4a040b43090e6dc05eb594cf4608a3c7be2fc25b))
+* **openui:** S87-20 dispatch six OpenUI verbs to existing host routes with refusals ([74f2011](https://github.com/edwardlthompson/iris/commit/74f20114da525ffdae8858a0411a4d9f69353e60))
+* **openui:** S87-21 route create_document html through OpenUI island alongside markdown ([8cdd0e4](https://github.com/edwardlthompson/iris/commit/8cdd0e4b6355d5d7fb5d9dddb600b17d0981ecc2))
+
+
+### Fixed
+
+* **openui:** serve cached shell and OpenUI assets offline (S87-A3) ([d102972](https://github.com/edwardlthompson/iris/commit/d1029726686929f0004e2347f5a6f9a059ef8db4))
+
 ## [1.7.0](https://github.com/edwardlthompson/iris/compare/v1.6.0...v1.7.0) (2026-12-26)
 
 ### Added
