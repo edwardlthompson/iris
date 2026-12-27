@@ -1042,6 +1042,91 @@ export function showPresetSheet(
     sheet.addEventListener("dragover", onDragOver);
     sheet.addEventListener("drop", onDrop);
     sheet.addEventListener("dragend", onDragEnd);
+    // Touch/pen pointer-drag handler (S90-A2): Android WebView ignores HTML5 dragstart on touch swipes.
+    if (sheet._irisTouchDrag) {
+      sheet.removeEventListener("pointerdown", sheet._irisTouchDrag.down);
+      sheet.removeEventListener("pointermove", sheet._irisTouchDrag.move);
+      sheet.removeEventListener("pointerup", sheet._irisTouchDrag.up);
+      sheet.removeEventListener("pointercancel", sheet._irisTouchDrag.cancel);
+    }
+    let touchDrag = null;
+    const clearTouchMarks = () => {
+      sheet.querySelectorAll?.("[data-src-row]").forEach((el) => {
+        el.style.opacity = "";
+        el.style.outline = "";
+        el.style.borderColor = "";
+      });
+    };
+    const onTouchDown = (ev) => {
+      if (autoOrder || (ev.pointerType !== "touch" && ev.pointerType !== "pen")) return;
+      if (ev.target?.closest?.("button, input, label, a")) return;
+      const row = ev.target?.closest?.("[data-src-row]");
+      if (!row) return;
+      const id = row.getAttribute("data-src-row") || "";
+      if (!id) return;
+      touchDrag = { id, startY: ev.clientY, active: false, pointerId: ev.pointerId, row };
+      try {
+        row.setPointerCapture?.(ev.pointerId);
+      } catch {
+        /* ignore synthetic events */
+      }
+    };
+    const onTouchMove = (ev) => {
+      if (!touchDrag || ev.pointerId !== touchDrag.pointerId) return;
+      if (!touchDrag.active && Math.abs(ev.clientY - touchDrag.startY) >= 8) {
+        touchDrag.active = true;
+        setSourceOrderDragging(true);
+        touchDrag.row.style.opacity = "0.72";
+        touchDrag.row.style.outline = "2px solid var(--acc,#5cc8ff)";
+      }
+      if (!touchDrag.active) return;
+      ev.preventDefault();
+      clearTouchMarks();
+      touchDrag.row.style.opacity = "0.72";
+      touchDrag.row.style.outline = "2px solid var(--acc,#5cc8ff)";
+      const hit = document.elementFromPoint?.(ev.clientX, ev.clientY)?.closest?.("[data-src-row]");
+      if (hit && hit.getAttribute("data-src-row") !== touchDrag.id) {
+        hit.style.borderColor = "var(--acc,#5cc8ff)";
+      }
+    };
+    const finishTouchDrag = (ev, cancelled) => {
+      if (!touchDrag || ev.pointerId !== touchDrag.pointerId) return;
+      const st = touchDrag;
+      touchDrag = null;
+      try {
+        st.row.releasePointerCapture?.(st.pointerId);
+      } catch {
+        /* ignore */
+      }
+      clearTouchMarks();
+      setSourceOrderDragging(false);
+      if (cancelled || !st.active || autoOrder) return;
+      const hit = document.elementFromPoint?.(ev.clientX, ev.clientY)?.closest?.("[data-src-row]");
+      const targetId = hit?.getAttribute("data-src-row") || "";
+      if (!targetId || targetId === st.id) return;
+      const next = reorderVisibleSourceDrop(order, st.id, targetId);
+      if (next.join() === order.join()) return;
+      order = next;
+      hasSavedOrder = true;
+      const vis = visibleSourceOrder(order, legs);
+      const pos = vis.indexOf(st.id) + 1;
+      lastLiveMsg = `Moved ${sourceLabel(st.id)} to position ${pos} of ${vis.length}.`;
+      saveLegOrderLocal(order);
+      onOrder?.(order);
+      paint();
+    };
+    const onTouchUp = (ev) => finishTouchDrag(ev, false);
+    const onTouchCancel = (ev) => finishTouchDrag(ev, true);
+    sheet._irisTouchDrag = {
+      down: onTouchDown,
+      move: onTouchMove,
+      up: onTouchUp,
+      cancel: onTouchCancel,
+    };
+    sheet.addEventListener("pointerdown", onTouchDown);
+    sheet.addEventListener("pointermove", onTouchMove, { passive: false });
+    sheet.addEventListener("pointerup", onTouchUp);
+    sheet.addEventListener("pointercancel", onTouchCancel);
   };
   paint();
 }

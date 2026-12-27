@@ -99,10 +99,29 @@ describe("First choice per enabled tier preview (S90-08)", () => {
     expect(html).toContain("Gemini 2.5 Flash Lite");
     expect(html).toContain("Local Qwen");
   });
+
+  it("does not repeat the source name when the model label already includes it", () => {
+    const html = firstChoicesHtml(
+      ["leg:antigravity"],
+      ["free", "balanced", "expensive"],
+      [
+        {
+          id: "ag:gpt-oss-120b",
+          leg: "antigravity",
+          label: "Antigravity · GPT-OSS 120B",
+          level: "savings",
+          score: 30,
+          remainingPct: 100,
+        },
+      ],
+    );
+    expect(html).toContain("Antigravity · GPT-OSS 120B");
+    expect(html).not.toContain("Antigravity · GPT-OSS 120B · Antigravity");
+  });
 });
 
 describe("Drag with repaint suppression (S90-09)", () => {
-  it("shares the dragging flag between tools-ui and ladder-plan-view and computes drop order cleanly", () => {
+  it("shares the dragging flag between tools-ui and ladder-plan-view, supports touch pointer drag, and computes drop order cleanly", () => {
     const ladderView = readFileSync(join(www, "ladder-plan-view.js"), "utf8");
     expect(ladderView).toContain("if (isSourceOrderDragging())");
     setSourceOrderDragging(true);
@@ -111,6 +130,9 @@ describe("Drag with repaint suppression (S90-09)", () => {
     expect(isSourceOrderDragging()).toBe(false);
     expect(toolsUi).toContain("setSourceOrderDragging(Boolean(draggedId))");
     expect(toolsUi).toContain("reorderVisibleSourceDrop(order, fromId, targetId)");
+    expect(toolsUi).toContain('addEventListener("pointerdown", onTouchDown)');
+    expect(toolsUi).toContain('addEventListener("pointermove", onTouchMove, { passive: false })');
+    expect(toolsUi).toContain("elementFromPoint");
     expect(
       reorderSourceDrop(["leg:claude", "vendor:google", "pool"], "pool", "leg:claude"),
     ).toEqual(["pool", "leg:claude", "vendor:google"]);

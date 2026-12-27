@@ -249,8 +249,14 @@ export function firstChoicesHtml(order, disabledTiers, models, { autoOrder = fal
   if (!rows.length) return `<p class="hint srcPreviewEmpty">No enabled tiers.</p>`;
   const lines = rows
     .map((r) => {
+      const rawLabel = r.model ? String(r.model.label || r.model.id) : "";
+      const dupSource =
+        Boolean(r.sourceLabel) &&
+        rawLabel.toLowerCase().includes(String(r.sourceLabel).toLowerCase());
       const val = r.model
-        ? `${esc(r.model.label || r.model.id)} · ${esc(r.sourceLabel)}`
+        ? dupSource
+          ? esc(rawLabel)
+          : `${esc(rawLabel)} · ${esc(r.sourceLabel)}`
         : "no funded model";
       return `<div class="srcPreviewLine" data-src-preview="${esc(r.tier)}"><strong>${esc(r.title)}:</strong> ${val}</div>`;
     })
@@ -326,7 +332,8 @@ export function sourceOrderListHtml(
       const upStyle = `${btnBase}${upDis ? "opacity:.35;cursor:not-allowed;" : "cursor:pointer;"}min-width:44px;min-height:44px`;
       const dnStyle = `${btnBase}${dnDis ? "opacity:.35;cursor:not-allowed;" : "cursor:pointer;"}min-width:44px;min-height:44px`;
       return (
-        `<li class="srcOrderRow" draggable="${autoOrder ? "false" : "true"}" data-src-row="${esc(id)}" style="display:flex;align-items:center;gap:8px;margin:6px 0;padding:6px 8px 6px 12px;border-radius:10px;border:1px solid var(--line,#3c3c3c);background:rgba(255,255,255,.04);cursor:${autoOrder ? "default" : "grab"}">` +
+        `<li class="srcOrderRow" draggable="${autoOrder ? "false" : "true"}" data-src-row="${esc(id)}" style="display:flex;align-items:center;gap:8px;margin:6px 0;padding:6px 8px 6px 12px;border-radius:10px;border:1px solid var(--line,#3c3c3c);background:rgba(255,255,255,.04);cursor:${autoOrder ? "default" : "grab"};touch-action:${autoOrder ? "auto" : "none"}">` +
+        `<span class="srcOrderGrip" aria-hidden="true" style="opacity:.55;font-size:14px;line-height:1;user-select:none">⋮⋮</span>` +
         `<span class="srcOrderName" style="flex:1;min-width:0;overflow-wrap:anywhere">${esc(label)}</span>` +
         `<button type="button" class="srcOrderBtn" data-src-move="${esc(id)}" data-src-dir="-1" aria-label="Move ${esc(label)} up" style="${upStyle}"${upDis}>↑</button>` +
         `<button type="button" class="srcOrderBtn" data-src-move="${esc(id)}" data-src-dir="1" aria-label="Move ${esc(label)} down" style="${dnStyle}"${dnDis}>↓</button>` +
