@@ -1,7 +1,7 @@
-Row: S92-05 (AGENT, done)
+Row: S92-06 (AGENT, done)
 Branch: sprint/91-llamacpp
 Feature doc: docs/features/llamacpp-leg.md
-Last green commit: c2ec131
-Done in this row: Built packages/host/src/llamacpp-catalog.ts with zod-validated Muse Glimmer 1.5 30B Q4_K_M entry (bartowski pinned + sha256, AtomicChat fallback + sha256, minFreeVramGb 20).
-Next exact step: S92-06 (brief S91-06) — packages/host/src/llamacpp-install.ts resumable download, checksum verify, delete on mismatch, single-model select.
-Blockers: none (S92-10 will stop on absent llama-server.exe unless installed on PC)
+Last green commit: 671c2b1
+Done in this row: Built packages/host/src/llamacpp-install.ts (resumable Range download, 404 fallback, sha256 verify + delete-on-mismatch, atomic move into ~/.iris/models/llamacpp/, single-model selection store) + unit tests.
+Next exact step: S92-08 (brief S91-08) — apps/phone/www/llamacpp-health-model.js UI health states (S92-07 stays blocked on S92-10 passing per Section 1).
+Blockers: S92-10 / S92-07 blocked on missing llama-server.exe on this PC (Qwen untouched).
