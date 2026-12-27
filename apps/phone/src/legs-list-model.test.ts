@@ -151,8 +151,10 @@ describe("the Legs sheet is one list", () => {
     expect(html).not.toContain("<table");
     expect(html).not.toContain("<thead");
     expect(html).toContain('class="optRow legRow"');
-    expect(html).toContain("AA 32.2");
-    expect(html).toContain("18 GB VRAM");
+    expect(html).toContain('class="legMetricsHead"');
+    expect(html).toContain("32.2");
+    expect(html).toContain("18 GB");
+    expect(html).toContain("27B");
   });
 
   it("says No legs when there are none and no local models", () => {
@@ -185,11 +187,19 @@ describe("a local model row lines up with the legs", () => {
     expect(html).not.toContain("<button");
   });
 
-  it("shows the scores as a line under the name", () => {
+  it("shows fixed-width metric columns with Params under the name", () => {
     const html = localRowHtml(installed);
+    expect(html).toContain('<span class="sub legMetrics">');
+    expect(html).toContain('<span class="legCell"><span class="legCellK">Params </span>27B</span>');
+    expect(html).toContain('<span class="legCell"><span class="legCellK">AA </span>32.2</span>');
+    expect(html).toContain('<span class="legCell"><span class="legCellK">Est </span>100</span>');
+    expect(html).toContain('<span class="legCell"><span class="legCellK">VRAM </span>18 GB</span>');
     expect(html).toContain(
-      '<span class="sub">AA 32.2 · Est 100 · 18 GB VRAM · 17.5 GB disk</span>',
+      '<span class="legCell"><span class="legCellK">Disk </span>17.5 GB</span>',
     );
+    expect(
+      localRowHtml({ ...installed, label: "Meta: Muse Glimmer 1.5", paramsB: 29.78 }),
+    ).toContain('<span class="legCellK">Params </span>30B</span>');
   });
 
   it("sorts by AA, highest first, by default", () => {

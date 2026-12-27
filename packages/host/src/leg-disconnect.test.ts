@@ -90,9 +90,23 @@ describe("disconnecting a command-line leg", () => {
       "fx",
       "copilot",
       "pi",
+      "llamacpp",
       "ollama",
+      "comfyui",
+      "audio",
     ]);
-    for (const leg of ["grok", "venice", "claude", "ollama", "aider", "cline", "opencode"]) {
+    for (const leg of [
+      "grok",
+      "venice",
+      "claude",
+      "llamacpp",
+      "ollama",
+      "comfyui",
+      "audio",
+      "aider",
+      "cline",
+      "opencode",
+    ]) {
       expect(isDisconnectableLeg(leg)).toBe(true);
     }
     expect(isDisconnectableLeg("ghost")).toBe(false);

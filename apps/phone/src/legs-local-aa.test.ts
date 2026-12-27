@@ -90,9 +90,12 @@ describe("an AA-scored local model row", () => {
   });
 
   it("marks its size as an estimate and shows an empty Est when there is no harness score", () => {
-    expect(localRowHtml(aaFits)).toContain(
-      '<span class="sub">AA 32.2 · Est — · ≈ 19 GB VRAM · ≈ 17 GB disk</span>',
-    );
+    const html = localRowHtml(aaFits);
+    expect(html).toContain('<span class="sub legMetrics">');
+    expect(html).toContain('<span class="legCellK">AA </span>32.2</span>');
+    expect(html).toContain('<span class="legCellK">Est </span>—</span>');
+    expect(html).toContain('<span class="legCellK">VRAM </span>≈ 19 GB</span>');
+    expect(html).toContain('<span class="legCellK">Disk </span>≈ 17 GB</span>');
   });
 
   it("shows Too big for a known size that does not fit", () => {
@@ -105,8 +108,8 @@ describe("an AA-scored local model row", () => {
     const html = localRowHtml(aaUnknown);
     expect(html).toContain('<span class="legAct off">Size unknown</span>');
     expect(html).not.toContain("Too big");
-    expect(html).toContain("— VRAM");
-    expect(html).toContain("— disk");
+    expect(html).toContain('<span class="legCellK">VRAM </span>—</span>');
+    expect(html).toContain('<span class="legCellK">Disk </span>—</span>');
   });
 
   it("tags a retired model so an old score is not mistaken for a current one", () => {

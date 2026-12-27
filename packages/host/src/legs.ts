@@ -4,6 +4,7 @@ import { promisify } from "node:util";
 import { irisHome } from "./iris-home.js";
 import { locateLlamaServerBinary } from "./llamacpp-server.js";
 import { readSelectedLlamacppModel } from "./llamacpp-install.js";
+import { voiceEngineStatus, type VoiceStatus } from "./voice-install.js";
 import {
   processNameProbe,
   probeCursorLeg,
@@ -160,9 +161,58 @@ export const LEG_CATALOG = [
     label: "Ollama (Local)",
     setup: "Install Ollama and pull a local model below, or start `ollama serve` on :11434.",
   },
+  {
+    id: "comfyui",
+    label: "ComfyUI (Image & Video)",
+    setup: "Start ComfyUI on :8188 to enable local image and video generation.",
+  },
+  {
+    id: "audio",
+    label: "Audio / Voice (Kokoro)",
+    setup: "Install Kokoro 82M in Settings → Audio / Voice for local speech synthesis.",
+  },
 ] as { id: string; label: string; setup: string }[];
 
-/** Probes local Ollama daemon for installed models without throwing if offline. */
+export type OllamaDaemonStatus = {
+  online: boolean;
+  models: string[] | null;
+};
+
+/**
+ * Probes local Ollama `/api/tags`, distinguishing a running daemon with 0 models (`online: true, models: []`)
+ * from a refused/offline daemon (`online: false, models: []`) or timeout/error (`online: false, models: null`).
+ */
+export async function probeOllamaDaemonStatus(
+  fetchImpl: typeof fetch = fetch,
+): Promise<OllamaDaemonStatus> {
+  try {
+    const res = await fetchImpl("http://127.0.0.1:11434/api/tags", {
+      signal: AbortSignal.timeout(1200),
+    });
+    if (!res.ok) return { online: false, models: null };
+    const data = (await res.json()) as { models?: Array<{ name?: string; model?: string }> };
+    const models = (data.models ?? []).map((m) => (m.name || m.model || "").trim()).filter(Boolean);
+    return { online: true, models };
+  } catch (err) {
+    const name = (err as { name?: unknown } | null)?.name;
+    return name === "TimeoutError" || name === "AbortError"
+      ? { online: false, models: null }
+      : { online: false, models: [] };
+  }
+}
+
+async function probeComfyOnline(fetchImpl: typeof fetch = fetch): Promise<boolean> {
+  const base = (process.env.COMFYUI_URL || "http://127.0.0.1:8188").replace(/\/+$/, "");
+  try {
+    const res = await fetchImpl(`${base}/system_stats`, {
+      signal: AbortSignal.timeout(1200),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The models Ollama reports, or null when the answer did not come: the request ran out of time, or Ollama replied with
  * an error. A refused connection is a real answer (Ollama is not running), so it gives an empty list.
@@ -170,17 +220,7 @@ export const LEG_CATALOG = [
 export async function probeOllamaModelsKnown(
   fetchImpl: typeof fetch = fetch,
 ): Promise<string[] | null> {
-  try {
-    const res = await fetchImpl("http://127.0.0.1:11434/api/tags", {
-      signal: AbortSignal.timeout(1200),
-    });
-    if (!res.ok) return null;
-    const data = (await res.json()) as { models?: Array<{ name?: string; model?: string }> };
-    return (data.models ?? []).map((m) => (m.name || m.model || "").trim()).filter(Boolean);
-  } catch (err) {
-    const name = (err as { name?: unknown } | null)?.name;
-    return name === "TimeoutError" || name === "AbortError" ? null : [];
-  }
+  return (await probeOllamaDaemonStatus(fetchImpl)).models;
 }
 
 /** The models Ollama reports; an empty list when the answer did not come. */
@@ -484,7 +524,9 @@ export async function snapshotLegs(overrides: SnapshotLegsOverrides = {}) {
     grokCli,
     codexStatus,
     museStatus,
-    ollamaRaw,
+    ollamaStatusRaw,
+    comfyOnline,
+    voiceStatus,
     veniceLive,
     proxyState,
     opencodeRaw,
@@ -516,10 +558,23 @@ export async function snapshotLegs(overrides: SnapshotLegsOverrides = {}) {
       authenticated: false,
       defaultModel: "Muse Spark 1.3",
     }),
-    safeProbe(
+    safeProbe<OllamaDaemonStatus>(
       "ollama-models",
-      () => (overrides.probeOllama ?? probeOllamaModelsKnown)(),
+      async () => {
+        if (overrides.probeOllama) {
+          const models = await overrides.probeOllama();
+          return { online: models !== null && models.length > 0, models };
+        }
+        return probeOllamaDaemonStatus();
+      },
       capOr(1_800),
+      { online: false, models: null },
+    ),
+    safeProbe("comfyui", () => probeComfyOnline(), capOr(1_200), false),
+    safeProbe<VoiceStatus | null>(
+      "voice-kokoro",
+      () => voiceEngineStatus("kokoro"),
+      capOr(1_200),
       null,
     ),
     veniceKey
@@ -541,7 +596,9 @@ export async function snapshotLegs(overrides: SnapshotLegsOverrides = {}) {
     notReadyCli,
     readAt,
   );
+  const ollamaRaw = ollamaStatusRaw.models;
   const ollamaModels = readings.keep<string[], null>("ollama-models", ollamaRaw, null, [], readAt);
+  const ollamaOnline = ollamaStatusRaw.online || ollamaModels.length > 0;
   const opencodeBin = readings.keep<boolean, null>(
     "bin-opencode",
     opencodeRaw,
@@ -725,7 +782,7 @@ export async function snapshotLegs(overrides: SnapshotLegsOverrides = {}) {
       };
     }
     if (meta.id === "ollama") {
-      const on = ollamaModels.length > 0;
+      const hasModels = ollamaModels.length > 0;
       const preview =
         ollamaModels.length > 2
           ? `${ollamaModels.slice(0, 2).join(", ")} (+${ollamaModels.length - 2})`
@@ -734,14 +791,50 @@ export async function snapshotLegs(overrides: SnapshotLegsOverrides = {}) {
         id: meta.id,
         label: meta.label,
         setup: meta.setup,
-        hasCredentials: on,
-        quotaOk: on,
-        available: on,
-        disabledReason: on ? undefined : "not_configured",
-        model: on ? preview : null,
-        rank: on ? 15 : 0,
-        enabled: on,
-        connected: on,
+        hasCredentials: ollamaOnline,
+        quotaOk: hasModels,
+        available: hasModels,
+        disabledReason: ollamaOnline ? undefined : "not_configured",
+        model: hasModels ? preview : ollamaOnline ? "Daemon online · 0 models installed" : null,
+        rank: hasModels ? 15 : 0,
+        enabled: ollamaOnline,
+        connected: ollamaOnline,
+      };
+    }
+    if (meta.id === "comfyui") {
+      return {
+        id: meta.id,
+        label: meta.label,
+        setup: meta.setup,
+        hasCredentials: comfyOnline,
+        quotaOk: comfyOnline,
+        available: comfyOnline,
+        disabledReason: comfyOnline ? undefined : "not_configured",
+        model: comfyOnline ? "Image & Video (:8188)" : null,
+        rank: 0,
+        enabled: comfyOnline,
+        connected: comfyOnline,
+      };
+    }
+    if (meta.id === "audio") {
+      const installed = Boolean(voiceStatus?.installed);
+      const running = Boolean(voiceStatus?.running);
+      return {
+        id: meta.id,
+        label: meta.label,
+        setup: meta.setup,
+        hasCredentials: installed,
+        quotaOk: installed,
+        available: installed,
+        disabledReason: installed ? undefined : "not_configured",
+        model: running
+          ? "Kokoro 82M (running :8880)"
+          : installed
+            ? "Kokoro 82M (installed, idle)"
+            : null,
+        rank: 0,
+        enabled: installed,
+        connected: installed,
       };
     }
     return {

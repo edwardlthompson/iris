@@ -11,6 +11,10 @@ export interface LocalLlmEntry {
   ramGb: number;
   /** Approximate disk footprint in GB for the pulled weights. */
   diskGb: number;
+  /** Total parameter count in billions (parsed from model label when not explicit). */
+  paramsB?: number;
+  /** Human-readable parameter label (e.g. "35B-A3B", "27B", "30B"). */
+  paramsLabel?: string;
   backrestScore: number;
   /** Live Artificial Analysis coding score when listed on AA; null when unrated. */
   aaScore?: number | null;
@@ -230,6 +234,14 @@ export function modelFits(needGb: number, hw: HardwareReport): boolean {
  * Live AA coding scores boost rated models, while the top feasible Uncensored/Abliterated model
  * is always retained even when unrated on AA.
  */
+function parseCatalogParams(label: string): { paramsB?: number; paramsLabel?: string } {
+  const m = /(\d+(?:\.\d+)?)\s*B(?:-A(\d+(?:\.\d+)?)B)?/i.exec(label);
+  if (!m?.[1]) return {};
+  const total = Number(m[1]);
+  const labelOut = m[2] ? `${m[1]}B-A${m[2]}B` : `${m[1]}B`;
+  return { ...(Number.isFinite(total) ? { paramsB: total } : {}), paramsLabel: labelOut };
+}
+
 export function listFeasibleLocalModels(
   hw: HardwareReport,
   includeInfeasible = false,
@@ -254,6 +266,7 @@ export function listFeasibleLocalModels(
       vramGb: m.vramGb,
       ramGb: Number((m.vramGb + RAM_HEADROOM_GB).toFixed(1)),
       diskGb: m.diskGb,
+      ...parseCatalogParams(m.label),
       backrestScore,
       ...(aaScore !== null ? { aaScore } : {}),
       ...(m.aaKey ? { aaKey: m.aaKey } : {}),

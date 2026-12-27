@@ -720,6 +720,44 @@ div.legPick {
   color: var(--muted);
   margin-top: 2px;
 }
+.legMetricsHead,
+.legPick .sub.legMetrics {
+  display: grid;
+  grid-template-columns: 74px 52px 58px 54px 52px 86px 86px;
+  gap: 4px 10px;
+  align-items: baseline;
+  font-variant-numeric: tabular-nums;
+}
+.legMetricsHead {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  opacity: 0.8;
+  padding: 4px 282px 2px 30px;
+}
+.legPick .sub.legMetrics {
+  margin-top: 4px;
+}
+.legCell {
+  white-space: nowrap;
+}
+.legCellK {
+  display: none;
+}
+@media (max-width: 780px) {
+  .legMetricsHead {
+    display: none;
+  }
+  .legPick .sub.legMetrics {
+    grid-template-columns: repeat(auto-fill, minmax(78px, 1fr));
+    gap: 2px 8px;
+  }
+  .legCellK {
+    display: inline;
+    opacity: 0.72;
+  }
+}
 .legState {
   flex: none;
   min-width: 118px;

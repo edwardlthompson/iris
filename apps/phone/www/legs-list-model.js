@@ -15,6 +15,7 @@ const ROW_OPEN_DISABLED = '<div class="optRow legRow legDisabled">';
 
 const LOCAL_SORTS = [
   ["model", "Name"],
+  ["params", "Params"],
   ["aa", "AA"],
   // AA's coding-agent index. A model AA publishes only that score for (Qwen 3.5 27B) ranks here, not by its Intelligence Index.
   ["coding", "Coding"],
@@ -24,6 +25,27 @@ const LOCAL_SORTS = [
   ["disk", "Disk"],
   ["status", "Status"],
 ];
+
+/** Formats parameter count for aligned display (e.g. `29.78` -> `30B`, `35B-A3B` from label). */
+export function formatParamsLabel(m) {
+  if (m?.paramsLabel) return String(m.paramsLabel);
+  if (typeof m?.paramsB === "number" && Number.isFinite(m.paramsB) && m.paramsB > 0) {
+    const val =
+      m.paramsB >= 20 || Math.round(m.paramsB * 10) % 10 === 0
+        ? Math.round(m.paramsB)
+        : Math.round(m.paramsB * 10) / 10;
+    return `${val}B`;
+  }
+  const hit = /(\d+(?:\.\d+)?)\s*B(?:-A(\d+(?:\.\d+)?)B)?/i.exec(String(m?.label || ""));
+  if (hit?.[1]) return hit[2] ? `${hit[1]}B-A${hit[2]}B` : `${hit[1]}B`;
+  return "—";
+}
+
+function numericParams(m) {
+  if (typeof m?.paramsB === "number" && Number.isFinite(m.paramsB)) return m.paramsB;
+  const hit = /(\d+(?:\.\d+)?)\s*B/i.exec(String(m?.paramsLabel || m?.label || ""));
+  return hit?.[1] ? Number(hit[1]) : -1;
+}
 
 /** Legs in use, in name order, then the legs disconnected in Iris, also in name order. */
 export function orderLegs(legs) {
@@ -87,6 +109,12 @@ export function sortLocalModels(models, col, dir) {
   const rankStatus = (m) => (m.installed ? 2 : m.feasible ? 1 : 0);
   return [...models].sort((a, b) => {
     if (col === "model") return mul * String(a.label || "").localeCompare(String(b.label || ""));
+    if (col === "params") {
+      const av = numericParams(a);
+      const bv = numericParams(b);
+      if (av !== bv) return mul * (av - bv);
+      return mul * ((a.aaScore ?? -1) - (b.aaScore ?? -1));
+    }
     if (col === "aa") {
       const av = a.aaScore ?? -1;
       const bv = b.aaScore ?? -1;
@@ -145,8 +173,16 @@ export function localSortChipsHtml(col, dir, { hideTooBig = false, noScoreOff = 
   return `<div class="legSortRow" role="group" aria-label="Sort and filter local models">${chips}${toggle}${noScore}</div>`;
 }
 
+export function localMetricsHeadHtml() {
+  return (
+    `<div class="legMetricsHead" aria-hidden="true">` +
+    `<span>Params</span><span>AA</span><span>Coding</span><span>HF</span><span>Est</span><span>VRAM</span><span>Disk</span>` +
+    `</div>`
+  );
+}
+
 /**
- * One local model as one bar: status dot, name, badges and a line of numbers, the Installed tag, then Install, Uninstall or Too big.
+ * One local model as one bar: status dot, name, badges and aligned fixed-width metric columns, the Installed tag, then Install, Uninstall or Too big.
  * Disable no AA score: while it is on, an uninstalled model with no AA score is dimmed, names its reason and has no action.
  */
 export function localRowHtml(m, { noScoreOff = false } = {}) {
@@ -163,15 +199,25 @@ export function localRowHtml(m, { noScoreOff = false } = {}) {
   ].join("");
   // A size from a parameter count is an estimate, so it carries a ≈.
   const approx = m.sizeEstimated ? "≈ " : "";
-  const stats = [
-    `AA ${m.aaScore != null ? esc(m.aaScore) : "—"}`,
-    // AA's coding-agent score, for a model AA publishes no Intelligence Index for (shown only when AA has one).
-    ...(m.codingScore != null ? [`Coding ${esc(m.codingScore)}`] : []),
-    ...(m.hfScore != null ? [`HF ${esc(m.hfScore)}`] : []),
-    `Est ${m.backrestScore != null ? esc(m.backrestScore) : "—"}`,
-    m.vramGb != null ? `${approx}${esc(m.vramGb)} GB VRAM` : "— VRAM",
-    m.diskGb != null ? `${approx}${esc(m.diskGb)} GB disk` : "— disk",
-  ].join(" · ");
+  const cell = (lbl, val) =>
+    `<span class="legCell"><span class="legCellK">${lbl} </span>${val}</span>`;
+  const paramsTxt = esc(formatParamsLabel(m));
+  const aaTxt = m.aaScore != null ? esc(m.aaScore) : "—";
+  const codingTxt = m.codingScore != null ? esc(m.codingScore) : "—";
+  const hfTxt = m.hfScore != null ? esc(m.hfScore) : "—";
+  const estTxt = m.backrestScore != null ? esc(m.backrestScore) : "—";
+  const vramTxt = m.vramGb != null ? `${approx}${esc(m.vramGb)} GB` : "—";
+  const diskTxt = m.diskGb != null ? `${approx}${esc(m.diskGb)} GB` : "—";
+  const stats =
+    `<span class="sub legMetrics">` +
+    cell("Params", paramsTxt) +
+    cell("AA", aaTxt) +
+    cell("Coding", codingTxt) +
+    cell("HF", hfTxt) +
+    cell("Est", estTxt) +
+    cell("VRAM", vramTxt) +
+    cell("Disk", diskTxt) +
+    `</span>`;
   // A row with either AA score counts as scored, so the no-AA-score switch leaves it alone.
   const disabled = noScoreOff && !m.installed && m.aaScore == null && m.codingScore == null;
   const dot = `<span class="dot${m.installed ? " ok" : " bad"}"></span>`;
@@ -179,8 +225,7 @@ export function localRowHtml(m, { noScoreOff = false } = {}) {
   if (m.installed) state = '<span class="tag legOk">Installed ✓</span>';
   else if (disabled) state = '<span class="tag bad">No AA score</span>';
   const pick =
-    `<div class="legPick">${dot}<span class="lbl"><b>${esc(m.label)}</b>${badges}` +
-    `<span class="sub">${stats}</span></span></div>`;
+    `<div class="legPick">${dot}<span class="lbl"><b>${esc(m.label)}</b>${badges}${stats}</span></div>`;
   let action;
   if (m.installed) action = `<button type="button" class="legAct remove" data-uninstall-local="${id}">Uninstall</button>`;
   else if (disabled) action = '<span class="legAct spacer" aria-hidden="true"></span>';
@@ -287,6 +332,7 @@ export function legsListHtml({
   const localHtml = locals.length
     ? `<div class="legGroupHead">Local models</div>` +
       localSortChipsHtml(localSortCol, localSortDir, { hideTooBig, noScoreOff }) +
+      localMetricsHeadHtml() +
       (hidden ? `<div class="hint legHidden">${hidden} too big hidden</div>` : "") +
       `<div id="localModelProg" class="hint" hidden></div>` +
       sortLocalModels(shown, localSortCol, localSortDir)

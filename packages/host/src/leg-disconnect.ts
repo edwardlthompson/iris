@@ -23,7 +23,10 @@ export const DISCONNECTABLE_LEGS = [
   "fx",
   "copilot",
   "pi",
+  "llamacpp",
   "ollama",
+  "comfyui",
+  "audio",
 ] as const;
 
 export type DisconnectableLeg = (typeof DISCONNECTABLE_LEGS)[number];

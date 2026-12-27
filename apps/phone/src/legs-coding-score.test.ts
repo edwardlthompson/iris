@@ -27,13 +27,13 @@ const qwen35 = {
 describe("the local row shows the AA coding-agent score", () => {
   it("shows Coding beside AA when AA publishes a coding score but no Intelligence Index", () => {
     const html = localRowHtml(qwen35);
-    expect(html).toContain("AA —");
-    expect(html).toContain("Coding 32.2");
+    expect(html).toContain('<span class="legCellK">AA </span>—</span>');
+    expect(html).toContain('<span class="legCellK">Coding </span>32.2</span>');
   });
 
-  it("leaves the coding figure out when AA publishes none", () => {
+  it("keeps the aligned Coding column with an em-dash when AA publishes none", () => {
     const html = localRowHtml({ ...qwen35, codingScore: null });
-    expect(html).not.toContain("Coding");
+    expect(html).toContain('<span class="legCellK">Coding </span>—</span>');
   });
 
   it("a row with a coding score is not greyed out by the no-AA-score switch", () => {
