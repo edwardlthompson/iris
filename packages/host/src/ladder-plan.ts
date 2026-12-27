@@ -2,6 +2,7 @@ import { legPriority, type LadderModel } from "./model-ladder.js";
 import type { AaCategoryLadders, AaRoutingCategory } from "./benchmark-ladder.js";
 import { aaScoreOf, aaScoresFor, type AaScores } from "./aa-order.js";
 import { aaPriceOf } from "./aa-tier.js";
+import { isLocalLeg, resolveLocalScore, type LocalScoreMap } from "./local-score.js";
 import { TIERS, type Tier } from "./tier-shift.js";
 
 export type LadderPlanModel = {
@@ -148,15 +149,32 @@ export function frontierRungs<T extends RungCandidate>(
 }
 
 /**
- * The rung candidates for a category: every model that has both an AA score on the ladder and an AA output price.
- * A model AA does not price or score is left out, so it never sits on a rung.
+ * The rung candidates for a category: every model that has both an AA score on the ladder and an AA output price,
+ * plus any local ($0) model that carries a recency-aware local score or manual override (S93-03 / whichllm).
+ * A model with no price (and not scored locally) or no score is left out, so it stays in the free tier or off rungs.
  */
 export function rungCandidates(
   models: LadderModel[],
   aa: AaScores | undefined,
+  localScores?: LocalScoreMap,
 ): Array<RungCandidate & { model: LadderModel }> {
   const out: Array<RungCandidate & { model: LadderModel }> = [];
   for (const m of models) {
+    if (isLocalLeg(m.leg)) {
+      const localScore = localScores
+        ? resolveLocalScore(m.id, localScores, m.localScore ?? m.score ?? aaScoreOf(m, aa))
+        : (m.localScore ?? aaScoreOf(m, aa) ?? null);
+      if (localScore === null) continue;
+      out.push({
+        label: m.label,
+        leg: m.leg,
+        score: localScore,
+        price: 0,
+        funded: m.remainingPct > 0,
+        model: m,
+      });
+      continue;
+    }
     const price = aaPriceOf(m);
     const score = aaScoreOf(m, aa);
     if (price === undefined || score === null) continue;

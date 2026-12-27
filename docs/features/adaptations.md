@@ -27,7 +27,7 @@
 
 - ✅ Licence table complete with pinned SHAs and zero blank verdicts; `NOTICE` covers every `copy`/`adapt` entry.
 - ✅ `S93-02` quant-to-VRAM fit table (`local-fit.ts`) with MoE active-parameter bandwidth estimate.
-- 🔲 `S93-03` local model scoring so scored locals can occupy a rung; unscored fall to free tier.
+- ✅ `S93-03` local model scoring so scored locals can occupy a rung; unscored fall to free tier.
 - 🔲 `S93-04` engine supervision interface (`stopped`/`loading`/`ready`/`failed` + GPU read) driving two stub engines independently.
 - 🔲 `S93-05` blind relay forwarding sealed frames without reading them or holding keys.
 - ❌ `S93-06` `"Ready for instructions"` push state — **STOPPED**: `ArmorerLabs/Armorer-Gauntlet` HTTP 404 / licence unreadable.
@@ -73,7 +73,7 @@
 
 ## Open items
 
-- 🔲 `S93-03`–`S93-05`, `S93-07`–`S93-14`
+- 🔲 `S93-04`–`S93-05`, `S93-07`–`S93-14`
 - ❌ `S93-06` (`ArmorerLabs/Armorer-Gauntlet` HTTP 404 — licence unreadable)
 
 ## Reference architecture notes (`S93-14`)

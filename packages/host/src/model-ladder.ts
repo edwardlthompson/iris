@@ -25,6 +25,8 @@ export type LadderModel = {
   effort?: string;
   /** The static AA coding score, when AA lists the model. The live AA ladder orders the models; this is the fallback. */
   score?: number;
+  /** Recency-aware local model score (or manual override) when priced locally at $0 (S93-03). */
+  localScore?: number;
   pickerLabel?: string;
   remainingPct: number;
   /** Minutes until a model that refused for usage credits is tried again. */
@@ -482,9 +484,9 @@ function effortFit(m: LadderModel, level: string): number {
   return own === undefined ? 0 : -Math.abs(levelIndex(own) - levelIndex(level));
 }
 
-/** The live AA score for a model, else the static one, else undefined. */
+/** The live AA score for a model, else its recency-aware local score, else the static one, else undefined. */
 function scoreOf(m: LadderModel, aa?: AaScores): number | undefined {
-  return aaScoreOf(m, aa) ?? m.score;
+  return aaScoreOf(m, aa) ?? m.localScore ?? m.score;
 }
 
 /**
