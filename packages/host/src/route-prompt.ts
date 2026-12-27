@@ -93,6 +93,8 @@ export type PromptRoute = {
    * picked, with why it differs. Unset when the route has no AA rungs (then `note` is the whole explanation).
    */
   stageLines?: string[];
+  /** Earlier sources in sourceOrder whose qualifying models were all exhausted or held (S90-04). */
+  skippedSources?: SourceId[];
 };
 
 /** The facts the Stage 1 explanation is built from. */
@@ -196,6 +198,28 @@ function preferNativeCli(pick: LadderModel, eligible: LadderModel[]): LadderMode
   if (!nativeMatches.length) return pick;
   nativeMatches.sort((a, b) => legPriority(b) - legPriority(a) || b.remainingPct - a.remainingPct);
   return nativeMatches[0]!;
+}
+
+/** Finds earlier sources in `order` that had qualifying models under the ceiling, all exhausted or held. */
+function findExhaustedSources(
+  order: readonly SourceId[],
+  pick: LadderModel,
+  unheldInventory: readonly LadderModel[],
+  fundedIds: ReadonlySet<string>,
+  tierOn: (m: LadderModel) => boolean,
+  maxBand: number,
+): SourceId[] {
+  const tierRank = (lvl: string) => ["free", "savings", "balanced", "expensive"].indexOf(lvl);
+  const pickSrc = sourceOf(pick);
+  const skipped: SourceId[] = [];
+  for (const src of order) {
+    if (src === pickSrc) break;
+    const inSrc = unheldInventory.filter(
+      (m) => tierOn(m) && tierRank(m.level) <= maxBand && sourceOf(m) === src,
+    );
+    if (inSrc.length > 0 && inSrc.every((m) => !fundedIds.has(m.id))) skipped.push(src);
+  }
+  return skipped;
 }
 
 /** Shapes the text for the model the route picked. Routing never reads this result. */
@@ -325,7 +349,9 @@ export function routePrompt(opts: {
     deepest: opts.triage?.deepest === true,
     asksForDepth: opts.asksForDepth === true,
   };
-  const fundedOnRungs = ladderInventory(quota).filter((m) => m.remainingPct > 0 && tierOn(m));
+  const fundedOnRungs = ladderInventory(quota).filter(
+    (m) => m.remainingPct > 0 && holds[m.id] === undefined && tierOn(m),
+  );
   // The local floor (off unless IRIS_LOCAL_CODING_FLOOR=1) keeps the local leg off long or multi-step edit briefs.
   const rungs = aaScores
     ? frontierRungs(
@@ -381,6 +407,7 @@ export function routePrompt(opts: {
         );
     let picked = rungs[index]!;
     let pick = preferNativeCli(picked.model, fundedOnRungs);
+    let skippedSources: SourceId[] = [];
     if (effectiveOrder) {
       // Ceiling (cap) filters what qualifies; sourceOrder decides which qualifying model is tried first.
       // Use all funded candidates under the ceiling (not only Pareto-frontier rungs) so an owner's
@@ -410,6 +437,16 @@ export function routePrompt(opts: {
           index = foundIdx;
           picked = rungs[foundIdx]!;
         }
+        const unheldAll = ladderInventory({ ...quota, creditsOut: {} });
+        const fundedIds = new Set(qualifyingModels.map((m) => m.id));
+        skippedSources = findExhaustedSources(
+          effectiveOrder,
+          pick,
+          unheldAll,
+          fundedIds,
+          tierOn,
+          maxBand,
+        );
       }
     }
     const rungNote = `difficulty ${difficulty}, rung ${index + 1} of ${rungs.length}`;
@@ -422,7 +459,10 @@ export function routePrompt(opts: {
       skipped: null,
     });
     const agentNote = named ? "" : agentNoteFor(opts.previousLeg, pick.leg);
-    const note = `${baseNote} · ${rungNote} · AA ${aaClass.category} (${picked.score}%)${agentNote}`;
+    const skipNote = skippedSources.length
+      ? ` · ${skippedSources.join(", ")} exhausted, next ${sourceOf(pick)}`
+      : "";
+    const note = `${baseNote} · ${rungNote} · AA ${aaClass.category} (${picked.score}%)${agentNote}${skipNote}`;
     // The full ladder, funded or not, so a suggested rung that is held or out of quota can be named.
     const everyRung = frontierRungs(
       rungCandidates(ladderInventory({ ...quota, creditsOut: {} }).filter(tierOn), aaScores),
@@ -475,6 +515,7 @@ export function routePrompt(opts: {
       rungs,
       rungIndex: index,
       stageLines,
+      ...(skippedSources.length ? { skippedSources } : {}),
     };
   }
   let pick = pickDownLadder(preset, quota, tierOn, aaScores);
@@ -484,6 +525,7 @@ export function routePrompt(opts: {
   const fundedOn = ladderInventory(quota).filter(
     (m) =>
       m.remainingPct > 0 &&
+      holds[m.id] === undefined &&
       tierOn(m) &&
       (maxTierIdx < 0 || TIER_ORDER.indexOf(m.level) <= maxTierIdx),
   );
@@ -504,17 +546,27 @@ export function routePrompt(opts: {
   });
 
   let aaBestScore: number | null = null;
+  let fallbackSkipped: SourceId[] = [];
   const hasFallbackOrder = Array.isArray(opts.sourceOrder) && opts.sourceOrder.length > 0;
   if (hasFallbackOrder && eligible.length) {
+    const effOrder = parseSourceOrder(opts.sourceOrder);
     const scoreRanked = [...eligible].sort((a, b) => {
       const sa = aaScoreOf(a, aaScores) ?? -1;
       const sb = aaScoreOf(b, aaScores) ?? -1;
       return sb - sa || legPriority(b) - legPriority(a) || b.remainingPct - a.remainingPct;
     });
-    const ordered = orderSources(opts.sourceOrder, scoreRanked);
+    const ordered = orderSources(effOrder, scoreRanked);
     if (ordered[0]) {
       pick = ordered[0];
       aaBestScore = aaScoreOf(pick, aaScores);
+      fallbackSkipped = findExhaustedSources(
+        effOrder,
+        pick,
+        ladderInventory({ ...quota, creditsOut: {} }),
+        new Set(eligible.map((m) => m.id)),
+        tierOn,
+        maxTierIdx < 0 ? 3 : maxTierIdx,
+      );
     }
   } else if (aaScores) {
     let best: LadderModel | null = null;
@@ -552,10 +604,13 @@ export function routePrompt(opts: {
       });
   const withAa =
     aaBestScore != null ? `${baseNote} · AA ${aaClass.category} (${aaBestScore}%)` : baseNote;
+  const fallbackSkipNote = fallbackSkipped.length
+    ? ` · ${fallbackSkipped.join(", ")} exhausted, next ${sourceOf(pick)}`
+    : "";
   const note =
-    preset !== wantedPreset
+    (preset !== wantedPreset
       ? `${withAa} · ${wantedPreset.charAt(0).toUpperCase() + wantedPreset.slice(1)} is switched off`
-      : withAa;
+      : withAa) + fallbackSkipNote;
   return {
     mode: "auto",
     preset,
@@ -566,5 +621,6 @@ export function routePrompt(opts: {
     nothingFunded: pick.remainingPct <= 0,
     ...sent(opts.text, pick, opts.verifyCommands),
     note,
+    ...(fallbackSkipped.length ? { skippedSources: fallbackSkipped } : {}),
   };
 }

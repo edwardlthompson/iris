@@ -1,7 +1,7 @@
-Row: S90-03 (AGENT, complete)
+Row: S90-04 (AGENT, complete)
 Branch: sprint/90-order
 Feature doc: docs/features/routing-source-order.md
-Last green commit: cc2aab2
-Done in this row: Wired sourceOrder + orderSources after presetCeiling in route-prompt.ts (both AA rungs and fallback paths) with tests in route-source-order.test.ts.
-Next exact step: S90-04 — skip exhausted/unfunded sources without ending the walk and record skipped sources.
+Last green commit: b31819a
+Done in this row: Added findExhaustedSources and skippedSources recording/note in route-prompt.ts for both AA rungs and fallback paths, with test in route-source-order.test.ts.
+Next exact step: S90-05 — ensure snapTier and shiftRung/insertAfter preserve source order groups.
 Blockers: none

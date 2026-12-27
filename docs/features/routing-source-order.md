@@ -7,7 +7,7 @@
 - ✅ `S90-01` Pure source vocabulary (`leg:*`, `vendor:*`, `pool`), vendor derivation, `DEFAULT_SOURCE_ORDER`, and `orderSources`.
 - ✅ `S90-02` `legOrder` in `ui-prefs.json` (zod-validated, unknown ids dropped, fail-closed on unreadable file, `resetLegOrder`).
 - ✅ `S90-03` Router orders candidates by source after `presetCeiling` bounds qualifying rungs; tier ceiling still filters.
-- 🔲 `S90-04` Exhausted or unfunded source is skipped without ending the walk; continues to next source.
+- ✅ `S90-04` Exhausted or unfunded source is skipped without ending the walk; continues to next source.
 - 🔲 `S90-05` `snapTier` keeps enabled tiers without reordering; `shiftRung`/`insertAfter` escalates within the current source group before moving to the next source.
 - 🔲 `S90-06` Route reason names the source and any fall-through (e.g. `vendor:google exhausted, next leg:claude`).
 - 🔲 `S90-07` Routing menu order list with 44 px Move up / Move down buttons and Reset row, saving on every move.
@@ -22,8 +22,8 @@
 
 ## Open items
 
-- `S90-01`–`S90-03`: done
-- `S90-04`–`S90-15`: open
+- `S90-01`–`S90-04`: done
+- `S90-05`–`S90-15`: open
 - `S90-A1`, `S90-A2`: open (device checks, physical phone)
 - `S90-H1`: open (default in force: section 3 vocabulary and default order)
 

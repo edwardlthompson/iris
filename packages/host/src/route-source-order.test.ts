@@ -63,4 +63,22 @@ describe("routePrompt source order (S90-03)", () => {
     });
     expect(["free", "savings"]).toContain(res.pick.level);
   });
+
+  it("skips an exhausted first source, continues to the next source, and notes why (S90-04)", () => {
+    const res = routePrompt({
+      text: "Fix a typo in README.md",
+      preset: "savings",
+      disabledTiers: ["balanced", "expensive"],
+      sourceOrder: ["vendor:google", "leg:claude", "pool", "leg:ollama"],
+      quota: {
+        ...QUOTA,
+        creditsOut: { "pool:venice/gemini-2.5-flash-lite": 30 },
+      },
+      aaLadders: AA,
+    });
+    expect(res.nothingFunded).toBe(false);
+    expect(sourceOf(res.pick)).toBe("leg:claude");
+    expect(res.skippedSources).toEqual(["vendor:google"]);
+    expect(res.note).toContain("vendor:google exhausted, next leg:claude");
+  });
 });

@@ -47,7 +47,7 @@ Bot parity plan: [docs/specs/bot-parity-plan.md](docs/specs/bot-parity-plan.md).
 - ✅ [AGENT][LOCAL] **S90-01** Source id, vendor derivation and default order (pure) — depends: none · scope: packages/host/src/route-source.ts, packages/host/src/route-source.test.ts
 - ✅ [AGENT][LOCAL] **S90-02** `legOrder` in prefs, fail-closed, with reset — depends: S90-01 · scope: packages/host/src/prefs.ts, packages/host/src/prefs.test.ts
 - ✅ [AGENT][LOCAL] **S90-03** Router: order candidates by source, keep the tier ceiling — depends: S90-02 · scope: packages/host/src/route-prompt.ts, packages/host/src/route-source-order.test.ts
-- 🔲 [AGENT][LOCAL] **S90-04** Skip an exhausted source without ending the walk — depends: S90-03 · scope: packages/host/src/route-prompt.ts, packages/host/src/route-source-order.test.ts
+- ✅ [AGENT][LOCAL] **S90-04** Skip an exhausted source without ending the walk — depends: S90-03 · scope: packages/host/src/route-prompt.ts, packages/host/src/route-source-order.test.ts
 - 🔲 [AGENT][LOCAL] **S90-05** `snapTier` and `shiftRung` keep source order — depends: S90-04 · scope: packages/host/src/tier-shift.ts, packages/host/src/tier-shift.test.ts
 - 🔲 [AGENT][LOCAL] **S90-06** Route reason names the source and the fall-through — depends: S90-05 · scope: packages/host/src/route-prompt.ts, packages/host/src/route-note.ts, packages/host/src/route-source-order.test.ts
 - 🔲 [AGENT][LOCAL] **S90-07** Routing menu: the order list, arrows first — depends: S90-06 · scope: apps/phone/www/tools-ui.js, apps/phone/www/routing-source-order-model.js, apps/phone/src/routing-order-menu.test.ts
