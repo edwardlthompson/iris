@@ -31,7 +31,9 @@ def language_for(voice):
 
 
 # Pages the Iris UI is opened from are on this computer, so only these origins may call the server from a browser.
-LOCAL_HOSTS = ("localhost", "127.0.0.1")
+# tauri.localhost is the desktop app's own page origin on Windows (Tauri serves its bundle from it); without it the
+# desktop app's speech requests were blocked by the browser and the voice fell back to the Windows device voice.
+LOCAL_HOSTS = ("localhost", "127.0.0.1", "tauri.localhost")
 
 
 def allowed_origin(origin):

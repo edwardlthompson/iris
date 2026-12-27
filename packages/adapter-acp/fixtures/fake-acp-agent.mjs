@@ -64,6 +64,14 @@ async function prompt(id, params) {
       content: { type: "text", text: `pid:${process.pid}` },
     });
   }
+  // "env:NAME" streams back the value of NAME in this process's environment, so a test can see what a leg received.
+  if (text.startsWith("env:")) {
+    const name = text.slice(4).trim();
+    update(params.sessionId, {
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: `${name}=${process.env[name] ?? ""}` },
+    });
+  }
   if (text.startsWith("echo:")) {
     update(params.sessionId, {
       sessionUpdate: "agent_message_chunk",

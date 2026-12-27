@@ -94,9 +94,9 @@ describe("local LLM discovery, Backrest sorting, and hardware feasibility", () =
     const list = listFeasibleLocalModels(big, false, {
       "qwen 4 35b a 3b": 16.1,
       "gemma 4 26b a 4b": 19.3,
-      "qwen 3 5 27b": 32.2,
+      "qwen 3 6 27b": 32.2,
     });
-    expect(list[0]?.id).toBe("qwen3.5:27b");
+    expect(list[0]?.id).toBe("hf.co/unsloth/Qwen3.6-27B-GGUF:IQ4_XS");
     expect(list[0]?.aaScore).toBe(32.2);
     expect(list[1]?.id).toBe("gemma4:26b-a4b");
     expect(list[2]?.id).toBe("hf.co/davidondrej/Qwen4-35B-A3B-Cloudroom-GGUF");
@@ -131,20 +131,20 @@ describe("local LLM discovery, Backrest sorting, and hardware feasibility", () =
       poolOn: true,
       poolModels: ["venice/qwen-3-5-9b", "venice/claude-opus-4-6"],
       ollamaModels: ["hf.co/davidondrej/Qwen4-35B-A3B-Cloudroom-GGUF", "dolphin3:8b"],
-      ollamaAvailableModels: ["qwen3.5:27b"],
+      ollamaAvailableModels: ["hf.co/unsloth/Qwen3.6-27B-GGUF:IQ4_XS"],
     });
     const localEntries = inv.filter((m) => m.leg === "ollama");
     expect(localEntries).toHaveLength(3);
     const plan = buildLadderPlan(inv, {
       aa_coding_agent: {
-        "qwen 3 5 27b": 32.2,
+        "qwen 3 6 27b": 32.2,
         "qwen 4 35b a 3b": 25.0,
         "qwen 3 5 9b": 14.3,
         "claude opus 4 6": 47.4,
       },
     });
     const freeTier = plan.tiers.find((t) => t.tier === "free")!.models;
-    const dlModel = freeTier.find((m) => m.label.includes("Qwen 3.5 27B"));
+    const dlModel = freeTier.find((m) => m.label.includes("Qwen 3.6 27B"));
     expect(dlModel?.leg).toBe("ollama");
     expect(dlModel?.downloadable).toBe(true);
     const rungs = plan.complications[0]!.rungs;

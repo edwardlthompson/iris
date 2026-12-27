@@ -30,6 +30,8 @@ while IFS= read -r line; do
   if [ "$path" = "apps/phone/www/ladder-snapshot.json" ]; then continue; fi
   # Approved 1024 px Iris master icon (904 KB), kept byte-identical so every icon stays as approved; exact path only.
   if [ "$path" = "branding/assets/app-icon-1024.png" ]; then continue; fi
+  # Owner-approved vendored @openuidev/browser-bundle@0.2.4 (MIT, offline-safe, S87-H1); exact path only.
+  if [ "$path" = "apps/phone/www/vendor/openui/openui-bundle.min.js" ]; then continue; fi
   if [ "$size" -gt "$MAX_BYTES" ]; then
     kb=$((size / 1024))
     echo "LARGE TRACKED FILE: $path (${kb} KB > ${MAX_KB} KB)"

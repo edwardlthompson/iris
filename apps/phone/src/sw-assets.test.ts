@@ -95,7 +95,9 @@ describe("the service worker caches what the page loads", () => {
 
   it("reads the shell past the browser's HTTP cache, so an in-place app update is never served stale", () => {
     // A stale app-version.js would keep the old version number on the phone after an update.
-    expect(sw).toContain('fetch(req, { cache: "no-cache" })');
+    // Scripts, styles, HTML and JSON are not answered by this worker at all: the browser revalidates them with the server's
+    // no-cache and ETag headers, so they are never served stale (sw.js, fetch handler).
+    expect(sw).toContain('/\\.(js|css|html|json)$/.test(path)');
     expect(sw).toContain('new Request(url, { cache: "reload" })');
     expect(sw).toContain("cache.addAll(ASSETS.map(fresh))");
   });
@@ -111,7 +113,7 @@ describe("the service worker caches what the page loads", () => {
       expect(cached.has(file)).toBe(true);
     }
     expect(sw).toMatch(
-      /fetch\(req, \{ cache: "no-cache" \}\)\.catch\([\s\S]*?caches\.match\(req, \{ ignoreSearch: true \}\)/,
+      /fetch\(req, \{ cache: "no-cache" \}\)[\s\S]*?\.catch\([\s\S]*?caches\.match\(req, \{ ignoreSearch: true \}\)/,
     );
   });
 });

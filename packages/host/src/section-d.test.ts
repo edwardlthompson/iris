@@ -2,6 +2,7 @@ import type { lookup } from "node:dns/promises";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { atomicWriteJson, safeReadJson } from "./atomic-store.js";
 import { createEncryptedBackup, restoreEncryptedBackup } from "./backup-restore.js";
@@ -39,6 +40,9 @@ import { assertSafePublicUrlWithDns, checkPublicUrl, isPrivateIp } from "./ssrf-
 import { checkWatchUrlAsync } from "./triggers/watch-page.js";
 import { scanOutboundForSecrets, wrapUntrustedData } from "./untrusted-guard.js";
 import { voiceHome } from "./voice-install.js";
+
+/** The repository root, whatever folder the tests run from (packages/host or the root). */
+const REPO_ROOT = join(fileURLToPath(new URL(".", import.meta.url)), "..", "..", "..");
 
 describe("Section D — Platform, Security, Portability & Self-Hosted Gateway", () => {
   let prevHome: string | undefined;
@@ -398,7 +402,7 @@ describe("Section D — Platform, Security, Portability & Self-Hosted Gateway", 
 
     // D-016 / X-020: no inline onerror= left in images-tab.js + hardened sandboxBotHtml
     const imgSrc = readFileSync(
-      join(process.cwd(), "apps", "phone", "www", "images-tab.js"),
+      join(REPO_ROOT, "apps", "phone", "www", "images-tab.js"),
       "utf8",
     );
     expect(imgSrc).not.toMatch(/onerror\s*=/i);

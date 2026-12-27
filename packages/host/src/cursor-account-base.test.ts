@@ -5,7 +5,7 @@ import { applyCliMeters, CURSOR_ACCOUNT_LABEL, cursorAccountBase } from "./cli-m
 const now = Date.UTC(2026, 10, 29, 16, 0);
 
 describe("cursorAccountBase", () => {
-  it("keeps the Grok Build name when the account read fails, instead of falling back to Cursor", () => {
+  it("keeps the Cursor name when the account read fails, and adds no second dial", () => {
     const failed = {
       ok: false,
       product: "cursor",
@@ -18,13 +18,13 @@ describe("cursorAccountBase", () => {
     expect(base.products[0]).toMatchObject({
       id: "cursor",
       program: "cursor",
-      label: "Grok Build",
-      name: "Grok Build",
+      label: CURSOR_ACCOUNT_LABEL,
+      name: CURSOR_ACCOUNT_LABEL,
     });
-    expect(base.products.some((p) => p.label === "Cursor")).toBe(false);
+    expect(base.products.some((p) => p.label === "Grok Build")).toBe(false);
   });
 
-  it("keeps the Grok Build name and the account's figures when the read works", () => {
+  it("keeps the Cursor name and the account's figures when the read works", () => {
     const ok = {
       ok: true,
       product: "cursor",

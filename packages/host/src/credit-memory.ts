@@ -63,6 +63,13 @@ export function holdUntil(id: string, until: number, note = ""): void {
   save();
 }
 
+/** Lifts a model's hold before its time, such as a usage hold that a fresh reading has ended. Returns whether one was lifted. */
+export function releaseHold(id: string): boolean {
+  if (!holds.delete(id)) return false;
+  save();
+  return true;
+}
+
 function dropEnded(now: number): void {
   let dropped = false;
   for (const [id, hold] of holds) {

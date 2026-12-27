@@ -14,6 +14,8 @@ export interface DeviceScopeEntry {
 const ADMIN_MSGS = new Set([
   "save_leg_key",
   "logout_leg",
+  "leg_disconnect",
+  "leg_connect",
   "host_restart",
   "device_scope_set",
   "backup_restore",

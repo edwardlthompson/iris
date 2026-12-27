@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fallbackOrder, ladderInventory } from "./model-ladder.js";
 import { canonicalModelKey, type AaCategoryLadders } from "./benchmark-ladder.js";
-import { routePrompt, type QuotaInput } from "./route-prompt.js";
+import { routePrompt, stickyRungIndex, type QuotaInput } from "./route-prompt.js";
 import type { Tier } from "./tier-shift.js";
 
 const FULL_QUOTA: QuotaInput = {
@@ -162,7 +162,7 @@ describe("routePrompt", () => {
     expect(r.pick.level).toBe("savings");
   });
 
-  it("sends a balanced Auto prompt to a funded balanced-band model, not to a Expensive-band Sonnet", () => {
+  it("sends a balanced Auto prompt to a funded model at Balanced or below, not to the Expensive-band Sonnet", () => {
     const r = routePrompt({
       text: "Add the repo name to each row in the history sheet",
       preset: "auto",
@@ -170,7 +170,7 @@ describe("routePrompt", () => {
       repo: { files: ["src/history.ts"], diffLines: 500, diffFileCount: 3 },
       quota: {
         cursorLeft: 40,
-        groups: { "ag-claudegpt": 80 },
+        groups: { "ag-claudegpt": 80, "ag-gemini": 80 },
         claudeOn: true,
         antiOn: true,
         poolOn: true,
@@ -183,8 +183,11 @@ describe("routePrompt", () => {
         ],
       },
     });
-    // AA prices Sonnet 5.5 at $10/M, the Expensive band, so it is not a balanced pick.
-    expect(r.pick.level).toBe("balanced");
+    // Haiku 5.5 (AA 33.9 at $0.50/M) beats the funded Gemini 3.8 Flash (AA 15.5 at $3.75/M) on score and price, so the
+    // Balanced model is dominated and the funded Haiku is the pick. Sonnet 5.5 ($10/M) is Expensive, so it is not a
+    // pick for a balanced-cap prompt.
+    expect(r.pick.id).toBe("claude:haiku-5.5");
+    expect(r.pick.level).toBe("savings");
     expect(r.pick.id).not.toMatch(/sonnet/i);
   });
 
@@ -494,5 +497,89 @@ describe("routePrompt on the rung ladder", () => {
       triage: { difficulty: 3, tier: "balanced" },
     });
     expect(r.rungs).toBeUndefined();
+  });
+});
+
+describe("stickyRungIndex", () => {
+  // The sonnet rung is a pool rung, but a native CLI serves the same model, so the turn runs on claude.
+  const rungs = [
+    { leg: "claude", id: "haiku" },
+    { leg: "pool", id: "sonnet" },
+    { leg: "antigravity", id: "neon" },
+  ];
+  const legAsRun = (r: { leg: string; id: string }) => (r.id === "sonnet" ? "claude" : r.leg);
+
+  it("keeps the wanted rung when there is no earlier turn", () => {
+    expect(stickyRungIndex(rungs, 2, undefined)).toBe(2);
+  });
+
+  it("keeps the wanted rung when the earlier turn ran on the same agent", () => {
+    expect(stickyRungIndex(rungs, 2, "antigravity")).toBe(2);
+  });
+
+  it("steps one rung down to the earlier agent, judged by the leg the rung actually runs on", () => {
+    expect(stickyRungIndex(rungs, 2, "claude", legAsRun)).toBe(1);
+  });
+
+  it("does not step down two rungs, and never climbs above the wanted rung", () => {
+    expect(stickyRungIndex(rungs, 2, "claude")).toBe(2);
+    expect(stickyRungIndex(rungs, 1, "antigravity")).toBe(1);
+  });
+});
+
+describe("routePrompt keeps an Auto chat on the agent its last turn used", () => {
+  const difficulty3 = (previousLeg?: string, preset = "auto") =>
+    routePrompt({
+      text: "Fix the failing test in the parser module",
+      preset,
+      aaLadders: RUNG_LADDERS,
+      quota: FULL_QUOTA,
+      triage: { category: "aa_coding_agent", difficulty: 3, deepest: false },
+      ...(previousLeg ? { previousLeg } : {}),
+    });
+
+  it("picks the ideal rung when the chat has no earlier turn", () => {
+    const r = difficulty3();
+    expect(r.pick.id).toBe("claude:sonnet-5.5");
+    expect(r.note).not.toMatch(/same agent as the last turn|switched from/);
+  });
+
+  it("stays on the last turn's agent when it has a funded rung one step below the ideal", () => {
+    // Difficulty 4 wants Gemini (antigravity, index 2); the chat's last agent, Claude, has Sonnet one step below.
+    const r = routePrompt({
+      text: "Fix the failing test in the parser module",
+      preset: "auto",
+      aaLadders: RUNG_LADDERS,
+      quota: FULL_QUOTA,
+      triage: { category: "aa_coding_agent", difficulty: 4, deepest: false },
+      previousLeg: "claude",
+    });
+    expect(r.pick.id).toBe("claude:sonnet-5.5");
+    expect(r.note).toMatch(/same agent as the last turn/);
+  });
+
+  it("switches, and says so, when the last turn's agent has no funded rung near the ideal", () => {
+    const r = difficulty3("pool");
+    expect(r.pick.id).toBe("claude:sonnet-5.5");
+    expect(r.note).toMatch(/switched from pool/);
+  });
+
+  it("never climbs above the rung the difficulty picks, so a chat cannot drift up to a deeper model", () => {
+    // Difficulty 5 without "deepest" stops at the difficulty-4 rung (index 2). Claude's Fable (index 3) is above it.
+    const r = routePrompt({
+      text: "Fix the failing test in the parser module",
+      preset: "auto",
+      aaLadders: RUNG_LADDERS,
+      quota: FULL_QUOTA,
+      triage: { category: "aa_coding_agent", difficulty: 5, deepest: false },
+      previousLeg: "claude",
+    });
+    expect(r.rungIndex).toBeLessThanOrEqual(2);
+    expect(r.pick.id).not.toBe("claude:fable-5.2");
+  });
+
+  it("leaves a named preset alone: the owner's tier choice is not second-guessed", () => {
+    const r = difficulty3("antigravity", "balanced");
+    expect(r.note).not.toMatch(/same agent as the last turn|switched from/);
   });
 });

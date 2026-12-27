@@ -9,7 +9,7 @@ import {
 } from "@iris/adapter-acp";
 import { needsPhoneApproval, type ApprovalLevel } from "./approval-ladder.js";
 import { needsFreshApproval } from "./cli-leg-escalation.js";
-import type { CliLegSpec } from "./cli-leg-specs.js";
+import { legConfigOptions, legKeyEnv, legSignedIn, type CliLegSpec } from "./cli-leg-specs.js";
 import { getGithubAuthEnv } from "./github-auth.js";
 import { runMuseExecTurn } from "./muse-exec-runner.js";
 import { loadMcpServerConfigs } from "./pool-mcp.js";
@@ -58,7 +58,11 @@ export function runCliLegTurn(input: CliLegRunInput): AcpTurnHandle {
       command: spec.command,
       args: spec.args,
       cwd: input.cwd,
-      env: { ...minimalEnv(), ...getGithubAuthEnv() },
+      env: {
+        ...minimalEnv(),
+        ...(spec.githubAuthEnv === false ? {} : getGithubAuthEnv()),
+        ...legKeyEnv(spec, process.env, legSignedIn(spec)),
+      },
     },
     prompt: input.prompt,
     cwd: input.cwd,
@@ -66,7 +70,7 @@ export function runCliLegTurn(input: CliLegRunInput): AcpTurnHandle {
     forkFromSessionId: input.forkFromSessionId ?? null,
     forkAtMessageId: input.forkAtMessageId ?? null,
     mode: spec.modeFor(level),
-    configOptions: input.configOptions ?? [],
+    configOptions: legConfigOptions(spec, level, input.configOptions ?? []),
     ...(input.configFor ? { configFor: input.configFor } : {}),
     authMethodId: spec.authMethodId,
     media: input.media ?? [],

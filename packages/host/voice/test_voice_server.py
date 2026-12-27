@@ -74,6 +74,12 @@ class SpeechServerTests(unittest.TestCase):
         self.assertEqual(voice_server.allowed_origin(""), "")
         self.assertEqual(voice_server.allowed_origin(None), "")
 
+    def test_allowed_origin_includes_desktop_app(self):
+        # The desktop app's pages are served from tauri.localhost on Windows, so its speech requests need the same echo.
+        self.assertEqual(voice_server.allowed_origin("http://tauri.localhost"), "http://tauri.localhost")
+        self.assertEqual(voice_server.allowed_origin("https://tauri.localhost"), "https://tauri.localhost")
+        self.assertEqual(voice_server.allowed_origin("http://tauri.localhost.evil.example"), "")
+
     def test_preflight_answers_with_cors_headers(self):
         req = urllib.request.Request(self.url("/v1/audio/speech"), method="OPTIONS")
         req.add_header("Origin", "http://localhost:8787")

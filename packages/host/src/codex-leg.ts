@@ -38,6 +38,10 @@ export function codexSpec(command: string) {
     command,
     args: ["acp"],
     authMethodId: null,
+    // The ChatGPT sign-in is used in preference to the saved OpenAI key: the key reaches Codex only when this file is absent.
+    signedInFile: join(homedir(), ".codex", "auth.json"),
+    keyEnv: ["OPENAI_API_KEY"],
+    keyWhenNotSignedIn: true,
     modeFor: (level: ApprovalLevel) =>
       level === "ask" || level === "ultra" ? "suggest" : "full-auto",
     limits: {

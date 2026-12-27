@@ -3,6 +3,7 @@ import { createCliStatusReader } from "./cli-setup.js";
 import { productionProbe } from "./cli-setup-probe.js";
 import { createInstallRuntime } from "./cli-install-runtime.js";
 import { createCliLegReadiness } from "./cli-leg-registry.js";
+import { isLegDisconnected } from "./leg-disconnect.js";
 import type { CliLegId } from "./cli-leg-specs.js";
 import type { LimitKind } from "./cli-usage.js";
 import type { WindowTotals } from "./cli-usage-window.js";
@@ -59,6 +60,7 @@ export const cliLegReadiness = createCliLegReadiness({
     return entry ? installRuntime.isSignedIn(entry, tool) : false;
   },
   limitedUntil: (leg) => limitSource(leg),
+  disconnected: (leg) => isLegDisconnected(leg),
 });
 
 export function invalidateCliReadiness(leg?: CliLegId): void {

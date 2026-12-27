@@ -3,7 +3,7 @@
  * each install, and when an engine is ready makes it the read-aloud voice. boot.js hands it the host's messages.
  */
 import { saveTtsSettings, ttsSettings } from "./bot-voice.js";
-import { isNativeApp } from "./native-link.js";
+import { isAndroidSpeech } from "./native-link.js";
 import { engineCards, settingsForEngine } from "./voice-engines-model.js";
 import { repaintVoiceEnginesSheet, showVoiceEnginesSheet } from "./voice-engines-ui.js";
 
@@ -47,7 +47,7 @@ export function createVoiceEngines({ send, setStatus }) {
       send({ type: "voice_start", engineId });
     } else if (action === "stop") {
       send({ type: "voice_stop", engineId });
-    } else if (action === "use" && engine && isNativeApp()) {
+    } else if (action === "use" && engine && isAndroidSpeech()) {
       setStatus("Android reads aloud with its own voices. Neural voices are for the desktop.");
     } else if (action === "use" && engine) {
       saveTtsSettings({ ...ttsSettings(), ...settingsForEngine(engine) });

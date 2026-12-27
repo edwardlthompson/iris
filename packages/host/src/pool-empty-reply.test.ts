@@ -129,20 +129,22 @@ describe("empty pool replies", () => {
     });
   }, 60_000); // About 4 s alone on this machine, so it gets the longer budget that the other slow tests have.
 
-  it("recovers reasoning_content when finish_reason is stop and content is empty", async () => {
+  it("never hands the reasoning over as the answer when a pool reply stays empty", async () => {
+    // The reasoning reads like a finished answer, but it is internal notes. A pool reply with no visible text is a
+    // failed turn, so the caller can fail over; the reasoning must not reach the chat as the reply.
     const body = sse([
       {
         model: "venice/deepseek-v3.2",
-        // A reply that claims finished work with no tool call is refused for a coding turn, so the recovered
-        // text must not claim any.
         choices: [{ delta: { reasoning_content: "**Answer.** The cache holds three entries." } }],
       },
       { choices: [{ delta: {}, finish_reason: "stop" }] },
       { choices: [], usage: { prompt_tokens: 10, completion_tokens: 20 } },
     ]);
     await withServer(body, async () => {
-      const res = await runPoolTurn("go", "pool:venice/test");
-      expect(res.text).toBe("**Answer.** The cache holds three entries.");
+      const err = await runPoolTurn("go", "pool:venice/test").catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(Error);
+      expect((err as Error).message).toMatch(/no reply text/);
+      expect((err as Error).message).not.toMatch(/cache holds/);
     });
   }, 60_000); // About 4 s alone on this machine, so it gets the longer budget that the other slow tests have.
 });

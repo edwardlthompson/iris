@@ -70,6 +70,53 @@ describe("command-line leg readiness", () => {
   });
 });
 
+describe("a sign-in check that could not finish", () => {
+  it("is not reported as a sign-out, and is checked again on the next read", async () => {
+    let clock = 0;
+    const answers: Array<boolean | null> = [null, true];
+    const ready = createCliLegReadiness({
+      status: async () => reply([tool({ id: "antigravity" })]),
+      signedIn: async () => (answers.length > 0 ? answers.shift() : true) as boolean | null,
+      now: () => clock,
+    });
+    const first = await ready("antigravity");
+    expect(first).toMatchObject({ ready: false, authLost: false });
+    clock = 1_000;
+    expect(await ready("antigravity")).toMatchObject({ ready: true, authLost: false });
+  });
+
+  it("keeps a leg ready through one check that could not finish", async () => {
+    let clock = 0;
+    const answers: Array<boolean | null> = [true, null];
+    const ready = createCliLegReadiness({
+      status: async () => reply([tool({ id: "antigravity" })]),
+      signedIn: async () => (answers.length > 0 ? answers.shift() : true) as boolean | null,
+      now: () => clock,
+      signedInTtlMs: 1_000,
+    });
+    expect((await ready("antigravity")).ready).toBe(true);
+    clock = 5_000;
+    expect(await ready("antigravity")).toMatchObject({ ready: true, authLost: false });
+  });
+
+  it("still reports a real sign-out, and keeps it for the cache window", async () => {
+    let clock = 0;
+    let checks = 0;
+    const ready = createCliLegReadiness({
+      status: async () => reply([tool({ id: "antigravity" })]),
+      signedIn: async () => {
+        checks += 1;
+        return false;
+      },
+      now: () => clock,
+    });
+    expect(await ready("antigravity")).toMatchObject({ ready: false, authLost: true });
+    clock = 30_000;
+    expect(await ready("antigravity")).toMatchObject({ ready: false, authLost: true });
+    expect(checks).toBe(1);
+  });
+});
+
 describe("usage limits", () => {
   const until = Date.UTC(2026, 10, 29, 18, 30);
 
@@ -93,7 +140,7 @@ describe("usage limits", () => {
     });
     expect(await ready("cursor")).toMatchObject({
       ready: false,
-      reason: expect.stringMatching(/Grok Build is rate limited/),
+      reason: expect.stringMatching(/Cursor is rate limited/),
     });
   });
 

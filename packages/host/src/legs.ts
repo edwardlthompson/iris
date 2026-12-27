@@ -25,9 +25,11 @@ import { applyCliMeters, cursorAccountBase } from "./cli-meters.js";
 import { jevUsageProduct } from "./usage-products.js";
 import { getLatestJevTelemetry, readJevApiKey } from "./supervisor/systemone.js";
 import { cliLegReadiness } from "./cli-leg-shared.js";
+import { disconnectedLegs, gateLegModels, isLegDisconnected, withDisconnectedLegs } from "./leg-disconnect.js";
 import { probeCodexStatus } from "./codex-leg.js";
 import { probeMuseStatus } from "./muse-leg.js";
 import { safeProbe } from "./exec-cli-safe.js";
+import { createReadingKeeper, type ReadingKeeper } from "./reading-keeper.js";
 import { signInLost } from "./leg-signin-memory.js";
 import { ladderInventory, ladderLabel } from "./model-ladder.js";
 import { listFeasibleLocalModels } from "./local-llm-catalog.js";
@@ -68,7 +70,7 @@ export const LEG_CATALOG = [
   },
   {
     id: "cursor",
-    label: "Grok Build",
+    label: "Cursor",
     setup: "Install the Cursor CLI and sign in. Setup sheet does both for you.",
   },
   {
@@ -115,6 +117,30 @@ export const LEG_CATALOG = [
     setup: "npm i -g cline && set DEEPSEEK_API_KEY. Runs headless via CLI.",
   },
   {
+    id: "kiro",
+    label: "Kiro",
+    setup:
+      "Install the Kiro CLI and sign in with `kiro-cli login`, or paste KIRO_API_KEY (Kiro Pro+). Setup sheet does both for you.",
+  },
+  {
+    id: "fx",
+    label: "fx",
+    setup:
+      "Install fx on macOS or Linux and sign in with `fx login`. fx has no Windows installer. Setup sheet does the rest.",
+  },
+  {
+    id: "copilot",
+    label: "GitHub Copilot",
+    setup:
+      "Install the Copilot CLI and sign in with `copilot login`, or paste COPILOT_GITHUB_TOKEN. Setup sheet does both for you.",
+  },
+  {
+    id: "pi",
+    label: "Pi",
+    setup:
+      "Install Pi and the pi-acp adapter, then run `pi` and type /login. Needs Node.js 22.19 or newer. Setup sheet does the rest.",
+  },
+  {
     id: "ollama",
     label: "Ollama (Local)",
     setup: "Install Ollama and pull a local model below, or start `ollama serve` on :11434.",
@@ -122,17 +148,27 @@ export const LEG_CATALOG = [
 ] as { id: string; label: string; setup: string }[];
 
 /** Probes local Ollama daemon for installed models without throwing if offline. */
-export async function probeOllamaModels(fetchImpl: typeof fetch = fetch): Promise<string[]> {
+/**
+ * The models Ollama reports, or null when the answer did not come: the request ran out of time, or Ollama replied with
+ * an error. A refused connection is a real answer (Ollama is not running), so it gives an empty list.
+ */
+export async function probeOllamaModelsKnown(fetchImpl: typeof fetch = fetch): Promise<string[] | null> {
   try {
     const res = await fetchImpl("http://127.0.0.1:11434/api/tags", {
       signal: AbortSignal.timeout(1200),
     });
-    if (!res.ok) return [];
+    if (!res.ok) return null;
     const data = (await res.json()) as { models?: Array<{ name?: string; model?: string }> };
     return (data.models ?? []).map((m) => (m.name || m.model || "").trim()).filter(Boolean);
-  } catch {
-    return [];
+  } catch (err) {
+    const name = (err as { name?: unknown } | null)?.name;
+    return name === "TimeoutError" || name === "AbortError" ? null : [];
   }
+}
+
+/** The models Ollama reports; an empty list when the answer did not come. */
+export async function probeOllamaModels(fetchImpl: typeof fetch = fetch): Promise<string[]> {
+  return (await probeOllamaModelsKnown(fetchImpl)) ?? [];
 }
 
 export async function listProcessNames(): Promise<string[]> {
@@ -209,6 +245,20 @@ const EMPTY_USAGE_READING: UsageReading = {
   grokQuota: null,
 };
 
+type AntigravityReadiness = Awaited<ReturnType<typeof cliLegReadiness>>;
+
+/**
+ * How long the last real reading of a probe is kept for, when a later call of that probe times out. A slow CLI or
+ * Ollama call under load then does not switch its leg off, or drop its quota read, for that call.
+ */
+const PROBE_READING_KEEP_MS = 30 * 60_000;
+let readings: ReadingKeeper = createReadingKeeper(PROBE_READING_KEEP_MS);
+
+/** Forgets every kept reading. Tests call it so one test's readings do not reach the next. */
+export function forgetProbeReadings(): void {
+  readings = createReadingKeeper(PROBE_READING_KEEP_MS);
+}
+
 /** Which tools the probes may ask, as the last status found them. The probes read this; a status reply sets it. */
 let usageInputs: { antiUp: boolean; agyPath: string | null; grokReady: boolean } = {
   antiUp: false,
@@ -242,14 +292,23 @@ export function startLegUsageRefresh(): void {
   setInterval(() => void claudeOauthUsage().catch(() => null), CLAUDE_USAGE_EVERY_MS).unref();
 }
 
-async function commandExists(bin: string): Promise<boolean> {
+/**
+ * Whether a command is on the PATH: true, false, or null when the check was cut short by its own timeout, which says
+ * nothing about the command.
+ */
+async function commandExists(bin: string): Promise<boolean | null> {
   try {
     const tool = process.platform === "win32" ? "where.exe" : "which";
     await execFileAsync(tool, [bin], { timeout: 600, windowsHide: true });
     return true;
-  } catch {
-    return false;
+  } catch (err) {
+    return commandCheckAnswer(err);
   }
+}
+
+/** The answer a failed command check gives: null when its timeout killed it, false when the command is not found. */
+export function commandCheckAnswer(err: unknown): boolean | null {
+  return (err as { killed?: unknown } | null)?.killed === true ? null : false;
 }
 
 /** The local LiteLLM proxy's own answer. Venice is read separately, so a slow Venice call cannot mark the proxy down. */
@@ -270,7 +329,8 @@ export type SnapshotLegsOverrides = {
   probeCodex?: typeof probeCodexStatus;
   probeMuse?: typeof probeMuseStatus;
   readCli?: typeof cliLegReadiness;
-  probeOllama?: typeof probeOllamaModels;
+  probeOllama?: () => Promise<string[] | null>;
+  probeBin?: (bin: string) => Promise<boolean | null>;
   readActions?: typeof readActionsMinutes;
   probeGithub?: typeof probeGithubAuth;
 };
@@ -342,6 +402,7 @@ export async function snapshotLegs(overrides: SnapshotLegsOverrides = {}) {
   // A caller's probeTimeoutMs (a test, for one) caps every probe here, not only the first ones.
   const capOr = (ms: number) => overrides.probeTimeoutMs ?? ms;
   const readCli = overrides.readCli ?? cliLegReadiness;
+  const binCheck = overrides.probeBin ?? commandExists;
   const ide = processNameProbe(listProcessNames);
   // Actions minutes and GitHub login do not depend on the rest, so they start now and are awaited where used.
   const actionsP = safeProbe(
@@ -402,19 +463,29 @@ export async function snapshotLegs(overrides: SnapshotLegsOverrides = {}) {
   // Cursor and Antigravity answer through their command-line tools now. An open window is not needed.
   const [
     cursorCli,
-    antigravityCli,
+    antigravityCliRaw,
     grokCli,
     codexStatus,
     museStatus,
-    ollamaModels,
+    ollamaRaw,
     veniceLive,
     proxyState,
-    opencodeBin,
-    aiderBin,
-    clineBin,
+    opencodeRaw,
+    aiderRaw,
+    clineRaw,
   ] = await Promise.all([
     safeProbe("cli-cursor", () => readCli("cursor"), capMs, notReadyCli),
-    safeProbe("cli-antigravity", () => readCli("antigravity"), capMs, notReadyCli),
+    safeProbe(
+      "cli-antigravity",
+      async () => {
+        const ready = await readCli("antigravity");
+        // Kept even when it lands after the cap, so the next snapshot can use it (see the reading keeper).
+        readings.record("antigravity", ready, Date.now());
+        return ready;
+      },
+      capMs,
+      notReadyCli,
+    ),
     safeProbe("cli-grok", () => readCli("grok"), capMs, notReadyCli),
     safeProbe("codex-status", () => (overrides.probeCodex ?? probeCodexStatus)(), capMs, {
       installed: false,
@@ -430,9 +501,9 @@ export async function snapshotLegs(overrides: SnapshotLegsOverrides = {}) {
     }),
     safeProbe(
       "ollama-models",
-      () => (overrides.probeOllama ?? probeOllamaModels)(),
+      () => (overrides.probeOllama ?? probeOllamaModelsKnown)(),
       capOr(1_800),
-      [],
+      null,
     ),
     veniceKey
       ? safeProbe("venice-live", () => fetchVeniceLiveInventory(veniceKey), capMs, null)
@@ -440,17 +511,30 @@ export async function snapshotLegs(overrides: SnapshotLegsOverrides = {}) {
     veniceKey
       ? safeProbe("litellm", () => probeLiteLlm(), capOr(2_000), "timeout")
       : Promise.resolve<PoolProxyState>("not_configured"),
-    safeProbe("bin-opencode", () => commandExists("opencode"), capOr(1_000), false),
-    safeProbe("bin-aider", () => commandExists("aider"), capOr(1_000), false),
-    safeProbe("bin-cline", () => commandExists("cline"), capOr(1_000), false),
+    safeProbe("bin-opencode", () => binCheck("opencode"), capOr(1_000), null),
+    safeProbe("bin-aider", () => binCheck("aider"), capOr(1_000), null),
+    safeProbe("bin-cline", () => binCheck("cline"), capOr(1_000), null),
   ]);
+  // A probe that timed out answers its sentinel (null, or the not-ready object); the last real reading stands in for it.
+  const readAt = Date.now();
+  const antigravityCli = readings.keep<AntigravityReadiness, AntigravityReadiness>(
+    "antigravity",
+    antigravityCliRaw,
+    notReadyCli,
+    notReadyCli,
+    readAt,
+  );
+  const ollamaModels = readings.keep<string[], null>("ollama-models", ollamaRaw, null, [], readAt);
+  const opencodeBin = readings.keep<boolean, null>("bin-opencode", opencodeRaw, null, false, readAt);
+  const aiderBin = readings.keep<boolean, null>("bin-aider", aiderRaw, null, false, readAt);
+  const clineBin = readings.keep<boolean, null>("bin-cline", clineRaw, null, false, readAt);
   const veniceHasBalance =
     veniceLive == null || (veniceLive.usdBalance ?? 0) > 0 || (veniceLive.diemBalance ?? 0) > 0;
   const veniceHealthy = veniceLegState(
     { configured: Boolean(veniceKey), live: veniceLive, proxy: proxyState },
     "",
   ).on;
-  const legs = LEG_CATALOG.map((meta) => {
+  const rawLegs = LEG_CATALOG.map((meta) => {
     if (meta.id === "cursor") {
       return {
         id: meta.id,
@@ -632,6 +716,7 @@ export async function snapshotLegs(overrides: SnapshotLegsOverrides = {}) {
       connected: false,
     };
   });
+  const legs = withDisconnectedLegs(rawLegs, disconnectedLegs());
   const ranked = legs.filter((l) => l.enabled);
   const best = pickBestAvailable(ranked);
   const now = Date.now();
@@ -762,11 +847,13 @@ export async function snapshotLegs(overrides: SnapshotLegsOverrides = {}) {
     claudeOn: claude.loggedIn || Boolean(claudeUse),
     antiOn: antiReady,
     grokOn: grokCli.ready,
+    cursorOn: !isLegDisconnected("cursor"),
     museOn: museStatus.installed && museStatus.authenticated,
-    poolOn: true,
+    codexOn: codexStatus.installed && codexStatus.provider !== null,
+    poolOn: !isLegDisconnected("venice"),
     poolModels: veniceIds.map((id) => `venice/${id}`),
-    ollamaModels,
-    ollamaAvailableModels,
+    ollamaModels: gateLegModels("ollama", ollamaModels),
+    ollamaAvailableModels: gateLegModels("ollama", ollamaAvailableModels),
     creditsOut: creditHolds(Date.now()),
   });
   const githubAuth = await githubP;

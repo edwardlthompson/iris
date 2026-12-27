@@ -6,11 +6,12 @@ import type { CliLegId } from "./cli-leg-specs.js";
 import { cliIrisUsage, cliLimitNow, cliSnapshots } from "./cli-leg-shared.js";
 import { describeCliMeter, type CliMeter } from "./usage-products.js";
 import type { LastSeen } from "./usage-snapshots.js";
+import { isLegDisconnected } from "./leg-disconnect.js";
 
 const HOUR = 60 * 60_000;
 
-/** The Cursor account's name for its dial. Its leg is Grok Build, so the dial keeps that name whether or not the read works. */
-export const CURSOR_ACCOUNT_LABEL = "Grok Build";
+/** The Cursor account's name for its dial, the same as its leg's label on Legs. The dial keeps it whether or not the read works. */
+export const CURSOR_ACCOUNT_LABEL = "Cursor";
 
 /**
  * The Cursor account's base usage, before the meters are applied: a live reading wins, then a good account read, and
@@ -119,6 +120,8 @@ export function applyCliMeters(args: {
   const { usage, live, now } = args;
   const store = cliSnapshots();
 
+  // A disconnected Cursor leg keeps no meter on the bar, the same way a disconnected Grok Build leg keeps none.
+  if (isLegDisconnected("cursor")) usage.products = usage.products.filter((p) => p.id !== "cursor");
   const cursor = usage.products.find((p) => p.id === "cursor");
   const accountLeft =
     args.cursorQuota?.ok && args.cursorQuota.d7Left !== null ? args.cursorQuota.d7Left : null;
@@ -214,7 +217,7 @@ export function applyCliMeters(args: {
   if (args.grokReady) {
     const gq = args.grokQuota;
     const meter = meterFor("grok", now, null, false);
-    // Its own dial name: the Grok Build account dial already uses "Grok Build", so the two would look like duplicates.
+    // Its own dial name, so the Grok Build CLI dial is not mistaken for the Cursor account dial.
     const product = cliProduct("grok-cli", "grok", "Grok CLI", "Grok Build CLI", meter);
     if (gq?.ok && gq.credits !== null) {
       product.models = `xAI prepaid $${gq.credits.toFixed(2)} (${gq.method}). ${meter.models}`;

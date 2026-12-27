@@ -633,6 +633,8 @@ body.bots-only #paneSplit {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overflow-x: hidden;
+  box-sizing: border-box;
   padding: 14px 16px;
   display: flex;
   flex-direction: column;
@@ -641,11 +643,14 @@ body.bots-only #paneSplit {
 
 .botMsg {
   max-width: 88%;
+  min-width: 0;
+  box-sizing: border-box;
   padding: 11px 14px;
   border-radius: 10px;
   font-size: 13.5px;
   line-height: 1.55;
   white-space: normal;
+  overflow-wrap: anywhere;
   word-break: break-word;
 }
 
@@ -744,12 +749,52 @@ body.bots-only #paneSplit {
 
 .botsComposerActions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   min-width: 0;
 }
 .botsComposerActions .botsPrimaryBtn {
   margin-left: auto;
+}
+
+/* The extras (dictate, photo, file, sources, deep research) sit in the row on a wide screen. On a phone they would run past
+   the right edge, so there the row keeps only ＋, Stop and Send, and the extras open in a tray above it. The row wraps rather
+   than reach past the edge, so the page never scrolls sideways. */
+.botsExtras {
+  display: contents;
+}
+.botsExtras > button {
+  flex: none;
+}
+.botsExtrasBtn {
+  display: none;
+}
+@media (max-width: 600px) {
+  .botsExtrasBtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    min-width: 44px;
+    min-height: 44px;
+    font-size: 20px;
+    font-weight: 600;
+  }
+  .botsExtras {
+    display: none;
+  }
+  .botsExtras.open {
+    display: flex;
+    flex-wrap: wrap;
+    flex-basis: 100%;
+    order: -1;
+    gap: 8px;
+  }
+  .botsExtras.open > button {
+    min-height: 44px;
+    font-size: 15px;
+  }
 }
 
 .botsForm {
@@ -760,6 +805,7 @@ body.bots-only #paneSplit {
   max-width: 560px;
   flex: 1;
   min-height: 0;
+  box-sizing: border-box;
   overflow: hidden;
 }
 
@@ -767,6 +813,7 @@ body.bots-only #paneSplit {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex: none;
 }
 
 .botsFormHead h3 {
@@ -775,19 +822,40 @@ body.bots-only #paneSplit {
 }
 
 .botsFormBody {
-  flex: 1;
+  flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: 10px;
   padding-right: 2px;
 }
 
+.botsFormBody > * {
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.btRemitStep {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.14));
+  border-radius: 10px;
+  margin: 0;
+  box-sizing: border-box;
+}
+
 .botsFormFoot {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   padding-top: 8px;
+  flex: none;
   border-top: 1px solid var(--border, rgba(255, 255, 255, 0.1));
 }
 
@@ -819,11 +887,19 @@ body.bots-only #paneSplit {
   display: flex;
   align-items: flex-end;
   justify-content: center;
+  padding-top: max(12px, env(safe-area-inset-top));
+  box-sizing: border-box;
 }
 
 .botsMoreSheet {
   width: 100%;
   max-width: 480px;
+  max-height: 86vh;
+  max-height: min(86dvh, calc(100% - 12px));
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
   background: var(--surface, #151929);
   border-top-left-radius: 18px;
   border-top-right-radius: 18px;
@@ -832,6 +908,10 @@ body.bots-only #paneSplit {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+.botsMoreSheet > * {
+  flex-shrink: 0;
 }
 
 .botsMoreTitle {
@@ -1217,8 +1297,8 @@ body.bots-only #paneSplit {
     gap: 6px;
   }
   .botMsg {
-    max-width: 92%;
-    padding: 7px 10px;
+    max-width: 100%;
+    padding: 8px 10px;
   }
   .botsComposer {
     margin: 6px 8px 8px;
@@ -1237,6 +1317,8 @@ body.bots-only #paneSplit {
   }
   .botsForm {
     max-width: 100%;
+    max-height: 100%;
+    min-height: 0;
     border-top-left-radius: 18px;
     border-top-right-radius: 18px;
     background: var(--surface, #141827);
@@ -1513,21 +1595,33 @@ body.bots-only #paneSplit {
   opacity: 0.7;
 }
 
-/* Reply header: who and when on the left, Share to chat and Read aloud on the right. */
+/* Reply header: who and when on the left, reply actions wrapping cleanly instead of crushing the sender name. */
 .bmMeta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px 8px;
+  min-width: 0;
+  max-width: 100%;
   font-size: 11px;
   opacity: 0.85;
   margin-bottom: 4px;
   white-space: normal;
 }
+.bmMeta > span:first-child {
+  min-width: 0;
+  flex: 1 1 140px;
+  overflow-wrap: anywhere;
+}
 .bmAct {
   display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 4px;
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
 }
 .botsShareMsg,
 .botsSpeakMsg {
@@ -1558,11 +1652,21 @@ body.bots-only #paneSplit {
   }
 }
 
-/* Phone: reply actions keep a 44px touch area around a smaller visual, so each reply's header takes one short row.
-   This block sits after the base .bmMeta and .botsShareMsg rules, so the specificity is raised with #botsView. */
+/* Phone: stack sender/timestamp on its own full-width line above a wrapping row of reply actions so nothing crushes or overflows. */
 @media (max-width: 720px) {
   #botsView .bmMeta {
-    margin-bottom: 2px;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    margin-bottom: 6px;
+  }
+  #botsView .bmMeta > span:first-child {
+    flex: none;
+    width: 100%;
+  }
+  #botsView .bmAct {
+    width: 100%;
+    gap: 8px 6px;
   }
   #botsView .botsShareMsg,
   #botsView .botsSpeakMsg {
@@ -1632,6 +1736,8 @@ body.bots-only #paneSplit {
 }
 .mdTableWrap {
   overflow-x: auto;
+  max-width: 100%;
+  box-sizing: border-box;
   margin: 8px 0;
   border: 1px solid rgba(125, 145, 235, 0.25);
   border-radius: 8px;
@@ -1739,6 +1845,8 @@ body.bots-only #paneSplit {
   position: relative;
   margin: 8px 0;
   padding: 10px 12px;
+  max-width: 100%;
+  box-sizing: border-box;
   border-radius: 8px;
   background: #141619;
   border: 1px solid #2b2f36;
@@ -1825,6 +1933,22 @@ body.bots-only #paneSplit {
 .costLbTable td.num {
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+/* A column title that sorts its table: it looks like the header, with a dotted underline to show it can be clicked. */
+.costLbSortBtn {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+.costLbSortBtn:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
 }
 .costLbRank {
   width: 44px;

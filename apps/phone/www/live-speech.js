@@ -16,6 +16,7 @@ import {
   resolveDevicePick,
   voicesIn,
 } from "./tts-voices.js";
+import { KEEP_UP_CPS } from "./stream-reveal.js";
 
 /** The stream item kind for each host event kind (the filter sorts items by these). */
 const ITEM_KIND = {
@@ -150,10 +151,16 @@ export function speechPanelHtml({ on, catchUp = false, settings, deviceVoices = 
   // On the Android app there is one choice: the device's own voice. Quality, the server address and the
   // Voices sheet only appear on the desktop.
   const quality = !native && settings.quality === "neural" ? "neural" : "device";
-  const catchUpHtml =
-    `<label class="leFilterRow"><input type="checkbox" data-le-tts-catchup${catchUp ? " checked" : ""}>` +
-    `<span class="leFilterName">Keep up with text</span></label>` +
-    `<p class="leSpeechHint">Speeds the voice up to stay near the text. It may sound rushed.</p>`;
+  // Read aloud has two reading speeds: Normal speed, and Keep up at the pace the text is typed at. Shown only with read aloud on.
+  const catchUpHtml = on
+    ? `<div class="leSpeechPace" role="radiogroup" aria-label="Reading speed">` +
+      `<label class="leFilterRow"><input type="radio" name="le-tts-pace" value="normal" data-le-tts-pace${catchUp ? "" : " checked"}>` +
+      `<span class="leFilterName">Normal speed</span></label>` +
+      `<label class="leFilterRow"><input type="radio" name="le-tts-pace" value="keepup" data-le-tts-pace${catchUp ? " checked" : ""}>` +
+      `<span class="leFilterName">Keep up · ${KEEP_UP_CPS} characters a second</span></label>` +
+      `<p class="leSpeechHint">Keep up reads at ${KEEP_UP_CPS} characters a second, the pace the text is typed at, so the voice stays near it. It may sound rushed.</p>` +
+      `</div>`
+    : "";
   if (native) {
     return (
       `<div class="leSpeech" data-le-speech role="group" aria-label="Read aloud">` +

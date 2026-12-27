@@ -158,6 +158,9 @@ export function createBotsTab(rootEl, actions) {
   let pendingFiles = [];
   let sourcesOnlyMode = false;
   let deepResearchMode = false;
+  // The composer's extras tray on a phone (the ＋ button). Kept across renders, so a re-render does not close it.
+  let extrasOpen = false;
+  const EXTRAS_ITEMS = new Set(["mic", "photo", "attachFile", "toggleSourcesOnly", "toggleDeepResearch"]);
   let pendingSelectNew = false;
   let sortBy = (() => {
     try {
@@ -321,11 +324,14 @@ export function createBotsTab(rootEl, actions) {
       `<form class="botsComposer" id="botsCompForm">` +
       `<textarea id="botsCompInput" rows="1" enterkeyhint="enter" placeholder="Message ${esc(bot.name)}…" autocomplete="off"></textarea>` +
       `<div class="botsComposerActions">` +
+      `<button type="button" class="botsModePill botsExtrasBtn" data-bt="extras" aria-expanded="${extrasOpen ? "true" : "false"}" aria-controls="botsExtras" title="More: dictate, photo, file, sources, deep research" aria-label="More options">＋</button>` +
+      `<div class="botsExtras${extrasOpen ? " open" : ""}" id="botsExtras">` +
       `<button type="button" class="botsModePill${micListening ? " on live" : ""}" data-bt="mic" aria-pressed="${micListening ? "true" : "false"}" title="Voice dictation" aria-label="Voice dictation">🎙 ${micListening ? "Listening…" : "Dictate"}</button>` +
       `<button type="button" class="botsModePill" data-bt="photo" title="Add picture" aria-label="Add picture">📷 Photo</button>` +
       `<button type="button" class="botsModePill" data-bt="attachFile" title="Attach PDF, CSV, XLSX, or text file" aria-label="Attach file">📎 File</button>` +
       `<button type="button" class="botsModePill${sourcesOnlyMode ? " on" : ""}" data-bt="toggleSourcesOnly" aria-pressed="${sourcesOnlyMode ? "true" : "false"}" title="Source binder: answer only from attached files & links">📚 Sources</button>` +
       `<button type="button" class="botsModePill${deepResearchMode ? " on" : ""}" data-bt="toggleDeepResearch" aria-pressed="${deepResearchMode ? "true" : "false"}" title="Deep research: multi-step plan & cross-checks">🔬 Deep</button>` +
+      `</div>` +
       (busyBots.has(bot.id)
         ? `<button type="button" class="botsStopBtn" id="botsStopBtn" data-bt="stop" aria-label="Stop reply">Stop</button>`
         : "") +
@@ -380,6 +386,15 @@ export function createBotsTab(rootEl, actions) {
   }
 
   /** Redraws the strip in place, so a picture added or taken back shows at once. */
+  /**
+   * Shows or hides the extras tray in place, so a draft in the text box is kept. The tray only shows on a phone; a wide
+   * screen shows the same pills in the row, where the class does nothing.
+   */
+  function syncExtras() {
+    rootEl.querySelector("#botsExtras")?.classList.toggle("open", extrasOpen);
+    rootEl.querySelector(".botsExtrasBtn")?.setAttribute("aria-expanded", extrasOpen ? "true" : "false");
+  }
+
   function paintPictures() {
     const strip = rootEl.querySelector("#botsPhotoStrip");
     if (strip) strip.innerHTML = pictureStripHtml();
@@ -836,6 +851,16 @@ export function createBotsTab(rootEl, actions) {
     }
     if (!el) return;
     const act = el.dataset.bt;
+    // The ＋ button opens and closes the extras tray. Using one of its items closes it, before the item acts.
+    if (act === "extras") {
+      extrasOpen = !extrasOpen;
+      syncExtras();
+      return;
+    }
+    if (EXTRAS_ITEMS.has(act)) {
+      extrasOpen = false;
+      syncExtras();
+    }
     // Opening a bot, a template or the bot form leaves the Routines panel.
     if (["pick", "new", "newChat", "newSched", "tpl", "edit", "editId"].includes(act)) routinesOpen = false;
     if (act === "repoAll" || act === "repoNone") {

@@ -127,6 +127,10 @@ Not run: the 30-second timeout test (see `keep-awake.md`), which needs the owner
 
 Repeat: steps 3 and 4 of "Device validation (manual)", then leave the app in the background for 10 minutes. Compare `adb -s <serial> shell dumpsys activity services com.edwardlthompson.iris` before and after, and check `adb -s <serial> logcat -d -v time` for `IrisLink` lines.
 
+## Shade Disconnect button removed (Dec 2026)
+
+The ongoing link notification had a one-tap Disconnect action. One tap cleared the native pairing and the saved token, so the phone forgot the PC and needed a new six-digit code. The action is gone. A Disconnect left on an older notification now does nothing and keeps the pairing (`IrisLinkService.onStartCommand`). Unpairing happens only from the app's own Unpair control, which calls `stopNativeLink()` (`foreground-link.test.ts`).
+
 ## Remote access (Cloudflare tunnel)
 
 Remote access is off by default. The Settings row "Remote access" turns on a Cloudflare quick tunnel on the computer, and the tunnel's address goes to a secret gist, sealed with the device token. Sprint 26 replaced Tailscale with this route. The feature is described in [remote-access.md](remote-access.md).

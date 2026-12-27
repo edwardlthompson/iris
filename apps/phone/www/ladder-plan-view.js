@@ -195,7 +195,7 @@ function listHtml(ranked, scale, hide) {
     return `<p class="hint">Every model in this section is untested. Untick Hide untested to see them.</p>`;
   }
   const top = scale ?? Math.max(0, ...shown.map((r) => (typeof r.value === "number" ? r.value : 0)));
-  return routingBarRowsHtml(shown, { scale: top, tried: true });
+  return routingBarRowsHtml(shown, { scale: top });
 }
 
 /**
@@ -216,7 +216,7 @@ export function ladderPlanHtml(
   }
   const view = ladderPlanView(plan);
   const note = view.aaAvailable
-    ? "Each bar is the model's score, highest first, and the three tier lists share one scale. Bold, with 'tried first', is the model Iris reaches for first. Only models with quota left are shown."
+    ? "Each bar is the model's score, highest first, and the three tier lists share one scale. Bold marks the top score in each tier: stage 1 picks the model for each prompt, so this is not the order Iris tries. Only models with quota left are shown."
     : "Artificial Analysis scores are not loaded yet, so the bars are empty and each list keeps leg order. Only models with quota left are shown.";
   // The tier lists share one scale, so a Savings bar and an Expensive bar compare directly.
   const planTop = Math.max(

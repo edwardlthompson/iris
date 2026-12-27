@@ -12,6 +12,8 @@ export interface TtlFlight<T> {
   (): Promise<T>;
   /** The last successful result, however old; undefined before the first one. Never starts a run. */
   peek(): T | undefined;
+  /** Drops the last result, so the next call runs again at once. A run already in progress is not kept. */
+  invalidate(): void;
 }
 
 export function ttlSingleFlight<T>(
@@ -21,21 +23,32 @@ export function ttlSingleFlight<T>(
 ): TtlFlight<T> {
   let last: { at: number; value: T } | undefined;
   let running: Promise<T> | undefined;
+  // Bumped by invalidate(): a run that started before it must not store its result.
+  let generation = 0;
   const get = (): Promise<T> => {
     if (last && now() - last.at < ttlMs) return Promise.resolve(last.value);
     if (running) return running;
-    running = Promise.resolve()
+    const started = generation;
+    const run: Promise<T> = Promise.resolve()
       .then(() => produce())
       .then((value) => {
-        last = { at: now(), value };
+        if (started === generation) last = { at: now(), value };
         return value;
       })
       .finally(() => {
-        running = undefined;
+        if (running === run) running = undefined;
       });
-    return running;
+    running = run;
+    return run;
   };
-  return Object.assign(get, { peek: (): T | undefined => last?.value });
+  return Object.assign(get, {
+    peek: (): T | undefined => last?.value,
+    invalidate: (): void => {
+      generation += 1;
+      last = undefined;
+      running = undefined;
+    },
+  });
 }
 
 /** One `ttlSingleFlight` per key, such as the repository a listing is for. */

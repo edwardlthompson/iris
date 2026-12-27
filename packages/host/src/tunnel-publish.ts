@@ -14,8 +14,15 @@ export interface GhResult {
 /** Runs `gh` with these arguments and this text on standard input. */
 export type GhRunner = (args: string[], stdin: string) => Promise<GhResult>;
 
+/**
+ * The most device files one gist may hold. GitHub's gist listing stops at 300 files and marks itself truncated past that,
+ * and the phone reads that listing, so a device whose file falls past the cut cannot reach the tunnel (Dec 2026: 810
+ * device files, 300 visible). The publisher keeps the phones seen most recently and leaves the rest out.
+ */
+export const GIST_FILE_CAP = 250;
+
 export type PublishResult =
-  | { ok: true; id: string; ts: number }
+  | { ok: true; id: string; ts: number; published: number; truncated: boolean }
   | { ok: false; reason: "no_devices" | "gh_unavailable" | "gh_failed"; detail?: string };
 
 export interface GistPublisherOpts {
@@ -66,6 +73,15 @@ function writeState(file: string, state: GistState): void {
   renameSync(temp, file);
 }
 
+/** True when GitHub's answer says its listing of the gist's files was cut short. */
+function truncatedOf(stdout: string): boolean {
+  try {
+    return (JSON.parse(stdout) as { truncated?: unknown }).truncated === true;
+  } catch {
+    return false;
+  }
+}
+
 function gistIdOf(stdout: string): string | null {
   try {
     const id = (JSON.parse(stdout) as { id?: unknown }).id;
@@ -111,7 +127,8 @@ export function createGistPublisher(opts: GistPublisherOpts): GistPublisher {
   let queue: Promise<unknown> = Promise.resolve();
 
   async function publishNow(url: string | null): Promise<PublishResult> {
-    const tokens = await opts.deviceTokens();
+    // The list comes most recent first, so the cap keeps the phones in use and drops the stale ones.
+    const tokens = (await opts.deviceTokens()).slice(0, GIST_FILE_CAP);
     if (tokens.length === 0 && state.id === null) return { ok: false, reason: "no_devices" };
     const ts = now();
     const names = tokens.map((token) => addressFileFor(token));
@@ -146,7 +163,7 @@ export function createGistPublisher(opts: GistPublisherOpts): GistPublisher {
     if (id === null) return { ok: false, reason: "gh_failed", detail: "gh gave no gist id" };
     state = { id, files: names };
     writeState(opts.stateFile, state);
-    return { ok: true, id, ts };
+    return { ok: true, id, ts, published: tokens.length, truncated: truncatedOf(result.stdout) };
   }
 
   function publish(url: string | null): Promise<PublishResult> {

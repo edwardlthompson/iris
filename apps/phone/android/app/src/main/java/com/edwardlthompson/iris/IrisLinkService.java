@@ -243,30 +243,21 @@ public class IrisLinkService extends Service {
 
   @Override
   public int onStartCommand(Intent intent, int flags, int startId) {
-    if (intent != null
-        && (ACTION_STOP.equals(intent.getAction()) || ACTION_DISCONNECT.equals(intent.getAction()))) {
-      boolean fromShade = ACTION_DISCONNECT.equals(intent.getAction());
-      SharedPreferences.Editor ed = prefs().edit().clear();
-      if (fromShade) {
-        ed.putBoolean(KEY_PENDING_UNPAIR, true);
-        CloudVault.clear(this);
-      }
-      ed.apply();
+    if (intent != null && ACTION_STOP.equals(intent.getAction())) {
+      // The app's own Stop, which is an explicit unpair: forget the saved pairing and stop the link.
+      prefs().edit().clear().apply();
       cancelRearm();
       disarmWatchdog(this);
       shutdown();
       stopForeground(true);
-      if (fromShade) {
-        Intent open = new Intent(this, MainActivity.class);
-        open.setFlags(
-            Intent.FLAG_ACTIVITY_NEW_TASK
-                | Intent.FLAG_ACTIVITY_SINGLE_TOP
-                | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        open.putExtra("iris_unpair", true);
-        startActivity(open);
-      }
       stopSelf();
       return START_NOT_STICKY;
+    }
+    if (intent != null && ACTION_DISCONNECT.equals(intent.getAction())) {
+      // A Disconnect button left on an older notification. It used to forget the pairing, and one stray tap did.
+      // It does nothing now: the link keeps running and the pairing is kept.
+      if (!running) stopSelf();
+      return running ? START_STICKY : START_NOT_STICKY;
     }
     if (intent != null && ACTION_APPROVAL.equals(intent.getAction())) {
       String id = intent.getStringExtra(EXTRA_APPROVAL_ID);
@@ -870,14 +861,7 @@ public class IrisLinkService extends Service {
         .setOngoing(true)
         .setOnlyAlertOnce(true)
         .setPriority(NotificationCompat.PRIORITY_LOW)
-        .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-        .addAction(0, "Disconnect", disconnectActionIntent());
-  }
-
-  private PendingIntent disconnectActionIntent() {
-    Intent intent = new Intent(this, IrisLinkService.class).setAction(ACTION_DISCONNECT);
-    int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
-    return PendingIntent.getService(this, 13, intent, flags);
+        .setVisibility(NotificationCompat.VISIBILITY_PRIVATE);
   }
 
   private void updateLinkNote(String text) {

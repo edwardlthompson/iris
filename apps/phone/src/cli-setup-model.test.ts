@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   checklistProgress,
   cliBlockHtml,
+  cliRowHtml,
   commandFor,
   escapeHtml,
+  noInstallerNote,
   toolLine,
   toolReady,
 } from "../www/cli-setup-model.js";
@@ -99,6 +101,39 @@ describe("commandFor", () => {
   it("picks the command for the computer's system", () => {
     expect(commandFor(cursorEntry, "win32")).toBe(WIN_CURSOR);
     expect(commandFor(cursorEntry, "linux")).toBe(UNIX_CURSOR);
+  });
+});
+
+describe("a tool with no installer for the computer's system", () => {
+  const fx = {
+    id: "fx",
+    name: "fx",
+    command: "fx",
+    recommended: false,
+    installSource: "fx.sh",
+    versionArgs: null,
+    signInArgs: ["login"],
+    signInCommand: "fx login",
+    signInNote: "Follow its steps.",
+    install: { windows: null, unix: "curl -fsSL https://fx.sh/setup.sh | bash" },
+  };
+
+  it("shows a note in place of a command to copy on Windows", () => {
+    const html = cliRowHtml(fx, undefined, false, "win32");
+    expect(html).toContain("fx has no Windows installer. Install it from fx.sh.");
+    expect(html).not.toContain("data-cmd=");
+    expect(html).not.toContain("null");
+  });
+
+  it("keeps the copy button with the command on macOS", () => {
+    const html = cliRowHtml(fx, undefined, false, "darwin");
+    expect(html).toContain('data-cmd="curl -fsSL https://fx.sh/setup.sh | bash"');
+    expect(html).not.toContain("has no Windows installer");
+  });
+
+  it("returns no note for a tool that has an installer here", () => {
+    expect(noInstallerNote(fx, "darwin")).toBeNull();
+    expect(noInstallerNote(cursorEntry, "win32")).toBeNull();
   });
 });
 

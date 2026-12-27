@@ -105,6 +105,15 @@
 .chatSettingsMenu #chatTabStrip .iconTitleBtn .itLabel { display: inline; }
 .chatSettingsMenu #chatTabStrip .chatUsagePill { align-self: center; }
 .chatSettingsMenu #chatSkillsList { max-height: none !important; overflow: visible !important; }
+.csmSkillsHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.csmSkillsToggle { flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 6px; padding: 6px 0; border: 0; background: none; color: inherit; cursor: pointer; text-align: left; }
+.csmSkillsToggle .csmLabel { margin: 0; display: inline; }
+.csmSkillsChevron { font-size: 12px; color: var(--muted, #aaa); display: inline-block; transition: transform 120ms ease; }
+.csmSkillsToggle[aria-expanded="true"] .csmSkillsChevron { transform: rotate(90deg); }
+.csmSkillsCount { font-size: 11px; color: var(--muted, #aaa); font-weight: 500; }
+.csmSkillsAddBtn { font-size: 11px; padding: 3px 8px; flex: none; }
+#chatSkillsList { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+#chatSkillsList[hidden] { display: none; }
   #chatTabStrip .val { margin-left: 6px; color: var(--muted, #aaa); max-width: 110px; overflow: hidden; text-overflow: ellipsis; display: inline-block; vertical-align: bottom; }
   #paneLiveBtn.on { background: #143d2b; border-color: #2ea043; color: var(--ok, #7ee787); font-weight: 650; }
   #paneLiveView { display: none; flex: 1; flex-direction: column; min-height: 0; background: #16181c; }
@@ -484,7 +493,15 @@
 #paneLiveView .leFilter {
   display: flex;
   flex-direction: column;
-  padding: 4px 10px 8px;
+  /* Bounded to the screen and scrolled by itself, so the rows at its bottom (the speech settings, the Accent select) can
+     always be reached. The phone's bottom bar is kept clear of the last row. */
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 55vh;
+  max-height: 55dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px 10px calc(8px + env(safe-area-inset-bottom, 0px));
   background: #15181d;
   border-bottom: 1px solid #2a303a;
 }

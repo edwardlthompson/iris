@@ -55,6 +55,11 @@ Iris works best with **Venice + LiteLLM + OpenCode**.
 - **Zero-OAuth Local Connectors:** Search Thunderbird mail, read calendars (Google Calendar + Continuum `.ics`), and inspect GitHub PRs/issues via `gh` — credentials stay on your PC.
 - **Media & Audio Studio:** Generate images and video via local **ComfyUI** (launched silently on Windows with `pythonw.exe` + auto-reconnect watchdog and VRAM probe) or cloud engines, plus generative **Audio** (music & speech TTS) and Windows desktop dictation.
 - **Live UI OTA Sync & Updates:** Desktop and USB-connected Android load live UI updates immediately, while signed GitHub releases deliver in-app updates with one tap.
+- **Local model list, with installs:** every open-weight model Artificial Analysis has scored that has public weights on Hugging Face, with its build, disk and VRAM need against your GPU. An Install button pulls it through Ollama, with progress and Cancel. A model too big for the card is marked “Too big”.
+- **Co-authored commits:** every commit Iris makes ends with a `Co-Authored-By: Iris` line, and the phone shows the Iris logo beside it after a commit.
+- **Steadier CLI readiness:** a slow readiness check keeps its last real reading for 30 minutes, so a timed-out probe no longer switches a leg off.
+- **Named exports:** every export carries the local date and time before its extension, so one export never overwrites another.
+- **Guardian guards:** Iris checks the shell, write and delete calls a model makes before they run, and stops a check that keeps failing the same way.
 - **Bot-Team Ledger & Spend Caps:** Zod-validated per-bot monthly spend caps with `held by budget` + `Raise` controls, global delegation ledger (`~/.iris/ledger/rows.json`), six PM tools, audit table, and an `orchestrator` archetype (`docs/features/bot-team-ledger.md`).
 - **Unified Activity Feed:** Append-only `~/.iris/feed/<yyyy-mm>.jsonl` log unifying code, bot, routine, media, and approval events with repo visibility filtering, trust marks, noise budgets, and a sixth Feed tab (`docs/features/activity-feed.md`).
 - **OpenUI Island (Opt-In):** Offline-vendored `@openuidev/browser-bundle@0.2.4` (MIT) with an eight-component library, shipped `@openuidev/lang-core@1.4.2` prompt, mandatory markdown fallback, and safe six-verb action dispatch (`docs/features/openui-integration.md`).
@@ -109,6 +114,12 @@ Each claim below is checked by the file in its last column. Status words: **Buil
 | After a new build the phone re-reads the tunnel address from the gist in full | Built and unit-tested. Device check after an update open | [remote-access.md](docs/features/remote-access.md) |
 | Encrypted local user profile, style mirroring, and per-repo chat state isolation | Built | `packages/host/src/user-profile.ts` |
 | Multi-repo discovery, remote GitHub clone-and-switch, and remote new-repo creation | Built | `packages/host/src/repo-catalog.ts` |
+| Every open-weight model AA has scored, with public weights, is listed on the Legs sheet with its build, disk and VRAM. Installs show progress and Cancel | Built and tested. Device install check open | `packages/host/src/aa-local-models.ts` |
+| Every commit Iris makes carries the Iris co-author line, written once | Built and tested | `packages/host/src/commit-trailer.ts` |
+| The phone shows the Iris logo beside a co-authored commit | Built. Device check open | `apps/phone/www/commit-receipt-model.js` |
+| A slow CLI readiness check keeps its last real reading for 30 minutes | Built and tested | `packages/host/src/reading-keeper.ts` |
+| Every export file name carries the local date and time | Built and tested | `packages/host/src/export-names.ts` |
+| Guardian guards check shell, write and delete calls before they run, and stop a repeated failing check | Built and tested | `packages/host/src/pool-guard-commands.ts` |
 | Second-stage classifier for unclear prompts | Not wired | `packages/router/src/stage2.ts` |
 | Ledger that learns from estimate-versus-actual cost | Not wired | `packages/ledger/src/calibration.ts` |
 

@@ -647,3 +647,229 @@
 .turnMenuDanger {
   color: var(--bad);
 }
+
+/* Legs sheet, as one list. Every leg and local model is one bar, the blue panel the active leg always had: a status dot,
+   a name with a line under it, the state tag in a fixed slot, and one action in a fixed slot at the right. The row draws
+   the bar; the pick button inside it draws nothing. Red removes (Disconnect, Uninstall); green adds (Connect, Install). */
+.optRow.legRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 58px;
+  margin: 0 0 6px;
+  padding: 8px 10px 8px 12px;
+  border: 1px solid var(--accent2);
+  border-radius: 8px;
+  background: var(--ctl);
+}
+.legRow .dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--state-off);
+}
+.legRow .dot.ok {
+  background: var(--ok);
+  box-shadow: 0 0 0 2px rgba(51, 204, 51, 0.333);
+}
+.legRow .dot.bad {
+  background: var(--state-bad);
+  box-shadow: 0 0 6px rgba(239, 68, 68, 0.7);
+}
+.legPick {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  white-space: normal;
+  cursor: pointer;
+}
+.legPick:hover,
+.legPick:active,
+.legPick:focus {
+  background: none;
+  border: 0;
+}
+.legPick:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+div.legPick {
+  cursor: default;
+}
+.legPick .lbl {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.legPick .sub {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.legState {
+  flex: none;
+  min-width: 118px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.legRow .tag {
+  flex: none;
+  font-size: 11px;
+  padding: 1px 6px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: var(--state-chip);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.legRow .tag.bad {
+  color: var(--state-bad-text);
+  border-color: rgba(239, 68, 68, 0.5);
+  background: rgba(239, 68, 68, 0.14);
+}
+.legRow .tag.legOk {
+  color: var(--state-ok-text);
+  border-color: rgba(74, 222, 128, 0.45);
+}
+.legRow .legBadge {
+  font-size: 10px;
+  padding: 1px 5px;
+}
+.legTick {
+  color: var(--link);
+  font-weight: 700;
+}
+.legAct {
+  flex: none;
+  box-sizing: border-box;
+  width: 132px;
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.legAct.disconnect {
+  color: var(--state-bad-soft);
+  border-color: rgba(248, 113, 113, 0.7);
+  background: rgba(220, 38, 38, 0.18);
+}
+.legAct.disconnect.armed {
+  color: var(--state-on-bad);
+  border-color: var(--state-bad);
+  background: var(--state-bad-strong);
+}
+.legAct.remove {
+  color: var(--state-bad-soft);
+  border-color: rgba(248, 113, 113, 0.7);
+  background: rgba(220, 38, 38, 0.18);
+}
+.legAct.remove.armed {
+  color: var(--state-on-bad);
+  border-color: var(--state-bad);
+  background: var(--state-bad-strong);
+}
+.legAct.connect {
+  color: var(--state-ok-soft);
+  border-color: rgba(74, 222, 128, 0.7);
+  background: rgba(22, 163, 74, 0.2);
+}
+.legAct.install {
+  color: var(--state-ok-soft);
+  border-color: rgba(74, 222, 128, 0.7);
+  background: rgba(22, 163, 74, 0.2);
+}
+.legAct.off {
+  color: var(--state-bad-text);
+  border-color: rgba(248, 113, 113, 0.35);
+  background: transparent;
+  cursor: default;
+}
+.legAct.spacer {
+  border: 0;
+  background: none;
+  pointer-events: none;
+}
+/* Disable no AA score: the disabled bar is dimmed, its name and numbers still readable, with no action at the right. */
+.optRow.legRow.legDisabled .legPick {
+  opacity: 0.45;
+}
+/* Collapse idle: the one line that stands for the folded legs and models, its text at the left, its Show control at the right. */
+.legSortRow.legIdle .hint {
+  margin: 0 auto 0 0;
+}
+/* Phone width: the name and its line take the first line of the bar; the state and the action share the second, the
+   action still at the right, so the text is never squeezed under the buttons. */
+@media (max-width: 480px) {
+  .optRow.legRow {
+    flex-wrap: wrap;
+    row-gap: 8px;
+    min-height: 0;
+    padding: 10px 10px 10px 12px;
+  }
+  .legPick {
+    flex: 1 1 100%;
+  }
+  .legState {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .legAct {
+    width: 112px;
+  }
+}
+.legSortRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 8px;
+}
+.legSortChip {
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--ctl);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.legSortChip.on {
+  color: var(--text);
+  border-color: var(--accent2);
+  background: rgba(17, 119, 187, 0.25);
+}
+.legGroupHead {
+  margin: 16px 4px 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+/* The co-author badge after a commit Iris made: the Iris logo, then "Co-authored by Iris". */
+.coAuthorBadge { display: inline-flex; align-items: center; gap: 6px; margin-left: 6px; padding: 2px 9px 2px 3px; border-radius: 999px; background: rgba(127, 127, 127, 0.14); font-size: 0.92em; vertical-align: middle; white-space: nowrap; }
+.coAuthorLogo { width: 18px; height: 18px; border-radius: 5px; flex: none; }

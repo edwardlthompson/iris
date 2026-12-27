@@ -10,7 +10,8 @@ export function missingTools(reply) {
   const byId = new Map(reply.catalog.map((entry) => [entry.id, entry]));
   return reply.tools
     .filter((tool) => !tool.installed && byId.has(tool.id))
-    .map((tool) => byId.get(tool.id));
+    .map((tool) => byId.get(tool.id))
+    .filter((entry) => commandFor(entry, reply.platform) !== null);
 }
 
 /**
@@ -21,7 +22,7 @@ export function confirmLines(reply, ids) {
   const catalog = Array.isArray(reply?.catalog) ? reply.catalog : [];
   return ids
     .map((id) => catalog.find((entry) => entry.id === id))
-    .filter(Boolean)
+    .filter((entry) => entry && commandFor(entry, reply.platform) !== null)
     .map((entry) => `${entry.name}, from ${entry.installSource}: ${commandFor(entry, reply.platform)}`);
 }
 

@@ -2778,7 +2778,10 @@ export async function runPoolTurn(
             });
             continue;
           }
-          if ((isNormalStop || isLocal) && reasoningFallback) {
+          // Only a local model's reasoning can stand in for a missing reply: small local models often write the whole
+          // answer there. A pool model's reasoning is internal notes, so an empty pool reply is a failed turn that the
+          // caller can fail over, never the reply the chat shows.
+          if (isLocal && reasoningFallback) {
             replyBody = reasoningFallback;
             opts?.onEvent?.({
               kind: "note",
@@ -2971,7 +2974,7 @@ export async function runPoolTurn(
           : { note: "", stop: false, repeats: 0 };
         const strike2Warn =
           !repeat.stop && !cmdErrRepeat.stop && (repeat.repeats === 2 || cmdErrRepeat.repeats === 2)
-            ? "\n\n[Guardian warning: this exact call failed 2 times with the same error. Stop using the same failing symbol/command — verify the exact API method name (or check build config/imports) before retrying, because a 3rd identical failure will stop the run.]"
+            ? "\n\n[Guardian warning: this exact call failed 2 times with the same error. Stop using the same failing symbol/command — verify the exact API method name (or check build config/imports) before retrying, because repeated identical failures stop the run.]"
             : "";
         o.result += (repeat.note || cmdErrRepeat.note || strike2Warn) + thrashWarn;
         const stopRep = cmdErrRepeat.stop ? cmdErrRepeat : repeat;

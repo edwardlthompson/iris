@@ -85,6 +85,35 @@ export function createFailureLimiter(
   };
 }
 
+/**
+ * New devices one address may be issued per hour. A phone pairs by code once and then reconnects with its token, so a
+ * real phone is nowhere near this. A client that pairs again and again (Dec 15 2026: 595 pairings in one day) is stopped.
+ */
+export const NEW_DEVICES_PER_HOUR = 20;
+
+/** Counts events per key over a sliding window: at most `max` per key in `windowMs`. */
+export function createPairLimiter(opts: {
+  max: number;
+  windowMs: number;
+  now?: () => number;
+}): { allow(key: string): boolean } {
+  const now = opts.now ?? Date.now;
+  const hits = new Map<string, number[]>();
+  return {
+    allow(key: string): boolean {
+      const t = now();
+      const recent = (hits.get(key) ?? []).filter((hit) => t - hit < opts.windowMs);
+      if (recent.length >= opts.max) {
+        hits.set(key, recent);
+        return false;
+      }
+      recent.push(t);
+      hits.set(key, recent);
+      return true;
+    },
+  };
+}
+
 export interface PendingGate {
   /** Admits an unpaired socket. False when the pending limit is full. onIdle runs if it never pairs. */
   admit(sock: object, onIdle: () => void): boolean;

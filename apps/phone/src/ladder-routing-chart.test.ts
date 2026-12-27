@@ -232,12 +232,12 @@ describe("routingBarRowsHtml, the settings page's lists", () => {
     expect(html).toContain("no AA score");
   });
 
-  it("marks the router's first choice as tried first when the page asks, and only that row", () => {
+  it("never labels a row tried first, even when the page asks, and marks only the top score", () => {
     const html = routingBarRowsHtml([row({ label: "A", first: true }), row({ label: "B" })], {
       scale: 50,
       tried: true,
     });
-    expect(html.match(/tried first/g)?.length).toBe(1);
+    expect(html).not.toContain("tried first");
     expect(html.match(/class="rrow first"/g)?.length).toBe(1);
   });
 

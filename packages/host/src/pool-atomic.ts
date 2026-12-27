@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { relative } from "node:path";
 import { promisify } from "node:util";
+import { withIrisTrailer } from "./commit-trailer.js";
 import { resolveLockedPath } from "./pool-agent-tools.js";
 import { runPostEditDiagnostics } from "./pool-diagnostics.js";
 import { readPrReviewComments } from "./pr-review-comments.js";
@@ -143,7 +144,7 @@ export async function runGitHelper(
     if (!msg) return "Rejected: commit message required.";
     const addArgs = opts.files?.length ? ["add", "--", ...opts.files] : ["add", "-A"];
     await execFileAsync("git", addArgs, { cwd: root, windowsHide: true });
-    const { stdout } = await execFileAsync("git", ["commit", "-m", msg], {
+    const { stdout } = await execFileAsync("git", ["commit", "-m", withIrisTrailer(msg)], {
       cwd: root,
       windowsHide: true,
     });
@@ -237,7 +238,7 @@ export async function autoCommitVerifiedEdit(
     await execFileAsync("git", ["add", "-A", "--", ...files], { cwd: root, windowsHide: true });
     const { stdout } = await execFileAsync(
       "git",
-      ["commit", "-m", `${summary} [iris-auto]`, "--", ...files],
+      ["commit", "-m", withIrisTrailer(`${summary} [iris-auto]`), "--", ...files],
       { cwd: root, windowsHide: true },
     );
     return { ok: true, message: stdout.trim() || "Auto-committed verified edits." };

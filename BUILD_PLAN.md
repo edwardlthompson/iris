@@ -1,16 +1,18 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 2 · LOCAL 2 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 0 · **2 open**
+**Remaining:** AGENT 0 · LOCAL 0 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 0 · **0 open**
 <!-- /remaining-tally -->
 
 **Sprint state:** [`docs/STATE.md`](docs/STATE.md) · **Decisions:** [`docs/DECISIONS.md`](docs/DECISIONS.md) · **Finished work:** [COMPLETED_TASKS.md](COMPLETED_TASKS.md) · **Product index:** [docs/PRODUCT_WORK_ORDER.md](docs/PRODUCT_WORK_ORDER.md)
 
 This file is the live board. Finished rows move to COMPLETED_TASKS.md.
 
-## Board status (2026-12-20)
+## Board status (2026-12-26)
 
-**1 open row:** the Android 18 Beta 2 smoke (blocked on device OTA / BIOS AMD SVM). All **41** promoted roadmap rows **`#117`–`#157`** finished, verified (`24/24` test files / `157/157` tests, `30/30` asset/version tests, `typecheck ok: 15`, `cargo check --offline`, Desktop `UI 323` & `UI 325`, Android `R52T10C5SEP` & `8bf09993`), and archived in [COMPLETED_TASKS.md](COMPLETED_TASKS.md). Release 1.3.0 shipped from PR #67 (`v1.3.0`). The next new row takes **#158**; earlier archive entries reuse 58–65, so check COMPLETED_TASKS.md before citing an old number.
+**Today (2026-12-26):** archived as done: #172, #174 (re-verified on OnePlus `8bf09993`: `9 funded of 11 rungs`, Antigravity `AA 54%` ranked #4 ahead of Venice #5), #177, #186 (superseded), #187, #188, #189, #190, #191, #192, #193, #194 (`UI 369` signed APK installed and verified on both `8bf09993` and `R52T10C5SEP`), #195, #196, `S87-01`–`S87-22` (merged to `main` from `sprint/87-ledger`, `sprint/88-feed`, `sprint/89-openui`), `S87-H1`, `S87-H2`, and pre-merge checks `S87-A1`, `S87-A2`, `S87-A3`, `S87-A4` (see [COMPLETED_TASKS.md](COMPLETED_TASKS.md)). Owner confirmed #197 stays paused (skip, save 15.7 GB disk). All active lanes are empty (`0 open`).
+
+**Paused (⏸, 2026-12-25, at the owner's request):** the Android 18 Beta 2 smoke, blocked on device OTA / BIOS AMD SVM; the owner thinks it duplicates another row. All **41** promoted roadmap rows **`#117`–`#157`** finished, verified (`24/24` test files / `157/157` tests, `30/30` asset/version tests, `typecheck ok: 15`, `cargo check --offline`, Desktop `UI 323` & `UI 325`, Android `R52T10C5SEP` & `8bf09993`), and archived in [COMPLETED_TASKS.md](COMPLETED_TASKS.md). Release 1.3.0 shipped from PR #67 (`v1.3.0`). Rows **#158–#161** (the four open Iris problems from the run monitoring) were finished on 2026-12-25 and archived in [COMPLETED_TASKS.md](COMPLETED_TASKS.md). **#162** (the Legs sheet as one list) is checked in the browser pane (UI 352); the desktop app that embeds that UI was swapped in at 17:42 and is connected to the host; the Android app was rebuilt and checked on both phones on 2026-12-25, so it is archived; **#163** (the CI audit for fork-PR triggers) finished 2026-12-25 and is archived; the next new row takes **#186**; earlier archive entries reuse 58–65, so check COMPLETED_TASKS.md before citing an old number.
 
 GitHub (read 2026-12-20): 0 issues · 0 open PRs · 0 Dependabot alerts. Parked on purpose: the Backlog below (⏸). Hygiene is owned by the Monday cron and Dependabot.
 
@@ -19,7 +21,7 @@ GitHub (read 2026-12-20): 0 issues · 0 open PRs · 0 Dependabot alerts. Parked 
 | Mark | Meaning |
 | ---- | ------- |
 | 🔲 · ✅ · ❌ | open · done · blocked (with a reason) |
-| ⏸ | parked until an OAuth or credential design exists; not counted as open |
+| ⏸ | parked by the owner, or until an OAuth, credential or hardware prerequisite exists; not counted as open |
 | `AGENT` · `HUMAN` · `ADB` · `AUTO` | code · a person · the paired test phone (`adb -s <serial>`) · CI or scripts |
 | `[LOCAL]` · `[CLOUD]` | AGENT rows only: This Computer · Cursor Cloud |
 
@@ -41,8 +43,7 @@ Keywords: iris, remote, pwa, routing, acp, e2ee, litellm, pool, proteus, chrysao
 Bot parity plan: [docs/specs/bot-parity-plan.md](docs/specs/bot-parity-plan.md). Feature gaps: [GAP_LIST.md](GAP_LIST.md) — **when any** `[P0]`**–**`[P3]` **row below is marked ✅ done, also mark the matching item ✅ in** `GAP_LIST.md`**.**
 
 <!-- local-agent-lane:begin -->
-- 🔲 [AGENT][LOCAL] [P2] Smoke the Android app on Android 18 Beta 2 (API 38, build DP21.261204.009). Beta 2 is mostly fixes. Check background-service memory, main-thread MessageQueue assumptions, and share or capture intents that rely on an implicit URI grant. ([source](https://developer.android.com/about/versions/18/release-notes)) — scope: docs/NEWS_INBOX.md Blocked on device/BIOS (re-checked 2026-12-20): `8bf09993` (`CPH2655`) is still on Android 17 (API 37, `CP2A.260605.016`), `R52T10C5SEP` (`SM_T875`) is on Android 13 (API 33), and `VirtualizationFirmwareEnabled=False` prevents booting `android18-beta2.avd` until AMD SVM is enabled in BIOS.
-- 🔲 [AGENT][LOCAL] [P1] Audit CI workflows for `pull_request_target` jobs that run unmerged fork-PR code (Miasma pattern); convert to `pull_request` + approval gates where found, and rotate any CI-readable secrets as a precaution. ([source](https://thehackernews.com/2026/12/attackers-run-malicious-code-in-gemini.html)) — scope: docs/NEWS_INBOX.md
+_No local agent items._
 <!-- local-agent-lane:end -->
 
 ### Cloud agent (Cursor Cloud)
@@ -53,9 +54,13 @@ _No cloud agent items._
 
 ### Owner decisions and device checks
 
-_None open._ Rows here are `🔲 [HUMAN]` (a decision from the owner) or `🔲 [ADB]` (the paired test phone).
+Rows here are `🔲 [HUMAN]` (a decision from the owner) or `🔲 [ADB]` (the paired test phone).
 
-### Backlog (Parked by Owner Decision — `BL-1`, `BL-2`, `BL-6`, `BL-7`)
+_None prior. The restart approval in #191 covers repeat host restarts. #186 is superseded and archived._
+
+_None open._
+
+### Backlog (paused rows, grouped 2026-12-26 — `BL-1`, `BL-2`, `BL-6`, `BL-7`)
 
 Parked on purpose per [docs/DECISIONS.md](docs/DECISIONS.md) (`BL-1`–`BL-8`). Outlook/Teams (`#154`), WhatsApp/Signal/iMessage (`#155`), Jira/Asana/Trello/Apple Mail (`#156`), and OSS Windows code signing (`#157`) were promoted to the active lane above.
 
@@ -63,13 +68,14 @@ Parked on purpose per [docs/DECISIONS.md](docs/DECISIONS.md) (`BL-1`–`BL-8`). 
 - ⏸ [HUMAN] Provide Slack token & SMTP password in `~/.iris/connectors.json` (unblocks live smoke of `#135`–`#136`; `BL-2`) — scope: none (owner action)
 - ⏸ [AGENT][LOCAL] macOS desktop packaging, `caffeinate` power-inhibit, macOS Quick Capture hotkey & macOS notarization (`D-006`/`C-027`/`D-009`/`D-007` macOS, `BL-6`) — scope: apps/desktop/,packages/host/src/
 - ⏸ [AGENT][LOCAL] iOS companion app (`D-011` iOS, `BL-7` — requires macOS/Xcode + \$99/yr Apple Developer) — scope: apps/phone/
-- ⏸ [AGENT][LOCAL] Evaluate **Freefall** (FOSS voice + screen-control desktop agent, MCP stdio/HTTP, dry-run default, double-`Esc` kill switch) and **Opensky** (`saadkamal/opensky`, MIT cross-platform computer-use agent with Ollama/Whisper local mode) for optional integration into Iris as a one-stop AI hub (`BL-9`) — scope: packages/host/src/
+- ⏸ [AGENT][LOCAL] [P2] Smoke the Android app on Android 18 Beta 2 (API 38, build DP21.261204.009). Beta 2 is mostly fixes. Check background-service memory, main-thread MessageQueue assumptions, and share or capture intents that rely on an implicit URI grant. ([source](https://developer.android.com/about/versions/18/release-notes)) — scope: docs/NEWS_INBOX.md Blocked on device/BIOS (re-checked 2026-12-20): `8bf09993` (`CPH2655`) is still on Android 17 (API 37, `CP2A.260605.016`), `R52T10C5SEP` (`SM_T875`) is on Android 13 (API 33), and `VirtualizationFirmwareEnabled=False` prevents booting `android18-beta2.avd` until AMD SVM is enabled in BIOS. Paused 2026-12-26: needs a device or emulator that runs Android 18. The attached phones run Android 17 (8bf09993) and Android 13 (R52T10C5SEP), and the Android 18 AVD does not boot until AMD SVM is enabled in the BIOS, which is an owner change.
+- ⏸ Bump Tauri to `2.14.x` when crates.io lists it. Blocked: the newest `tauri` 2.x on crates.io is `2.13.1` (checked 2026-12-23). The removed runtime types are unused in Iris; see [docs/specs/tauri-2-14-bump-plan.md](docs/specs/tauri-2-14-bump-plan.md). — Label: [AGENT][LOCAL] · Priority: P2 · https://v2.tauri.app/release/tauri-runtime-wry/ Re-checked 2026-12-26: crates.io still lists 2.13.1 as the newest stable release.
+- ⏸ [AGENT][LOCAL] [P2] **#197** Muse Glimmer 1.5 install by GGUF import. Ollama cannot pull its build by tag (the 15.7 GB Q4_K file in meta-models/Muse-Glimmer-1.5-30B-GGUF is not a valid tag), so the only route is downloading that file and importing it into Ollama from the local file. That keeps about 15.7 GB on disk. Paused 2026-12-26 (confirmed by owner): skip / leave paused to save 15.7 GB disk; the owner's download approval covers test files that are deleted afterwards. — scope: packages/host/src/local-llm-install.ts, apps/phone/www/legs-list-model.js
 
 ## News Bot to-dos
 
 _Finished News Bot items are archived in [COMPLETED_TASKS.md](COMPLETED_TASKS.md)._
 
-- [ ] Bump Tauri to `2.14.x` when crates.io lists it. Blocked: the newest `tauri` 2.x on crates.io is `2.13.1` (checked 2026-12-23). The removed runtime types are unused in Iris; see [docs/specs/tauri-2-14-bump-plan.md](docs/specs/tauri-2-14-bump-plan.md). — Label: [AGENT][LOCAL] · Priority: P2 · https://v2.tauri.app/release/tauri-runtime-wry/
 
 ## Synced status
 

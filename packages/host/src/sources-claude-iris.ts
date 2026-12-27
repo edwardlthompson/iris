@@ -224,7 +224,7 @@ export function readClaudeThreadEvents(id: string): { title: string; events: Uni
 function legLabel(leg: string): string {
   if (leg === "antigravity") return "Antigravity";
   if (leg === "claude") return "Claude Code";
-  if (leg === "cursor") return "Grok Build";
+  if (leg === "cursor") return "Cursor";
   if (leg === "pool") return "LiteLLM Pool";
   return "Iris";
 }

@@ -1,4 +1,4 @@
-import { holdUntil } from "./credit-memory.js";
+import { creditHoldNotes, holdUntil, releaseHold } from "./credit-memory.js";
 import { rowIdsForQuota } from "./model-ladder.js";
 import { parseResetText } from "./reset-time.js";
 
@@ -70,14 +70,33 @@ export function holdsFromUsage(products: readonly HoldProduct[], now: number): U
   return out;
 }
 
+/** The note a usage hold carries (see holdNote). A credit refusal's note never matches it. */
+const USAGE_HOLD_NOTE = / is out of quota until /;
+
 /**
  * Holds every ladder model in the families a reading shows as empty, until the reset. The holds go to the hold
  * file, so they survive a restart. Returns the holds it applied.
  */
 export function applyUsageHolds(products: readonly HoldProduct[], now: number): UsageHold[] {
   const holds = holdsFromUsage(products, now);
+  const held = new Set(holds.map((h) => h.quota));
   for (const hold of holds) {
     for (const id of rowIdsForQuota(hold.quota)) holdUntil(id, hold.until, hold.note);
+  }
+  // A hold an older reading set outlives that reading. When a fresh reading shows both windows of its family with
+  // quota left, the family is no longer out, so its usage hold is lifted now rather than at the old reset time.
+  // A window that is unknown, or empty, never lifts a hold. Credit holds carry no usage note and are left alone.
+  const notes = creditHoldNotes(now);
+  for (const p of products) {
+    const quota = familyOf(p.id);
+    if (!quota || held.has(quota)) continue;
+    const bothWindowsHaveQuota =
+      typeof p.h5Left === "number" && p.h5Left > 0 && typeof p.d7Left === "number" && p.d7Left > 0;
+    if (!bothWindowsHaveQuota) continue;
+    for (const id of rowIdsForQuota(quota)) {
+      const note = notes[id];
+      if (note !== undefined && USAGE_HOLD_NOTE.test(note)) releaseHold(id);
+    }
   }
   return holds;
 }

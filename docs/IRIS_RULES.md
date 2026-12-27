@@ -192,6 +192,19 @@ How to read a rule:
   still reads only the first eight items and does not read their status.
 - **Enforced by**: `adversary-fallback.test.ts`, with the older stub and gate tests in `adversary.test.ts`.
 
+### R-20 — A failing read-only check gets six identical results, not three
+
+- **Rule**: a command that only reads or checks (a verify, test or `--check` run, or a git or gh status query) gets six
+  identical failing results before the run stops. Mutating commands keep three. Any write, redirect, inline code, brace
+  or write flag makes a command mutating. The third identical result carries a note: record the check as the blocker,
+  finish what the request still allows, and report. This sets the retry budget only; `commandGuardReason` still decides
+  what may run.
+- **Why**: a `--check` that exits 1 because build-plan items were still open counted as a failing loop. Its third identical
+  run ended the whole run before the commit that did not depend on it (Continuum Calendar, 2026-12-24).
+- **Decision**: six, not unlimited. The step limit and the spend guard still cap a check that keeps failing. The three
+  stop paths (the signature counter, the command-error counter and the loop detector) share one limit.
+- **Enforced by**: `pool-guard-readonly-check.test.ts`, with the older `pool-guard-repeat.test.ts` and `bot-fail-fast.test.ts`.
+
 ## Working rules (not tested)
 
 These apply to any project. They are not testable as written, so they are not numbered.

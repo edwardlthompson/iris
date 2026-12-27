@@ -29,8 +29,10 @@ import {
   speakText,
   ttsSettings,
 } from "./bot-voice.js";
-import { isNativeApp } from "./native-link.js";
+import { isAndroidSpeech } from "./native-link.js";
 import { resolveDevicePick, speechUrlOk, withNeuralDefaults } from "./tts-voices.js";
+import { createRevealGate } from "./reveal-gate.js";
+import { revealCpsFor } from "./stream-reveal.js";
 
 const feed = { lastId: 0 };
 
@@ -59,10 +61,22 @@ const TTS_ON_KEY = "iris.liveTts";
 /** Smooth stream (typewriter reveal) is on by default on this device. Null until first read. */
 let smoothOn = null;
 const SMOOTH_STREAM_KEY = "iris.liveSmoothStream";
-/** Keep up with text speeds Live view speech up (1x-3x) when lines queue up. Off by default. */
+/**
+ * Keep up with text makes Live view speech keep pace with the text: with the smooth reveal on, each line is paced to the
+ * time the text takes to reveal it. Off by default.
+ */
 let catchUpTts = null;
 const CATCH_UP_KEY = "iris.liveTtsCatchUp";
-const speechQueue = createSpeechQueue({ catchUp: () => catchUpOn() });
+/**
+ * Holds a reply's typing until the voice has started its first line, so the words and the voice begin together. Released by
+ * the queue's first start, or after a short wait, so the text never waits on a voice that will not start.
+ */
+const revealGate = createRevealGate({ onOpen: () => repaintLive() });
+const speechQueue = createSpeechQueue({
+  catchUp: () => catchUpOn(),
+  smooth: () => smoothStreamOn(),
+  onReady: () => revealGate.open(),
+});
 /** The narrator turns the stream into spoken lines. Made again when read aloud is turned on. */
 let narrator = null;
 let voicesWatched = false;
@@ -85,7 +99,8 @@ function runReveal(el) {
   let last = performance.now();
   const frame = (now) => {
     revealFrame = 0;
-    advanceAgentReveal(now - last);
+    // Held while the voice starts a reply's first line: nothing types, and the clock does not run ahead.
+    if (!revealGate.held()) advanceAgentReveal(now - last, revealCps());
     last = now;
     const feedEl = el.querySelector(".leFeed");
     if (!feedEl || !feedEl.isConnected || feedEl.offsetParent === null) return;
@@ -95,6 +110,17 @@ function runReveal(el) {
     else renderLiveEditPane(el, null);
   };
   revealFrame = requestAnimationFrame(frame);
+}
+
+/** The typing speed: keep-up's pace while read aloud keeps up with the text, else the steady pace. */
+function revealCps() {
+  return revealCpsFor(speakOn() && catchUpOn());
+}
+
+/** Repaints the Live view when it is on screen, e.g. when a held reply's typing may start. */
+function repaintLive() {
+  const el = document.getElementById("paneLiveView");
+  if (el && el.offsetParent !== null) renderLiveEditPane(el, null);
 }
 
 /** The id the phone asks the host to continue from (the file-change feed the host still keeps). */
@@ -208,7 +234,10 @@ function setSpeakOn(on) {
     /* storage unavailable: the choice lasts until the page reloads */
   }
   narrator = null;
-  if (!ttsOn) speechQueue.clear();
+  if (!ttsOn) {
+    speechQueue.clear();
+    revealGate.open();
+  }
 }
 
 /** Reads one applied host event aloud, when read aloud is on. Only the kinds the filter shows are spoken. */
@@ -216,6 +245,8 @@ function speakEvent(ev) {
   if (!speakOn()) return;
   if (!narrator) narrator = createNarrator((cat) => currentFilter().includes(cat));
   for (const line of narrator.feed(ev)) speechQueue.add(line.text);
+  // With the smooth reveal on, a reply's first line holds its typing until the voice has started it.
+  if (speechQueue.awaitingFirst() && smoothStreamOn()) revealGate.hold();
 }
 
 /** Refills the voice list when the quality or the device voices change, in place, so the panel keeps its state. */
@@ -260,7 +291,7 @@ function panelHtml(enabled) {
     catchUp: catchUpOn(),
     settings: ttsSettings(),
     deviceVoices: deviceVoices(),
-    native: isNativeApp(),
+    native: isAndroidSpeech(),
   });
   const pacing =
     `<div class="leSpeech" role="group" aria-label="Stream pacing">` +
@@ -359,7 +390,7 @@ export function renderLiveEditPane(el, data, opts = {}) {
       globalThis.speechSynthesis?.addEventListener?.("voiceschanged", () => refreshVoices(el));
     }
     // The Android app's voices come from the phone's engine, so the list is filled once they load.
-    if (isNativeApp()) loadNativeVoices().then(() => refreshVoices(el));
+    if (isAndroidSpeech()) loadNativeVoices().then(() => refreshVoices(el));
   } else {
     el.querySelector(".leHead").outerHTML = headHtml(d, active, enabled);
     el.querySelector(".leFoot").innerHTML = footHtml(d);
@@ -422,8 +453,12 @@ export function renderLiveEditPane(el, data, opts = {}) {
       setSmoothStreamOn(t.checked);
       renderLiveEditPane(el, null);
     }
-    if (t.matches?.("[data-le-tts-on]")) setSpeakOn(t.checked);
-    if (t.matches?.("[data-le-tts-catchup]")) setCatchUpOn(t.checked);
+    if (t.matches?.("[data-le-tts-on]")) {
+      setSpeakOn(t.checked);
+      // The reading-speed choice is drawn only with read aloud on, so the panel is redrawn to show it at once.
+      renderLiveEditPane(el, null);
+    }
+    if (t.matches?.("[data-le-tts-pace]")) setCatchUpOn(t.value === "keepup");
     if (t.matches?.("[data-le-tts-quality]")) {
       saveTtsSettings(withNeuralDefaults({ ...ttsSettings(), quality: t.value === "neural" ? "neural" : "device" }));
       refreshVoices(el);

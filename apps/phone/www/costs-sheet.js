@@ -2,8 +2,30 @@
 import { closeSheet, openSheet } from "./shell.js";
 import { closeButtonHtml } from "./close-button.js";
 import { esc } from "./rich-markdown.js";
-import { breakdownHtml } from "./cost-breakdown-html.js";
+import { BREAKDOWN_COLUMNS, breakdownHtml } from "./cost-breakdown-html.js";
 import { cleanDailyCap, cloudPathMeters, cloudSpendState, stopAndSwitchNotice } from "./cloud-budget-model.js";
+import { DEFAULT_SORT, nextSort, sortArrow, sortRows } from "./table-sort.js";
+
+/** The sort each leaderboard table is in: keyed by table ("cat", "byModel", "byEffort"). Empty means cost, largest first. */
+let costSorts = {};
+
+/** How each column of the category table is read, for sorting. Tokens follow the table's own rule. */
+const CAT_COLUMNS = {
+  name: { kind: "text", value: (r) => r.targetLabel || r.targetId || "" },
+  cost: { kind: "num", value: (r) => Number(r.costUsd || 0) },
+  turns: { kind: "num", value: (r) => Number(r.turns || 0) },
+  tokens: { kind: "num", value: (r) => Number(r.tokens ?? (Number(r.inputTokens || 0) + Number(r.outputTokens || 0))) },
+};
+
+/** A column title that sorts its table. The active column shows its direction, and aria-sort says the same. */
+function sortHeadHtml(table, key, label, sort, num) {
+  const active = sort && sort.key === key ? sort : null;
+  const aria = active ? (active.dir === "asc" ? "ascending" : "descending") : "none";
+  return (
+    `<th${num ? ' class="num"' : ""} aria-sort="${aria}"><button type="button" class="costLbSortBtn" ` +
+    `data-sort-table="${table}" data-sort="${key}">${esc(label)}${sortArrow(sort, key)}</button></th>`
+  );
+}
 
 const WINDOWS = [
   { key: "daily", label: "Daily" },
@@ -192,7 +214,7 @@ function statsHtml(report, win) {
     `</div>`;
 }
 
-function categoryTableHtml(report, win, cat) {
+function categoryTableHtml(report, win, cat, sorts = costSorts) {
   if (cat === "bench") {
     const entries = Object.entries(report?.selfBench || {});
     if (!entries.length) {
@@ -212,17 +234,23 @@ function categoryTableHtml(report, win, cat) {
   if (!rows.length) {
     return `<div class="mdTable costLbTable"><table><thead><tr>${head.map((h, i) => `<th${i > 0 ? ' class="num"' : ""}>${esc(h)}</th>`).join("")}</tr></thead><tbody><tr><td class="empty" colspan="${head.length}">No recorded activity for this window.</td></tr></tbody></table></div>`;
   }
-  const body = rows
+  const sort = sorts?.cat || DEFAULT_SORT;
+  const body = sortRows(rows, sort, CAT_COLUMNS)
     .map((r) => {
       const tokens = r.tokens ?? (Number(r.inputTokens || 0) + Number(r.outputTokens || 0));
       const models = Array.isArray(r.models) && r.models.length ? `<div class="hint">${esc(r.models.slice(0, 3).join(", "))}</div>` : "";
       return `<tr><td>${esc(r.targetLabel || r.targetId || "")}${models}</td><td class="num">${esc(fmtUsd(r.costUsd))}</td><td class="num">${esc(fmtInt(r.turns))}</td><td class="num">${esc(fmtInt(tokens))}</td></tr>`;
     })
     .join("");
-  return `<div class="mdTable costLbTable"><table><thead><tr>${head.map((h, i) => `<th${i > 0 ? ' class="num"' : ""}>${esc(h)}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table></div>`;
+  const cols =
+    sortHeadHtml("cat", "name", "Name", sort, false) +
+    sortHeadHtml("cat", "cost", "Cost", sort, true) +
+    sortHeadHtml("cat", "turns", "Turns", sort, true) +
+    sortHeadHtml("cat", "tokens", "Tokens", sort, true);
+  return `<div class="mdTable costLbTable"><table><thead><tr>${cols}</tr></thead><tbody>${body}</tbody></table></div>`;
 }
 
-export function leaderboardSectionHtml(report, win, cat) {
+export function leaderboardSectionHtml(report, win, cat, sorts = costSorts) {
   const winTabs = WINDOWS.map(
     (w) => `<button type="button" class="costLbTab${win === w.key ? " on" : ""}" data-win="${w.key}">${esc(w.label)}</button>`,
   ).join("");
@@ -235,8 +263,8 @@ export function leaderboardSectionHtml(report, win, cat) {
     statsHtml(report, win) +
     `<div class="costLbSubTabs">${catTabs}</div>` +
     `<div class="uxSectionHead">${esc(CAT_TITLES[cat] || "Leaderboard")}</div>` +
-    categoryTableHtml(report, win, cat) +
-    breakdownHtml(report?.windows?.[win], { esc, fmtUsd, fmtInt })
+    categoryTableHtml(report, win, cat, sorts) +
+    breakdownHtml(report?.windows?.[win], { esc, fmtUsd, fmtInt, sorts })
   );
 }
 
@@ -262,10 +290,18 @@ export function showCostsSheet(
   if (!sheet) return;
   sheet.onclick = (ev) => {
     const t = ev.target.closest(
-      "[data-win],[data-cat],[data-costs-refresh],[data-cap],[data-cloud-cap],[data-cloud-local],[data-qh-toggle],[data-flush],[data-onboard],[data-import-open],[data-cost-replay],[data-close]",
+      "[data-win],[data-cat],[data-sort-table],[data-costs-refresh],[data-cap],[data-cloud-cap],[data-cloud-local],[data-qh-toggle],[data-flush],[data-onboard],[data-import-open],[data-cost-replay],[data-close]",
     );
     if (!t) return;
     if (t.hasAttribute("data-close")) return closeSheet();
+    if (t.dataset.sortTable) {
+      // A column title: a first click sorts by that column, the next click on it reverses the order.
+      const table = t.dataset.sortTable;
+      const key = t.dataset.sort;
+      const kind = (table === "cat" ? CAT_COLUMNS : BREAKDOWN_COLUMNS)[key]?.kind || "num";
+      costSorts = { ...costSorts, [table]: nextSort(costSorts[table] || DEFAULT_SORT, key, kind) };
+      return showCostsSheet(summary, report, { activeTab: "leaderboard", win, cat, actions, onRefresh, onStateChange, cloud });
+    }
     if (t.dataset.win) {
       const next = { activeTab: "leaderboard", win: t.dataset.win, cat };
       onStateChange?.(next);

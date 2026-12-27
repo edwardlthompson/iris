@@ -123,10 +123,14 @@ describe("the page's lists, highest score first", () => {
     expect(sorted.map((r) => r.label)).toEqual(["A", "C", "B", "D"]);
   });
 
-  it("keeps the router's first choice marked, even when it is not the top score", () => {
+  it("marks the top score bold, never the router's first pick", () => {
     const rows = pageRows([row("A", 30), row("B", null), row("C", 50)]);
     expect(rows.map((r) => r.label)).toEqual(["C", "A", "B"]);
-    expect(rows.filter((r) => r.first).map((r) => r.label)).toEqual(["A"]);
+    expect(rows.filter((r) => r.first).map((r) => r.label)).toEqual(["C"]);
+  });
+
+  it("marks nothing bold when no model in the list has a score", () => {
+    expect(pageRows([row("A", null), row("B", null)]).some((r) => r.first)).toBe(false);
   });
 
   it("returns nothing for an empty list", () => {

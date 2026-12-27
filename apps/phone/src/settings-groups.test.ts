@@ -8,6 +8,8 @@ const settings = readFileSync(join(www, "settings-sheet.js"), "utf8");
 const boot = readFileSync(join(www, "boot.js"), "utf8");
 
 const GROUPS = ["models", "agents", "look", "tools", "system"];
+// Nested groups open from a top group's sub menu (SUB_GROUPS in settings-sheet.js), in this order.
+const NESTED = ["schedules", "connect", "check", "protect", "data"];
 
 // Each Settings row is one entry of the table in settingsRows: ["Name", "guide line", "group", shown, "act", html].
 const rowEntries = [...settings.matchAll(/^\s*\["([^"]+)", "([^"]+)", "(\w+)", /gm)].map((m) => ({
@@ -16,10 +18,22 @@ const rowEntries = [...settings.matchAll(/^\s*\["([^"]+)", "([^"]+)", "(\w+)", /
 }));
 
 describe("Settings opens in groups, each a sub menu of its rows", () => {
-  it("the top menu lists five groups, and every row sits in one of them", () => {
+  it("the top menu lists five groups, and every row sits in one of them or a nested group", () => {
     expect(GROUPS).toHaveLength(5);
     expect(rowEntries.length).toBeGreaterThanOrEqual(15);
-    for (const row of rowEntries) expect(GROUPS, row.name).toContain(row.group);
+    for (const row of rowEntries) expect([...GROUPS, ...NESTED], row.name).toContain(row.group);
+  });
+
+  it("each nested group belongs to a top group, and opens its own sub menu", () => {
+    const subs = [...settings.matchAll(/\{ id: "(\w+)", parent: "(\w+)"/g)].map((m) => ({
+      id: m[1],
+      parent: m[2],
+    }));
+    expect(subs.map((s) => s.id)).toEqual(NESTED);
+    for (const s of subs) expect(GROUPS, s.id).toContain(s.parent);
+    expect(settings).toMatch(
+      /for \(const s of SUB_GROUPS\) handlers\[s\.id\] = \(\) => showSettingsGroup\(s\.id, opts\);/,
+    );
   });
 
   it("each group opens its own sub menu, and the top menu keeps its key", () => {

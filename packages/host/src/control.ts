@@ -12,6 +12,7 @@ import {
   runVeniceAutomatedSetup,
 } from "./venice-featured.js";
 import { getLiveAaCategoryLadders } from "./benchmark-ladder.js";
+import { readLadderSnapshot } from "./benchmark-snapshot.js";
 import { smartTriagePrompt } from "./smart-triage.js";
 import { queryCostLeaderboard, recordCostEntry, turnCostEntries } from "./cost-ledger.js";
 import { applySelfBenchToLadders } from "./self-bench.js";
@@ -57,6 +58,7 @@ import {
   type ImageMessage,
 } from "./image-service.js";
 import { CLI_LEG_LABELS, resolveCliSpec } from "./cli-leg-registry.js";
+import { isLegKeyEnv } from "./leg-key-envs.js";
 import {
   cliLegReadiness,
   cliStatusReader,
@@ -92,6 +94,12 @@ import {
   startGhWebLogin,
 } from "./github-auth.js";
 import { keyedTtlSingleFlight, ttlSingleFlight } from "./ttl-single-flight.js";
+import {
+  gateLegModels,
+  isDisconnectableLeg,
+  isLegDisconnected,
+  setLegDisconnected,
+} from "./leg-disconnect.js";
 import { buildRunnerTally } from "./run-tally.js";
 import { planEscalation, type LastRun } from "./escalate.js";
 import { climbHandoff, shouldClimb } from "./pool-climb-handoff.js";
@@ -178,10 +186,12 @@ import {
   denyAllPending,
   BOT_APPROVAL_TIMEOUT_MS,
 } from "./approvals.js";
-import { deviceTokenOk, issueDeviceToken, matchDeviceProof } from "./devices.js";
+import { deviceTokenOk, issueDeviceToken, matchDeviceProof, touchDevice } from "./devices.js";
 import {
   admitPendingSocket,
   clientAddress,
+  createPairLimiter,
+  NEW_DEVICES_PER_HOUR,
   createFailureLimiter,
   createPendingGate,
   legacyPlainPairAllowed,
@@ -319,6 +329,9 @@ import {
   listFeasibleLocalModels,
   uninstallLocalModel,
 } from "./local-llm-catalog.js";
+import { cancelLocalInstall } from "./local-llm-install.js";
+import { aaLocalModels, aaLocalRowsFromSnapshot } from "./aa-local-models.js";
+import { rememberInstallRefs, resolveInstallRef, resolveInstallSource } from "./local-install-refs.js";
 import { rankedEngines, speechUrl } from "./voice-engines.js";
 import {
   installVoiceEngine,
@@ -472,6 +485,7 @@ type InMsg =
   | { type: "pair_spake2"; shareP?: string; confirmP?: string }
   | { type: "status" }
   | { type: "client_error"; message?: string; stack?: string; where?: string; kind?: string }
+  | { type: "ping" }
   | { type: "prompt_failures_get"; limit?: number }
   | { type: "stream_history"; limit?: number }
   | { type: "chat"; id?: string }
@@ -498,6 +512,8 @@ type InMsg =
   | { type: "github_auth_logout" }
   | { type: "save_leg_key"; envVar?: string; apiKey?: string }
   | { type: "logout_leg"; leg?: string; envVar?: string }
+  | { type: "leg_disconnect"; leg?: string }
+  | { type: "leg_connect"; leg?: string }
   | { type: "stop" }
   | { type: "browser_resume" }
   | { type: "export_reply"; format: ExportFormat; title?: string; content: string }
@@ -557,6 +573,7 @@ type InMsg =
   | { type: "local_models_list" }
   | { type: "local_model_install"; modelId: string }
   | { type: "local_model_uninstall"; modelId: string }
+  | { type: "local_model_cancel"; modelId: string }
   | { type: "voice_engines_list" }
   | { type: "voice_install"; engineId: string }
   | { type: "voice_start"; engineId: string }
@@ -599,6 +616,7 @@ type InMsg =
   | { type: "bot_thread_clear"; id: string }
   | { type: "document_get"; botId: string; id: string; inline?: boolean }
   | { type: "bot_ladder" }
+  | { type: "ladder_snapshot" }
   | ExtraBotMsg
   | {
       type: "bot_save_bundle";
@@ -807,7 +825,17 @@ export function sendToPhone(ws: WebSocket, obj: unknown): boolean {
 }
 
 /** Legs that run as a command-line agent over ACP, not through an open desktop window. */
-const CLI_LEGS = new Set<string>(["cursor", "antigravity", "grok", "codex", "muse"]);
+const CLI_LEGS = new Set<string>([
+  "cursor",
+  "antigravity",
+  "grok",
+  "codex",
+  "muse",
+  "kiro",
+  "fx",
+  "copilot",
+  "pi",
+]);
 
 /** Sends one tool request to the phone and waits. No answer in time, or a Deny, means no. A bot's wait is longer. */
 function askPhoneApproval(
@@ -976,6 +1004,8 @@ export function createControlHandler(deps: ControlDeps) {
   const challenges = new WeakMap<WebSocket, { hex: string; info: ConnInfo }>();
   const pending = createPendingGate();
   const failures = createFailureLimiter();
+  // New devices one address may mint per hour. A client that keeps pairing by code is stopped here, not left to fill the list.
+  const newDevices = createPairLimiter({ max: NEW_DEVICES_PER_HOUR, windowMs: 60 * 60_000 });
   const legacyPlainPair = deps.legacyPlainPair ?? legacyPlainPairAllowed();
   // Callers within the time to live share one status snapshot and one change list (see ttl-single-flight.ts).
   const legsSnapshot = ttlSingleFlight(
@@ -995,13 +1025,15 @@ export function createControlHandler(deps: ControlDeps) {
       claudeOn: snap.legs.some((l) => l.id === "claude" && l.connected),
       antiOn: snap.legs.some((l) => l.id === "antigravity" && l.connected),
       grokOn: snap.legs.some((l) => l.id === "grok" && l.connected),
+      cursorOn: !isLegDisconnected("cursor"),
       museOn: snap.legs.some((l) => l.id === "muse" && l.connected),
+      codexOn: snap.legs.some((l) => l.id === "codex" && l.connected),
       poolOn: Boolean(veniceLeg || poolLeg),
       poolLeft: poolProd?.d7Left ?? null,
       poolModel: veniceLeg?.model ?? poolLeg?.model ?? null,
       poolModels: snap.poolModels,
-      ollamaModels: snap.ollamaModels,
-      ollamaAvailableModels: snap.ollamaAvailableModels,
+      ollamaModels: gateLegModels("ollama", snap.ollamaModels ?? []),
+      ollamaAvailableModels: gateLegModels("ollama", snap.ollamaAvailableModels ?? []),
       poolPrivacy: openRouterPrivacyFrom(readPoolConfig()?.privacy),
       creditsOut: creditHolds(Date.now()),
     };
@@ -1028,6 +1060,8 @@ export function createControlHandler(deps: ControlDeps) {
   const activeChat = new WeakMap<WebSocket, string | undefined>();
   // The cloud path each chat is locked to (BUILD_PLAN #29). Released when a prompt is sent outside Cloud mode.
   const cloudChatPaths = new CloudChatPaths();
+  // The leg each chat's last Auto turn ran on. Auto keeps the chat there while a funded rung allows (route-prompt.ts).
+  const lastAutoLegByChat = new Map<string, string>();
   let pendingNewChat = false;
   let imageService: ReturnType<typeof createImageService> | undefined;
   /** Built on first use, so pairing and start-up never wait on image engines. */
@@ -1452,6 +1486,8 @@ export function createControlHandler(deps: ControlDeps) {
         return;
       }
       failures.clear(remote);
+      // Written before the reply, so the publication that admitPhone starts ranks this phone among the most recently seen.
+      await touchDevice(device.token, files.devices);
       await admitPhone(ws, startedAt, {
         byToken: true,
         sealWith: sessionKeyFor(device.token, challenge.hex),
@@ -1470,6 +1506,10 @@ export function createControlHandler(deps: ControlDeps) {
       }
       if (!challenge) {
         turnAway("no_challenge");
+        return;
+      }
+      if (!newDevices.allow(remote)) {
+        turnAway("too_many_pairs");
         return;
       }
       failures.clear(remote);
@@ -1543,6 +1583,10 @@ export function createControlHandler(deps: ControlDeps) {
         if (!srv || !verifySpake2Client(srv.expectedConfirmPHex, msg.confirmP)) {
           failures.fail(remote);
           send(ws, { type: "error", reason: "fingerprint_mismatch" });
+          return;
+        }
+        if (!newDevices.allow(remote)) {
+          send(ws, { type: "error", reason: "too_many_pairs" });
           return;
         }
         failures.clear(remote);
@@ -1700,15 +1744,9 @@ export function createControlHandler(deps: ControlDeps) {
     }
 
     if (msg.type === "save_leg_key") {
-      const allowed = new Set([
-        "VENICE_API_KEY",
-        "OPENAI_API_KEY",
-        "DEEPSEEK_API_KEY",
-        "XAI_API_KEY",
-      ]);
       const envVar = String(msg.envVar ?? "");
       const apiKey = String(msg.apiKey ?? "").trim();
-      if (!allowed.has(envVar) || !apiKey) {
+      if (!isLegKeyEnv(envVar) || !apiKey) {
         send(ws, {
           type: "venice_setup_result",
           ok: false,
@@ -1732,14 +1770,8 @@ export function createControlHandler(deps: ControlDeps) {
     }
 
     if (msg.type === "logout_leg") {
-      const allowed = new Set([
-        "VENICE_API_KEY",
-        "OPENAI_API_KEY",
-        "DEEPSEEK_API_KEY",
-        "XAI_API_KEY",
-      ]);
       const envVar = String(msg.envVar ?? "");
-      if (allowed.has(envVar)) {
+      if (isLegKeyEnv(envVar)) {
         delete process.env[envVar];
         try {
           const { deleteEncryptedLegKey } = await import("./os-keychain.js");
@@ -1767,6 +1799,24 @@ export function createControlHandler(deps: ControlDeps) {
         steps: [`Logged out (${envVar || msg.leg || "leg"} cleared)`],
         stack,
       });
+      return;
+    }
+
+    if (msg.type === "leg_disconnect" || msg.type === "leg_connect") {
+      const leg = String(msg.leg ?? "");
+      if (!isDisconnectableLeg(leg)) {
+        send(ws, {
+          type: "leg_disconnect_result",
+          ok: false,
+          leg,
+          detail: "That leg cannot be disconnected from Iris.",
+        });
+        return;
+      }
+      const off = setLegDisconnected(leg, msg.type === "leg_disconnect");
+      if (CLI_LEGS.has(leg)) invalidateCliReadiness(leg as CliLegId);
+      legsSnapshot.invalidate();
+      send(ws, { type: "leg_disconnect_result", ok: true, leg, disconnected: off.includes(leg) });
       return;
     }
 
@@ -1825,6 +1875,12 @@ export function createControlHandler(deps: ControlDeps) {
       }
       const next = deps.releaseWatch.set(msg.enabled === true);
       broadcast({ type: "release_watch", ...next });
+      return;
+    }
+
+    if (msg.type === "ping") {
+      // The phone's keep-alive. The reply is traffic in both directions, which an idle tunnel socket needs to stay open.
+      send(ws, { type: "pong", ts: Date.now() });
       return;
     }
 
@@ -2585,20 +2641,48 @@ export function createControlHandler(deps: ControlDeps) {
           );
         }
       }
-      send(ws, { type: "local_models_result", models, ...(upgrade ? { upgrade } : {}) });
+      // Every other local model AA has scored (open weights, from the snapshot). These have no install source yet,
+      // so they are listed with their size and fit only. A model the catalog already lists is left out here.
+      const catalogAaKeys = new Set(
+        models.map((m) => m.aaKey).filter((k): k is string => Boolean(k)),
+      );
+      const aaModels = aaLocalModels(
+        aaLocalRowsFromSnapshot(readLadderSnapshot()),
+        hw,
+        catalogAaKeys,
+        installedSet,
+      );
+      // The install, uninstall and cancel messages name a row by its id; only ids listed here resolve to a pull.
+      rememberInstallRefs(aaModels);
+      send(ws, { type: "local_models_result", models, aaModels, ...(upgrade ? { upgrade } : {}) });
       return;
     }
 
     if (msg.type === "local_model_install") {
-      const res = await installLocalModel(String(msg.modelId || ""), (ev) => {
-        send(ws, { type: "local_model_progress", ...ev });
-      });
-      send(ws, { type: "local_model_install_done", modelId: msg.modelId, ...res });
+      const source = resolveInstallSource(String(msg.modelId || ""));
+      if (!source) {
+        send(ws, { type: "local_model_install_done", modelId: msg.modelId, ok: false, message: "That model is no longer on the list. Refresh the Legs sheet and try again." });
+        return;
+      }
+      // Read the id once: the progress callback runs after this block's narrowing of msg has gone out of reach.
+      const modelId = msg.modelId;
+      const res = await installLocalModel(source.ref, (ev) => {
+        send(ws, { type: "local_model_progress", ...ev, modelId });
+      }, source.importFrom);
+      send(ws, { type: "local_model_install_done", modelId, ...res });
+      return;
+    }
+
+    if (msg.type === "local_model_cancel") {
+      const ref = resolveInstallRef(String(msg.modelId || "")) ?? String(msg.modelId || "");
+      const res = cancelLocalInstall(ref);
+      if (!res.ok) send(ws, { type: "local_model_install_done", modelId: msg.modelId, ok: false, message: res.message });
       return;
     }
 
     if (msg.type === "local_model_uninstall") {
-      const res = await uninstallLocalModel(String(msg.modelId || ""));
+      const ref = resolveInstallRef(String(msg.modelId || ""));
+      const res = ref ? await uninstallLocalModel(ref) : { ok: false, message: "That model is no longer on the list. Refresh the Legs sheet and try again." };
       send(ws, { type: "local_model_uninstall_done", modelId: msg.modelId, ...res });
       return;
     }
@@ -3237,6 +3321,12 @@ export function createControlHandler(deps: ControlDeps) {
         send(ws, p),
       )
     ) {
+      return;
+    }
+
+    if (msg.type === "ladder_snapshot") {
+      // The snapshot the host reads for routing. The apps draw the newer of it and their bundled copy (null: the bundled copy).
+      send(ws, { type: "ladder_snapshot", snapshot: readLadderSnapshot() });
       return;
     }
 
@@ -4076,6 +4166,7 @@ export function createControlHandler(deps: ControlDeps) {
         preset: msg.preset,
         model: msg.model,
         fallbackModel: snap.pickedModel ?? undefined,
+        previousLeg: lastAutoLegByChat.get(activeChat.get(ws) ?? "unified"),
         quota,
         aaLadders,
         repo: repoSignalsFrom(repoChanges),
@@ -4104,6 +4195,8 @@ export function createControlHandler(deps: ControlDeps) {
           : localRoute;
       // Cloud mode locks each chat to one cloud path until the mode changes (BUILD_PLAN #29). A prompt sent outside
       // Cloud mode releases every lock; a cloud prompt that picks a path locks its chat to that path.
+      if (routed.mode === "auto" && !routed.nothingFunded && routed.pick)
+        lastAutoLegByChat.set(activeChat.get(ws) ?? "unified", routed.pick.leg);
       if (msg.cloudMode !== "cloud") cloudChatPaths.reset();
       else if (routed.locked && !routed.nothingFunded && routed.pick)
         cloudChatPaths.set(activeChat.get(ws) ?? "unified", routed.pick.id);

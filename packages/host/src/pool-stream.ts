@@ -2,7 +2,7 @@ import { CHAT_ONLY_TOOLS, POOL_TOOLS, selectLocalTools, selectScopedTools } from
 import { computeDynamicLocalBudget, type DynamicLocalBudget } from "./local-hardware-budget.js";
 import { lmStudioBaseUrl, ollamaBaseUrl, parseModelRef } from "./local-model-ref.js";
 import { postOllamaChatStream } from "./ollama-native.js";
-import { estimateTurnCostUsd } from "./cost-estimate.js";
+import { estimateTurnCostUsd, estimateUnreportedCostUsd } from "./cost-estimate.js";
 import {
   buildOllamaStrictTools,
   clampLocalTemperature,
@@ -268,6 +268,8 @@ export async function postPoolStream(opts: {
     );
   };
   try {
+    // The request's size in characters: what a reply with no usage report is priced from (#161).
+    let requestChars = 0;
     for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt += 1) {
       idleCtrl = new AbortController();
       sawChunk = false;
@@ -278,6 +280,7 @@ export async function postPoolStream(opts: {
       const payload = useCacheControl
         ? withPrefixCache(opts.messages, preparedTools)
         : { messages: opts.messages, tools: preparedTools };
+      requestChars = JSON.stringify(payload).length;
       try {
         res = await fetch(`${targetBase}/v1/chat/completions`, {
           method: "POST",
@@ -370,16 +373,22 @@ export async function postPoolStream(opts: {
       const reasoningTokens = json.usage?.completion_tokens_details?.reasoning_tokens ?? 0;
       const inTok = json.usage?.prompt_tokens ?? 0;
       const outTok = json.usage?.completion_tokens ?? 0;
+      const replyChars =
+        (msg?.content ?? "").length +
+        (msg?.reasoning_content ?? "").length +
+        (msg?.tool_calls ?? []).reduce((n, c) => n + (c.function?.arguments ?? "").length, 0);
       const finalCost =
         exactCost > 0
           ? exactCost
-          : estimateTurnCostUsd({
-              model: json.model || opts.model,
-              inputTokens: inTok,
-              outputTokens: outTok,
-              cacheReadTokens,
-              cacheWriteTokens,
-            });
+          : json.usage
+            ? estimateTurnCostUsd({
+                model: json.model || opts.model,
+                inputTokens: inTok,
+                outputTokens: outTok,
+                cacheReadTokens,
+                cacheWriteTokens,
+              })
+            : estimateUnreportedCostUsd(json.model || opts.model, requestChars, replyChars);
       return {
         ok: true,
         status: res.status,
@@ -553,16 +562,22 @@ export async function postPoolStream(opts: {
     }
     flushDelta(true);
     const toolCalls = [...callMap.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v);
+    const streamedReplyChars =
+      content.length +
+      reasoningContent.length +
+      toolCalls.reduce((n, c) => n + c.function.arguments.length, 0);
     const finalStreamCost =
       streamCost > 0
         ? streamCost
-        : estimateTurnCostUsd({
-            model: resolvedModel,
-            inputTokens,
-            outputTokens,
-            cacheReadTokens,
-            cacheWriteTokens,
-          });
+        : sawUsage
+          ? estimateTurnCostUsd({
+              model: resolvedModel,
+              inputTokens,
+              outputTokens,
+              cacheReadTokens,
+              cacheWriteTokens,
+            })
+          : estimateUnreportedCostUsd(resolvedModel, requestChars, streamedReplyChars);
     return {
       ok: true,
       status: res.status,

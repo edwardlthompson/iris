@@ -65,11 +65,19 @@ describe("the link service says why it stops, and starts from the last good rung
     expect(body).toMatch(/scheduleRearm\(\)/);
   });
 
-  it("exposes Disconnect on the ongoing link notification", () => {
+  it("puts no one-tap Disconnect on the ongoing link notification (Dec 2026: a stray tap forgot the pairing)", () => {
     expect(
       methodBody(service, "private NotificationCompat\\.Builder linkBuilder\\(String text\\)"),
-    ).toMatch(/addAction\(0, "Disconnect"/);
-    expect(service).toMatch(/ACTION_DISCONNECT/);
+    ).not.toMatch(/addAction\(/);
+    expect(service).not.toMatch(/putBoolean\(KEY_PENDING_UNPAIR, true\)/);
+  });
+
+  it("answers a Disconnect left on an older notification without forgetting the pairing", () => {
+    const body = methodBody(service, "public int onStartCommand\\(Intent intent, int flags, int startId\\)");
+    const at = body.indexOf("ACTION_DISCONNECT.equals(intent.getAction())");
+    expect(at).toBeGreaterThan(-1);
+    const branch = body.slice(at, body.indexOf("return", at));
+    expect(branch).not.toMatch(/clear\(\)|CloudVault\.clear|KEY_PENDING_UNPAIR|shutdown\(\)/);
   });
 
   it("does not evict the OkHttp pool while the host socket is connected", () => {

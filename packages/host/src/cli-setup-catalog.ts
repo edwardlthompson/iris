@@ -3,7 +3,15 @@
  * pages show (checked on 29 November 2026), or one verified in the spikes (docs/features/cli-legs.md).
  * The onboarding only ever runs these fixed entries. It never runs text sent from a phone.
  */
-export type CliToolId = "cursor" | "antigravity" | "grok" | "gemini";
+export type CliToolId =
+  | "cursor"
+  | "antigravity"
+  | "grok"
+  | "gemini"
+  | "kiro"
+  | "fx"
+  | "copilot"
+  | "pi";
 
 /** How the onboarding finds out whether the person is signed in. */
 export type SignInCheck =
@@ -28,8 +36,11 @@ export type CliCatalogEntry = {
   command: string;
   /** Recommended tools are counted in the checklist's progress. */
   recommended: boolean;
-  /** The install command for each system. The person sees it before it runs. */
-  install: { windows: string; unix: string };
+  /**
+   * The install command for each system. The person sees it before it runs. Null means the tool has no installer for
+   * that system, and the install step refuses to run rather than guess a command.
+   */
+  install: { windows: string | null; unix: string };
   /** Where the install comes from, in words, for the confirmation step. */
   installSource: string;
   /** Arguments for the read-only version check, or null when no version check is documented. */
@@ -136,5 +147,88 @@ export const CLI_CATALOG: readonly CliCatalogEntry[] = [
       "Use a paid API key or a Gemini Code Assist license. The project page explains how.",
     note: "Not for personal Google accounts. Those lost access on 18 June 2026. Use Antigravity instead.",
     guide: "github.com/google-gemini/gemini-cli",
+  },
+  {
+    id: "kiro",
+    name: "Kiro CLI",
+    command: "kiro-cli",
+    recommended: false,
+    install: {
+      windows: "irm 'https://cli.kiro.dev/install.ps1' | iex",
+      unix: "curl -fsSL https://cli.kiro.dev/install | bash",
+    },
+    installSource: "cli.kiro.dev",
+    versionArgs: null,
+    signInArgs: ["login"],
+    // Kiro's own login stores the access token inside Kiro (--auth-method=cli). Iris checks sign-in by opening a session.
+    signInCheck: { kind: "acp" },
+    acp: { args: ["acp", "--agent-engine=v3", "--auth-method=cli"], authMethod: null },
+    signInCommand: "kiro-cli login",
+    signInNote: "Follow its steps. Iris then checks that Kiro answers over its ACP server.",
+    note: "Kiro's autopilot is on only for Turbo. Every other level asks before writes and commands.",
+    guide: "kiro.dev/docs/cli",
+  },
+  {
+    id: "fx",
+    name: "fx",
+    command: "fx",
+    recommended: false,
+    install: {
+      // fx's installer is for macOS and Linux only (fx.sh). Windows has none, so the install step refuses to run.
+      windows: null,
+      unix: "curl -fsSL https://fx.sh/setup.sh | bash",
+    },
+    installSource: "fx.sh",
+    versionArgs: null,
+    signInArgs: ["login"],
+    signInCheck: { kind: "acp" },
+    acp: { args: ["acp"], authMethod: null },
+    signInCommand: "fx login",
+    signInNote: "Follow its steps. Iris then checks that fx answers over its ACP server.",
+    note: "fx needs 0.0.13 or newer, and 0.0.14 or newer for Turbo (Full access). Its own backends and login are used; Iris adds none.",
+    guide: "fx.sh",
+  },
+  {
+    id: "copilot",
+    name: "GitHub Copilot CLI",
+    command: "copilot",
+    recommended: false,
+    install: {
+      windows: "npm install -g @github/copilot",
+      unix: "npm install -g @github/copilot",
+    },
+    installSource: "the npm registry (@github/copilot)",
+    versionArgs: null,
+    signInArgs: ["login"],
+    // Copilot's own login is used. Iris checks sign-in by opening a session over Copilot's ACP server.
+    signInCheck: { kind: "acp" },
+    acp: { args: ["--acp"], authMethod: null },
+    signInCommand: "copilot login",
+    signInNote:
+      "Sign in with a GitHub account that has Copilot. Iris then checks that Copilot answers over its ACP server.",
+    note: "Iris does not pass your GitHub token to Copilot, since that would replace its login. A COPILOT_GITHUB_TOKEN you save does apply.",
+    guide: "docs.github.com/en/copilot/how-tos/copilot-cli",
+  },
+  {
+    id: "pi",
+    name: "Pi",
+    command: "pi-acp",
+    recommended: false,
+    install: {
+      windows:
+        "npm install -g --ignore-scripts @earendil-works/pi-coding-agent; npm install -g pi-acp@0.0.36",
+      unix:
+        "npm install -g --ignore-scripts @earendil-works/pi-coding-agent && npm install -g pi-acp@0.0.36",
+    },
+    installSource: "the npm registry (Pi and the pi-acp adapter)",
+    versionArgs: null,
+    signInArgs: null,
+    signInCheck: { kind: "acp" },
+    acp: { args: [], authMethod: null },
+    signInCommand: "pi",
+    signInNote:
+      "Run pi in a terminal, type /login, and choose your model provider. Iris then checks that pi-acp answers. Pi needs Node.js 22.19 or newer.",
+    note: "pi-acp is a third-party adapter, pinned to 0.0.36. Pi keeps its own models and sign-in.",
+    guide: "pi.dev",
   },
 ];

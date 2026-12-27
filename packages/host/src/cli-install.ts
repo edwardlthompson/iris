@@ -22,7 +22,8 @@ export type InstallDeps = {
   /** A fresh check of one tool, not the cached one, so a new install shows at once. */
   probe(id: CliToolId): Promise<CliToolStatus>;
   install(entry: CliCatalogEntry): Promise<{ exitCode: number | null; tail: string }>;
-  isSignedIn(entry: CliCatalogEntry, status: CliToolStatus): Promise<boolean>;
+  /** True when signed in, false when signed out, null when the check did not finish (not an answer). */
+  isSignedIn(entry: CliCatalogEntry, status: CliToolStatus): Promise<boolean | null>;
   openSignIn(
     entry: CliCatalogEntry,
     status: CliToolStatus,

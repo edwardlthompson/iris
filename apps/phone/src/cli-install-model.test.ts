@@ -5,6 +5,7 @@ import {
   progressLabel,
   resultSummary,
 } from "../www/cli-install-model.js";
+import { commandFor, noInstallerNote } from "../www/cli-setup-model.js";
 
 const catalog = [
   {
@@ -91,5 +92,38 @@ describe("resultSummary", () => {
 
   it("says when everything finished", () => {
     expect(resultSummary([{ ok: true, message: "Done." }])).toBe("1 of 1 steps finished.");
+  });
+});
+
+describe("a tool with no installer for this computer", () => {
+  const fx = {
+    id: "fx",
+    name: "fx",
+    installSource: "fx.sh",
+    install: { windows: null, unix: "curl -fsSL https://fx.sh/setup.sh | bash" },
+  };
+
+  it("has no command to copy on Windows, and the note says where to get it", () => {
+    expect(commandFor(fx, "win32")).toBeNull();
+    expect(noInstallerNote(fx, "win32")).toBe("fx has no Windows installer. Install it from fx.sh.");
+  });
+
+  it("keeps the command and no note on macOS and Linux", () => {
+    expect(commandFor(fx, "darwin")).toBe("curl -fsSL https://fx.sh/setup.sh | bash");
+    expect(noInstallerNote(fx, "darwin")).toBeNull();
+  });
+
+  it("is left out of Install all on Windows, so nothing impossible is confirmed", () => {
+    const reply = { platform: "win32", tools: [{ id: "fx", installed: false }], catalog: [fx] };
+    expect(missingTools(reply)).toEqual([]);
+    expect(confirmLines(reply, ["fx"])).toEqual([]);
+  });
+
+  it("is offered by Install all on macOS, with its command shown", () => {
+    const reply = { platform: "darwin", tools: [{ id: "fx", installed: false }], catalog: [fx] };
+    expect(missingTools(reply)).toEqual([fx]);
+    expect(confirmLines(reply, ["fx"])).toEqual([
+      "fx, from fx.sh: curl -fsSL https://fx.sh/setup.sh | bash",
+    ]);
   });
 });

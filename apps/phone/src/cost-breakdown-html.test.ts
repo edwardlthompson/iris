@@ -20,7 +20,10 @@ describe("breakdownHtml", () => {
     expect(html).toContain(
       '<td>Claude Opus 5.5</td><td class="num">3</td><td class="num">1,200</td><td class="num">$0.75</td>',
     );
-    expect(html).toContain("<th>Effort</th>");
+    // The Effort title sorts its table. Cost is the default sort, so Effort is not the sorted column.
+    expect(html).toContain(
+      '<th aria-sort="none"><button type="button" class="costLbSortBtn" data-sort-table="byEffort" data-sort="name">Effort</button></th>',
+    );
   });
 
   it("says so for a section with no turns", () => {

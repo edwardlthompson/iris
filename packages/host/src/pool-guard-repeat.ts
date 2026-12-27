@@ -11,6 +11,74 @@ import { repairToolCallArguments } from "./pool-tool-repair.js";
 
 export const REPEAT_LIMIT = 3;
 
+/**
+ * Steps the no-progress check looks back over (#160). A failing call with one named error that comes back inside this
+ * window counts, even with edits, reads or other results between the failures. Under the 16 steps StuckDetector keeps.
+ */
+const FAILURE_WINDOW_STEPS = 12;
+
+/**
+ * Identical failures of a read-only check before Iris stops the run. A check reports a result (tests, verify,
+ * `--check` status scripts, git and gh queries), so repeating it cannot damage the work; it only spends steps and
+ * budget, which the step limit and spend guard still cap. Mutating commands keep REPEAT_LIMIT. This sets the retry
+ * budget only: what a command may do is still decided by commandGuardReason.
+ */
+export const READ_ONLY_CHECK_REPEAT_LIMIT = 6;
+
+const READ_ONLY_CHECK_NOTE = `\n\n[Guardian: this read-only check has failed the same way ${REPEAT_LIMIT} times. A check reports a result; it is not a retry target. Record it as the blocker, finish whatever the request still allows without it (a commit that does not depend on it, for example), and report. Iris ends the run after ${READ_ONLY_CHECK_REPEAT_LIMIT} identical results.]`;
+
+/** Each chained part of a command must match one of these to count as a read-only check. */
+const READ_ONLY_SEGMENT_RES: readonly RegExp[] = [
+  /^(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:verify|test|lint|typecheck|validate)(?:\s|$)/i,
+  /^npx\s+(?:vitest|jest|eslint)(?:\s|$)/i,
+  /^npx\s+tsc\s+--noEmit(?:\s|$)/i,
+  /^(?:python3?|py)\s+\S+\.py\b(?:\s+\S+)*\s+--check(?:\s|$)/i,
+  /^node\s+\S*(?:typecheck|verify|lint|check)\S*\.m?js(?:\s|$)/i,
+  /^git\s+(?:status|diff|log|show|ls-files|rev-parse|describe|fetch|ls-remote)(?:\s|$)/i,
+  /^git\s+branch\s+--show-current\s*$/i,
+  /^git\s+tag\s+(?:-l|--list)(?:\s|$)/i,
+  /^gh\s+(?:run|release|pr|issue)\s+(?:view|list|watch|status)(?:\s|$)/i,
+  /^(?:cd|echo|cat|type|ls|dir|head|tail|wc|grep|rg|findstr|cut|Get-Content|Get-ChildItem|Get-Item|Test-Path|Select-String|Select-Object|Where-Object|Sort-Object|Format-Table|Format-List|Out-String|Measure-Object)(?:\s|$)/i,
+];
+
+const CHAIN_SPLIT_RE = /&&|\|\||[;|&\n]/;
+const UNSAFE_SHELL_RE =
+  /\$\(|`|[{}]|\beval\b|\b(?:bash|sh|zsh|cmd|powershell|pwsh)\b[^|;&\n]*\s-(?:c|command|e)\b|\b(?:python3?|node)\s+-[ce]\b|\bInvoke-Expression\b|\biex\b/i;
+const WRITE_FLAG_RE =
+  /(?:^|\s)(?:-u|-U|--update|--update-snapshot|--fix|--write)(?=\s|$)|(?:^|\s)--output(?:=|\s)/i;
+const COMMAND_TOOLS = new Set(["propose_command", "shell_session"]);
+
+/**
+ * True when a shell command only reads or checks: every chained part is a known check, status query or read, with no
+ * file redirect, no inline code, no braces and no write flag. Used to pick the retry budget, never to allow a command.
+ */
+export function isReadOnlyCheckCommand(command: string): boolean {
+  const text = String(command || "").trim();
+  if (!text || UNSAFE_SHELL_RE.test(text) || WRITE_FLAG_RE.test(text)) return false;
+  // `2>&1`, `2>$null` and `2>/dev/null` write no file; any other `>` does.
+  const stripped = text
+    .replace(/\d?>&\d/g, " ")
+    .replace(/\d?>\s*(?:\$null|\/dev\/null|nul)\b/gi, " ");
+  if (stripped.includes(">")) return false;
+  const parts = stripped
+    .split(CHAIN_SPLIT_RE)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  return parts.length > 0 && parts.every((p) => READ_ONLY_SEGMENT_RES.some((re) => re.test(p)));
+}
+
+/** Identical failures allowed before the run stops: READ_ONLY_CHECK_REPEAT_LIMIT for a read-only check, else REPEAT_LIMIT. */
+export function failureRepeatLimit(
+  name: string,
+  rawArgs: string | undefined,
+  repairedArgs?: Record<string, unknown>,
+): number {
+  if (!COMMAND_TOOLS.has(name)) return REPEAT_LIMIT;
+  const parsed = repairedArgs ?? (rawArgs ? repairToolCallArguments(rawArgs) : {});
+  const command = typeof parsed.command === "string" ? parsed.command : "";
+  return isReadOnlyCheckCommand(command) ? READ_ONLY_CHECK_REPEAT_LIMIT : REPEAT_LIMIT;
+}
+
 export const FILE_MUTATING_TOOLS = new Set([
   "edit_file",
   "propose_patch",
@@ -47,7 +115,11 @@ export function repeatedCommandError(
   const errKey = `${signature}\n${normalizeErrorFingerprint(result)}`;
   const repeats = (errorCounts.get(errKey) ?? 0) + 1;
   errorCounts.set(errKey, repeats);
-  if (repeats < REPEAT_LIMIT) return { note: "", stop: false, repeats };
+  const limit = failureRepeatLimit(name, rawArgs, repairedArgs);
+  if (repeats === REPEAT_LIMIT && limit > REPEAT_LIMIT) {
+    return { note: READ_ONLY_CHECK_NOTE, stop: false, repeats };
+  }
+  if (repeats < limit) return { note: "", stop: false, repeats };
   return {
     note: `\n\n[Guardian: this command failed ${repeats} times with the same error. Change approach or stop and report the failure.]`,
     stop: true,
@@ -105,6 +177,13 @@ export function normalizeErrorFingerprint(text: string): string {
     .trim();
 }
 
+/** True when a result names an error on one of its lines: the lines normalizeErrorFingerprint keeps. */
+export function namesAnError(text: string): boolean {
+  return String(text || "")
+    .split(/\r?\n/)
+    .some((l) => ERROR_LINE_RE.test(l.trim()));
+}
+
 export function repeatedFailure(
   counts: Map<string, number>,
   name: string,
@@ -116,7 +195,9 @@ export function repeatedFailure(
   const signature = canonicalCallSignature(name, rawArgs, repairedArgs);
   const repeats = (counts.get(signature) ?? 0) + 1;
   counts.set(signature, repeats);
-  if (repeats < REPEAT_LIMIT) return { note: "", stop: false, repeats };
+  if (repeats < failureRepeatLimit(name, rawArgs, repairedArgs)) {
+    return { note: "", stop: false, repeats };
+  }
   return {
     note: `\n\n[Guardian: this exact call has failed ${repeats} times. Change its input or stop and report the failure.]`,
     stop: true,
@@ -158,9 +239,10 @@ export class StuckDetector {
     this.history.push({ sig, outcome, failed });
     if (this.history.length > 16) this.history.shift();
 
-    // 1 & 2. Repeated identical action+error (3x) or identical action+observation (3x)
-    const last3 = this.history.slice(-3);
-    if (last3.length === 3 && last3.every((h) => h.sig === sig && h.outcome === outcome)) {
+    // 1 & 2. Repeated identical action+error (3x; 6x for a failing read-only check) or identical action+observation (3x)
+    const limit = failed ? failureRepeatLimit(name, rawArgs, repairedArgs) : REPEAT_LIMIT;
+    const recent = this.history.slice(-limit);
+    if (recent.length === limit && recent.every((h) => h.sig === sig && h.outcome === outcome)) {
       return failed
         ? {
             stuck: true,
@@ -172,6 +254,20 @@ export class StuckDetector {
             kind: "repeat_action_obs",
             reason: `Repeated identical call "${name}" 3 times with the same result.`,
           };
+    }
+
+    // 1b. The same failing call with the same named error, counted across the window: edits, reads or other results in
+    // between do not hide it, and only a success of that same call clears it (#160). An opaque failure such as
+    // "(no output)" matches every other opaque failure, so it is left to the checks above.
+    if (failed && namesAnError(result)) {
+      const count = this.failuresSinceSuccess(sig, outcome);
+      if (count >= failureRepeatLimit(name, rawArgs, repairedArgs)) {
+        return {
+          stuck: true,
+          kind: "repeat_action_error",
+          reason: `Repeated failing call "${name}" ${count} times with the same error.`,
+        };
+      }
     }
 
     // Two identical results in a row: the next identical call stops the run, so the model is told now, while it can
@@ -205,6 +301,17 @@ export class StuckDetector {
       };
     }
     return { stuck: false };
+  }
+
+  /** Failures of this call with this error inside the window, counted back to its last success. */
+  private failuresSinceSuccess(sig: string, outcome: string): number {
+    let count = 0;
+    for (const h of this.history.slice(-FAILURE_WINDOW_STEPS).reverse()) {
+      if (h.sig !== sig) continue;
+      if (!h.failed) break;
+      if (h.outcome === outcome) count += 1;
+    }
+    return count;
   }
 
   recordMonologue(limit = 3): StuckVerdict {

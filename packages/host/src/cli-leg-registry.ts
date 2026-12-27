@@ -6,6 +6,10 @@ import {
   grokSpec,
   codexSpec,
   museSpec,
+  kiroSpec,
+  fxSpec,
+  copilotSpec,
+  piSpec,
   type CliLegId,
   type CliLegSpec,
 } from "./cli-leg-specs.js";
@@ -17,6 +21,10 @@ const TOOL_FOR: Record<CliLegId, string> = {
   grok: "grok",
   codex: "codex",
   muse: "muse",
+  kiro: "kiro",
+  fx: "fx",
+  copilot: "copilot",
+  pi: "pi",
 };
 
 const SPEC_FOR: Record<CliLegId, (command: string) => CliLegSpec> = {
@@ -25,22 +33,35 @@ const SPEC_FOR: Record<CliLegId, (command: string) => CliLegSpec> = {
   grok: grokSpec,
   codex: codexSpec,
   muse: museSpec,
+  kiro: kiroSpec,
+  fx: fxSpec,
+  copilot: copilotSpec,
+  pi: piSpec,
 };
 
 export const CLI_LEG_LABELS: Record<CliLegId, string> = {
-  cursor: "Grok Build",
+  cursor: "Cursor",
   antigravity: "Antigravity",
   grok: "Grok Build",
   codex: "OpenAI Codex",
   muse: "Muse Code",
+  kiro: "Kiro",
+  fx: "fx",
+  copilot: "GitHub Copilot",
+  pi: "Pi",
 };
 
 export type CliLegDeps = {
   status: () => Promise<CliStatusReply>;
-  /** True when the tool is signed in. Checked on this computer, not in the phone. */
-  signedIn: (tool: CliToolStatus) => Promise<boolean>;
+  /**
+   * True when the tool is signed in, false when it is signed out, and null when the check did not finish.
+   * Checked on this computer, not in the phone.
+   */
+  signedIn: (tool: CliToolStatus) => Promise<boolean | null>;
   /** The limit a leg hit and when it clears, or null when the leg may run. */
   limitedUntil?: (leg: CliLegId) => { kind: LimitKind; until: number } | null;
+  /** True when the person disconnected this leg from Iris. A disconnected leg is never run. */
+  disconnected?: (leg: CliLegId) => boolean;
   now?: () => number;
   /** How long a sign-in answer is kept. Sign-in checks start a process, so they are not repeated on every prompt. */
   signedInTtlMs?: number;
@@ -71,10 +92,21 @@ export function createCliLegReadiness(deps: CliLegDeps): CliLegChecker {
   const now = deps.now ?? Date.now;
   const ttl = deps.signedInTtlMs ?? 60_000;
   const signedCache = new Map<string, { at: number; ok: boolean }>();
+  // When each leg last confirmed sign-in. A later check that did not finish keeps the leg ready until this is old.
+  const lastSignedIn = new Map<string, number>();
+  const keepSignedInMs = 30 * 60_000;
   const check: CliLegChecker = async (leg) => {
+    const label = CLI_LEG_LABELS[leg];
+    if (deps.disconnected?.(leg)) {
+      return {
+        ready: false,
+        authLost: false,
+        reason: `${label} is disconnected in Iris. Connect it in the Legs sheet to use it.`,
+        tool: null,
+      };
+    }
     const reply = await deps.status();
     const tool = reply.tools.find((t) => t.id === TOOL_FOR[leg]) ?? null;
-    const label = CLI_LEG_LABELS[leg];
     if (!tool || !tool.installed || !tool.path) {
       return {
         ready: false,
@@ -87,12 +119,26 @@ export function createCliLegReadiness(deps: CliLegDeps): CliLegChecker {
     const limit = deps.limitedUntil?.(leg) ?? null;
     if (limit) return { ready: false, authLost: false, reason: limitReason(label, limit), tool };
     const cached = signedCache.get(leg);
-    let ok: boolean;
+    let ok: boolean | null;
     if (cached && now() - cached.at < ttl) {
       ok = cached.ok;
     } else {
       ok = await deps.signedIn(tool);
-      signedCache.set(leg, { at: now(), ok });
+      // A check that did not finish is not an answer, so it is not cached.
+      if (ok !== null) signedCache.set(leg, { at: now(), ok });
+    }
+    if (ok === null) {
+      // The check did not finish: keep the last confirmed sign-in for a while, and do not report a sign-out.
+      const last = lastSignedIn.get(leg);
+      if (last !== undefined && now() - last < keepSignedInMs) {
+        return { ready: true, authLost: false, reason: null, tool };
+      }
+      return {
+        ready: false,
+        authLost: false,
+        reason: `${label} sign-in could not be checked just now. Iris will check again.`,
+        tool,
+      };
     }
     if (!ok)
       return {
@@ -101,6 +147,7 @@ export function createCliLegReadiness(deps: CliLegDeps): CliLegChecker {
         reason: `${label} is not signed in. Open Setup and sign in.`,
         tool,
       };
+    lastSignedIn.set(leg, now());
     return { ready: true, authLost: false, reason: null, tool };
   };
   check.invalidate = (leg) => {

@@ -102,6 +102,10 @@ export function createGistPoller({ now = () => Date.now() } = {}) {
       misses = 0;
       nextAt = 0;
     },
+    /** Makes the next check due at once. A return to the app asks for the address now, not after the back-off. */
+    reset() {
+      nextAt = 0;
+    },
   };
 }
 

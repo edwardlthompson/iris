@@ -509,6 +509,15 @@ export function setStatusMsg(text, err = false) {
   if (live) live.textContent = text;
 }
 
+/** The status line with a badge after its text (the Iris co-author logo). The text is set as plain text, never as HTML. */
+export function setStatusWithBadge(text, badgeHtml = "", err = false) {
+  setStatusMsg(text, err);
+  const st = $("gateStatus");
+  if (st && badgeHtml && $("gate")?.classList.contains("open")) {
+    st.insertAdjacentHTML("beforeend", ` ${badgeHtml}`);
+  }
+}
+
 /** ⋯ menu: the status that used to live behind the bell, plus reload and disconnect. */
 function showMainMenu(onUnpair, info, onRestartHost) {
   const connected = !!info?.connected;

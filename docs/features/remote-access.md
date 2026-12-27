@@ -45,9 +45,9 @@ By default the phone reaches the computer only on the home Wi-Fi. Sprint 19 adde
 ## Tests
 
 - Automated: yes.
-  - Host: `tunnel.test.ts`, `tunnel-parse.test.ts`, `keep-awake.test.ts`, `tunnel-publish.test.ts`, `remote-access.test.ts`, `control-remote-access.test.ts`, `control-auth.test.ts`, `control-pair.test.ts`, `transport-rungs.test.ts`.
+  - Host: `tunnel.test.ts`, `tunnel-parse.test.ts`, `keep-awake.test.ts`, `tunnel-publish.test.ts`, `tunnel-publish-cap.test.ts`, `remote-access.test.ts`, `control-remote-access.test.ts`, `control-auth.test.ts`, `control-pair.test.ts`, `control-keepalive.test.ts`, `devices-store.test.ts`, `transport-rungs.test.ts`.
   - Shared: `packages/relay-core/src/address.test.ts` (the vectors that the host, the page and the Android service all check) and `ladder.test.ts`.
-  - Phone: `tunnel-address.test.ts`, `native-link.test.ts`, `remote-access.test.ts`, `settings-remote.test.ts`, `rung-order.test.ts`, `sw-assets.test.ts`.
+  - Phone: `tunnel-address.test.ts`, `gist-poller-reset.test.ts`, `keepalive.test.ts`, `persist-storage.test.ts`, `native-link.test.ts`, `remote-access.test.ts`, `settings-remote.test.ts`, `rung-order.test.ts`, `sw-assets.test.ts`.
   - Android (JVM): `RemoteAddressTest.java`, `IrisLinkServiceTest.java`, `ControlCryptoTest.java`.
 - The Android VPN check (`IrisLinkPlugin.vpn`) is a platform call with no JVM test. It is checked on the device in row 25.
 
@@ -66,6 +66,21 @@ By default the phone reaches the computer only on the home Wi-Fi. Sprint 19 adde
 - **The native service reads the gist too.** The WebView pauses in the background, so the Android service reads the gist itself, with the same backoff as the page.
 - **What Cloudflare can see.** The tunnel ends TLS at Cloudflare. After pairing, the control messages are sealed with a key derived from the token (Sprint 25), so Cloudflare sees ciphertext only.
 
+## Staying connected off the home network (Dec 2026)
+
+The phone dropped each time the owner left home. Each cause below was found in the code, and each fix has a test. The one exception is the `devices.json` backup test, which was written with its fix rather than before it. Host items go live when the host restarts. Page items go live on the next page load (`UI_VERSION` 342).
+
+- **The gist listing cap.** GitHub lists at most 300 files per gist, sorted by name, and flags the list `truncated`. With 810 devices, many phones' addresses were not in the list, so they had no remote route. The publisher now writes the 250 most recently seen devices (`GIST_FILE_CAP` in `tunnel-publish.ts`) and reads the `truncated` flag.
+- **Dead sockets went unnoticed.** Nothing checked an idle link, so a dead one was found only when the owner sent a message. Ping and pong now run both ways every 20 s, sealed. The page declares the link dead after 45 s of silence, and only once the host has answered a ping (`keepalive.js`, `control.ts`).
+- **Slow fallback.** Each LAN rung waited 8 s, and the gist was read only after every rung had failed, with backoff up to 2 min. LAN rungs now wait 4 s and tunnel rungs 8 s (`rungTimeoutMs`). The gist poller resets when the page returns to the foreground or the network comes back (`tunnel-address.js`).
+- **Browser storage eviction.** The browser can evict the saved pairing. The page asks for persistent storage on boot (`persist-storage.js`).
+- **Device store races and damage.** Concurrent pairings could lose writes, and a damaged `devices.json` lost every pairing. Writes now go through one queue per file, with an atomic temp-file write, and a `devices.json.bak` copy is read when the primary is damaged (`devices.ts`).
+- **Ranking by last seen.** The gist ranked devices by pairing time, not by use. Last-seen is now written at most every 10 minutes and used for ranking (`touchDevice`, `pairedTokensByRecency`).
+- **The shade Disconnect button.** One tap forgot the pairing. The button is removed (see [android-background-link.md](android-background-link.md)).
+- **Pairing storms.** One address could create pairings without limit. It may now create at most 20 new devices per hour (`NEW_DEVICES_PER_HOUR`, `control-auth.ts`).
+
+Decision: the gist publishes the 250 most recently seen devices, not all of them. A device outside that list has no remote address until it next connects on the LAN, which refreshes its last-seen time and republishes the gist.
+
 ## Manual checks (🔲, row 25)
 
 - 🔲 Over mobile data with Wi-Fi off, the phone reaches the computer through the tunnel for 30 minutes.
@@ -81,6 +96,7 @@ By default the phone reaches the computer only on the home Wi-Fi. Sprint 19 adde
 - **A revoked `gh` login stops publication.** The gist URL still holds the GitHub username.
 - **Tunnel latency is not measured** against `PAIR_TIMEOUT_MS` (10 s, in `IrisLinkService.java`). The challenge adds a round trip.
 - **Linux does not keep the PC awake** while the tunnel runs.
+- **Test devices in `devices.json`.** The file holds 810 entries. About 594 were created in one burst on 15 Dec, most likely by tests. They are not pruned: pruning needs the owner's decision.
 
 ## Scope notes
 

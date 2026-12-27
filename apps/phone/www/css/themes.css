@@ -37,6 +37,16 @@
   --feed-num: #2a6b47;
   --feed-stamp: #1f5a3a;
   --feed-del: #ff6b6b;
+  /* Status colours for the Legs sheet and the Proof Receipt. Fixed in every theme, as the raw colours they replace were. */
+  --state-off: #555;
+  --state-chip: #3a3d41;
+  --state-bad: #ef4444;
+  --state-bad-strong: #dc2626;
+  --state-bad-text: #fca5a5;
+  --state-bad-soft: #fecaca;
+  --state-on-bad: #fff;
+  --state-ok-text: #4ade80;
+  --state-ok-soft: #bbf7d0;
 }
 
 /* Hacker: the green-on-black terminal look, with the same sans UI as Professional. */

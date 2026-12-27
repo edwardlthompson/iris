@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -26,6 +27,9 @@ import {
 import { readPngMetadata, traceBitmapRunsToSvg } from "./image-studio.js";
 import { ImageStore } from "./image-store.js";
 import { buildXyGridJobs } from "./image-xy-grid.js";
+
+/** The repository root, whatever folder the tests run from (packages/host or the root). */
+const REPO_ROOT = join(fileURLToPath(new URL(".", import.meta.url)), "..", "..", "..");
 
 function makePngChunk(type: string, data: Buffer): Buffer {
   const len = Buffer.alloc(4);
@@ -228,7 +232,7 @@ describe("Section E — Image Generator & Studio", () => {
   });
 
   it("X-005 / E-039: images-tab.js has no undefined paintGallery() or thumbs references", () => {
-    const src = readFileSync(join(process.cwd(), "apps", "phone", "www", "images-tab.js"), "utf8");
+    const src = readFileSync(join(REPO_ROOT, "apps", "phone", "www", "images-tab.js"), "utf8");
     expect(src).not.toContain("paintGallery(");
     expect(src).not.toMatch(/\bthumbs\.get\(/);
     expect(src).not.toContain("showCreativeUpscaleSheet({");

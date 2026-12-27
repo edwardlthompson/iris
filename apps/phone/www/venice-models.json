@@ -1,5 +1,5 @@
 {
-  "savedAt": 1798082814415,
+  "savedAt": 1798332345140,
   "models": [
     "gemini-4-carbon",
     "gemini-4-argon",
@@ -70,6 +70,7 @@
     "claude-haiku-5-5",
     "claude-sonnet-4-6",
     "openai-gpt-oss-120b",
+    "kimi-k3-2-flash",
     "obliteratus-kimi-k3-1-pro",
     "kimi-k3-1-pro",
     "kimi-k3-1-pro-highspeed",

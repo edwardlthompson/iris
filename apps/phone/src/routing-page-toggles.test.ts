@@ -23,10 +23,10 @@ describe("scoredRows: Hide untested", () => {
     expect(shown.map((r) => r.label)).toEqual(["A", "C"]);
   });
 
-  it("hides the router's first choice when it is untested, so no tried-first mark shows for a hidden model", () => {
+  it("keeps the bold top score on the scored model when the untested one is hidden", () => {
     const shown = scoredRows(pageRows([row("A", null), row("B", 40)]));
     expect(shown.map((r) => r.label)).toEqual(["B"]);
-    expect(shown.some((r) => r.first)).toBe(false);
+    expect(shown.filter((r) => r.first).map((r) => r.label)).toEqual(["B"]);
   });
 });
 
@@ -63,7 +63,7 @@ describe("combinedTierRows: one list by score across the tiers", () => {
     expect(combinedTierRows(untiered)[0]?.tier).toBe("savings");
   });
 
-  it("keeps the tried-first mark each tier gives its own router first choice", () => {
+  it("keeps the bold top score of each tier, and no other row", () => {
     const firsts = combinedTierRows(tiers)
       .filter((r) => r.first)
       .map((r) => r.label);

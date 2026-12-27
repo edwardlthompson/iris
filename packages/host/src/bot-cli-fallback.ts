@@ -14,12 +14,16 @@ import { isProviderHeld, noteProviderExhausted } from "./bot-provider-holds.js";
 import { quotaNoticeIn } from "./quota-hold.js";
 import { fallbackOrder, ladderInventory, type LadderModel, type Quota } from "./model-ladder.js";
 import type { AaScores } from "./aa-order.js";
+import { isLegDisconnected } from "./leg-disconnect.js";
 
 /** The fixed order, used when no ladder inputs are set. */
 /** A bot's fallback leg: a command-line leg, or Claude Code (run through its own session, not ACP). */
 export type BotLeg = CliLegId | "claude";
 const BOT_CLI_LEGS: readonly BotLeg[] = ["claude", "antigravity", "cursor", "grok"];
-/** The ladder rows that run on a fallback leg. Codex is not a ladder row, so it is not here. */
+/**
+ * The ladder rows that run on a fallback leg. Codex rows are ladder rows too, and the chat route runs them, but the bot
+ * route has no Codex leg yet: a Codex rung is skipped there, so it is not here.
+ */
 const LADDER_CLI_LEG: Partial<Record<LadderModel["leg"], BotLeg>> = {
   claude: "claude",
   cursor: "cursor",
@@ -65,7 +69,8 @@ export async function botLadderInputs(): Promise<BotLadderInputs | null> {
  */
 export async function botCliLegOrder(tier?: string): Promise<BotLeg[]> {
   const inputs = tier && ladderSource ? await ladderSource().catch(() => null) : null;
-  if (!tier || !inputs) return [...BOT_CLI_LEGS];
+  // A leg the owner disconnected in Legs is never a fallback, whatever the ladder says.
+  if (!tier || !inputs) return BOT_CLI_LEGS.filter((leg) => !isLegDisconnected(leg));
   const ranked = [
     ...fallbackOrder(tier, inputs.quota, inputs.aa),
     ...ladderInventory(inputs.quota),
@@ -73,7 +78,7 @@ export async function botCliLegOrder(tier?: string): Promise<BotLeg[]> {
   const legs: BotLeg[] = [];
   for (const m of ranked) {
     const leg = LADDER_CLI_LEG[m.leg];
-    if (leg && !legs.includes(leg)) legs.push(leg);
+    if (leg && !legs.includes(leg) && !isLegDisconnected(leg)) legs.push(leg);
   }
   return legs;
 }

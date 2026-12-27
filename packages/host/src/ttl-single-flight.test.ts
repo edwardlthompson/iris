@@ -105,3 +105,20 @@ describe("keyedTtlSingleFlight", () => {
     expect(seen).toEqual(["repo-a", "repo-b"]);
   });
 });
+
+describe("ttlSingleFlight invalidate", () => {
+  it("runs again at once after it is invalidated, even inside the time to live", async () => {
+    let runs = 0;
+    const get = ttlSingleFlight(
+      async () => {
+        runs += 1;
+        return runs;
+      },
+      60_000,
+      () => 0,
+    );
+    expect(await get()).toBe(1);
+    get.invalidate();
+    expect(await get()).toBe(2);
+  });
+});

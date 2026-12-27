@@ -254,3 +254,52 @@ Read from the installed Claude CLI's help (2.1.331), with no model call:
 Iris runs Claude with `bypassPermissions` today (`packages/adapter-claude/src/cli-runtime.ts`), so nothing prompts and no route is exercised. A route test needs a non-bypass mode and a live run, which spends usage; that run waits for the owner's OK.
 
 Candidate routes, in the order to test: (1) `--permission-prompts host` over stream-json, with the host answering each request; (2) `--permission-prompt-tool` naming an MCP tool that the host serves. Neither has passed a test yet.
+
+## Legs added from T3 Code: Kiro, fx, GitHub Copilot and Pi (2026-12-25)
+
+Read from the T3 Code provider docs and source (`pingdotgg/t3code`), and from the public ACP registry (`cdn.agentclientprotocol.com/registry/v1/latest/registry.json`). The leg code is in `packages/host/src/cli-leg-specs.ts`, `cli-setup-catalog.ts`, `cli-leg-registry.ts` and `legs.ts`. The Setup sheet is `apps/phone/www/tools-ui.js`.
+
+- **Kiro** (`kiro`): runs `kiro-cli acp --agent-engine=v3 --auth-method=cli`, the flags T3 uses. The public registry entry lists `acp` alone and has no Windows binary, so these flags are not confirmed. Installs with Kiro's own scripts. Signs in with `kiro-cli login`. Takes `KIRO_API_KEY`. Autopilot is on only at Turbo.
+- **fx** (`fx`): runs `fx acp`. Installs on macOS and Linux only (`curl -fsSL https://fx.sh/setup.sh | bash`). There is no Windows installer, so the install step refuses on Windows. Signs in with `fx login`. Turbo is fx's Full access mode, Auto is fx's Auto mode, and Ask and Ultra are fx's Ask mode. fx is not in the public registry.
+- **GitHub Copilot** (`copilot`): runs `copilot --acp`, the launch the public registry uses (`npx @github/copilot --acp`). Installs with `npm install -g @github/copilot`. Signs in with `copilot login`. Takes `COPILOT_GITHUB_TOKEN`.
+- **Pi** (`pi`): runs `pi-acp`, the third-party ACP adapter for Pi, pinned to 0.0.36 as in the public registry. Installs Pi with `npm install -g --ignore-scripts @earendil-works/pi-coding-agent`, as T3's docs say, and the adapter with `npm install -g pi-acp@0.0.36`. Signs in by running `pi` and typing `/login`. Needs Node.js 22.19 or newer.
+
+### Keys reach the leg that uses them
+
+Before this change, no leg received a key saved in Setup. The turn runner passes only the variables in `KEEP_ENV` (`packages/adapter-acp/src/spawn.ts`), and none of them is an API key. Each leg now declares the names its own CLI reads (`keyEnv` in `cli-leg-specs.ts`). `legKeyEnv` passes only those, and only when they are set. Grok gets `XAI_API_KEY`, Kiro gets `KIRO_API_KEY`, and Copilot gets `COPILOT_GITHUB_TOKEN`. The other legs get no key from the host.
+
+Codex takes the saved `OPENAI_API_KEY` only when it has no ChatGPT sign-in. `codexSpec` names `~/.codex/auth.json` as its sign-in file and sets `keyWhenNotSignedIn`, so `legKeyEnv` withholds the key while that file exists. A key in the environment overrides a ChatGPT login, so passing it along would bill the API for an owner whose subscription already covers Codex. An owner with only a key still runs Codex, because the file is absent. The other OpenAI calls (images, Whisper, TTS, cloud sync) still use the key directly.
+
+### Copilot does not get the host's GitHub token
+
+The turn runner passes the host's GitHub token as `GH_TOKEN` and `GITHUB_TOKEN`. Copilot reads those before its own login, so it would use that token instead. Copilot's spec sets `githubAuthEnv: false`.
+
+### Approvals
+
+Turbo asks about nothing. Auto asks before commands, network calls, deletes and moves. Ask adds edits. Ultra asks about every request, reads included. Iris answers each permission request a leg sends (`decide` in `cli-leg-run.ts`). At Turbo, Kiro's autopilot is on, so Kiro sends no requests. Copilot, Pi and Kiro set no mode of their own. fx uses its own modes.
+
+### Routing
+
+These legs have no entries in the model ladder (`packages/host/src/model-ladder.ts`). A run picks its model from that ladder, so neither the router nor the model picker chooses these legs yet. Adding entries needs model names, tiers and prices from the owner, because the routing settings are theirs.
+
+### Verification, and what is not verified
+
+- Tests: `packages/host/src/kiro-fx-legs.test.ts`, `packages/host/src/copilot-pi-legs.test.ts`, `packages/host/src/cli-leg-keys.test.ts` (the last one runs the fake ACP agent as a real child process and checks what it received), `apps/phone/src/kiro-fx-wizard.test.ts`, `apps/phone/src/copilot-pi-wizard.test.ts`, `apps/phone/src/cli-install-model.test.ts`, and `apps/phone/src/cli-setup-model.test.ts`.
+- Not verified against the real CLIs. `kiro-cli`, `fx`, `copilot`, `pi` and `pi-acp` are not installed on the development PC. The first real check for each leg is sign-in, then one turn.
+- Fallback validation: `node node_modules/vitest/vitest.mjs run packages/host/src/kiro-fx-legs.test.ts packages/host/src/copilot-pi-legs.test.ts packages/host/src/cli-leg-keys.test.ts apps/phone/src/kiro-fx-wizard.test.ts apps/phone/src/copilot-pi-wizard.test.ts`, then `node node_modules/typescript/bin/tsc --noEmit -p packages/host/tsconfig.json`.
+
+## Disconnecting a leg (2026-12-25)
+
+A command-line leg can be disconnected from Iris. A disconnected leg is not shown as in use, and nothing in Iris runs it. Connect brings it back. The program and its sign-in stay on the computer; only Iris stops using them. API-key legs keep their own Log out / Remove key, because a disconnect there would leave the key in place.
+
+- **Which legs**: `cursor`, `antigravity`, `grok`, `codex`, `muse`, `kiro`, `fx`, `copilot` and `pi`. `DISCONNECTABLE_LEGS` in `packages/host/src/leg-disconnect.ts` lists them, and it must match `CLI_LEGS` in `packages/host/src/control.ts`.
+- **Saved state**: `legs-disconnected.json` in the Iris home folder (`IRIS_HOME`, or `~/.iris`), a list of leg ids.
+- **Effect**: the status reports a disconnected leg as not connected, not enabled and rank 0, so routing and the Auto choice skip it. The readiness check in `packages/host/src/cli-leg-registry.ts` refuses it before anything else, so a run on it is refused and fallback skips it.
+- **Who**: admin devices only. `leg_disconnect` and `leg_connect` are in `ADMIN_MSGS` in `packages/host/src/device-scopes.ts`.
+- **Phone**: the Legs sheet has a Disconnect button under each command-line leg that is not disconnected. It takes two taps, as removing a local model does. Disconnected legs sit in a folded "Disconnected" section with a Connect button.
+- **Not changed**: the Grok 4.7 entries in the model picker and the ladder, because the cursor leg may serve those models too. The cursor leg is labelled "Grok Build" in the sheet; it is disconnected only if the owner taps Disconnect on it.
+- **Live after a host restart**: the code runs in the host. Until the host is rebuilt and restarted, the Disconnect buttons do nothing useful.
+
+Tests: `packages/host/src/leg-disconnect.test.ts` (saved state, status overlay, readiness gate), `packages/host/src/device-scopes.test.ts` (admin only), `packages/host/src/ttl-single-flight.test.ts` (cache reset), and `apps/phone/src/leg-disconnect-model.test.ts` (sheet model and wiring).
+
+Fallback validation: `pnpm --filter @iris/host exec vitest run --config vitest.config.ts leg-disconnect device-scopes ttl-single-flight cli-leg-registry`, then, in `apps/phone`, `pnpm exec vitest run src/leg-disconnect-model.test.ts src/sw-assets.test.ts src/chat-ui-markdown.test.ts`, then from the repo root `node node_modules/typescript/bin/tsc --noEmit -p packages/host/tsconfig.json`.

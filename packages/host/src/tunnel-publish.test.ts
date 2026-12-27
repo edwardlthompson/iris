@@ -86,7 +86,9 @@ describe("tunnel publisher: the sealed address in a secret gist (Sprint 26, row 
 
   it("creates one secret gist with a sealed file for each paired device, and keeps its id", async () => {
     const { publisher, gh } = make();
-    expect(await publisher.publish(URL)).toEqual({ ok: true, id: "gist123", ts: NOW });
+    expect(await publisher.publish(URL)).toEqual(
+      expect.objectContaining({ ok: true, id: "gist123", ts: NOW }),
+    );
     expect(gh.calls[0]!.args).toEqual(["api", "--method", "POST", "/gists", "--input", "-"]);
     const body = JSON.parse(gh.calls[0]!.body) as {
       public: boolean;
@@ -231,7 +233,9 @@ describe("tunnel publisher: the sealed address in a secret gist (Sprint 26, row 
     });
     expect(await publisher.publish(NEXT_URL)).toMatchObject({ ok: false, reason: "gh_failed" });
     expect(publisher.gistId()).toBeNull();
-    expect(await publisher.publish(NEXT_URL)).toEqual({ ok: true, id: "gist123", ts: NOW });
+    expect(await publisher.publish(NEXT_URL)).toEqual(
+      expect.objectContaining({ ok: true, id: "gist123", ts: NOW }),
+    );
     expect(gh.calls.at(-1)!.args[2]).toBe("POST");
   });
 

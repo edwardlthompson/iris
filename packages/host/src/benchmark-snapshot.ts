@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -15,4 +15,23 @@ export function benchmarkSnapshotPath(): string | null {
     fileURLToPath(new URL("../../../apps/phone/www/ladder-snapshot.json", import.meta.url)),
   ];
   return candidates.find((p) => existsSync(p)) ?? null;
+}
+
+/**
+ * The snapshot the host reads for routing, parsed, for the apps' Model Ladder. Null when there is no file, when it is not JSON,
+ * or when it has no category cards. The apps then keep the copy bundled with them.
+ */
+export function readLadderSnapshot(): Record<string, unknown> | null {
+  const path = benchmarkSnapshotPath();
+  if (!path) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+  const cards = (parsed as { byCategory?: unknown }).byCategory;
+  if (!cards || typeof cards !== "object") return null;
+  return parsed as Record<string, unknown>;
 }

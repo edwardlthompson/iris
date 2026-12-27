@@ -173,7 +173,8 @@ describe("the snapshot", () => {
   const snap = build.buildSnapshot(DS, { savedAt: 1234 });
 
   it("carries the cards and the chart for every category, with the export's data date", () => {
-    expect(snap.version).toBe(3);
+    // Version 4: the local rows say whether AA publishes an Intelligence Index for the model (indexed, benchAvg).
+    expect(snap.version).toBe(4);
     expect(snap.savedAt).toBe(1234);
     expect(snap.dataDate).toBe("2026-12-01");
     expect(Object.keys(snap.charts).sort()).toEqual(Object.keys(snap.byCategory).sort());

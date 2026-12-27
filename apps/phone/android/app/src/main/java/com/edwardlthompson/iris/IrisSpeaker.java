@@ -4,9 +4,11 @@ import android.content.Context;
 import android.media.AudioAttributes;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 import android.speech.tts.Voice;
+import android.util.Log;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -19,6 +21,8 @@ import java.util.Set;
  * accessibility) is set per utterance. Callbacks run on the main thread.
  */
 final class IrisSpeaker {
+  /** Timing log for the read-aloud checks: queue, start and finish of each utterance, keyed by its id. */
+  private static final String TAG = "IrisSpeaker";
   /** Called once per utterance. error is null when it finished, "stopped" when it was stopped, else a reason. */
   interface Done {
     void finished(String error);
@@ -38,6 +42,8 @@ final class IrisSpeaker {
   private final Handler main = new Handler(Looper.getMainLooper());
   private final List<Ready> waiting = new ArrayList<>();
   private final Map<String, Done> pending = new HashMap<>();
+  /** Runs when the engine begins to say an utterance, by its id. Only set for utterances that ask for it. */
+  private final Map<String, Runnable> startHandlers = new HashMap<>();
   private TextToSpeech tts;
   private boolean ready;
   private int seq;
@@ -107,7 +113,14 @@ final class IrisSpeaker {
   private final UtteranceProgressListener listener =
       new UtteranceProgressListener() {
         @Override
-        public void onStart(String utteranceId) {}
+        public void onStart(String utteranceId) {
+          Log.i(TAG, "start " + utteranceId + " at " + SystemClock.elapsedRealtime());
+          main.post(
+              () -> {
+                Runnable started = startHandlers.remove(utteranceId);
+                if (started != null) started.run();
+              });
+        }
 
         @Override
         public void onDone(String utteranceId) {
@@ -131,8 +144,10 @@ final class IrisSpeaker {
       };
 
   private void finish(String utteranceId, String error) {
+    Log.i(TAG, "finish " + utteranceId + " " + (error == null ? "ok" : error) + " at " + SystemClock.elapsedRealtime());
     main.post(
         () -> {
+          startHandlers.remove(utteranceId);
           Done d = pending.remove(utteranceId);
           if (d != null) d.finished(error);
         });
@@ -140,10 +155,18 @@ final class IrisSpeaker {
 
   /** Speaks text on the given channel with the named voice and speech rate (1.0f default). */
   void speak(String text, String channel, String voiceName, Done done) {
-    speak(text, channel, voiceName, 1.0f, done);
+    speak(text, channel, voiceName, 1.0f, null, done);
   }
 
   void speak(String text, String channel, String voiceName, float rate, Done done) {
+    speak(text, channel, voiceName, rate, null, done);
+  }
+
+  /**
+   * Speaks text as above. `started` runs on the main thread when the engine begins to say this utterance, so the web app can
+   * start its text with the voice. Null means no notice.
+   */
+  void speak(String text, String channel, String voiceName, float rate, Runnable started, Done done) {
     float safeRate = (Float.isNaN(rate) || Float.isInfinite(rate)) ? 1.0f : Math.max(0.5f, Math.min(3.0f, rate));
     onMain(
         () ->
@@ -157,9 +180,13 @@ final class IrisSpeaker {
                   setVoice(voiceName);
                   tts.setSpeechRate(safeRate);
                   String id = "iris-" + (++seq);
+                  Log.i(TAG, "queue " + id + " chars=" + text.length() + " rate=" + safeRate + " channel=" + channel
+                      + " at " + SystemClock.elapsedRealtime());
                   pending.put(id, done);
+                  if (started != null) startHandlers.put(id, started);
                   if (tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, id) != TextToSpeech.SUCCESS) {
                     pending.remove(id);
+                    startHandlers.remove(id);
                     done.finished("error");
                   }
                 }));
@@ -184,6 +211,7 @@ final class IrisSpeaker {
           if (tts != null && ready) tts.stop();
           List<Done> left = new ArrayList<>(pending.values());
           pending.clear();
+          startHandlers.clear();
           for (Done d : left) d.finished("stopped");
         });
   }
@@ -206,6 +234,7 @@ final class IrisSpeaker {
   /** Releases the engine. Called when the plugin is destroyed. */
   void close() {
     pending.clear();
+    startHandlers.clear();
     waiting.clear();
     if (tts != null) tts.shutdown();
     tts = null;

@@ -8,7 +8,7 @@ import { aaScoreOf, type AaScores } from "./aa-order.js";
 
 export type LadderModel = {
   id: string;
-  leg: "cursor" | "antigravity" | "claude" | "pool" | "grok" | "muse" | "ollama";
+  leg: "cursor" | "antigravity" | "claude" | "pool" | "grok" | "muse" | "codex" | "ollama";
   /** The tier, from the model's AA output price (see aa-tier.ts) or "free" for local models. */
   level: "free" | "expensive" | "balanced" | "savings";
   label: string;
@@ -230,12 +230,43 @@ const ROWS: Omit<LadderModel, "remainingPct" | "level" | "score">[] = [
     effort: "low",
     pickerLabel: "Muse Ember 1.0",
   },
+  // The Codex leg's own models: the four in its bundled catalog (codex-leg.ts), with the labels that catalog uses.
+  {
+    id: "codex:gpt-6.3-astra",
+    leg: "codex",
+    label: "OpenAI Codex · GPT-6.3 Astra",
+    quota: "codex",
+    pickerLabel: "GPT-6.3 Astra",
+  },
+  {
+    id: "codex:gpt-6.2-astra",
+    leg: "codex",
+    label: "OpenAI Codex · GPT-6.2 Astra",
+    quota: "codex",
+    pickerLabel: "GPT-6.2 Astra",
+  },
+  {
+    id: "codex:gpt-6.2-sol",
+    leg: "codex",
+    label: "OpenAI Codex · GPT-6.2 Sol",
+    quota: "codex",
+    pickerLabel: "GPT-6.2 Sol",
+  },
+  {
+    id: "codex:gpt-5.3-codex",
+    leg: "codex",
+    label: "OpenAI Codex · GPT-5.3 Codex",
+    quota: "codex",
+    pickerLabel: "GPT-5.3 Codex",
+  },
 ];
 
 const LEVELS = ["expensive", "balanced", "savings", "free"] as const;
 
 export type Quota = {
   cursorLeft: number | null;
+  /** The Cursor leg is not disconnected on Legs. False puts its rows at no quota; unset keeps them at their quota. */
+  cursorOn?: boolean;
   groups: Record<string, number | null>;
   claudeOn: boolean;
   antiOn: boolean;
@@ -243,6 +274,8 @@ export type Quota = {
   grokOn?: boolean;
   /** The Muse Code headless CLI leg is ready (installed and authenticated). */
   museOn?: boolean;
+  /** The Codex command-line leg is ready (installed, and signed in or given an OpenAI-compatible key). */
+  codexOn?: boolean;
   poolOn?: boolean;
   poolLeft?: number | null;
   poolModel?: string | null;
@@ -259,9 +292,13 @@ export type Quota = {
 
 function leftOf(row: (typeof ROWS)[number], q: Quota): number {
   if (q.creditsOut?.[row.id] !== undefined) return 0;
-  if (row.leg === "cursor") return q.cursorLeft == null ? 100 : q.cursorLeft;
+  if (row.leg === "cursor") {
+    if (q.cursorOn === false) return 0;
+    return q.cursorLeft == null ? 100 : q.cursorLeft;
+  }
   if (row.leg === "grok") return q.grokOn ? 100 : 0;
   if (row.leg === "muse") return q.museOn ? 100 : 0;
+  if (row.leg === "codex") return q.codexOn ? 100 : 0;
   if (row.leg === "antigravity") {
     if (!q.antiOn) return 0;
     const named = q.groups[row.quota];
@@ -396,6 +433,7 @@ export function legPriority(m: Pick<LadderModel, "id" | "leg">): number {
   if (m.leg === "antigravity" && (m.id.includes("gemini") || m.id === "ag:flash")) return 3;
   if (m.leg === "grok") return 3;
   if (m.leg === "muse") return 3;
+  if (m.leg === "codex") return 3;
   return 2;
 }
 

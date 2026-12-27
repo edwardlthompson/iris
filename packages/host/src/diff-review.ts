@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
+import { IRIS_CO_AUTHOR_NAME, withIrisTrailer } from "./commit-trailer.js";
 import { resolveLockedPath } from "./pool-agent-tools.js";
 import { lockedRepo } from "./workspace-lock.js";
 
@@ -100,18 +101,24 @@ export async function revertRepoFile(
 export async function commitRepoChanges(
   message: string,
   root = lockedRepo().path,
-): Promise<{ ok: boolean; message: string }> {
+): Promise<{ ok: boolean; message: string; coAuthors?: string[] }> {
   const msg = String(message || "").trim();
   if (!msg) return { ok: false, message: "Commit message cannot be empty." };
   const absRoot = resolve(root);
+  // Every commit Iris makes names Iris as a co-author (commit-trailer.ts).
+  const full = withIrisTrailer(msg);
   try {
     await execFileAsync("git", ["add", "-A"], { cwd: absRoot, windowsHide: true, timeout: 10_000 });
-    const { stdout } = await execFileAsync("git", ["commit", "-m", msg], {
+    const { stdout } = await execFileAsync("git", ["commit", "-m", full], {
       cwd: absRoot,
       windowsHide: true,
       timeout: 60_000,
     });
-    return { ok: true, message: stdout.trim().slice(0, 300) || `Committed: ${msg}` };
+    return {
+      ok: true,
+      message: stdout.trim().slice(0, 300) || `Committed: ${msg}`,
+      coAuthors: [IRIS_CO_AUTHOR_NAME],
+    };
   } catch (err) {
     return {
       ok: false,

@@ -1,6 +1,7 @@
-// Routing chart: the order the router uses, drawn as one list sorted by AA score (tier shown by a coloured dot). The rows are
+// Routing chart: funded models drawn as one list sorted by AA score (tier shown by a coloured dot). The rows are
 // the host's ladderPlan tiers, which are funded models ordered by Artificial Analysis score, so the first row of each
-// tier is the model Iris reaches for first. Pure markup, no DOM.
+// tier is that tier's top score. Stage 1 picks the model for each prompt, so this list is a ranking, not the order
+// Iris tries. Pure markup, no DOM.
 import { LEG_NAMES, TIER_TITLES, scoreText } from "./ladder-plan-model.js";
 
 const TIER_ORDER = ["free", "savings", "balanced", "expensive"];
@@ -99,10 +100,10 @@ export function routingFlatRows(plan, { scoredOnly = false, frontierOnly = false
 
 /**
  * One bar row per model, in the order given: rank, tier dot, name, leg, score, and the bar. Every row has its bar.
- * `scale` is the score that fills a whole bar. `tried` adds "tried first" to the router's first choice (the settings
- * page); the chart marks that row in bold alone.
+ * `scale` is the score that fills a whole bar. The top score of each tier is marked in bold alone, with no label,
+ * because stage 1 picks the model for each prompt.
  */
-export function routingBarRowsHtml(rows, { scale = 0, tried = false } = {}) {
+export function routingBarRowsHtml(rows, { scale = 0 } = {}) {
   const body = rows.length
     ? rows
         .map((r, i) => {
@@ -114,12 +115,11 @@ export function routingBarRowsHtml(rows, { scale = 0, tried = false } = {}) {
           const dlTag = r.downloadable
             ? `<span class="rtag" style="color:#60a5fa;border-color:rgba(96,165,250,.45)">Download</span>`
             : "";
-          const tag = tried && r.first ? `<span class="rtag">tried first</span>` : "";
           return (
             `<div class="rrow${r.first ? " first" : ""}${onFrontier ? " frontier" : ""}">` +
             `<span class="rrk">${i + 1}.</span>` +
             `<i class="rdot" style="background:${colour}" title="${esc(title)}"></i>` +
-            `<span class="rnm">${esc(r.label)}${frontierTag}${dlTag}${tag}</span>` +
+            `<span class="rnm">${esc(r.label)}${frontierTag}${dlTag}</span>` +
             `<span class="rleg">${esc(r.leg)}</span>` +
             `<span class="rsc">${esc(r.score)}</span>` +
             `<span class="rbar"><i style="width:${barPercent(r.value, scale)}%;background:${colour}"></i></span>` +
@@ -163,7 +163,7 @@ export function routingChartHtml(
   const base = plan.aaAvailable
     ? frontierOnly
       ? "Ladder rungs only: frontier models and local models beating the lowest frontier rung."
-      : "Highest Artificial Analysis coding score first, funded models only. The bold row is the first choice in its tier."
+      : "Highest Artificial Analysis coding score first, funded models only. Bold marks the top score in each tier: stage 1 picks the model for each prompt, so this is a ranking, not the order Iris tries."
     : "No live Artificial Analysis ladder yet, so models are in tier order, and the bars fill once the scores load.";
   const note = scoredOnly && hidden > 0 ? `${base} ${hidden} untested hidden.` : base;
   const key = legend ? tierLegendHtml() : "";

@@ -138,6 +138,23 @@ export function isNativeApp() {
   return plugin() !== null;
 }
 
+/**
+ * True only for the Android app's own read-aloud engine. The desktop shell also reports a native platform, because its
+ * IrisLink bridge gives it the same remote-control calls. Read-aloud is different there: the desktop speaks with the
+ * browser voices or the local neural server, so speech must not take the native path on the desktop.
+ */
+export function isAndroidSpeech() {
+  return isNativeApp() && !isDesktopShell();
+}
+
+export function isDesktopShell() {
+  return Boolean(
+    globalThis.__TAURI_INTERNALS__ ||
+      globalThis.__TAURI__ ||
+      globalThis.location?.hostname === "tauri.localhost",
+  );
+}
+
 /** Current state of the two onboarding permissions. Outside the Android app both count as granted. */
 export async function nativePermissions() {
   const p = plugin();
@@ -236,19 +253,51 @@ export async function activeDesktopWindow() {
   }
 }
 
+/** Start notices from the phone's speech, by the id each nativeSpeak call was given. */
+const nativeStartHandlers = new Map();
+let nativeSpeakSeq = 0;
+let nativeStartsListened = false;
+
+/** Listens once for the phone's "speechStarted" notices, which say which spoken line has begun to be heard. */
+function listenNativeStarts(p) {
+  if (nativeStartsListened || typeof p.addListener !== "function") return;
+  nativeStartsListened = true;
+  Promise.resolve(
+    p.addListener("speechStarted", (data) => {
+      const key = String(data?.id ?? "");
+      const started = nativeStartHandlers.get(key);
+      nativeStartHandlers.delete(key);
+      started?.();
+    }),
+  ).catch(() => {
+    nativeStartsListened = false;
+  });
+}
+
 /**
  * Read-aloud through the phone's own text-to-speech engine (Android app only). Resolves when the speech ends, with
- * stopped true when it was stopped. Rejects when the engine is missing or fails.
+ * stopped true when it was stopped. Rejects when the engine is missing or fails. `onStart` runs when the phone begins to
+ * say the line, so the Live view can start typing with the voice.
  */
-export async function nativeSpeak({ text, channel, voice, rate }) {
+export async function nativeSpeak({ text, channel, voice, rate, onStart = null }) {
   const p = plugin();
   if (!p) throw new Error("no native speech");
-  return p.speak({
-    text,
-    channel,
-    voice,
-    ...(rate !== undefined && rate !== 1 ? { rate } : {}),
-  });
+  const key = `s${(nativeSpeakSeq += 1)}`;
+  if (onStart) {
+    listenNativeStarts(p);
+    nativeStartHandlers.set(key, onStart);
+  }
+  try {
+    return await p.speak({
+      id: key,
+      text,
+      channel,
+      voice,
+      ...(rate !== undefined && rate !== 1 ? { rate } : {}),
+    });
+  } finally {
+    nativeStartHandlers.delete(key);
+  }
 }
 
 /** Stops the phone's speech now. A no-op outside the Android app. */

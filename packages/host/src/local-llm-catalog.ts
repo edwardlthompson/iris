@@ -85,14 +85,16 @@ const CATALOG: CatalogSeed[] = [
     baseBackrest: 88.4,
     source: "ollama",
   },
+  // Qwen 3.6 27B replaces Qwen 3.5 27B on the owner's request. Its size is the smallest 4-bit build on Hugging Face (IQ4_XS,
+  // 15.4 GB). Its Backrest score is the Qwen 3.5 estimate until Backrest rates this model.
   {
-    id: "qwen3.5:27b",
-    label: "Qwen 3.5 27B",
+    id: "hf.co/unsloth/Qwen3.6-27B-GGUF:IQ4_XS",
+    label: "Qwen 3.6 27B",
     vramGb: 18,
-    diskGb: 17.5,
+    diskGb: 15.4,
     baseBackrest: 87.8,
-    aaKey: "qwen 3 5 27b",
-    source: "ollama",
+    aaKey: "qwen 3 6 27b",
+    source: "huggingface",
   },
   {
     id: "qwen2.5-coder:14b",
@@ -154,7 +156,7 @@ const CATALOG: CatalogSeed[] = [
   },
   {
     id: "hf.co/mlabonne/Qwen3.5-27B-abliterated-GGUF",
-    label: "Qwen 3.5 27B",
+    label: "Qwen 3.5 27B (abliterated)",
     vramGb: 18,
     diskGb: 17.5,
     baseBackrest: 86.5,

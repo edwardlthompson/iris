@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import type { ApprovalLevel } from "./approval-ladder.js";
 import {
   CODEX_BUNDLED_CATALOG,
@@ -11,7 +12,19 @@ import { MUSE_BUNDLED_CATALOG, museSpec } from "./muse-leg.js";
 /**
  * How each command-line leg is started over ACP, and what each approval level means on it.
  */
-export type CliLegId = "cursor" | "antigravity" | "grok" | "codex" | "muse";
+export type CliLegId =
+  | "cursor"
+  | "antigravity"
+  | "grok"
+  | "codex"
+  | "muse"
+  | "kiro"
+  | "fx"
+  | "copilot"
+  | "pi";
+
+/** One session config option the leg sets, such as Kiro's autopilot. */
+export type LegConfigOption = { configId: string; value: string };
 
 export type CliLegSpec = {
   id: CliLegId;
@@ -20,15 +33,144 @@ export type CliLegSpec = {
   args: string[];
   authMethodId: string | null;
   modeFor: (level: ApprovalLevel) => string | null;
+  /** Config options that follow the approval level, for a leg whose modes are config options rather than modes. */
+  levelConfig?: (level: ApprovalLevel) => LegConfigOption[];
+  /** The environment variables this leg's own CLI reads for its key. Only these reach its process. */
+  keyEnv?: readonly string[];
+  /**
+   * The file the leg's own sign-in writes, when it has one (Codex's ChatGPT login). A leg with `keyWhenNotSignedIn` gets
+   * its key only while this file is absent.
+   */
+  signedInFile?: string;
+  /**
+   * The keys in `keyEnv` reach the process only when the leg is not signed in. Codex uses this: a ChatGPT sign-in is the
+   * plan the owner pays for, so a saved OpenAI key is a fallback for an owner who has no sign-in, not a second bill.
+   */
+  keyWhenNotSignedIn?: boolean;
+  /** Whether the host's GitHub token is passed to the process. Off for Copilot, which would use it instead of its login. */
+  githubAuthEnv?: boolean;
   limits: Partial<Record<ApprovalLevel, string>>;
 };
+
+/** What the approval ladder asks at each level. Legs whose own modes do not decide the asks use this text. */
+const LADDER_LIMITS: Partial<Record<ApprovalLevel, string>> = {
+  auto: "Iris asks you before commands, network calls, deletes and moves. Edits and reads run without asking.",
+  ask: "Iris asks you before edits, commands, network calls, deletes and moves. Reads run without asking.",
+  ultra: "Iris asks you about every request, reads included.",
+};
+
+/**
+ * The environment a leg's process gets for its own key: only the names the spec lists, and only when they are set. The
+ * host's other keys stay in the host.
+ */
+export function legKeyEnv(
+  spec: Pick<CliLegSpec, "keyEnv" | "keyWhenNotSignedIn">,
+  env: Record<string, string | undefined> = process.env,
+  signedIn = false,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (spec.keyWhenNotSignedIn && signedIn) return out;
+  for (const name of spec.keyEnv ?? []) {
+    const value = env[name]?.trim();
+    if (value) out[name] = value;
+  }
+  return out;
+}
+
+/** Whether the leg's own sign-in file exists, so the leg is signed in on this computer. */
+export function legSignedIn(spec: Pick<CliLegSpec, "signedInFile">): boolean {
+  return Boolean(spec.signedInFile && existsSync(spec.signedInFile));
+}
+
+/** The config options a turn starts with: the leg's own options, then the ones its approval level sets. */
+export function legConfigOptions(
+  spec: CliLegSpec,
+  level: ApprovalLevel,
+  base: readonly LegConfigOption[],
+): LegConfigOption[] {
+  return [...base, ...(spec.levelConfig?.(level) ?? [])];
+}
+
+/**
+ * Kiro over its V3 ACP server. Kiro starts each session with autopilot on, so every level but Turbo turns it off. With
+ * autopilot off, Kiro sends each write and command to Iris as a permission request, and the approval ladder decides.
+ */
+export function kiroSpec(command: string): CliLegSpec {
+  return {
+    id: "kiro",
+    label: "Kiro",
+    command,
+    args: ["acp", "--agent-engine=v3", "--auth-method=cli"],
+    authMethodId: null,
+    modeFor: () => null,
+    keyEnv: ["KIRO_API_KEY"],
+    levelConfig: (level) => [{ configId: "autopilot", value: level === "turbo" ? "on" : "off" }],
+    limits: {
+      turbo: "Kiro's autopilot is on, so Kiro runs without sending requests. Iris asks you about nothing.",
+      ...LADDER_LIMITS,
+    },
+  };
+}
+
+/**
+ * fx over its ACP server. fx has its own session modes: Ask, Auto and Full access (fx 0.0.14 or newer). Ultra stays
+ * on Ask, the most careful mode fx has.
+ */
+export function fxSpec(command: string): CliLegSpec {
+  return {
+    id: "fx",
+    label: "fx",
+    command,
+    args: ["acp"],
+    authMethodId: null,
+    modeFor: (level) => (level === "turbo" ? "full-access" : level === "auto" ? "auto" : "ask"),
+    limits: {
+      turbo: "fx runs in Full access, and Iris asks you about nothing.",
+      ...LADDER_LIMITS,
+    },
+  };
+}
+
+/**
+ * GitHub Copilot over its ACP server (`copilot --acp`). Copilot's own login is used. The host's GitHub token is not passed,
+ * because Copilot reads a GitHub token from the environment before its login and would use that one instead.
+ */
+export function copilotSpec(command: string): CliLegSpec {
+  return {
+    id: "copilot",
+    label: "GitHub Copilot",
+    command,
+    args: ["--acp"],
+    authMethodId: null,
+    modeFor: () => null,
+    keyEnv: ["COPILOT_GITHUB_TOKEN"],
+    githubAuthEnv: false,
+    limits: { turbo: "Iris asks you about nothing.", ...LADDER_LIMITS },
+  };
+}
+
+/**
+ * Pi over the pi-acp adapter, a third-party ACP adapter pinned in the catalog. Pi signs in inside Pi with /login and keeps
+ * its own provider keys, so this spec passes no key.
+ */
+export function piSpec(command: string): CliLegSpec {
+  return {
+    id: "pi",
+    label: "Pi",
+    command,
+    args: [],
+    authMethodId: null,
+    modeFor: () => null,
+    limits: { turbo: "Iris asks you about nothing.", ...LADDER_LIMITS },
+  };
+}
 
 export { codexSpec, museSpec };
 
 export function cursorSpec(command: string): CliLegSpec {
   return {
     id: "cursor",
-    label: "Grok Build",
+    label: "Cursor",
     command,
     args: ["acp"],
     authMethodId: "cursor_login",
@@ -68,6 +210,7 @@ export function grokSpec(command: string): CliLegSpec {
     args: ["agent", "stdio"],
     authMethodId: null,
     modeFor: () => null,
+    keyEnv: ["XAI_API_KEY"],
     limits: {
       auto: "Grok asks before some commands, such as writes. Plain commands run without asking.",
       ask: "Grok asks before edits and some commands. Plain commands and reads run without asking.",

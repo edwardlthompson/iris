@@ -208,6 +208,34 @@ function sent(
 }
 
 /**
+ * The rung an Auto chat uses. When its last turn ran on an agent that has a funded rung at this turn's rung or one step
+ * below it, that rung is kept, so one chat does not hop between agents for the same kind of work. `legOf` gives the
+ * agent a rung actually runs on (a pool rung served by a native CLI runs on that CLI). The chat never goes above the
+ * rung the difficulty picks, so the stickiness cannot push a prompt up to a deeper model.
+ */
+export function stickyRungIndex<T extends { leg: string }>(
+  rungs: readonly T[],
+  wanted: number,
+  previousLeg: string | undefined,
+  legOf: (rung: T) => string = (rung) => rung.leg,
+): number {
+  if (!previousLeg) return wanted;
+  for (let i = wanted; i >= Math.max(0, wanted - 1); i--) {
+    const rung = rungs[i];
+    if (rung && legOf(rung) === previousLeg) return i;
+  }
+  return wanted;
+}
+
+/** The feed's words for an Auto turn against the last one: kept on the same agent, or switched and why. */
+export function agentNoteFor(previousLeg: string | undefined, leg: string): string {
+  if (!previousLeg) return "";
+  return leg === previousLeg
+    ? " · same agent as the last turn"
+    : ` · switched from ${previousLeg}: no funded rung on it within one step of this difficulty`;
+}
+
+/**
  * Stage1 + Grok ladder for phone prompts (Manual bypasses classifier). Auto and the presets may run on any
  * leg; a Manual model pick stays on its own leg (see pinnedLeg).
  */
@@ -216,6 +244,8 @@ export function routePrompt(opts: {
   preset?: string | undefined;
   model?: string | undefined;
   fallbackModel?: string | undefined;
+  /** The leg the chat's last Auto turn ran on. Auto keeps the chat there while a funded rung allows it (stickyRungIndex). */
+  previousLeg?: string | undefined;
   quota?: QuotaInput | undefined;
   /** The repo's own pass-or-fail commands, which shaping may name in the sent text. */
   verifyCommands?: string[] | undefined;
@@ -332,7 +362,16 @@ export function routePrompt(opts: {
       opts.triage?.complexity !== undefined || opts.triage?.difficulty === undefined
         ? complexityIndex(rungs, complexity, depth)
         : difficultyIndex(rungs, difficulty, depth);
-    const index = Math.max(0, Math.min(rawIdx + safetyShift, cap));
+    const wanted = Math.max(0, Math.min(rawIdx + safetyShift, cap));
+    // A named preset is the owner's own tier choice, so only Auto keeps the chat on its last agent.
+    const index = named
+      ? wanted
+      : stickyRungIndex(
+          rungs,
+          wanted,
+          opts.previousLeg,
+          (r) => preferNativeCli(r.model, fundedOnRungs).leg,
+        );
     const picked = rungs[index]!;
     const pick = preferNativeCli(picked.model, fundedOnRungs);
     const rungNote = `difficulty ${difficulty}, rung ${index + 1} of ${rungs.length}`;
@@ -344,7 +383,8 @@ export function routePrompt(opts: {
       pickLabel: pick.label,
       skipped: null,
     });
-    const note = `${baseNote} · ${rungNote} · AA ${aaClass.category} (${picked.score}%)`;
+    const agentNote = named ? "" : agentNoteFor(opts.previousLeg, pick.leg);
+    const note = `${baseNote} · ${rungNote} · AA ${aaClass.category} (${picked.score}%)${agentNote}`;
     // The full ladder, funded or not, so a suggested rung that is held or out of quota can be named.
     const everyRung = frontierRungs(
       rungCandidates(ladderInventory({ ...quota, creditsOut: {} }).filter(tierOn), aaScores),

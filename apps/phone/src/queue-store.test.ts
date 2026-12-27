@@ -87,8 +87,9 @@ describe("boot.js queue persistence", () => {
   });
 
   it("keeps the queue when the socket closes", () => {
-    const closeHandler = boot.slice(boot.indexOf('socket.addEventListener("close"'));
-    const body = closeHandler.slice(0, closeHandler.indexOf("\n  });"));
+    // The close cleanup is the named function `gone`, which the close event and the keep-alive both run.
+    const closeHandler = boot.slice(boot.indexOf("const gone = () => {"));
+    const body = closeHandler.slice(0, closeHandler.indexOf("\n  };"));
     expect(body).not.toMatch(/queued = \[\]/);
     expect(body).toMatch(/queueRestorePending = queued\.length > 0/);
   });

@@ -1,6 +1,8 @@
 // The frontier ladder overlay (Sprint 28, row 35): every card from the ladder page on one full-screen chart.
 // Opened from Settings. Android Back closes it first, then the sheet or the app as before (window.irisBack).
 // The logic is in ladder-model.js; this file only draws it.
+import { requestLiveLadderSnapshot } from "./ladder-live.js";
+import { pickLadderSnapshot } from "./ladder-snapshot-pick.js";
 import { exportFileName } from "./export-file-name.js";
 import {
   byScore,
@@ -18,15 +20,17 @@ import {
   hostOnlyLabels,
 } from "./ladder-access.js";
 import {
+  AA_ONLY_CATEGORIES,
   EXPORT_TIMEOUT_MS,
   EXPORT_URL,
-  bandDefsFor,
   bandForCost,
   buildCategoryCards,
   buildCursorbenchCards,
   chartFor,
+  isFreeOnly,
   snapshotCovers,
 } from "./ladder-build.js";
+import { isImageCategory, legendBandsFor, topPerBand } from "./ladder-side-list.js";
 import { closeButtonHtml } from "./close-button.js";
 import { imageLadderCards } from "./image-ladder-data.js";
 import {
@@ -82,6 +86,7 @@ const STYLE = `
 .lrow .lrk{opacity:.65;font-weight:700;min-width:16px}
 .lrow .lnm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lrow .lsc{font-variant-numeric:tabular-nums;font-weight:600;color:var(--band)}
+.lunscored{margin:12px 0 4px;font-size:12px;font-weight:600;opacity:.7}
 .llegend-bands{display:flex;flex-wrap:wrap;gap:10px;font-size:12px;opacity:.92;padding-bottom:6px}
 .llegend-bands .lkey i{width:12px;height:10px;border-radius:3px;display:inline-block;opacity:.75}
 @media (max-width: 720px){
@@ -157,6 +162,8 @@ export function createLadder({
   // The CursorBench rows are a labelled reference only. The chart starts empty and fills from the AA ladder.
   const baseCards = byScore(ladderCards());
   let cards = [];
+  /** Local models AA publishes no Intelligence Index for: listed beside the chart, never plotted. */
+  let unscoredLocal = [];
   let root = null;
   let served = [];
   // The chart markup last drawn. A repaint with the same markup is skipped, so the zoom and an open popup survive a refresh.
@@ -207,12 +214,16 @@ export function createLadder({
   let snapshotP = null;
   function loadSnapshot() {
     if (!snapshotP) {
-      snapshotP =
+      const bundledP =
         typeof fetch === "function"
           ? fetch("./ladder-snapshot.json")
               .then((r) => (r.ok ? r.json() : null))
               .catch(() => null)
           : Promise.resolve(null);
+      // The host refreshes its copy hourly, while the bundled copy changes only at a build, so draw whichever is newer.
+      snapshotP = Promise.all([bundledP, requestLiveLadderSnapshot()]).then(([bundled, live]) =>
+        pickLadderSnapshot(bundled, live),
+      );
     }
     return snapshotP;
   }
@@ -238,9 +249,14 @@ export function createLadder({
   }
 
   function setCards(list, isImage, catKey = "aa_coding_agent") {
+    // The AA-tested local list plots only the models AA publishes an Intelligence Index for; the rest are listed.
+    const localList = !isImage && catKey === "aa_local";
+    unscoredLocal = localList ? list.filter((c) => c.indexed === false) : [];
+    const plottable = localList ? list.filter((c) => c.indexed !== false) : list;
     // A card's band is read from its plotted cost, while local models stay in Free ($0 · Local).
-    const base = isImage ? list : list.map((c) => ({ ...c, band: c.band === "Free" ? "Free" : bandForCost(c.cost) }));
-    const extras = isImage ? [] : localChartCards(catKey);
+    const base = isImage ? plottable : plottable.map((c) => ({ ...c, band: c.band === "Free" ? "Free" : bandForCost(c.cost) }));
+    // The AA-only list is AA's own scores: the owner's Ollama models (with their routing scores) are not added to it.
+    const extras = isImage || AA_ONLY_CATEGORIES.has(catKey) ? [] : localChartCards(catKey);
     const seen = new Set(base.map((c) => String(c.name || "").toLowerCase()));
     const merged = [...base, ...extras.filter((e) => !seen.has(e.name.toLowerCase()))];
     cards = merged;
@@ -261,14 +277,7 @@ export function createLadder({
   }
 
   /** The bands for the category on screen: the image bands for image categories, the LLM bands (+ Free when local models exist) otherwise. */
-  const activeBands = () => {
-    const isImg = String(readJson(PREFS_KEY)?.category ?? "coding").startsWith("image_");
-    const base = bandDefsFor(isImg);
-    if (!isImg && cards.some((c) => c.band === "Free")) {
-      return [...base, { name: "Free", range: "$0 · Local", min: 0, max: 0.01 }];
-    }
-    return base;
-  };
+  const activeBands = () => legendBandsFor(cards, isImageCategory(readJson(PREFS_KEY)?.category ?? "coding"));
 
   function frontierByBand(plotted) {
     // Only bands that actually contain frontier models: if the frontier maxes out in Balanced, Expensive is omitted.
@@ -284,12 +293,18 @@ export function createLadder({
   }
 
   /** The cards with funding applied: unfunded ones dim, and the frontier is the funded models' own. */
+  /** Categories with no routing overlay: the AA-only list and the image lists (benchmarks, not the owner's routes). */
+  const unrouted = () => AA_ONLY_CATEGORIES.has(category) || isImageCategory(category);
+
   function fundedCards() {
+    // The AA-only and image lists are not the owner's routing: no card is funded or dimmed on them.
+    if (unrouted()) return cards.map((c) => ({ ...c, funded: null, fullFrontier: Boolean(c.frontier) }));
     return applyFunding(cards, getHostModels());
   }
 
   /** "routed" for a card that is funded (or, before the host reports, reachable now); otherwise "not-routed". */
   function stateOf(c) {
+    if (unrouted()) return "routed";
     if (c.funded === null || c.funded === undefined) {
       return accessOf(c, getLegs(), getPoolModels()).served ? "routed" : routeState(c, served);
     }
@@ -353,11 +368,15 @@ export function createLadder({
           ],
         ],
         [
+          "Local Models",
+          [["aa_local", "Local models (AA-tested)"]],
+        ],
+        [
           "Image Generators",
           [
             ["image_unrestricted", "Image Generator (Unrestricted)"],
             ["image_restricted", "Image Generator (Restricted / Safe)"],
-            ["image_local", "Image Generator (Local / ComfyUI)"],
+            ["image_local", "Local image generators (ComfyUI)"],
             ["image_all", "Image Generator (All Models)"],
           ],
         ],
@@ -406,8 +425,16 @@ export function createLadder({
     const fundedCount = view.filter((c) => c.funded === true).length;
     const notPlaced = hostOnlyLabels(cards, hosted);
     // Funding sits in the legend row, as chips like the other ladders' keys. The host's model names are never listed.
-    const fundingKeys =
-      view[0]?.funded === null
+    const aaOnly = AA_ONLY_CATEGORIES.has(category);
+    const isImg = isImageCategory(category);
+    const fundingKeys = unrouted()
+      ? aaOnly
+        ? `<span class="lkey">AA Intelligence Index: Artificial Analysis, read ${esc(dataDate || "—")}</span>` +
+          (unscoredLocal.length
+            ? `<span class="lkey">${unscoredLocal.length} with no AA Intelligence Index, not plotted</span>`
+            : "")
+        : ""
+      : view[0]?.funded === null
         ? `<span class="lkey">Waiting for your host's funded models</span>`
         : `<span class="lkey"><i class="lkey-unfunded"></i>Funded ${fundedCount} of ${view.length} (dimmed = not funded)</span>` +
           (notPlaced.length
@@ -442,14 +469,17 @@ export function createLadder({
           .trim();
         const showLabel = !labeledModels.has(baseName);
         if (showLabel) labeledModels.add(baseName);
-        const status =
-          c.funded === null
-            ? state === "routed"
-              ? "reachable now"
-              : "not reachable"
-            : c.funded
-              ? "funded"
-              : "not funded";
+        const status = aaOnly
+          ? "free, local"
+          : isImg
+            ? "benchmark score"
+            : c.funded === null
+              ? state === "routed"
+                ? "reachable now"
+                : "not reachable"
+              : c.funded
+                ? "funded"
+                : "not funded";
         const label = `${c.name}, score ${c.score}%, ${formatCost(c.cost)} per task, ${status}`;
         return (
           `<button type="button" class="lcard ${state}" data-i="${i}" aria-label="${esc(label)}" ` +
@@ -499,7 +529,34 @@ export function createLadder({
       .join("");
 
     // Right-side ranked ladder: all frontier models grouped by vertical tier band (higher bands omitted if frontier already maxed out).
-    const ladderHtml = frontierByBand(plotted)
+    // The AA-only list ranks every plotted model, best first, under one Free band. The other lists show each band's frontier.
+    const freeList = aaOnly || (isImg && isFreeOnly(plotted));
+    const rankedRows = freeList
+      ? `<h4 style="color:${BAND_COLOR.Free}"><i style="background:${BAND_COLOR.Free}"></i>Free ($0 · Local), best first</h4>` +
+        plotted
+          .map(
+            (c, i) =>
+              `<button type="button" class="lrow ${stateOf(c)}" data-i="${i}" style="--band:${BAND_COLOR.Free}">` +
+              `<span class="lrk">${i + 1}.</span>` +
+              `<span class="lnm">${esc(c.vendor)} · ${esc(c.name)}</span>` +
+              `<span class="lsc">${aaOnly ? `AA ${c.score}` : `${c.score}%`}</span></button>`,
+          )
+          .join("") +
+        (aaOnly && unscoredLocal.length
+          ? `<h4 class="lunscored">No AA Intelligence Index (not plotted)</h4>` +
+            unscoredLocal
+              .map(
+                (c) =>
+                  `<div class="lrow not-routed" style="--band:${BAND_COLOR.Free}"><span class="lrk">–</span>` +
+                  `<span class="lnm">${esc(c.vendor)} · ${esc(c.name)}</span>` +
+                  `<span class="lsc">${c.benchAvg ?? "—"}% bench avg</span></div>`,
+              )
+              .join("")
+          : "")
+      : null;
+    const ladderHtml =
+      rankedRows ??
+      (isImg ? topPerBand(plotted, bands, 4) : frontierByBand(plotted))
       .map(({ band: b, picks }) => {
         const rows = picks
           .map(({ c, idx }, r) => {
@@ -519,13 +576,17 @@ export function createLadder({
     return (
       headerHtml() +
       `<div class="llegend-bands">${bandLegend}</div>` +
-          `<div class="llegend">${companyLegend}<span class="lkey"><span class="lfront">◆</span> funded frontier</span>` +
-          `<span class="lkey"><i class="lkey-full"></i>all-model frontier</span>${fundingKeys}</div>` +
+          `<div class="llegend">${companyLegend}${
+            unrouted()
+              ? `<span class="lkey"><span class="lfront">◆</span> frontier</span>`
+              : `<span class="lkey"><span class="lfront">◆</span> funded frontier</span>` +
+                `<span class="lkey"><i class="lkey-full"></i>all-model frontier</span>`
+          }${fundingKeys}</div>` +
           `<div class="lbody"><div class="lchart" data-zoom><div class="zoomStage">${grid}<svg class="lfrontLine" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">` +
           `${modelLinesSvg}<polyline class="lfrontFull" points="${fullLine}"/><polyline class="lfrontPath" points="${line}"/></svg>${dots}</div>` +
-          `<span class="laxis-y">Score</span><span class="laxis-x">Cost per task (log)</span><div class="lpop" id="lPop" hidden></div></div>` +
-          `<aside class="llist" aria-label="Top 4 providers per tier band">${ladderHtml}</aside></div>` +
-          `<div class="ldetail" id="lDetail" aria-live="polite">Tap a dot for its details, or a row in the list. · ${esc(category[0].toUpperCase() + category.slice(1))}${dataDate ? ` (${esc(dataDate)})` : ""} · Source: LLMBenchmark.ai (CC BY 4.0)</div>`
+          `<span class="laxis-y">Score</span><span class="laxis-x">${freeList ? "Every model is free to run locally" : isImg ? "Cost per image (log)" : "Cost per task (log)"}</span><div class="lpop" id="lPop" hidden></div></div>` +
+          `<aside class="llist" aria-label="${freeList ? "Every local model, best first" : "Top 4 providers per tier band"}">${ladderHtml}</aside></div>` +
+          `<div class="ldetail" id="lDetail" aria-live="polite">Tap a dot for its details, or a row in the list. · ${esc(aaOnly ? "Local models (AA-tested)" : category[0].toUpperCase() + category.slice(1))}${dataDate ? ` (${esc(dataDate)})` : ""} · Source: LLMBenchmark.ai (CC BY 4.0)</div>`
     );
   }
 
@@ -1058,7 +1119,7 @@ export function createLadder({
           source === "cursorbench"
             ? buildCursorbenchCards(ds, baseCards)
             : buildCategoryCards(ds, source, { dataDate });
-        setCards(list, false);
+        setCards(list, false, source);
       } else {
         cards = [];
         chart = null;

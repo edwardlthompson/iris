@@ -53,10 +53,12 @@ describe("read-aloud on the Android app", () => {
     const onDone = vi.fn();
     expect(speakText("Hello there.", { onDone })).toBe(true);
     await flush();
+    // The call also carries the line's id, so the phone's "speechStarted" notice can find the line it belongs to.
     expect(speak).toHaveBeenCalledWith({
       text: "Hello there.",
       channel: "notification",
       voice: "en-us-x-a",
+      id: expect.any(String),
     });
     expect(onDone).toHaveBeenCalledTimes(1);
   });

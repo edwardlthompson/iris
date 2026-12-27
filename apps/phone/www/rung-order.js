@@ -36,6 +36,18 @@ export function rungOrder(rungs, { loopback = true } = {}) {
   return [...lan, ...tunnel, ...local];
 }
 
+/**
+ * How long one rung may take to answer before the walk moves on. A LAN host answers at once on the home network, so a LAN
+ * rung that is silent for a few seconds is out of reach (off the home network, every saved LAN address stays silent). A
+ * tunnel is slower to answer, so it keeps the longer wait. Dec 2026: at 8 s each, the dead LAN addresses delayed the tunnel.
+ */
+export const LAN_RUNG_WAIT_MS = 4000;
+export const TUNNEL_RUNG_WAIT_MS = 8000;
+
+export function rungTimeoutMs(rung) {
+  return isTunnelRung(rung) ? TUNNEL_RUNG_WAIT_MS : LAN_RUNG_WAIT_MS;
+}
+
 /** The label for the path a socket takes. */
 export function rungLabel(rung) {
   if (isLoopbackRung(rung)) return "adb";

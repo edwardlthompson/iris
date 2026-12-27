@@ -4,7 +4,7 @@
  */
 import { clock, esc } from "./live-feed-blocks.js";
 import { categoryOf } from "./live-filter.js";
-import { advanceReveal, isRevealing } from "./stream-reveal.js";
+import { advanceReveal, isRevealing, REVEAL_CPS } from "./stream-reveal.js";
 
 let items = [];
 /** The categories shown (their keys), or null for all of them. The Live view sets it from the saved choice. */
@@ -268,9 +268,10 @@ export function emptyMessage() {
 }
 
 /**
- * Moves the typing reveal of the visible thoughts and actions forward by `dtMs`. Returns true while any text is still to come.
+ * Moves the typing reveal of the visible thoughts and actions forward by `dtMs`, at `cps` characters a second. Returns true
+ * while any text is still to come.
  */
-export function advanceAgentReveal(dtMs) {
+export function advanceAgentReveal(dtMs, cps = REVEAL_CPS) {
   for (const it of items) {
     if (!isRevealKind(it)) continue;
     const text = revealText(it);
@@ -281,7 +282,7 @@ export function advanceAgentReveal(dtMs) {
       it.carry = 0;
       continue;
     }
-    const next = advanceReveal(it, text, dtMs);
+    const next = advanceReveal(it, text, dtMs, cps);
     it.shown = next.shown;
     it.pause = next.pause;
     it.carry = next.carry;

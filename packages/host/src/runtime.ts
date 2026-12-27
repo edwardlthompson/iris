@@ -10,7 +10,7 @@ import { startReleaseWatch } from "./release-runtime.js";
 import { createReleaseWatchSwitch } from "./release-watch-switch.js";
 import { onRepoIdle, repoTurnBusy } from "./repo-turns.js";
 import type { HostDaemon } from "./daemon.js";
-import { pairedTokens } from "./devices.js";
+import { pairedTokensByRecency } from "./devices.js";
 import { createRemoteAccess, type RemoteAccess } from "./remote-access.js";
 import { createGistPublisher } from "./tunnel-publish.js";
 import { startUiOtaServer } from "./ui-ota.js";
@@ -118,7 +118,7 @@ export async function startHostRuntime(
   // The secret gist that holds each paired phone's sealed tunnel address. Only the tunnel's address writes to it.
   const publisher = createGistPublisher({
     stateFile: join(home, "tunnel-gist.json"),
-    deviceTokens: () => pairedTokens(),
+    deviceTokens: () => pairedTokensByRecency(),
   });
   // Remote access is an opt-in Cloudflare quick tunnel to this port. It is off unless the saved choice says on.
   const remoteAccess = createRemoteAccess({

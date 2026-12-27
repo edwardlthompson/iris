@@ -25,7 +25,7 @@
     </script>
     <link rel="stylesheet" href="./css/themes.css?v=85" />
     <link rel="stylesheet" href="./css/remote-a.css?v=87" />
-    <link rel="stylesheet" href="./css/remote-b.css?v=89" />
+    <link rel="stylesheet" href="./css/remote-b.css?v=90" />
     <link rel="stylesheet" href="./css/live-feed.css?v=84" />
     <link rel="stylesheet" href="./css/iris-gate.css" />
     <link rel="stylesheet" href="./css/bots-tab.css" />
@@ -343,11 +343,21 @@
           <p class="csmHint">Warns or blocks turns exceeding this cost. Works with monthly budget in Costs sheet.</p>
         </div>
         <div class="csmSection">
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
-            <span class="csmLabel" style="margin:0">Coding Skills</span>
-            <button type="button" id="addCodingSkillBtn" class="iconTitleBtn" style="font-size:11px;padding:3px 8px">+ Add Skill</button>
+          <div class="csmSkillsHead">
+            <button
+              type="button"
+              id="codingSkillsToggle"
+              class="csmSkillsToggle"
+              aria-expanded="false"
+              aria-controls="chatSkillsList"
+            >
+              <span class="csmSkillsChevron" aria-hidden="true">▸</span>
+              <span class="csmLabel">Coding Skills</span>
+              <span id="codingSkillsCount" class="csmSkillsCount"></span>
+            </button>
+            <button type="button" id="addCodingSkillBtn" class="iconTitleBtn csmSkillsAddBtn">+ Add Skill</button>
           </div>
-          <div id="chatSkillsList" style="display:flex;flex-wrap:wrap;gap:6px;max-height:110px;overflow-y:auto"></div>
+          <div id="chatSkillsList" hidden></div>
         </div>
         <div class="csmSection">
           <button type="button" id="csmClose" class="csmCloseBtn">Close</button>
@@ -399,6 +409,6 @@
     </div>
 
     <script type="module" src="./shell.js?v=85"></script>
-    <script type="module" src="./boot.js?v=93"></script>
+    <script type="module" src="./boot.js?v=94"></script>
   </body>
 </html>

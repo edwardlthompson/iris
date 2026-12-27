@@ -7,6 +7,7 @@ import { closeSheet, openSheet } from "./shell.js";
 import { staleLabel, staleTooltip } from "./usage-stale.js";
 import { historySheetHtml } from "./history-handoff.js";
 import { repoMenuHtml, repoSwitcherHtml, toggleFavoriteRepo } from "./repo-switcher.js";
+import { hiddenLegIdsFromStorage, installCancelHtml, installFinishedView, legsListHtml } from "./legs-list-model.js";
 import {
   PROGRAM_SORT_OPTIONS,
   loadProgramSort,
@@ -102,29 +103,45 @@ export function autoModelForPreset(preset, lastAuto, _activeLeg, models) {
 
 let localSortCol = "aa";
 let localSortDir = "desc";
-
-function sortLocalModels(models, col, dir) {
-  const mul = dir === "asc" ? 1 : -1;
-  const rankStatus = (m) => (m.installed ? 2 : m.feasible ? 1 : 0);
-  return [...models].sort((a, b) => {
-    if (col === "model") return mul * String(a.label || "").localeCompare(String(b.label || ""));
-    if (col === "aa") {
-      const av = a.aaScore ?? -1;
-      const bv = b.aaScore ?? -1;
-      if (av !== bv) return mul * (av - bv);
-      return mul * ((a.backrestScore ?? 0) - (b.backrestScore ?? 0));
-    }
-    if (col === "est") return mul * ((a.backrestScore ?? 0) - (b.backrestScore ?? 0));
-    if (col === "vram") return mul * ((a.vramGb ?? 0) - (b.vramGb ?? 0));
-    if (col === "disk") return mul * ((a.diskGb ?? 0) - (b.diskGb ?? 0));
-    if (col === "status") return mul * (rankStatus(a) - rankStatus(b));
-    return 0;
-  });
+// The Hide too big toggle beside the sort chips. Off shows every local model, on hides the ones too big for this PC.
+let localHideTooBig = false;
+// The Disable no AA score toggle: a local model with no AA score cannot be installed while it is on.
+let localNoScoreOff = false;
+// The Collapse idle toggle: legs and local models that are neither connected nor installed fold into one line.
+let localCollapseIdle = false;
+// The Show control on that line: on, the folded legs and local models are listed again.
+let localShowIdle = false;
+// The legs the owner hid. A hidden leg is disconnected in Iris, so routing skips it, and it leaves the list until Show hidden legs.
+const HIDDEN_LEGS_KEY = "iris.hiddenLegs";
+let hiddenLegIds = loadHiddenLegIds();
+let localShowHidden = false;
+function loadHiddenLegIds() {
+  try {
+    return hiddenLegIdsFromStorage(localStorage.getItem(HIDDEN_LEGS_KEY));
+  } catch {
+    return [];
+  }
+}
+function saveHiddenLegIds() {
+  try {
+    localStorage.setItem(HIDDEN_LEGS_KEY, JSON.stringify(hiddenLegIds));
+  } catch {
+    /* storage is off: the hidden list lasts until the page reloads */
+  }
 }
 
 export function showLegsSheet(
   legs,
-  { activeLeg, preset = "auto", localModels = [], onAdd, onInstallLocal, onUninstallLocal } = {},
+  {
+    activeLeg,
+    preset = "auto",
+    localModels = [],
+    onAdd,
+    onInstallLocal,
+    onUninstallLocal,
+    onDisconnect,
+    onConnect,
+  } = {},
 ) {
   const sheetBefore = document.getElementById("sheet");
   const prevScroll =
@@ -132,83 +149,44 @@ export function showLegsSheet(
       ? sheetBefore.scrollTop
       : 0;
   const autoMode = preset !== "manual";
-  const rows = sortAlpha(legs || [], (l) => l.label || l.id)
-    .map((l) => {
-      const on = l.connected || l.enabled;
-      const isCur = on && (autoMode || l.id === activeLeg);
-      const sub = on
-        ? l.model
-          ? `${isCur ? (autoMode ? "Active (Auto)" : "Active") : "Connected"} · ${l.model}`
-          : isCur ? (autoMode ? "Active (Auto)" : "Active") : "Connected"
-        : l.authLost
-          ? l.setup || "Authorization lost · tap Reauthorize"
-          : l.setup || "Not connected";
-      const tag = on
-        ? isCur
-          ? '<span class="tag">Active ✓</span>'
-          : ""
-        : `<span class="tag bad">${l.authLost ? "Reauthorize" : "Reconnect"}</span>`;
-      return `<button type="button" class="opt${isCur ? " cur" : ""}" data-leg="${esc(l.id)}"><span class="dot${on ? " ok" : " bad"}"></span><span class="lbl">${esc(l.label || l.id)}<span class="sub">${esc(sub)}</span></span>${tag}</button>`;
-    })
-    .join("");
-  const arrow = (col) =>
-    localSortCol === col ? (localSortDir === "asc" ? " ▲" : " ▼") : "";
-  const thStyle =
-    "text-align:left;padding:6px 8px;font-size:11px;font-weight:700;cursor:pointer;user-select:none;border-bottom:1px solid rgba(148,163,184,.28);white-space:nowrap;background:rgba(15,23,42,.55);color:#cbd5e1";
-  const tdStyle =
-    "padding:7px 8px;font-size:12px;border-bottom:1px solid rgba(148,163,184,.12);vertical-align:middle";
-  const sortedLocals = sortLocalModels(localModels, localSortCol, localSortDir);
-  const localHtml = sortedLocals.length
-    ? `<div class="uxSectionHead">Local LLMs (Click Column Headers to Sort)</div>` +
-      `<div id="localModelProg" class="hint" hidden></div>` +
-      `<div style="overflow-x:auto;border:1px solid rgba(148,163,184,.22);border-radius:10px;margin-top:6px">` +
-      `<table style="width:100%;border-collapse:collapse">` +
-      `<thead><tr>` +
-      `<th style="${thStyle}" data-local-sort="model">Model${arrow("model")}</th>` +
-      `<th style="${thStyle}" data-local-sort="aa">AA${arrow("aa")}</th>` +
-      `<th style="${thStyle}" data-local-sort="est">Est${arrow("est")}</th>` +
-      `<th style="${thStyle}" data-local-sort="vram">VRAM${arrow("vram")}</th>` +
-      `<th style="${thStyle}" data-local-sort="disk">Disk${arrow("disk")}</th>` +
-      `<th style="${thStyle}" data-local-sort="status">Action${arrow("status")}</th>` +
-      `</tr></thead><tbody>` +
-      sortedLocals
-        .map((m) => {
-          const redBadge = m.uncensored
-            ? ` <span class="tag bad" style="font-size:10px;padding:1px 5px;color:#f87171;border-color:rgba(248,113,113,.6);background:rgba(248,113,113,.12)">${esc(m.uncensored)}</span>`
-            : "";
-          const srcBadge =
-            m.source === "huggingface"
-              ? ` <span class="tag" style="font-size:10px;padding:1px 5px">HF GGUF</span>`
-              : "";
-          const bestBadge = m.isBestFallback
-            ? ` <span class="tag" style="font-size:10px;padding:1px 5px">Best Fallback</span>`
-            : "";
-          const actionCell = m.installed
-            ? `<span class="tag" style="color:#4ade80;border-color:rgba(74,222,128,.45);margin-right:4px">Installed ✓</span>` +
-              `<button type="button" class="opt uxInlineBtn" data-uninstall-local="${esc(m.id)}">Uninstall</button>`
-            : m.feasible
-              ? `<button type="button" class="opt uxInlineBtn" data-install-local="${esc(m.id)}">Install</button>`
-              : `<span class="tag bad">Too big</span>`;
-          return (
-            `<tr>` +
-            `<td style="${tdStyle}">${m.installed ? '<span class="dot ok" style="display:inline-block;margin-right:5px"></span>' : ""}<b>${esc(m.label)}</b>${redBadge}${srcBadge}${bestBadge}</td>` +
-            `<td style="${tdStyle};font-weight:700;white-space:nowrap">${m.aaScore != null ? esc(m.aaScore) : "—"}</td>` +
-            `<td style="${tdStyle};white-space:nowrap">${esc(m.backrestScore)}</td>` +
-            `<td style="${tdStyle};white-space:nowrap">${esc(m.vramGb)} GB</td>` +
-            `<td style="${tdStyle};white-space:nowrap">${m.diskGb != null ? `${esc(m.diskGb)} GB` : "—"}</td>` +
-            `<td style="${tdStyle};white-space:nowrap">${actionCell}</td>` +
-            `</tr>`
-          );
-        })
-        .join("") +
-      `</tbody></table></div>`
-    : "";
-  openSheet(`<h3>Legs</h3>${rows || "<p class='hint'>No legs</p>"}${localHtml}${closeButtonHtml()}`);
+  // One list: every leg, then the local models, each row built by legs-list-model.js.
+  const listHtml = legsListHtml({
+    legs,
+    localModels,
+    autoMode,
+    activeLeg,
+    localSortCol,
+    localSortDir,
+    hideTooBig: localHideTooBig,
+    noScoreOff: localNoScoreOff,
+    collapseIdle: localCollapseIdle,
+    showIdle: localShowIdle,
+    hiddenLegIds,
+    showHidden: localShowHidden,
+  });
+  openSheet(`<h3>Legs</h3>${listHtml}${closeButtonHtml()}`);
   if (prevScroll > 0) {
     const s = document.getElementById("sheet");
     if (s) s.scrollTop = prevScroll;
   }
   bindSheet("data-leg", onAdd);
+  // These controls keep the sheet open, so they are bound here rather than through bindSheet, which closes it.
+  const sheetEl = document.getElementById("sheet");
+  sheetEl?.querySelectorAll("[data-leg-disconnect]").forEach((b) =>
+    b.addEventListener("click", () => {
+      // Two taps, like removing a local model: the first arms the button, the second disconnects.
+      if (b.dataset.armed !== "1") {
+        b.dataset.armed = "1";
+        b.classList.add("armed");
+        b.textContent = "Tap again";
+        return;
+      }
+      onDisconnect?.(b.getAttribute("data-leg-disconnect"));
+    }),
+  );
+  sheetEl?.querySelectorAll("[data-leg-connect]").forEach((b) =>
+    b.addEventListener("click", () => onConnect?.(b.getAttribute("data-leg-connect"))),
+  );
   document.getElementById("sheet")?.querySelectorAll("[data-local-sort]").forEach((th) =>
     th.addEventListener("click", () => {
       const col = th.getAttribute("data-local-sort");
@@ -218,7 +196,94 @@ export function showLegsSheet(
         localSortCol = col;
         localSortDir = "desc";
       }
-      showLegsSheet(legs, { activeLeg, preset, localModels, onAdd, onInstallLocal, onUninstallLocal });
+      showLegsSheet(legs, {
+        activeLeg,
+        preset,
+        localModels,
+        onAdd,
+        onInstallLocal,
+        onUninstallLocal,
+        onDisconnect,
+        onConnect,
+      });
+    }),
+  );
+  const rerenderLegs = () =>
+    showLegsSheet(legs, { activeLeg, preset, localModels, onAdd, onInstallLocal, onUninstallLocal, onDisconnect, onConnect });
+  // Hide disconnects the leg in Iris, so routing skips it, then takes it off the list. Restore only lifts the hide.
+  document.getElementById("sheet")?.querySelectorAll("[data-leg-hide]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const id = b.getAttribute("data-leg-hide");
+      if (!id) return;
+      hiddenLegIds = [...new Set([...hiddenLegIds, id])];
+      saveHiddenLegIds();
+      onDisconnect?.(id);
+      rerenderLegs();
+    }),
+  );
+  document.getElementById("sheet")?.querySelectorAll("[data-leg-restore]").forEach((b) =>
+    b.addEventListener("click", () => {
+      hiddenLegIds = hiddenLegIds.filter((id) => id !== b.getAttribute("data-leg-restore"));
+      saveHiddenLegIds();
+      rerenderLegs();
+    }),
+  );
+  document.getElementById("sheet")?.querySelectorAll("[data-show-hidden]").forEach((b) =>
+    b.addEventListener("click", () => {
+      localShowHidden = !localShowHidden;
+      rerenderLegs();
+    }),
+  );
+  document.getElementById("sheet")?.querySelectorAll("[data-no-score-off]").forEach((b) =>
+    b.addEventListener("click", () => {
+      localNoScoreOff = !localNoScoreOff;
+      showLegsSheet(legs, {
+        activeLeg,
+        preset,
+        localModels,
+        onAdd,
+        onInstallLocal,
+        onUninstallLocal,
+        onDisconnect,
+        onConnect,
+      });
+    }),
+  );
+  document.getElementById("sheet")?.querySelectorAll("[data-idle-show]").forEach((b) =>
+    b.addEventListener("click", () => {
+      localShowIdle = !localShowIdle;
+      rerenderLegs();
+    }),
+  );
+  document.getElementById("sheet")?.querySelectorAll("[data-collapse-idle]").forEach((b) =>
+    b.addEventListener("click", () => {
+      localCollapseIdle = !localCollapseIdle;
+      localShowIdle = false;
+      showLegsSheet(legs, {
+        activeLeg,
+        preset,
+        localModels,
+        onAdd,
+        onInstallLocal,
+        onUninstallLocal,
+        onDisconnect,
+        onConnect,
+      });
+    }),
+  );
+  document.getElementById("sheet")?.querySelectorAll("[data-hide-too-big]").forEach((b) =>
+    b.addEventListener("click", () => {
+      localHideTooBig = !localHideTooBig;
+      showLegsSheet(legs, {
+        activeLeg,
+        preset,
+        localModels,
+        onAdd,
+        onInstallLocal,
+        onUninstallLocal,
+        onDisconnect,
+        onConnect,
+      });
     }),
   );
   document.getElementById("sheet")?.querySelectorAll("[data-install-local]").forEach((b) =>
@@ -229,7 +294,8 @@ export function showLegsSheet(
     b.addEventListener("click", () => {
       if (b.dataset.armed !== "1") {
         b.dataset.armed = "1";
-        b.textContent = "Tap again to remove";
+        b.classList.add("armed");
+        b.textContent = "Tap again";
         return;
       }
       b.disabled = true;
@@ -240,11 +306,11 @@ export function showLegsSheet(
 }
 
 /** Dedicated centered modal pop-up with visible progress bars, elapsed timer, and verbose live log. */
-export function showLocalInstallModal(modelId) {
+export function showLocalInstallModal(modelId, { onCancel } = {}) {
   openSheet(
     `<div style="max-width:540px;margin:24px auto;padding:20px;border-radius:14px;background:var(--panel,#0f172a);border:1px solid rgba(56,189,248,.4);box-shadow:0 20px 50px rgba(0,0,0,.6)">` +
       `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px">` +
-      `<h3 style="margin:0;display:flex;align-items:center;gap:8px"><span class="runDot"></span>Installing ${esc(modelId)}</h3>` +
+      `<h3 style="margin:0;display:flex;align-items:center;gap:8px"><span id="installDot" class="runDot"></span><span id="installTitle" data-model="${esc(modelId)}">Installing ${esc(modelId)}</span></h3>` +
       `<span id="installElapsed" style="font-size:12px;opacity:.75;font-variant-numeric:tabular-nums">0s</span>` +
       `</div>` +
       `<div style="margin-bottom:14px">` +
@@ -259,13 +325,20 @@ export function showLocalInstallModal(modelId) {
       `</div>` +
       `<div style="font-size:11px;text-transform:uppercase;letter-spacing:.05em;opacity:.7;margin-bottom:4px">Live Install Log</div>` +
       `<pre id="installLog" style="height:170px;overflow-y:auto;background:rgba(2,6,23,.9);border:1px solid rgba(148,163,184,.28);border-radius:8px;padding:10px;font-size:11px;line-height:1.45;color:#cbd5e1;margin:0 0 12px;white-space:pre-wrap">[start] Preparing local install for ${esc(modelId)}…</pre>` +
-      `${closeButtonHtml()}` +
+      `${installCancelHtml(modelId)}${closeButtonHtml()}` +
       `</div>`,
   );
+  // Cancel stops this model's pull on the host. The host reports the result back as an install message.
+  document.querySelector("[data-cancel-install]")?.addEventListener("click", (ev) => {
+    const b = ev.currentTarget;
+    b.disabled = true;
+    b.textContent = "Cancelling…";
+    onCancel?.(modelId);
+  });
   const startedAt = Date.now();
   const timer = setInterval(() => {
     const el = document.getElementById("installElapsed");
-    if (!el || !document.getElementById("installLog")) {
+    if (!el || !document.getElementById("installLog") || el.dataset.done) {
       clearInterval(timer);
       return;
     }
@@ -273,7 +346,34 @@ export function showLocalInstallModal(modelId) {
   }, 1000);
 }
 
-const LEG_WIZARDS = {
+/**
+ * Applies the host's answer to the install window if it is still open: the title, the model bar, the status and log,
+ * the elapsed timer, and the Cancel button, which goes away for good. The window stays open until the owner closes it.
+ */
+export function finishLocalInstallModal(msg) {
+  const log = document.getElementById("installLog");
+  if (!log) return;
+  const view = installFinishedView(msg);
+  document.getElementById("installDot")?.remove();
+  const title = document.getElementById("installTitle");
+  if (title) title.textContent = `${view.headline} ${title.dataset.model || ""}`.trim();
+  if (view.barPct != null) {
+    const fill = document.getElementById("mdlFill");
+    const pct = document.getElementById("mdlPct");
+    if (fill) fill.style.width = `${view.barPct}%`;
+    if (pct) pct.textContent = `${view.barPct}%`;
+  }
+  const status = document.getElementById("mdlStatus");
+  if (status) status.textContent = view.status;
+  const ts = new Date().toLocaleTimeString([], { hour12: false });
+  log.textContent += `\n[${ts}] ${view.headline}: ${view.status}`;
+  log.scrollTop = log.scrollHeight;
+  document.querySelector("[data-cancel-install]")?.remove();
+  const elapsed = document.getElementById("installElapsed");
+  if (elapsed && view.stopTimer) elapsed.dataset.done = "1";
+}
+
+export const LEG_WIZARDS = {
   venice: {
     title: "Venice + LiteLLM + OpenCode (Recommended)",
     desc: "One credit pool for Claude, Gemini, Grok, DeepSeek, Qwen, GLM, Kimi, and MiniMax M3/M4 — 0% gateway fee and real usage tracking.",
@@ -370,6 +470,46 @@ const LEG_WIZARDS = {
     links: [["xAI Console", "https://console.x.ai"]],
     envVar: "XAI_API_KEY",
     commands: [["Check Grok Build", "grok --version"]],
+  },
+  kiro: {
+    title: "Kiro CLI",
+    desc: "Kiro's headless agent over ACP. Sign in with kiro-cli login, or paste a Kiro API key.",
+    links: [["Kiro CLI docs", "https://kiro.dev/docs/cli/"]],
+    envVar: "KIRO_API_KEY",
+    commands: [
+      ["Install Kiro CLI (Windows)", "irm 'https://cli.kiro.dev/install.ps1' | iex"],
+      ["Install Kiro CLI (macOS or Linux)", "curl -fsSL https://cli.kiro.dev/install | bash"],
+      ["Sign in", "kiro-cli login"],
+    ],
+  },
+  fx: {
+    title: "fx",
+    desc: "fx's headless agent over ACP, on its own backends. fx has no Windows installer, so install it on macOS or Linux.",
+    links: [["fx", "https://fx.sh"]],
+    commands: [
+      ["Install fx (macOS or Linux)", "curl -fsSL https://fx.sh/setup.sh | bash"],
+      ["Sign in", "fx login"],
+    ],
+  },
+  copilot: {
+    title: "GitHub Copilot CLI",
+    desc: "Copilot's headless agent over ACP. Sign in with copilot login, or paste a GitHub token that has Copilot access.",
+    links: [["Copilot CLI sign-in", "https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli"]],
+    envVar: "COPILOT_GITHUB_TOKEN",
+    commands: [
+      ["Install Copilot CLI", "npm install -g @github/copilot"],
+      ["Sign in", "copilot login"],
+    ],
+  },
+  pi: {
+    title: "Pi",
+    desc: "Pi's coding agent, run through the pi-acp adapter. Sign in inside Pi with /login. Needs Node.js 22.19 or newer.",
+    links: [["Pi", "https://pi.dev"]],
+    commands: [
+      ["Install Pi", "npm install -g --ignore-scripts @earendil-works/pi-coding-agent"],
+      ["Install the pi-acp adapter", "npm install -g pi-acp@0.0.36"],
+      ["Sign in", "pi, then /login"],
+    ],
   },
 };
 
@@ -749,7 +889,7 @@ export function showModelSheet(
   const legTabs = [
     ["all", `All (${ranked.length})`],
     ["antigravity", "Antigravity"],
-    ["cursor", "Grok Build"],
+    ["cursor", "Cursor"],
     ["claude", "Claude"],
   ].map(([k, lbl]) => {
     const cnt = k === "all" ? ranked.length : ranked.filter((m) => m.leg === k).length;

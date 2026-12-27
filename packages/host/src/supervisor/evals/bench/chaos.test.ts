@@ -15,8 +15,8 @@ describe("Phase 2 chaos, retry, cancellation, and cost telemetry drills", () => 
       inputTokens: 10_000,
       outputTokens: 2_000,
     });
-    // 10k * $2.50/M + 2k * $10/M = $0.025 + $0.020 = $0.045
-    expect(sonnetCost).toBeCloseTo(0.045, 4);
+    // Claude Sonnet 5.5 lists $2/M input and $10/M output (provider-prices.ts), so 10k * $2/M + 2k * $10/M = $0.04.
+    expect(sonnetCost).toBeCloseTo(0.04, 4);
     const cachedCost = estimateTurnCostUsd({
       model: "pool:venice/claude-sonnet-5-5",
       inputTokens: 10_000,

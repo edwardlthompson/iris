@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { createServer, type Server } from "node:http";
+import { createServer, type Server, type ServerResponse } from "node:http";
 import { extname, join, normalize, resolve } from "node:path";
 import { Worker } from "node:worker_threads";
+import { irisHome } from "./iris-home.js";
 
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -74,6 +75,23 @@ export function buildUiBundle(wwwDir: string): {
 }
 
 /**
+ * Answers /pair-code.json with the live pairing record the host writes on start (~/.iris/pair-code.json under
+ * irisHome, rule R-05). The phone page reads it from its own origin to auto-pair. This server binds 127.0.0.1 only.
+ */
+function servePairCode(resHttp: ServerResponse, path = join(irisHome(), "pair-code.json")): void {
+  let body: string;
+  try {
+    body = readFileSync(path, "utf8");
+  } catch {
+    resHttp.writeHead(404);
+    resHttp.end("Not found");
+    return;
+  }
+  resHttp.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+  resHttp.end(body);
+}
+
+/**
  * Starts the live phone/desktop UI HTTP server on port 8787 (if free) so Desktop (Tauri) and
  * USB-reversed Android load the latest www/ files without rebuilding native installers.
  */
@@ -113,6 +131,10 @@ export function startUiOtaServer(
           );
           return;
         }
+        if (rawUrl === "/pair-code.json") {
+          servePairCode(resHttp);
+          return;
+        }
         if (rawUrl === "/ui-manifest.json") {
           const m = computeUiManifest(wwwDir);
           resHttp.writeHead(200, {
@@ -144,7 +166,7 @@ export function startUiOtaServer(
       const { existsSync, readdirSync, readFileSync, statSync } = require("node:fs");
       const { createServer } = require("node:http");
       const { extname, join, normalize } = require("node:path");
-      const { port, wwwDir, mimeMap } = workerData;
+      const { port, wwwDir, mimeMap, pairCodePath } = workerData;
       const cache = new Map();
       const server = createServer((req, resHttp) => {
         const rawUrl = (req.url || "/").split("?")[0] || "/";
@@ -165,6 +187,14 @@ export function startUiOtaServer(
                 '<button onclick="navigator.clipboard?.writeText(document.getElementById(&quot;c&quot;).textContent||&quot;&quot;)">Copy Code</button>') +
             '</body>',
           );
+          return;
+        }
+        if (rawUrl === "/pair-code.json") {
+          let pairBody = null;
+          try { pairBody = readFileSync(pairCodePath, "utf8"); } catch (e) { pairBody = null; }
+          if (pairBody === null) { resHttp.writeHead(404); resHttp.end("Not found"); return; }
+          resHttp.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+          resHttp.end(pairBody);
           return;
         }
         if (rawUrl === "/ui-manifest.json") {
@@ -224,7 +254,7 @@ export function startUiOtaServer(
     `;
     const worker = new Worker(workerCode, {
       eval: true,
-      workerData: { port, wwwDir, mimeMap: MIME },
+      workerData: { port, wwwDir, mimeMap: MIME, pairCodePath: join(irisHome(), "pair-code.json") },
     });
     worker.unref();
     worker.once("message", (m: { ok?: boolean }) =>

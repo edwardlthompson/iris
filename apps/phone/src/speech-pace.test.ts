@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { catchUpRate, SKIP_AHEAD_LINE, trimBacklog } from "../www/speech-pace.js";
+import {
+  catchUpRate,
+  DEVICE_MS_PER_CHAR,
+  deviceRate,
+  displayMs,
+  SKIP_AHEAD_LINE,
+  trimBacklog,
+} from "../www/speech-pace.js";
+import { KEEP_UP_CPS } from "../www/stream-reveal.js";
 import { createSpeechQueue, speakText, stopSpeaking } from "../www/bot-voice.js";
 import { speechPanelHtml } from "../www/live-speech.js";
 import { readTtsSettings } from "../www/tts-voices.js";
@@ -37,16 +45,16 @@ describe("speech-pace (#110)", () => {
     expect(trimmed.at(-1)).toBe(longLines.at(-1));
   });
 
-  it("renders the Keep up with text toggle (default off) on both desktop and Android native speech panels", () => {
+  it("renders the reading speed choice (Normal speed, or Keep up at 32 characters a second) while read aloud is on, on desktop and Android", () => {
     const settings = readTtsSettings();
     const webOff = speechPanelHtml({ on: true, catchUp: false, settings, native: false });
-    expect(webOff).toContain("data-le-tts-catchup");
-    expect(webOff).toContain("Keep up with text");
-    expect(webOff).toContain("Speeds the voice up to stay near the text. It may sound rushed.");
-    expect(webOff).not.toMatch(/data-le-tts-catchup\s+checked/);
+    expect(webOff).toContain('value="normal" data-le-tts-pace checked');
+    expect(webOff).toContain('value="keepup" data-le-tts-pace>');
+    expect(webOff).toContain("Keep up · 32 characters a second");
+    expect(webOff).toContain("It may sound rushed.");
 
     const nativeOn = speechPanelHtml({ on: true, catchUp: true, settings, native: true });
-    expect(nativeOn).toContain("data-le-tts-catchup checked");
+    expect(nativeOn).toContain('value="keepup" data-le-tts-pace checked');
   });
 
   it("honors speech rate across browser speechSynthesis, Android native plugin, and neural speech", async () => {
@@ -125,7 +133,10 @@ describe("speech-pace (#110)", () => {
 
     speakText("Neural line with catch-up.", { rate: 2.2 });
     await new Promise((r) => setTimeout(r, 10));
-    expect(postedBodies[0]?.speed).toBe(2.2);
+    // The server speeds speech up to 1.5x only (voice_server.py clamps it), so the first request asks for 1.5 and the
+    // rest of 2.2 is played on the audio element. Before, the request asked for 2.2, the server clamped it, and the
+    // line played at 1.5x while keep-up expected 2.2x.
+    expect(postedBodies[0]?.speed).toBe(1.5);
     expect(postedBodies[1]?.speed).toBeUndefined();
     expect(observedPlaybackRate).toBe(2.2);
   });
@@ -150,13 +161,15 @@ describe("speech-pace (#110)", () => {
 
     let enabled = true;
     const q = createSpeechQueue({ catchUp: () => enabled });
-    q.add("First line starts immediately while queue is empty.");
+    const first = "First line starts immediately while queue is empty.";
+    q.add(first);
     q.add("x".repeat(300));
-    expect(queueRates[0]).toBe(1.0);
-    // Add another 300 chars before finishing first line -> 300 chars still waiting when second starts -> 2.0x
+    // Keep up reads each line at 32 characters a second, whatever is waiting: the first line takes its keep-up time.
+    expect(queueRates[0]).toBeCloseTo(deviceRate(first.length, displayMs(first, KEEP_UP_CPS), DEVICE_MS_PER_CHAR), 2);
+    // Add another 300 chars before finishing the first line: two lines wait, and the backlog no longer raises the rate.
     q.add("y".repeat(300));
     queuePending.shift()?.();
-    expect(queueRates[1]).toBe(2.0);
+    expect(queueRates[1]).toBeCloseTo(deviceRate(300, displayMs("x".repeat(300), KEEP_UP_CPS), DEVICE_MS_PER_CHAR), 2);
 
     // Disable catchUp -> rate returns to 1.0x
     enabled = false;

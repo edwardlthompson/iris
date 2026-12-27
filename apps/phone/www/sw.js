@@ -1,5 +1,5 @@
 /** Shell cache plus notification taps that open the approval sheet. */
-const CACHE = "iris-shell-v344";
+const CACHE = "iris-shell-v371";
 const ASSETS = [
   "./",
   "./index.html",
@@ -10,6 +10,7 @@ const ASSETS = [
   "./error-report.js",
   "./error-report-ui.js",
   "./boot.js",
+  "./voice-reply-route.js",
   "./feed-tab.js",
   "./feed-row.js",
   "./ledger-panel.js",
@@ -22,10 +23,13 @@ const ASSETS = [
   "./turn-options.js",
   "./speech-pace.js",
   "./chat-new-line.js",
+  "./chat-limits-model.js",
   "./chat-unseen.js",
   "./chart-zoom-math.js",
   "./chart-zoom.js",
+  "./commit-receipt-model.js",
   "./cost-breakdown-html.js",
+  "./table-sort.js",
   "./back-nav.js",
   "./model-picker.js",
   "./live-ui.js",
@@ -65,6 +69,7 @@ const ASSETS = [
   "./bot-memory-model.js",
   "./bot-secrets-model.js",
   "./profile-sheet.js",
+  "./profile-summary.js",
   "./arena-ui.js",
   "./arena-model.js",
   "./command-palette.js",
@@ -135,14 +140,20 @@ const ASSETS = [
   "./native-link.js",
   "./rung-walk.js",
   "./rung-order.js",
+  "./keepalive.js",
+  "./persist-storage.js",
   "./haptics.js",
   "./voice.js",
   "./voice-ui.js",
   "./voice-desktop.js",
   "./agent-stream.js",
   "./stream-reveal.js",
+  "./reveal-gate.js",
   "./ag-dial.js",
   "./tools-ui.js",
+  "./leg-disconnect-model.js",
+  "./legs-list-model.js",
+  "./legs-idle-model.js",
   "./usage-stale.js",
   "./notify-text.js",
   "./queue-store.js",
@@ -152,8 +163,13 @@ const ASSETS = [
   "./image-ladder-data.js",
   "./ladder-model.js",
   "./ladder-build.js",
+  "./local-builds.js",
+  "./local-builds-model.js",
+  "./ladder-side-list.js",
   "./ladder-dot-popup.js",
   "./ladder-view.js",
+  "./ladder-live.js",
+  "./ladder-snapshot-pick.js",
   "./ladder-plan-model.js",
   "./ladder-plan-view.js",
   "./ladder-routing-chart.js",
@@ -231,22 +247,28 @@ self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
   const path = new URL(req.url).pathname;
-  if (/\.(js|css|html)$/.test(path)) {
-    event.respondWith(
-      fetch(req, { cache: "no-cache" }).catch(() =>
-        caches.match(req, { ignoreSearch: true }).then((hit) => hit || (req.mode === "navigate" ? caches.match("./index.html") : Response.error())),
-      ),
-    );
+  // Scripts, styles, JSON and the page's own files go straight to the browser, which revalidates them with the
+  // server's no-cache and ETag headers. Answering them here made every code request depend on this worker's own
+  // network path; in the built-in browser that path failed, so the page never ran its code and could not pair.
+  // The pairing record (/pair-code.json) must never come from a cache, or a stale code would stop auto-pairing.
+  // OpenUI assets and page navigations keep offline Cache Storage fallback (S87-A3).
+  if (
+    req.mode !== "navigate" &&
+    /\.(js|css|html|json)$/.test(path) &&
+    !/\/(?:vendor\/openui\/|openui-(?:island|actions)\.js$)/.test(path)
+  ) {
     return;
   }
   event.respondWith(
-    fetch(req)
+    fetch(req, { cache: "no-cache" })
       .then((res) => {
         const copy = res.clone();
         caches.open(CACHE).then((cache) => cache.put(req, copy)).catch(() => {});
         return res;
       })
-      .catch(() => caches.match(req)),
+      .catch(() =>
+        caches.match(req, { ignoreSearch: true }).then((hit) => hit || (req.mode === "navigate" ? caches.match("./index.html") : Response.error())),
+      ),
   );
 });
 

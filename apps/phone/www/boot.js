@@ -1,8 +1,17 @@
 import { exportFileName, installExportNames } from "./export-file-name.js";
+import {
+  applyChatLimitsDom,
+  CHAT_TURN_CAP_KEY,
+  normalizeChatTurnCap,
+  normalizePerTurnBudget,
+  PER_TURN_BUDGET_KEY,
+} from "./chat-limits-model.js";
+import { legChangeMessage, legChangeNote } from "./leg-disconnect-model.js";
 import { loadQueue, saveQueue } from "./queue-store.js";
 import { createProofReceiptStore } from "./proof-receipt.js";
 import { bindFeedTab } from "./feed-tab.js";
 import { createVoiceEngines } from "./voice-engines-controller.js";
+import { deliverVoiceReply } from "./voice-reply-route.js";
 import {
   bindShell,
   closeSheet,
@@ -15,9 +24,11 @@ import {
   getMode,
   setComposerCollapsed,
   setStatusMsg,
+  setStatusWithBadge,
   setUnread,
   redrawMenu,
 } from "./shell.js";
+import { coAuthorBadgeHtml } from "./commit-receipt-model.js";
 import {
   hostRestartFailureText,
   hostRestartStep,
@@ -39,6 +50,8 @@ import { botApprovalSheetHtml } from "./bot-approval-sheet.js";
 import { showDiffReviewSheet } from "./diff-sheet.js";
 import { extractRenderableArtifact, openArtifactPane, triggerBase64Download } from "./artifact-pane.js";
 import { showTasksSheet } from "./tasks-sheet.js";
+import { createKeepAlive } from "./keepalive.js";
+import { keepStoragePersistent } from "./persist-storage.js";
 import { showGlobalSearchSheet } from "./chat-ux.js";
 import { openCommandPalette } from "./command-palette.js";
 import { showMobileShellSheet } from "./mobile-shell.js";
@@ -167,7 +180,7 @@ import { NODE_UI_ACTIONS, runNodeUiAction } from "./node-actions-ui.js";
 import { REMOTE_REPLY_MS, remoteRowFor, vpnNotice } from "./onboarding-state.js";
 import { hapticKindFor, playHaptic } from "./haptics.js";
 import { walkFromLastGood } from "./rung-walk.js";
-import { isTunnelRung, rungLabel, rungOrder } from "./rung-order.js";
+import { isTunnelRung, rungLabel, rungOrder, rungTimeoutMs } from "./rung-order.js";
 import {
   openOnboarding,
   openVeniceSetupSheet,
@@ -240,6 +253,7 @@ import {
   showAddWizard,
   showHistorySheet,
   showLegsSheet,
+  finishLocalInstallModal,
   showLocalInstallModal,
   updateWizardStatus,
   showModelSheet,
@@ -259,6 +273,8 @@ import { createLadder } from "./ladder-view.js";
 import { openLadderPlanSheet, repaintLadderPlanSheet } from "./ladder-plan-view.js";
 import { aboutLabel, setAboutReleaseWatch, showAboutSheet, startUpdates } from "./update-ui.js";
 import { APP_VERSION, UI_VERSION } from "./app-version.js";
+import { deliverLiveLadderSnapshot, needsHostSnapshot, setLadderSnapshotRequester } from "./ladder-live.js";
+import { isDesktopShell } from "./native-link.js";
 import { installErrorCapture, pendingBannerEntry } from "./error-report.js";
 import { bindErrorBanner, openErrorReportSheet } from "./error-report-ui.js";
 import {
@@ -1063,6 +1079,13 @@ function flushQueue() {
 }
 
 let ws = null;
+// The Model Ladder asks for the host's snapshot over this link. A link that is not open answers false, so nothing waits.
+setLadderSnapshotRequester(() => {
+  if (!needsHostSnapshot({ desktop: isDesktopShell(), capacitor: Boolean(globalThis.Capacitor) })) return false;
+  if (!ws || ws.readyState !== 1) return false;
+  ws.send(JSON.stringify({ type: "ladder_snapshot" }));
+  return true;
+});
 /** The Voices sheet and its host messages. Sends through the open socket. */
 const voiceEngines = createVoiceEngines({
   send: (msg) => ws?.send(JSON.stringify(msg)),
@@ -2069,6 +2092,8 @@ const SYNCED_UI_KEYS = new Set([
   "iris.autoCommit",
   "iris.fastMode",
   "iris.keepGoing",
+  CHAT_TURN_CAP_KEY,
+  PER_TURN_BUDGET_KEY,
 ]);
 let applyingRemoteSettings = false;
 const rawSetItem = Storage.prototype.setItem;
@@ -2086,12 +2111,27 @@ function applySyncedUiSettings(settings) {
   applyingRemoteSettings = true;
   try {
     let changed = false;
+    let nextTurnCap = null;
+    let nextBudget = null;
     for (const [k, v] of Object.entries(settings)) {
       if (!SYNCED_UI_KEYS.has(k) || typeof v !== "string") continue;
-      if (localStorage.getItem(k) !== v) {
-        rawSetItem.call(localStorage, k, v);
+      let val = v;
+      if (k === CHAT_TURN_CAP_KEY) {
+        val = normalizeChatTurnCap(v);
+        if (val === null) continue;
+        nextTurnCap = val;
+      } else if (k === PER_TURN_BUDGET_KEY) {
+        val = normalizePerTurnBudget(v);
+        if (val === null) continue;
+        nextBudget = val;
+      }
+      if (localStorage.getItem(k) !== val) {
+        rawSetItem.call(localStorage, k, val);
         changed = true;
       }
+    }
+    if (nextTurnCap !== null || nextBudget !== null) {
+      applyChatLimitsDom(document, { turnCap: nextTurnCap, perTurnBudget: nextBudget });
     }
     if (!changed) return;
     const t = settings["iris.theme"];
@@ -2174,11 +2214,29 @@ function bindSocket(socket) {
   setCliSender((msg) => ws?.send(JSON.stringify(msg)));
   setConnOk(true);
   hideUnreachable();
+  // The host answers each ping. An idle tunnel socket that stops answering is given up after about a minute and reconnected
+  // at once (Dec 2026: a dropped idle socket left the page on "Reconnecting…"). The socket here is already paired.
+  const keepAlive = createKeepAlive({
+    send: (msg) => {
+      if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(msg));
+    },
+    onDead: () => {
+      if (ws !== socket) return;
+      socket.close(4000, "silent");
+      gone();
+    },
+  });
+  keepAlive.start();
   ws.addEventListener("message", (ev) => {
     let msg;
     try {
       msg = JSON.parse(String(ev.data));
     } catch {
+      return;
+    }
+    keepAlive.heard();
+    if (msg.type === "pong") {
+      keepAlive.pong();
       return;
     }
     void playHaptic(hapticKindFor(msg.type));
@@ -2237,6 +2295,8 @@ function bindSocket(socket) {
       receiveCliProgress(msg);
     } else if (msg.type === "cli_install_result") {
       receiveCliInstallResult(msg);
+    } else if (msg.type === "leg_disconnect_result") {
+      receiveLegChangeResult(msg);
     } else if (msg.type === "venice_status_result") {
       updateWizardStatus(msg);
     } else if (msg.type === "venice_setup_result") {
@@ -2302,9 +2362,14 @@ function bindSocket(socket) {
       if (Array.isArray(msg.skills)) {
         botsTab.setSkills(msg.skills);
         const wrap = document.getElementById("chatSkillsList");
+        const countEl = document.getElementById("codingSkillsCount");
+        let sel = [];
+        try { sel = JSON.parse(localStorage.getItem("iris.codingSkills") || "[]"); } catch { sel = []; }
+        if (countEl) {
+          const activeCount = msg.skills.filter((s) => sel.includes(s.name)).length;
+          countEl.textContent = activeCount > 0 ? `(${activeCount} on · ${msg.skills.length})` : `(${msg.skills.length})`;
+        }
         if (wrap) {
-          let sel = [];
-          try { sel = JSON.parse(localStorage.getItem("iris.codingSkills") || "[]"); } catch { sel = []; }
           wrap.innerHTML = msg.skills
             .map((s) => {
               const on = sel.includes(s.name);
@@ -2627,7 +2692,7 @@ showAppLockGate();
         },
       });
     } else if (msg.type === "diff_action_result") {
-      setStatusMsg(msg.message || (msg.ok ? "Done" : "Failed"), !msg.ok);
+      setStatusWithBadge(msg.message || (msg.ok ? "Done" : "Failed"), coAuthorBadgeHtml(msg.coAuthors), !msg.ok);
     } else if (msg.type === "bots_list") {
       cachedBots = Array.isArray(msg.bots) ? msg.bots : [];
       botsTab.setBots(cachedBots, msg.saved || null);
@@ -2636,6 +2701,8 @@ showAppLockGate();
       botsTab.setSchedules(cachedSchedules);
     } else if (msg.type === "routines_list") {
       botsTab.setRoutines(Array.isArray(msg.routines) ? msg.routines : []);
+    } else if (msg.type === "ladder_snapshot") {
+      deliverLiveLadderSnapshot(msg.snapshot ?? null);
     } else if (msg.type === "bot_ladder") {
       botsTab.setModels(Array.isArray(msg.ladder) ? msg.ladder : []);
     } else if (msg.type === "bot_thread") {
@@ -2774,13 +2841,18 @@ showAppLockGate();
       } else {
         showRestartBanner(hostRestartFailureText(msg), "err");
       }
+    } else if (deliverVoiceReply(msg, { voices: voiceEngines, audio: audioTab })) {
+      // The engine list reply reaches the Voices sheet and the Audio tab (voice-reply-route.js).
     } else if (voiceEngines.handle(msg)) {
-      // Voice engine messages are handled in voice-engines-controller.js.
+      // Install and progress messages are handled in voice-engines-controller.js.
     } else if (msg.type === "local_models_result") {
-      lastLocalModels = msg.models || [];
+      // The catalog models first, then every other AA-scored open-weight model (listed for size and fit only).
+      lastLocalModels = [...(msg.models || []), ...(msg.aaModels || [])];
       if (document.querySelector("#sheet.open [data-leg]")) paintLegs();
     } else if (msg.type === "local_model_install_done" || msg.type === "local_model_uninstall_done") {
       setStatusMsg(msg.ok ? msg.message || "Done." : msg.message || "Local model action failed.", !msg.ok);
+      // An install window that is still open takes the host's answer: it stops, drops Cancel, and says how the pull ended.
+      if (msg.type === "local_model_install_done") finishLocalInstallModal(msg);
       ws?.send(JSON.stringify({ type: "local_models_list" }));
     } else if (msg.type === "local_model_progress") {
       const pct = Math.max(0, Math.min(100, Number(msg.pct) || 0));
@@ -3578,7 +3650,7 @@ showAppLockGate();
       } else {
         setStatusMsg(msg.error || "Import failed", true);
       }
-    } else if (msg.type === "audio_generated" || msg.type === "voice_list_result" || msg.type === "voice_engines_result") {
+    } else if (msg.type === "audio_generated" || msg.type === "voice_list_result") {
       audioTab?.onMessage(msg);
     } else if (msg.type === "bot_groups" || msg.type === "bot_group_thread") {
       const groups = msg.type === "bot_groups" ? msg.groups || [] : window.__irisGroups || [];
@@ -3987,7 +4059,9 @@ showAppLockGate();
       if (!userStopped) flushQueue();
     }
   });
-  socket.addEventListener("close", () => {
+  // Runs when the socket is gone: from its close event, or from the keep-alive when the link has died silently.
+  const gone = () => {
+    keepAlive.stop();
     if (ws !== socket) return;
     stopChatPoll();
     sending = false;
@@ -4020,7 +4094,8 @@ showAppLockGate();
       });
     };
     setTimeout(again, 800);
-  });
+  };
+  socket.addEventListener("close", gone);
 }
 
 let lastLocalModels = [];
@@ -4038,13 +4113,23 @@ function paintLegs() {
     preset,
     localModels: lastLocalModels,
     onInstallLocal: (modelId) => {
-      showLocalInstallModal(modelId);
+      showLocalInstallModal(modelId, {
+        onCancel: (id) => ws?.send(JSON.stringify({ type: "local_model_cancel", modelId: id })),
+      });
       ws?.send(JSON.stringify({ type: "local_model_install", modelId }));
       setStatusMsg(`Installing ${modelId}…`);
     },
     onUninstallLocal: (modelId) => {
       ws?.send(JSON.stringify({ type: "local_model_uninstall", modelId }));
       setStatusMsg(`Removing ${modelId}…`);
+    },
+    onDisconnect: (id) => {
+      ws?.send(JSON.stringify(legChangeMessage(id, true)));
+      setStatusMsg(`Disconnecting ${legs.find((l) => l.id === id)?.label || id}…`);
+    },
+    onConnect: (id) => {
+      ws?.send(JSON.stringify(legChangeMessage(id, false)));
+      setStatusMsg(`Connecting ${legs.find((l) => l.id === id)?.label || id}…`);
     },
     onAdd: (id) => {
       activeLeg = id || "cursor";
@@ -4071,6 +4156,13 @@ showAppLockGate();
       }
     },
   });
+}
+
+/** The host's answer to a Disconnect or Connect tap: say what happened, then ask for fresh legs so the sheet moves the row. */
+function receiveLegChangeResult(msg) {
+  const label = legs.find((l) => l.id === msg.leg)?.label || msg.leg || "Leg";
+  setStatusMsg(legChangeNote(msg, label));
+  ws?.send(JSON.stringify({ type: "status" }));
 }
 
 /** Leave the baked-in UI when the computer is serving one, or a published copy is newer. */
@@ -4338,6 +4430,7 @@ async function openSettings() {
     onCloudMode: openCloudModePicker,
     modelName: () => modelShortLabel(pickedModel),
     onLegs: openLegs,
+    onCelebrateTest: testReleaseCelebration,
     themeId: () => currentTheme(),
     themeName: () => THEMES[currentTheme()]?.label || "Cyberpunk",
     onTheme: applyTheme,
@@ -4550,7 +4643,7 @@ function legLabel(leg) {
       ? "Claude Code"
       : leg === "pool"
         ? "Venice Pool"
-        : "Grok Build";
+        : leg === "cursor" ? "Cursor" : "Grok Build";
 }
 
 function markUnread() {
@@ -4599,6 +4692,8 @@ function reconnectNow() {
     void ensureNativeLink(savedRungs(), token, savedGist());
     if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
     if (ws && ws.readyState >= WebSocket.CLOSING) ws = null;
+    // A return to the app asks for the tunnel address now, not after the gist back-off (up to two minutes).
+    gistPoller.reset();
     void resumeWalk(token);
   })();
 }
@@ -4615,6 +4710,8 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 window.addEventListener("online", reconnectNow);
+// Asks the browser to keep the saved pairing (it lives in this app's storage). Never throws; a browser without the API skips it.
+void keepStoragePersistent(navigator.storage);
 window.addEventListener("iris-triple-enter", () => {
   if (ws && ws.readyState === 1) {
     ws.send(JSON.stringify({ type: "stream_history", limit: 2 }));
@@ -4666,7 +4763,7 @@ function notifyShade(title, body) {
   else if (Notification.permission !== "denied") Notification.requestPermission().then(fire);
 }
 
-async function tryPair(code, wsUrl, { silent = false, token = "", forceCode = false } = {}) {
+async function tryPair(code, wsUrl, { silent = false, token = "", forceCode = false, timeoutMs = 8000 } = {}) {
   const savedToken = forceCode ? "" : token || localStorage.getItem("iris.deviceToken") || "";
   if (!savedToken && !/^\d{6}$/.test(code)) {
     if (!silent) setStatusMsg("Enter the 6-digit code from the host.", true);
@@ -4679,11 +4776,11 @@ async function tryPair(code, wsUrl, { silent = false, token = "", forceCode = fa
   if (code) localStorage.setItem("iris.pairCode", code);
   if (!silent) setStatusMsg("Connecting…");
   try {
-    let opened = await openPaired(wsUrl, code, savedToken, 8000);
+    let opened = await openPaired(wsUrl, code, savedToken, timeoutMs);
     // Once paired, always paired unless the user explicitly clicks Disconnect.
     // On proof_mismatch with a live 6-digit code, try the code handshake without erasing the saved token.
     if (!opened.socket && opened.failed === "proof_mismatch" && savedToken && /^\d{6}$/.test(code)) {
-      opened = await openPaired(wsUrl, code, "", 8000);
+      opened = await openPaired(wsUrl, code, "", timeoutMs);
     }
     if (!opened.socket) {
       if (!ws || ws.readyState !== WebSocket.OPEN) setConnOk(false);
@@ -4814,7 +4911,7 @@ async function walkRungs(rungs, code, token) {
   for (const rung of order) {
     if (!rung?.ws) continue;
     activeRung = rungLabel(rung);
-    if (await tryPair(code, rung.ws, { silent: true, token })) {
+    if (await tryPair(code, rung.ws, { silent: true, token, timeoutMs: rungTimeoutMs(rung) })) {
       // Connected over a tunnel: move to a LAN rung in the background when one is reachable.
       if (!isDesktop() && isTunnelRung(rung)) {
         void upgradeFromTunnel(
@@ -5135,15 +5232,9 @@ const perTurnBudgetSelect = document.getElementById("perTurnBudgetSelect");
 const csmClose = document.getElementById("csmClose");
 
 // Load saved settings
-const savedTurnCap = localStorage.getItem("iris.chatTurnCap");
-const savedPerTurnBudget = localStorage.getItem("iris.perTurnBudget");
-if (savedTurnCap) {
-  turnCapSlider.value = savedTurnCap;
-  turnCapValue.textContent = `${savedTurnCap} turns`;
-}
-if (savedPerTurnBudget) {
-  perTurnBudgetSelect.value = savedPerTurnBudget;
-}
+const savedTurnCap = normalizeChatTurnCap(localStorage.getItem(CHAT_TURN_CAP_KEY));
+const savedPerTurnBudget = normalizePerTurnBudget(localStorage.getItem(PER_TURN_BUDGET_KEY));
+applyChatLimitsDom(document, { turnCap: savedTurnCap, perTurnBudget: savedPerTurnBudget });
 
 function toggleChatSettingsMenu(ev) {
   ev?.stopPropagation();
@@ -5276,6 +5367,20 @@ function paintSkillManager(statusNote = "") {
   });
 }
 
+document.getElementById("codingSkillsToggle")?.addEventListener("click", () => {
+  const btn = document.getElementById("codingSkillsToggle");
+  const list = document.getElementById("chatSkillsList");
+  if (!btn || !list) return;
+  const open = list.hasAttribute("hidden");
+  if (open) {
+    list.removeAttribute("hidden");
+    btn.setAttribute("aria-expanded", "true");
+  } else {
+    list.setAttribute("hidden", "");
+    btn.setAttribute("aria-expanded", "false");
+  }
+});
+
 document.getElementById("addCodingSkillBtn")?.addEventListener("click", () => {
   closeChatSettingsMenu();
   skillMgrEditing = null;
@@ -5288,13 +5393,23 @@ chatSettingsBtn?.addEventListener("click", toggleChatSettingsMenu);
 chatTopSetupBtn?.addEventListener("click", toggleChatSettingsMenu);
 
 turnCapSlider?.addEventListener("input", () => {
-  const val = turnCapSlider.value;
-  turnCapValue.textContent = `${val} turns`;
-  localStorage.setItem("iris.chatTurnCap", val);
+  const val = normalizeChatTurnCap(turnCapSlider.value);
+  if (val === null) return;
+  if (turnCapValue) turnCapValue.textContent = `${val} turns`;
+  rawSetItem.call(localStorage, CHAT_TURN_CAP_KEY, val);
+});
+
+turnCapSlider?.addEventListener("change", () => {
+  const val = normalizeChatTurnCap(turnCapSlider.value);
+  if (val === null) return;
+  if (turnCapValue) turnCapValue.textContent = `${val} turns`;
+  localStorage.setItem(CHAT_TURN_CAP_KEY, val);
 });
 
 perTurnBudgetSelect?.addEventListener("change", () => {
-  localStorage.setItem("iris.perTurnBudget", perTurnBudgetSelect.value);
+  const val = normalizePerTurnBudget(perTurnBudgetSelect.value);
+  if (val === null) return;
+  localStorage.setItem(PER_TURN_BUDGET_KEY, val);
 });
 
 csmClose?.addEventListener("click", closeChatSettingsMenu);
@@ -5617,14 +5732,16 @@ function renderUserProfileSheet(profile) {
       wantUserProfileSheet = true;
       ws?.send(JSON.stringify({ type: "user_profile_reset" }));
     },
-    onCelebrateTest: () => {
-      celebrator.onRelease({
-        repo: "edwardlthompson/iris",
-        tag: `test-${Date.now()}`,
-        outcome: "finished",
-        force: true,
-      });
-    },
+  });
+}
+
+/** Settings' Test release confetti row: the same celebration a finished release plays, forced for this tap. */
+function testReleaseCelebration() {
+  celebrator.onRelease({
+    repo: "edwardlthompson/iris",
+    tag: `test-${Date.now()}`,
+    outcome: "finished",
+    force: true,
   });
 }
 

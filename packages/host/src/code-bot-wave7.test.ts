@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { handleCodeExtraMessage } from "./control-code-extras.js";
 import { recordEvalRegression, summarizeEvalRegressions } from "./eval-regression.js";
@@ -18,6 +19,9 @@ import {
   transitionPlanHandoff,
 } from "./plan-handoff.js";
 import { listMonorepoPackages, parseCodeWorkspaceFile } from "./workspace-multi.js";
+
+/** The repository root, whatever folder the tests run from (packages/host or the root). */
+const REPO_ROOT = join(fileURLToPath(new URL(".", import.meta.url)), "..", "..", "..");
 
 describe("Code Bot Wave 7 modules", () => {
   it("runs Plan->Approve->Execute state machine and Goal rubric evaluator (A-006, A-008)", () => {
@@ -89,7 +93,7 @@ describe("Code Bot Wave 7 modules", () => {
       expect(roots).toHaveLength(1);
       expect(roots[0]!.name).toBe("Alpha");
 
-      const pkgs = listMonorepoPackages(process.cwd());
+      const pkgs = listMonorepoPackages(REPO_ROOT);
       expect(pkgs.some((p) => p.name === "@iris/host")).toBe(true);
 
       const hist = join(dir, "eval.jsonl");

@@ -13,7 +13,7 @@ export const TIER_TITLES = {
 export const LEG_NAMES = {
   claude: "Claude Code",
   antigravity: "Antigravity",
-  cursor: "Grok Build",
+  cursor: "Cursor",
   grok: "Grok Build",
   codex: "OpenAI Codex",
   pool: "Venice pool",
@@ -146,12 +146,13 @@ export function sortByScore(rows) {
 }
 
 /**
- * A list as the settings page shows it: highest score first. The router's first choice keeps its `first` mark, so
- * "tried first" still names the model Iris reaches for, even when another model in the list scores higher.
+ * A list as the settings page shows it: highest score first. The top score keeps its `first` mark (bold). That mark is
+ * a score, not an order of tries: stage 1 picks the model for each prompt, so no model is tried first.
  */
 export function pageRows(rows) {
-  const first = rows[0];
-  return sortByScore(rows).map((r) => ({ ...r, first: r === first }));
+  const ordered = sortByScore(rows);
+  const top = ordered.find((r) => typeof r.value === "number");
+  return ordered.map((r) => ({ ...r, first: r === top }));
 }
 
 /**
@@ -162,8 +163,8 @@ export function scoredRows(rows) {
 }
 
 /**
- * Every tier's models in one list, highest score first, for the page's one-list view. Each tier's router first choice
- * keeps its "tried first" mark, and each row keeps its tier so its colour still matches. Untested models sit last, in
+ * Every tier's models in one list, highest score first, for the page's one-list view. Each tier's top score keeps its
+ * bold mark, and each row keeps its tier so its colour still matches. Untested models sit last, in
  * tier order, and models with equal scores keep the tier order.
  */
 export function combinedTierRows(tiers) {

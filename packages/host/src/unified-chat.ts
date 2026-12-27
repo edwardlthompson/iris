@@ -40,7 +40,7 @@ export function fmtTime(ts: number): string {
 
 function legDisplayName(leg: string): string {
   if (leg === "venice") return "Venice Pool";
-  if (leg === "cursor") return "Grok Build";
+  if (leg === "cursor") return "Cursor";
   if (leg === "claude") return "Claude Code";
   if (leg === "antigravity") return "Antigravity";
   if (leg === "grok") return "Grok Build";

@@ -150,12 +150,13 @@ describe("createCliStatusReader", () => {
     const read = createCliStatusReader(probe, { ttlMs: 15_000, now: () => now });
     const first = await read();
     await read();
-    expect(seen.locatePaths.length).toBe(4);
+    // One probe per catalog tool: cursor, antigravity, grok, gemini, kiro, fx, copilot and pi.
+    expect(seen.locatePaths.length).toBe(8);
     expect(first.type).toBe("cli_status_result");
-    expect(first.catalog.length).toBe(4);
+    expect(first.catalog.length).toBe(8);
     now += 16_000;
     await read();
-    expect(seen.locatePaths.length).toBe(8);
+    expect(seen.locatePaths.length).toBe(16);
   });
 });
 

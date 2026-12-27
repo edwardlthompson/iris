@@ -379,12 +379,19 @@ public class IrisLinkPlugin extends Plugin {
     float rate = (rawRate != null && !rawRate.isNaN() && !rawRate.isInfinite())
         ? Math.max(0.5f, Math.min(3.0f, rawRate.floatValue()))
         : 1.0f;
+    // The web app's id for this line. The "speechStarted" notice carries it back, so the app knows which line is being heard.
+    String speechId = call.getString("id", "");
     speaker()
         .speak(
             text,
             call.getString("channel", "media"),
             call.getString("voice", ""),
             rate,
+            () -> {
+              JSObject started = new JSObject();
+              started.put("id", speechId);
+              notifyListeners("speechStarted", started);
+            },
             error -> {
               if (error == null) {
                 call.resolve();

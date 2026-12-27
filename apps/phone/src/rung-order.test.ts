@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { isTunnelRung, rungLabel, rungOrder } from "../www/rung-order.js";
+import {
+  isTunnelRung,
+  LAN_RUNG_WAIT_MS,
+  rungLabel,
+  rungOrder,
+  rungTimeoutMs,
+  TUNNEL_RUNG_WAIT_MS,
+} from "../www/rung-order.js";
 
 const lan = { rung: "lan", ws: "ws://10.0.0.7:7842" };
 const cf = { rung: "cf-tunnel", ws: "wss://quiet-river.trycloudflare.com" };
@@ -53,5 +60,20 @@ describe("isTunnelRung and rungLabel", () => {
     expect(rungLabel(loop)).toBe("adb");
     expect(rungLabel(cf)).toBe("tunnel");
     expect(rungLabel(lan)).toBe("lan");
+  });
+});
+
+describe("rungTimeoutMs (Dec 2026: dead LAN addresses delayed the tunnel by 8 s each)", () => {
+  it("gives a LAN rung the short wait, and a tunnel the longer one", () => {
+    expect(rungTimeoutMs({ rung: "lan", ws: "ws://192.168.1.20:7842" })).toBe(LAN_RUNG_WAIT_MS);
+    expect(rungTimeoutMs({ rung: "cf-tunnel", ws: "wss://quiet-river.trycloudflare.com" })).toBe(
+      TUNNEL_RUNG_WAIT_MS,
+    );
+    expect(rungTimeoutMs({ ws: "wss://example.test" })).toBe(TUNNEL_RUNG_WAIT_MS);
+  });
+
+  it("keeps the LAN wait long enough for a busy host to answer pairing", () => {
+    expect(LAN_RUNG_WAIT_MS).toBeGreaterThanOrEqual(4000);
+    expect(LAN_RUNG_WAIT_MS).toBeLessThan(TUNNEL_RUNG_WAIT_MS);
   });
 });

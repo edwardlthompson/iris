@@ -47,9 +47,20 @@ function capture(
   });
 }
 
-/** The install command for this system, run by the system's own shell with the catalog's fixed text. */
-function installCommand(entry: CliCatalogEntry): { file: string; args: string[] } {
-  if (process.platform === "win32") {
+/**
+ * The install command for a system, run by that system's own shell with the catalog's fixed text. A tool with no
+ * installer for the system gets `unavailable` instead, and nothing runs.
+ */
+export function installCommandFor(
+  entry: CliCatalogEntry,
+  platform: NodeJS.Platform,
+): { file: string; args: string[] } | { unavailable: string } {
+  if (platform === "win32") {
+    if (entry.install.windows === null) {
+      return {
+        unavailable: `${entry.name} has no Windows installer. Install it from ${entry.installSource} on macOS or Linux.`,
+      };
+    }
     return {
       file: "powershell.exe",
       args: ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", entry.install.windows],
@@ -203,14 +214,37 @@ async function freshStatus(id: CliToolId): Promise<CliToolStatus> {
   );
 }
 
-async function signedIn(entry: CliCatalogEntry, status: CliToolStatus): Promise<boolean> {
+/** How long one sign-in status command may run before it is treated as one that did not finish. */
+const SIGN_IN_RUN_MS = 30_000;
+/** The pause before a sign-in status command that did not confirm sign-in is run again. */
+const SIGN_IN_REPEAT_MS = 1_000;
+
+/**
+ * One run of a sign-in status command: true when it exits 0, false when it exits with any other code, and
+ * null when it timed out or could not start, which says nothing about whether the user is signed in.
+ */
+async function runSignInStatus(file: string, args: readonly string[]): Promise<boolean | null> {
+  const r = await capture(file, args, SIGN_IN_RUN_MS);
+  if (r.exitCode === null) return null;
+  return r.exitCode === 0;
+}
+
+/**
+ * Whether the user is signed in to a command-line tool: true, false (signed out), or null (the check did not
+ * finish). A run that does not confirm sign-in is repeated once, so one bad run does not sign the leg out.
+ */
+async function signedIn(entry: CliCatalogEntry, status: CliToolStatus): Promise<boolean | null> {
   const check = entry.signInCheck;
   if (!check) return true;
   if (check.kind === "file") return existsSync(join(homedir(), check.relativePath));
   if (check.kind === "exit") {
     if (!status.path) return false;
-    const r = await capture(status.path, check.args, 30_000);
-    return r.exitCode === 0;
+    const first = await runSignInStatus(status.path, check.args);
+    if (first === true) return true;
+    await new Promise((resolve) => setTimeout(resolve, SIGN_IN_REPEAT_MS));
+    const second = await runSignInStatus(status.path, check.args);
+    if (second === true) return true;
+    return first === null || second === null ? null : false;
   }
   if (check.kind === "acp") {
     if (!status.path || !entry.acp) return false;
@@ -230,7 +264,8 @@ export function createInstallRuntime(): InstallDeps {
   return {
     probe: freshStatus,
     install: async (entry) => {
-      const cmd = installCommand(entry);
+      const cmd = installCommandFor(entry, process.platform);
+      if ("unavailable" in cmd) return { exitCode: null, tail: cmd.unavailable };
       return capture(cmd.file, cmd.args, INSTALL_LIMIT_MS);
     },
     isSignedIn: signedIn,
