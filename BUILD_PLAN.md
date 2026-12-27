@@ -50,7 +50,7 @@ Bot parity plan: [docs/specs/bot-parity-plan.md](docs/specs/bot-parity-plan.md).
 - ✅ [AGENT][LOCAL] **S90-04** Skip an exhausted source without ending the walk — depends: S90-03 · scope: packages/host/src/route-prompt.ts, packages/host/src/route-source-order.test.ts
 - ✅ [AGENT][LOCAL] **S90-05** `snapTier` and `shiftRung` keep source order — depends: S90-04 · scope: packages/host/src/tier-shift.ts, packages/host/src/tier-shift.test.ts
 - ✅ [AGENT][LOCAL] **S90-06** Route reason names the source and the fall-through — depends: S90-05 · scope: packages/host/src/route-prompt.ts, packages/host/src/route-note.ts, packages/host/src/route-source-order.test.ts
-- 🔲 [AGENT][LOCAL] **S90-07** Routing menu: the order list, arrows first — depends: S90-06 · scope: apps/phone/www/tools-ui.js, apps/phone/www/routing-source-order-model.js, apps/phone/src/routing-order-menu.test.ts
+- ✅ [AGENT][LOCAL] **S90-07** Routing menu: the order list, arrows first — depends: S90-06 · scope: apps/phone/www/tools-ui.js, apps/phone/www/routing-source-order-model.js, apps/phone/src/routing-order-menu.test.ts
 - 🔲 [AGENT][LOCAL] **S90-08** Routing menu: first choice per enabled tier — depends: S90-07 · scope: apps/phone/www/tools-ui.js, apps/phone/www/routing-source-order-model.js, apps/phone/src/routing-order-menu.test.ts
 - 🔲 [AGENT][LOCAL] **S90-09** Routing menu: drag, with repaint suppressed while dragging — depends: S90-08 · scope: apps/phone/www/tools-ui.js, apps/phone/www/ladder-plan-view.js, apps/phone/src/routing-order-menu.test.ts
 - 🔲 [AGENT][LOCAL] **S90-10** Ladder page: "My order" list mode — depends: S90-09 · scope: apps/phone/www/ladder-plan-model.js, apps/phone/www/ladder-plan-view.js, apps/phone/www/ladder-routing-chart.js

@@ -1,7 +1,7 @@
-Row: S90-06 (AGENT, complete)
+Row: S90-07 (AGENT, complete)
 Branch: sprint/90-order
 Feature doc: docs/features/routing-source-order.md
-Last green commit: c236847
-Done in this row: Added sourceRouteReason in route-note.ts, wired into both AA rungs and fallback branches of route-prompt.ts, and added branch tests in route-source-order.test.ts.
-Next exact step: S90-07 — add routing-source-order-model.js and Routing menu order list with 44 px arrows + Reset in tools-ui.js.
+Last green commit: 4f182ea
+Done in this row: Created apps/phone/www/routing-source-order-model.js, wired order list + 44px Move up/down + Reset into showPresetSheet in tools-ui.js, and added routing-order-menu.test.ts.
+Next exact step: S90-08 — add first choice per enabled tier preview under the order list.
 Blockers: none

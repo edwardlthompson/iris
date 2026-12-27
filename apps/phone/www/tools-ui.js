@@ -3,6 +3,13 @@ import { agDialIndicators, agDialLabel } from "./ag-dial.js";
 import { closeButtonHtml } from "./close-button.js";
 import { manualModels } from "./model-picker.js";
 import { cleanDisabledTiers, tierChecklist, toggleTier } from "./routing-tiers-model.js";
+import {
+  DEFAULT_SOURCE_ORDER,
+  LEG_ORDER_KEY,
+  cleanSourceOrder,
+  moveSource,
+  sourceOrderListHtml,
+} from "./routing-source-order-model.js";
 import { closeSheet, openSheet } from "./shell.js";
 import { staleLabel, staleTooltip } from "./usage-stale.js";
 import { historySheetHtml } from "./history-handoff.js";
@@ -810,8 +817,28 @@ export function showRepoSheet(repos, currentPath, { onPick, onClone, onCreate, o
  * Routing menu: Auto or Manual on top, then a checklist of the tiers Auto may use. Ticking a tier saves at once and
  * leaves the sheet open; the last tier left on cannot be switched off.
  */
-export function showPresetSheet(current, { onPick, disabledTiers = [], onTiers } = {}) {
+function loadSavedLegOrder() {
+  try {
+    return cleanSourceOrder(JSON.parse(globalThis.localStorage?.getItem(LEG_ORDER_KEY) || "null"));
+  } catch {
+    return [...DEFAULT_SOURCE_ORDER];
+  }
+}
+
+function saveLegOrderLocal(next) {
+  try {
+    globalThis.localStorage?.setItem(LEG_ORDER_KEY, JSON.stringify(next));
+  } catch {
+    /* private/full storage: in-memory order still works for this session */
+  }
+}
+
+export function showPresetSheet(
+  current,
+  { onPick, disabledTiers = [], onTiers, legOrder, onOrder } = {},
+) {
   let off = cleanDisabledTiers(disabledTiers);
+  let order = cleanSourceOrder(legOrder ?? loadSavedLegOrder());
   const paint = () => {
     const modes = PRESETS.map((p) => {
       const cur = p.id === current ? " cur" : "";
@@ -823,14 +850,36 @@ export function showPresetSheet(current, { onPick, disabledTiers = [], onTiers }
         return `<button type="button" class="opt tierOpt${t.on ? " cur" : ""}" role="checkbox" aria-checked="${t.on}" data-tier="${t.id}"${t.last ? " aria-disabled=\"true\"" : ""}><span class="lbl">${t.on ? "☑" : "☐"} ${t.label}<span class="sub">${t.on ? note : `${t.hint} · off, Auto skips it`}</span></span></button>`;
       })
       .join("");
+    const orderHtml = `<h4>Source order</h4>${sourceOrderListHtml(order)}`;
     openSheet(
-      `<h3>Routing</h3>${modes}<h4>Tiers Auto may use</h4>${tiers}${closeButtonHtml()}`,
+      `<h3>Routing</h3>${modes}<h4>Tiers Auto may use</h4>${tiers}${orderHtml}${closeButtonHtml()}`,
     );
     const sheet = document.getElementById("sheet");
     if (!sheet) return;
     if (sheet._irisPick) sheet.removeEventListener("click", sheet._irisPick);
     const h = (ev) => {
       if (ev.target.closest("[data-close]")) return;
+      const mv = ev.target.closest("[data-src-move]");
+      if (mv) {
+        const id = mv.getAttribute("data-src-move");
+        const delta = Number(mv.getAttribute("data-src-dir"));
+        const next = moveSource(order, id, delta);
+        if (next.join() === order.join()) return;
+        order = next;
+        saveLegOrderLocal(order);
+        onOrder?.(order);
+        sheet.removeEventListener("click", h);
+        paint();
+        return;
+      }
+      if (ev.target.closest("[data-src-reset]")) {
+        order = [...DEFAULT_SOURCE_ORDER];
+        saveLegOrderLocal(order);
+        onOrder?.(order);
+        sheet.removeEventListener("click", h);
+        paint();
+        return;
+      }
       const tier = ev.target.closest("[data-tier]");
       if (tier) {
         const next = toggleTier(off, tier.getAttribute("data-tier"));
