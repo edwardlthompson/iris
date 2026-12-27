@@ -86,4 +86,56 @@ describe("bot turn steps", () => {
       "sonnet",
     );
   });
+
+  it("orders steps by manual sourceOrder ahead of rung failover and Venice last resort", () => {
+    const antiRung = rung(3, {
+      id: "ag:sonnet",
+      leg: "antigravity",
+      label: "Antigravity · Claude Sonnet 5.5",
+    });
+    const steps = botSteps({
+      rungs: [...rungs, antiRung],
+      rungIndex: 0,
+      localCands: ["ollama/qwen"],
+      otherCands: [],
+      venice: VENICE,
+      sourceOrder: ["leg:antigravity", "leg:claude", "pool", "leg:ollama"],
+    });
+    expect(steps.map(botStepLabel)).toEqual([
+      "antigravity/cli",
+      "claude-sonnet-5-5",
+      "venice/cheap",
+      "venice/big",
+      "venice/openai-gpt-54-mini",
+      "ollama/qwen",
+    ]);
+  });
+
+  it("includes funded off-frontier extraCliModels when sourceOrder is active", () => {
+    const offFrontierAnti = {
+      id: "ag:gemini",
+      leg: "antigravity",
+      label: "Antigravity · Gemini",
+      level: "balanced",
+      quota: "ag",
+      remainingPct: 100,
+    } as LadderModel;
+    const steps = botSteps({
+      rungs,
+      rungIndex: 0,
+      localCands: ["llamacpp:muse-glimmer-1.5-30b"],
+      otherCands: [],
+      extraCliModels: [offFrontierAnti],
+      venice: VENICE,
+      sourceOrder: ["leg:antigravity", "leg:llamacpp", "leg:claude", "pool"],
+    });
+    expect(steps.map(botStepLabel)).toEqual([
+      "antigravity/cli",
+      "llamacpp:muse-glimmer-1.5-30b",
+      "claude-sonnet-5-5",
+      "venice/cheap",
+      "venice/big",
+      "venice/openai-gpt-54-mini",
+    ]);
+  });
 });

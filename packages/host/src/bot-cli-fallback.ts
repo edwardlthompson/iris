@@ -15,6 +15,7 @@ import { quotaNoticeIn } from "./quota-hold.js";
 import { fallbackOrder, ladderInventory, type LadderModel, type Quota } from "./model-ladder.js";
 import type { AaScores } from "./aa-order.js";
 import { isLegDisconnected } from "./leg-disconnect.js";
+import { orderSources } from "./route-source.js";
 
 /** The fixed order, used when no ladder inputs are set. */
 /** A bot's fallback leg: a command-line leg, or Claude Code (run through its own session, not ACP). */
@@ -37,6 +38,8 @@ export type BotLadderInputs = {
   aa?: AaScores | undefined;
   /** The per-category AA ladders the coding route picks a rung from. */
   aaLadders?: Partial<AaCategoryLadders> | undefined;
+  /** Owner-configured manual source order when `legOrderAuto` is false. */
+  sourceOrder?: readonly string[] | undefined;
 };
 /** The full model id each Claude alias runs, as the live feed names it. */
 export const CLAUDE_MODEL_ID = {
@@ -75,8 +78,9 @@ export async function botCliLegOrder(tier?: string): Promise<BotLeg[]> {
     ...fallbackOrder(tier, inputs.quota, inputs.aa),
     ...ladderInventory(inputs.quota),
   ];
+  const ordered = inputs.sourceOrder?.length ? orderSources(inputs.sourceOrder, ranked) : ranked;
   const legs: BotLeg[] = [];
-  for (const m of ranked) {
+  for (const m of ordered) {
     const leg = LADDER_CLI_LEG[m.leg];
     if (leg && !legs.includes(leg) && !isLegDisconnected(leg)) legs.push(leg);
   }

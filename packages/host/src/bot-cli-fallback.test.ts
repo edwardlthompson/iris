@@ -192,4 +192,14 @@ describe("the ladder order for CLI legs", () => {
     expect(out?.model).toBe("cursor/cli");
     expect(resolveCliSpec.mock.calls[0]?.[0]).toBe("cursor");
   });
+
+  it("honors manual sourceOrder in botCliLegOrder ahead of AA ladder order", async () => {
+    const { botCliLegOrder, setBotLadderSource } = await import("./bot-cli-fallback.js");
+    setBotLadderSource(async () => ({
+      quota: { cursorLeft: 100, groups: {}, claudeOn: true, antiOn: true, grokOn: true },
+      sourceOrder: ["leg:antigravity", "leg:grok", "leg:claude", "leg:cursor"],
+    }));
+    const order = await botCliLegOrder("balanced");
+    expect(order).toEqual(["antigravity", "grok", "claude", "cursor"]);
+  });
 });

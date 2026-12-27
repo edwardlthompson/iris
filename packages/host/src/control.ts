@@ -242,8 +242,8 @@ import {
   saveSkillPackage,
 } from "./skill-loader.js";
 import { ensureStarterSkills } from "./starter-skills.js";
-import { parseLegOrder, readPrefs, savePrefs } from "./prefs.js";
-import { DEFAULT_SOURCE_ORDER } from "./route-source.js";
+import { readPrefs, savePrefs } from "./prefs.js";
+import { manualSourceOrderFrom } from "./route-source.js";
 import { handleRulesMessage } from "./control-rules.js";
 import { handleToolQueryMessage } from "./control-tools.js";
 import { handleCodeExtraMessage } from "./control-code-extras.js";
@@ -1075,11 +1075,17 @@ export function createControlHandler(deps: ControlDeps) {
       creditsOut: creditHolds(Date.now()),
     };
   };
-  // Bot replies (chat bots, schedules, peer asks) order their CLI fallbacks by the same ladder as chat.
+  // Bot replies (chat bots, schedules, peer asks) order their steps and CLI fallbacks by the same ladder and manual source order as chat.
   setBotLadderSource(async () => {
-    const snap = await legsSnapshot();
+    const [snap, prefsNow] = await Promise.all([legsSnapshot(), readPrefs(files.prefs)]);
     const aaLadders = applySelfBenchToLadders((await liveLadders().catch(() => null)) ?? undefined);
-    return { quota: ladderQuotaFrom(snap), aa: aaScoresFor(undefined, aaLadders), aaLadders };
+    const sourceOrder = manualSourceOrderFrom(prefsNow);
+    return {
+      quota: ladderQuotaFrom(snap),
+      aa: aaScoresFor(undefined, aaLadders),
+      aaLadders,
+      ...(sourceOrder ? { sourceOrder } : {}),
+    };
   });
   // A scheduled run on cloud (BUILD_PLAN #27) reads the funded models, AA ladder and day spend a Cloud-mode prompt reads.
   setScheduledCloudSource(async () => {
@@ -4515,14 +4521,7 @@ export function createControlHandler(deps: ControlDeps) {
       const repoChanges = await changesFor(lockedRepo().path).catch(() => []);
       // Tiers the user switched off in the Routing menu: no pick, fallback or mid-run escalation lands on one.
       const disabledTiers = parseDisabledTiers(prefsNow.disabledTiers);
-      const hasCustomSavedOrder = Boolean(
-        prefsNow.legOrder?.length &&
-        parseLegOrder(prefsNow.legOrder).join() !== DEFAULT_SOURCE_ORDER.join(),
-      );
-      const useManualOrder =
-        prefsNow.legOrderAuto === false ||
-        (prefsNow.legOrderAuto === undefined && hasCustomSavedOrder);
-      const sourceOrder = useManualOrder ? parseLegOrder(prefsNow.legOrder) : undefined;
+      const sourceOrder = manualSourceOrderFrom(prefsNow);
       const localRoute = routePrompt({
         disabledTiers,
         ...(sourceOrder ? { sourceOrder } : {}),

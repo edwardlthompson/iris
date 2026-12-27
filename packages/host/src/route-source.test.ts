@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_SOURCE_ORDER,
   KNOWN_SOURCE_IDS,
+  manualSourceOrderFrom,
   orderSources,
   parseSourceOrder,
   sourceOf,
@@ -70,5 +71,31 @@ describe("route-source (S90-01)", () => {
     expect(parseSourceOrder([])).toEqual([...DEFAULT_SOURCE_ORDER]);
     expect(parseSourceOrder(["bogus:only"])).toEqual([...DEFAULT_SOURCE_ORDER]);
     expect(parseSourceOrder(undefined)).toEqual([...DEFAULT_SOURCE_ORDER]);
+  });
+
+  it("manualSourceOrderFrom respects legOrderAuto true/false/undefined", () => {
+    expect(
+      manualSourceOrderFrom({
+        legOrderAuto: false,
+        legOrder: ["leg:antigravity", "leg:claude", "pool"],
+      }),
+    ).toEqual(["leg:antigravity", "leg:claude", "pool"]);
+    expect(manualSourceOrderFrom({ legOrderAuto: false })).toEqual([...DEFAULT_SOURCE_ORDER]);
+    expect(
+      manualSourceOrderFrom({
+        legOrderAuto: true,
+        legOrder: ["leg:antigravity", "pool"],
+      }),
+    ).toBeUndefined();
+    expect(
+      manualSourceOrderFrom({
+        legOrder: ["leg:antigravity", "pool"],
+      }),
+    ).toEqual(["leg:antigravity", "pool"]);
+    expect(
+      manualSourceOrderFrom({
+        legOrder: [...DEFAULT_SOURCE_ORDER],
+      }),
+    ).toBeUndefined();
   });
 });

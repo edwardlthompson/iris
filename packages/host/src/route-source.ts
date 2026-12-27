@@ -165,6 +165,23 @@ export function orderSources<T extends SourceLikeModel>(
   return fullOrder.flatMap((src) => buckets.get(src) ?? []);
 }
 
+/**
+ * Returns the owner's manual source order when `legOrderAuto` is explicitly false,
+ * or when `legOrderAuto` is unset and a non-default `legOrder` is saved.
+ */
+export function manualSourceOrderFrom(prefs: {
+  legOrder?: readonly string[] | undefined;
+  legOrderAuto?: boolean | undefined;
+}): SourceId[] | undefined {
+  const hasCustomSavedOrder = Boolean(
+    prefs.legOrder?.length &&
+    parseSourceOrder(prefs.legOrder).join() !== DEFAULT_SOURCE_ORDER.join(),
+  );
+  const useManualOrder =
+    prefs.legOrderAuto === false || (prefs.legOrderAuto === undefined && hasCustomSavedOrder);
+  return useManualOrder ? parseSourceOrder(prefs.legOrder) : undefined;
+}
+
 export function sourceLabel(id: SourceId | string): string {
   return isKnownSourceId(id) ? SOURCE_LABELS[id] : String(id);
 }

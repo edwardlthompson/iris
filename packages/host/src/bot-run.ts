@@ -56,7 +56,8 @@ import {
   providerOf,
 } from "./bot-provider-holds.js";
 import { filterLocalModels, isBotOverCap, recordBotSpend } from "./bot-multimodel.js";
-import { botLadderInputs, tryBotCliFallback } from "./bot-cli-fallback.js";
+import { botLadderInputs, botLegOfRung, tryBotCliFallback } from "./bot-cli-fallback.js";
+import { ladderInventory } from "./model-ladder.js";
 import { routePrompt, type PromptRoute } from "./route-prompt.js";
 import { sentAsStep } from "./sent-as.js";
 import { botSteps, botStepLabel, claudeAliasOf, type BotStep } from "./bot-steps.js";
@@ -247,6 +248,7 @@ async function runBotTurnOnce(
         preset: named ?? "auto",
         quota: ladder.quota,
         ...(ladder.aaLadders ? { aaLadders: ladder.aaLadders } : {}),
+        ...(ladder.sourceOrder?.length ? { sourceOrder: ladder.sourceOrder } : {}),
         repo: repoSignalsFrom(repoChanges),
         triage: triage?.usedLlm ? triage : undefined,
         asksForDepth: asksForDepth(opts.text),
@@ -391,31 +393,51 @@ async function runBotTurnOnce(
   const lastResort = modelInEnabledTier(VENICE_LAST_RESORT, disabledTiers)
     ? VENICE_LAST_RESORT
     : undefined;
+  const hasManualOrder = Boolean(ladder?.sourceOrder?.length);
+  const holds = ladder?.quota.creditsOut ?? {};
+  const extraCliModels =
+    hasManualOrder && ladder
+      ? ladderInventory(ladder.quota).filter((m) => {
+          const leg = botLegOfRung(m.leg);
+          return (
+            leg !== null &&
+            m.remainingPct > 0 &&
+            holds[m.id] === undefined &&
+            !disabledTiers.includes(m.level) &&
+            !isProviderHeld(`cli:${leg}`)
+          );
+        })
+      : undefined;
   // A scheduled run on cloud uses its one cloud path and no other model (BUILD_PLAN #27).
   const rawSteps = botSteps({
     cloudPath: opts.cloudPath?.id,
     rungs: coding?.rungs,
     rungIndex: coding?.rungIndex,
+    pick: coding?.pick,
     localCands,
     otherCands: [...cloudCands],
+    extraCliModels,
     venice: lastResort,
+    sourceOrder: ladder?.sourceOrder,
   });
-  // PM/orchestrator ledger tools and connector tools only live in the pool runtime, so try pool models
-  // ahead of CLI legs for any bot that needs them (regardless of chat vs repo mode).
+  // PM/orchestrator ledger tools and connector tools only live in the pool runtime, so in Auto mode
+  // try pool models ahead of CLI legs for any bot that needs them. When the owner turned off Auto
+  // and set a manual source order, honor that order (CLI legs receive the ledger/connector CLI bridges).
   const needsPoolTools =
     isPmBot ||
     /\b(calendar_events|mail_search|thunderbird|gmail_search|linear_|notion_|mcp_http_|bot_configure_self)\b/i.test(
       `${bot.systemPrompt || ""}\n${opts.text}`,
     );
-  const steps = needsPoolTools
-    ? [
-        ...rawSteps.filter(
-          (st) => st.kind !== "cli" && !(st.kind === "pool" && isLocalCand(st.cand)),
-        ),
-        ...rawSteps.filter((st) => st.kind === "cli"),
-        ...rawSteps.filter((st) => st.kind === "pool" && isLocalCand(st.cand)),
-      ]
-    : rawSteps;
+  const steps =
+    needsPoolTools && !hasManualOrder
+      ? [
+          ...rawSteps.filter(
+            (st) => st.kind !== "cli" && !(st.kind === "pool" && isLocalCand(st.cand)),
+          ),
+          ...rawSteps.filter((st) => st.kind === "cli"),
+          ...rawSteps.filter((st) => st.kind === "pool" && isLocalCand(st.cand)),
+        ]
+      : rawSteps;
   const recentThreadBlock =
     !opts.askedBy && !opts.temporary && !opts.scheduled
       ? formatRecentBotThread(bot.id, 20, 48_000, opts.text)
