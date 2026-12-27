@@ -38,7 +38,7 @@
 - ✅ `S93-11` protected-branch push guard refusing `main`, allowing sprint branches.
 - ✅ `S93-12` argument-level allowlist matching (compound shell commands ask; bare `git status` passes).
 - ✅ `S93-13` ledger `delegate_run` task → branch → worktree creation and cleanup on delete.
-- 🔲 `S93-14` KoboldCpp 4 API dialects reference note & llamafile single-file distribution note.
+- ✅ `S93-14` KoboldCpp 4 API dialects reference note & llamafile single-file distribution note.
 
 ## Smoke scenario
 
@@ -73,9 +73,26 @@
 
 ## Open items
 
-- 🔲 `S93-14`
+- None open (`S93-01`–`S93-05` and `S93-07`–`S93-14` complete).
 - ❌ `S93-06` (`ArmorerLabs/Armorer-Gauntlet` HTTP 404 — licence unreadable)
 
 ## Reference architecture notes (`S93-14`)
 
-_To be filled at row `S93-14`._
+### KoboldCpp — four API dialects (`LostRuins/koboldcpp`, AGPL-3.0, reference only)
+
+Clean-room summary of how one local inference server can serve disparate clients on a single port (default `5001`) without external translation proxies:
+
+1. **Native Kobold API (`/api/v1/*`, `/api/extra/*`):** completion (`POST /api/v1/generate`), SSE streaming (`POST /api/extra/generate/stream`), abort (`POST /api/extra/abort`), token counting (`/api/extra/tokencount`), and loaded-model metadata (`GET /api/v1/model`).
+2. **OpenAI-compatible API (`/v1/*`):** `POST /v1/chat/completions`, `POST /v1/completions`, `GET /v1/models`, embeddings (`/v1/embeddings`), audio transcription/speech (`/v1/audio/*`), and image generation (`/v1/images/generations` or `/sdapi/v1`).
+3. **Anthropic-compatible API (`/v1/messages`):** accepts Claude Messages payloads (system prompt, alternating turns) and translates them onto the loaded local model template.
+4. **Ollama dialect compatibility:** clients expecting Ollama's HTTP structure can point at the OpenAI-compatible bridge (or bind port `11434` when acting as a drop-in replacement).
+
+*Design takeaway for Iris:* keep Iris's `llamacpp` leg speaking `/v1/chat/completions` + `/v1/models` + `/health`, and keep any future dialect bridge isolated behind an adapter instead of coupling engine supervision to one client schema.
+
+### llamafile — single-file distribution model (`Mozilla-Ocho/llamafile`, Apache-2.0, adapt)
+
+Key packaging properties documented from `Mozilla-Ocho/llamafile` (`a8022388d26e25ec7f7d4bd34a020662ac16a250`; see `NOTICE`):
+
+- Compiles `llama.cpp` with **Cosmopolitan Libc** into a single **Actually Portable Executable (APE)** runnable across Windows, macOS, Linux, and BSD without separate per-OS installers or runtime DLL sets.
+- Embeds GGUF model weights inside the executable's zip archive with **page-aligned, uncompressed storage** so the OS maps weights directly via `mmap` with zero extraction step and fast startup.
+- Trade-off vs. Iris's supervised `llama-server`: single-file `.llamafile` simplifies air-gapped sharing for smaller models, but models above ~4 GB hit OS executable/zip limits on Windows and tie runtime updates to re-downloading the entire weight blob. Iris therefore keeps runtime (`llama-server`) and weights (`.gguf` under `~/.iris/models/llamacpp/`) decoupled while borrowing the checksummed zero-setup mental model.
