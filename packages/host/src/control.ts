@@ -1070,6 +1070,7 @@ export function createControlHandler(deps: ControlDeps) {
       poolModels: snap.poolModels,
       ollamaModels: gateLegModels("ollama", snap.ollamaModels ?? []),
       ollamaAvailableModels: gateLegModels("ollama", snap.ollamaAvailableModels ?? []),
+      llamacppModels: gateLegModels("llamacpp", snap.llamacppModels ?? []),
       poolPrivacy: openRouterPrivacyFrom(readPoolConfig()?.privacy),
       creditsOut: creditHolds(Date.now()),
     };
@@ -1971,6 +1972,7 @@ export function createControlHandler(deps: ControlDeps) {
             poolModels: [],
             ollamaModels: [],
             ollamaAvailableModels: [],
+            llamacppModels: [],
             usage: fastInitialUsage(),
             antiGroups: { geminiLeft: null, claudeLeft: null },
             pickedModel: "grok-4.7:medium",
@@ -2747,6 +2749,24 @@ export function createControlHandler(deps: ControlDeps) {
         source.importFrom,
       );
       send(ws, { type: "local_model_install_done", modelId, ...res });
+      if (res.ok) {
+        legsSnapshot.invalidate();
+        void legsSnapshot()
+          .then(async (fresh) => {
+            const ladderAa = (await liveLadders().catch(() => null)) ?? undefined;
+            broadcast(
+              statusReply({
+                fingerprint: deps.fingerprint,
+                snap: fresh,
+                ladderAa,
+                remoteAccess: deps.remoteAccess?.status() ?? null,
+                releaseWatch: deps.releaseWatch?.status() ?? null,
+                remoteGist: deps.remotePublisher?.gistId() ?? null,
+              }),
+            );
+          })
+          .catch(() => undefined);
+      }
       return;
     }
 
@@ -2782,6 +2802,24 @@ export function createControlHandler(deps: ControlDeps) {
               message: "That model is no longer on the list. Refresh the Legs sheet and try again.",
             };
       send(ws, { type: "local_model_uninstall_done", modelId: msg.modelId, ...res });
+      if (res.ok) {
+        legsSnapshot.invalidate();
+        void legsSnapshot()
+          .then(async (fresh) => {
+            const ladderAa = (await liveLadders().catch(() => null)) ?? undefined;
+            broadcast(
+              statusReply({
+                fingerprint: deps.fingerprint,
+                snap: fresh,
+                ladderAa,
+                remoteAccess: deps.remoteAccess?.status() ?? null,
+                releaseWatch: deps.releaseWatch?.status() ?? null,
+                remoteGist: deps.remotePublisher?.gistId() ?? null,
+              }),
+            );
+          })
+          .catch(() => undefined);
+      }
       return;
     }
 

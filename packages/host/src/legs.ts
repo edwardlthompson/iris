@@ -3,6 +3,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { irisHome } from "./iris-home.js";
 import { locateLlamaServerBinary } from "./llamacpp-server.js";
+import { findLlamacppCatalogEntry } from "./llamacpp-catalog.js";
 import { readSelectedLlamacppModel } from "./llamacpp-install.js";
 import { voiceEngineStatus, type VoiceStatus } from "./voice-install.js";
 import {
@@ -976,6 +977,17 @@ export async function snapshotLegs(overrides: SnapshotLegsOverrides = {}) {
         .filter((m) => Boolean(m.aaKey))
         .map((m) => m.id)
     : [];
+  const llamacppBinary = locateLlamaServerBinary();
+  const llamacppSel = readSelectedLlamacppModel(irisHome());
+  const llamacppModels =
+    llamacppBinary && llamacppSel && existsSync(llamacppSel.modelPath)
+      ? [
+          {
+            id: llamacppSel.modelId,
+            label: findLlamacppCatalogEntry(llamacppSel.modelId)?.label ?? llamacppSel.modelId,
+          },
+        ]
+      : [];
   const inventory = ladderInventory({
     cursorLeft,
     groups: antiGroups,
@@ -989,6 +1001,7 @@ export async function snapshotLegs(overrides: SnapshotLegsOverrides = {}) {
     poolModels: veniceIds.map((id) => `venice/${id}`),
     ollamaModels: gateLegModels("ollama", ollamaModels),
     ollamaAvailableModels: gateLegModels("ollama", ollamaAvailableModels),
+    llamacppModels: gateLegModels("llamacpp", llamacppModels),
     creditsOut: creditHolds(Date.now()),
   });
   const githubAuth = await githubP;
@@ -1003,6 +1016,7 @@ export async function snapshotLegs(overrides: SnapshotLegsOverrides = {}) {
         : ["venice/z-ai-glm-5-3", "venice/deepseek-v4-1-flash", "venice/qwen-3-6-plus"],
     ollamaModels,
     ollamaAvailableModels,
+    llamacppModels,
     usage,
     antiGroups,
     pickedModel: flags.model ?? credits.bestModel ?? pickForPreset("balanced").id,

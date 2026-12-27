@@ -1,5 +1,5 @@
 import { canonicalModelKey } from "./benchmark-ladder.js";
-import { aaTableState, type AaRow } from "./aa-table.js";
+import { aaLocalScoreOf, aaTableState, isLocalModelRef, type AaRow } from "./aa-table.js";
 import { providerOutputPrice } from "./provider-prices.js";
 
 /** The four routing tiers, cheapest first in the names: free, savings, balanced, expensive. */
@@ -54,7 +54,7 @@ function priceKey(text: string): string {
 
 /** The AA output price (USD per million tokens) for a model, or undefined when AA does not price it. */
 export function aaPriceOf(model: NamedModel): number | undefined {
-  if (model.id.startsWith("ollama:")) return 0;
+  if (model.id.startsWith("ollama:") || model.id.startsWith("llamacpp:")) return 0;
   for (const text of namesOf(model)) {
     const hit = aaEntry(priceKey(text));
     if (hit) return hit.price;
@@ -66,8 +66,9 @@ export function aaPriceOf(model: NamedModel): number | undefined {
 export function aaStaticScoreOf(model: NamedModel): number | undefined {
   for (const text of namesOf(model)) {
     const hit = aaEntry(priceKey(text));
-    if (hit) return hit.score ?? undefined;
+    if (hit && hit.score !== null) return hit.score;
   }
+  if (isLocalModelRef(model)) return aaLocalScoreOf(model) ?? undefined;
   return undefined;
 }
 
@@ -96,7 +97,7 @@ function withoutEffort(text: string): string {
  * part, so the tier is the same whichever benchmark the chart shows.
  */
 export function tierForModel(model: NamedModel): AaTier {
-  if (model.id.startsWith("ollama:")) return "free";
+  if (model.id.startsWith("ollama:") || model.id.startsWith("llamacpp:")) return "free";
   const price = aaPriceOf(model) ?? providerOutputPrice(model);
   return price === undefined ? unpricedTier(model) : bandForOutputPrice(price);
 }

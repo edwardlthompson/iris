@@ -311,6 +311,8 @@ export type Quota = {
   ollamaModels?: string[];
   /** Feasible uninstalled local models with AA scores, shown on the Routing Ladder as downloadable. */
   ollamaAvailableModels?: string[];
+  /** Installed local llama.cpp GGUF models (at $0/M on the frontier ladder). */
+  llamacppModels?: Array<{ id: string; label: string }>;
   /** OpenRouter's retention setting, shown on its models in the picker. */
   poolPrivacy?: PoolPrivacy | undefined;
   /** Models on credit hold, with the minutes until each is tried again. */
@@ -411,6 +413,24 @@ export function ladderInventory(q: Quota): LadderModel[] {
       remainingPct: 0,
     });
   }
+  for (const entry of q.llamacppModels ?? []) {
+    const rawId = entry.id.trim();
+    if (!rawId) continue;
+    const id = rawId.startsWith("llamacpp:") ? rawId : `llamacpp:${rawId}`;
+    const label = entry.label.startsWith("Local") ? entry.label : `Local · ${entry.label}`;
+    const held = q.creditsOut?.[id];
+    const score = aaStaticScoreOf({ id, label });
+    base.push({
+      id,
+      leg: "llamacpp",
+      level: "free",
+      label,
+      quota: "llamacpp",
+      ...(score === undefined ? {} : { score }),
+      remainingPct: held !== undefined ? 0 : 100,
+      ...(held === undefined ? {} : { heldMinutes: held }),
+    });
+  }
   return base;
 }
 
@@ -418,6 +438,20 @@ export function findLadderModel(id: string, q: Quota): LadderModel {
   const inv = ladderInventory(q);
   const hit = inv.find((m) => m.id === id);
   if (hit) return hit;
+  if (id.startsWith("llamacpp:")) {
+    const raw = id.slice("llamacpp:".length);
+    const label = `Local · ${raw}`;
+    const score = aaStaticScoreOf({ id, label });
+    return {
+      id,
+      leg: "llamacpp",
+      level: "free",
+      label,
+      quota: "llamacpp",
+      ...(score === undefined ? {} : { score }),
+      remainingPct: 100,
+    };
+  }
   if (id.startsWith("ollama:")) {
     const tag = id.slice("ollama:".length);
     const cat = findLocalCatalogEntry(tag);
