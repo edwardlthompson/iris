@@ -11,7 +11,7 @@
 - ✅ `S90-05` `snapTier` keeps enabled tiers without reordering; `shiftRung`/`insertAfter` escalates within the current source group before moving to the next source.
 - ✅ `S90-06` Route reason names the source and any fall-through (e.g. `vendor:google exhausted, next leg:claude`).
 - ✅ `S90-07` Routing menu order list with 44 px Move up / Move down buttons and Reset row, saving on every move.
-- 🔲 `S90-08` Routing menu shows first choice per enabled tier under the order list.
+- ✅ `S90-08` Routing menu shows first choice per enabled tier under the order list.
 - 🔲 `S90-09` Pointer drag in addition to arrows; repaint suppressed during drag and executed once on drop.
 - 🔲 `S90-10` Ladder page fourth mode `"My order"`, showing source order, source label, tier dot, score-scaled bar, persisted.
 - 🔲 `S90-11` Four "not an order" strings updated conditionally for order mode while preserving existing wording in other modes.
@@ -22,8 +22,8 @@
 
 ## Open items
 
-- `S90-01`–`S90-07`: done
-- `S90-08`–`S90-15`: open
+- `S90-01`–`S90-08`: done
+- `S90-09`–`S90-15`: open
 - `S90-A1`, `S90-A2`: open (device checks, physical phone)
 - `S90-H1`: open (default in force: section 3 vocabulary and default order)
 

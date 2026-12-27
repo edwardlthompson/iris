@@ -130,6 +130,54 @@ export function orderRowsBySource(order, rows) {
   return full.flatMap((s) => buckets.get(s) ?? []);
 }
 
+const TIER_IDS = ["free", "savings", "balanced", "expensive"];
+const TIER_TITLES = {
+  free: "Free",
+  savings: "Savings",
+  balanced: "Balanced",
+  expensive: "Expensive",
+};
+
+/** Computes the first qualifying funded model the source order would pick for each enabled tier (S90-08). */
+export function firstChoicesByTier(order, disabledTiers, models) {
+  const off = new Set(Array.isArray(disabledTiers) ? disabledTiers : []);
+  const enabled = TIER_IDS.filter((t) => !off.has(t));
+  const pool = Array.isArray(models) ? models : [];
+  const funded = pool.filter(
+    (m) => m && (typeof m.remainingPct !== "number" || m.remainingPct > 0) && !m.heldMinutes,
+  );
+  return enabled.map((tier) => {
+    const maxIdx = TIER_IDS.indexOf(tier);
+    const eligible = funded
+      .filter((m) => !m.level || (TIER_IDS.indexOf(m.level) >= 0 && TIER_IDS.indexOf(m.level) <= maxIdx && !off.has(m.level)))
+      .sort((a, b) => (b.score ?? b.aaScore ?? -1) - (a.score ?? a.aaScore ?? -1));
+    const ordered = orderRowsBySource(order, eligible);
+    const pick = ordered[0] ?? null;
+    return {
+      tier,
+      title: TIER_TITLES[tier],
+      model: pick,
+      sourceId: pick ? pick.sourceId : null,
+      sourceLabel: pick ? pick.sourceLabel : null,
+    };
+  });
+}
+
+/** Renders one preview line per enabled tier under the source order list. */
+export function firstChoicesHtml(order, disabledTiers, models) {
+  const rows = firstChoicesByTier(order, disabledTiers, models);
+  if (!rows.length) return `<p class="hint srcPreviewEmpty">No enabled tiers.</p>`;
+  const lines = rows
+    .map((r) => {
+      const val = r.model
+        ? `${esc(r.model.label || r.model.id)} · ${esc(r.sourceLabel)}`
+        : "no funded model";
+      return `<div class="srcPreviewLine" data-src-preview="${esc(r.tier)}"><strong>${esc(r.title)}:</strong> ${val}</div>`;
+    })
+    .join("");
+  return `<div class="srcPreview" aria-label="First choice per enabled tier">${lines}</div>`;
+}
+
 /** Renders the ordered source list markup with 44px Move up / Move down buttons and Reset row. */
 export function sourceOrderListHtml(order) {
   const list = cleanSourceOrder(order);

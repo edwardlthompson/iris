@@ -5,6 +5,8 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_SOURCE_ORDER,
   cleanSourceOrder,
+  firstChoicesByTier,
+  firstChoicesHtml,
   moveSource,
   reorderSourceDrop,
   sourceOrderListHtml,
@@ -38,5 +40,26 @@ describe("Routing menu source order list (S90-07)", () => {
     ]);
     expect(toolsUi).toContain("saveLegOrderLocal(order);");
     expect(toolsUi).toContain("onOrder?.(order);");
+  });
+});
+
+describe("First choice per enabled tier preview (S90-08)", () => {
+  it("renders one line per enabled tier naming the model the order would pick first", () => {
+    const models = [
+      { id: "pool:venice/gemini-2.5-flash-lite", leg: "pool", label: "Gemini 2.5 Flash Lite", level: "savings", score: 32, remainingPct: 100 },
+      { id: "claude:haiku-5.5", leg: "claude", label: "Claude Haiku 5.5", level: "savings", score: 55, remainingPct: 100 },
+      { id: "ollama:qwen", leg: "ollama", label: "Local Qwen", level: "free", score: 40, remainingPct: 100 },
+    ];
+    const order = ["vendor:google", "leg:claude", "pool", "leg:ollama"];
+    const disabled = ["balanced", "expensive"];
+    const rows = firstChoicesByTier(order, disabled, models);
+    expect(rows).toHaveLength(2);
+    expect(rows.find((r) => r.tier === "free")?.model?.id).toBe("ollama:qwen");
+    expect(rows.find((r) => r.tier === "savings")?.model?.id).toBe("pool:venice/gemini-2.5-flash-lite");
+
+    const html = firstChoicesHtml(order, disabled, models);
+    expect(html.match(/data-src-preview=/g)?.length).toBe(2);
+    expect(html).toContain("Gemini 2.5 Flash Lite");
+    expect(html).toContain("Local Qwen");
   });
 });

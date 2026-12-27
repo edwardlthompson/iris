@@ -7,6 +7,7 @@ import {
   DEFAULT_SOURCE_ORDER,
   LEG_ORDER_KEY,
   cleanSourceOrder,
+  firstChoicesHtml,
   moveSource,
   sourceOrderListHtml,
 } from "./routing-source-order-model.js";
@@ -835,7 +836,7 @@ function saveLegOrderLocal(next) {
 
 export function showPresetSheet(
   current,
-  { onPick, disabledTiers = [], onTiers, legOrder, onOrder } = {},
+  { onPick, disabledTiers = [], onTiers, legOrder, models = [], onOrder } = {},
 ) {
   let off = cleanDisabledTiers(disabledTiers);
   let order = cleanSourceOrder(legOrder ?? loadSavedLegOrder());
@@ -850,7 +851,9 @@ export function showPresetSheet(
         return `<button type="button" class="opt tierOpt${t.on ? " cur" : ""}" role="checkbox" aria-checked="${t.on}" data-tier="${t.id}"${t.last ? " aria-disabled=\"true\"" : ""}><span class="lbl">${t.on ? "☑" : "☐"} ${t.label}<span class="sub">${t.on ? note : `${t.hint} · off, Auto skips it`}</span></span></button>`;
       })
       .join("");
-    const orderHtml = `<h4>Source order</h4>${sourceOrderListHtml(order)}`;
+    const orderHtml =
+      `<h4>Source order</h4>${sourceOrderListHtml(order)}` +
+      `<h4>First choice per tier</h4>${firstChoicesHtml(order, off, models)}`;
     openSheet(
       `<h3>Routing</h3>${modes}<h4>Tiers Auto may use</h4>${tiers}${orderHtml}${closeButtonHtml()}`,
     );

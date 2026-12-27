@@ -1,7 +1,7 @@
-Row: S90-07 (AGENT, complete)
+Row: S90-08 (AGENT, complete)
 Branch: sprint/90-order
 Feature doc: docs/features/routing-source-order.md
-Last green commit: 4f182ea
-Done in this row: Created apps/phone/www/routing-source-order-model.js, wired order list + 44px Move up/down + Reset into showPresetSheet in tools-ui.js, and added routing-order-menu.test.ts.
-Next exact step: S90-08 — add first choice per enabled tier preview under the order list.
+Last green commit: 9010f88
+Done in this row: Added firstChoicesByTier and firstChoicesHtml in routing-source-order-model.js, rendered under the order list in tools-ui.js, and added tests in routing-order-menu.test.ts.
+Next exact step: S90-09 — add pointer drag with repaint suppression while dragging in tools-ui.js and ladder-plan-view.js.
 Blockers: none
