@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 1 · LOCAL 1 · CLOUD 0 · AUTO 0 · HUMAN 2 · ADB 5 · **8 open**
+**Remaining:** AGENT 14 · LOCAL 14 · CLOUD 0 · AUTO 0 · HUMAN 2 · ADB 5 · **21 open**
 <!-- /remaining-tally -->
 
 **Sprint state:** [`docs/STATE.md`](docs/STATE.md) · **Decisions:** [`docs/DECISIONS.md`](docs/DECISIONS.md) · **Finished work:** [COMPLETED_TASKS.md](COMPLETED_TASKS.md) · **Product index:** [docs/PRODUCT_WORK_ORDER.md](docs/PRODUCT_WORK_ORDER.md)
@@ -77,6 +77,20 @@ Bot parity plan: [docs/specs/bot-parity-plan.md](docs/specs/bot-parity-plan.md).
 - ✅ [AGENT][LOCAL] **S92-09** (brief S91-09) Labels: `LEG_NAMES`, route state, frontier view, `leg:llamacpp` — scope: apps/phone/www/ladder-plan-model.js, packages/host/src/route-source.ts, apps/phone/www/routing-source-order-model.js
 - ✅ [AGENT][LOCAL] **S92-10** (brief S91-10) Migration on this PC, with a smoke prompt (`1.2.0-dev` Vulkan RTX 4090, `-fa on`, `42.55 tok/s`, TTFT `216–407 ms`) — scope: docs/features/llamacpp-leg.md
 - ✅ [AGENT][LOCAL] **S92-11** (brief S91-11) Docs, CHANGELOG, version — scope: docs/features/llamacpp-leg.md, README.md, CHANGELOG.md
+- ✅ [AGENT][LOCAL] **S93-01** (brief S92-01) Licence table, `NOTICE`, and `docs/features/adaptations.md` — scope: docs/features/adaptations.md, NOTICE, docs/DECISIONS.md
+- 🔲 [AGENT][LOCAL] **S93-02** (brief S92-02) Quant-to-VRAM fit table and `minFreeVramGb` (llmfit) — scope: packages/host/src/local-fit.ts, packages/host/src/llamacpp-catalog.ts
+- 🔲 [AGENT][LOCAL] **S93-03** (brief S92-03) Score a local model so it can earn a rung (whichllm) — scope: packages/host/src/local-score.ts, packages/host/src/model-ladder.ts, packages/host/src/ladder-plan.ts
+- 🔲 [AGENT][LOCAL] **S93-04** (brief S92-04) Multi-engine supervision states (LLM-Manager) — scope: packages/host/src/engine-supervisor.ts
+- 🔲 [AGENT][LOCAL] **S93-05** (brief S92-05) Blind relay as a tunnel rung (opencode-remote, AGPL reference only) — scope: packages/host/src/blind-relay.ts
+- ❌ [AGENT][LOCAL] **S93-06** (brief S92-06) "Ready for instructions" push state — stopped: `ArmorerLabs/Armorer-Gauntlet` HTTP 404 / licence unreadable — scope: none
+- 🔲 [AGENT][LOCAL] **S93-07** (brief S92-07) Router eval harness with cost-quality threshold (RouteLLM) — scope: packages/host/src/router-eval.ts
+- 🔲 [AGENT][LOCAL] **S93-08** (brief S92-08) `cascade` as a route verb (llm-cost-gateway) — scope: packages/host/src/route-cascade.ts
+- 🔲 [AGENT][LOCAL] **S93-09** (brief S92-09) Circuit breaker and per-source monthly budget (model-router) — scope: packages/host/src/source-breaker.ts
+- 🔲 [AGENT][LOCAL] **S93-10** (brief S92-10) Memory decay and extractive compression (ai-memory) — scope: packages/host/src/bot-memory.ts
+- 🔲 [AGENT][LOCAL] **S93-11** (brief S92-11) Protected-branch push guard (agent-guardrails) — scope: packages/host/src/branch-guard.ts
+- 🔲 [AGENT][LOCAL] **S93-12** (brief S92-12) Argument-level allowlist matching (local-agent-guard) — scope: packages/host/src/arg-allowlist.ts, packages/host/src/pool-tools.ts
+- 🔲 [AGENT][LOCAL] **S93-13** (brief S92-13) Task to branch to worktree on a ledger row (agent-orchestrator) — scope: packages/host/src/ledger-worktree.ts
+- 🔲 [AGENT][LOCAL] **S93-14** (brief S92-14) Multi-dialect adapter note and llamafile distribution note — scope: docs/features/adaptations.md
 <!-- local-agent-lane:end -->
 
 ### Cloud agent (Cursor Cloud)

@@ -1,0 +1,60 @@
+Iris — Third-Party Notices
+
+This repository adapts clean-room patterns from the following permissively licensed reference projects.
+AGPL-3.0 repositories (caiovicentino/opencode-remote, LostRuins/koboldcpp) are reference only and no code is copied from them.
+ArmorerLabs/Armorer-Gauntlet returned HTTP 404 on 2026-12-27; row S93-06 is stopped pending a readable licence.
+
+1. AlexsJones/llmfit
+   Commit: 055221ae6cadc70e3a9dd513eef2ebc544cf7073
+   Licence: MIT
+   Files / scope: quant-to-VRAM fit pattern -> packages/host/src/local-fit.ts
+
+2. Andyyyy64/whichllm
+   Commit: 540ce02af614418a17daf2ea0637fd2702c5e1ce
+   Licence: MIT
+   Files / scope: recency-aware local model scoring pattern -> packages/host/src/local-score.ts
+
+3. benji0383/LLM-Manager
+   Commit: a536608d4c1564c03c3cf524dd7db07fac6acc70
+   Licence: MIT
+   Files / scope: multi-engine supervision state set -> packages/host/src/engine-supervisor.ts
+
+4. lm-sys/RouteLLM
+   Commit: 0b64fdafe049e596a3f5657c219329f24af24198
+   Licence: Apache-2.0
+   Files / scope: cost-quality threshold eval harness pattern -> packages/host/src/router-eval.ts
+
+5. shravaniwaghmare73/llm-cost-gateway
+   Commit: 1e06bdddf13f7198b659029907e442926a3c8d9e
+   Licence: MIT
+   Files / scope: cascade route verb pattern -> packages/host/src/route-cascade.ts
+
+6. WyattAu/model-router
+   Commit: 40df73ab7a585ebc00f9053a27fe8579f2e1b60d
+   Licence: Apache-2.0
+   Files / scope: per-source circuit breaker & monthly budget pattern -> packages/host/src/source-breaker.ts
+
+7. akitaonrails/ai-memory
+   Commit: 233cb2688095792664708bf2828a4a21c0452c72
+   Licence: MIT
+   Files / scope: per-tier memory decay & extractive compression pattern -> packages/host/src/bot-memory.ts
+
+8. jpbaking/agent-guardrails
+   Commit: b024fee164d9b2f3b26ac3423285454ad8cd2c7f
+   Licence: 0BSD
+   Files / scope: protected-branch push guard pattern -> packages/host/src/branch-guard.ts
+
+9. sohrabTT/local-agent-guard
+   Commit: 356a27a6ae8c44f550064b70107a63e8b12753f3
+   Licence: MIT
+   Files / scope: argument-level command allowlist matching -> packages/host/src/arg-allowlist.ts
+
+10. OrchestratorInc/agent-orchestrator
+    Commit: 1bed23de28c3837d9c2e8e1a56bde749943e6158
+    Licence: Apache-2.0
+    Files / scope: task-to-branch-to-worktree pattern -> packages/host/src/ledger-worktree.ts
+
+11. Mozilla-Ocho/llamafile
+    Commit: a8022388d26e25ec7f7d4bd34a020662ac16a250
+    Licence: Apache-2.0
+    Files / scope: single-file distribution reference note -> docs/features/adaptations.md

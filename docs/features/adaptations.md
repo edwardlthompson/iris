@@ -1,0 +1,81 @@
+# Feature: Reference-project adaptations (`sprint/92-adapt`)
+
+> Tracks brief rows `S92-01`–`S92-14` (recorded on `BUILD_PLAN.md` as `S93-01`–`S93-14` because `S92` is already used by the `llama.cpp` block; see `docs/DECISIONS.md` `AD-1`). Branch: `sprint/92-adapt`.
+
+## Licence table (Section 1 gate — read 2026-12-27 from GitHub API / raw `LICENSE`)
+
+| Project | Pinned Commit SHA | Licence (SPDX) | File | Verdict | NOTICE entry |
+|---|---|---|---|---|---|
+| `AlexsJones/llmfit` | `055221ae6cadc70e3a9dd513eef2ebc544cf7073` | `MIT` | `LICENSE` | `copy` | Yes |
+| `Andyyyy64/whichllm` | `540ce02af614418a17daf2ea0637fd2702c5e1ce` | `MIT` | `LICENSE` | `copy` | Yes |
+| `benji0383/LLM-Manager` | `a536608d4c1564c03c3cf524dd7db07fac6acc70` | `MIT` | `LICENSE` | `copy` | Yes |
+| `caiovicentino/opencode-remote` | `3116f38867078ba07338accc2fec1059f8e5fdc5` | `AGPL-3.0` | `LICENSE` | `reference only` | No (clean-room) |
+| `ArmorerLabs/Armorer-Gauntlet` | _unreadable (HTTP 404)_ | _unreadable_ | _missing_ | `STOPPED — licence unreadable` | No |
+| `lm-sys/RouteLLM` | `0b64fdafe049e596a3f5657c219329f24af24198` | `Apache-2.0` | `LICENSE` | `adapt` | Yes |
+| `shravaniwaghmare73/llm-cost-gateway` | `1e06bdddf13f7198b659029907e442926a3c8d9e` | `MIT` | `LICENSE` | `copy` | Yes |
+| `WyattAu/model-router` | `40df73ab7a585ebc00f9053a27fe8579f2e1b60d` | `Apache-2.0` | `LICENSE` | `adapt` | Yes |
+| `akitaonrails/ai-memory` | `233cb2688095792664708bf2828a4a21c0452c72` | `MIT` | `LICENSE` | `copy` | Yes |
+| `jpbaking/agent-guardrails` | `b024fee164d9b2f3b26ac3423285454ad8cd2c7f` | `0BSD` | `LICENSE` | `copy` | Yes |
+| `sohrabTT/local-agent-guard` | `356a27a6ae8c44f550064b70107a63e8b12753f3` | `MIT` | `LICENSE` | `copy` | Yes |
+| `OrchestratorInc/agent-orchestrator` | `1bed23de28c3837d9c2e8e1a56bde749943e6158` | `Apache-2.0` | `LICENSE` | `adapt` | Yes |
+| `LostRuins/koboldcpp` | `e44117d70a35033d38ba231ba7930f167ead5358` | `AGPL-3.0` | `LICENSE.md` | `reference only` | No (clean-room) |
+| `Mozilla-Ocho/llamafile` | `a8022388d26e25ec7f7d4bd34a020662ac16a250` | `Apache-2.0` | `LICENSE` | `adapt` | Yes |
+
+> Corrections vs. brief table: `lm-sys/RouteLLM` is `Apache-2.0` (not `MIT`), `caiovicentino/opencode-remote` is `AGPL-3.0` (`reference only`), `Mozilla-Ocho/llamafile` raw `LICENSE` verified as `Apache-2.0`, and `ArmorerLabs/Armorer-Gauntlet` returned HTTP 404 (row `S93-06` stopped cleanly per Section 1 & Section 7).
+
+## Acceptance criteria
+
+- ✅ Licence table complete with pinned SHAs and zero blank verdicts; `NOTICE` covers every `copy`/`adapt` entry.
+- 🔲 `S93-02` quant-to-VRAM fit table (`local-fit.ts`) with MoE active-parameter bandwidth estimate.
+- 🔲 `S93-03` local model scoring so scored locals can occupy a rung; unscored fall to free tier.
+- 🔲 `S93-04` engine supervision interface (`stopped`/`loading`/`ready`/`failed` + GPU read) driving two stub engines independently.
+- 🔲 `S93-05` blind relay forwarding sealed frames without reading them or holding keys.
+- ❌ `S93-06` `"Ready for instructions"` push state — **STOPPED**: `ArmorerLabs/Armorer-Gauntlet` HTTP 404 / licence unreadable.
+- 🔲 `S93-07` router eval harness reporting cost and pass rate across 3 thresholds.
+- 🔲 `S93-08` `cascade` first-class route verb recording every attempt.
+- 🔲 `S93-09` per-source circuit breaker (3 failures/hr → 1h open) + monthly budget cap.
+- 🔲 `S93-10` memory decay & extractive compression replacing 6,000-char truncation.
+- 🔲 `S93-11` protected-branch push guard refusing `main`, allowing sprint branches.
+- 🔲 `S93-12` argument-level allowlist matching (compound shell commands ask; bare `git status` passes).
+- 🔲 `S93-13` ledger `delegate_run` task → branch → worktree creation and cleanup on delete.
+- 🔲 `S93-14` KoboldCpp 4 API dialects reference note & llamafile single-file distribution note.
+
+## Smoke scenario
+
+1. _Given_ `sprint/92-adapt` modules are built and unit-tested
+2. _When_ `pnpm --filter @iris/host test` runs
+3. _Then_ all adaptation tests pass, including licence/NOTICE verification and regression tests that fail on the old behavior.
+
+## Container map
+
+| Layer | Path |
+|---|---|
+| Fit table | `packages/host/src/local-fit.ts` |
+| Local scoring | `packages/host/src/local-score.ts`, `packages/host/src/model-ladder.ts`, `packages/host/src/ladder-plan.ts` |
+| Engine supervision | `packages/host/src/engine-supervisor.ts` |
+| Blind relay | `packages/host/src/blind-relay.ts` |
+| Router eval | `packages/host/src/router-eval.ts` |
+| Cascade | `packages/host/src/route-cascade.ts` |
+| Breaker & budget | `packages/host/src/source-breaker.ts` |
+| Memory decay | `packages/host/src/bot-memory.ts` |
+| Branch guard | `packages/host/src/branch-guard.ts` |
+| Arg allowlist | `packages/host/src/arg-allowlist.ts`, `packages/host/src/pool-tools.ts` |
+| Task worktree | `packages/host/src/ledger-worktree.ts` |
+| Notes | Section below (`S93-14`) |
+
+## Tests
+
+- Automated: yes — `packages/host/src/adaptations-licence.test.ts` plus one test file per implemented row.
+
+## Fallback validation
+
+- Command: `pnpm --filter @iris/host test -- src/adaptations-licence.test.ts`
+
+## Open items
+
+- 🔲 `S93-02`–`S93-05`, `S93-07`–`S93-14`
+- ❌ `S93-06` (`ArmorerLabs/Armorer-Gauntlet` HTTP 404 — licence unreadable)
+
+## Reference architecture notes (`S93-14`)
+
+_To be filled at row `S93-14`._
