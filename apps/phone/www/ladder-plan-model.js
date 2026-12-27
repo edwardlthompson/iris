@@ -31,6 +31,15 @@ export function scoreText(score) {
  * A model's row: its label, leg, score text, the AA score itself (null when unscored, so a bar can be drawn from it) and
  * its tier (null for the image generators, which have none).
  */
+/** Route state for the single-model llama.cpp leg: lights while ready, dims while unavailable (S92-09). */
+export function llamacppRouteState(model) {
+  const ready =
+    model?.ready === true || (model?.ready !== false && typeof model?.remainingPct === "number" && model.remainingPct > 0);
+  return ready
+    ? { routeState: "ready now", dimmed: false }
+    : { routeState: "not routed", dimmed: true };
+}
+
 function rowOf(model) {
   return {
     id: model.id,
@@ -42,6 +51,7 @@ function rowOf(model) {
     tier: model.tier ?? null,
     ...(model.frontier ? { frontier: true } : {}),
     ...(model.downloadable ? { downloadable: true } : {}),
+    ...(model.leg === "llamacpp" ? llamacppRouteState(model) : {}),
   };
 }
 

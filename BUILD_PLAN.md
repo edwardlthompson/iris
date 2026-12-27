@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 5 · LOCAL 5 · CLOUD 0 · AUTO 0 · HUMAN 2 · ADB 5 · **12 open**
+**Remaining:** AGENT 4 · LOCAL 4 · CLOUD 0 · AUTO 0 · HUMAN 2 · ADB 5 · **11 open**
 <!-- /remaining-tally -->
 
 **Sprint state:** [`docs/STATE.md`](docs/STATE.md) · **Decisions:** [`docs/DECISIONS.md`](docs/DECISIONS.md) · **Finished work:** [COMPLETED_TASKS.md](COMPLETED_TASKS.md) · **Product index:** [docs/PRODUCT_WORK_ORDER.md](docs/PRODUCT_WORK_ORDER.md)
@@ -74,7 +74,7 @@ Bot parity plan: [docs/specs/bot-parity-plan.md](docs/specs/bot-parity-plan.md).
 - ✅ [AGENT][LOCAL] **S92-06** (brief S91-06) Download, verify, install and select — scope: packages/host/src/llamacpp-install.ts
 - 🔲 [AGENT][LOCAL] **S92-07** (brief S91-07) Remove Qwen from catalog, free tier and disk (depends on S92-10 passing) — scope: packages/host/src/local-llm-catalog.ts
 - ✅ [AGENT][LOCAL] **S92-08** (brief S91-08) Leg health and failure reasons in the UI — scope: apps/phone/www/llamacpp-health-model.js
-- 🔲 [AGENT][LOCAL] **S92-09** (brief S91-09) Labels: `LEG_NAMES`, route state, frontier view, `leg:llamacpp` — scope: apps/phone/www/ladder-plan-model.js, packages/host/src/route-source.ts, apps/phone/www/routing-source-order-model.js
+- ✅ [AGENT][LOCAL] **S92-09** (brief S91-09) Labels: `LEG_NAMES`, route state, frontier view, `leg:llamacpp` — scope: apps/phone/www/ladder-plan-model.js, packages/host/src/route-source.ts, apps/phone/www/routing-source-order-model.js
 - 🔲 [AGENT][LOCAL] **S92-10** (brief S91-10) Migration on this PC, with a smoke prompt (stopped: no `llama-server` binary on PC) — scope: docs/features/llamacpp-leg.md
 - 🔲 [AGENT][LOCAL] **S92-11** (brief S91-11) Docs, CHANGELOG, version — scope: docs/features/llamacpp-leg.md, README.md, CHANGELOG.md
 <!-- local-agent-lane:end -->

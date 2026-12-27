@@ -1,7 +1,7 @@
-Row: S92-08 (AGENT, done)
+Row: S92-09 (AGENT, done)
 Branch: sprint/91-llamacpp
 Feature doc: docs/features/llamacpp-leg.md
-Last green commit: 9ac48f3
-Done in this row: Built apps/phone/www/llamacpp-health-model.js covering all 7 health states (ready, loading, stopped, no_binary, low_vram, model_missing, failed) dimmed-not-hidden, plus apps/phone/src/llamacpp-leg-ui.test.ts.
-Next exact step: S92-09 (brief S91-09) — labels, leg:llamacpp source id, and frontier view ready/not-routed state.
+Last green commit: d2975e4
+Done in this row: Added leg:llamacpp source id to route-source.ts and routing-source-order-model.js; added llamacppRouteState ("ready now" / "not routed" + dimmed) to ladder-plan-model.js + tests.
+Next exact step: S92-11 (brief S91-11) docs/README/CHANGELOG update, then stop on S92-10 (no llama-server binary on this PC; Qwen untouched).
 Blockers: S92-10 / S92-07 blocked on missing llama-server.exe on this PC (Qwen untouched).

@@ -76,6 +76,7 @@ export const SOURCE_LABELS = Object.freeze({
   "vendor:muse": "Muse / Llama (pool)",
   pool: "Pool (other vendors)",
   "leg:ollama": "Local (Ollama)",
+  "leg:llamacpp": "llama.cpp (local)",
 });
 
 export const KNOWN_SOURCE_IDS = Object.freeze(Object.keys(SOURCE_LABELS));

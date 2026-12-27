@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { LEG_NAMES, ladderPlanView } from "../www/ladder-plan-model.js";
+import { sourceLabel, sourceOfModel } from "../www/routing-source-order-model.js";
 import {
   LLAMACPP_HEALTH_STATES,
   llamacppHealthRowHtml,
@@ -41,5 +43,57 @@ describe("llama.cpp health UI states (S92-08 / brief S91-08)", () => {
     expect(v.action).toBe("stop_comfyui");
     expect(v.actionLabel).toBe("Stop ComfyUI");
     expect(v.dimmed).toBe(true);
+  });
+
+  it("maps leg:llamacpp labels and lights/dims Glimmer in the frontier view (S92-09)", () => {
+    expect(LEG_NAMES.llamacpp).toBe("llama.cpp (local)");
+    expect(sourceOfModel({ id: "llamacpp:muse-glimmer-1.5-30b", leg: "llamacpp" })).toBe(
+      "leg:llamacpp",
+    );
+    expect(sourceLabel("leg:llamacpp")).toBe("llama.cpp (local)");
+
+    const readyPlan = ladderPlanView({
+      aaAvailable: true,
+      tiers: [
+        {
+          tier: "free",
+          models: [
+            {
+              id: "llamacpp:muse-glimmer-1.5-30b",
+              label: "Muse Glimmer 1.5 30B",
+              leg: "llamacpp",
+              tier: "free",
+              ready: true,
+              aaScore: null,
+            },
+          ],
+        },
+      ],
+      complications: [],
+    });
+    expect(readyPlan.tiers[0].rows[0].routeState).toBe("ready now");
+    expect(readyPlan.tiers[0].rows[0].dimmed).toBe(false);
+
+    const offPlan = ladderPlanView({
+      aaAvailable: true,
+      tiers: [
+        {
+          tier: "free",
+          models: [
+            {
+              id: "llamacpp:muse-glimmer-1.5-30b",
+              label: "Muse Glimmer 1.5 30B",
+              leg: "llamacpp",
+              tier: "free",
+              ready: false,
+              aaScore: null,
+            },
+          ],
+        },
+      ],
+      complications: [],
+    });
+    expect(offPlan.tiers[0].rows[0].routeState).toBe("not routed");
+    expect(offPlan.tiers[0].rows[0].dimmed).toBe(true);
   });
 });

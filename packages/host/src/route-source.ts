@@ -20,7 +20,8 @@ export type SourceId =
   | "vendor:xai"
   | "vendor:muse"
   | "pool"
-  | "leg:ollama";
+  | "leg:ollama"
+  | "leg:llamacpp";
 
 export const KNOWN_SOURCE_IDS: readonly SourceId[] = Object.freeze([
   "leg:claude",
@@ -39,6 +40,7 @@ export const KNOWN_SOURCE_IDS: readonly SourceId[] = Object.freeze([
   "vendor:muse",
   "pool",
   "leg:ollama",
+  "leg:llamacpp",
 ]);
 
 const KNOWN_SET = new Set<string>(KNOWN_SOURCE_IDS);
@@ -71,6 +73,7 @@ export const SOURCE_LABELS: Readonly<Record<SourceId, string>> = Object.freeze({
   "vendor:muse": "Muse / Llama (pool)",
   pool: "Pool (other vendors)",
   "leg:ollama": "Local (Ollama)",
+  "leg:llamacpp": "llama.cpp (local)",
 });
 
 const VENDOR_PATTERNS: ReadonlyArray<[SourceId, RegExp]> = [
