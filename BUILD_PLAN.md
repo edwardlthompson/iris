@@ -44,6 +44,21 @@ Bot parity plan: [docs/specs/bot-parity-plan.md](docs/specs/bot-parity-plan.md).
 
 <!-- local-agent-lane:begin -->
 - 🔲 [AGENT][LOCAL] [P2] Smoke the Android app on Android 18 Beta 2 (API 38, build DP21.261204.009). Beta 2 is mostly fixes. Check background-service memory, main-thread MessageQueue assumptions, and share or capture intents that rely on an implicit URI grant. ([source](https://developer.android.com/about/versions/18/release-notes)) — scope: docs/NEWS_INBOX.md
+- 🔲 [AGENT][LOCAL] **S90-01** Source id, vendor derivation and default order (pure) — depends: none · scope: packages/host/src/route-source.ts, packages/host/src/route-source.test.ts
+- 🔲 [AGENT][LOCAL] **S90-02** `legOrder` in prefs, fail-closed, with reset — depends: S90-01 · scope: packages/host/src/prefs.ts, packages/host/src/prefs.test.ts
+- 🔲 [AGENT][LOCAL] **S90-03** Router: order candidates by source, keep the tier ceiling — depends: S90-02 · scope: packages/host/src/route-prompt.ts, packages/host/src/route-source-order.test.ts
+- 🔲 [AGENT][LOCAL] **S90-04** Skip an exhausted source without ending the walk — depends: S90-03 · scope: packages/host/src/route-prompt.ts, packages/host/src/route-source-order.test.ts
+- 🔲 [AGENT][LOCAL] **S90-05** `snapTier` and `shiftRung` keep source order — depends: S90-04 · scope: packages/host/src/tier-shift.ts, packages/host/src/tier-shift.test.ts
+- 🔲 [AGENT][LOCAL] **S90-06** Route reason names the source and the fall-through — depends: S90-05 · scope: packages/host/src/route-prompt.ts, packages/host/src/route-note.ts, packages/host/src/route-source-order.test.ts
+- 🔲 [AGENT][LOCAL] **S90-07** Routing menu: the order list, arrows first — depends: S90-06 · scope: apps/phone/www/tools-ui.js, apps/phone/www/routing-source-order-model.js, apps/phone/src/routing-order-menu.test.ts
+- 🔲 [AGENT][LOCAL] **S90-08** Routing menu: first choice per enabled tier — depends: S90-07 · scope: apps/phone/www/tools-ui.js, apps/phone/www/routing-source-order-model.js, apps/phone/src/routing-order-menu.test.ts
+- 🔲 [AGENT][LOCAL] **S90-09** Routing menu: drag, with repaint suppressed while dragging — depends: S90-08 · scope: apps/phone/www/tools-ui.js, apps/phone/www/ladder-plan-view.js, apps/phone/src/routing-order-menu.test.ts
+- 🔲 [AGENT][LOCAL] **S90-10** Ladder page: "My order" list mode — depends: S90-09 · scope: apps/phone/www/ladder-plan-model.js, apps/phone/www/ladder-plan-view.js, apps/phone/www/ladder-routing-chart.js
+- 🔲 [AGENT][LOCAL] **S90-11** Correct the four "not an order" strings — depends: S90-10 · scope: apps/phone/www/ladder-plan-model.js, apps/phone/www/ladder-plan-view.js, apps/phone/www/ladder-routing-chart.js
+- 🔲 [AGENT][LOCAL] **S90-12** PNG export follows the order — depends: S90-11 · scope: apps/phone/www/ladder-routing-chart.js, apps/phone/www/ladder-plan-view.js
+- 🔲 [AGENT][LOCAL] **S90-13** Empty, single-source and all-exhausted states — depends: S90-12 · scope: apps/phone/www/routing-source-order-model.js, apps/phone/www/tools-ui.js, apps/phone/www/ladder-plan-view.js
+- 🔲 [AGENT][LOCAL] **S90-14** Accessibility pass on the order list — depends: S90-13 · scope: apps/phone/www/tools-ui.js, apps/phone/src/routing-order-menu.test.ts
+- 🔲 [AGENT][LOCAL] **S90-15** Docs, CHANGELOG, version — depends: S90-14 · scope: docs/features/routing-source-order.md, README.md, CHANGELOG.md, apps/phone/www/app-version.js, apps/phone/www/sw.js
 <!-- local-agent-lane:end -->
 
 ### Cloud agent (Cursor Cloud)
@@ -59,6 +74,10 @@ Rows here are `🔲 [HUMAN]` (a decision from the owner) or `🔲 [ADB]` (the pa
 _None prior. The restart approval in #191 covers repeat host restarts. #186 is superseded and archived._
 
 _None open._
+
+- 🔲 [ADB] **S90-A1** Order list at 360 px, arrows reachable — depends: S90-14
+- 🔲 [ADB] **S90-A2** Drag while a status repaint lands — depends: S90-14
+- 🔲 [HUMAN] **S90-H1** Confirm: source vocabulary and default order (default in force: section 3 of S90 brief)
 
 ### Backlog (paused rows, grouped 2026-12-26 — `BL-1`, `BL-2`, `BL-6`, `BL-7`)
 
