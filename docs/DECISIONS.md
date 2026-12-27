@@ -678,3 +678,11 @@ Owner's direction: "Make sure there are no censors in Iris… I do not want Iris
 | # | Decision | Why |
 |---|---|---|
 | AD-1 | Shift brief rows `S92-01`–`S92-14` to `S93-01`–`S93-14` on `BUILD_PLAN.md`, working on branch `sprint/92-adapt`. Verify licences via GitHub API/raw `LICENSE`: `lm-sys/RouteLLM` is `Apache-2.0` (`adapt`, not `MIT`), `caiovicentino/opencode-remote` is `AGPL-3.0` (`reference only`), `Mozilla-Ocho/llamafile` is `Apache-2.0` (`adapt`), and `ArmorerLabs/Armorer-Gauntlet` returned HTTP 404 (`S93-06` stopped cleanly). Full SHAs recorded in `docs/features/adaptations.md` and `NOTICE`. | `S92` is already used by `llama.cpp` on `BUILD_PLAN.md`. Section 1 licence gate requires reading the actual `LICENSE` and stopping any unreadable repo. |
+
+## 2026-12-27 — Owner decisions (`S90-H1`, `S92-H1`, `BL-1`, `BL-2`)
+
+| # | Decision | Why |
+|---|---|---|
+| OD-1 | **`S90-H1`:** Keep current source vocabulary (leg or pool vendor) and default fallback order (CLI legs → pool → ollama). | Owner selected recommended option. |
+| OD-2 | **`S92-H1`:** Keep `Q4_K_M` (~17.3 GB) for Muse Glimmer 1.5 and keep the empty `Ollama (Local)` leg alongside `llama.cpp (local)`. | Owner selected recommended option. |
+| OD-3 | **`BL-1` (`#134` Google Cloud OAuth) & `BL-2` (`#135`–`#136` Slack/SMTP):** Keep paused in Backlog until owner supplies credentials in `~/.iris/connectors.json`. | Owner selected recommended option. |

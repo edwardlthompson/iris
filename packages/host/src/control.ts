@@ -5,6 +5,7 @@ import { listBotWorkspaceAndDocs } from "./bot-files.js";
 import { respondSpake2Server, verifySpake2Client, type Spake2ServerState } from "./spake2-pair.js";
 import { createLogger } from "./logger.js";
 import { emitProducerEvent } from "./feed/feed-producers.js";
+import { formatCrossBotFeedContext } from "./feed/feed-context.js";
 import { readFeedEvents } from "./feed/feed-log.js";
 import { feedPage } from "./feed/feed-read.js";
 import {
@@ -187,7 +188,7 @@ import { rungFailoverOrder } from "./ladder-plan.js";
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import {
   PHONE_APPROVAL_TIMEOUT_MS,
   requestPhoneApproval,
@@ -344,7 +345,7 @@ import {
 import { cancelLocalInstall } from "./local-llm-install.js";
 import { aaLocalModels, aaLocalRowsFromSnapshot } from "./aa-local-models.js";
 import { fetchHfScores } from "./hf-scores.js";
-import { readSelectedLlamacppModel } from "./llamacpp-install.js";
+import { readSelectedLlamacppModel, uninstallSelectedLlamacppModel } from "./llamacpp-install.js";
 import {
   rememberInstallRefs,
   resolveInstallRef,
@@ -2763,13 +2764,23 @@ export function createControlHandler(deps: ControlDeps) {
     }
 
     if (msg.type === "local_model_uninstall") {
-      const ref = resolveInstallRef(String(msg.modelId || ""));
-      const res = ref
-        ? await uninstallLocalModel(ref)
-        : {
-            ok: false,
-            message: "That model is no longer on the list. Refresh the Legs sheet and try again.",
-          };
+      const requested = String(msg.modelId || "");
+      const ref = resolveInstallRef(requested);
+      const llamacppSel = readSelectedLlamacppModel(irisHome());
+      const matchesLlamacpp =
+        llamacppSel &&
+        (requested.toLowerCase() === llamacppSel.modelId.toLowerCase() ||
+          (ref ?? "").toLowerCase() === llamacppSel.modelId.toLowerCase() ||
+          (llamacppSel.modelId === "muse-glimmer-1.5-30b" &&
+            /muse[-_ ]glimmer[-_ ]1\.5/i.test(`${requested} ${ref ?? ""}`)));
+      const res = matchesLlamacpp
+        ? uninstallSelectedLlamacppModel(irisHome())
+        : ref
+          ? await uninstallLocalModel(ref)
+          : {
+              ok: false,
+              message: "That model is no longer on the list. Refresh the Legs sheet and try again.",
+            };
       send(ws, { type: "local_model_uninstall_done", modelId: msg.modelId, ...res });
       return;
     }
@@ -4605,7 +4616,11 @@ export function createControlHandler(deps: ControlDeps) {
         Array.isArray(msg.skills) && msg.skills.length
           ? `${formatSkillsPrompt(msg.skills.map(String), lockedRepo().path)}\n\n`
           : "";
-      let prompt = `${activeSkillsBlock}${withHandoff(routed.sentText, activeChat.get(ws), unifiedSince(ws, activeChat.get(ws)))}`;
+      const codingFeed = formatCrossBotFeedContext({
+        currentRepo: basename(lockedRepo().path),
+      });
+      const codingFeedBlock = codingFeed ? `${codingFeed}\n\n` : "";
+      let prompt = `${activeSkillsBlock}${codingFeedBlock}${withHandoff(routed.sentText, activeChat.get(ws), unifiedSince(ws, activeChat.get(ws)))}`;
       const tokenHandoffs: TokenHandoff[] = [];
       // Every fallback is ordered by the route's AA category ladder, the same source as the first pick.
       const aaForRoute = aaScoresFor(routed.aaCategory, aaLadders);

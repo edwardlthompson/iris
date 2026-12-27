@@ -1,8 +1,9 @@
 import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { promisify } from "node:util";
+import { formatCrossBotFeedContext } from "./feed/feed-context.js";
 import { readRepoMemory } from "./repo-memory.js";
 import { readAgentProfiles } from "./agent-profile.js";
 import { discoverSkills } from "./skill-loader.js";
@@ -167,6 +168,8 @@ export async function buildRepoContext(root = lockedRepo().path): Promise<string
   if (ideFlow) parts.push(`Active IDE flow:\n${ideFlow}`);
   const ledgerBlock = formatLedgerPromptBlock();
   if (ledgerBlock) parts.push(ledgerBlock);
+  const feedBlock = formatCrossBotFeedContext({ currentRepo: basename(absRoot) });
+  if (feedBlock) parts.push(feedBlock);
   return parts.join("\n\n");
 }
 

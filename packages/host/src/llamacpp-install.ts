@@ -99,6 +99,27 @@ export function readSelectedLlamacppModel(irisHome?: string): LlamacppSelection 
   }
 }
 
+/** Deletes the selected GGUF file (if present) and clears `llamacpp-selected.json`. */
+export function uninstallSelectedLlamacppModel(
+  irisHome?: string,
+): { ok: true; message: string } | { ok: false; message: string } {
+  const sel = readSelectedLlamacppModel(irisHome);
+  if (!sel) {
+    return { ok: false, message: "No llama.cpp model is currently installed." };
+  }
+  try {
+    if (existsSync(sel.modelPath)) rmSync(sel.modelPath, { force: true });
+    const file = llamacppSelectionFile(irisHome);
+    if (existsSync(file)) rmSync(file, { force: true });
+    return { ok: true, message: `Uninstalled ${sel.modelId} and removed its GGUF file.` };
+  } catch (err) {
+    return {
+      ok: false,
+      message: `Failed to uninstall ${sel.modelId}: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
+}
+
 export async function sha256File(filePath: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const hash = createHash("sha256");

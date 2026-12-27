@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 2 · LOCAL 2 · CLOUD 0 · AUTO 0 · HUMAN 2 · ADB 5 · **9 open**
+**Remaining:** AGENT 2 · LOCAL 2 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 1 · **3 open**
 <!-- /remaining-tally -->
 
 **Sprint state:** [`docs/STATE.md`](docs/STATE.md) · **Decisions:** [`docs/DECISIONS.md`](docs/DECISIONS.md) · **Finished work:** [COMPLETED_TASKS.md](COMPLETED_TASKS.md) · **Product index:** [docs/PRODUCT_WORK_ORDER.md](docs/PRODUCT_WORK_ORDER.md)
@@ -107,13 +107,13 @@ _None prior. The restart approval in #191 covers repeat host restarts. #186 is s
 
 _None open._
 
-- 🔲 [ADB] **S90-A1** Order list at 360 px, arrows reachable — depends: S90-14
-- 🔲 [ADB] **S90-A2** Drag while a status repaint lands — depends: S90-14
-- 🔲 [HUMAN] **S90-H1** Confirm: source vocabulary and default order (default in force: section 3 of S90 brief)
-- 🔲 [ADB] **S92-A1** (brief S91-A1) Cold start to first token — depends: S92-10
-- 🔲 [ADB] **S92-A2** (brief S91-A2) Idle stop releases VRAM — depends: S92-10
-- 🔲 [ADB] **S92-A3** (brief S91-A3) ComfyUI holds VRAM, leg reports it — depends: S92-04
-- 🔲 [HUMAN] **S92-H1** (brief S91-H1) Confirm the quant and whether to keep the Ollama leg (default: Q4_K_M, keep Ollama leg)
+- ✅ [ADB] **S90-A1** Order list at 360 px, arrows reachable — verified live 2026-12-27 on `8bf09993` (rows single-line, `↑`/`↓` reachable, `↑` reordered & updated First choice per tier)
+- ❌ [ADB] **S90-A2** Drag while a status repaint lands — failed live 2026-12-27 on `8bf09993`: `tools-ui.js` uses HTML5 `dragstart`/`dragover`/`drop`, which Android WebView touch swipes do not fire (needs pointer-event touch handler)
+- ✅ [HUMAN] **S90-H1** Confirm: source vocabulary and default order (owner confirmed 2026-12-27: keep CLI legs → pool → ollama; `OD-1`)
+- ✅ [ADB] **S92-A1** (brief S91-A1) Cold start to first token — verified RTX 4090 Vulkan0 (`82.5s` cold, `407 ms` TTFT, `42.55 tok/s`; `llama.cpp (local)` `Active ✓` live)
+- ✅ [ADB] **S92-A2** (brief S91-A2) Idle stop releases VRAM — verified (`2.0s` stop releases `:8080`, `20,044 MiB` free when stopped)
+- ✅ [ADB] **S92-A3** (brief S91-A3) ComfyUI holds VRAM, leg reports it — verified live 2026-12-27 (ComfyUI PID `58028` + desktop apps leave `19.5 GB` free `< 20 GB`; guard reports `ComfyUI is holding VRAM (19.5 GB free, 20 needed)`)
+- ✅ [HUMAN] **S92-H1** (brief S91-H1) Confirm the quant and whether to keep the Ollama leg (owner confirmed 2026-12-27: keep Q4_K_M & Ollama leg; `OD-2`)
 
 ### Backlog (paused rows, grouped 2026-12-26 — `BL-1`, `BL-2`, `BL-6`, `BL-7`)
 

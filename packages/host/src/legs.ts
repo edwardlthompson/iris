@@ -1,5 +1,9 @@
+import { existsSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { irisHome } from "./iris-home.js";
+import { locateLlamaServerBinary } from "./llamacpp-server.js";
+import { readSelectedLlamacppModel } from "./llamacpp-install.js";
 import {
   processNameProbe,
   probeCursorLeg,
@@ -144,6 +148,12 @@ export const LEG_CATALOG = [
     label: "Pi",
     setup:
       "Install Pi and the pi-acp adapter, then run `pi` and type /login. Needs Node.js 22.19 or newer. Setup sheet does the rest.",
+  },
+  {
+    id: "llamacpp",
+    label: "llama.cpp (local)",
+    setup:
+      "Install llama.cpp (`winget install ggml.llamacpp`) and download Muse Glimmer 1.5 below (runs on :8080).",
   },
   {
     id: "ollama",
@@ -693,6 +703,25 @@ export async function snapshotLegs(overrides: SnapshotLegsOverrides = {}) {
         rank: grokCli.ready ? 35 : 0,
         enabled: grokCli.ready,
         connected: grokCli.ready,
+      };
+    }
+    if (meta.id === "llamacpp") {
+      const binary = locateLlamaServerBinary();
+      const selected = readSelectedLlamacppModel(irisHome());
+      const modelReady = Boolean(selected && existsSync(selected.modelPath));
+      const on = Boolean(binary && modelReady);
+      return {
+        id: meta.id,
+        label: meta.label,
+        setup: meta.setup,
+        hasCredentials: on,
+        quotaOk: on,
+        available: on,
+        disabledReason: on ? undefined : !binary ? "cli_not_ready" : "not_configured",
+        model: modelReady && selected ? selected.modelId : null,
+        rank: on ? 16 : 0,
+        enabled: on,
+        connected: on,
       };
     }
     if (meta.id === "ollama") {

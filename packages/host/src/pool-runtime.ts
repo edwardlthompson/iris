@@ -26,6 +26,7 @@ import {
   pickEscalationModel,
 } from "./pool-context.js";
 import { PoolStreamTimeoutError, postPoolStream } from "./pool-stream.js";
+import { formatCrossBotFeedContext } from "./feed/feed-context.js";
 import { outOfTokens } from "./token-handoff.js";
 import {
   capReadResultForLocal,
@@ -1022,6 +1023,13 @@ export async function runPoolTurn(
     .join("\n\n");
   // A chat bot reads the notes it saved before, so it does not ask the user for them again.
   const memoryNote = opts?.botMemoryId ? botMemoryPrompt(opts.botMemoryId) : "";
+  const crossBotFeed = !repoCtx?.includes("<activity_feed")
+    ? formatCrossBotFeedContext({
+        currentRepo: !skipRepo && workRoot ? path.basename(workRoot) : undefined,
+        excludeActor: opts?.botMemoryId || undefined,
+      })
+    : "";
+  const feedNote = crossBotFeed ? `\n\n${crossBotFeed}` : "";
   let filesNote = "";
   if (opts?.chatOnly && workRoot) {
     try {
@@ -1107,6 +1115,7 @@ export async function runPoolTurn(
         guardrails: localGuardrails,
       }) +
       memoryNote +
+      feedNote +
       filesNote +
       historyDigest
     : opts?.chatOnly && (allFileToolsOmitted || effectiveChatReadOnly)
@@ -1114,6 +1123,7 @@ export async function runPoolTurn(
           ? "You are Iris, a precise assistant. No file or shell tools are enabled for this turn — answer directly without calling tools. Follow exact output format, count, key, and negative constraints literally. Never guess missing information."
           : "You are Iris, a precise assistant in read-only Q&A mode. Answer directly using read/search tools only if needed; do not claim to modify files. Follow exact format and negative constraints literally. Never guess missing information.") +
         memoryNote +
+        feedNote +
         (allFileToolsOmitted ? "" : filesNote) +
         historyDigest
       : (webOff ? toolPrompt.replace("web_search, web_fetch, ", "") : toolPrompt) +
@@ -1121,6 +1131,7 @@ export async function runPoolTurn(
         readOnlyNote +
         (opts?.readOnly ? "" : `\n\n${GUARDIAN_RULES}`) +
         memoryNote +
+        feedNote +
         filesNote +
         (userProfileBlock ? `\n\n${userProfileBlock}` : "") +
         (toolchainCard ? `\n\n${toolchainCard}` : "") +

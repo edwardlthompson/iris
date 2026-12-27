@@ -10,6 +10,7 @@ import {
   type BotTiming,
 } from "./bot-threads.js";
 import { botFilesDir, recordBotTurnMemory } from "./bot-memory.js";
+import { formatCrossBotFeedContext } from "./feed/feed-context.js";
 import { saveBotReplyFiles } from "./bot-file-saves.js";
 import { createLogger } from "./logger.js";
 import { resolveBotChatPolicy } from "./bot-chat-prefs.js";
@@ -423,6 +424,10 @@ async function runBotTurnOnce(
     const ledgerCliPath = fileURLToPath(new URL("./ledger-cli.js", import.meta.url));
     const parts = [];
     if (recentThreadBlock) parts.push(recentThreadBlock);
+    const feedBlock = formatCrossBotFeedContext({
+      excludeActor: bot.name,
+    });
+    if (feedBlock) parts.push(feedBlock);
     parts.push(promptText);
     if (isPmBot) {
       parts.push(
