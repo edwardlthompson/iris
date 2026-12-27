@@ -86,6 +86,7 @@ export function cleanSourceOrder(raw) {
 export function sourceOfModel(model) {
   const leg = model?.legId ?? model?.leg ?? "";
   if (leg && leg !== "pool") {
+    if (leg === "muse") return "vendor:muse";
     const legSrc = `leg:${leg}`;
     if (KNOWN_SET.has(legSrc)) return legSrc;
     return "pool";

@@ -90,7 +90,7 @@ function renderMetaBar({ program, model, effort, time, snapshotId, onToggleConde
     ? `<button type="button" class="rewindTurnBtn" data-rewind-turn="${esc(snapshotId)}" title="Rewind files to before this turn">↺ Rewind</button>`
     : "";
   const condensedBtn = onToggleCondensed
-    ? `<button type="button" class="condensedToggle" data-condensed-toggle title="Toggle condensed view">${condensed ? "Full" : "Condensed"}</button>`
+    ? `<button type="button" class="condensedToggle" data-condensed-toggle aria-pressed="${condensed ? "true" : "false"}" title="Toggle condensed view">${condensed ? "Show full" : "Condense"}</button>`
     : "";
   return `<div class="msgMeta">${prog}${mod}${eff}${tm}${rewindBtn}${condensedBtn}</div>`;
 }

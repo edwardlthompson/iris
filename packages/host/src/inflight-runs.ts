@@ -53,10 +53,26 @@ function writeAll(map: Record<string, InflightRunRecord>): void {
   }
 }
 
+export const STALE_INFLIGHT_MS = 24 * 60 * 60 * 1000;
+
+function pruneMap(all: Record<string, InflightRunRecord>, maxAgeMs = STALE_INFLIGHT_MS): boolean {
+  const cutoff = Date.now() - maxAgeMs;
+  let removed = false;
+  for (const [id, rec] of Object.entries(all)) {
+    const ts = Date.parse(rec?.updatedAt || "");
+    if (!Number.isFinite(ts) || ts < cutoff) {
+      delete all[id];
+      removed = true;
+    }
+  }
+  return removed;
+}
+
 /** Save or update an in-flight coding run so it can be resumed if Iris quits mid-turn. */
 export function saveInflightRun(run: InflightRunRecord): void {
   const all = readOrSkip(`save ${run.id}`);
   if (!all) return;
+  pruneMap(all);
   all[run.id] = { ...run, updatedAt: new Date().toISOString() };
   writeAll(all);
 }
@@ -69,9 +85,20 @@ export function clearInflightRun(id: string): void {
   writeAll(all);
 }
 
-/** List interrupted in-flight runs saved on disk. */
+/** Remove stale interrupted run records older than maxAgeMs and return how many were dropped. */
+export function pruneStaleInflightRuns(maxAgeMs = STALE_INFLIGHT_MS): number {
+  const all = readOrSkip("prune");
+  if (!all) return 0;
+  const before = Object.keys(all).length;
+  if (!pruneMap(all, maxAgeMs)) return 0;
+  writeAll(all);
+  return before - Object.keys(all).length;
+}
+
+/** List interrupted in-flight runs saved on disk (automatically pruning stale entries >24h). */
 export function listInflightRuns(): InflightRunRecord[] {
   const all = readOrSkip("list");
   if (!all) return [];
+  if (pruneMap(all)) writeAll(all);
   return Object.values(all).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }

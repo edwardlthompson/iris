@@ -241,7 +241,7 @@ import {
   saveSkillPackage,
 } from "./skill-loader.js";
 import { ensureStarterSkills } from "./starter-skills.js";
-import { readPrefs, savePrefs } from "./prefs.js";
+import { parseLegOrder, readPrefs, savePrefs } from "./prefs.js";
 import { handleRulesMessage } from "./control-rules.js";
 import { handleToolQueryMessage } from "./control-tools.js";
 import { handleCodeExtraMessage } from "./control-code-extras.js";
@@ -778,6 +778,7 @@ type InMsg =
       leg?: string;
       approval?: string;
       disabledTiers?: string[];
+      legOrder?: string[];
       goal?: boolean;
       autoCommit?: boolean;
       fast?: boolean;
@@ -978,9 +979,14 @@ async function pushChatUnguarded(ws: WebSocket, id?: string): Promise<void> {
     antigravity: {
       busy: agBusy,
       activity: agBusy ? latestAntigravityActivity() : null,
-      since: agMeta.startedAt,
+      since: agBusy ? agMeta.startedAt : null,
     },
-    fallback: { busy: irisBusy, label: activeLabel || "Agent", activity, since: agMeta.startedAt },
+    fallback: {
+      busy: irisBusy,
+      label: activeLabel || "Agent",
+      activity,
+      since: (agBusy ? agMeta.startedAt : null) ?? claudeRuns.find((s) => s.running)?.since ?? null,
+    },
     cursorFallback: latestToolSummary(view.items),
     claude: claudeRuns.map((s) => ({
       label: `Claude Code · ${s.folder}`,
@@ -991,6 +997,8 @@ async function pushChatUnguarded(ws: WebSocket, id?: string): Promise<void> {
   const splitBusy =
     view.source === "antigravity" ? agBusy : view.source === "cursor" ? curBusy : turnsInFlight > 0;
   const split = splitTurns(view.items, splitBusy);
+  const activeStart =
+    (agBusy ? agMeta.startedAt : null) ?? claudeRuns.find((s) => s.running)?.since ?? null;
   send(ws, {
     type: "chat",
     source: view.source,
@@ -999,7 +1007,7 @@ async function pushChatUnguarded(ws: WebSocket, id?: string): Promise<void> {
     items: split.chat,
     stream: split.stream,
     busy,
-    busySince: agMeta.startedAt ?? claudeRuns[0]?.since ?? null,
+    busySince: busy ? activeStart : null,
     runStage: promptStage,
     activeLabel,
     activity,
@@ -1859,6 +1867,7 @@ export function createControlHandler(deps: ControlDeps) {
             leg: msg.leg,
             approval: msg.approval,
             disabledTiers: msg.disabledTiers,
+            legOrder: msg.legOrder,
             goal: msg.goal,
             autoCommit: msg.autoCommit,
             fast: msg.fast,
@@ -4422,8 +4431,10 @@ export function createControlHandler(deps: ControlDeps) {
       const repoChanges = await changesFor(lockedRepo().path).catch(() => []);
       // Tiers the user switched off in the Routing menu: no pick, fallback or mid-run escalation lands on one.
       const disabledTiers = parseDisabledTiers(prefsNow.disabledTiers);
+      const sourceOrder = prefsNow.legOrder?.length ? parseLegOrder(prefsNow.legOrder) : undefined;
       const localRoute = routePrompt({
         disabledTiers,
+        ...(sourceOrder ? { sourceOrder } : {}),
         text: triage?.usedLlm ? triage.rewrittenPrompt : routeText,
         preset: msg.preset,
         model: msg.model,

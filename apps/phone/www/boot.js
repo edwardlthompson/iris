@@ -247,6 +247,11 @@ import {
 import { DEFAULT_APPROVAL, parseApprovalLevel } from "./approval-model.js";
 import { cleanDisabledTiers } from "./routing-tiers-model.js";
 import {
+  DEFAULT_SOURCE_ORDER,
+  LEG_ORDER_KEY,
+  cleanSourceOrder,
+} from "./routing-source-order-model.js";
+import {
   autoModelForPreset,
   isManual,
   modelShortLabel,
@@ -1166,6 +1171,14 @@ let disabledTiers = (() => {
     return [];
   }
 })();
+/** Owner-configured routing source order (S90-07..S90-14). The host keeps the copy that counts. */
+let legOrder = (() => {
+  try {
+    return cleanSourceOrder(JSON.parse(localStorage.getItem(LEG_ORDER_KEY) || "null"));
+  } catch {
+    return [...DEFAULT_SOURCE_ORDER];
+  }
+})();
 botsTab.setTiers(disabledTiers);
 let lastAutoModel = null;
 let activeChatId = null;
@@ -1409,6 +1422,10 @@ function applyShared(prefs) {
     // The host has no saved list yet (older host, or a fresh state file). Hand it this phone's choice so it survives.
     pushTiers();
   }
+  if (Array.isArray(prefs.legOrder)) {
+    legOrder = cleanSourceOrder(prefs.legOrder);
+    localStorage.setItem(LEG_ORDER_KEY, JSON.stringify(legOrder));
+  }
   syncChips();
 showAppLockGate();
   botsTab.setTiers(disabledTiers);
@@ -1429,6 +1446,10 @@ function pushPrefs() {
 
 function pushTiers() {
   if (ws?.readyState === 1) ws.send(JSON.stringify({ type: "prefs", disabledTiers }));
+}
+
+function pushLegOrder() {
+  if (ws?.readyState === 1) ws.send(JSON.stringify({ type: "prefs", legOrder }));
 }
 
 function activeModelId() {
@@ -4471,6 +4492,13 @@ function openOfflineCacheSheet() {
 function openPresetPicker() {
   showPresetSheet(preset, {
     disabledTiers,
+    legOrder,
+    models,
+    onOrder: (next) => {
+      legOrder = cleanSourceOrder(next);
+      localStorage.setItem(LEG_ORDER_KEY, JSON.stringify(legOrder));
+      pushLegOrder();
+    },
     onTiers: (off) => {
       disabledTiers = cleanDisabledTiers(off);
       localStorage.setItem("iris.disabledTiers", JSON.stringify(disabledTiers));

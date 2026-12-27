@@ -50,6 +50,7 @@ export function applyStreamHistory(turns) {
   replaying = true;
   try {
     for (const turn of turns || []) applyAgentEvents(turn.events || []);
+    showAllThoughts();
   } finally {
     replaying = false;
   }
@@ -115,6 +116,7 @@ export function applyAgentEvents(events, onApplied) {
     const at = Number(ev?.at) || Date.now();
     switch (ev?.kind) {
       case "turn":
+        showAllThoughts();
         turnOpen = true;
         if (ev.turn) turnStart.set(String(ev.turn), at);
         push({ kind: "prompt", prompt: String(ev.prompt || ""), at, turn: String(ev.turn || "") });

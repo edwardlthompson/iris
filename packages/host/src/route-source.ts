@@ -116,6 +116,7 @@ export function parseSourceOrder(raw: unknown): SourceId[] {
  */
 export function sourceOf(model: SourceLikeModel): SourceId {
   if (model.leg && model.leg !== "pool") {
+    if (model.leg === "muse") return "vendor:muse";
     const legSource = `leg:${model.leg}`;
     if (isKnownSourceId(legSource)) return legSource;
     return "pool";
