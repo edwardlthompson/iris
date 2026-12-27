@@ -57,6 +57,17 @@ export function sourceLabel(id) {
   return SOURCE_LABELS[id] ?? String(id);
 }
 
+/** Shared drag flag so status repaints defer while the owner drags a source row (S90-09). */
+let sourceOrderDragging = false;
+
+export function setSourceOrderDragging(active) {
+  sourceOrderDragging = Boolean(active);
+}
+
+export function isSourceOrderDragging() {
+  return sourceOrderDragging;
+}
+
 /** Keeps known, unique source ids in order; drops unknown entries. Empty falls back to DEFAULT_SOURCE_ORDER. */
 export function cleanSourceOrder(raw) {
   if (!Array.isArray(raw)) return [...DEFAULT_SOURCE_ORDER];

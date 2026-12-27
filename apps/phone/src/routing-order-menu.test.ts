@@ -7,8 +7,10 @@ import {
   cleanSourceOrder,
   firstChoicesByTier,
   firstChoicesHtml,
+  isSourceOrderDragging,
   moveSource,
   reorderSourceDrop,
+  setSourceOrderDragging,
   sourceOrderListHtml,
 } from "../www/routing-source-order-model.js";
 
@@ -61,5 +63,23 @@ describe("First choice per enabled tier preview (S90-08)", () => {
     expect(html.match(/data-src-preview=/g)?.length).toBe(2);
     expect(html).toContain("Gemini 2.5 Flash Lite");
     expect(html).toContain("Local Qwen");
+  });
+});
+
+describe("Drag with repaint suppression (S90-09)", () => {
+  it("shares the dragging flag between tools-ui and ladder-plan-view and computes drop order cleanly", () => {
+    const ladderView = readFileSync(join(www, "ladder-plan-view.js"), "utf8");
+    expect(ladderView).toContain("if (isSourceOrderDragging())");
+    setSourceOrderDragging(true);
+    expect(isSourceOrderDragging()).toBe(true);
+    setSourceOrderDragging(false);
+    expect(isSourceOrderDragging()).toBe(false);
+    expect(toolsUi).toContain("setSourceOrderDragging(Boolean(draggedId))");
+    expect(toolsUi).toContain("reorderSourceDrop(order, fromId, targetId)");
+    expect(reorderSourceDrop(["leg:claude", "vendor:google", "pool"], "pool", "leg:claude")).toEqual([
+      "pool",
+      "leg:claude",
+      "vendor:google",
+    ]);
   });
 });

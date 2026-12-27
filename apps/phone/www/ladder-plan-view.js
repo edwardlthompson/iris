@@ -3,6 +3,7 @@
 import { exportFileName } from "./export-file-name.js";
 import { openSheet } from "./shell.js";
 import { closeButtonHtml } from "./close-button.js";
+import { isSourceOrderDragging } from "./routing-source-order-model.js";
 import {
   DEFAULT_RUNG_CATEGORY,
   combinedTierRows,
@@ -58,7 +59,7 @@ function pageOptions() {
 
 /** The category the rung bar shows. It survives a status repaint, so a dropdown choice sticks. */
 let selectedRungCategory = DEFAULT_RUNG_CATEGORY;
-/** The last plan the page drew, so a chip tap can repaint without waiting for the next status. */
+/** Last plan drawn, so a chip tap can repaint without waiting for the next status. */
 let lastPlan = null;
 let pageControlsWired = false;
 
@@ -299,6 +300,10 @@ export function openLadderPlanSheet(plan) {
  * keeps its heading in the DOM, so checking the heading alone would reopen it full-screen on the next status.
  */
 export function repaintLadderPlanSheet(plan) {
+  if (isSourceOrderDragging()) {
+    lastPlan = plan;
+    return;
+  }
   const sheet = document.getElementById("sheet");
   if (!sheet?.classList.contains("open")) return;
   if (sheet.querySelector("h3")?.textContent !== "Routing ladder") return;

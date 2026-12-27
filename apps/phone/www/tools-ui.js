@@ -9,6 +9,8 @@ import {
   cleanSourceOrder,
   firstChoicesHtml,
   moveSource,
+  reorderSourceDrop,
+  setSourceOrderDragging,
   sourceOrderListHtml,
 } from "./routing-source-order-model.js";
 import { closeSheet, openSheet } from "./shell.js";
@@ -901,6 +903,47 @@ export function showPresetSheet(
     };
     sheet._irisPick = h;
     sheet.addEventListener("click", h);
+    // Pointer drag addition (S90-09): suppress status repaints while dragging, repaint once on drop/end.
+    if (sheet._irisDrag) {
+      sheet.removeEventListener("dragstart", sheet._irisDrag.start);
+      sheet.removeEventListener("dragover", sheet._irisDrag.over);
+      sheet.removeEventListener("drop", sheet._irisDrag.drop);
+      sheet.removeEventListener("dragend", sheet._irisDrag.end);
+    }
+    let draggedId = "";
+    const onDragStart = (ev) => {
+      const row = ev.target?.closest?.("[data-src-row]");
+      if (!row) return;
+      draggedId = row.getAttribute("data-src-row") || "";
+      setSourceOrderDragging(Boolean(draggedId));
+    };
+    const onDragOver = (ev) => {
+      if (draggedId && ev.target?.closest?.("[data-src-row]")) ev.preventDefault();
+    };
+    const onDrop = (ev) => {
+      const targetRow = ev.target?.closest?.("[data-src-row]");
+      const targetId = targetRow?.getAttribute("data-src-row") || "";
+      const fromId = draggedId;
+      draggedId = "";
+      setSourceOrderDragging(false);
+      if (!fromId || !targetId || fromId === targetId) return;
+      ev.preventDefault();
+      const next = reorderSourceDrop(order, fromId, targetId);
+      if (next.join() === order.join()) return;
+      order = next;
+      saveLegOrderLocal(order);
+      onOrder?.(order);
+      paint();
+    };
+    const onDragEnd = () => {
+      draggedId = "";
+      setSourceOrderDragging(false);
+    };
+    sheet._irisDrag = { start: onDragStart, over: onDragOver, drop: onDrop, end: onDragEnd };
+    sheet.addEventListener("dragstart", onDragStart);
+    sheet.addEventListener("dragover", onDragOver);
+    sheet.addEventListener("drop", onDrop);
+    sheet.addEventListener("dragend", onDragEnd);
   };
   paint();
 }
