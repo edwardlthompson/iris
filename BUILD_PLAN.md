@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 11 · LOCAL 11 · CLOUD 0 · AUTO 0 · HUMAN 2 · ADB 5 · **18 open**
+**Remaining:** AGENT 10 · LOCAL 10 · CLOUD 0 · AUTO 0 · HUMAN 2 · ADB 5 · **17 open**
 <!-- /remaining-tally -->
 
 **Sprint state:** [`docs/STATE.md`](docs/STATE.md) · **Decisions:** [`docs/DECISIONS.md`](docs/DECISIONS.md) · **Finished work:** [COMPLETED_TASKS.md](COMPLETED_TASKS.md) · **Product index:** [docs/PRODUCT_WORK_ORDER.md](docs/PRODUCT_WORK_ORDER.md)
@@ -81,7 +81,7 @@ Bot parity plan: [docs/specs/bot-parity-plan.md](docs/specs/bot-parity-plan.md).
 - ✅ [AGENT][LOCAL] **S93-02** (brief S92-02) Quant-to-VRAM fit table and `minFreeVramGb` (llmfit) — scope: packages/host/src/local-fit.ts, packages/host/src/llamacpp-catalog.ts
 - ✅ [AGENT][LOCAL] **S93-03** (brief S92-03) Score a local model so it can earn a rung (whichllm) — scope: packages/host/src/local-score.ts, packages/host/src/model-ladder.ts, packages/host/src/ladder-plan.ts
 - ✅ [AGENT][LOCAL] **S93-04** (brief S92-04) Multi-engine supervision states (LLM-Manager) — scope: packages/host/src/engine-supervisor.ts
-- 🔲 [AGENT][LOCAL] **S93-05** (brief S92-05) Blind relay as a tunnel rung (opencode-remote, AGPL reference only) — scope: packages/host/src/blind-relay.ts
+- ✅ [AGENT][LOCAL] **S93-05** (brief S92-05) Blind relay as a tunnel rung (opencode-remote, AGPL reference only) — scope: packages/host/src/blind-relay.ts
 - ❌ [AGENT][LOCAL] **S93-06** (brief S92-06) "Ready for instructions" push state — stopped: `ArmorerLabs/Armorer-Gauntlet` HTTP 404 / licence unreadable — scope: none
 - 🔲 [AGENT][LOCAL] **S93-07** (brief S92-07) Router eval harness with cost-quality threshold (RouteLLM) — scope: packages/host/src/router-eval.ts
 - 🔲 [AGENT][LOCAL] **S93-08** (brief S92-08) `cascade` as a route verb (llm-cost-gateway) — scope: packages/host/src/route-cascade.ts
