@@ -17,13 +17,13 @@
 - ✅ `S90-11` Four "not an order" strings updated conditionally for order mode while preserving existing wording in other modes.
 - ✅ `S90-12` PNG layout and drawing follow the active mode including order mode.
 - ✅ `S90-13` Empty, single-source, all-exhausted, unfunded-source, and no-prefs states render explicit sentences.
-- 🔲 `S90-14` Accessibility: ordered list semantics, live-region move announcement, focus retention on moved row button.
+- ✅ `S90-14` Accessibility: ordered list semantics, live-region move announcement, focus retention on moved row button.
 - 🔲 `S90-15` Final docs, README routing line, CHANGELOG entry, and version check.
 
 ## Open items
 
-- `S90-01`–`S90-13`: done
-- `S90-14`–`S90-15`: open
+- `S90-01`–`S90-14`: done
+- `S90-15`: open
 - `S90-A1`, `S90-A2`: open (device checks, physical phone)
 - `S90-H1`: open (default in force: section 3 vocabulary and default order)
 

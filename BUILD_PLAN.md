@@ -57,7 +57,7 @@ Bot parity plan: [docs/specs/bot-parity-plan.md](docs/specs/bot-parity-plan.md).
 - ✅ [AGENT][LOCAL] **S90-11** Correct the four "not an order" strings — depends: S90-10 · scope: apps/phone/www/ladder-plan-model.js, apps/phone/www/ladder-plan-view.js, apps/phone/www/ladder-routing-chart.js
 - ✅ [AGENT][LOCAL] **S90-12** PNG export follows the order — depends: S90-11 · scope: apps/phone/www/ladder-routing-chart.js, apps/phone/www/ladder-plan-view.js
 - ✅ [AGENT][LOCAL] **S90-13** Empty, single-source and all-exhausted states — depends: S90-12 · scope: apps/phone/www/routing-source-order-model.js, apps/phone/www/tools-ui.js, apps/phone/www/ladder-plan-view.js
-- 🔲 [AGENT][LOCAL] **S90-14** Accessibility pass on the order list — depends: S90-13 · scope: apps/phone/www/tools-ui.js, apps/phone/src/routing-order-menu.test.ts
+- ✅ [AGENT][LOCAL] **S90-14** Accessibility pass on the order list — depends: S90-13 · scope: apps/phone/www/tools-ui.js, apps/phone/src/routing-order-menu.test.ts
 - 🔲 [AGENT][LOCAL] **S90-15** Docs, CHANGELOG, version — depends: S90-14 · scope: docs/features/routing-source-order.md, README.md, CHANGELOG.md, apps/phone/www/app-version.js, apps/phone/www/sw.js
 <!-- local-agent-lane:end -->
 

@@ -11,6 +11,7 @@ import {
   moveSource,
   reorderSourceDrop,
   setSourceOrderDragging,
+  sourceLabel,
   sourceOrderListHtml,
 } from "./routing-source-order-model.js";
 import { closeSheet, openSheet } from "./shell.js";
@@ -850,6 +851,8 @@ export function showPresetSheet(
       hasSavedOrder = false;
     }
   }
+  let lastLiveMsg = "";
+  let pendingFocus = null;
   const paint = () => {
     const modes = PRESETS.map((p) => {
       const cur = p.id === current ? " cur" : "";
@@ -861,14 +864,22 @@ export function showPresetSheet(
         return `<button type="button" class="opt tierOpt${t.on ? " cur" : ""}" role="checkbox" aria-checked="${t.on}" data-tier="${t.id}"${t.last ? " aria-disabled=\"true\"" : ""}><span class="lbl">${t.on ? "☑" : "☐"} ${t.label}<span class="sub">${t.on ? note : `${t.hint} · off, Auto skips it`}</span></span></button>`;
       })
       .join("");
+    const liveHtml = `<div id="srcOrderLive" role="status" aria-live="polite" aria-atomic="true" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)">${esc(lastLiveMsg)}</div>`;
     const orderHtml =
-      `<h4>Source order</h4>${sourceOrderListHtml(order, { models, hasSavedPrefs: hasSavedOrder })}` +
+      `<h4>Source order</h4>${liveHtml}${sourceOrderListHtml(order, { models, hasSavedPrefs: hasSavedOrder })}` +
       `<h4>First choice per tier</h4>${firstChoicesHtml(order, off, models)}`;
     openSheet(
       `<h3>Routing</h3>${modes}<h4>Tiers Auto may use</h4>${tiers}${orderHtml}${closeButtonHtml()}`,
     );
     const sheet = document.getElementById("sheet");
     if (!sheet) return;
+    if (pendingFocus) {
+      const sel = pendingFocus.reset
+        ? `[data-src-reset="1"]`
+        : `[data-src-move="${pendingFocus.id}"][data-src-dir="${pendingFocus.dir}"]:not([disabled]), [data-src-move="${pendingFocus.id}"]:not([disabled])`;
+      sheet.querySelector?.(sel)?.focus?.();
+      pendingFocus = null;
+    }
     if (sheet._irisPick) sheet.removeEventListener("click", sheet._irisPick);
     const h = (ev) => {
       if (ev.target.closest("[data-close]")) return;
@@ -879,6 +890,10 @@ export function showPresetSheet(
         const next = moveSource(order, id, delta);
         if (next.join() === order.join()) return;
         order = next;
+        hasSavedOrder = true;
+        const pos = order.indexOf(id) + 1;
+        lastLiveMsg = `Moved ${sourceLabel(id)} to position ${pos} of ${order.length}.`;
+        pendingFocus = { id, dir: delta };
         saveLegOrderLocal(order);
         onOrder?.(order);
         sheet.removeEventListener("click", h);
@@ -887,6 +902,9 @@ export function showPresetSheet(
       }
       if (ev.target.closest("[data-src-reset]")) {
         order = [...DEFAULT_SOURCE_ORDER];
+        hasSavedOrder = true;
+        lastLiveMsg = "Source order reset to default.";
+        pendingFocus = { reset: true };
         saveLegOrderLocal(order);
         onOrder?.(order);
         sheet.removeEventListener("click", h);

@@ -217,3 +217,14 @@ describe("Empty, single-source, unfunded, and all-exhausted states (S90-13)", ()
     );
   });
 });
+
+describe("Order list accessibility (S90-14)", () => {
+  it("uses semantic ordered list, polite live region move announcements, and focus retention", () => {
+    const html = sourceOrderListHtml(DEFAULT_SOURCE_ORDER);
+    expect(html).toContain('<ol class="srcOrderList" aria-label="Routing source order"');
+    expect(html).toContain('<li class="srcOrderRow"');
+    expect(toolsUi).toContain('id="srcOrderLive" role="status" aria-live="polite" aria-atomic="true"');
+    expect(toolsUi).toContain("Moved ${sourceLabel(id)} to position ${pos} of ${order.length}.");
+    expect(toolsUi).toContain("sheet.querySelector?.(sel)?.focus?.()");
+  });
+});

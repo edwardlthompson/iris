@@ -1,7 +1,7 @@
-Row: S90-13 (AGENT, complete)
+Row: S90-14 (AGENT, complete)
 Branch: sprint/90-order
 Feature doc: docs/features/routing-source-order.md
-Last green commit: 1716d98
-Done in this row: Added orderStateMessage and rendered explicit state notices in sourceOrderListHtml, tools-ui.js, and ladder-plan-view.js with tests.
-Next exact step: S90-14 — accessibility pass (ordered list semantics, live-region move announcement, focus retention).
+Last green commit: 151c0cb
+Done in this row: Added polite aria-live region (#srcOrderLive), move announcements with source label and position, and focus retention across repaints in tools-ui.js with tests.
+Next exact step: S90-15 — finalize docs/features/routing-source-order.md, README routing line, CHANGELOG Unreleased entry, and shell UI_VERSION bump.
 Blockers: none
