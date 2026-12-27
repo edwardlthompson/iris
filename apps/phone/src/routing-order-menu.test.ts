@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { ladderPlanView, orderedTierRows } from "../www/ladder-plan-model.js";
 import {
   drawRoutingPng,
+  routingBarRowsHtml,
   routingChartHtml,
   routingFlatRows,
   routingPngLayout,
@@ -29,6 +30,9 @@ describe("Routing menu source order list (S90-07)", () => {
   it("renders 44px Move up/down buttons, disables first up and last down, and includes Reset", () => {
     const html = sourceOrderListHtml(DEFAULT_SOURCE_ORDER);
     expect(html).toContain('aria-label="Move Claude Code up"');
+    expect(html).toContain('class="srcOrderBtn"');
+    expect(html).toContain("flex:0 0 44px;width:44px;height:44px");
+    expect(html).not.toMatch(/class="opt"[^>]*data-src-move=/);
     expect(html).toContain('min-width:44px;min-height:44px" disabled');
     expect(html).toContain('aria-label="Move Local (Ollama) down"');
     expect(html).toContain('data-src-reset="1"');
@@ -164,6 +168,10 @@ describe("Ladder page My order mode (S90-10)", () => {
       "Local Qwen",
     ]);
     expect(flat[0].position).toBe(1);
+    const barHtml = routingBarRowsHtml(flat, { scale: 100 });
+    expect(barHtml).toContain("Google (pool) · Venice pool");
+    expect(barHtml).not.toContain("Claude Code · Claude Code");
+    expect(barHtml).toContain(">Claude Code<");
   });
 });
 

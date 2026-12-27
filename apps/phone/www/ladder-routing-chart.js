@@ -128,12 +128,16 @@ export function routingBarRowsHtml(rows, { scale = 0 } = {}) {
           const dlTag = r.downloadable
             ? `<span class="rtag" style="color:#60a5fa;border-color:rgba(96,165,250,.45)">Download</span>`
             : "";
+          const legText =
+            r.sourceLabel && r.sourceLabel !== r.leg
+              ? `${r.sourceLabel} · ${r.leg}`
+              : r.sourceLabel || r.leg;
           return (
             `<div class="rrow${r.first ? " first" : ""}${onFrontier ? " frontier" : ""}">` +
             `<span class="rrk">${i + 1}.</span>` +
             `<i class="rdot" style="background:${colour}" title="${esc(title)}"></i>` +
             `<span class="rnm">${esc(r.label)}${frontierTag}${dlTag}</span>` +
-            `<span class="rleg">${esc(r.sourceLabel ? `${r.sourceLabel} · ${r.leg}` : r.leg)}</span>` +
+            `<span class="rleg">${esc(legText)}</span>` +
             `<span class="rsc">${esc(r.score)}</span>` +
             `<span class="rbar"><i style="width:${barPercent(r.value, scale)}%;background:${colour}"></i></span>` +
             `</div>`
@@ -311,7 +315,10 @@ export function drawRoutingPng(ctx, layout) {
     ctx.fillText(String(r.label).slice(0, 46), 90, y + 19);
     ctx.fillStyle = "#9aa0a6";
     ctx.font = `12px ${FONT}`;
-    const legText = r.sourceLabel ? `${r.sourceLabel} · ${r.leg}` : String(r.leg);
+    const legText =
+      r.sourceLabel && r.sourceLabel !== r.leg
+        ? `${r.sourceLabel} · ${r.leg}`
+        : String(r.sourceLabel || r.leg);
     ctx.fillText(legText.slice(0, 28), 390, y + 19);
     ctx.fillStyle = "rgba(128,128,128,0.25)";
     ctx.fillRect(BAR_X, y + 10, BAR_W, 8);

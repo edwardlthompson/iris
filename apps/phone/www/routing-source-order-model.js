@@ -231,11 +231,15 @@ export function sourceOrderListHtml(order, { models = [], hasSavedPrefs = true }
       const label = sourceLabel(id);
       const upDis = i === 0 ? " disabled" : "";
       const dnDis = i === list.length - 1 ? " disabled" : "";
+      const btnBase =
+        "flex:0 0 44px;width:44px;height:44px;padding:0;margin:0;display:inline-flex;align-items:center;justify-content:center;border-radius:8px;border:1px solid var(--line,#3c3c3c);background:var(--ctl,#2d2d2d);color:inherit;font-size:16px;";
+      const upStyle = `${btnBase}${upDis ? "opacity:.35;cursor:not-allowed;" : "cursor:pointer;"}min-width:44px;min-height:44px`;
+      const dnStyle = `${btnBase}${dnDis ? "opacity:.35;cursor:not-allowed;" : "cursor:pointer;"}min-width:44px;min-height:44px`;
       return (
-        `<li class="srcOrderRow" draggable="true" data-src-row="${esc(id)}" style="display:flex;align-items:center;gap:6px;margin:4px 0">` +
+        `<li class="srcOrderRow" draggable="true" data-src-row="${esc(id)}" style="display:flex;align-items:center;gap:8px;margin:6px 0;padding:6px 8px 6px 12px;border-radius:10px;border:1px solid var(--line,#3c3c3c);background:rgba(255,255,255,.04);cursor:grab">` +
         `<span class="srcOrderName" style="flex:1;min-width:0;overflow-wrap:anywhere">${esc(label)}</span>` +
-        `<button type="button" class="opt" data-src-move="${esc(id)}" data-src-dir="-1" aria-label="Move ${esc(label)} up" style="min-width:44px;min-height:44px"${upDis}>↑</button>` +
-        `<button type="button" class="opt" data-src-move="${esc(id)}" data-src-dir="1" aria-label="Move ${esc(label)} down" style="min-width:44px;min-height:44px"${dnDis}>↓</button>` +
+        `<button type="button" class="srcOrderBtn" data-src-move="${esc(id)}" data-src-dir="-1" aria-label="Move ${esc(label)} up" style="${upStyle}"${upDis}>↑</button>` +
+        `<button type="button" class="srcOrderBtn" data-src-move="${esc(id)}" data-src-dir="1" aria-label="Move ${esc(label)} down" style="${dnStyle}"${dnDis}>↓</button>` +
         `</li>`
       );
     })
