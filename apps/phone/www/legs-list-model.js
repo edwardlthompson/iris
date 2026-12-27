@@ -18,6 +18,7 @@ const LOCAL_SORTS = [
   ["aa", "AA"],
   // AA's coding-agent index. A model AA publishes only that score for (Qwen 3.5 27B) ranks here, not by its Intelligence Index.
   ["coding", "Coding"],
+  ["hf", "HF Score"],
   ["est", "Est"],
   ["vram", "VRAM"],
   ["disk", "Disk"],
@@ -98,6 +99,12 @@ export function sortLocalModels(models, col, dir) {
       if (av !== bv) return mul * (av - bv);
       return mul * ((a.aaScore ?? -1) - (b.aaScore ?? -1));
     }
+    if (col === "hf") {
+      const av = a.hfScore ?? -1;
+      const bv = b.hfScore ?? -1;
+      if (av !== bv) return mul * (av - bv);
+      return mul * ((a.aaScore ?? -1) - (b.aaScore ?? -1));
+    }
     if (col === "est") return mul * ((a.backrestScore ?? 0) - (b.backrestScore ?? 0));
     if (col === "vram") return mul * ((a.vramGb ?? 0) - (b.vramGb ?? 0));
     if (col === "disk") return mul * ((a.diskGb ?? 0) - (b.diskGb ?? 0));
@@ -160,6 +167,7 @@ export function localRowHtml(m, { noScoreOff = false } = {}) {
     `AA ${m.aaScore != null ? esc(m.aaScore) : "—"}`,
     // AA's coding-agent score, for a model AA publishes no Intelligence Index for (shown only when AA has one).
     ...(m.codingScore != null ? [`Coding ${esc(m.codingScore)}`] : []),
+    ...(m.hfScore != null ? [`HF ${esc(m.hfScore)}`] : []),
     `Est ${m.backrestScore != null ? esc(m.backrestScore) : "—"}`,
     m.vramGb != null ? `${approx}${esc(m.vramGb)} GB VRAM` : "— VRAM",
     m.diskGb != null ? `${approx}${esc(m.diskGb)} GB disk` : "— disk",

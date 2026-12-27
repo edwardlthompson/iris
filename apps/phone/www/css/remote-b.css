@@ -79,6 +79,8 @@
 @media (orientation: portrait) {
   .iconTitleBtn .itLabel { display: none; }
   #chatTabStrip .iconTitleBtn { padding: 5px 8px; min-width: 44px; justify-content: center; }
+  #chatTop .iconTitleBtn { padding: 5px 8px; min-width: 44px; min-height: 44px; justify-content: center; }
+  #chatTop .iconTitleBtn > svg { width: 18px; height: 18px; display: block; }
 }
 /* Error banner: shown above the footer when Iris catches an error. Report opens the issue sheet; × dismisses. */
 .errorBanner { position: fixed; left: 10px; right: 10px; top: calc(env(safe-area-inset-top, 0px) + 64px); z-index: 60; display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 12px; background: var(--panel, #252526); border: 1px solid var(--bad, #c33); color: var(--text, #eee); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); }

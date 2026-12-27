@@ -343,6 +343,8 @@ import {
 } from "./local-llm-catalog.js";
 import { cancelLocalInstall } from "./local-llm-install.js";
 import { aaLocalModels, aaLocalRowsFromSnapshot } from "./aa-local-models.js";
+import { fetchHfScores } from "./hf-scores.js";
+import { readSelectedLlamacppModel } from "./llamacpp-install.js";
 import {
   rememberInstallRefs,
   resolveInstallRef,
@@ -2646,6 +2648,16 @@ export function createControlHandler(deps: ControlDeps) {
       ]);
       const aaCoding = aaLadders?.aa_coding_agent;
       const installedSet = new Set(installedTags.map((t) => t.toLowerCase()));
+      // Include a verified llama.cpp local model (e.g. Muse Glimmer 1.5 30B) so it shows Installed ✓ on Legs.
+      const llamacppSel = readSelectedLlamacppModel(irisHome());
+      const llamacppReady = Boolean(llamacppSel && existsSync(llamacppSel.modelPath));
+      if (llamacppReady && llamacppSel) {
+        installedSet.add(llamacppSel.modelId.toLowerCase());
+        if (llamacppSel.modelId === "muse-glimmer-1.5-30b") {
+          installedSet.add("hf.co/meta-models/muse-glimmer-1.5-30b-gguf:q4_k");
+          installedSet.add("meta-models/muse-glimmer-1.5-30b");
+        }
+      }
       // Include models that do not fit, so an installed one that is too big can still be removed.
       const models = listFeasibleLocalModels(hw, true, aaCoding).map((m) => ({
         ...m,
@@ -2681,12 +2693,32 @@ export function createControlHandler(deps: ControlDeps) {
       const catalogAaKeys = new Set(
         models.map((m) => m.aaKey).filter((k): k is string => Boolean(k)),
       );
-      const aaModels = aaLocalModels(
-        aaLocalRowsFromSnapshot(readLadderSnapshot()),
-        hw,
-        catalogAaKeys,
-        installedSet,
-      );
+      const snapRows = aaLocalRowsFromSnapshot(readLadderSnapshot());
+      const hfRepoIds = snapRows
+        .map((r) => r.huggingFaceId)
+        .filter((id): id is string => Boolean(id));
+      const hfScores = await fetchHfScores(hfRepoIds).catch(() => new Map<string, number>());
+      const hfByKey = new Map<string, number>();
+      for (const r of snapRows) {
+        if (!r.huggingFaceId) continue;
+        const s = hfScores.get(r.huggingFaceId.toLowerCase());
+        if (s !== undefined) {
+          hfByKey.set(r.name.toLowerCase(), s);
+          hfByKey.set(r.huggingFaceId.toLowerCase(), s);
+        }
+      }
+      const aaModels = aaLocalModels(snapRows, hw, catalogAaKeys, installedSet).map((m) => {
+        const hfScore = hfByKey.get(m.label.toLowerCase()) ?? null;
+        const glimmerInstalled =
+          llamacppReady &&
+          llamacppSel?.modelId === "muse-glimmer-1.5-30b" &&
+          /muse glimmer 1\.5/i.test(m.label);
+        return {
+          ...m,
+          ...(glimmerInstalled ? { installed: true } : {}),
+          ...(hfScore !== null ? { hfScore } : {}),
+        };
+      });
       // The install, uninstall and cancel messages name a row by its id; only ids listed here resolve to a pull.
       rememberInstallRefs(aaModels);
       send(ws, { type: "local_models_result", models, aaModels, ...(upgrade ? { upgrade } : {}) });
