@@ -5,6 +5,8 @@ import { describe, expect, it } from "vitest";
 import {
   applyChatLimitsDom,
   CHAT_TURN_CAP_KEY,
+  DEFAULT_PER_TURN_BUDGET,
+  DEFAULT_TURN_CAP,
   normalizeChatTurnCap,
   normalizePerTurnBudget,
   PER_TURN_BUDGET_KEY,
@@ -14,11 +16,14 @@ const www = join(dirname(fileURLToPath(import.meta.url)), "..", "www");
 const boot = readFileSync(join(www, "boot.js"), "utf8");
 
 describe("chat turn cap and per-turn budget cross-device sync", () => {
-  it("normalizes turn cap values to stepped integers within [5, 100]", () => {
+  it("normalizes turn cap values to stepped integers within [5, 200] and defaults per-turn budget to off", () => {
+    expect(DEFAULT_TURN_CAP).toBe("40");
+    expect(DEFAULT_PER_TURN_BUDGET).toBe("0");
     expect(normalizeChatTurnCap("20")).toBe("20");
     expect(normalizeChatTurnCap("23")).toBe("25");
     expect(normalizeChatTurnCap("1")).toBe("5");
-    expect(normalizeChatTurnCap("250")).toBe("100");
+    expect(normalizeChatTurnCap("150")).toBe("150");
+    expect(normalizeChatTurnCap("250")).toBe("200");
     expect(normalizeChatTurnCap("")).toBeNull();
     expect(normalizeChatTurnCap("abc")).toBeNull();
     expect(normalizeChatTurnCap(null)).toBeNull();

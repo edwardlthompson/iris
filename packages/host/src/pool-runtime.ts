@@ -1314,15 +1314,15 @@ export async function runPoolTurn(
     opts?.maxToolSteps ??
     (isLocal
       ? opts?.goal
-        ? Math.min(60, Math.max(30, 20 + reqCount * 6))
+        ? Math.min(120, Math.max(60, 40 + reqCount * 12))
         : opts?.chatOnly
           ? 16
-          : Math.min(48, Math.max(24, 16 + reqCount * 4))
+          : Math.min(96, Math.max(48, 32 + reqCount * 8))
       : depth > 0
-        ? 24
+        ? 48
         : opts?.goal || opts?.turbo
-          ? 500
-          : 30);
+          ? 1000
+          : 60);
   const controller = new AbortController();
   const runState: PoolRunState = { controller, steerQueue: [], depth };
   activePools.add(runState);
@@ -3230,9 +3230,10 @@ export async function runPoolTurn(
         });
         break;
       }
-      const defaultTurnCap = opts?.goal ? 100 : opts?.turbo ? 50 : 10;
-      const turnCapUsd = opts?.maxTurnCostUsd ?? defaultTurnCap;
-      if (!isLocal && !opts?.chatOnly && usage.costUsd >= turnCapUsd) {
+      // Per-turn spend guard is off by default (0) because live cost estimates can be inaccurate;
+      // only enforce it when a caller explicitly passes a positive maxTurnCostUsd.
+      const turnCapUsd = opts?.maxTurnCostUsd ?? 0;
+      if (!isLocal && !opts?.chatOnly && turnCapUsd > 0 && usage.costUsd >= turnCapUsd) {
         opts?.onEvent?.({
           kind: "note",
           text: `Stopped at $${usage.costUsd.toFixed(2)} per-turn spend guard (cap $${turnCapUsd.toFixed(2)}) to prevent runaway token burn.`,
@@ -3245,7 +3246,13 @@ export async function runPoolTurn(
         break;
       }
       const warnUsd = Math.max(1.25, turnCapUsd * 0.7);
-      if (!isLocal && !opts?.chatOnly && !costGuardWarned && usage.costUsd >= warnUsd) {
+      if (
+        !isLocal &&
+        !opts?.chatOnly &&
+        turnCapUsd > 0 &&
+        !costGuardWarned &&
+        usage.costUsd >= warnUsd
+      ) {
         costGuardWarned = true;
         messages.push({
           role: "user",

@@ -4,9 +4,9 @@ export const CHAT_TURN_CAP_KEY = "iris.chatTurnCap";
 export const PER_TURN_BUDGET_KEY = "iris.perTurnBudget";
 
 export const TURN_CAP_MIN = 5;
-export const TURN_CAP_MAX = 100;
+export const TURN_CAP_MAX = 200;
 export const TURN_CAP_STEP = 5;
-export const DEFAULT_TURN_CAP = "20";
+export const DEFAULT_TURN_CAP = "40";
 
 export const PER_TURN_BUDGET_OPTIONS = Object.freeze([
   "0",
@@ -17,9 +17,9 @@ export const PER_TURN_BUDGET_OPTIONS = Object.freeze([
   "5.00",
   "10.00",
 ]);
-export const DEFAULT_PER_TURN_BUDGET = "5.00";
+export const DEFAULT_PER_TURN_BUDGET = "0";
 
-/** Normalizes a turn-cap value into a stepped integer string in [5, 100], or null if invalid. */
+/** Normalizes a turn-cap value into a stepped integer string in [5, 200], or null if invalid. */
 export function normalizeChatTurnCap(raw) {
   if (raw === null || raw === undefined || String(raw).trim() === "") return null;
   const n = Number(raw);
