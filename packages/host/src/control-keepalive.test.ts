@@ -76,10 +76,16 @@ describe("keep-alive and pairing bookkeeping on the host (Dec 2026)", () => {
     const ws = new FakeSocket();
     handle.open(ws as unknown as WebSocket, LAN);
     const nonce = challengeOf(ws);
-    await handle(ws as unknown as WebSocket, JSON.stringify({ type: "pair", proof: proofFor(token, nonce) }));
+    await handle(
+      ws as unknown as WebSocket,
+      JSON.stringify({ type: "pair", proof: proofFor(token, nonce) }),
+    );
     // After pairing, the phone's frames are sealed with the session key, the host's replies too.
     const key = sessionKeyFor(token, nonce);
-    await handle.binary(ws as unknown as WebSocket, sealText(key, JSON.stringify({ type: "ping" })));
+    await handle.binary(
+      ws as unknown as WebSocket,
+      sealText(key, JSON.stringify({ type: "ping" })),
+    );
     const sealed = ws.wire
       .filter((w): w is Uint8Array => w instanceof Uint8Array)
       .map((w) => JSON.parse(openText(key, w)) as Record<string, unknown>);
@@ -135,11 +141,11 @@ describe("the per-address pairing limit (Dec 15 2026: 595 code pairings in one d
   it("allows the set number of new devices per address in a window, then refuses", () => {
     let t = 0;
     const limiter = createPairLimiter({ max: 3, windowMs: 60_000, now: () => t });
-    expect([limiter.allow("10.0.0.50"), limiter.allow("10.0.0.50"), limiter.allow("10.0.0.50")]).toEqual([
-      true,
-      true,
-      true,
-    ]);
+    expect([
+      limiter.allow("10.0.0.50"),
+      limiter.allow("10.0.0.50"),
+      limiter.allow("10.0.0.50"),
+    ]).toEqual([true, true, true]);
     expect(limiter.allow("10.0.0.50")).toBe(false);
     expect(limiter.allow("10.0.0.51")).toBe(true);
     t = 61_000;

@@ -51,9 +51,20 @@ describe("feed-actions comments & quick actions (S87-14)", () => {
 
   it("routes a routine comment as a turn carrying feedItemId without creating a routine", async () => {
     const deps = makeDeps();
-    const routineItem = ev({ kind: "routine.ran", actor: "bot_ci", refs: ["rt_1"], hash: "h_rt_1" });
+    const routineItem = ev({
+      kind: "routine.ran",
+      actor: "bot_ci",
+      refs: ["rt_1"],
+      hash: "h_rt_1",
+    });
     const res = await handleFeedComment(routineItem, "check why it failed", deps);
-    expect(res).toEqual({ ok: true, mode: "turn", feedItemId: "h_rt_1", target: "bot", actor: "bot_ci" });
+    expect(res).toEqual({
+      ok: true,
+      mode: "turn",
+      feedItemId: "h_rt_1",
+      target: "bot",
+      actor: "bot_ci",
+    });
     expect(deps.routeTurn).toHaveBeenCalledWith({
       feedItemId: "h_rt_1",
       actor: "bot_ci",

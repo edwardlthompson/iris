@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSpeechQueue, stopSpeaking } from "../www/bot-voice.js";
-import { DEVICE_MS_PER_CHAR, deviceRate, displayMs, pieceDisplayMs, speechPieces } from "../www/speech-pace.js";
+import {
+  DEVICE_MS_PER_CHAR,
+  deviceRate,
+  displayMs,
+  pieceDisplayMs,
+  speechPieces,
+} from "../www/speech-pace.js";
 import { advanceReveal, KEEP_UP_CPS, REVEAL_CPS, revealCpsFor } from "../www/stream-reveal.js";
 
 /**
@@ -75,14 +81,20 @@ describe("keep-up speed is 32 characters a second", () => {
     const queue = createSpeechQueue({ catchUp: () => true, smooth: () => true, now: () => 0 });
     queue.add(LINE);
     expect(utts).toHaveLength(1);
-    expect(utts[0].rate).toBeCloseTo(deviceRate(LINE.length, displayMs(LINE, KEEP_UP_CPS), DEVICE_MS_PER_CHAR), 2);
+    expect(utts[0].rate).toBeCloseTo(
+      deviceRate(LINE.length, displayMs(LINE, KEEP_UP_CPS), DEVICE_MS_PER_CHAR),
+      2,
+    );
   });
 
   it("reads at the keep-up pace with the smooth reveal off too: keep-up does not need the typing", () => {
     const utts = fakeDeviceVoice();
     const queue = createSpeechQueue({ catchUp: () => true, smooth: () => false, now: () => 0 });
     queue.add(LINE);
-    expect(utts[0].rate).toBeCloseTo(deviceRate(LINE.length, displayMs(LINE, KEEP_UP_CPS), DEVICE_MS_PER_CHAR), 2);
+    expect(utts[0].rate).toBeCloseTo(
+      deviceRate(LINE.length, displayMs(LINE, KEEP_UP_CPS), DEVICE_MS_PER_CHAR),
+      2,
+    );
   });
 
   it("reads at 1x when keep-up is off", () => {
@@ -97,7 +109,11 @@ describe("the Live view starts typing with a reply's first line", () => {
   it("reports the first start of a run once, then not again until the queue has drained", () => {
     const utts = fakeDeviceVoice();
     let ready = 0;
-    const queue = createSpeechQueue({ catchUp: () => false, smooth: () => false, onReady: () => (ready += 1) });
+    const queue = createSpeechQueue({
+      catchUp: () => false,
+      smooth: () => false,
+      onReady: () => (ready += 1),
+    });
 
     queue.add("First line.");
     expect(queue.awaitingFirst()).toBe(true);
@@ -123,7 +139,11 @@ describe("the Live view starts typing with a reply's first line", () => {
   it("counts a line that ends without a start as started, so the text is never held for good", () => {
     const utts = fakeDeviceVoice();
     let ready = 0;
-    const queue = createSpeechQueue({ catchUp: () => false, smooth: () => false, onReady: () => (ready += 1) });
+    const queue = createSpeechQueue({
+      catchUp: () => false,
+      smooth: () => false,
+      onReady: () => (ready += 1),
+    });
     queue.add("Quiet line.");
     utts[0].onend?.();
     expect(ready).toBe(1);

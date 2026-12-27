@@ -24,9 +24,9 @@ describe("OpenUI eight-component library & shipped prompt (S87-18)", () => {
 
   it("refuses any ninth or unknown component", () => {
     expect(() => assertAllowedOpenUIComponent("Modal")).toThrow(/refused/i);
-    expect(() =>
-      validateLibraryComponentList([...OPENUI_COMPONENT_NAMES, "Modal"]),
-    ).toThrow(/at most 8/i);
+    expect(() => validateLibraryComponentList([...OPENUI_COMPONENT_NAMES, "Modal"])).toThrow(
+      /at most 8/i,
+    );
   });
 
   it("stays in lockstep with the shipped @openuidev/lang-core prompt (drift test)", () => {

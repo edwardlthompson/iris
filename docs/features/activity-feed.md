@@ -47,7 +47,7 @@ Append-only, non-blocking activity feed (`~/.iris/feed/<yyyy-mm>.jsonl`) unifyin
 ## Fallback validation
 
 - Why tests are not feasible: N/A (automated tests exist)
-- Command: `pnpm typecheck && pnpm --filter @iris/host test && pnpm --filter @iris/phone test`
+- Command: `bash scripts/verify.sh` (also `pnpm typecheck && pnpm --filter @iris/host test && pnpm --filter @iris/phone test`)
 
 ## Definition of Done
 

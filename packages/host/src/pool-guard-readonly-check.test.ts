@@ -17,7 +17,9 @@ import {
   type StuckVerdict,
 } from "./pool-guard-repeat.js";
 
-const TALLY = JSON.stringify({ command: "python scripts/lib/build_plan_tally.py --root . --check" });
+const TALLY = JSON.stringify({
+  command: "python scripts/lib/build_plan_tally.py --root . --check",
+});
 const INSTALL = JSON.stringify({ command: "npm install" });
 const TALLY_OUT = "**Remaining:** AGENT 6 · AUTO 0 · HUMAN 0 · ADB 0 · **6 open**";
 
@@ -61,7 +63,7 @@ describe("isReadOnlyCheckCommand", () => {
       "npx vitest run -u",
       "npx eslint src --fix",
       "python scripts/lib/tool.py --root .",
-      'python -c "import os; os.remove(\'x\')"',
+      "python -c \"import os; os.remove('x')\"",
       'powershell -c "npm run verify"',
       "node -e \"require('fs').rmSync('x')\"",
       "npm test $(rm -rf x)",
@@ -78,9 +80,9 @@ describe("failureRepeatLimit", () => {
   it("gives a failing read-only check the higher limit and everything else the usual three", () => {
     expect(READ_ONLY_CHECK_REPEAT_LIMIT).toBe(6);
     expect(failureRepeatLimit("propose_command", TALLY)).toBe(READ_ONLY_CHECK_REPEAT_LIMIT);
-    expect(
-      failureRepeatLimit("shell_session", JSON.stringify({ command: "npm run verify" })),
-    ).toBe(READ_ONLY_CHECK_REPEAT_LIMIT);
+    expect(failureRepeatLimit("shell_session", JSON.stringify({ command: "npm run verify" }))).toBe(
+      READ_ONLY_CHECK_REPEAT_LIMIT,
+    );
     expect(failureRepeatLimit("propose_command", INSTALL)).toBe(REPEAT_LIMIT);
     expect(failureRepeatLimit("edit_file", TALLY)).toBe(REPEAT_LIMIT);
     expect(failureRepeatLimit("propose_command", "")).toBe(REPEAT_LIMIT);
@@ -120,15 +122,17 @@ describe("a failing read-only check keeps its run going", () => {
 
   it("the signature counter uses the same limits", () => {
     const counts = new Map<string, number>();
-    const stops = Array.from({ length: READ_ONLY_CHECK_REPEAT_LIMIT }, () =>
-      repeatedFailure(counts, "propose_command", TALLY, true).stop,
+    const stops = Array.from(
+      { length: READ_ONLY_CHECK_REPEAT_LIMIT },
+      () => repeatedFailure(counts, "propose_command", TALLY, true).stop,
     );
     expect(stops.slice(0, -1).some(Boolean)).toBe(false);
     expect(stops[stops.length - 1]).toBe(true);
 
     const mutating = new Map<string, number>();
-    const mutStops = Array.from({ length: REPEAT_LIMIT }, () =>
-      repeatedFailure(mutating, "propose_command", INSTALL, true).stop,
+    const mutStops = Array.from(
+      { length: REPEAT_LIMIT },
+      () => repeatedFailure(mutating, "propose_command", INSTALL, true).stop,
     );
     expect(mutStops.slice(0, -1).some(Boolean)).toBe(false);
     expect(mutStops[REPEAT_LIMIT - 1]).toBe(true);

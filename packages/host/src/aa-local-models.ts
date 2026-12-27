@@ -141,7 +141,9 @@ export function aaLocalModels(
       source: "huggingface",
     });
   }
-  return out.sort((a, b) => (b.aaScore ?? -1) - (a.aaScore ?? -1) || a.label.localeCompare(b.label));
+  return out.sort(
+    (a, b) => (b.aaScore ?? -1) - (a.aaScore ?? -1) || a.label.localeCompare(b.label),
+  );
 }
 
 /** The coding rows of the benchmark snapshot, with anything malformed dropped. */
@@ -157,7 +159,8 @@ export function aaCodingRowsFromSnapshot(snapshot: unknown): AaCodingSnapshotRow
 export function aaLocalRowsFromSnapshot(snapshot: unknown): AaCodingSnapshotRow[] {
   const coding = new Map<string, number>();
   for (const row of snapshotRows(snapshot, "aaCoding")) {
-    if (row.huggingFaceId && row.score !== null) coding.set(row.huggingFaceId.toLowerCase(), row.score);
+    if (row.huggingFaceId && row.score !== null)
+      coding.set(row.huggingFaceId.toLowerCase(), row.score);
   }
   return snapshotRows(snapshot, "aaLocal").map((row) => {
     const codingScore = row.huggingFaceId ? coding.get(row.huggingFaceId.toLowerCase()) : undefined;
@@ -194,7 +197,10 @@ function snapshotRows(snapshot: unknown, field: "aaCoding" | "aaLocal"): AaCodin
 
 /** The measured 4-bit build a snapshot row carries, or null when it is missing or malformed. */
 function snapshotBuild(raw: unknown): AaCodingSnapshotRow["build"] {
-  const b = raw as { repo?: unknown; quant?: unknown; bytes?: unknown; source?: unknown; pull?: unknown } | null | undefined;
+  const b = raw as
+    | { repo?: unknown; quant?: unknown; bytes?: unknown; source?: unknown; pull?: unknown }
+    | null
+    | undefined;
   if (!b || typeof b.repo !== "string" || !b.repo.trim()) return null;
   if (typeof b.quant !== "string" || !b.quant.trim()) return null;
   if (typeof b.bytes !== "number" || !Number.isFinite(b.bytes) || b.bytes <= 0) return null;
@@ -208,4 +214,9 @@ function snapshotBuild(raw: unknown): AaCodingSnapshotRow["build"] {
   };
 }
 
-const PULL_STATUSES: ReadonlySet<PullStatus> = new Set<PullStatus>(["ollama", "sharded", "no-tag", "unknown"]);
+const PULL_STATUSES: ReadonlySet<PullStatus> = new Set<PullStatus>([
+  "ollama",
+  "sharded",
+  "no-tag",
+  "unknown",
+]);

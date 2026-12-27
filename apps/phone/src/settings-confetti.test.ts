@@ -20,7 +20,7 @@ describe("the test release confetti lives in the main Settings menu", () => {
     const topBody = top.slice(0, top.indexOf("/** One group as a sub menu"));
     expect(topBody).toContain('row("test-confetti", "Test release confetti")');
     // The rendered menu puts the confetti row after the group rows.
-    expect(topBody.indexOf("groups.map((g) => row(g.id, g.label)).join(\"\")")).toBeLessThan(
+    expect(topBody.indexOf('groups.map((g) => row(g.id, g.label)).join("")')).toBeLessThan(
       topBody.indexOf("confetti.row +"),
     );
   });

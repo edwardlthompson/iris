@@ -443,6 +443,8 @@ export function renderBotForm(editing, ladderModels, availableSkills = [], disab
     `<label class="btSkillChip"><input type="checkbox" id="btLocalOnly"${b.localOnly ? " checked" : ""}> Local models only</label>` +
     `<label class="btSkillChip"><input type="checkbox" id="btPrimary"${b.primary ? " checked" : ""}> Primary bot</label>` +
     `<label class="btSkillChip"><input type="checkbox" id="btPinned"${b.pinned ? " checked" : ""}> Pinned</label>` +
+    `<label class="btSkillChip"><input type="checkbox" id="btOrchestrator"${b.isOrchestrator ? " checked" : ""}> Project Manager (orchestrator)</label>` +
+    `<label class="btSkillChip"><input type="checkbox" id="btOpenUI"${b.openui ? " checked" : ""}> Interactive OpenUI replies (charts, tables, cards)</label>` +
     `</div>` +
     `<label>Monthly spend cap (USD, optional)<input id="btMonthlyCap" type="number" min="0.01" step="0.01" value="${b.monthlyCapUsd != null ? escHtml(String(b.monthlyCapUsd)) : ""}" placeholder="No cap (leave blank to clear)"></label>` +
     `<label>Schedule timezone (IANA, optional)<input id="btTimezone" value="${escHtml(s?.timezone || "")}" placeholder="e.g. America/New_York"></label>` +

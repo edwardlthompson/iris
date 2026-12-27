@@ -165,8 +165,8 @@ pub fn iris_link_init_script() -> String {
     speak:                () => Promise.reject('no native speech on desktop'),
     stopSpeaking:         () => Promise.resolve(),
     voices:               () => Promise.resolve({ voices: [] }),
-    saveDocument:         () => Promise.reject('not supported'),
-    saveImage:            () => Promise.reject('not supported'),
+    saveDocument:         (opts) => invoke('save_file_dialog', { filename: opts?.filename || 'document.bin', base64: opts?.base64 || '' }).then((r) => ({ saved: r !== 'cancelled', cancelled: r === 'cancelled', path: r })),
+    saveImage:            (opts) => invoke('save_file_dialog', { filename: opts?.filename || 'image.png', base64: opts?.base64 || '' }).then((r) => ({ saved: r !== 'cancelled', cancelled: r === 'cancelled', path: r })),
     applyOtaUi:           () => Promise.reject('not supported'),
     installUpdate:        () => Promise.reject('use Tauri updater'),
   };

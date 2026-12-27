@@ -87,7 +87,10 @@ function servePairCode(resHttp: ServerResponse, path = join(irisHome(), "pair-co
     resHttp.end("Not found");
     return;
   }
-  resHttp.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+  resHttp.writeHead(200, {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+  });
   resHttp.end(body);
 }
 

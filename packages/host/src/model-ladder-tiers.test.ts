@@ -104,7 +104,12 @@ describe("ladder tiers come from the model each row runs", () => {
 describe("the Codex leg has its own rows", () => {
   it("lists the four Codex models in catalog order, unavailable while Codex is off", () => {
     const off = ladderInventory({ ...ALL_ON, codexOn: false }).filter((m) => m.leg === "codex");
-    expect(off.map((m) => m.pickerLabel)).toEqual(["GPT-6.3 Astra", "GPT-6.2 Astra", "GPT-6.2 Sol", "GPT-5.3 Codex"]);
+    expect(off.map((m) => m.pickerLabel)).toEqual([
+      "GPT-6.3 Astra",
+      "GPT-6.2 Astra",
+      "GPT-6.2 Sol",
+      "GPT-5.3 Codex",
+    ]);
     expect(off.every((m) => m.quota === "codex" && m.remainingPct === 0)).toBe(true);
   });
 

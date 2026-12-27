@@ -25,7 +25,10 @@ describe("per-bot spend cap phone controls (S87-02)", () => {
   });
 
   it("renders monthly cap input in the bot form and remaining/raise controls", () => {
-    const html = renderBotForm({ isNew: false, bot: { name: "Scout", systemPrompt: "x", monthlyCapUsd: 5 }, sched: null }, []);
+    const html = renderBotForm(
+      { isNew: false, bot: { name: "Scout", systemPrompt: "x", monthlyCapUsd: 5 }, sched: null },
+      [],
+    );
     expect(html).toContain('id="btMonthlyCap"');
     expect(html).toContain('value="5"');
     expect(botsTab).toContain("botCapRemainingLabel(");
@@ -34,7 +37,11 @@ describe("per-bot spend cap phone controls (S87-02)", () => {
 
   it("renders held by budget reason and Raise button on cap-hit thread messages", () => {
     const html = messageHtml(
-      { role: "bot", text: "Held by budget: Scout reached its $2.00 monthly spend cap ($2.00 spent).", ts: Date.now() },
+      {
+        role: "bot",
+        text: "Held by budget: Scout reached its $2.00 monthly spend cap ($2.00 spent).",
+        ts: Date.now(),
+      },
       0,
       { id: "b1", name: "Scout" },
     );

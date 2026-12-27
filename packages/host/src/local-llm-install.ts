@@ -1,5 +1,13 @@
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, createWriteStream, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  createWriteStream,
+  mkdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
@@ -236,7 +244,8 @@ export async function installLocalModel(
   onProgress: (ev: LocalInstallProgress) => void,
   importFrom: ImportSpec | null = null,
 ): Promise<{ ok: boolean; message: string }> {
-  if (!/^[a-z0-9][a-z0-9._:/-]{0,120}$/i.test(modelId)) return { ok: false, message: "Invalid model id." };
+  if (!/^[a-z0-9][a-z0-9._:/-]{0,120}$/i.test(modelId))
+    return { ok: false, message: "Invalid model id." };
   if (installing.has(modelId)) return { ok: false, message: `${modelId} is already installing.` };
   installing.add(modelId);
   try {
@@ -266,7 +275,13 @@ async function runImport(
     onProgress({ modelId, stage: "model", pct: 0, phase: "error", detail: "Cancelled." });
     return { ok: false, message: `${modelId} install cancelled.` };
   };
-  onProgress({ modelId, stage: "manager", pct: 2, phase: "downloading", detail: "Checking Ollama runtime…" });
+  onProgress({
+    modelId,
+    stage: "manager",
+    pct: 2,
+    phase: "downloading",
+    detail: "Checking Ollama runtime…",
+  });
   const exe = await ensureOllamaReady(onProgress, modelId);
   if (!exe) {
     const msg = "Could not install Ollama automatically. Download from https://ollama.com/download";
@@ -283,7 +298,9 @@ async function runImport(
   }
   if (!file) return fail(`${spec.repo} has no single ${spec.quant} GGUF file to import.`);
   if (spec.bytes > 0 && Math.abs(file.size - spec.bytes) > spec.bytes * 0.01) {
-    return fail(`${file.path} is ${file.size} bytes, not the ${spec.bytes} the list was built from. Refresh the Legs sheet.`);
+    return fail(
+      `${file.path} is ${file.size} bytes, not the ${spec.bytes} the list was built from. Refresh the Legs sheet.`,
+    );
   }
 
   const dir = join(irisHome(), "model-imports");
@@ -315,13 +332,21 @@ async function runImport(
       renameSync(part, gguf);
     } catch (err) {
       rmSync(part, { force: true });
-      return cancelRequests.has(modelId) ? cancelled() : fail(`Download failed: ${(err as Error).message}`);
+      return cancelRequests.has(modelId)
+        ? cancelled()
+        : fail(`Download failed: ${(err as Error).message}`);
     }
   }
   if (cancelRequests.has(modelId)) return cancelled();
 
   writeFileSync(modelfile, modelfileFor(spec.repo, gguf));
-  onProgress({ modelId, stage: "model", pct: 90, phase: "installing", detail: "Importing into Ollama…" });
+  onProgress({
+    modelId,
+    stage: "model",
+    pct: 90,
+    phase: "installing",
+    detail: "Importing into Ollama…",
+  });
   return new Promise((resolve) => {
     let settled = false;
     const finish = (res: { ok: boolean; message: string }) => {
@@ -350,7 +375,13 @@ async function runImport(
       if (code === 0) {
         rmSync(gguf, { force: true });
         rmSync(modelfile, { force: true });
-        onProgress({ modelId, stage: "model", pct: 100, phase: "ready", detail: `${modelId} installed and ready.` });
+        onProgress({
+          modelId,
+          stage: "model",
+          pct: 100,
+          phase: "ready",
+          detail: `${modelId} installed and ready.`,
+        });
         return finish({ ok: true, message: `${modelId} installed.` });
       }
       finish(fail(tail || `Exited with code ${code}`));

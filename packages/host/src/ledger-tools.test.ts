@@ -125,14 +125,28 @@ describe("ledger PM tools and approval kinds (S87-05)", () => {
       }),
     );
     const reviewRun = vi.fn(async () => "Investigate timeout");
-    saveTickResults([addRunRecord(listRoutines()[0]!, { at: 1, trigger: "manual", outcome: "ran", detail: "green" })]);
+    saveTickResults([
+      addRunRecord(listRoutines()[0]!, {
+        at: 1,
+        trigger: "manual",
+        outcome: "ran",
+        detail: "green",
+      }),
+    ]);
     const passRes = JSON.parse(
       await execLedgerTool("review_worker", { ledgerId: created.row.id }, { reviewRun }),
     );
     expect(passRes.status).toBe("skipped_passing");
     expect(reviewRun).not.toHaveBeenCalled();
 
-    saveTickResults([addRunRecord(listRoutines()[0]!, { at: 2, trigger: "manual", outcome: "error", detail: "boom" })]);
+    saveTickResults([
+      addRunRecord(listRoutines()[0]!, {
+        at: 2,
+        trigger: "manual",
+        outcome: "error",
+        detail: "boom",
+      }),
+    ]);
     const failRes = JSON.parse(
       await execLedgerTool("review_worker", { ledgerId: created.row.id }, { reviewRun }),
     );

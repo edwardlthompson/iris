@@ -25,7 +25,9 @@ describe("the Iris co-author trailer on commits Iris makes", () => {
   });
 
   it("trims trailing whitespace before it adds the line", () => {
-    expect(withIrisTrailer("feat: x \n\n")).toBe("feat: x\n\nCo-Authored-By: Iris <noreply@iris.local>");
+    expect(withIrisTrailer("feat: x \n\n")).toBe(
+      "feat: x\n\nCo-Authored-By: Iris <noreply@iris.local>",
+    );
   });
 
   it("detects the line whatever its case and line ending", () => {

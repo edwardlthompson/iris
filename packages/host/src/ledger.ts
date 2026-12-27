@@ -11,7 +11,15 @@ import { z } from "zod";
 export const LEDGER_BRIEF_MAX = 400;
 
 export const LedgerApprovalEnum = z.enum(["ultra", "ask", "auto", "turbo"]);
-export const LedgerToolKindEnum = z.enum(["read", "search", "write", "shell", "browser", "peer", "ledger"]);
+export const LedgerToolKindEnum = z.enum([
+  "read",
+  "search",
+  "write",
+  "shell",
+  "browser",
+  "peer",
+  "ledger",
+]);
 export const LedgerNotifyEnum = z.enum(["always", "change", "error", "silent"]);
 export const LedgerInterruptEnum = z.enum(["silent", "badge", "notify", "urgent"]);
 export const LedgerStatusEnum = z.enum(["proposed", "active", "paused", "blocked", "done"]);
@@ -65,7 +73,10 @@ export function listLedgerRows(filePath = ledgerFilePath()): LedgerRow[] {
 }
 
 /** Atomically replace all ledger rows after full Zod validation. */
-export function writeLedgerRows(rows: readonly LedgerRowInput[], filePath = ledgerFilePath()): LedgerRow[] {
+export function writeLedgerRows(
+  rows: readonly LedgerRowInput[],
+  filePath = ledgerFilePath(),
+): LedgerRow[] {
   const validated = LedgerFileSchema.parse(rows);
   writeAtomic(filePath, `${JSON.stringify(validated, null, 2)}\n`);
   return validated;

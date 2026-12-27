@@ -14,6 +14,7 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
 use tauri_plugin_notification::NotificationExt;
 
 mod iris_link;
+mod save_dialog;
 use iris_link::IrisLinkState;
 
 /// The tray icon's art at its native size, kept so the red-dot badge can be drawn from it.
@@ -720,7 +721,11 @@ fn notify_with_actions(title: String, body: String) -> Result<bool, String> {
 }
 
 #[tauri::command]
-async fn save_file_dialog(filename: String, base64: String) -> Result<String, String> {
+async fn save_file_dialog(
+    window: tauri::WebviewWindow,
+    filename: String,
+    base64: String,
+) -> Result<String, String> {
     let bytes = decode_base64(&base64)?;
     let safe_name: String = std::path::Path::new(&filename)
         .file_name()
@@ -730,39 +735,21 @@ async fn save_file_dialog(filename: String, base64: String) -> Result<String, St
         .map(|c| if "<>:\"/\\|?*".contains(c) { '_' } else { c })
         .collect();
     let safe_name = if safe_name.is_empty() { "document.bin".into() } else { safe_name };
+    #[cfg(windows)]
+    let owner_hwnd = window.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+    #[cfg(not(windows))]
+    let _ = window;
     tauri::async_runtime::spawn_blocking(move || -> Result<String, String> {
         #[cfg(windows)]
         {
-            use std::os::windows::process::CommandExt;
-            let dl_dir = std::env::var_os("USERPROFILE")
-                .map(|h| std::path::PathBuf::from(h).join("Downloads"))
-                .unwrap_or_else(std::env::temp_dir);
-            let _ = std::fs::create_dir_all(&dl_dir);
-            let dl_esc = dl_dir.display().to_string().replace('\'', "''");
-            let fn_esc = safe_name.replace('\'', "''");
-            let ps = format!(
-                "Add-Type -AssemblyName System.Windows.Forms; \
-                 $f = New-Object System.Windows.Forms.Form; $f.TopMost = $true; $f.StartPosition = 'Manual'; $f.Location = New-Object System.Drawing.Point(-32000,-32000); $f.ShowInTaskbar = $false; \
-                 $d = New-Object System.Windows.Forms.SaveFileDialog; \
-                 $d.InitialDirectory = '{dl_esc}'; \
-                 $d.FileName = '{fn_esc}'; \
-                 $d.Filter = 'All files (*.*)|*.*'; \
-                 $d.Title = 'Save Iris File'; \
-                 if ($d.ShowDialog($f) -eq 'OK') {{ Write-Output $d.FileName }} else {{ Write-Output '__CANCEL__' }}; \
-                 $f.Dispose();"
-            );
-            let out = Command::new("powershell.exe")
-                .args(["-NoProfile", "-STA", "-Command", &ps])
-                .creation_flags(0x0800_0000)
-                .output()
-                .map_err(|e| e.to_string())?;
-            let picked = String::from_utf8_lossy(&out.stdout).trim().to_string();
-            if picked == "__CANCEL__" || picked.is_empty() {
+            let Some(picked) = save_dialog::pick_save_path(owner_hwnd, &safe_name)? else {
                 return Ok("cancelled".into());
-            }
+            };
             std::fs::write(&picked, &bytes).map_err(|e| e.to_string())?;
-            let _ = Command::new("explorer.exe").args(["/select,", &picked]).spawn();
-            return Ok("saved".into());
+            let _ = Command::new("explorer.exe")
+                .args(["/select,", &picked.display().to_string()])
+                .spawn();
+            return Ok(picked.display().to_string());
         }
         #[cfg(not(windows))]
         {

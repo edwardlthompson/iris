@@ -1,6 +1,7 @@
 import { escHtml as esc, fmtTime } from "./bots-tab-form.js";
 import { formatBytes } from "./bot-documents.js";
 import { renderRichMarkdown } from "./rich-markdown.js";
+import { extractOpenUIBlocks } from "./openui-island.js";
 import { isLoopbackUrl } from "./link-guard.js";
 import { durationLabel, stampHtml } from "./run-time.js";
 import { renderStreamItem } from "./agent-stream.js";
@@ -154,9 +155,14 @@ export function renderIrisForms(text) {
 export function renderRichBody(text, isUser = false) {
   const src = String(text ?? "");
   if (isUser) return `<div>${esc(src)}</div>`;
-  // Extract iris-form blocks before markdown escaping so forms stay live & safe.
+  // Extract iris-form and openui blocks before markdown escaping so interactive cards stay live & safe.
   const forms = [];
-  const stripped = src.replace(/```iris-form\s*\r?\n[\s\S]*?```/gi, (m) => {
+  const openuiSlots = [];
+  const withOpenui = extractOpenUIBlocks(src, (code) => {
+    const idx = openuiSlots.push(`<div class="openuiSlot" data-openui-src="${esc(code)}"></div>`) - 1;
+    return `%%OPENUISLOT_${idx}%%`;
+  });
+  const stripped = withOpenui.replace(/```iris-form\s*\r?\n[\s\S]*?```/gi, (m) => {
     const idx = forms.push(renderIrisForms(m)) - 1;
     return `%%IRISFORM_${idx}%%`;
   });
@@ -165,7 +171,8 @@ export function renderRichBody(text, isUser = false) {
   if (!html) return `<div></div>`;
   return sandboxBotHtml(html)
     .replace(/class="mdLink"/g, 'class="botLink"')
-    .replace(/%%IRISFORM_(\d+)%%/g, (_, i) => forms[Number(i)] || "");
+    .replace(/%%IRISFORM_(\d+)%%/g, (_, i) => forms[Number(i)] || "")
+    .replace(/%%OPENUISLOT_(\d+)%%/g, (_, i) => openuiSlots[Number(i)] || "");
 }
 
 /** No-op: bot HTML blocks are sandboxed in <iframe sandbox="allow-scripts"> rather than executed inline. */
@@ -272,6 +279,59 @@ export function formatBotThreadMarkdown(bot, entries) {
   return lines.join("\n");
 }
 
+/** Derive a clean human title from rendered chart/table/OpenUI content for timestamped export file names. */
+export function deriveExportTitle(entry, bot = null, svg = "") {
+  const svgSrc = String(svg || "");
+  if (svgSrc) {
+    const svgTitle = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(svgSrc)?.[1]?.trim();
+    if (svgTitle) return svgTitle.replace(/\s+/g, " ").slice(0, 64);
+    const aria = /aria-label=["']([^"']+)["']/i.exec(svgSrc)?.[1]?.trim();
+    if (aria && !/^bar chart$/i.test(aria)) return aria.slice(0, 64);
+    const firstText = /<text\b[^>]*>([\s\S]*?)<\/text>/i.exec(svgSrc)?.[1]?.replace(/<[^>]+>/g, "").trim();
+    if (firstText && firstText.length >= 3 && !/^\d/.test(firstText)) return firstText.replace(/\s+/g, " ").slice(0, 64);
+  }
+  const text = String(entry?.text ?? "");
+  const cardTitle = /\b(?:Card|BarChart)\(\s*"([^"]{3,64})"/.exec(text)?.[1]?.trim();
+  if (cardTitle) return cardTitle;
+  const mdHead = /^#{1,3}\s+(.{3,64})$/m.exec(text)?.[1]?.trim();
+  if (mdHead) return mdHead;
+  return String(bot?.name || "Iris Export").trim().slice(0, 64) || "Iris Export";
+}
+
+/** Choose tailored one-tap export formats based on the media in a bot reply (charts, tables, OpenUI). */
+export function detectExportFormats(text) {
+  const s = String(text ?? "");
+  const hasChart = /<svg\b|```svg\b|\bBarChart\s*\(/i.test(s);
+  const hasTable = /<table\b|\bTable\s*\(|^\|.+\|\s*\r?\n\|[\s|:-]+\|/im.test(s);
+  const hasOpenUi = /```openui\b/i.test(s);
+  if (hasChart) return ["png", "svg", "pdf", "pptx", "xlsx"];
+  if (hasTable) return ["xlsx", "csv", "pdf", "pptx"];
+  if (hasOpenUi) return ["pdf", "pptx"];
+  return [];
+}
+
+const EXPORT_BTN_LABEL = {
+  png: "PNG",
+  svg: "SVG",
+  pdf: "PDF",
+  pptx: "PPTX",
+  xlsx: "Excel",
+  csv: "CSV",
+};
+
+function mediaExportStripHtml(text, idx) {
+  const fmts = detectExportFormats(text);
+  if (!fmts.length) return "";
+  const btns = fmts
+    .map(
+      (f) =>
+        `<button type="button" class="botMediaExpBtn" data-bt="quickExport" data-fmt="${f}" data-idx="${idx}" ` +
+        `title="Export as ${EXPORT_BTN_LABEL[f] || f.toUpperCase()}">${EXPORT_BTN_LABEL[f] || f.toUpperCase()}</button>`,
+    )
+    .join("");
+  return `<div class="botMediaExport" data-media-export><span class="botMediaExpLbl">Save / Export:</span>${btns}</div>`;
+}
+
 /** One thread entry: user message, bot reply (with inline rich media), peer answer, or scheduled briefing. */
 export function messageHtml(e, idx, bot, imageCache = null, opts = {}) {
   const isUser = e.role === "user";
@@ -327,6 +387,7 @@ export function messageHtml(e, idx, bot, imageCache = null, opts = {}) {
     activityHtml(e.activity) +
     thinkingHtml(e.thinking, { label: "Thought process" }) +
     (isCapHit && !e.budgetReason ? "" : renderRichBody(e.text, isUser)) +
+    (isUser ? "" : mediaExportStripHtml(e.text, idx)) +
     details +
     docsHtml(e.attachments, bot.id, imageCache) +
     followUps +

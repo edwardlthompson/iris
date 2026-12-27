@@ -27,7 +27,9 @@ describe("read aloud reading speed choice", () => {
   });
 
   it("checks Normal speed by default and Keep up once it is chosen", () => {
-    const normal = paceInputs(speechPanelHtml({ on: true, catchUp: false, settings, native: false }));
+    const normal = paceInputs(
+      speechPanelHtml({ on: true, catchUp: false, settings, native: false }),
+    );
     expect(normal[0]).toMatch(/\schecked/);
     expect(normal[1]).not.toMatch(/\schecked/);
 

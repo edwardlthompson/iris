@@ -182,7 +182,9 @@ export function checkBotSpendCap(
 ): BotSpendCapCheck {
   const spentUsd = botMonthlySpendFromLedger(bot.id, now, filePath);
   const cap =
-    typeof bot.monthlyCapUsd === "number" && Number.isFinite(bot.monthlyCapUsd) && bot.monthlyCapUsd > 0
+    typeof bot.monthlyCapUsd === "number" &&
+    Number.isFinite(bot.monthlyCapUsd) &&
+    bot.monthlyCapUsd > 0
       ? bot.monthlyCapUsd
       : null;
   if (cap === null) return { allowed: true, spentUsd, capUsd: null, remainingUsd: null };

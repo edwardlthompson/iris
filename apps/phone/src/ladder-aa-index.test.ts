@@ -38,7 +38,9 @@ describe("the AA-tested local list ranks by AA's Intelligence Index", () => {
   });
 
   it("only indexed models carry a score; the rest carry none, not a benchmark average", () => {
-    expect(snap.aaLocal.filter((r) => r.indexed).every((r) => typeof r.score === "number")).toBe(true);
+    expect(snap.aaLocal.filter((r) => r.indexed).every((r) => typeof r.score === "number")).toBe(
+      true,
+    );
     expect(snap.aaLocal.filter((r) => !r.indexed).every((r) => r.score === null)).toBe(true);
   });
 
@@ -55,7 +57,11 @@ describe("the AA-tested local list ranks by AA's Intelligence Index", () => {
   it("every indexed local row credits Artificial Analysis and carries the date it was read", () => {
     const indexed = snap.aaLocal.filter((r) => r.indexed);
     expect(indexed.length).toBe(14);
-    expect(indexed.every((r) => r.indexSource === "Artificial Analysis" && r.indexRead === snap.dataDate)).toBe(true);
+    expect(
+      indexed.every(
+        (r) => r.indexSource === "Artificial Analysis" && r.indexRead === snap.dataDate,
+      ),
+    ).toBe(true);
   });
 
   it("the shipped local chart plots only the 14 indexed models, never the unscored ones", () => {

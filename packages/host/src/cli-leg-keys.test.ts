@@ -20,7 +20,10 @@ const fakeAgent = join(here, "..", "..", "adapter-acp", "fixtures", "fake-acp-ag
 describe("a leg is given its own key and no other", () => {
   it("passes only the key the leg's CLI reads, trimmed", () => {
     expect(
-      legKeyEnv(kiroSpec("kiro-cli"), { KIRO_API_KEY: " kiro-test ", OPENAI_API_KEY: "openai-test" }),
+      legKeyEnv(kiroSpec("kiro-cli"), {
+        KIRO_API_KEY: " kiro-test ",
+        OPENAI_API_KEY: "openai-test",
+      }),
     ).toEqual({ KIRO_API_KEY: "kiro-test" });
   });
 
@@ -30,7 +33,9 @@ describe("a leg is given its own key and no other", () => {
   });
 
   it("passes Grok its xAI key and nothing else", () => {
-    expect(legKeyEnv(grokSpec("grok"), { XAI_API_KEY: "xai-test", KIRO_API_KEY: "kiro-test" })).toEqual({
+    expect(
+      legKeyEnv(grokSpec("grok"), { XAI_API_KEY: "xai-test", KIRO_API_KEY: "kiro-test" }),
+    ).toEqual({
       XAI_API_KEY: "xai-test",
     });
   });

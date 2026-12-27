@@ -26,7 +26,9 @@ export function filterFeedVisibility(
   const allow = new Set(allowedRepos.map((r) => r.trim().toLowerCase()).filter(Boolean));
   return events.filter((ev) => {
     if (!ev.kind.startsWith("code.")) return true;
-    const repo = String(ev.repo ?? "").trim().toLowerCase();
+    const repo = String(ev.repo ?? "")
+      .trim()
+      .toLowerCase();
     return Boolean(repo) && allow.has(repo);
   });
 }

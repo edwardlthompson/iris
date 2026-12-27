@@ -7,7 +7,10 @@ describe("voice_engines_result reaches the Voices sheet and the Audio tab", () =
   it("gives the engine list to both consumers, once each", () => {
     const voices = { handle: vi.fn(() => true) };
     const audio = { onMessage: vi.fn() };
-    const msg = { type: "voice_engines_result", engines: [{ id: "kokoro", installed: true, running: true }] };
+    const msg = {
+      type: "voice_engines_result",
+      engines: [{ id: "kokoro", installed: true, running: true }],
+    };
 
     expect(deliverVoiceReply(msg, { voices, audio })).toBe(true);
     expect(voices.handle).toHaveBeenCalledTimes(1);
@@ -28,8 +31,12 @@ describe("voice_engines_result reaches the Voices sheet and the Audio tab", () =
     const voices = { handle: vi.fn(() => true) };
     const audio = { onMessage: vi.fn() };
 
-    expect(deliverVoiceReply({ type: "voice_progress", engineId: "kokoro" }, { voices, audio })).toBe(false);
-    expect(deliverVoiceReply({ type: "voice_list_result", engines: [] }, { voices, audio })).toBe(false);
+    expect(
+      deliverVoiceReply({ type: "voice_progress", engineId: "kokoro" }, { voices, audio }),
+    ).toBe(false);
+    expect(deliverVoiceReply({ type: "voice_list_result", engines: [] }, { voices, audio })).toBe(
+      false,
+    );
     expect(deliverVoiceReply(null, { voices, audio })).toBe(false);
     expect(voices.handle).not.toHaveBeenCalled();
     expect(audio.onMessage).not.toHaveBeenCalled();

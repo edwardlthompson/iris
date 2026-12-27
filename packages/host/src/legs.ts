@@ -25,7 +25,12 @@ import { applyCliMeters, cursorAccountBase } from "./cli-meters.js";
 import { jevUsageProduct } from "./usage-products.js";
 import { getLatestJevTelemetry, readJevApiKey } from "./supervisor/systemone.js";
 import { cliLegReadiness } from "./cli-leg-shared.js";
-import { disconnectedLegs, gateLegModels, isLegDisconnected, withDisconnectedLegs } from "./leg-disconnect.js";
+import {
+  disconnectedLegs,
+  gateLegModels,
+  isLegDisconnected,
+  withDisconnectedLegs,
+} from "./leg-disconnect.js";
 import { probeCodexStatus } from "./codex-leg.js";
 import { probeMuseStatus } from "./muse-leg.js";
 import { safeProbe } from "./exec-cli-safe.js";
@@ -152,7 +157,9 @@ export const LEG_CATALOG = [
  * The models Ollama reports, or null when the answer did not come: the request ran out of time, or Ollama replied with
  * an error. A refused connection is a real answer (Ollama is not running), so it gives an empty list.
  */
-export async function probeOllamaModelsKnown(fetchImpl: typeof fetch = fetch): Promise<string[] | null> {
+export async function probeOllamaModelsKnown(
+  fetchImpl: typeof fetch = fetch,
+): Promise<string[] | null> {
   try {
     const res = await fetchImpl("http://127.0.0.1:11434/api/tags", {
       signal: AbortSignal.timeout(1200),
@@ -525,7 +532,13 @@ export async function snapshotLegs(overrides: SnapshotLegsOverrides = {}) {
     readAt,
   );
   const ollamaModels = readings.keep<string[], null>("ollama-models", ollamaRaw, null, [], readAt);
-  const opencodeBin = readings.keep<boolean, null>("bin-opencode", opencodeRaw, null, false, readAt);
+  const opencodeBin = readings.keep<boolean, null>(
+    "bin-opencode",
+    opencodeRaw,
+    null,
+    false,
+    readAt,
+  );
   const aiderBin = readings.keep<boolean, null>("bin-aider", aiderRaw, null, false, readAt);
   const clineBin = readings.keep<boolean, null>("bin-cline", clineRaw, null, false, readAt);
   const veniceHasBalance =

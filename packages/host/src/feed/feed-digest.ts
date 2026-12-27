@@ -11,13 +11,20 @@ export const FEED_JUDGE_MODEL = process.env.IRIS_JUDGE_MODEL || "judge-fast";
 export function deterministicActorDigest(events: readonly FeedEvent[]): string {
   const byActor = new Map<string, { count: number; kinds: Set<string>; actorKind: string }>();
   for (const ev of events) {
-    const prev = byActor.get(ev.actor) ?? { count: 0, kinds: new Set<string>(), actorKind: ev.actorKind };
+    const prev = byActor.get(ev.actor) ?? {
+      count: 0,
+      kinds: new Set<string>(),
+      actorKind: ev.actorKind,
+    };
     prev.count += 1;
     prev.kinds.add(ev.kind);
     byActor.set(ev.actor, prev);
   }
   return [...byActor.entries()]
-    .map(([actor, info]) => `- ${actor} [${info.actorKind}] digest: ${info.count} event(s) (${[...info.kinds].join(", ")})`)
+    .map(
+      ([actor, info]) =>
+        `- ${actor} [${info.actorKind}] digest: ${info.count} event(s) (${[...info.kinds].join(", ")})`,
+    )
     .join("\n");
 }
 

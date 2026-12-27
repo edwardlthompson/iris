@@ -1,12 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { FeedEvent } from "./feed-log.js";
 import { deterministicActorDigest, digestFeedOverflow } from "./feed-digest.js";
-import {
-  FEED_READ_MAX_CHARS,
-  FEED_READ_MAX_LINES,
-  feedPage,
-  feedRead,
-} from "./feed-read.js";
+import { FEED_READ_MAX_CHARS, FEED_READ_MAX_LINES, feedPage, feedRead } from "./feed-read.js";
 
 function ev(n: number, actor = `bot_${n % 3}`, summary = `Event ${n}`): FeedEvent {
   return {

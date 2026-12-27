@@ -33,7 +33,14 @@ describe("a local build that Ollama cannot pull", () => {
   });
 
   it("a sharded build says Sharded GGUF and links to the repo", () => {
-    const html = localRowHtml({ ...muse, pull: "sharded", build: { ...muse.build, repo: "unsloth/DeepSeek-V4.1-Flash-1214-GGUF" } }, {});
+    const html = localRowHtml(
+      {
+        ...muse,
+        pull: "sharded",
+        build: { ...muse.build, repo: "unsloth/DeepSeek-V4.1-Flash-1214-GGUF" },
+      },
+      {},
+    );
     expect(html).toContain("Sharded GGUF");
     expect(html).toContain('href="https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1214-GGUF"');
     expect(html).not.toContain("data-install-local");
@@ -46,7 +53,10 @@ describe("a local build that Ollama cannot pull", () => {
   });
 
   it("a model with no build says No install yet, with no link", () => {
-    const html = localRowHtml({ ...muse, pull: null, build: null, installable: false, installRef: null }, {});
+    const html = localRowHtml(
+      { ...muse, pull: null, build: null, installable: false, installRef: null },
+      {},
+    );
     expect(html).toContain("No install yet");
     expect(html).not.toContain("huggingface.co");
   });
@@ -54,7 +64,15 @@ describe("a local build that Ollama cannot pull", () => {
 
 describe("a local build that Ollama pulls", () => {
   it("keeps its Install button and no reason label", () => {
-    const html = localRowHtml({ ...muse, pull: "ollama", installable: true, installRef: "hf.co/meta-models/Muse-Glimmer-1.5-30B-GGUF:Q4_K" }, {});
+    const html = localRowHtml(
+      {
+        ...muse,
+        pull: "ollama",
+        installable: true,
+        installRef: "hf.co/meta-models/Muse-Glimmer-1.5-30B-GGUF:Q4_K",
+      },
+      {},
+    );
     expect(html).toContain("data-install-local");
     expect(html).not.toContain("No Ollama tag");
   });

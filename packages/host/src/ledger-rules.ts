@@ -3,7 +3,12 @@
  * overlap check, verify-before-active (with Turbo PM bypass), cascade delete, and approval narrowing.
  */
 import { needsPhoneApproval, type ApprovalLevel, type ToolKind } from "./approval-ladder.js";
-import { deleteLedgerRow, type LedgerApproval, type LedgerRow, type LedgerToolKind } from "./ledger.js";
+import {
+  deleteLedgerRow,
+  type LedgerApproval,
+  type LedgerRow,
+  type LedgerToolKind,
+} from "./ledger.js";
 import type { Routine } from "./triggers/routines.js";
 
 const APPROVAL_RANK: Record<ApprovalLevel, number> = {
@@ -23,7 +28,8 @@ const LEDGER_KIND_TO_TOOL_KIND: Record<LedgerToolKind, ToolKind> = {
   ledger: "other",
 };
 
-const normalizeTrigger = (trigger: string): string => trigger.trim().replace(/\s+/g, " ").toLowerCase();
+const normalizeTrigger = (trigger: string): string =>
+  trigger.trim().replace(/\s+/g, " ").toLowerCase();
 
 /** Find another non-done row with the same assignee and trigger. */
 export function findLedgerOverlap(
@@ -70,7 +76,12 @@ export type ValidateLedgerOpts = {
 
 /** Validate overlap, narrowing, and verify-before-active rules. Returns error message or null. */
 export function validateLedgerTransition(row: LedgerRow, opts: ValidateLedgerOpts): string | null {
-  if (!row.assigneeBotId.trim() || !row.brief.trim() || row.allowedToolKinds.length === 0 || !row.trigger.trim()) {
+  if (
+    !row.assigneeBotId.trim() ||
+    !row.brief.trim() ||
+    row.allowedToolKinds.length === 0 ||
+    !row.trigger.trim()
+  ) {
     return "Ledger row requires assignee, brief, allowedToolKinds, approval, and trigger (columns 1–5).";
   }
   const narrowingErr = checkApprovalNarrowing(row, opts.workerApproval);

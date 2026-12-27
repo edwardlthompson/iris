@@ -53,8 +53,12 @@ describe("ledger-rules (S87-04)", () => {
   it("detects overlap on assignee plus normalized trigger (ignoring done rows)", () => {
     const existing = [makeRow({ id: "ldg_existing", trigger: "0 7  * * *" })];
     expect(findLedgerOverlap(makeRow({ id: "ldg_new" }), existing)?.id).toBe("ldg_existing");
-    expect(findLedgerOverlap(makeRow({ id: "ldg_new", assigneeBotId: "bot_b" }), existing)).toBeNull();
-    expect(findLedgerOverlap(makeRow({ id: "ldg_new" }), [makeRow({ id: "ldg_done", status: "done" })])).toBeNull();
+    expect(
+      findLedgerOverlap(makeRow({ id: "ldg_new", assigneeBotId: "bot_b" }), existing),
+    ).toBeNull();
+    expect(
+      findLedgerOverlap(makeRow({ id: "ldg_new" }), [makeRow({ id: "ldg_done", status: "done" })]),
+    ).toBeNull();
   });
 
   it("enforces verify-before-active unless PM approval is turbo", () => {
@@ -72,7 +76,9 @@ describe("ledger-rules (S87-04)", () => {
     expect(
       validateLedgerTransition(noSuccess, {
         existingRows: [],
-        routines: [{ id: "rt_1", runs: [{ at: 1, trigger: "manual", outcome: "error", detail: "boom" }] }],
+        routines: [
+          { id: "rt_1", runs: [{ at: 1, trigger: "manual", outcome: "error", detail: "boom" }] },
+        ],
         workerApproval: "ask",
         pmApproval: "auto",
       }),
@@ -81,7 +87,9 @@ describe("ledger-rules (S87-04)", () => {
     expect(
       validateLedgerTransition(noSuccess, {
         existingRows: [],
-        routines: [{ id: "rt_1", runs: [{ at: 1, trigger: "manual", outcome: "ran", detail: "ok" }] }],
+        routines: [
+          { id: "rt_1", runs: [{ at: 1, trigger: "manual", outcome: "ran", detail: "ok" }] },
+        ],
         workerApproval: "ask",
         pmApproval: "ask",
       }),
@@ -99,10 +107,16 @@ describe("ledger-rules (S87-04)", () => {
   });
 
   it("refuses tool kinds or approvals that widen the worker level", () => {
-    expect(checkApprovalNarrowing(makeRow({ allowedToolKinds: ["write"] }), "ask")).toMatch(/exceeds/);
-    expect(checkApprovalNarrowing(makeRow({ allowedToolKinds: ["shell"] }), "auto")).toMatch(/exceeds/);
+    expect(checkApprovalNarrowing(makeRow({ allowedToolKinds: ["write"] }), "ask")).toMatch(
+      /exceeds/,
+    );
+    expect(checkApprovalNarrowing(makeRow({ allowedToolKinds: ["shell"] }), "auto")).toMatch(
+      /exceeds/,
+    );
     expect(checkApprovalNarrowing(makeRow({ approval: "auto" }), "ask")).toMatch(/widens/);
-    expect(checkApprovalNarrowing(makeRow({ allowedToolKinds: ["read"], approval: "ultra" }), "ask")).toBeNull();
+    expect(
+      checkApprovalNarrowing(makeRow({ allowedToolKinds: ["read"], approval: "ultra" }), "ask"),
+    ).toBeNull();
   });
 
   it("cascades delete to the linked routine", () => {

@@ -585,6 +585,8 @@ public class IrisLinkPlugin extends Plugin {
       call.reject("Invalid base64 image data");
       return;
     }
+    // Strip base64 from Capacitor's saved PluginCall so onSaveInstanceState never throws TransactionTooLargeException.
+    call.getData().remove("base64");
     Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
     intent.addCategory(Intent.CATEGORY_OPENABLE);
     intent.setType("image/png");
@@ -636,13 +638,16 @@ public class IrisLinkPlugin extends Plugin {
       "text/csv",
       "text/markdown",
       "text/plain",
-      "text/html"));
+      "text/html",
+      "image/png",
+      "image/svg+xml"));
 
   /** Open Android's file picker (ACTION_CREATE_DOCUMENT) and write a file a bot made: a spreadsheet, Word file, slides, PDF, and so on. */
   @PluginMethod
   public void saveDocument(PluginCall call) {
     String filename = call.getString("filename", "document");
-    String mime = call.getString("mime", "application/octet-stream");
+    String rawMime = call.getString("mime", "application/octet-stream");
+    String mime = rawMime == null ? "application/octet-stream" : rawMime.split(";")[0].trim().toLowerCase(java.util.Locale.ROOT);
     if (!DOCUMENT_TYPES.contains(mime)) mime = "application/octet-stream";
     String base64 = call.getString("base64", "");
     if (base64 == null || base64.isEmpty()) {
@@ -655,6 +660,8 @@ public class IrisLinkPlugin extends Plugin {
       call.reject("Invalid base64 document data");
       return;
     }
+    // Strip base64 from Capacitor's saved PluginCall so onSaveInstanceState never throws TransactionTooLargeException.
+    call.getData().remove("base64");
     Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
     intent.addCategory(Intent.CATEGORY_OPENABLE);
     intent.setType(mime);

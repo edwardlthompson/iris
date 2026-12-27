@@ -1,7 +1,12 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import * as build from "../www/ladder-build.js";
-import { buildAllCategories, buildCategoryCards, buildSnapshot, LOCAL_HF_OVERRIDES } from "../www/ladder-build.js";
+import {
+  buildAllCategories,
+  buildCategoryCards,
+  buildSnapshot,
+  LOCAL_HF_OVERRIDES,
+} from "../www/ladder-build.js";
 
 const view = readFileSync(new URL("../www/ladder-view.js", import.meta.url), "utf8");
 
@@ -11,7 +16,13 @@ const view = readFileSync(new URL("../www/ladder-view.js", import.meta.url), "ut
 const ds = {
   generatedAt: "2026-12-25T00:00:00Z",
   models: [
-    { id: "x/closed", name: "Closed Thing", provider: "x", status: "active", pricing: { outputPerM: 3 } },
+    {
+      id: "x/closed",
+      name: "Closed Thing",
+      provider: "x",
+      status: "active",
+      pricing: { outputPerM: 3 },
+    },
     {
       id: "qwen/q27",
       name: "Qwen: Qwen3.5-27B",
@@ -37,14 +48,62 @@ const ds = {
     },
   ],
   scores: [
-    { modelId: "x/closed", source: "aa-api", metric: "aa_gpqa", value: 0.9, unit: "ratio", setting: "High" },
-    { modelId: "qwen/q27", source: "aa-api", metric: "aa_gpqa", value: 0.8, unit: "ratio", setting: "High" },
-    { modelId: "qwen/q27", source: "aa-api", metric: "aa_gpqa", value: 0.3, unit: "ratio", setting: "Non-reasoning" },
-    { modelId: "qwen/q27", source: "aa-api", metric: "aa_tau2", value: 0.4, unit: "ratio", setting: "High" },
-    { modelId: "qwen/q27", source: "huggingface", metric: "hf_parameters", value: 27781427952, unit: "count" },
-    { modelId: "x/old", source: "aa-api", metric: "aa_gpqa", value: 0.1, unit: "ratio", setting: "High" },
+    {
+      modelId: "x/closed",
+      source: "aa-api",
+      metric: "aa_gpqa",
+      value: 0.9,
+      unit: "ratio",
+      setting: "High",
+    },
+    {
+      modelId: "qwen/q27",
+      source: "aa-api",
+      metric: "aa_gpqa",
+      value: 0.8,
+      unit: "ratio",
+      setting: "High",
+    },
+    {
+      modelId: "qwen/q27",
+      source: "aa-api",
+      metric: "aa_gpqa",
+      value: 0.3,
+      unit: "ratio",
+      setting: "Non-reasoning",
+    },
+    {
+      modelId: "qwen/q27",
+      source: "aa-api",
+      metric: "aa_tau2",
+      value: 0.4,
+      unit: "ratio",
+      setting: "High",
+    },
+    {
+      modelId: "qwen/q27",
+      source: "huggingface",
+      metric: "hf_parameters",
+      value: 27781427952,
+      unit: "count",
+    },
+    {
+      modelId: "x/old",
+      source: "aa-api",
+      metric: "aa_gpqa",
+      value: 0.1,
+      unit: "ratio",
+      setting: "High",
+    },
     { modelId: "x/old", source: "huggingface", metric: "hf_parameters", value: 8e9, unit: "count" },
-    { modelId: "ling/fin", source: "aa-api", metric: "aa_gpqa", value: 0.5, unit: "ratio", setting: "High" },
+    {
+      modelId: "ling/fin",
+      source: "aa-api",
+      metric: "aa_gpqa",
+      value: 0.5,
+      unit: "ratio",
+      setting: "High",
+    },
   ],
 };
 
@@ -54,10 +113,25 @@ function oneOpenModel(name: string, score: number, params: number | null, status
   return {
     models: [{ id, name, provider: "open", huggingFaceId: id, status, pricing: { outputPerM: 1 } }],
     scores: [
-      { modelId: id, source: "aa-api", metric: "aa_gpqa", value: score, unit: "ratio", setting: "High" },
+      {
+        modelId: id,
+        source: "aa-api",
+        metric: "aa_gpqa",
+        value: score,
+        unit: "ratio",
+        setting: "High",
+      },
       ...(params === null
         ? []
-        : [{ modelId: id, source: "huggingface", metric: "hf_parameters", value: params * 1e9, unit: "count" }]),
+        : [
+            {
+              modelId: id,
+              source: "huggingface",
+              metric: "hf_parameters",
+              value: params * 1e9,
+              unit: "count",
+            },
+          ]),
     ],
   };
 }
@@ -77,7 +151,9 @@ function exportOf(...parts: ReturnType<typeof oneOpenModel>[]) {
 
 describe("the AA-tested local list", () => {
   it("lists every open-weight model AA scored, best first, and no closed model", () => {
-    expect(buildCategoryCards(ds, "aa_local", { checkBuilds: false }).map((c) => [c.name, c.score])).toEqual([
+    expect(
+      buildCategoryCards(ds, "aa_local", { checkBuilds: false }).map((c) => [c.name, c.score]),
+    ).toEqual([
       ["Qwen: Qwen3.5-27B", 60],
       ["inclusionAI: Ling 3.0 Flash Fin", 50],
       ["Old Open", 10],
@@ -85,19 +161,29 @@ describe("the AA-tested local list", () => {
   });
 
   it("counts each benchmark once, at the model's best setting", () => {
-    const qwen = buildCategoryCards(ds, "aa_local", { checkBuilds: false }).find((c) => c.name === "Qwen: Qwen3.5-27B");
+    const qwen = buildCategoryCards(ds, "aa_local", { checkBuilds: false }).find(
+      (c) => c.name === "Qwen: Qwen3.5-27B",
+    );
     expect(qwen?.steps).toBe("2 benches");
     expect(qwen?.score).toBe(60);
   });
 
   it("marks a retired model in its steps line rather than dropping it", () => {
-    const old = buildCategoryCards(ds, "aa_local", { checkBuilds: false }).find((c) => c.name === "Old Open");
+    const old = buildCategoryCards(ds, "aa_local", { checkBuilds: false }).find(
+      (c) => c.name === "Old Open",
+    );
     expect(old?.steps).toBe("1 bench · retired");
   });
 
   it("takes the reviewed Hugging Face link for a model the export does not link", () => {
-    expect(LOCAL_HF_OVERRIDES["inclusionAI: Ling 3.0 Flash Fin"]).toBe("inclusionAI/Ling-3.0-flash-FIN");
-    expect(buildCategoryCards(ds, "aa_local", { checkBuilds: false }).some((c) => c.name === "inclusionAI: Ling 3.0 Flash Fin")).toBe(true);
+    expect(LOCAL_HF_OVERRIDES["inclusionAI: Ling 3.0 Flash Fin"]).toBe(
+      "inclusionAI/Ling-3.0-flash-FIN",
+    );
+    expect(
+      buildCategoryCards(ds, "aa_local", { checkBuilds: false }).some(
+        (c) => c.name === "inclusionAI: Ling 3.0 Flash Fin",
+      ),
+    ).toBe(true);
   });
 
   it("is not capped at the chart's card limit, unlike the other AA categories", () => {
@@ -137,17 +223,59 @@ describe("the AA-tested local list", () => {
     const tied = {
       generatedAt: ds.generatedAt,
       models: [
-        { id: "b/zed", name: "Zed Open", provider: "b", huggingFaceId: "b/zed", status: "active", pricing: { outputPerM: 1 } },
-        { id: "a/alpha", name: "Alpha Open", provider: "a", huggingFaceId: "a/alpha", status: "active", pricing: { outputPerM: 1 } },
+        {
+          id: "b/zed",
+          name: "Zed Open",
+          provider: "b",
+          huggingFaceId: "b/zed",
+          status: "active",
+          pricing: { outputPerM: 1 },
+        },
+        {
+          id: "a/alpha",
+          name: "Alpha Open",
+          provider: "a",
+          huggingFaceId: "a/alpha",
+          status: "active",
+          pricing: { outputPerM: 1 },
+        },
       ],
       scores: [
-        { modelId: "b/zed", source: "aa-api", metric: "aa_gpqa", value: 0.5, unit: "ratio", setting: "High" },
-        { modelId: "a/alpha", source: "aa-api", metric: "aa_gpqa", value: 0.5, unit: "ratio", setting: "High" },
-        { modelId: "b/zed", source: "huggingface", metric: "hf_parameters", value: 8e9, unit: "count" },
-        { modelId: "a/alpha", source: "huggingface", metric: "hf_parameters", value: 8e9, unit: "count" },
+        {
+          modelId: "b/zed",
+          source: "aa-api",
+          metric: "aa_gpqa",
+          value: 0.5,
+          unit: "ratio",
+          setting: "High",
+        },
+        {
+          modelId: "a/alpha",
+          source: "aa-api",
+          metric: "aa_gpqa",
+          value: 0.5,
+          unit: "ratio",
+          setting: "High",
+        },
+        {
+          modelId: "b/zed",
+          source: "huggingface",
+          metric: "hf_parameters",
+          value: 8e9,
+          unit: "count",
+        },
+        {
+          modelId: "a/alpha",
+          source: "huggingface",
+          metric: "hf_parameters",
+          value: 8e9,
+          unit: "count",
+        },
       ],
     };
-    expect(buildCategoryCards(tied, "aa_local", { checkBuilds: false }).map((c) => c.name)).toEqual(["Alpha Open", "Zed Open"]);
+    expect(buildCategoryCards(tied, "aa_local", { checkBuilds: false }).map((c) => c.name)).toEqual(
+      ["Alpha Open", "Zed Open"],
+    );
   });
 
   it("is one of the categories the snapshot builds", () => {
@@ -203,19 +331,27 @@ describe("the local list is free and runnable on some local device", () => {
 
   it("leaves out a model whose 4-bit build is too big for a 512 GB machine, and keeps one that just fits", () => {
     // 509 GB of weights + 2 GB of context = 511 GB (fits); 511 GB + 2 GB = 513 GB (does not); 900 GB (does not).
-    const f = exportOf(oneOpenModel("Just Fits", 0.5, 835), oneOpenModel("Just Over", 0.9, 840), oneOpenModel("Huge", 0.8, 1000));
+    const f = exportOf(
+      oneOpenModel("Just Fits", 0.5, 835),
+      oneOpenModel("Just Over", 0.9, 840),
+      oneOpenModel("Huge", 0.8, 1000),
+    );
     const localBuilds = {
       "open/just-fits": gguf(509e9),
       "open/just-over": gguf(511e9),
       "open/huge": gguf(900e9),
     };
-    expect(buildCategoryCards(f, "aa_local", { localBuilds }).map((c) => c.name)).toEqual(["Just Fits"]);
+    expect(buildCategoryCards(f, "aa_local", { localBuilds }).map((c) => c.name)).toEqual([
+      "Just Fits",
+    ]);
   });
 
   it("lists a model by its build rather than its parameter count, and leaves out one with no build", () => {
     const f = exportOf(oneOpenModel("Sized Open", 0.5, 8), oneOpenModel("Unsized Open", 0.9, null));
     const localBuilds = { "open/unsized-open": gguf(8e9) };
-    expect(buildCategoryCards(f, "aa_local", { localBuilds }).map((c) => c.name)).toEqual(["Unsized Open"]);
+    expect(buildCategoryCards(f, "aa_local", { localBuilds }).map((c) => c.name)).toEqual([
+      "Unsized Open",
+    ]);
   });
 
   it("leaves out a model whose Hugging Face repository is not public", () => {

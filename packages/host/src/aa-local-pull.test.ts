@@ -6,7 +6,13 @@ import type { HardwareReport } from "./image-hardware.js";
 // that Ollama cannot pull keeps its measured size, so the owner still sees what it weighs, but it cannot be installed.
 const gpu24 = (): HardwareReport =>
   ({
-    gpu: { name: "RTX 4090", vendor: "nvidia", backend: "cuda", vramTotalMb: 24564, vramFreeMb: 24564 },
+    gpu: {
+      name: "RTX 4090",
+      vendor: "nvidia",
+      backend: "cuda",
+      vramTotalMb: 24564,
+      vramFreeMb: 24564,
+    },
     ramMb: 524288,
     cpuCores: 32,
     arch: "x64",
@@ -24,7 +30,13 @@ const snapshot = {
       cost: 0,
       huggingFaceId: "Qwen/Qwen3.5-27B",
       paramsB: 27.78,
-      build: { repo: "unsloth/Qwen3.5-27B-GGUF", quant: "IQ4_XS", bytes: 14977484704, source: "trusted quantizer", pull: "ollama" },
+      build: {
+        repo: "unsloth/Qwen3.5-27B-GGUF",
+        quant: "IQ4_XS",
+        bytes: 14977484704,
+        source: "trusted quantizer",
+        pull: "ollama",
+      },
     },
     {
       name: "DeepSeek: DeepSeek V4.1 Flash 1214",
@@ -33,7 +45,12 @@ const snapshot = {
       cost: 0,
       huggingFaceId: "deepseek-ai/DeepSeek-V4.1-Flash-1214",
       paramsB: 763.21,
-      build: { repo: "unsloth/DeepSeek-V4.1-Flash-1214-GGUF", quant: "UD-Q4_K_XL", bytes: 506851760870, pull: "sharded" },
+      build: {
+        repo: "unsloth/DeepSeek-V4.1-Flash-1214-GGUF",
+        quant: "UD-Q4_K_XL",
+        bytes: 506851760870,
+        pull: "sharded",
+      },
     },
     {
       name: "Meta: Muse Glimmer 1.5",
@@ -42,7 +59,12 @@ const snapshot = {
       cost: 0,
       huggingFaceId: "meta-models/Muse-Glimmer-1.5-30B",
       paramsB: 29.78,
-      build: { repo: "meta-models/Muse-Glimmer-1.5-30B-GGUF", quant: "Q4_K", bytes: 15686273440, pull: "no-tag" },
+      build: {
+        repo: "meta-models/Muse-Glimmer-1.5-30B-GGUF",
+        quant: "Q4_K",
+        bytes: 15686273440,
+        pull: "no-tag",
+      },
     },
     {
       name: "Older Snapshot Model",
@@ -60,7 +82,12 @@ const snapshot = {
       cost: 0,
       huggingFaceId: "example/Unknown-Status-Model",
       paramsB: 7,
-      build: { repo: "example/Unknown-Status-Model-GGUF", quant: "Q4_K_M", bytes: 4368438944, pull: "unknown" },
+      build: {
+        repo: "example/Unknown-Status-Model-GGUF",
+        quant: "Q4_K_M",
+        bytes: 4368438944,
+        pull: "unknown",
+      },
     },
   ],
 };
@@ -73,7 +100,11 @@ describe("a no-tag build is installed by importing its GGUF file under an hf.co 
     const muse = find("Meta: Muse Glimmer 1.5");
     expect(muse.installRef).toBe("hf.co/meta-models/Muse-Glimmer-1.5-30B-GGUF:Q4_K");
     expect(muse.installable).toBe(true);
-    expect(muse.importFrom).toEqual({ repo: "meta-models/Muse-Glimmer-1.5-30B-GGUF", quant: "Q4_K", bytes: 15686273440 });
+    expect(muse.importFrom).toEqual({
+      repo: "meta-models/Muse-Glimmer-1.5-30B-GGUF",
+      quant: "Q4_K",
+      bytes: 15686273440,
+    });
     expect(muse.pull).toBe("no-tag");
     expect(muse.build?.quant).toBe("Q4_K");
     expect(muse.diskGb).toBe(15.7);

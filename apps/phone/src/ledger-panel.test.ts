@@ -3,7 +3,10 @@ import { ledgerPanelHtml } from "../www/ledger-panel.js";
 
 describe("ledger-panel (S87-06)", () => {
   it("renders empty state when there are no ledger rows", () => {
-    const html = ledgerPanelHtml({ rows: [], audit: { orphanRoutines: [], rowsWithoutRoutine: [], claimedButUnset: [] } });
+    const html = ledgerPanelHtml({
+      rows: [],
+      audit: { orphanRoutines: [], rowsWithoutRoutine: [], claimedButUnset: [] },
+    });
     expect(html).toContain("No delegated ledger rows yet");
     expect(html).toContain("Orphan routines: 0");
   });

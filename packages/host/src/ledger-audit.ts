@@ -48,7 +48,8 @@ export function runLedgerAudit(input: {
     const routine = row.routineId ? (routineById.get(row.routineId) ?? null) : null;
     if (routine) linkedRoutineIds.add(routine.id);
     const schedule = scheduleByBot.get(row.assigneeBotId) ?? null;
-    const lastRun = routine && routine.runs.length > 0 ? routine.runs[routine.runs.length - 1]! : null;
+    const lastRun =
+      routine && routine.runs.length > 0 ? routine.runs[routine.runs.length - 1]! : null;
     const issues: string[] = [];
     if (!routine) {
       rowsWithoutRoutine.push(row);

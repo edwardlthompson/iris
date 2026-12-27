@@ -36,14 +36,27 @@ function loadWorker(): Map<string, Listener> {
       this.method = "GET";
     }
   }
-  const sandbox = { self, caches, fetch: () => Promise.resolve(undefined), Request, URL, Promise, console };
+  const sandbox = {
+    self,
+    caches,
+    fetch: () => Promise.resolve(undefined),
+    Request,
+    URL,
+    Promise,
+    console,
+  };
   vm.createContext(sandbox);
   vm.runInContext(readFileSync(join(www, "sw.js"), "utf8"), sandbox, { filename: "sw.js" });
   return listeners;
 }
 
 /** Dispatches one fetch event and reports whether the worker answered it itself (respondWith). */
-function answersFetch(listeners: Map<string, Listener>, url: string, mode: string, method = "GET"): boolean {
+function answersFetch(
+  listeners: Map<string, Listener>,
+  url: string,
+  mode: string,
+  method = "GET",
+): boolean {
   let answered = false;
   listeners.get("fetch")?.({
     request: { url, method, mode },

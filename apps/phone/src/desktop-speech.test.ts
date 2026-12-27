@@ -11,7 +11,10 @@ const sheet = vi.hoisted(() => ({
 
 vi.mock("../www/voice-engines-ui.js", () => ({
   repaintVoiceEnginesSheet: () => undefined,
-  showVoiceEnginesSheet: (_cards: unknown, opts: { onAction: (action: string, engineId: string) => void }) => {
+  showVoiceEnginesSheet: (
+    _cards: unknown,
+    opts: { onAction: (action: string, engineId: string) => void },
+  ) => {
     sheet.onAction = opts.onAction;
   },
 }));
@@ -94,7 +97,11 @@ describe("isAndroidSpeech", () => {
 describe("read-aloud on the desktop", () => {
   it("keeps the saved neural voice and its server", () => {
     desktopShell({
-      "iris.ttsSettings": JSON.stringify({ quality: "neural", url: KOKORO_URL, neuralVoice: "af_bella" }),
+      "iris.ttsSettings": JSON.stringify({
+        quality: "neural",
+        url: KOKORO_URL,
+        neuralVoice: "af_bella",
+      }),
     });
     const s = ttsSettings();
     expect(s.quality).toBe("neural");
@@ -123,18 +130,29 @@ describe("read-aloud on the desktop", () => {
     g.Audio = class {};
     speakText("Hello there.", { onDone: () => undefined, onFail: () => undefined });
     expect(fetchMock).toHaveBeenCalledWith(KOKORO_URL, expect.objectContaining({ method: "POST" }));
-    const bridge = (g.Capacitor as { Plugins: { IrisLink: { speak: ReturnType<typeof vi.fn> } } }).Plugins.IrisLink;
+    const bridge = (g.Capacitor as { Plugins: { IrisLink: { speak: ReturnType<typeof vi.fn> } } })
+      .Plugins.IrisLink;
     expect(bridge.speak).not.toHaveBeenCalled();
   });
 });
 
 describe("the Voices sheet", () => {
-  const kokoro = { id: "kokoro", label: "Kokoro 82M", url: KOKORO_URL, installed: true, running: true, port: 8880 };
+  const kokoro = {
+    id: "kokoro",
+    label: "Kokoro 82M",
+    url: KOKORO_URL,
+    installed: true,
+    running: true,
+    port: 8880,
+  };
 
   it("on the desktop, Use makes Kokoro the read-aloud voice", () => {
     desktopShell();
     const status: string[] = [];
-    const engines = createVoiceEngines({ send: () => undefined, setStatus: (t: string) => status.push(t) });
+    const engines = createVoiceEngines({
+      send: () => undefined,
+      setStatus: (t: string) => status.push(t),
+    });
     engines.handle({ type: "voice_engines_result", engines: [kokoro] });
     engines.open();
     sheet.onAction?.("use", "kokoro");
@@ -146,11 +164,16 @@ describe("the Voices sheet", () => {
   it("in the Android app, Use still keeps the phone's own voice", () => {
     androidApp();
     const status: string[] = [];
-    const engines = createVoiceEngines({ send: () => undefined, setStatus: (t: string) => status.push(t) });
+    const engines = createVoiceEngines({
+      send: () => undefined,
+      setStatus: (t: string) => status.push(t),
+    });
     engines.handle({ type: "voice_engines_result", engines: [kokoro] });
     engines.open();
     sheet.onAction?.("use", "kokoro");
     expect(ttsSettings().quality).toBe("device");
-    expect(status.at(-1)).toBe("Android reads aloud with its own voices. Neural voices are for the desktop.");
+    expect(status.at(-1)).toBe(
+      "Android reads aloud with its own voices. Neural voices are for the desktop.",
+    );
   });
 });

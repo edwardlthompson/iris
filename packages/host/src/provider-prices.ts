@@ -105,7 +105,10 @@ export const PROVIDER_PRICES: readonly ProviderPrice[] = [
     source: GOOGLE,
     readOn: READ_ON,
     rates: { input: 0.75, cachedInput: 0.075, output: 3.75 },
-    changes: { from: "2027-01-01T00:00:00Z", rates: { input: 1.5, cachedInput: 0.15, output: 7.5 } },
+    changes: {
+      from: "2027-01-01T00:00:00Z",
+      rates: { input: 1.5, cachedInput: 0.15, output: 7.5 },
+    },
   },
   {
     name: "Grok 4.7",
@@ -168,13 +171,20 @@ function plainKey(text: string): string {
     if (next === rest) break;
     rest = next;
   }
-  return rest.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  return rest
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
 }
 
 const BY_KEY = new Map(PROVIDER_PRICES.map((price) => [plainKey(price.name), price] as const));
 
 /** The rates in force on `now` for a request whose prompt has `promptTokens` tokens. */
-export function ratesAt(price: ProviderPrice, promptTokens: number, now: Date = new Date()): TokenRates {
+export function ratesAt(
+  price: ProviderPrice,
+  promptTokens: number,
+  now: Date = new Date(),
+): TokenRates {
   const schedule: PriceSchedule =
     price.changes && now.getTime() >= Date.parse(price.changes.from) ? price.changes : price;
   if (schedule.long && promptTokens >= schedule.long.longFrom) return schedule.long.rates;
@@ -193,7 +203,8 @@ export function providerPriceOf(model: {
   for (const text of [model.pickerLabel, model.label, model.id]) {
     if (!text) continue;
     const full = plainKey(text);
-    const hit = BY_KEY.get(full) ?? BY_KEY.get(full.replace(/ (minimal|low|medium|high|xhigh|max)$/, ""));
+    const hit =
+      BY_KEY.get(full) ?? BY_KEY.get(full.replace(/ (minimal|low|medium|high|xhigh|max)$/, ""));
     if (hit) return hit;
   }
   return undefined;

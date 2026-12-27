@@ -25,7 +25,7 @@ export interface ImportSpec {
  * says the format itself. Checked on this PC: with this template the model's reply is "The capital of France is Paris.".
  */
 const MUSE_TEMPLATE =
-  '{{- if .System }}<|start|>system<|message|>{{ .System }}<|eot|>{{ end }}' +
+  "{{- if .System }}<|start|>system<|message|>{{ .System }}<|eot|>{{ end }}" +
   '{{ range .Messages }}{{ if eq .Role "user" }}<|start|>user<|message|>{{ .Content }}<|eot|>' +
   '{{ else if eq .Role "assistant" }}<|start|>assistant<|message|>{{ .Content }}<|eot|>{{ end }}{{ end }}' +
   "<|start|>assistant";
@@ -98,12 +98,18 @@ export function resolveUrl(repo: string, path: string): string {
 }
 
 /** The files in a repository, from its public tree listing. Directories are left out; nothing is downloaded. */
-export async function listRepoFiles(repo: string, fetchImpl: typeof fetch = fetch): Promise<RepoFile[]> {
+export async function listRepoFiles(
+  repo: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<RepoFile[]> {
   if (!REPO.test(repo)) throw new Error("Invalid Hugging Face repository.");
-  const res = await fetchImpl(`https://huggingface.co/api/models/${repo}/tree/main?recursive=true`, {
-    headers: { Accept: "application/json" },
-    signal: AbortSignal.timeout(20000),
-  });
+  const res = await fetchImpl(
+    `https://huggingface.co/api/models/${repo}/tree/main?recursive=true`,
+    {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(20000),
+    },
+  );
   if (!res.ok) throw new Error(`Hugging Face listing failed (HTTP ${res.status}).`);
   const body = (await res.json()) as unknown;
   if (!Array.isArray(body)) return [];
@@ -122,10 +128,16 @@ export async function listRepoFiles(repo: string, fetchImpl: typeof fetch = fetc
 export async function downloadFile(
   url: string,
   dest: string,
-  opts: { signal?: AbortSignal; fetchImpl?: typeof fetch; onBytes?: (received: number, total: number) => void } = {},
+  opts: {
+    signal?: AbortSignal;
+    fetchImpl?: typeof fetch;
+    onBytes?: (received: number, total: number) => void;
+  } = {},
 ): Promise<void> {
   const fetchImpl = opts.fetchImpl ?? fetch;
-  const init: RequestInit = opts.signal ? { redirect: "follow", signal: opts.signal } : { redirect: "follow" };
+  const init: RequestInit = opts.signal
+    ? { redirect: "follow", signal: opts.signal }
+    : { redirect: "follow" };
   const res = await fetchImpl(url, init);
   if (!res.ok) throw new Error(`Download failed (HTTP ${res.status}).`);
   const total = Number(res.headers.get("content-length")) || 0;

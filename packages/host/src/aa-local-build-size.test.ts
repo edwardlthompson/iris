@@ -26,7 +26,12 @@ describe("a local model's size comes from its 4-bit build when the snapshot reco
     score: 40,
     huggingFaceId: "org/built",
     paramsB: 27,
-    build: { repo: "x/built-GGUF", quant: "IQ4_XS", bytes: 14977484704, source: "trusted quantizer" },
+    build: {
+      repo: "x/built-GGUF",
+      quant: "IQ4_XS",
+      bytes: 14977484704,
+      source: "trusted quantizer",
+    },
   };
 
   it("sizes the model from the build's measured bytes, with the context cache on top", () => {
@@ -42,7 +47,12 @@ describe("a local model's size comes from its 4-bit build when the snapshot reco
   });
 
   it("falls back to the parameter estimate for a row with no build", () => {
-    const noBuild = { name: built.name, score: built.score, huggingFaceId: built.huggingFaceId, paramsB: built.paramsB };
+    const noBuild = {
+      name: built.name,
+      score: built.score,
+      huggingFaceId: built.huggingFaceId,
+      paramsB: built.paramsB,
+    };
     const m = onlyModel(aaLocalModels([noBuild], gpu(24576)));
     expect(m.diskGb).toBeCloseTo(27 * 0.61, 1);
     expect(m.sizeEstimated).toBe(true);

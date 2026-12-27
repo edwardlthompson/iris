@@ -48,7 +48,10 @@ export function isLegDisconnected(id: string): boolean {
 }
 
 /** Saves one leg's state and returns the legs now disconnected. */
-export function setLegDisconnected(id: DisconnectableLeg, disconnected: boolean): DisconnectableLeg[] {
+export function setLegDisconnected(
+  id: DisconnectableLeg,
+  disconnected: boolean,
+): DisconnectableLeg[] {
   const set = new Set<string>(disconnectedLegs());
   if (disconnected) set.add(id);
   else set.delete(id);

@@ -229,14 +229,14 @@ jobs:
         run: |
           set -euo pipefail
           ACTIONLINT_VERSION="1.7.7"
-          curl -fsSL "https://raw.githubusercontent.com/rhysd/actionlint/v${ACTIONLINT_VERSION}/scripts/download-actionlint.bash" | bash -s -- "${ACTIONLINT_VERSION}"
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 "https://raw.githubusercontent.com/rhysd/actionlint/v${ACTIONLINT_VERSION}/scripts/download-actionlint.bash" | bash -s -- "${ACTIONLINT_VERSION}"
           sudo mv ./actionlint /usr/local/bin/actionlint
           python3 -m pip install --user "zizmor==1.29.0"
           echo "${HOME}/.local/bin" >> "${GITHUB_PATH}"
           sudo apt-get update
           sudo apt-get install -y shellcheck
           pwsh -NoProfile -Command "Install-Module -Name PSScriptAnalyzer -Force -SkipPublisherCheck -Scope CurrentUser"
-          curl -fsSL -o /tmp/hadolint \
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 -o /tmp/hadolint \
             "https://github.com/hadolint/hadolint/releases/download/v2.12.0/hadolint-Linux-x86_64"
           sudo mv /tmp/hadolint /usr/local/bin/hadolint
           sudo chmod +x /usr/local/bin/hadolint

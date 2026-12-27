@@ -11,8 +11,18 @@ const NOT_READY = { ready: false, authLost: false, tool: null } as const;
 
 // Stubs for the probes this test is not about, so a snapshot starts no real process.
 const quiet = {
-  probeCodex: async () => ({ installed: false, version: null, provider: null, defaultModel: "GPT-6.3 Astra" }),
-  probeMuse: async () => ({ installed: false, version: null, authenticated: false, defaultModel: "Muse Spark 1.3" }),
+  probeCodex: async () => ({
+    installed: false,
+    version: null,
+    provider: null,
+    defaultModel: "GPT-6.3 Astra",
+  }),
+  probeMuse: async () => ({
+    installed: false,
+    version: null,
+    authenticated: false,
+    defaultModel: "Muse Spark 1.3",
+  }),
   readActions: async () => null,
   probeGithub: async () => ({ authenticated: false, authLost: false, ghInstalled: false }),
   probeOllama: async () => [],
@@ -30,7 +40,11 @@ const geminiNeon = (snap: Awaited<ReturnType<typeof snapshotLegs>>) =>
 
 describe("Antigravity's Gemini rows follow the CLI's readiness, not one slow probe", () => {
   it("shows Antigravity unfunded when its CLI reads as not ready", async () => {
-    const snap = await snapshotLegs({ ...quiet, probeTimeoutMs: 300, readCli: readCliFor(() => NOT_READY) as never });
+    const snap = await snapshotLegs({
+      ...quiet,
+      probeTimeoutMs: 300,
+      readCli: readCliFor(() => NOT_READY) as never,
+    });
     expect(antigravityLeg(snap)?.connected).toBe(false);
     expect(geminiNeon(snap)?.remainingPct).toBe(0);
   });
@@ -47,7 +61,11 @@ describe("Antigravity's Gemini rows follow the CLI's readiness, not one slow pro
   });
 
   it("keeps Antigravity funded when a later readiness probe times out", async () => {
-    await snapshotLegs({ ...quiet, probeTimeoutMs: 300, readCli: readCliFor(() => ANTIGRAVITY_READY) as never });
+    await snapshotLegs({
+      ...quiet,
+      probeTimeoutMs: 300,
+      readCli: readCliFor(() => ANTIGRAVITY_READY) as never,
+    });
     const snap = await snapshotLegs({
       ...quiet,
       probeTimeoutMs: 300,

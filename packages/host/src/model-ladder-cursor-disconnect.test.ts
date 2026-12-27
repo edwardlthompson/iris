@@ -17,13 +17,17 @@ const BASE: Quota = {
 
 describe("disconnected Cursor leg", () => {
   it("gives every Cursor-leg row no quota while the leg is disconnected", () => {
-    const cursorRows = ladderInventory({ ...BASE, cursorOn: false }).filter((r) => r.leg === "cursor");
+    const cursorRows = ladderInventory({ ...BASE, cursorOn: false }).filter(
+      (r) => r.leg === "cursor",
+    );
     expect(cursorRows.length).toBeGreaterThan(0);
     for (const row of cursorRows) expect(row.remainingPct).toBe(0);
   });
 
   it("keeps the Cursor-leg rows at their quota while the leg is connected", () => {
-    const cursorRows = ladderInventory({ ...BASE, cursorOn: true }).filter((r) => r.leg === "cursor");
+    const cursorRows = ladderInventory({ ...BASE, cursorOn: true }).filter(
+      (r) => r.leg === "cursor",
+    );
     expect(cursorRows.length).toBeGreaterThan(0);
     for (const row of cursorRows) expect(row.remainingPct).toBe(100);
   });

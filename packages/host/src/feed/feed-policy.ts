@@ -54,10 +54,11 @@ export function applyFeedBudget(
     event = {
       ...event,
       interrupt: "silent",
-      summary: `${incoming.actor} coalesced activity (${actorHourCount + 1}/hr, ${actorDayCount + 1}/day): ${incoming.summary}`.slice(
-        0,
-        180,
-      ),
+      summary:
+        `${incoming.actor} coalesced activity (${actorHourCount + 1}/hr, ${actorDayCount + 1}/day): ${incoming.summary}`.slice(
+          0,
+          180,
+        ),
     };
   }
 
@@ -82,14 +83,16 @@ export function isFeedEventMuted(
 /** Keep only events within 90 days and at most the newest 200,000 items. */
 export function pruneFeedEvents(
   events: readonly FeedEvent[],
-  opts: { now?: number | undefined; maxDays?: number | undefined; maxItems?: number | undefined } = {},
+  opts: {
+    now?: number | undefined;
+    maxDays?: number | undefined;
+    maxItems?: number | undefined;
+  } = {},
 ): FeedEvent[] {
   const now = opts.now ?? Date.now();
   const maxDays = opts.maxDays ?? FEED_RETENTION_DAYS;
   const maxItems = opts.maxItems ?? FEED_RETENTION_MAX_ITEMS;
   const cutoff = now - maxDays * DAY_MS;
-  const fresh = events
-    .filter((e) => e.ts >= cutoff)
-    .sort((a, b) => a.ts - b.ts || a.seq - b.seq);
+  const fresh = events.filter((e) => e.ts >= cutoff).sort((a, b) => a.ts - b.ts || a.seq - b.seq);
   return fresh.length > maxItems ? fresh.slice(fresh.length - maxItems) : fresh;
 }

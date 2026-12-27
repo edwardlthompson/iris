@@ -15,7 +15,10 @@ export type FeedProducerKind =
 
 export const FEED_KIND_META: Record<
   FeedProducerKind,
-  { actorKind: "web" | "bot" | "owner" | "system"; interrupt: "silent" | "badge" | "notify" | "urgent" }
+  {
+    actorKind: "web" | "bot" | "owner" | "system";
+    interrupt: "silent" | "badge" | "notify" | "urgent";
+  }
 > = {
   "code.turn_end": { actorKind: "bot", interrupt: "badge" },
   "code.stopped": { actorKind: "owner", interrupt: "silent" },
@@ -30,7 +33,10 @@ export const FEED_KIND_META: Record<
 export function sanitizeFeedSummary(raw: string, fallback = "Activity updated."): string {
   const cleaned = String(raw ?? "")
     .replace(/```[\s\S]*?```/g, " ")
-    .replace(/<(?:tool_call|tool_result|function_calls?)[^>]*>[\s\S]*?<\/(?:tool_call|tool_result|function_calls?)>/gi, " ")
+    .replace(
+      /<(?:tool_call|tool_result|function_calls?)[^>]*>[\s\S]*?<\/(?:tool_call|tool_result|function_calls?)>/gi,
+      " ",
+    )
     .replace(/\s+/g, " ")
     .trim();
   const text = cleaned || fallback;

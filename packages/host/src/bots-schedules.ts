@@ -56,6 +56,10 @@ export type IrisBot = {
   monthlyCapUsd?: number | null | undefined;
   /** Phase 5: starred primary bot that suggests routines. */
   primary?: boolean | undefined;
+  /** Explicit Project Manager (`orchestrator`) toggle (S87-08). Grants PM delegation guidance & ledger tools. */
+  isOrchestrator?: boolean | undefined;
+  /** Opt-in per bot: emit structured OpenUI blocks (cards, charts, tables, forms) beside mandatory Markdown (S87-19). */
+  openui?: boolean | undefined;
   /** Attached skill slugs loaded from ~/.iris/skills/ or workspace skills. */
   skills?: string[] | undefined;
   /** Fields the owner explicitly locked/disabled manually so auto-permit will not override them. */
@@ -308,6 +312,11 @@ export function saveBot(
     localOnly: input.localOnly ?? prev?.localOnly ?? false,
     monthlyCapUsd: monthlyCapUsdFor(input, prev),
     primary: input.primary ?? prev?.primary ?? false,
+    isOrchestrator:
+      typeof input.isOrchestrator === "boolean"
+        ? input.isOrchestrator
+        : (prev?.isOrchestrator ?? false),
+    openui: typeof input.openui === "boolean" ? input.openui : (prev?.openui ?? false),
     // A save that sends no skills keeps the saved list. An empty list clears it.
     skills: input.skills !== undefined ? cleanSkillNames(input.skills) : prev?.skills,
     manualOverrides:

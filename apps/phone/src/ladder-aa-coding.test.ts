@@ -5,7 +5,13 @@ import { buildSnapshot } from "../www/ladder-build.js";
 const ds = {
   generatedAt: "2026-12-25T00:00:00Z",
   models: [
-    { id: "x/closed", name: "Closed Thing", provider: "x", status: "active", pricing: { outputPerM: 3 } },
+    {
+      id: "x/closed",
+      name: "Closed Thing",
+      provider: "x",
+      status: "active",
+      pricing: { outputPerM: 3 },
+    },
     {
       id: "qwen/q27",
       name: "Qwen: Qwen3.5-27B",
@@ -14,13 +20,44 @@ const ds = {
       status: "active",
       pricing: { outputPerM: 0.5 },
     },
-    { id: "x/old", name: "Old Open", provider: "x", huggingFaceId: "x/old", status: "retired", pricing: { outputPerM: 1 } },
+    {
+      id: "x/old",
+      name: "Old Open",
+      provider: "x",
+      huggingFaceId: "x/old",
+      status: "retired",
+      pricing: { outputPerM: 1 },
+    },
   ],
   scores: [
-    { modelId: "x/closed", source: "artificialanalysis", metric: "aa_frontiercode_2", value: 0.5, unit: "ratio" },
-    { modelId: "qwen/q27", source: "artificialanalysis", metric: "aa_frontiercode_2", value: 0.32, unit: "ratio" },
-    { modelId: "qwen/q27", source: "huggingface", metric: "hf_parameters", value: 27781427952, unit: "count" },
-    { modelId: "x/old", source: "artificialanalysis", metric: "aa_frontiercode_2", value: 0.1, unit: "ratio" },
+    {
+      modelId: "x/closed",
+      source: "artificialanalysis",
+      metric: "aa_frontiercode_2",
+      value: 0.5,
+      unit: "ratio",
+    },
+    {
+      modelId: "qwen/q27",
+      source: "artificialanalysis",
+      metric: "aa_frontiercode_2",
+      value: 0.32,
+      unit: "ratio",
+    },
+    {
+      modelId: "qwen/q27",
+      source: "huggingface",
+      metric: "hf_parameters",
+      value: 27781427952,
+      unit: "count",
+    },
+    {
+      modelId: "x/old",
+      source: "artificialanalysis",
+      metric: "aa_frontiercode_2",
+      value: 0.1,
+      unit: "ratio",
+    },
   ],
 };
 

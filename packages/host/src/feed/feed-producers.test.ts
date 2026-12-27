@@ -28,7 +28,7 @@ describe("feed-producers kind table & sanitization (S87-11)", () => {
       const ev = emitProducerEvent(kind, {
         actor: `actor_${kind}`,
         repo: kind.startsWith("code.") ? "Iris" : null,
-        summary: "Done ```json\n{\"secret\":\"tool-body\"}\n``` <tool_result>raw output</tool_result>",
+        summary: 'Done ```json\n{"secret":"tool-body"}\n``` <tool_result>raw output</tool_result>',
         dir,
       });
       expect(ev?.kind).toBe(kind);

@@ -31,11 +31,13 @@ describe("quantOf reads the quantization from a GGUF file name", () => {
 
 describe("is4Bit accepts the 4-bit families only", () => {
   it("accepts IQ4, Q4 and Unsloth's dynamic UD-Q4 builds", () => {
-    for (const q of ["IQ4_XS", "IQ4_NL", "Q4_K_M", "Q4_0", "UD-Q4_K_XL"]) expect(is4Bit(q)).toBe(true);
+    for (const q of ["IQ4_XS", "IQ4_NL", "Q4_K_M", "Q4_0", "UD-Q4_K_XL"])
+      expect(is4Bit(q)).toBe(true);
   });
 
   it("rejects 1-, 2-, 3-, 5-, 6-, 8-bit and full-precision builds", () => {
-    for (const q of ["IQ2_XXS", "Q3_K_M", "IQ3_M", "Q5_K_S", "Q6_K", "Q8_0", "BF16"]) expect(is4Bit(q)).toBe(false);
+    for (const q of ["IQ2_XXS", "Q3_K_M", "IQ3_M", "Q5_K_S", "Q6_K", "Q8_0", "BF16"])
+      expect(is4Bit(q)).toBe(false);
   });
 });
 
@@ -119,12 +121,17 @@ describe("fitsMachine: a build fits when its size plus the context cache is with
 
 describe("localBuildVerdict: a local model counts only with a 4-bit build that fits", () => {
   it("rejects a model with no build, rejects a build too big, and accepts one that fits", () => {
-    expect(localBuildVerdict(null)).toEqual({ ok: false, reason: "no 4-bit GGUF build on Hugging Face" });
+    expect(localBuildVerdict(null)).toEqual({
+      ok: false,
+      reason: "no 4-bit GGUF build on Hugging Face",
+    });
     expect(localBuildVerdict({ repo: "x/y-GGUF", quant: "Q4_K_M", bytes: 600e9 })).toEqual({
       ok: false,
       reason: "4-bit build too big for a 512 GB machine",
     });
-    expect(localBuildVerdict({ repo: "x/y-GGUF", quant: "Q4_K_M", bytes: 400e9 })).toEqual({ ok: true });
+    expect(localBuildVerdict({ repo: "x/y-GGUF", quant: "Q4_K_M", bytes: 400e9 })).toEqual({
+      ok: true,
+    });
   });
 });
 

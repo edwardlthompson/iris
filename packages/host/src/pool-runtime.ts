@@ -8,6 +8,7 @@ import {
   deleteLockedFile,
   editLockedFile,
   editLockedFileEdits,
+  execLedgerTool,
   execPoolTool,
   grepLockedFiles,
   listLockedFiles,
@@ -164,7 +165,12 @@ import { findSymbolInRepo, prefetchRelevantContext } from "./symbol-index.js";
 import { lockedRepo } from "./workspace-lock.js";
 import { externalWriteBlock } from "./cross-repo.js";
 import { editOtherReposAllowed } from "./repo-access.js";
-import { BOT_TOOLS, BOT_TOOL_NOTE } from "./bot-tool-defs.js";
+import { BOT_TOOLS, BOT_TOOL_NOTE, LEDGER_TOOLS } from "./bot-tool-defs.js";
+const LEDGER_TOOL_NAMES = new Set(LEDGER_TOOLS.map((t) => t.function.name));
+const PM_MODE_NOTE =
+  "[Project Manager Mode]\n" +
+  "You have the 6 delegation ledger tools (`ledger_list`, `ledger_audit`, `ledger_save`, `delegate_run`, `delegate_now`, `review_worker`). " +
+  'Keep simple one-off tasks direct; use `spawn_subagents` for ephemeral parallel slices. Only propose persistent ledger rows (`status: "proposed"` with disabled routines, max 5 workers) when the user wants ongoing/recurring ownership; never activate rows yourself.';
 import { botToolKind, needsPhoneApproval, type ApprovalLevel } from "./approval-ladder.js";
 import { BOT_TOOL_NAMES, runBotToolCall, type BotToolContext } from "./bot-peer-tools.js";
 import { watchTurnLimit, type TurnClock } from "./turn-clock.js";
@@ -775,6 +781,8 @@ export async function runPoolTurn(
     chatToolBudget?: "auto" | "readonly" | "full" | undefined;
     /** Skip loading or updating the owner's personal user profile (used by evals/benchmarks). */
     skipUserProfile?: boolean | undefined;
+    /** Opt-in Project Manager mode: attaches the 6 delegation ledger tools (`LEDGER_TOOLS`). */
+    pmMode?: boolean | undefined;
     historyPrompt?: string | undefined;
   },
 ): Promise<{
@@ -979,7 +987,9 @@ export async function runPoolTurn(
     const last = choices[choices.length - 1] ?? "";
     return { result: `Owner answered: ${choices.includes(picked) ? picked : last}`, failed: false };
   };
-  const extraTools = botTools ? BOT_TOOLS : undefined;
+  const pmMode = opts?.pmMode === true;
+  const combinedExtra = [...(botTools ? BOT_TOOLS : []), ...(pmMode ? LEDGER_TOOLS : [])];
+  const extraTools = combinedExtra.length ? combinedExtra : undefined;
   const approvalNote =
     opts?.approval && opts.approval !== "turbo"
       ? '\n\nSome tools wait for the user\'s answer before they run. A refused tool returns "Denied": do not retry it, and go on without it.'
@@ -995,7 +1005,9 @@ export async function runPoolTurn(
   const readOnlyNote = opts?.readOnly
     ? "\n\nThis turn is read-only. No tool here changes files or runs a command, so do not try one."
     : "";
-  const toolPrompt = botTools ? `${baseSystem}\n\n${BOT_TOOL_NOTE}` : baseSystem;
+  const toolPrompt = [baseSystem, botTools ? BOT_TOOL_NOTE : "", pmMode ? PM_MODE_NOTE : ""]
+    .filter(Boolean)
+    .join("\n\n");
   // A chat bot reads the notes it saved before, so it does not ask the user for them again.
   const memoryNote = opts?.botMemoryId ? botMemoryPrompt(opts.botMemoryId) : "";
   let filesNote = "";
@@ -1292,7 +1304,7 @@ export async function runPoolTurn(
       ? opts?.goal
         ? Math.min(60, Math.max(30, 20 + reqCount * 6))
         : opts?.chatOnly
-          ? 8
+          ? 16
           : Math.min(48, Math.max(24, 16 + reqCount * 4))
       : depth > 0
         ? 24
@@ -2086,6 +2098,27 @@ export async function runPoolTurn(
       opts?.onEvent?.({ kind: "tool", name, detail: target });
       result = await holdTurn(() =>
         runBotToolCall(name, args as unknown as Record<string, unknown>, botTools),
+      );
+      steps.push(`${name}: ${target.slice(0, 80)}`);
+    } else if (pmMode && LEDGER_TOOL_NAMES.has(name)) {
+      const target = String(args.ledgerId ?? args.assigneeBotId ?? args.bot ?? "");
+      opts?.onEvent?.({ kind: "tool", name, detail: target });
+      result = await holdTurn(() =>
+        execLedgerTool(name, args as unknown as Record<string, unknown>, {
+          pmApproval: opts?.approval,
+          callerBotId: opts?.botMemoryId,
+          ...(botTools
+            ? {
+                bots: botTools.listBots(),
+                chain: botTools.chain,
+                budget: botTools.budget,
+                askPeer: async (peerBot, message) => {
+                  const res = await botTools.ask(peerBot, message, [...botTools.chain, peerBot.id]);
+                  return res.text.slice(0, 4000);
+                },
+              }
+            : {}),
+        }),
       );
       steps.push(`${name}: ${target.slice(0, 80)}`);
     } else if (name === "update_plan") {

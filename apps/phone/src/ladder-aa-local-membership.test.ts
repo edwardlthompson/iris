@@ -25,16 +25,41 @@ const ds = {
     model("lab/closed", "Lab: Closed", null),
   ],
   scores: [
-    { modelId: "lab/index-only", source: "aa-api", metric: "aa_intelligence_index", value: 41, unit: "index", observedAt: "2026-12-25" },
-    { modelId: "lab/ratio-only", source: "aa-api", metric: "aa_gpqa", value: 0.8, unit: "ratio", observedAt: "2026-12-25" },
-    { modelId: "lab/closed", source: "aa-api", metric: "aa_intelligence_index", value: 50, unit: "index", observedAt: "2026-12-25" },
+    {
+      modelId: "lab/index-only",
+      source: "aa-api",
+      metric: "aa_intelligence_index",
+      value: 41,
+      unit: "index",
+      observedAt: "2026-12-25",
+    },
+    {
+      modelId: "lab/ratio-only",
+      source: "aa-api",
+      metric: "aa_gpqa",
+      value: 0.8,
+      unit: "ratio",
+      observedAt: "2026-12-25",
+    },
+    {
+      modelId: "lab/closed",
+      source: "aa-api",
+      metric: "aa_intelligence_index",
+      value: 50,
+      unit: "index",
+      observedAt: "2026-12-25",
+    },
   ],
 };
 
 type Card = { modelId?: string; score: number | null; indexed?: boolean; benchAvg?: number | null };
 
 describe("an AA-indexed open model joins the AA-tested local list", () => {
-  const cards = build.buildCategoryCards(ds, "aa_local", { keepModelId: true, checkBuilds: false, limit: Infinity }) as Card[];
+  const cards = build.buildCategoryCards(ds, "aa_local", {
+    keepModelId: true,
+    checkBuilds: false,
+    limit: Infinity,
+  }) as Card[];
 
   it("lists a model that has only its Intelligence Index, ranked by that index", () => {
     const card = cards.find((c) => c.modelId === "lab/index-only");
@@ -66,7 +91,9 @@ describe("the shipped local list keeps the AA-indexed open models it had skipped
   };
 
   it("lists DeepSeek V4.1 Flash 1214 at AA index 40, the highest local index, which the earlier rule left out", () => {
-    const row = snap.aaLocal.find((r) => r.huggingFaceId === "deepseek-ai/DeepSeek-V4.1-Flash-1214");
+    const row = snap.aaLocal.find(
+      (r) => r.huggingFaceId === "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    );
     expect(row?.indexed).toBe(true);
     expect(row?.score).toBe(40);
     expect(snap.aaLocal.filter((r) => r.indexed).every((r) => (r.score ?? 0) <= 40)).toBe(true);

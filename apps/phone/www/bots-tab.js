@@ -37,6 +37,7 @@ import {
 } from "./bots-tab-form.js";
 import {
   extractTemplateVars,
+  deriveExportTitle,
   fillTemplateVars,
   firstUnseenIndex,
   formatBotThreadMarkdown,
@@ -47,6 +48,7 @@ import {
   precedingUserPrompt,
   unseenDividerHtml,
 } from "./bots-thread-html.js";
+import { hydrateOpenUIIslands } from "./openui-island.js";
 import { ledgerPanelHtml } from "./ledger-panel.js";
 import { closeSheet, openSheet } from "./shell.js";
 import { openImagePreview } from "./image-preview.js";
@@ -642,6 +644,9 @@ export function createBotsTab(rootEl, actions) {
       `${rail}${handle("rail")}<section class="botsMain">${renderMain()}</section>` +
       (files ? `${handle("files")}${files}` : "");
     hydrateRichMedia(rootEl);
+    hydrateOpenUIIslands(rootEl, {
+      onAction: (verb, payload) => actions.onOpenUIAction?.(verb, payload),
+    });
     for (const msgEl of rootEl.querySelectorAll(".botMsg[data-idx]")) {
       bindLongPressCopy(msgEl, {
         getText: () => (threads.get(selectedId) || [])[Number(msgEl.dataset.idx)]?.text || "",
@@ -842,6 +847,13 @@ export function createBotsTab(rootEl, actions) {
         .catch(() => actions.onNotice?.("Could not open link.", true));
       return;
     }
+    const ledgerBtn = ev.target.closest?.("[data-ledger-act]");
+    if (ledgerBtn) {
+      const lAct = ledgerBtn.getAttribute("data-ledger-act");
+      const lId = ledgerBtn.getAttribute("data-id");
+      if (lAct && lId) actions.onLedgerAction?.(lAct, lId);
+      return;
+    }
     const el = ev.target.closest("[data-bt]");
     // A tap outside the Bots settings menu closes it.
     if (railMenuOpen && !ev.target.closest(".botsRailMenuWrap")) {
@@ -1040,6 +1052,8 @@ export function createBotsTab(rootEl, actions) {
       const localOnly = Boolean(rootEl.querySelector("#btLocalOnly")?.checked);
       const primary = Boolean(rootEl.querySelector("#btPrimary")?.checked);
       const pinned = Boolean(rootEl.querySelector("#btPinned")?.checked);
+      const isOrchestrator = Boolean(rootEl.querySelector("#btOrchestrator")?.checked);
+      const openui = Boolean(rootEl.querySelector("#btOpenUI")?.checked);
       const rawCap = rootEl.querySelector("#btMonthlyCap")?.value?.trim();
       const monthlyCapUsd = parseMonthlyCapInput(rawCap);
       const remit = readJobDescription(rootEl);
@@ -1064,6 +1078,8 @@ export function createBotsTab(rootEl, actions) {
           pinned,
           localOnly,
           primary,
+          isOrchestrator,
+          openui,
           ...(monthlyCapUsd !== undefined ? { monthlyCapUsd } : {}),
           ...(remit ? { remit } : {}),
           profile,
@@ -1269,6 +1285,15 @@ export function createBotsTab(rootEl, actions) {
       const bot = bots.find((b) => b.id === selectedId);
       const entry = (threads.get(selectedId) || [])[Number(el.dataset.idx)];
       if (bot && entry?.text) actions.onExportReply?.(bot, entry);
+    } else if (act === "quickExport") {
+      const bot = bots.find((b) => b.id === selectedId);
+      const idx = Number(el.dataset.idx);
+      const entry = (threads.get(selectedId) || [])[idx];
+      const fmt = el.dataset.fmt || "pdf";
+      const svgEl = el.closest?.(".botMsg")?.querySelector?.("svg");
+      const svg = svgEl?.outerHTML || "";
+      const title = deriveExportTitle(entry, bot, svg);
+      if (bot && entry?.text) actions.onQuickExport?.(bot, entry, fmt, svg, title);
     } else if (act === "searchThreads") {
       actions.onSearchThreads?.();
     } else if (act === "speak") {
@@ -1680,6 +1705,11 @@ export function createBotsTab(rootEl, actions) {
       routines = Array.isArray(list) ? list : [];
       routinesLoaded = true;
       if (routinesOpen) render();
+    },
+    setLedger(rows, audit = null) {
+      ledgerRows = Array.isArray(rows) ? rows : [];
+      ledgerAudit = audit ?? null;
+      if (ledgerOpen) render();
     },
     setModels(list) {
       ladderModels = Array.isArray(list) ? list : [];

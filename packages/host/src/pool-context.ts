@@ -17,13 +17,15 @@ export const LEDGER_PROMPT_MAX_CHARS = 1200;
 
 /** Format active ledger rows for worker prompt injection: newest first, <=8 rows, <=1,200 chars (S87-07). */
 export function formatLedgerPromptBlock(rows?: readonly LedgerRow[]): string {
-  const source = rows ?? (() => {
-    try {
-      return listLedgerRows();
-    } catch {
-      return [];
-    }
-  })();
+  const source =
+    rows ??
+    (() => {
+      try {
+        return listLedgerRows();
+      } catch {
+        return [];
+      }
+    })();
   const active = source
     .filter((r) => r.status === "active")
     .sort((a, b) => b.createdAt - a.createdAt)

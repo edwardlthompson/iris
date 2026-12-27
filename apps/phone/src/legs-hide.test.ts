@@ -1,9 +1,30 @@
 import { describe, expect, it } from "vitest";
 import { hiddenLegIdsFromStorage, legRowHtml, legsListHtml } from "../www/legs-list-model.js";
 
-const cursor = { id: "cursor", label: "Cursor", disconnectable: true, connected: false, enabled: false, disconnected: false };
-const claude = { id: "claude", label: "Claude Code", disconnectable: true, connected: true, enabled: true, disconnected: false };
-const grok = { id: "grok", label: "Grok Build", disconnectable: true, connected: false, enabled: false, disconnected: true };
+const cursor = {
+  id: "cursor",
+  label: "Cursor",
+  disconnectable: true,
+  connected: false,
+  enabled: false,
+  disconnected: false,
+};
+const claude = {
+  id: "claude",
+  label: "Claude Code",
+  disconnectable: true,
+  connected: true,
+  enabled: true,
+  disconnected: false,
+};
+const grok = {
+  id: "grok",
+  label: "Grok Build",
+  disconnectable: true,
+  connected: false,
+  enabled: false,
+  disconnected: true,
+};
 
 describe("the saved list of hidden legs", () => {
   it("reads the saved ids", () => {
@@ -23,7 +44,9 @@ describe("the saved list of hidden legs", () => {
 
 describe("Hide takes a command-line leg off the list and out of routing; Restore brings it back", () => {
   it("offers Hide on a command-line leg already disconnected in Iris", () => {
-    expect(legRowHtml({ ...cursor, disconnected: true }, { hideable: true })).toContain('data-leg-hide="cursor"');
+    expect(legRowHtml({ ...cursor, disconnected: true }, { hideable: true })).toContain(
+      'data-leg-hide="cursor"',
+    );
   });
 
   it("offers no Hide while the leg still offers Disconnect, even when it is not ready", () => {
@@ -33,7 +56,14 @@ describe("Hide takes a command-line leg off the list and out of routing; Restore
   });
 
   it("offers no Hide on a leg that is not ready, as the Antigravity row showed on the OnePlus", () => {
-    const antigravity = { id: "antigravity", label: "Antigravity", disconnectable: true, connected: false, enabled: false, disconnected: false };
+    const antigravity = {
+      id: "antigravity",
+      label: "Antigravity",
+      disconnectable: true,
+      connected: false,
+      enabled: false,
+      disconnected: false,
+    };
     const html = legsListHtml({ legs: [antigravity] });
     expect(html).not.toContain("data-leg-hide");
     expect(html).toContain("data-leg-disconnect");
@@ -56,7 +86,11 @@ describe("Hide takes a command-line leg off the list and out of routing; Restore
   });
 
   it("lists a hidden leg with Restore when Show hidden is on, and no Hide", () => {
-    const html = legsListHtml({ legs: [cursor, claude], hiddenLegIds: ["cursor"], showHidden: true });
+    const html = legsListHtml({
+      legs: [cursor, claude],
+      hiddenLegIds: ["cursor"],
+      showHidden: true,
+    });
     expect(html).toContain('data-leg-restore="cursor"');
     expect(html).not.toContain('data-leg-hide="cursor"');
   });

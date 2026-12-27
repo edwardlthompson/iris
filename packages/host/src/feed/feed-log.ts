@@ -54,7 +54,9 @@ export function feedMonthFile(ts = Date.now(), dir = feedDir()): string {
   return join(dir, `${ym}.jsonl`);
 }
 
-export function computeFeedHash(ev: Pick<FeedEventInput, "kind" | "actor" | "repo" | "summary">): string {
+export function computeFeedHash(
+  ev: Pick<FeedEventInput, "kind" | "actor" | "repo" | "summary">,
+): string {
   return createHash("sha256")
     .update(`${ev.kind}\u0000${ev.actor}\u0000${ev.repo ?? ""}\u0000${ev.summary}`)
     .digest("hex")
@@ -64,7 +66,10 @@ export function computeFeedHash(ev: Pick<FeedEventInput, "kind" | "actor" | "rep
 /** Validate, dedup (10-min hash window), and append one feed event; throws on schema violation. */
 export function appendFeedEvent(
   input: FeedEventInput,
-  opts: { dir?: string | undefined; writeLine?: ((file: string, line: string) => void) | undefined } = {},
+  opts: {
+    dir?: string | undefined;
+    writeLine?: ((file: string, line: string) => void) | undefined;
+  } = {},
 ): FeedEvent | null {
   const ts = input.ts ?? Date.now();
   const hash = input.hash ?? computeFeedHash(input);

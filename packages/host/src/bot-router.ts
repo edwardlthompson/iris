@@ -20,7 +20,10 @@ export type RankedBotModel = {
   band: Tier | null;
 };
 
-const ARCHETYPE_METRICS: Record<Exclude<BotArchetype, "fast" | "orchestrator">, ReadonlySet<string>> = {
+const ARCHETYPE_METRICS: Record<
+  Exclude<BotArchetype, "fast" | "orchestrator">,
+  ReadonlySet<string>
+> = {
   chat: new Set([
     "scale-seal:scale_multichallenge",
     "aa-api:aa_ifbench",
@@ -85,7 +88,8 @@ export const ORCHESTRATOR_INTERVIEW_QUESTIONS = [
   {
     id: "allowedToolKinds",
     column: 3,
-    prompt: "Which tool kinds may it use (comma-separated: read, search, write, shell, browser, peer, ledger)?",
+    prompt:
+      "Which tool kinds may it use (comma-separated: read, search, write, shell, browser, peer, ledger)?",
   },
   { id: "approval", column: 4, prompt: "What approval level applies (ultra, ask, auto, turbo)?" },
   {
@@ -121,7 +125,9 @@ export function buildProposedLedgerRowFromInterview(answers: {
     assigneeBotId: String(answers.assigneeBotId || "").trim(),
     brief: String(answers.brief || "").trim(),
     allowedToolKinds: kinds,
-    approval: String(answers.approval || "ask").trim().toLowerCase(),
+    approval: String(answers.approval || "ask")
+      .trim()
+      .toLowerCase(),
     trigger: String(answers.trigger || "").trim(),
     tz: String(answers.tz || "UTC").trim() || "UTC",
     doneWhen: String(answers.doneWhen || "").trim(),

@@ -103,7 +103,9 @@ describe("a spent quota moves the prompt to the next model", () => {
     // while its quota lasts. Once held, the Claude Code model leads the savings band.
     const aa: AaScores = { claude: 60, [canonicalModelKey("Claude Haiku 5.5")]: 48 };
     expect(
-      fallbackOrder("balanced", QUOTA, aa).some((m) => m.leg === "antigravity" && m.quota === "ag-claudegpt"),
+      fallbackOrder("balanced", QUOTA, aa).some(
+        (m) => m.leg === "antigravity" && m.quota === "ag-claudegpt",
+      ),
     ).toBe(true);
     const held = Object.fromEntries(
       quotaGroupIds(antigravityClaude(), QUOTA).map((id) => [id, 100]),

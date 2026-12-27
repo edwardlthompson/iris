@@ -3,11 +3,34 @@ import { describe, expect, it } from "vitest";
 import { buildCategoryCards, buildSnapshot } from "../www/ladder-build.js";
 import { fitsMachine, is4Bit } from "../www/local-builds-model.js";
 
-const build = (repo: string, quant: string, bytes: number) => ({ repo, quant, bytes, source: "trusted quantizer" });
+const build = (repo: string, quant: string, bytes: number) => ({
+  repo,
+  quant,
+  bytes,
+  source: "trusted quantizer",
+});
 
 const open = (name: string, hf: string, score: number) => ({
-  models: [{ id: `open/${name}`, name, provider: "open", huggingFaceId: hf, status: "active", pricing: { outputPerM: 1 } }],
-  scores: [{ modelId: `open/${name}`, source: "aa-api", metric: "aa_gpqa", value: score, unit: "ratio", setting: "High" }],
+  models: [
+    {
+      id: `open/${name}`,
+      name,
+      provider: "open",
+      huggingFaceId: hf,
+      status: "active",
+      pricing: { outputPerM: 1 },
+    },
+  ],
+  scores: [
+    {
+      modelId: `open/${name}`,
+      source: "aa-api",
+      metric: "aa_gpqa",
+      value: score,
+      unit: "ratio",
+      setting: "High",
+    },
+  ],
 });
 
 const exportOf = (...parts: ReturnType<typeof open>[]) => ({
@@ -17,14 +40,20 @@ const exportOf = (...parts: ReturnType<typeof open>[]) => ({
 });
 
 describe("a local model counts only with a 4-bit build that fits 512 GB", () => {
-  const f = exportOf(open("Fits", "org/fits", 0.5), open("Too Big", "org/big", 0.6), open("No Build", "org/none", 0.7));
+  const f = exportOf(
+    open("Fits", "org/fits", 0.5),
+    open("Too Big", "org/big", 0.6),
+    open("No Build", "org/none", 0.7),
+  );
   const builds = {
     "org/fits": build("x/fits-GGUF", "Q4_K_M", 400e9),
     "org/big": build("x/big-GGUF", "Q4_K_M", 600e9),
   };
 
   it("keeps the model with a fitting build, and leaves out a too-big build and a model with no build", () => {
-    expect(buildCategoryCards(f, "aa_local", { localBuilds: builds }).map((c) => c.name)).toEqual(["Fits"]);
+    expect(buildCategoryCards(f, "aa_local", { localBuilds: builds }).map((c) => c.name)).toEqual([
+      "Fits",
+    ]);
   });
 
   it("counts a model with no build as not local", () => {
@@ -44,7 +73,9 @@ describe("a local model counts only with a 4-bit build that fits 512 GB", () => 
 });
 
 describe("the bundled snapshot's local list follows the build rule", () => {
-  const snap = JSON.parse(readFileSync(new URL("../www/ladder-snapshot.json", import.meta.url), "utf8"));
+  const snap = JSON.parse(
+    readFileSync(new URL("../www/ladder-snapshot.json", import.meta.url), "utf8"),
+  );
 
   it("every listed local model has a 4-bit GGUF build that fits 512 GB", () => {
     expect(snap.aaLocal.length).toBeGreaterThan(0);

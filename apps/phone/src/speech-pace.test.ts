@@ -165,11 +165,17 @@ describe("speech-pace (#110)", () => {
     q.add(first);
     q.add("x".repeat(300));
     // Keep up reads each line at 32 characters a second, whatever is waiting: the first line takes its keep-up time.
-    expect(queueRates[0]).toBeCloseTo(deviceRate(first.length, displayMs(first, KEEP_UP_CPS), DEVICE_MS_PER_CHAR), 2);
+    expect(queueRates[0]).toBeCloseTo(
+      deviceRate(first.length, displayMs(first, KEEP_UP_CPS), DEVICE_MS_PER_CHAR),
+      2,
+    );
     // Add another 300 chars before finishing the first line: two lines wait, and the backlog no longer raises the rate.
     q.add("y".repeat(300));
     queuePending.shift()?.();
-    expect(queueRates[1]).toBeCloseTo(deviceRate(300, displayMs("x".repeat(300), KEEP_UP_CPS), DEVICE_MS_PER_CHAR), 2);
+    expect(queueRates[1]).toBeCloseTo(
+      deviceRate(300, displayMs("x".repeat(300), KEEP_UP_CPS), DEVICE_MS_PER_CHAR),
+      2,
+    );
 
     // Disable catchUp -> rate returns to 1.0x
     enabled = false;

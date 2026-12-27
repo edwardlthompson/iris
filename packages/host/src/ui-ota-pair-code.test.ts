@@ -49,7 +49,9 @@ function freePort(): Promise<number> {
 }
 
 /** "vitest" runs the main-thread server the tests use; "worker" runs the server the host ships. */
-async function startServer(mode: "vitest" | "worker"): Promise<{ port: number; close: () => void }> {
+async function startServer(
+  mode: "vitest" | "worker",
+): Promise<{ port: number; close: () => void }> {
   if (mode === "worker") vi.stubEnv("VITEST", "");
   const port = await freePort();
   const server = await startUiOtaServer(port, www);

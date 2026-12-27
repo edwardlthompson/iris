@@ -76,6 +76,21 @@ describe("documents a bot made", () => {
     });
   });
 
+  it("prefers Tauri save_file_dialog over the desktop IrisLink.saveDocument reject stub", async () => {
+    const invoke = vi.fn(async () => "C:\\Users\\test\\Downloads\\Sales.xlsx");
+    const stubSave = vi.fn(async () => Promise.reject("not supported"));
+    const win = {
+      __TAURI_INTERNALS__: { invoke },
+      Capacitor: { Plugins: { IrisLink: { saveDocument: stubSave } } },
+    } as unknown as typeof globalThis;
+    expect(await saveBotDocument(DOC, win)).toBe("saved");
+    expect(invoke).toHaveBeenCalledWith(
+      "save_file_dialog",
+      expect.objectContaining({ base64: DOC.base64 }),
+    );
+    expect(stubSave).not.toHaveBeenCalled();
+  });
+
   it("gives every save chip a 44px target in the stylesheet", () => {
     expect(read("../www/css/bots-tab.css")).toMatch(/\.botsDocChip \{[^}]*min-height: 44px;/);
   });

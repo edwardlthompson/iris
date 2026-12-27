@@ -47,7 +47,10 @@ describe("the Legs sheet's disconnect state", () => {
       "Grok Build is connected again.",
     );
     expect(
-      legChangeNote({ ok: false, detail: "That leg cannot be disconnected from Iris." }, "Grok Build"),
+      legChangeNote(
+        { ok: false, detail: "That leg cannot be disconnected from Iris." },
+        "Grok Build",
+      ),
     ).toBe("That leg cannot be disconnected from Iris.");
     expect(legChangeNote({ ok: false }, "Grok Build")).toBe("Could not change Grok Build.");
   });

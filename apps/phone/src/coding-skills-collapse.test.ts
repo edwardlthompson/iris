@@ -23,7 +23,7 @@ describe("Coding Skills collapsible list", () => {
 
   it("hides the list cleanly in CSS when collapsed and rotates the chevron when open", () => {
     expect(cssB).toContain("#chatSkillsList[hidden] { display: none; }");
-    expect(cssB).toContain('#chatSkillsList { display: flex; flex-wrap: wrap; gap: 6px;');
+    expect(cssB).toContain("#chatSkillsList { display: flex; flex-wrap: wrap; gap: 6px;");
     expect(cssB).toContain('.csmSkillsToggle[aria-expanded="true"] .csmSkillsChevron');
   });
 

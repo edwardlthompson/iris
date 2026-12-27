@@ -401,10 +401,7 @@ describe("Section D — Platform, Security, Portability & Self-Hosted Gateway", 
     expect(searchInstalledPlugins("reg-demo")).toHaveLength(0);
 
     // D-016 / X-020: no inline onerror= left in images-tab.js + hardened sandboxBotHtml
-    const imgSrc = readFileSync(
-      join(REPO_ROOT, "apps", "phone", "www", "images-tab.js"),
-      "utf8",
-    );
+    const imgSrc = readFileSync(join(REPO_ROOT, "apps", "phone", "www", "images-tab.js"), "utf8");
     expect(imgSrc).not.toMatch(/onerror\s*=/i);
 
     const botHtmlMod = (await import("../../../apps/phone/www/bots-thread-html.js")) as unknown as {

@@ -22,6 +22,6 @@ describe("the user's own text reaches the pool turn", () => {
   it("in a bot's turn", () => {
     const calls = poolCalls("bot-run.ts", /runPoolTurn\(promptText, cand, \{/g);
     expect(calls, "the bot's runPoolTurn call").toHaveLength(1);
-    expect(calls[0]).toContain("historyPrompt: coding ? coding.sentText : opts.text");
+    expect(calls[0]).toContain("historyPrompt: sentPrompt");
   });
 });

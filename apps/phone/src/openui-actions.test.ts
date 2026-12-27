@@ -6,12 +6,25 @@ describe("openui-actions six-verb dispatch & refusals (S87-20)", () => {
     expect(OPENUI_ACTION_VERBS).toHaveLength(6);
     const send = vi.fn();
 
-    expect(dispatchOpenUIAction("approve", { targetId: "ap_1" }, { send }).route).toBe("approval_reply");
-    expect(dispatchOpenUIAction("deny", { targetId: "ap_1" }, { send }).route).toBe("approval_reply");
-    expect(dispatchOpenUIAction("run_routine", { targetId: "rt_1" }, { send }).route).toBe("routine_run_now");
-    expect(dispatchOpenUIAction("save_ledger", { row: { id: "l1", status: "proposed" } }, { send }).route).toBe("ledger_save");
-    expect(dispatchOpenUIAction("raise_cap", { targetId: "b1", monthlyCapUsd: 10 }, { send }).route).toBe("bot_save_bundle");
-    expect(dispatchOpenUIAction("open_thread", { targetId: "b1" }, { send }).route).toBe("bot_thread");
+    expect(dispatchOpenUIAction("approve", { targetId: "ap_1" }, { send }).route).toBe(
+      "approval_reply",
+    );
+    expect(dispatchOpenUIAction("deny", { targetId: "ap_1" }, { send }).route).toBe(
+      "approval_reply",
+    );
+    expect(dispatchOpenUIAction("run_routine", { targetId: "rt_1" }, { send }).route).toBe(
+      "routine_run_now",
+    );
+    expect(
+      dispatchOpenUIAction("save_ledger", { row: { id: "l1", status: "proposed" } }, { send })
+        .route,
+    ).toBe("ledger_save");
+    expect(
+      dispatchOpenUIAction("raise_cap", { targetId: "b1", monthlyCapUsd: 10 }, { send }).route,
+    ).toBe("bot_save_bundle");
+    expect(dispatchOpenUIAction("open_thread", { targetId: "b1" }, { send }).route).toBe(
+      "bot_thread",
+    );
     expect(send).toHaveBeenCalledTimes(6);
   });
 
@@ -25,7 +38,11 @@ describe("openui-actions six-verb dispatch & refusals (S87-20)", () => {
     expect(activate.ok).toBe(false);
     expect(activate.reason).toMatch(/PM cannot activate/i);
 
-    const badCap = dispatchOpenUIAction("raise_cap", { targetId: "b1", monthlyCapUsd: -5 }, { send });
+    const badCap = dispatchOpenUIAction(
+      "raise_cap",
+      { targetId: "b1", monthlyCapUsd: -5 },
+      { send },
+    );
     expect(badCap.ok).toBe(false);
     expect(badCap.reason).toMatch(/positive USD/i);
     expect(send).not.toHaveBeenCalled();

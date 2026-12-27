@@ -48,7 +48,7 @@ Global bot-team delegation ledger (`~/.iris/ledger/rows.json`) with per-bot mont
 ## Fallback validation
 
 - Why tests are not feasible: N/A (automated tests exist)
-- Command: `pnpm typecheck && pnpm --filter @iris/host test && pnpm --filter @iris/phone test`
+- Command: `bash scripts/verify.sh` (also `pnpm typecheck && pnpm --filter @iris/host test && pnpm --filter @iris/phone test`)
 
 ## Definition of Done
 

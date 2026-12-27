@@ -61,8 +61,12 @@ describe("Disable no AA score: an uninstalled model with no AA score is disabled
 
   it("the sort row carries the toggle, pressed when it is on", () => {
     expect(localSortChipsHtml("aa", "desc", { noScoreOff: true })).toContain("data-no-score-off");
-    expect(localSortChipsHtml("aa", "desc", { noScoreOff: true })).toMatch(/data-no-score-off[^>]*aria-pressed="true"/);
-    expect(localSortChipsHtml("aa", "desc", { noScoreOff: false })).toMatch(/data-no-score-off[^>]*aria-pressed="false"/);
+    expect(localSortChipsHtml("aa", "desc", { noScoreOff: true })).toMatch(
+      /data-no-score-off[^>]*aria-pressed="true"/,
+    );
+    expect(localSortChipsHtml("aa", "desc", { noScoreOff: false })).toMatch(
+      /data-no-score-off[^>]*aria-pressed="false"/,
+    );
   });
 });
 
@@ -73,7 +77,11 @@ describe("Collapse idle: the legs and local models that are neither connected no
   const kept = local({ id: "aa:kept", label: "Kept", installed: true });
 
   it("an idle leg and an idle local model are not listed; a connected leg and an installed model are", () => {
-    const html = legsListHtml({ legs: [cursor, claude], localModels: [idle, kept], collapseIdle: true });
+    const html = legsListHtml({
+      legs: [cursor, claude],
+      localModels: [idle, kept],
+      collapseIdle: true,
+    });
     expect(html).not.toContain('data-leg="cursor"');
     expect(html).toContain('data-leg="claude"');
     expect(html).not.toContain('data-install-local="aa:model"');
@@ -81,7 +89,11 @@ describe("Collapse idle: the legs and local models that are neither connected no
   });
 
   it("a line counts the folded rows and offers Show", () => {
-    const html = legsListHtml({ legs: [cursor, claude], localModels: [idle, kept], collapseIdle: true });
+    const html = legsListHtml({
+      legs: [cursor, claude],
+      localModels: [idle, kept],
+      collapseIdle: true,
+    });
     expect(html).toContain("1 idle leg and 1 local model collapsed");
     expect(html).toMatch(/data-idle-show[^>]*aria-pressed="false"/);
   });
@@ -108,7 +120,11 @@ describe("Collapse idle: the legs and local models that are neither connected no
   });
 
   it("the Collapse idle chip stays at the top, pressed when on, above the line", () => {
-    const html = legsListHtml({ legs: [cursor, claude], localModels: [idle, kept], collapseIdle: true });
+    const html = legsListHtml({
+      legs: [cursor, claude],
+      localModels: [idle, kept],
+      collapseIdle: true,
+    });
     expect(html).toMatch(/data-collapse-idle[^>]*aria-pressed="true"/);
     expect(html.indexOf("data-collapse-idle")).toBeLessThan(html.indexOf("1 idle leg"));
   });

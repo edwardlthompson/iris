@@ -41,15 +41,28 @@ describe("feed-policy noise, mute & retention (S87-15)", () => {
     const prior = Array.from({ length: FEED_NOTIFY_HOURLY_CAP }, (_, i) =>
       ev(i + 1, { actor: `bot_${i}`, interrupt: "notify" }),
     );
-    const seventh = applyFeedBudget(ev(7, { actor: "fresh_bot", interrupt: "notify" }), prior, T0 + 7_000);
+    const seventh = applyFeedBudget(
+      ev(7, { actor: "fresh_bot", interrupt: "notify" }),
+      prior,
+      T0 + 7_000,
+    );
     expect(seventh.demotedNotify).toBe(true);
     expect(seventh.event.interrupt).toBe("badge");
   });
 
   it("mutes by actor or kind and prunes oldest events past age or item caps", () => {
-    expect(isFeedEventMuted({ actor: "scout", kind: "bot.turn_end" }, { actors: ["scout"], kinds: [] })).toBe(true);
-    expect(isFeedEventMuted({ actor: "scout", kind: "media.image_done" }, { actors: [], kinds: ["media.image_done"] })).toBe(true);
-    expect(isFeedEventMuted({ actor: "scout", kind: "bot.turn_end" }, { actors: ["other"], kinds: [] })).toBe(false);
+    expect(
+      isFeedEventMuted({ actor: "scout", kind: "bot.turn_end" }, { actors: ["scout"], kinds: [] }),
+    ).toBe(true);
+    expect(
+      isFeedEventMuted(
+        { actor: "scout", kind: "media.image_done" },
+        { actors: [], kinds: ["media.image_done"] },
+      ),
+    ).toBe(true);
+    expect(
+      isFeedEventMuted({ actor: "scout", kind: "bot.turn_end" }, { actors: ["other"], kinds: [] }),
+    ).toBe(false);
 
     const old = ev(1, { ts: T0 - 91 * 86_400_000 });
     const newer = [ev(2, { ts: T0 - 10_000 }), ev(3, { ts: T0 - 5_000 }), ev(4, { ts: T0 })];

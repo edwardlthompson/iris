@@ -3,7 +3,10 @@ import { botJobDescriptionHtml, readJobDescription, renderBotForm } from "../www
 
 describe("seven-column bot job-description remit step (S87-09)", () => {
   it("renders all seven remit columns inside bot creation form", () => {
-    const html = renderBotForm({ isNew: true, bot: { name: "", systemPrompt: "" }, sched: null }, []);
+    const html = renderBotForm(
+      { isNew: true, bot: { name: "", systemPrompt: "" }, sched: null },
+      [],
+    );
     expect(html).toContain('id="btRemitStep"');
     for (const id of [
       "btRemitBrief",
@@ -45,10 +48,7 @@ describe("seven-column bot job-description remit step (S87-09)", () => {
         };
         return map[sel] ?? null;
       },
-      querySelectorAll: () => [
-        { getAttribute: () => "read" },
-        { getAttribute: () => "search" },
-      ],
+      querySelectorAll: () => [{ getAttribute: () => "read" }, { getAttribute: () => "search" }],
     };
     expect(readJobDescription(fakeRoot)).toEqual({
       brief: "Watch nightly CI",
@@ -59,6 +59,8 @@ describe("seven-column bot job-description remit step (S87-09)", () => {
       doneWhen: "Summary posted",
       check: "ci_green",
     });
-    expect(readJobDescription({ querySelector: () => null, querySelectorAll: () => [] })).toBeUndefined();
+    expect(
+      readJobDescription({ querySelector: () => null, querySelectorAll: () => [] }),
+    ).toBeUndefined();
   });
 });

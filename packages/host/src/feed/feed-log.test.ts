@@ -57,7 +57,12 @@ describe("feed-log append-only store & producer adapter (S87-10)", () => {
 
   it("drops identical hash within 10 minutes and accepts it afterwards", () => {
     const t0 = Date.UTC(2026, 11, 26, 12, 0, 0);
-    const ev = { kind: "routine.ran", actor: "rt_1", actorKind: "system" as const, summary: "CI green" };
+    const ev = {
+      kind: "routine.ran",
+      actor: "rt_1",
+      actorKind: "system" as const,
+      summary: "CI green",
+    };
     expect(appendFeedEvent({ ...ev, ts: t0 }, { dir })).not.toBeNull();
     expect(appendFeedEvent({ ...ev, ts: t0 + 60_000 }, { dir })).toBeNull();
     expect(appendFeedEvent({ ...ev, ts: t0 + FEED_DEDUP_WINDOW_MS + 1 }, { dir })).not.toBeNull();

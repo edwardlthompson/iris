@@ -53,7 +53,7 @@ Opt-in OpenUI Lang 1.0 rendering island inside Iris with vendored offline assets
 ## Fallback validation
 
 - Why tests are not feasible: N/A (automated tests exist)
-- Command: `pnpm typecheck && pnpm --filter @iris/host test && pnpm --filter @iris/phone test`
+- Command: `bash scripts/verify.sh` (also `pnpm typecheck && pnpm --filter @iris/host test && pnpm --filter @iris/phone test`)
 
 ## Definition of Done
 

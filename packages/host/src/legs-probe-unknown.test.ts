@@ -9,7 +9,9 @@ import {
 
 /** A fetch that runs out of time, the way AbortSignal.timeout ends a request. */
 const timedOutFetch = (async () => {
-  throw Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" });
+  throw Object.assign(new Error("The operation was aborted due to timeout"), {
+    name: "TimeoutError",
+  });
 }) as unknown as typeof fetch;
 
 /** A fetch that Ollama refuses while it is not running. */
@@ -55,7 +57,11 @@ describe("probeOllamaModels keeps its answer: an empty list when the answer did 
 
 describe("commandCheckAnswer: a check cut short by its timeout says nothing; a command that is not found is false", () => {
   it("is null when the check was killed by its timeout", () => {
-    const killed = Object.assign(new Error("Command failed"), { killed: true, signal: "SIGTERM", code: null });
+    const killed = Object.assign(new Error("Command failed"), {
+      killed: true,
+      signal: "SIGTERM",
+      code: null,
+    });
     expect(commandCheckAnswer(killed)).toBeNull();
   });
 
@@ -70,8 +76,18 @@ describe("snapshotLegs keeps the last real Ollama and tool readings through a ti
   const quiet = {
     probeTimeoutMs: 300,
     readCli: (async () => ({ ready: false, authLost: false, tool: null })) as never,
-    probeCodex: async () => ({ installed: false, version: null, provider: null, defaultModel: "GPT-6.3 Astra" }),
-    probeMuse: async () => ({ installed: false, version: null, authenticated: false, defaultModel: "Muse Spark 1.3" }),
+    probeCodex: async () => ({
+      installed: false,
+      version: null,
+      provider: null,
+      defaultModel: "GPT-6.3 Astra",
+    }),
+    probeMuse: async () => ({
+      installed: false,
+      version: null,
+      authenticated: false,
+      defaultModel: "Muse Spark 1.3",
+    }),
     readActions: async () => null,
     probeGithub: async () => ({ authenticated: false, authLost: false, ghInstalled: false }),
     probeOllama: async () => [],
@@ -85,7 +101,10 @@ describe("snapshotLegs keeps the last real Ollama and tool readings through a ti
   afterEach(() => vi.unstubAllEnvs());
 
   it("keeps Ollama connected when a later Ollama probe times out", async () => {
-    await snapshotLegs({ ...quiet, probeOllama: async () => ["hf.co/unsloth/Qwen3.6-27B-GGUF:IQ4_XS"] });
+    await snapshotLegs({
+      ...quiet,
+      probeOllama: async () => ["hf.co/unsloth/Qwen3.6-27B-GGUF:IQ4_XS"],
+    });
     const snap = await snapshotLegs({ ...quiet, probeOllama: never });
     expect(legNamed(snap, "ollama")?.connected).toBe(true);
   }, 20_000);
@@ -96,7 +115,10 @@ describe("snapshotLegs keeps the last real Ollama and tool readings through a ti
   }, 20_000);
 
   it("takes a real empty answer as real, so a timeout after it does not bring back the older list", async () => {
-    await snapshotLegs({ ...quiet, probeOllama: async () => ["hf.co/unsloth/Qwen3.6-27B-GGUF:IQ4_XS"] });
+    await snapshotLegs({
+      ...quiet,
+      probeOllama: async () => ["hf.co/unsloth/Qwen3.6-27B-GGUF:IQ4_XS"],
+    });
     await snapshotLegs({ ...quiet, probeOllama: async () => [] });
     const snap = await snapshotLegs({ ...quiet, probeOllama: never });
     expect(legNamed(snap, "ollama")?.connected).toBe(false);

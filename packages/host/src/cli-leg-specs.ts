@@ -13,15 +13,7 @@ import { MUSE_BUNDLED_CATALOG, museSpec } from "./muse-leg.js";
  * How each command-line leg is started over ACP, and what each approval level means on it.
  */
 export type CliLegId =
-  | "cursor"
-  | "antigravity"
-  | "grok"
-  | "codex"
-  | "muse"
-  | "kiro"
-  | "fx"
-  | "copilot"
-  | "pi";
+  "cursor" | "antigravity" | "grok" | "codex" | "muse" | "kiro" | "fx" | "copilot" | "pi";
 
 /** One session config option the leg sets, such as Kiro's autopilot. */
 export type LegConfigOption = { configId: string; value: string };
@@ -106,7 +98,8 @@ export function kiroSpec(command: string): CliLegSpec {
     keyEnv: ["KIRO_API_KEY"],
     levelConfig: (level) => [{ configId: "autopilot", value: level === "turbo" ? "on" : "off" }],
     limits: {
-      turbo: "Kiro's autopilot is on, so Kiro runs without sending requests. Iris asks you about nothing.",
+      turbo:
+        "Kiro's autopilot is on, so Kiro runs without sending requests. Iris asks you about nothing.",
       ...LADDER_LIMITS,
     },
   };

@@ -92,11 +92,9 @@ export function createFailureLimiter(
 export const NEW_DEVICES_PER_HOUR = 20;
 
 /** Counts events per key over a sliding window: at most `max` per key in `windowMs`. */
-export function createPairLimiter(opts: {
-  max: number;
-  windowMs: number;
-  now?: () => number;
-}): { allow(key: string): boolean } {
+export function createPairLimiter(opts: { max: number; windowMs: number; now?: () => number }): {
+  allow(key: string): boolean;
+} {
   const now = opts.now ?? Date.now;
   const hits = new Map<string, number[]>();
   return {

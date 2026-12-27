@@ -103,7 +103,9 @@ export function openArtifactPane({ key = "default", title = "Artifact Preview", 
           : cur.lang === "mermaid"
             ? `<div class="artifactMermaid">${renderRichMarkdown("```mermaid\n" + cur.code + "\n```", { allowExoticHtml: false })}</div>`
             : `<pre class="artifactCode"><code>${esc(cur.code || rawText)}</code></pre>`;
-    const exportBar = ["pdf", "docx", "xlsx", "pptx", "csv", "html"]
+    const hasSvg = cur.lang === "svg" || /<svg\b/i.test(String(rawText || cur.code || ""));
+    const fmts = hasSvg ? ["png", "svg", "pdf", "pptx", "xlsx", "docx", "csv", "html"] : ["pdf", "pptx", "xlsx", "docx", "csv", "html"];
+    const exportBar = fmts
       .map((fmt) => `<button type="button" class="opt uxInlineBtn" data-art-exp="${fmt}">${fmt.toUpperCase()}</button>`)
       .join("");
     const body = openSheet(

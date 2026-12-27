@@ -11,7 +11,8 @@ const TRAILER = "Co-Authored-By: Iris <noreply@iris.local>";
 /** A throwaway repository with one commit and one uncommitted edit. */
 function repoWithEdit(): string {
   const dir = mkdtempSync(join(tmpdir(), "iris-trailer-"));
-  const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, windowsHide: true, stdio: "pipe" });
+  const git = (...args: string[]) =>
+    execFileSync("git", args, { cwd: dir, windowsHide: true, stdio: "pipe" });
   git("init", "-q");
   git("config", "user.email", "test@example.invalid");
   git("config", "user.name", "Iris Test");
@@ -26,7 +27,9 @@ function repoWithEdit(): string {
 const lastBody = (dir: string): string =>
   execFileSync("git", ["log", "-1", "--format=%B"], { cwd: dir, windowsHide: true }).toString();
 const lastSubject = (dir: string): string =>
-  execFileSync("git", ["log", "-1", "--format=%s"], { cwd: dir, windowsHide: true }).toString().trim();
+  execFileSync("git", ["log", "-1", "--format=%s"], { cwd: dir, windowsHide: true })
+    .toString()
+    .trim();
 
 describe("commits Iris makes carry the Iris co-author line", () => {
   it("the diff review commit writes the trailer and reports Iris as a co-author", async () => {

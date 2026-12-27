@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { clearCreditHolds, creditHolds, creditHoldNotes, holdForCredits, holdUntil } from "./credit-memory.js";
+import {
+  clearCreditHolds,
+  creditHolds,
+  creditHoldNotes,
+  holdForCredits,
+  holdUntil,
+} from "./credit-memory.js";
 import { applyUsageHolds, type HoldProduct } from "./quota-holds.js";
 
 const MINUTE = 60_000;

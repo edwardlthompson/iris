@@ -48,9 +48,9 @@ describe("bots-schedules monthlyCapUsd (S87-01)", () => {
   it("rejects zero, negative, non-finite, and non-numeric caps", () => {
     for (const bad of [0, -1, Number.NaN, Number.POSITIVE_INFINITY, "2.5"]) {
       expect(BotMonthlyCapUsdSchema.safeParse(bad).success).toBe(false);
-      expect(() =>
-        saveBot({ name: "Bad", systemPrompt: "x", monthlyCapUsd: bad }),
-      ).toThrow(/Monthly spend cap/i);
+      expect(() => saveBot({ name: "Bad", systemPrompt: "x", monthlyCapUsd: bad })).toThrow(
+        /Monthly spend cap/i,
+      );
     }
   });
 });

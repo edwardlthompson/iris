@@ -26,12 +26,14 @@ function decodeCursor(cursor: string | null | undefined): { ts: number; seq: num
 }
 
 /** Return one newest-first page using a stable `<ts>:<seq>` cursor. */
-export function feedPage(opts: {
-  events?: readonly FeedEvent[] | undefined;
-  dir?: string | undefined;
-  cursor?: string | null | undefined;
-  limit?: number | undefined;
-} = {}): FeedPage {
+export function feedPage(
+  opts: {
+    events?: readonly FeedEvent[] | undefined;
+    dir?: string | undefined;
+    cursor?: string | null | undefined;
+    limit?: number | undefined;
+  } = {},
+): FeedPage {
   const all = [...(opts.events ?? readFeedEvents(opts.dir))].sort(
     (a, b) => b.ts - a.ts || b.seq - a.seq,
   );
@@ -55,13 +57,15 @@ export function formatFeedLine(ev: FeedEvent): string {
 }
 
 /** Render newest-first feed lines capped strictly at 40 lines / 2,500 chars, digesting overflow. */
-export async function feedRead(opts: {
-  events?: readonly FeedEvent[] | undefined;
-  dir?: string | undefined;
-  maxLines?: number | undefined;
-  maxChars?: number | undefined;
-  judge?: FeedJudgeFn | undefined;
-} = {}): Promise<{ text: string; linesShown: number; overflowCount: number; digested: boolean }> {
+export async function feedRead(
+  opts: {
+    events?: readonly FeedEvent[] | undefined;
+    dir?: string | undefined;
+    maxLines?: number | undefined;
+    maxChars?: number | undefined;
+    judge?: FeedJudgeFn | undefined;
+  } = {},
+): Promise<{ text: string; linesShown: number; overflowCount: number; digested: boolean }> {
   const maxLines = Math.min(FEED_READ_MAX_LINES, opts.maxLines ?? FEED_READ_MAX_LINES);
   const maxChars = Math.min(FEED_READ_MAX_CHARS, opts.maxChars ?? FEED_READ_MAX_CHARS);
   const sorted = [...(opts.events ?? readFeedEvents(opts.dir))].sort(

@@ -12,22 +12,35 @@ import type { CliToolStatus } from "./cli-setup.js";
  * and a sign-out is reported only after the repeat also fails.
  */
 function exitEntry(script: string): CliCatalogEntry {
-  return { id: "antigravity", signInCheck: { kind: "exit", args: ["-e", script] } } as unknown as CliCatalogEntry;
+  return {
+    id: "antigravity",
+    signInCheck: { kind: "exit", args: ["-e", script] },
+  } as unknown as CliCatalogEntry;
 }
 
 function toolAt(path: string | null): CliToolStatus {
-  return { id: "antigravity", installed: path !== null, path, version: "1", warning: null } as CliToolStatus;
+  return {
+    id: "antigravity",
+    installed: path !== null,
+    path,
+    version: "1",
+    warning: null,
+  } as CliToolStatus;
 }
 
 describe("the sign-in check of a command-line leg", () => {
   const runtime = createInstallRuntime();
 
   it("is signed in when the status command exits 0", async () => {
-    expect(await runtime.isSignedIn(exitEntry("process.exit(0)"), toolAt(process.execPath))).toBe(true);
+    expect(await runtime.isSignedIn(exitEntry("process.exit(0)"), toolAt(process.execPath))).toBe(
+      true,
+    );
   });
 
   it("is signed out when the status command keeps exiting with an error", async () => {
-    expect(await runtime.isSignedIn(exitEntry("process.exit(1)"), toolAt(process.execPath))).toBe(false);
+    expect(await runtime.isSignedIn(exitEntry("process.exit(1)"), toolAt(process.execPath))).toBe(
+      false,
+    );
   });
 
   it("does not say signed out when the status command cannot start", async () => {

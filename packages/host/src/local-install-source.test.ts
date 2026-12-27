@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { rememberInstallRefs, resolveInstallRef, resolveInstallSource } from "./local-install-refs.js";
+import {
+  rememberInstallRefs,
+  resolveInstallRef,
+  resolveInstallSource,
+} from "./local-install-refs.js";
 
 describe("resolveInstallSource tells an install whether to pull or import", () => {
   it("an imported row resolves to its reference and the file it imports", () => {
@@ -23,7 +27,10 @@ describe("resolveInstallSource tells an install whether to pull or import", () =
   });
 
   it("a catalog id passes through as a pull with no import source", () => {
-    expect(resolveInstallSource("gemma4:26b-a4b")).toEqual({ ref: "gemma4:26b-a4b", importFrom: null });
+    expect(resolveInstallSource("gemma4:26b-a4b")).toEqual({
+      ref: "gemma4:26b-a4b",
+      importFrom: null,
+    });
   });
 
   it("an Artificial Analysis id that was not listed last resolves to nothing", () => {

@@ -28,7 +28,8 @@ function wavBytes(ms: number, rate = 24000): Uint8Array {
   const samples = Math.round((rate * ms) / 1000);
   const bytes = new Uint8Array(44 + samples * 2);
   const view = new DataView(bytes.buffer);
-  const put = (at: number, text: string) => [...text].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
+  const put = (at: number, text: string) =>
+    [...text].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
   put(0, "RIFF");
   view.setUint32(4, 36 + samples * 2, true);
   put(8, "WAVE");
@@ -163,7 +164,9 @@ describe("paceTargetMs: a line takes its display time, less when the voice is la
   });
 
   it("shortens a line by at most a fifth, however late the voice is", () => {
-    expect(paceTargetMs({ lineMs: 1000, deadline: 1000, now: 5000 })).toBe(1000 * (1 - MAX_CATCH_UP_SHARE));
+    expect(paceTargetMs({ lineMs: 1000, deadline: 1000, now: 5000 })).toBe(
+      1000 * (1 - MAX_CATCH_UP_SHARE),
+    );
   });
 });
 
@@ -255,17 +258,28 @@ describe("keep-up pacing on a device voice", () => {
     vi.useFakeTimers();
     vi.setSystemTime(0);
     const voice = fakeDeviceVoice();
-    const queue = createSpeechQueue({ catchUp: () => true, smooth: () => true, now: () => Date.now() });
+    const queue = createSpeechQueue({
+      catchUp: () => true,
+      smooth: () => true,
+      now: () => Date.now(),
+    });
 
     queue.add(LINE_A);
-    expect(voice.rates[0]).toBeCloseTo(deviceRate(LINE_A.length, displayMs(LINE_A, KEEP_UP_CPS), DEVICE_MS_PER_CHAR), 2);
+    expect(voice.rates[0]).toBeCloseTo(
+      deviceRate(LINE_A.length, displayMs(LINE_A, KEEP_UP_CPS), DEVICE_MS_PER_CHAR),
+      2,
+    );
   });
 
   it("learns the device voice's speed from a line that ran over its time, so the next line is faster", () => {
     vi.useFakeTimers();
     vi.setSystemTime(0);
     const voice = fakeDeviceVoice();
-    const queue = createSpeechQueue({ catchUp: () => true, smooth: () => true, now: () => Date.now() });
+    const queue = createSpeechQueue({
+      catchUp: () => true,
+      smooth: () => true,
+      now: () => Date.now(),
+    });
 
     queue.add(LINE_A);
     // The voice took 2.6 s for a line the text reveals in 2.16 s, so it is slower than the starting figure.
@@ -279,7 +293,11 @@ describe("keep-up pacing on a device voice", () => {
     vi.useFakeTimers();
     vi.setSystemTime(0);
     const voice = fakeDeviceVoice();
-    const queue = createSpeechQueue({ catchUp: () => true, smooth: () => true, now: () => Date.now() });
+    const queue = createSpeechQueue({
+      catchUp: () => true,
+      smooth: () => true,
+      now: () => Date.now(),
+    });
 
     // Two lines arrive together: the second is revealed after the first, so its deadline is 2161 ms later.
     queue.add(LINE_A);
@@ -289,17 +307,26 @@ describe("keep-up pacing on a device voice", () => {
     voice.endNext();
     const learned = learnMsPerChar(DEVICE_MS_PER_CHAR, 2500, voice.rates[0] ?? 1, LINE_A.length);
     // Without the deadline the second line would take its display time at the learned speed; the deadline makes it faster.
-    expect(voice.rates[1]).toBeGreaterThan(deviceRate(LINE_B.length, displayMs(LINE_B, KEEP_UP_CPS), learned));
+    expect(voice.rates[1]).toBeGreaterThan(
+      deviceRate(LINE_B.length, displayMs(LINE_B, KEEP_UP_CPS), learned),
+    );
   });
 
   it("reads at the keep-up pace when the smooth reveal is off: the backlog no longer sets the rate", () => {
     vi.useFakeTimers();
     vi.setSystemTime(0);
     const voice = fakeDeviceVoice();
-    const queue = createSpeechQueue({ catchUp: () => true, smooth: () => false, now: () => Date.now() });
+    const queue = createSpeechQueue({
+      catchUp: () => true,
+      smooth: () => false,
+      now: () => Date.now(),
+    });
 
     queue.add(LINE_A);
     // Keep up reads at 32 characters a second with or without the typing: 66 characters take their keep-up display time.
-    expect(voice.rates[0]).toBeCloseTo(deviceRate(LINE_A.length, displayMs(LINE_A, KEEP_UP_CPS), DEVICE_MS_PER_CHAR), 2);
+    expect(voice.rates[0]).toBeCloseTo(
+      deviceRate(LINE_A.length, displayMs(LINE_A, KEEP_UP_CPS), DEVICE_MS_PER_CHAR),
+      2,
+    );
   });
 });

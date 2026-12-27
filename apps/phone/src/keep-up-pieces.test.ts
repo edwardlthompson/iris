@@ -11,7 +11,8 @@ import { displayMs, pieceDisplayMs, speechPieces } from "../www/speech-pace.js";
 
 const URL_SPEECH = "http://127.0.0.1:8880/v1/audio/speech";
 const FIRST = "The first sentence of this reply is long enough to make its own clip for the voice.";
-const SECOND = "The second sentence follows right after it, so it is asked for while the first one plays.";
+const SECOND =
+  "The second sentence follows right after it, so it is asked for while the first one plays.";
 
 describe("speechPieces cuts a line into the sentences one clip is made for", () => {
   it("keeps each sentence whole, with its punctuation", () => {
@@ -19,9 +20,9 @@ describe("speechPieces cuts a line into the sentences one clip is made for", () 
   });
 
   it("joins a very short sentence into its neighbour rather than asking for a clip of a few letters", () => {
-    expect(speechPieces("Yes. Okay then, here is the rest of the answer in full.").map((p) => p.text)).toEqual([
-      "Yes. Okay then, here is the rest of the answer in full.",
-    ]);
+    expect(
+      speechPieces("Yes. Okay then, here is the rest of the answer in full.").map((p) => p.text),
+    ).toEqual(["Yes. Okay then, here is the rest of the answer in full."]);
   });
 
   it("cuts a long run-on sentence at a space, every piece at most 90 characters", () => {
@@ -33,7 +34,9 @@ describe("speechPieces cuts a line into the sentences one clip is made for", () 
   });
 
   it("keeps a short line as one piece", () => {
-    expect(speechPieces("Just one short line.").map((p) => p.text)).toEqual(["Just one short line."]);
+    expect(speechPieces("Just one short line.").map((p) => p.text)).toEqual([
+      "Just one short line.",
+    ]);
   });
 
   it("normalises spacing so the pieces join back to the same words", () => {
@@ -164,7 +167,8 @@ describe("neural keep-up asks for the first sentence at once, and the next one w
 describe("the device voice keeps the whole line, since it makes no clips to wait for", () => {
   it("never asks the server for a piece of a device line", async () => {
     globalThis.localStorage = {
-      getItem: (k: string) => (k === "iris.ttsSettings" ? JSON.stringify({ quality: "device" }) : null),
+      getItem: (k: string) =>
+        k === "iris.ttsSettings" ? JSON.stringify({ quality: "device" }) : null,
       setItem: () => undefined,
     } as unknown as Storage;
     const fetchSpy = vi.fn();

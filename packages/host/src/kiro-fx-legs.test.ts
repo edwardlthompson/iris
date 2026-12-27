@@ -50,7 +50,9 @@ describe("legConfigOptions adds a level's options to the leg's own options", () 
   });
 
   it("appends the level's options after the leg's own options", () => {
-    expect(legConfigOptions(kiroSpec("kiro-cli"), "ask", [{ configId: "model", value: "m1" }])).toEqual([
+    expect(
+      legConfigOptions(kiroSpec("kiro-cli"), "ask", [{ configId: "model", value: "m1" }]),
+    ).toEqual([
       { configId: "model", value: "m1" },
       { configId: "autopilot", value: "off" },
     ]);
@@ -66,7 +68,10 @@ describe("the onboarding knows Kiro and fx", () => {
     expect(kiro.signInArgs).toEqual(["login"]);
     expect(kiro.signInCommand).toBe("kiro-cli login");
     expect(kiro.signInCheck).toEqual({ kind: "acp" });
-    expect(kiro.acp).toEqual({ args: ["acp", "--agent-engine=v3", "--auth-method=cli"], authMethod: null });
+    expect(kiro.acp).toEqual({
+      args: ["acp", "--agent-engine=v3", "--auth-method=cli"],
+      authMethod: null,
+    });
   });
 
   it("installs fx on macOS and Linux only, since fx has no Windows installer", () => {

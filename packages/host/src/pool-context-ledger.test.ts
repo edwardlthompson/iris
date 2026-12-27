@@ -49,9 +49,7 @@ describe("formatLedgerPromptBlock (S87-07)", () => {
   });
 
   it("caps output strictly at 1,200 characters", () => {
-    const longRows = Array.from({ length: 8 }, (_, i) =>
-      row(i + 1, { brief: "x".repeat(380) }),
-    );
+    const longRows = Array.from({ length: 8 }, (_, i) => row(i + 1, { brief: "x".repeat(380) }));
     const block = formatLedgerPromptBlock(longRows);
     expect(block.length).toBeLessThanOrEqual(LEDGER_PROMPT_MAX_CHARS);
     expect(block).toContain("bot_8");

@@ -73,7 +73,10 @@ describe("the link service says why it stops, and starts from the last good rung
   });
 
   it("answers a Disconnect left on an older notification without forgetting the pairing", () => {
-    const body = methodBody(service, "public int onStartCommand\\(Intent intent, int flags, int startId\\)");
+    const body = methodBody(
+      service,
+      "public int onStartCommand\\(Intent intent, int flags, int startId\\)",
+    );
     const at = body.indexOf("ACTION_DISCONNECT.equals(intent.getAction())");
     expect(at).toBeGreaterThan(-1);
     const branch = body.slice(at, body.indexOf("return", at));

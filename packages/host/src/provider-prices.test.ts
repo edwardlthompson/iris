@@ -62,7 +62,11 @@ describe("provider list prices", () => {
   });
 
   it("charges GPT-6.3 Astra the long rates above 272,000 input tokens", () => {
-    const price = providerPriceOf({ id: "codex:gpt-6.3-astra", label: "OpenAI Codex · GPT-6.3 Astra", pickerLabel: "GPT-6.3 Astra" });
+    const price = providerPriceOf({
+      id: "codex:gpt-6.3-astra",
+      label: "OpenAI Codex · GPT-6.3 Astra",
+      pickerLabel: "GPT-6.3 Astra",
+    });
     expect(price).toBeDefined();
     if (!price) return;
     expect(ratesAt(price, 272_000, NOW).output).toBe(40);
@@ -70,7 +74,11 @@ describe("provider list prices", () => {
   });
 
   it("charges Grok 4.7 the long rates from 200,000 prompt tokens", () => {
-    const price = providerPriceOf({ id: "grok-4.7:high", label: "Grok 4.7 · high", pickerLabel: "Grok 4.7" });
+    const price = providerPriceOf({
+      id: "grok-4.7:high",
+      label: "Grok 4.7 · high",
+      pickerLabel: "Grok 4.7",
+    });
     expect(price).toBeDefined();
     if (!price) return;
     expect(ratesAt(price, 199_999, NOW).input).toBe(2);
@@ -78,7 +86,11 @@ describe("provider list prices", () => {
   });
 
   it("charges Muse Ember 1.0 the long rates above 200,000 tokens", () => {
-    const price = providerPriceOf({ id: "muse:ember-1.0", label: "Muse Code · Muse Ember", pickerLabel: "Muse Ember 1.0" });
+    const price = providerPriceOf({
+      id: "muse:ember-1.0",
+      label: "Muse Code · Muse Ember",
+      pickerLabel: "Muse Ember 1.0",
+    });
     expect(price).toBeDefined();
     if (!price) return;
     expect(ratesAt(price, 200_000, NOW).output).toBe(0.5);
@@ -86,7 +98,11 @@ describe("provider list prices", () => {
   });
 
   it("moves Gemini 3.8 Flash to its 2027 rates on 1 January 2027", () => {
-    const price = providerPriceOf({ id: "ag:flash", label: "Antigravity · Gemini Flash", pickerLabel: "Gemini 3.8 Flash" });
+    const price = providerPriceOf({
+      id: "ag:flash",
+      label: "Antigravity · Gemini Flash",
+      pickerLabel: "Gemini 3.8 Flash",
+    });
     expect(price).toBeDefined();
     if (!price) return;
     expect(ratesAt(price, 0, new Date("2026-12-31T23:59:59Z")).output).toBe(3.75);
@@ -113,12 +129,18 @@ describe("provider list prices", () => {
 
 describe("the cost estimate uses the provider's rates", () => {
   it("prices a million Opus 5.5 input tokens at $4", () => {
-    expect(estimateTurnCostUsd({ model: "claude-opus-5-5", inputTokens: 1_000_000, outputTokens: 0 })).toBeCloseTo(4, 6);
+    expect(
+      estimateTurnCostUsd({ model: "claude-opus-5-5", inputTokens: 1_000_000, outputTokens: 0 }),
+    ).toBeCloseTo(4, 6);
   });
 
   it("prices a 200,000-token Haiku 5.5 prompt at the long rates", () => {
     // 200,000 input tokens at $0.50 and 1,000 output tokens at $2.50, per million.
-    const usd = estimateTurnCostUsd({ model: "claude-haiku-5-5", inputTokens: 200_000, outputTokens: 1_000 });
+    const usd = estimateTurnCostUsd({
+      model: "claude-haiku-5-5",
+      inputTokens: 200_000,
+      outputTokens: 1_000,
+    });
     expect(usd).toBeCloseTo(0.1 + 0.0025, 6);
   });
 

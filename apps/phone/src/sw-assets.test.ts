@@ -97,7 +97,7 @@ describe("the service worker caches what the page loads", () => {
     // A stale app-version.js would keep the old version number on the phone after an update.
     // Scripts, styles, HTML and JSON are not answered by this worker at all: the browser revalidates them with the server's
     // no-cache and ETag headers, so they are never served stale (sw.js, fetch handler).
-    expect(sw).toContain('/\\.(js|css|html|json)$/.test(path)');
+    expect(sw).toContain("/\\.(js|css|html|json)$/.test(path)");
     expect(sw).toContain('new Request(url, { cache: "reload" })');
     expect(sw).toContain("cache.addAll(ASSETS.map(fresh))");
   });

@@ -56,7 +56,9 @@ describe("chat turn cap and per-turn budget cross-device sync", () => {
     applyChatLimitsDom(doc, { turnCap: "60" });
     expect(slider.value).toBe("60");
     expect(select.value).toBe("1.00");
-    expect(() => applyChatLimitsDom({ getElementById: () => null }, { turnCap: "30" })).not.toThrow();
+    expect(() =>
+      applyChatLimitsDom({ getElementById: () => null }, { turnCap: "30" }),
+    ).not.toThrow();
   });
 
   it("wires both keys into SYNCED_UI_KEYS, remote apply, and change persistence", () => {
@@ -65,8 +67,14 @@ describe("chat turn cap and per-turn budget cross-device sync", () => {
     const syncedBlock = /const SYNCED_UI_KEYS = new Set\(\[([\s\S]*?)\]\);/.exec(boot)?.[1] ?? "";
     expect(syncedBlock).toContain("CHAT_TURN_CAP_KEY");
     expect(syncedBlock).toContain("PER_TURN_BUDGET_KEY");
-    expect(boot).toContain("applyChatLimitsDom(document, { turnCap: nextTurnCap, perTurnBudget: nextBudget });");
-    expect(boot).toMatch(/turnCapSlider\?\.addEventListener\("change"[\s\S]*?localStorage\.setItem\(CHAT_TURN_CAP_KEY, val\)/);
-    expect(boot).toMatch(/perTurnBudgetSelect\?\.addEventListener\("change"[\s\S]*?localStorage\.setItem\(PER_TURN_BUDGET_KEY, val\)/);
+    expect(boot).toContain(
+      "applyChatLimitsDom(document, { turnCap: nextTurnCap, perTurnBudget: nextBudget });",
+    );
+    expect(boot).toMatch(
+      /turnCapSlider\?\.addEventListener\("change"[\s\S]*?localStorage\.setItem\(CHAT_TURN_CAP_KEY, val\)/,
+    );
+    expect(boot).toMatch(
+      /perTurnBudgetSelect\?\.addEventListener\("change"[\s\S]*?localStorage\.setItem\(PER_TURN_BUDGET_KEY, val\)/,
+    );
   });
 });

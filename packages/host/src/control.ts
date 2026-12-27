@@ -5,6 +5,16 @@ import { listBotWorkspaceAndDocs } from "./bot-files.js";
 import { respondSpake2Server, verifySpake2Client, type Spake2ServerState } from "./spake2-pair.js";
 import { createLogger } from "./logger.js";
 import { emitProducerEvent } from "./feed/feed-producers.js";
+import { readFeedEvents } from "./feed/feed-log.js";
+import { feedPage } from "./feed/feed-read.js";
+import {
+  dispatchFeedQuickAction,
+  handleFeedComment,
+  type FeedQuickAction,
+} from "./feed/feed-actions.js";
+import { LedgerRowSchema, listLedgerRows, newLedgerId, saveLedgerRow } from "./ledger.js";
+import { runLedgerAudit } from "./ledger-audit.js";
+import { deleteLedgerRowWithCascade, validateLedgerTransition } from "./ledger-rules.js";
 import { killTree } from "@iris/adapter-acp";
 import {
   checkVeniceStackStatus,
@@ -280,6 +290,7 @@ import { getBudgetSummary, readBudgetConfig, saveBudgetConfig } from "./budget-g
 import { resolveBrowserTakeover } from "./pool-browser.js";
 import { runAdversarialReview } from "./pool-best-of-n.js";
 import { exportReplyArtifact, type ExportFormat } from "./artifact-export.js";
+import { normalizePmModeChoice, shouldAutoEnablePm } from "./pm-auto.js";
 import { killShellSession, listShellSessionRows } from "./pool-shells.js";
 import { indexRagFolder, indexRagText, queryRag, synthesizeAudioBriefing } from "./rag-store.js";
 import { detectTailscaleMesh, sendWakeOnLan } from "./mesh-wol.js";
@@ -331,7 +342,11 @@ import {
 } from "./local-llm-catalog.js";
 import { cancelLocalInstall } from "./local-llm-install.js";
 import { aaLocalModels, aaLocalRowsFromSnapshot } from "./aa-local-models.js";
-import { rememberInstallRefs, resolveInstallRef, resolveInstallSource } from "./local-install-refs.js";
+import {
+  rememberInstallRefs,
+  resolveInstallRef,
+  resolveInstallSource,
+} from "./local-install-refs.js";
 import { rankedEngines, speechUrl } from "./voice-engines.js";
 import {
   installVoiceEngine,
@@ -359,6 +374,7 @@ import { appendRepoMemory, readRepoMemory } from "./repo-memory.js";
 import { getRepoHunks, revertRepoHunk } from "./diff-hunks.js";
 import { commitRepoChanges, getRepoDiffSummary, revertRepoFile } from "./diff-review.js";
 import {
+  botApproval,
   deleteBot,
   deleteSchedule,
   listBots,
@@ -516,7 +532,7 @@ type InMsg =
   | { type: "leg_connect"; leg?: string }
   | { type: "stop" }
   | { type: "browser_resume" }
-  | { type: "export_reply"; format: ExportFormat; title?: string; content: string }
+  | { type: "export_reply"; format: ExportFormat; title?: string; content: string; svg?: string }
   | { type: "tasks_list" }
   | { type: "task_kill"; id: string }
   | { type: "rag_index"; path?: string; source?: string; content?: string }
@@ -738,6 +754,7 @@ type InMsg =
       model?: string;
       mode?: string;
       planMode?: boolean;
+      pmMode?: boolean | "auto" | "on" | "off";
       preset?: string;
       leg?: string;
       newChat?: boolean;
@@ -791,7 +808,13 @@ type InMsg =
   | { type: "ui_sync_check"; uiHash?: string }
   | { type: "morning_briefing" }
   | { type: "preview_probe" }
-  | { type: "preview_fetch"; port: number; path?: string };
+  | { type: "preview_fetch"; port: number; path?: string }
+  | { type: "feed_page"; cursor?: string | null; limit?: number }
+  | { type: "feed_action"; action: string; id: string }
+  | { type: "feed_comment"; id: string; text: string }
+  | { type: "ledger_list" }
+  | { type: "ledger_action"; action: "keep" | "pause" | "delete"; id: string }
+  | { type: "ledger_save"; row?: Record<string, unknown> };
 
 function send(ws: WebSocket, obj: unknown): void {
   if (ws.readyState === ws.OPEN) sendJson(ws, obj);
@@ -2661,14 +2684,23 @@ export function createControlHandler(deps: ControlDeps) {
     if (msg.type === "local_model_install") {
       const source = resolveInstallSource(String(msg.modelId || ""));
       if (!source) {
-        send(ws, { type: "local_model_install_done", modelId: msg.modelId, ok: false, message: "That model is no longer on the list. Refresh the Legs sheet and try again." });
+        send(ws, {
+          type: "local_model_install_done",
+          modelId: msg.modelId,
+          ok: false,
+          message: "That model is no longer on the list. Refresh the Legs sheet and try again.",
+        });
         return;
       }
       // Read the id once: the progress callback runs after this block's narrowing of msg has gone out of reach.
       const modelId = msg.modelId;
-      const res = await installLocalModel(source.ref, (ev) => {
-        send(ws, { type: "local_model_progress", ...ev, modelId });
-      }, source.importFrom);
+      const res = await installLocalModel(
+        source.ref,
+        (ev) => {
+          send(ws, { type: "local_model_progress", ...ev, modelId });
+        },
+        source.importFrom,
+      );
       send(ws, { type: "local_model_install_done", modelId, ...res });
       return;
     }
@@ -2676,13 +2708,24 @@ export function createControlHandler(deps: ControlDeps) {
     if (msg.type === "local_model_cancel") {
       const ref = resolveInstallRef(String(msg.modelId || "")) ?? String(msg.modelId || "");
       const res = cancelLocalInstall(ref);
-      if (!res.ok) send(ws, { type: "local_model_install_done", modelId: msg.modelId, ok: false, message: res.message });
+      if (!res.ok)
+        send(ws, {
+          type: "local_model_install_done",
+          modelId: msg.modelId,
+          ok: false,
+          message: res.message,
+        });
       return;
     }
 
     if (msg.type === "local_model_uninstall") {
       const ref = resolveInstallRef(String(msg.modelId || ""));
-      const res = ref ? await uninstallLocalModel(ref) : { ok: false, message: "That model is no longer on the list. Refresh the Legs sheet and try again." };
+      const res = ref
+        ? await uninstallLocalModel(ref)
+        : {
+            ok: false,
+            message: "That model is no longer on the list. Refresh the Legs sheet and try again.",
+          };
       send(ws, { type: "local_model_uninstall_done", modelId: msg.modelId, ...res });
       return;
     }
@@ -2856,6 +2899,7 @@ export function createControlHandler(deps: ControlDeps) {
         format: msg.format,
         title: msg.title,
         content: msg.content,
+        svg: msg.svg,
       });
       send(ws, { type: "export_reply_result", ...out });
       return;
@@ -3359,6 +3403,224 @@ export function createControlHandler(deps: ControlDeps) {
 
     if (msg.type === "routines_list") {
       send(ws, { type: "routines_list", routines: listRoutines() });
+      return;
+    }
+
+    if (msg.type === "feed_page") {
+      const page = feedPage({ cursor: msg.cursor ?? null, limit: msg.limit });
+      send(ws, { type: "feed_page_result", ...page, append: Boolean(msg.cursor) });
+      return;
+    }
+
+    if (msg.type === "feed_action") {
+      const feedId = msg.id;
+      const item = readFeedEvents().find(
+        (ev) => ev.hash === feedId || String(ev.seq) === String(feedId),
+      );
+      if (!item) {
+        send(ws, {
+          type: "feed_action_result",
+          ok: false,
+          action: msg.action,
+          id: msg.id,
+          error: "Feed item not found.",
+        });
+        return;
+      }
+      const valid = new Set<FeedQuickAction>([
+        "approve",
+        "deny",
+        "run-now",
+        "retry-model",
+        "open-thread",
+      ]);
+      if (!valid.has(msg.action as FeedQuickAction)) {
+        send(ws, {
+          type: "feed_action_result",
+          ok: false,
+          action: msg.action,
+          id: msg.id,
+          error: "Unknown feed action.",
+        });
+        return;
+      }
+      const out = await dispatchFeedQuickAction(msg.action as FeedQuickAction, item, {
+        settleApproval,
+        runRoutineNow: async (id) => {
+          await routineRunner().runNow(id);
+          broadcast({ type: "routines_list", routines: listRoutines() });
+        },
+        retryModel: () => undefined,
+        openThread: (actor, feedItemId) => {
+          send(ws, { type: "feed_open_thread", actor, id: feedItemId });
+        },
+        routeTurn: () => undefined,
+      });
+      send(ws, { type: "feed_action_result", ...out, action: msg.action, id: msg.id });
+      return;
+    }
+
+    if (msg.type === "feed_comment") {
+      const feedId = msg.id;
+      const item = readFeedEvents().find(
+        (ev) => ev.hash === feedId || String(ev.seq) === String(feedId),
+      );
+      if (!item) {
+        send(ws, { type: "feed_comment_result", ok: false, error: "Feed item not found." });
+        return;
+      }
+      const res = await handleFeedComment(item, msg.text, {
+        settleApproval,
+        runRoutineNow: async (id) => {
+          await routineRunner().runNow(id);
+        },
+        retryModel: () => undefined,
+        openThread: (actor, feedItemId) => {
+          send(ws, { type: "feed_open_thread", actor, id: feedItemId });
+        },
+        routeTurn: async ({ actor, text, feedItemId }) => {
+          const targetBot = listBots().find((b) => b.id === actor || b.name === actor);
+          if (!targetBot) return;
+          const promptText = `[Feed #${feedItemId}] ${text}`;
+          appendBotThread(targetBot.id, { role: "user", text: promptText });
+          broadcast({
+            type: "bot_thread",
+            id: targetBot.id,
+            entries: readBotThread(targetBot.id, 1000),
+          });
+          broadcast({ type: "bot_busy", id: targetBot.id, busy: true });
+          try {
+            const result = await runBotTurn({
+              bot: targetBot,
+              text: promptText,
+              approve: askBotApproval,
+              chain: [targetBot.id],
+              budget: newBotCallBudget(),
+              listBots,
+              onPeer: (p) => recordPeerAnswer(targetBot.id, p),
+            });
+            if (result.ok) {
+              const reply = result.reply;
+              appendBotThread(targetBot.id, {
+                role: "bot",
+                text: reply.text,
+                model: reply.model,
+                why: reply.why,
+                costUsd: reply.usage.costUsd,
+                ok: true,
+                attachments: reply.documents.length ? reply.documents : undefined,
+                timing: reply.timing,
+                thinking: reply.thinking,
+                activity: reply.activity,
+              });
+            } else {
+              appendBotThread(targetBot.id, {
+                role: "bot",
+                text: `Could not get a reply: ${result.error}`,
+                ok: false,
+                timing: result.timing,
+              });
+            }
+          } finally {
+            broadcast({ type: "bot_busy", id: targetBot.id, busy: false });
+            broadcast({
+              type: "bot_thread",
+              id: targetBot.id,
+              entries: readBotThread(targetBot.id, 1000),
+            });
+          }
+        },
+      });
+      send(ws, { type: "feed_comment_result", ...res });
+      return;
+    }
+
+    const sendLedger = (target: WebSocket | null, extra: Record<string, unknown> = {}) => {
+      const rows = listLedgerRows();
+      const audit = runLedgerAudit({
+        rows,
+        routines: listRoutines(),
+        schedules: listSchedules(),
+      });
+      if (target) send(target, { type: "ledger_result", rows, audit, ...extra });
+      else broadcast({ type: "ledger_result", rows, audit, ...extra });
+    };
+
+    if (msg.type === "ledger_list") {
+      sendLedger(ws);
+      return;
+    }
+
+    if (msg.type === "ledger_save") {
+      const raw = (msg.row && typeof msg.row === "object" ? msg.row : {}) as Record<
+        string,
+        unknown
+      >;
+      if (raw.status === "active") {
+        sendLedger(ws, {
+          error: "Save new ledger rows as proposed first; approve them with Keep.",
+        });
+        return;
+      }
+      const parsed = LedgerRowSchema.safeParse({
+        ...raw,
+        id: typeof raw.id === "string" && raw.id ? raw.id : newLedgerId(),
+        createdAt: typeof raw.createdAt === "number" ? raw.createdAt : Date.now(),
+      });
+      if (!parsed.success) {
+        sendLedger(ws, { error: parsed.error.message });
+        return;
+      }
+      saveLedgerRow(parsed.data);
+      sendLedger(null);
+      return;
+    }
+
+    if (msg.type === "ledger_action") {
+      const ledgerId = msg.id;
+      const rows = listLedgerRows();
+      const row = rows.find((r) => r.id === ledgerId);
+      if (!row) {
+        sendLedger(ws, { error: "Ledger row not found." });
+        return;
+      }
+      if (msg.action === "delete") {
+        deleteLedgerRowWithCascade(msg.id, { deleteRoutine });
+        broadcast({ type: "routines_list", routines: listRoutines() });
+        sendLedger(null);
+        return;
+      }
+      if (msg.action === "pause") {
+        saveLedgerRow({ ...row, status: "paused" });
+        if (row.routineId) {
+          const rt = listRoutines().find((r) => r.id === row.routineId);
+          if (rt) saveRoutine({ ...rt, enabled: false });
+          broadcast({ type: "routines_list", routines: listRoutines() });
+        }
+        sendLedger(null);
+        return;
+      }
+      // keep -> owner-approve & activate (enforces verify-before-active unless turbo)
+      const worker = listBots().find((b) => b.id === row.assigneeBotId);
+      const next = { ...row, status: "active" as const, ownerApproved: true };
+      const err = validateLedgerTransition(next, {
+        existingRows: rows,
+        routines: listRoutines(),
+        workerApproval: botApproval(worker),
+        pmApproval:
+          parseApprovalLevel((await readPrefs(files.prefs)).approval) ?? DEFAULT_APPROVAL_LEVEL,
+      });
+      if (err) {
+        sendLedger(ws, { error: err });
+        return;
+      }
+      saveLedgerRow(next);
+      if (row.routineId) {
+        const rt = listRoutines().find((r) => r.id === row.routineId);
+        if (rt) saveRoutine({ ...rt, enabled: true });
+        broadcast({ type: "routines_list", routines: listRoutines() });
+      }
+      sendLedger(null);
       return;
     }
 
@@ -4594,11 +4856,33 @@ export function createControlHandler(deps: ControlDeps) {
                   : await createCheckpoint(msg.text, lock.path).catch(() => null);
               const poolImages = msg.images;
               const poolPromptText = msg.text;
+              const pmChoice = normalizePmModeChoice(msg.pmMode);
+              const pmAuto =
+                pmChoice === "auto"
+                  ? shouldAutoEnablePm({
+                      text: poolPromptText,
+                      stage1: routed.stage1,
+                      triageTier: triage?.usedLlm ? triage.tier : undefined,
+                      repoFileCount: repoChanges.length,
+                    })
+                  : {
+                      enabled: pmChoice === "on",
+                      reason: pmChoice === "on" ? "manual toggle on" : "manual toggle off",
+                    };
+              const poolPmMode = pmAuto.enabled;
+              if (pmChoice === "auto" && pmAuto.enabled) {
+                streamLegStep(streamId, {
+                  kind: "note",
+                  text: `Stage 1: PM mode auto-enabled — ${pmAuto.reason}`,
+                  at: Date.now(),
+                });
+              }
               const poolNewChat = Boolean(msg.newChat || pendingNewChat);
               const runPoolIn = (cwdPath?: string) =>
                 runPoolTurn(prompt, model, {
                   images: poolImages,
                   turbo,
+                  pmMode: poolPmMode,
                   readOnly: prepared.readOnly,
                   goal: Boolean(prefsNow.goal && !prepared.readOnly && !prepared.useSandbox),
                   ...(prefsNow.autoCommit && !prepared.readOnly && !prepared.useSandbox

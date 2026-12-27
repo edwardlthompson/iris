@@ -34,7 +34,15 @@ describe("feed-tab & feed-row (S87-16)", () => {
     const store = memStorage();
     saveFeedMute({ actors: ["noisy"], kinds: [] }, store);
     const mute = loadFeedMute(store);
-    const ev = { hash: "h2", seq: 2, ts: 2, actor: "noisy", actorKind: "bot", kind: "bot.turn_end", summary: "spam" };
+    const ev = {
+      hash: "h2",
+      seq: 2,
+      ts: 2,
+      actor: "noisy",
+      actorKind: "bot",
+      kind: "bot.turn_end",
+      summary: "spam",
+    };
     expect(isRowMuted(ev, mute)).toBe(true);
     expect(feedTabHtml({ items: [ev], mute, showMuted: false })).toContain("No activity yet");
     expect(feedTabHtml({ items: [ev], mute, showMuted: true })).toContain("spam");
@@ -43,8 +51,24 @@ describe("feed-tab & feed-row (S87-16)", () => {
   it("renders newest first and exposes the cursor paging button", () => {
     const html = feedTabHtml({
       items: [
-        { hash: "h1", seq: 1, ts: 1000, actor: "a", actorKind: "system", kind: "routine.ran", summary: "older" },
-        { hash: "h2", seq: 2, ts: 2000, actor: "b", actorKind: "bot", kind: "bot.turn_end", summary: "newer" },
+        {
+          hash: "h1",
+          seq: 1,
+          ts: 1000,
+          actor: "a",
+          actorKind: "system",
+          kind: "routine.ran",
+          summary: "older",
+        },
+        {
+          hash: "h2",
+          seq: 2,
+          ts: 2000,
+          actor: "b",
+          actorKind: "bot",
+          kind: "bot.turn_end",
+          summary: "newer",
+        },
       ],
       nextCursor: "1000:1",
     });

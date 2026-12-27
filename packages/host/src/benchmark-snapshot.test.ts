@@ -27,7 +27,14 @@ describe("readLadderSnapshot gives the apps the snapshot the host reads for rout
     const file = join(dir, "ladder-snapshot.json");
     writeFileSync(
       file,
-      JSON.stringify({ version: 3, savedAt: 1798164666032, dataDate: "2026-12-24", byCategory: {}, charts: {}, aaCoding: [] }),
+      JSON.stringify({
+        version: 3,
+        savedAt: 1798164666032,
+        dataDate: "2026-12-24",
+        byCategory: {},
+        charts: {},
+        aaCoding: [],
+      }),
     );
     process.env.IRIS_LADDER_SNAPSHOT = file;
     expect(readLadderSnapshot()).toMatchObject({ savedAt: 1798164666032, dataDate: "2026-12-24" });

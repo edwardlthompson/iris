@@ -51,6 +51,7 @@ import { sentAsStep } from "./sent-as.js";
 import { botSteps, botStepLabel, claudeAliasOf, type BotStep } from "./bot-steps.js";
 import type { BotActivityItem } from "./bot-run-types.js";
 import { recordCostEntry } from "./cost-ledger.js";
+import { inferBotArchetype } from "./bot-router.js";
 import { recordPromptFailure } from "./prompt-failure-log.js";
 import { appendVerifiedCitations } from "./bot-citations.js";
 import { resolveBotProfileTools } from "./bot-profiles.js";
@@ -74,8 +75,25 @@ const CHAT_TURN_CAP_MS = 240_000;
 const CHAT_CAP_REASON = `The reply took longer than ${CHAT_TURN_CAP_MS / 1000} seconds, so Iris stopped it.`;
 const NO_TOKEN_MS = 20_000;
 const CHAT_HISTORY_MESSAGES = 500;
-const CHAT_TOOL_STEPS = 8;
+const CHAT_TOOL_STEPS = 16;
 
+const OPENUI_BOT_NOTE =
+  "[Interactive OpenUI Replies (opt-in)]\n" +
+  "Always include a concise Markdown answer. When showing structured comparisons, charts, metrics, checklists, or interactive forms, ALSO append a fenced ```openui block starting with `root = Card(...)` using ONLY these positional signatures:\n" +
+  "- Card(title?: string, children?: any[])\n" +
+  '- Text(content: string, tone?: "body" | "muted" | "heading" | "warn")\n' +
+  "- Table(columns: string[], rows: string[][])\n" +
+  "- BarChart(title?: string, labels: string[], values: number[])\n" +
+  "- TaskList(items: {label: string, done: boolean}[])\n" +
+  '- Button(label: string, verb: "approve"|"deny"|"run_routine"|"save_ledger"|"raise_cap"|"open_thread", targetId?: string)\n' +
+  '- Form(title: string, submitLabel: string, verb: string, fields: {name: string, label: string, type?: "text"|"number"|"date"|"checkbox"}[])\n' +
+  "- CodeBlock(code: string, language?: string)\n" +
+  'Example:\n```openui\nroot = Card("Summary", [chart, notes])\nchart = BarChart("Monthly", ["Jan", "Feb"], [12, 19])\nnotes = Text("Up 58% MoM", "body")\n```';
+
+const PM_BOT_NOTE =
+  "[Project Manager Mode (orchestrator)]\n" +
+  "You have the 6 delegation ledger tools (`ledger_list`, `ledger_audit`, `ledger_save`, `delegate_run`, `delegate_now`, `review_worker`). " +
+  'Handle simple one-off tasks directly. Only create persistent ledger rows (`status: "proposed"` with disabled routines, max 5 workers) when the owner wants an ongoing/recurring employee; never try to mark a row active yourself.';
 export const NO_REPO_REASON =
   "This repo bot has no repo yet. Choose its repo in Iris first. Iris does not pick one from the host's folder.";
 
@@ -224,13 +242,9 @@ async function runBotTurnOnce(
         disabledTiers,
       })
     : null;
-  let promptText = botPrompt(
-    bot,
-    coding ? coding.sentText : opts.text,
-    opts.askedBy,
-    readRepos,
-    botLevel === "turbo",
-  );
+  // Only repo bots receive coding prompt-shaping (`## Done when` / `## Checks`); chat bots keep the user's own words.
+  const sentPrompt = coding && bot.mode !== "chat" ? coding.sentText : opts.text;
+  let promptText = botPrompt(bot, sentPrompt, opts.askedBy, readRepos, botLevel === "turbo");
   if (!opts.askedBy && !process.env.VITEST) {
     if (!opts.scheduled && !opts.temporary) {
       try {
@@ -250,6 +264,14 @@ async function runBotTurnOnce(
     if (kbBlock) {
       promptText = `${kbBlock}\n\n[Current Request]\n${promptText}`;
     }
+  }
+  const isPmBot =
+    bot.isOrchestrator === true || inferBotArchetype(bot.systemPrompt || "") === "orchestrator";
+  if (isPmBot) {
+    promptText = `${PM_BOT_NOTE}\n\n${promptText}`;
+  }
+  if (bot.openui === true) {
+    promptText = `${OPENUI_BOT_NOTE}\n\n${promptText}`;
   }
   if (opts.files?.length) {
     const fileBlock = opts.files
@@ -285,8 +307,10 @@ async function runBotTurnOnce(
     for (const line of coding.stageLines?.length ? coding.stageLines : [coding.note]) {
       activity.push({ kind: "note", text: line, at: turnStart });
     }
-    const sent = sentAsStep(coding, turnStart);
-    if (sent) activity.push(sent);
+    if (bot.mode !== "chat") {
+      const sent = sentAsStep(coding, turnStart);
+      if (sent) activity.push(sent);
+    }
   }
   const route = botRouteTier({
     named,
@@ -471,11 +495,12 @@ async function runBotTurnOnce(
         // The prompt has the persona, the profile, the memory and the recent thread around the user's text. The
         // zero-tool check read their words ("write", "update", "create") as the request, so a plain answer from a
         // bot with tools was rejected as work claimed without tools. The chat also kept all of it on every turn.
-        historyPrompt: coding ? coding.sentText : opts.text,
+        historyPrompt: sentPrompt,
         botMemoryId: bot.id,
         noThreadReplay: opts.scheduled === true,
         holdForApproval: opts.holdForApproval,
         botTools,
+        pmMode: isPmBot,
         images: opts.images,
         onModelCall: () => {
           modelCalls += 1;

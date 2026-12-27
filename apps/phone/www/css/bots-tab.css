@@ -1,8 +1,21 @@
 /* 4th tab: Bots & Schedules (Grok Tasks + Cursor sidebar layout, theme-aware) */
 body.bots-only footer #composerPanel,
 body.bots-only footer #presenceBar,
-body.bots-only #paneSplit {
+body.bots-only #paneSplit,
+body.feed-only footer #composerPanel,
+body.feed-only footer #presenceBar,
+body.feed-only #paneSplit {
   display: none !important;
+}
+
+#feedView.active {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  background: var(--bg, #0e101a);
 }
 
 .botsBadge {
@@ -2365,4 +2378,192 @@ body.bots-only #paneSplit {
   font-size: 11px;
   opacity: 0.7;
 }
+
+/* OpenUI rich islands inside bot replies (S87-19) */
+.openuiSlot {
+  margin: 8px 0;
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+.openuiCard {
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.16));
+  border-radius: 12px;
+  padding: 12px;
+  background: rgba(15, 23, 42, 0.45);
+  display: grid;
+  gap: 10px;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.openuiCardTitle {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.openuiText {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.openuiTone-muted {
+  opacity: 0.74;
+}
+
+.openuiTone-heading {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.openuiTone-warn {
+  color: #fbbf24;
+}
+
+.openuiChart {
+  margin: 0;
+  padding: 8px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.openuiChartTitle {
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.openuiChartSvg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 190px;
+}
+
+.openuiTableWrap {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.openuiTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.openuiTable th,
+.openuiTable td {
+  text-align: left;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.12));
+}
+
+.openuiTasks {
+  margin: 0;
+  padding-left: 4px;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.openuiTasks li.done {
+  opacity: 0.72;
+  text-decoration: line-through;
+}
+
+.openuiForm {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.14));
+}
+
+.openuiFormTitle {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.openuiField {
+  display: grid;
+  gap: 3px;
+  font-size: 12px;
+}
+
+.openuiField input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.18));
+  background: rgba(0, 0, 0, 0.25);
+  color: inherit;
+}
+
+.openuiCheck {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 12px;
+}
+
+.openuiCode {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.35);
+  overflow-x: auto;
+  font-size: 12px;
+}
+
+.openuiNotice {
+  font-size: 12px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(245, 158, 11, 0.5);
+  background: rgba(245, 158, 11, 0.12);
+  color: #fde68a;
+}
+
+#chatPmModeBtn.on {
+  border-color: var(--accent, #2ea8ff);
+  background: rgba(46, 168, 255, 0.16);
+  color: var(--text, #eef2ff);
+}
+
+/* Inline one-tap export pills beneath charts, tables, and OpenUI replies */
+.botMediaExport {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border, rgba(255, 255, 255, 0.1));
+}
+
+.botMediaExpLbl {
+  font-size: 11px;
+  opacity: 0.72;
+  margin-right: 2px;
+}
+
+.botMediaExpBtn {
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.2));
+  background: rgba(46, 168, 255, 0.1);
+  color: var(--text, #eef2ff);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.botMediaExpBtn:active {
+  background: rgba(46, 168, 255, 0.24);
+}
+
 

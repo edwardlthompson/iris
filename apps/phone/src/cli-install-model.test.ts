@@ -105,7 +105,9 @@ describe("a tool with no installer for this computer", () => {
 
   it("has no command to copy on Windows, and the note says where to get it", () => {
     expect(commandFor(fx, "win32")).toBeNull();
-    expect(noInstallerNote(fx, "win32")).toBe("fx has no Windows installer. Install it from fx.sh.");
+    expect(noInstallerNote(fx, "win32")).toBe(
+      "fx has no Windows installer. Install it from fx.sh.",
+    );
   });
 
   it("keeps the command and no note on macOS and Linux", () => {

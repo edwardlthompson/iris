@@ -77,7 +77,8 @@ export const OPENUI_COMPONENT_SPECS = [
   {
     name: "Form",
     description: "Validated input form submitting a verb action.",
-    signature: "Form(title: string, submitLabel: string, verb: string, fields: { name: string, label: string, type?: string }[])",
+    signature:
+      "Form(title: string, submitLabel: string, verb: string, fields: { name: string, label: string, type?: string }[])",
     props: z.object({
       title: z.string(),
       submitLabel: z.string(),

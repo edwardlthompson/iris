@@ -11,20 +11,32 @@ describe("pullStatusOf reads Ollama's answer for a build's tag", () => {
 
   it("a sharded repo is not pullable, whichever wording Hugging Face uses", () => {
     expect(
-      pullStatusOf(400, '{"error":"This repository only contains sharded GGUF files. Ollama does not yet support pulling sharded GGUF"}'),
+      pullStatusOf(
+        400,
+        '{"error":"This repository only contains sharded GGUF files. Ollama does not yet support pulling sharded GGUF"}',
+      ),
     ).toBe("sharded");
-    expect(pullStatusOf(400, '{"error":"This tag is a sharded GGUF. Ollama does not yet support pulling sharded GGUF via"}')).toBe(
-      "sharded",
-    );
+    expect(
+      pullStatusOf(
+        400,
+        '{"error":"This tag is a sharded GGUF. Ollama does not yet support pulling sharded GGUF via"}',
+      ),
+    ).toBe("sharded");
   });
 
   it("a quant Ollama does not know, or a tag the repo lacks, is no Ollama tag", () => {
     expect(
-      pullStatusOf(400, '{"error":"The specified tag is not a valid quantization scheme. Please use another tag or \\"latest\\""}'),
+      pullStatusOf(
+        400,
+        '{"error":"The specified tag is not a valid quantization scheme. Please use another tag or \\"latest\\""}',
+      ),
     ).toBe("no-tag");
-    expect(pullStatusOf(400, '{"error":"The specified tag is not available in the repository. Please use another tag or \\"latest\\""}')).toBe(
-      "no-tag",
-    );
+    expect(
+      pullStatusOf(
+        400,
+        '{"error":"The specified tag is not available in the repository. Please use another tag or \\"latest\\""}',
+      ),
+    ).toBe("no-tag");
   });
 
   it("any other answer is unknown, and an unknown build is never treated as pullable", () => {
@@ -36,17 +48,25 @@ describe("pullStatusOf reads Ollama's answer for a build's tag", () => {
 });
 
 describe("ollamaPullStatus asks the endpoint and reads the answer", () => {
-  const fakeFetch = (status: number, body = "") => async (url: string, init: { headers: Record<string, string> }) => {
-    fakeFetch.calls.push({ url, accept: init.headers.Accept });
-    return { status, text: async () => body };
-  };
+  const fakeFetch =
+    (status: number, body = "") =>
+    async (url: string, init: { headers: Record<string, string> }) => {
+      fakeFetch.calls.push({ url, accept: init.headers.Accept });
+      return { status, text: async () => body };
+    };
   fakeFetch.calls = [] as { url: string; accept: string }[];
 
   it("asks the manifest endpoint for the repo and tag, and returns ollama for a 200", async () => {
     fakeFetch.calls = [];
-    const status = await ollamaPullStatus("bartowski/Llama-3.2-3B-Instruct-GGUF", "IQ4_XS", fakeFetch(200));
+    const status = await ollamaPullStatus(
+      "bartowski/Llama-3.2-3B-Instruct-GGUF",
+      "IQ4_XS",
+      fakeFetch(200),
+    );
     expect(status).toBe("ollama");
-    expect(fakeFetch.calls[0].url).toBe("https://huggingface.co/v2/bartowski/Llama-3.2-3B-Instruct-GGUF/manifests/IQ4_XS");
+    expect(fakeFetch.calls[0].url).toBe(
+      "https://huggingface.co/v2/bartowski/Llama-3.2-3B-Instruct-GGUF/manifests/IQ4_XS",
+    );
     expect(fakeFetch.calls[0].accept).toContain("manifest");
   });
 

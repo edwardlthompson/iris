@@ -14,7 +14,12 @@ export type FeedActionDeps = {
   runRoutineNow: (routineId: string) => Promise<void> | void;
   retryModel: (actor: string, feedItemId: string) => Promise<void> | void;
   openThread: (actor: string, feedItemId: string) => void;
-  routeTurn: (turn: { feedItemId: string; actor: string; text: string; target: "repo-bot" | "bot" }) => Promise<void> | void;
+  routeTurn: (turn: {
+    feedItemId: string;
+    actor: string;
+    text: string;
+    target: "repo-bot" | "bot";
+  }) => Promise<void> | void;
 };
 
 export type FeedCommentResult =

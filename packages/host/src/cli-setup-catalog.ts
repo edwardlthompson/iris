@@ -4,14 +4,7 @@
  * The onboarding only ever runs these fixed entries. It never runs text sent from a phone.
  */
 export type CliToolId =
-  | "cursor"
-  | "antigravity"
-  | "grok"
-  | "gemini"
-  | "kiro"
-  | "fx"
-  | "copilot"
-  | "pi";
+  "cursor" | "antigravity" | "grok" | "gemini" | "kiro" | "fx" | "copilot" | "pi";
 
 /** How the onboarding finds out whether the person is signed in. */
 export type SignInCheck =
@@ -217,8 +210,7 @@ export const CLI_CATALOG: readonly CliCatalogEntry[] = [
     install: {
       windows:
         "npm install -g --ignore-scripts @earendil-works/pi-coding-agent; npm install -g pi-acp@0.0.36",
-      unix:
-        "npm install -g --ignore-scripts @earendil-works/pi-coding-agent && npm install -g pi-acp@0.0.36",
+      unix: "npm install -g --ignore-scripts @earendil-works/pi-coding-agent && npm install -g pi-acp@0.0.36",
     },
     installSource: "the npm registry (Pi and the pi-acp adapter)",
     versionArgs: null,

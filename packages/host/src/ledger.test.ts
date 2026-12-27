@@ -73,7 +73,9 @@ describe("ledger schema and atomic store (S87-03)", () => {
     expect(LedgerRowSchema.safeParse({ ...validRow(), status: "bogus" }).success).toBe(false);
     expect(LedgerRowSchema.safeParse({ ...validRow(), approval: "yolo" }).success).toBe(false);
     expect(LedgerRowSchema.safeParse({ ...validRow(), notify: "spam" }).success).toBe(false);
-    expect(LedgerRowSchema.safeParse({ ...validRow(), allowedToolKinds: ["rm_rf"] }).success).toBe(false);
+    expect(LedgerRowSchema.safeParse({ ...validRow(), allowedToolKinds: ["rm_rf"] }).success).toBe(
+      false,
+    );
   });
 
   it("refuses a 401-char brief and accepts a 400-char brief", () => {

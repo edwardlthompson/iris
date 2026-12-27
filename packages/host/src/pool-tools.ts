@@ -486,13 +486,20 @@ export async function execLedgerTool(
   }
   if (name === "ledger_audit") {
     return JSON.stringify(
-      runLedgerAudit({ rows: listLedgerRows(), routines: listRoutines(), schedules: listSchedules() }),
+      runLedgerAudit({
+        rows: listLedgerRows(),
+        routines: listRoutines(),
+        schedules: listSchedules(),
+      }),
       null,
       2,
     );
   }
   if (name === "ledger_save") {
-    const raw = (args.row && typeof args.row === "object" ? args.row : args) as Record<string, unknown>;
+    const raw = (args.row && typeof args.row === "object" ? args.row : args) as Record<
+      string,
+      unknown
+    >;
     const parsed = LedgerRowSchema.safeParse({
       ...raw,
       id: typeof raw.id === "string" && raw.id ? raw.id : newLedgerId(),
@@ -519,7 +526,8 @@ export async function execLedgerTool(
   if (name === "delegate_run") {
     const assigneeBotId = String(args.assigneeBotId ?? "").trim();
     const worker = bots.find((b) => b.id === assigneeBotId);
-    if (!worker) return JSON.stringify({ ok: false, error: `Unknown worker bot "${assigneeBotId}".` });
+    if (!worker)
+      return JSON.stringify({ ok: false, error: `Unknown worker bot "${assigneeBotId}".` });
     const id = newLedgerId();
     const parsed = LedgerRowSchema.safeParse({
       id,
@@ -564,19 +572,25 @@ export async function execLedgerTool(
     if (!lookup.ok) return JSON.stringify({ ok: false, error: lookup.reason });
     budget.left -= 1;
     const message = String(args.message ?? "").trim();
-    const answer = ctx.askPeer ? await ctx.askPeer(lookup.bot, message) : `Queued for ${lookup.bot.name}`;
+    const answer = ctx.askPeer
+      ? await ctx.askPeer(lookup.bot, message)
+      : `Queued for ${lookup.bot.name}`;
     return JSON.stringify({ ok: true, botId: lookup.bot.id, answer, budgetLeft: budget.left });
   }
   if (name === "review_worker") {
     const ledgerId = String(args.ledgerId ?? "").trim();
     const row = listLedgerRows().find((r) => r.id === ledgerId);
     if (!row) return JSON.stringify({ ok: false, error: `Unknown ledger row "${ledgerId}".` });
-    const routine = row.routineId ? listRoutines().find((rt) => rt.id === row.routineId) : undefined;
+    const routine = row.routineId
+      ? listRoutines().find((rt) => rt.id === row.routineId)
+      : undefined;
     const last = routine?.runs[routine.runs.length - 1];
     if (!last || last.outcome === "ran") {
       return JSON.stringify({ ok: true, status: "skipped_passing", tokensSpent: 0 });
     }
-    const review = ctx.reviewRun ? await ctx.reviewRun(ledgerId, last.detail) : `Failed run: ${last.detail}`;
+    const review = ctx.reviewRun
+      ? await ctx.reviewRun(ledgerId, last.detail)
+      : `Failed run: ${last.detail}`;
     return JSON.stringify({ ok: true, status: "reviewed_failure", review });
   }
   return "Unknown tool.";

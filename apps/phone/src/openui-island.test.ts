@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { createOpenUIIsland, parseOpenUITree, renderHtmlDocumentThroughIsland } from "../www/openui-island.js";
+import {
+  createOpenUIIsland,
+  parseOpenUITree,
+  renderHtmlDocumentThroughIsland,
+} from "../www/openui-island.js";
 
 function makeContainer() {
   return { innerHTML: "" };

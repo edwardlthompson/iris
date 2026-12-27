@@ -22,7 +22,10 @@ const queues = new Map<string, Promise<unknown>>();
 function serialized<T>(file: string, task: () => Promise<T>): Promise<T> {
   const previous = queues.get(file) ?? Promise.resolve();
   const run = previous.then(task, task);
-  queues.set(file, run.catch(() => undefined));
+  queues.set(
+    file,
+    run.catch(() => undefined),
+  );
   return run;
 }
 
@@ -36,9 +39,15 @@ function backupOf(file: string): string {
  * single damaged file cannot make every paired phone fail at once (the list held the only record of each token).
  */
 async function readDevices(file: string): Promise<DeviceRecord[]> {
-  const list = readStateFile<DeviceRecord[] | null>(file, null, (text) => jsonArray<DeviceRecord>(text));
+  const list = readStateFile<DeviceRecord[] | null>(file, null, (text) =>
+    jsonArray<DeviceRecord>(text),
+  );
   if (list) return list;
-  return readStateFile<DeviceRecord[] | null>(backupOf(file), null, (text) => jsonArray<DeviceRecord>(text)) ?? [];
+  return (
+    readStateFile<DeviceRecord[] | null>(backupOf(file), null, (text) =>
+      jsonArray<DeviceRecord>(text),
+    ) ?? []
+  );
 }
 
 /** Moves a finished temporary file over its target. Windows can refuse while another program has the file open, so it tries again. */

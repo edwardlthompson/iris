@@ -61,7 +61,8 @@ function wavClip(ms: number): Response {
   const samples = Math.round((rate * ms) / 1000);
   const bytes = new Uint8Array(44 + samples * 2);
   const view = new DataView(bytes.buffer);
-  const put = (at: number, text: string) => [...text].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
+  const put = (at: number, text: string) =>
+    [...text].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
   put(0, "RIFF");
   view.setUint32(4, 36 + samples * 2, true);
   put(8, "WAVE");
@@ -87,7 +88,9 @@ function clip(speedIgnored = false): Response {
   return {
     ok: true,
     status: 200,
-    headers: { get: (name: string) => (speedIgnored && name === "x-speech-speed-ignored" ? "true" : null) },
+    headers: {
+      get: (name: string) => (speedIgnored && name === "x-speech-speed-ignored" ? "true" : null),
+    },
     blob: async () => new Blob(["wav"]),
   } as unknown as Response;
 }
@@ -230,7 +233,10 @@ describe("Keep up with text on the neural voice", () => {
     expect(requests.length).toBe(3);
     // The prefetched piece plays at the rate its turn calls for: its 1 s clip fitted to its keep-up time, which is the first
     // piece's share of the line's display time. It is not the rate it had when it was asked for.
-    expect(plays[1]?.rate).toBeCloseTo(fitRate(1000, pieceDisplayMs(speechPieces(long(1)), KEEP_UP_CPS)[0]), 2);
+    expect(plays[1]?.rate).toBeCloseTo(
+      fitRate(1000, pieceDisplayMs(speechPieces(long(1)), KEEP_UP_CPS)[0]),
+      2,
+    );
   });
 
   it("drops a line it asked for ahead when the queue is cleared, so it never plays", async () => {

@@ -20,17 +20,13 @@ export async function saveBotDocument(
   opts = {},
 ) {
   const filename = exportFileName(rawName);
-  const nativeSave = win.Capacitor?.Plugins?.IrisLink?.saveDocument;
-  if (typeof nativeSave === "function") {
-    const res = await nativeSave({ filename, mime, base64 });
-    return res?.saved ? "saved" : "cancelled";
-  }
   const isTauri = Boolean(
     win.__TAURI__ ||
       win.__TAURI_INTERNALS__ ||
       win.location?.hostname === "tauri.localhost" ||
       win.location?.protocol === "tauri:",
   );
+  // Check Tauri BEFORE Capacitor IrisLink: desktop shims IrisLink.saveDocument as a reject stub.
   if (isTauri && typeof win.__TAURI_INTERNALS__?.invoke === "function") {
     const status = await win.__TAURI_INTERNALS__.invoke("save_file_dialog", { filename, base64 });
     return status === "cancelled" ? "cancelled" : "saved";
@@ -38,6 +34,11 @@ export async function saveBotDocument(
   if (isTauri && typeof opts.onHostSave === "function") {
     opts.onHostSave({ filename, mime, base64 });
     return "saved";
+  }
+  const nativeSave = win.Capacitor?.Plugins?.IrisLink?.saveDocument;
+  if (typeof nativeSave === "function") {
+    const res = await nativeSave({ filename, mime, base64 });
+    return res?.saved ? "saved" : "cancelled";
   }
   const bytes = Uint8Array.from(win.atob(base64), (c) => c.charCodeAt(0));
   if (typeof win.showSaveFilePicker === "function") {

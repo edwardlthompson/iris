@@ -34,10 +34,10 @@ class FeedbackCopyUiTest {
         composeTestRule.onNodeWithText("Choose an action").performScrollTo().performClick()
         composeTestRule.onNodeWithText("Report a bug").performClick()
         composeTestRule.onNodeWithTag("feedback-panel").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("feedback-description").performTextInput("repro steps")
-        composeTestRule.onNodeWithTag("feedback-copy").performClick()
+        composeTestRule.onNodeWithTag("feedback-description").performScrollTo().performTextInput("repro steps")
+        composeTestRule.onNodeWithTag("feedback-copy").performScrollTo().performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("feedback-copied").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("feedback-copied").performScrollTo().assertIsDisplayed()
         val context = ApplicationProvider.getApplicationContext<Context>()
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         val clip = cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()

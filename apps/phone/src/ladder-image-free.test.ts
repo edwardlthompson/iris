@@ -44,18 +44,25 @@ describe("local image dots sit in the middle, not on the left edge", () => {
       .map((c, i) => ({ cost: c.cost, left: chart.points[i]!.left, band: c.band }))
       .filter((h) => h.band !== "Free")
       .sort((a, z) => a.cost - z.cost);
-    for (let i = 1; i < hosted.length; i++) expect(hosted[i]!.left).toBeGreaterThanOrEqual(hosted[i - 1]!.left);
+    for (let i = 1; i < hosted.length; i++)
+      expect(hosted[i]!.left).toBeGreaterThanOrEqual(hosted[i - 1]!.left);
   });
 });
 
 describe("legend bands", () => {
   it("a text list with no local models keeps its three price bands", () => {
     const cards = [{ band: "Savings" }, { band: "Expensive" }];
-    expect(side.legendBandsFor(cards, false).map((b) => b.name)).toEqual(["Expensive", "Balanced", "Savings"]);
+    expect(side.legendBandsFor(cards, false).map((b) => b.name)).toEqual([
+      "Expensive",
+      "Balanced",
+      "Savings",
+    ]);
   });
 
   it("a local-only image list shows only the Free band", () => {
-    expect(side.legendBandsFor(imageLadderCards("image_local"), true).map((b) => b.name)).toEqual(["Free"]);
+    expect(side.legendBandsFor(imageLadderCards("image_local"), true).map((b) => b.name)).toEqual([
+      "Free",
+    ]);
   });
 
   it("a mixed image list shows its price bands and Free", () => {
@@ -75,7 +82,11 @@ describe("side list", () => {
       { name: "e", score: 30, band: "Savings" },
       { name: "f", score: 20, band: "Savings" },
     ];
-    const groups = side.topPerBand(cards, [{ name: "Expensive" }, { name: "Balanced" }, { name: "Savings" }], 4);
+    const groups = side.topPerBand(
+      cards,
+      [{ name: "Expensive" }, { name: "Balanced" }, { name: "Savings" }],
+      4,
+    );
     expect(groups.map((g) => g.band.name)).toEqual(["Expensive", "Savings"]);
     expect(groups[1]!.picks.map((p) => p.c.name)).toEqual(["b", "d", "e", "f"]);
     expect(groups[1]!.picks.map((p) => p.idx)).toEqual([1, 3, 4, 5]);

@@ -62,7 +62,9 @@ describe("pickSingleGguf chooses the one model file for a build", () => {
 
 describe("the Modelfile and download URL", () => {
   it("writes FROM with the file's path, in forward slashes", () => {
-    expect(importModelfile("C:\\Users\\me\\.iris\\model-imports\\x.gguf")).toBe("FROM C:/Users/me/.iris/model-imports/x.gguf\n");
+    expect(importModelfile("C:\\Users\\me\\.iris\\model-imports\\x.gguf")).toBe(
+      "FROM C:/Users/me/.iris/model-imports/x.gguf\n",
+    );
   });
 
   it("refuses a path with a line break or a quote, which could add Modelfile lines", () => {
@@ -71,10 +73,14 @@ describe("the Modelfile and download URL", () => {
   });
 
   it("builds the Hugging Face resolve URL with each path segment encoded", () => {
-    expect(resolveUrl("meta-models/Muse-Glimmer-1.5-30B-GGUF", "Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf")).toBe(
+    expect(
+      resolveUrl("meta-models/Muse-Glimmer-1.5-30B-GGUF", "Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf"),
+    ).toBe(
       "https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-GGUF/resolve/main/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf",
     );
-    expect(resolveUrl("a/b", "sub dir/x y.gguf")).toBe("https://huggingface.co/a/b/resolve/main/sub%20dir/x%20y.gguf");
+    expect(resolveUrl("a/b", "sub dir/x y.gguf")).toBe(
+      "https://huggingface.co/a/b/resolve/main/sub%20dir/x%20y.gguf",
+    );
   });
 });
 
@@ -97,7 +103,9 @@ describe("listRepoFiles reads the repository's file tree", () => {
   });
 
   it("refuses a malformed repository name and reports a failed listing", async () => {
-    await expect(listRepoFiles("not a repo", (async () => new Response("")) as unknown as typeof fetch)).rejects.toThrow();
+    await expect(
+      listRepoFiles("not a repo", (async () => new Response("")) as unknown as typeof fetch),
+    ).rejects.toThrow();
     const missing = (async () => new Response("", { status: 404 })) as unknown as typeof fetch;
     await expect(listRepoFiles("org/Gone", missing)).rejects.toThrow(/404/);
   });
@@ -114,7 +122,11 @@ describe("downloadFile writes the body to disk and reports progress", () => {
 
   it("saves the bytes and reports how many arrived", async () => {
     const body = new Uint8Array(3000).fill(7);
-    const fake = (async () => new Response(body, { status: 200, headers: { "content-length": "3000" } })) as unknown as typeof fetch;
+    const fake = (async () =>
+      new Response(body, {
+        status: 200,
+        headers: { "content-length": "3000" },
+      })) as unknown as typeof fetch;
     const seen: number[] = [];
     const dest = join(dir, "model.gguf");
     await downloadFile("https://huggingface.co/x/y/resolve/main/m.gguf", dest, {

@@ -46,9 +46,15 @@ describe("feed-visibility & trust marks (S87-13)", () => {
     expect(trustMarkForActor("owner")).toBe("[owner]");
     expect(trustMarkForActor("system")).toBe("[system]");
 
-    expect(formatTrustedFeedLine(ev({ actor: "browser", actorKind: "web" }))).toContain("browser [web]");
-    expect(formatTrustedFeedLine(ev({ actor: "scout", actorKind: "bot" }))).toContain("scout [bot]");
+    expect(formatTrustedFeedLine(ev({ actor: "browser", actorKind: "web" }))).toContain(
+      "browser [web]",
+    );
+    expect(formatTrustedFeedLine(ev({ actor: "scout", actorKind: "bot" }))).toContain(
+      "scout [bot]",
+    );
     expect(formatTrustedFeedLine(ev({ actor: "ed", actorKind: "owner" }))).toContain("ed [owner]");
-    expect(formatTrustedFeedLine(ev({ actor: "cron", actorKind: "system" }))).toContain("cron [system]");
+    expect(formatTrustedFeedLine(ev({ actor: "cron", actorKind: "system" }))).toContain(
+      "cron [system]",
+    );
   });
 });

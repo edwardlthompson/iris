@@ -10,6 +10,7 @@ import { legChangeMessage, legChangeNote } from "./leg-disconnect-model.js";
 import { loadQueue, saveQueue } from "./queue-store.js";
 import { createProofReceiptStore } from "./proof-receipt.js";
 import { bindFeedTab } from "./feed-tab.js";
+import { dispatchOpenUIAction } from "./openui-actions.js";
 import { createVoiceEngines } from "./voice-engines-controller.js";
 import { deliverVoiceReply } from "./voice-reply-route.js";
 import {
@@ -815,6 +816,19 @@ const botsTab = createBotsTab(document.getElementById("botsView"), {
       },
     });
   },
+  onQuickExport: (bot, entry, format, svg, title) => {
+    const label = format === "xlsx" ? "Excel" : format.toUpperCase();
+    ws?.send(
+      JSON.stringify({
+        type: "export_reply",
+        format,
+        title: title || bot.name || "Iris Export",
+        content: String(entry?.text || ""),
+        ...(svg ? { svg } : {}),
+      }),
+    );
+    setStatusMsg(`Exporting ${label}…`);
+  },
   onSearchThreads: () => openThreadSearch(),
   // A document chip asks the host for the file's bytes; the reply opens the save dialog (see document_data below).
   onSaveDocument: ({ botId, id }) => ws?.send(JSON.stringify({ type: "document_get", botId, id })),
@@ -875,6 +889,23 @@ const botsTab = createBotsTab(document.getElementById("botsView"), {
     setStatusMsg("Running routine…");
   },
   onLedgerList: () => ws?.send(JSON.stringify({ type: "ledger_list" })),
+  onLedgerAction: (action, id) => {
+    if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "ledger_action", action, id }));
+  },
+  onOpenUIAction: (verb, payload) => {
+    const res = dispatchOpenUIAction(verb, payload, {
+      send: (m) => {
+        if (m.type === "bot_thread") {
+          setMode("bots");
+          botsTab.selectBot(m.id);
+          return;
+        }
+        const out = m.type === "approval_reply" ? { type: "approval", id: m.id, decision: m.decision } : m;
+        if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(out));
+      },
+    });
+    if (!res.ok) setStatusMsg(res.reason, true);
+  },
   onNotice: (text, err) => setStatusMsg(text, err),
   onMcpInspect: () => ws?.send(JSON.stringify({ type: "mcp_tools_inspect" })),
   // The routing tiers a bot form shows are the coding chat's own list, so a switch in either place is one switch.
@@ -1728,6 +1759,43 @@ function toggleChatCondensed() {
   }
 }
 
+let pmModeSetting = (() => {
+  try {
+    const saved = localStorage.getItem("iris.pmMode");
+    if (saved === "on" || saved === "1") return "on";
+    if (saved === "off" || saved === "0") return "off";
+    return "auto";
+  } catch {
+    return "auto";
+  }
+})();
+
+function paintPmModeBtn() {
+  const btn = document.getElementById("chatPmModeBtn");
+  if (!btn) return;
+  const label = pmModeSetting === "on" ? "On" : pmModeSetting === "off" ? "Off" : "Auto";
+  btn.textContent = `PM: ${label}`;
+  btn.classList.toggle("on", pmModeSetting === "on");
+  btn.setAttribute("aria-pressed", pmModeSetting === "on" ? "true" : "false");
+}
+
+function togglePmMode() {
+  pmModeSetting = pmModeSetting === "auto" ? "on" : pmModeSetting === "on" ? "off" : "auto";
+  try {
+    localStorage.setItem("iris.pmMode", pmModeSetting);
+  } catch {
+    /* ignore */
+  }
+  paintPmModeBtn();
+  const note =
+    pmModeSetting === "auto"
+      ? "PM: Auto — Stage 1 enables PM for complex or cross-app prompts."
+      : pmModeSetting === "on"
+        ? "PM: On — Project Manager tools enabled for every coding prompt."
+        : "PM: Off — direct coding chat only.";
+  setStatusMsg(note);
+}
+
 const chatModes = createChatModes({
   btnEl: document.getElementById("planModeBtn"),
   barEl: document.getElementById("planBar"),
@@ -1832,6 +1900,7 @@ showAppLockGate();
     leg: activeLeg,
     mode: activeMode,
     planMode: usePlan,
+    pmMode: pmModeSetting,
     skills: activeCodingSkills,
     // Cloud mode locks the prompt to a cloud path on the host, with the daily cap when one is set (BUILD_PLAN #29, #30).
     ...cloudPromptFields(cloudMode, loadCloudDailyCap(localStorage)),
@@ -2531,6 +2600,9 @@ function bindSocket(socket) {
       paintQueue();
       // Cloud mode: this turn may have spent cloud money, so ask for today's total again (the near-cap notice reads it).
       if (cloudMode === "cloud") ws?.send(JSON.stringify({ type: "budget_get" }));
+      if (document.getElementById("feedView")?.classList.contains("active") && ws?.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: "feed_page" }));
+      }
       // After Stop, keep the latch until a chat poll shows the host idle, so a busy flap cannot
       // bounce the card or flush the kept queue into the still-draining cancelled turn.
       if (wasStopped) {
@@ -2701,6 +2773,24 @@ showAppLockGate();
       botsTab.setSchedules(cachedSchedules);
     } else if (msg.type === "routines_list") {
       botsTab.setRoutines(Array.isArray(msg.routines) ? msg.routines : []);
+    } else if (msg.type === "ledger_result") {
+      botsTab.setLedger(Array.isArray(msg.rows) ? msg.rows : [], msg.audit ?? null);
+      if (msg.error) setStatusMsg(msg.error, true);
+    } else if (msg.type === "feed_page_result") {
+      ensureFeedTab()?.setPage(msg, Boolean(msg.append));
+    } else if (msg.type === "feed_open_thread") {
+      const targetBot = cachedBots.find((b) => b.id === msg.actor || b.name === msg.actor);
+      if (targetBot) {
+        setMode("bots");
+        botsTab.selectBot(targetBot.id);
+      } else {
+        setMode("chat");
+      }
+    } else if (msg.type === "feed_action_result") {
+      if (!msg.ok && msg.error) setStatusMsg(msg.error, true);
+    } else if (msg.type === "feed_comment_result") {
+      if (!msg.ok && msg.error) setStatusMsg(msg.error, true);
+      else setStatusMsg("Comment sent.");
     } else if (msg.type === "ladder_snapshot") {
       deliverLiveLadderSnapshot(msg.snapshot ?? null);
     } else if (msg.type === "bot_ladder") {
@@ -4017,8 +4107,35 @@ showAppLockGate();
       });
     } else if (msg.type === "export_reply_result") {
       if (msg.ok && msg.dataBase64) {
-        triggerBase64Download(msg.fileName || "iris-export", msg.mime, msg.dataBase64);
-        setStatusMsg(`Exported ${msg.fileName}`);
+        const fname = msg.fileName || "iris-export";
+        const isTauri = Boolean(
+          window.__TAURI__ ||
+            window.__TAURI_INTERNALS__ ||
+            window.location?.hostname === "tauri.localhost" ||
+            window.location?.protocol === "tauri:",
+        );
+        saveBotDocument(
+          { filename: fname, mime: msg.mime, base64: msg.dataBase64 },
+          globalThis,
+          {
+            onHostSave: ({ filename, base64 }) => {
+              ws?.send(JSON.stringify({ type: "document_save_desktop", filename, base64 }));
+            },
+          },
+        )
+          .then((status) =>
+            setStatusMsg(
+              status === "cancelled" ? "Export cancelled." : `Saved ${fname}`,
+            ),
+          )
+          .catch((err) => {
+            if (isTauri) {
+              setStatusMsg(`Save failed: ${err?.message || err}`, true);
+              return;
+            }
+            triggerBase64Download(fname, msg.mime, msg.dataBase64);
+            setStatusMsg(`Exported ${fname}`);
+          });
       } else {
         setStatusMsg(msg.error || "Export failed", true);
       }
@@ -4582,16 +4699,19 @@ function openAudioTab() {
 
 /** The Feed tab is built on first open (S87-16). */
 let feedTab = null;
-function openFeedTab() {
+function ensureFeedTab() {
   const root = document.getElementById("feedView");
-  if (!root) return;
+  if (!root) return null;
   feedTab ??= bindFeedTab({
     root,
     send: (m) => {
       if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m));
     },
   });
-  feedTab.open();
+  return feedTab;
+}
+function openFeedTab() {
+  ensureFeedTab()?.open();
 }
 
 bindShell({
@@ -5158,6 +5278,11 @@ const chatCondensedBtn = document.getElementById("chatCondensedBtn");
 if (chatCondensedBtn) {
   chatCondensedBtn.textContent = `Condensed: ${chatCondensed ? "On" : "Off"}`;
   chatCondensedBtn.addEventListener("click", toggleChatCondensed);
+}
+const chatPmModeBtn = document.getElementById("chatPmModeBtn");
+if (chatPmModeBtn) {
+  paintPmModeBtn();
+  chatPmModeBtn.addEventListener("click", togglePmMode);
 }
 
 promptEl?.addEventListener("keydown", (ev) => {
