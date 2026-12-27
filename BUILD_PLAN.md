@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 2 · LOCAL 2 · CLOUD 0 · AUTO 0 · HUMAN 1 · ADB 2 · **5 open**
+**Remaining:** AGENT 1 · LOCAL 1 · CLOUD 0 · AUTO 0 · HUMAN 1 · ADB 2 · **4 open**
 <!-- /remaining-tally -->
 
 **Sprint state:** [`docs/STATE.md`](docs/STATE.md) · **Decisions:** [`docs/DECISIONS.md`](docs/DECISIONS.md) · **Finished work:** [COMPLETED_TASKS.md](COMPLETED_TASKS.md) · **Product index:** [docs/PRODUCT_WORK_ORDER.md](docs/PRODUCT_WORK_ORDER.md)
@@ -65,7 +65,7 @@ Bot parity plan: [docs/specs/bot-parity-plan.md](docs/specs/bot-parity-plan.md).
 - ✅ [AGENT][LOCAL] **S91-04** Harden exhaustion/cooldown fallback & automatic recovery back to top source (fix non-frontier `picked` metadata in `route-prompt.ts` and test token exhaustion, time-hold cooldown, and hold-expiry recovery) — depends: S91-03 · scope: packages/host/src/route-prompt.ts, packages/host/src/route-source-order.test.ts
 - ✅ [AGENT][LOCAL] **S91-05** Add `Source order` (`Ladder`) sort option to bottom usage dials and usage sheet following the user's source ladder — depends: S91-04 · scope: apps/phone/www/list-sort.js, apps/phone/www/tools-ui.js, apps/phone/www/boot.js, apps/phone/src/list-sort.test.ts
 - ✅ [AGENT][LOCAL] **S91-06** Mobile portrait tab titles as emojis (`💻` Code, `📁` Files, `🤖` Bots, `🖼️` Media, `🎵` Audio, `🔔` Feed) with `aria-label`/`title` preserved and text kept in landscape/desktop — depends: S91-05 · scope: apps/phone/www/index.html, apps/phone/www/css/remote-a.css, apps/phone/src/shell-chrome.test.ts
-- 🔲 [AGENT][LOCAL] **S91-07** Tests, Prettier/typecheck/lint, bump `UI 379`, commit, rebuild & install Desktop + connected Android, `WD-1` check, and live browser smoke (desktop + 360px portrait) — scope: apps/phone/www/app-version.js, apps/phone/www/sw.js
+- ✅ [AGENT][LOCAL] **S91-07** Tests, Prettier/typecheck/lint, bump `UI 379`, commit, rebuild & install Desktop + connected Android, `WD-1` check, and live browser smoke (desktop + 360px portrait) — scope: apps/phone/www/app-version.js, apps/phone/www/sw.js
 <!-- local-agent-lane:end -->
 
 ### Cloud agent (Cursor Cloud)
