@@ -186,7 +186,7 @@ import {
 import { rungFailoverOrder } from "./ladder-plan.js";
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   PHONE_APPROVAL_TIMEOUT_MS,

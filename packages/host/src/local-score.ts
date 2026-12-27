@@ -2,9 +2,10 @@
  * Recency-aware local model scoring, cache, and manual override (S93-03 / brief S92-03).
  * Pattern adapted from Andyyyy64/whichllm (MIT, commit 540ce02af614418a17daf2ea0637fd2702c5e1ce; see NOTICE).
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { irisHome } from "./iris-home.js";
+import { jsonObject, readStateFile } from "./state-file.js";
 
 const DAY_MS = 86_400_000;
 const HALF_LIFE_DAYS = 180;
@@ -50,15 +51,12 @@ export function computeLocalScore(input: {
   return clampScore(input.baseScore * decay);
 }
 
-/** Reads the cached local model score table from disk. Returns `{}` if missing or invalid. */
+/** Reads the cached local model score table via `readStateFile` (R-02 fail-closed on corrupt files). */
 export function readLocalScoreCache(filePath?: string): LocalScoreMap {
-  const path = scoreCachePath(filePath);
-  if (!existsSync(path)) return {};
-  try {
-    const raw = JSON.parse(readFileSync(path, "utf8")) as unknown;
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  return readStateFile<LocalScoreMap>(scoreCachePath(filePath), {}, (text) => {
+    const raw = jsonObject(text);
     const out: LocalScoreMap = {};
-    for (const [id, entry] of Object.entries(raw as Record<string, unknown>)) {
+    for (const [id, entry] of Object.entries(raw)) {
       if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
       const e = entry as Record<string, unknown>;
       if (typeof e.score !== "number" || !Number.isFinite(e.score)) continue;
@@ -74,9 +72,7 @@ export function readLocalScoreCache(filePath?: string): LocalScoreMap {
       };
     }
     return out;
-  } catch {
-    return {};
-  }
+  });
 }
 
 /** Atomically writes the cached local model score table to disk. */

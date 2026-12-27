@@ -2,7 +2,7 @@
  * Multi-engine supervision state machine and GPU monitor read (S93-04 / brief S92-04).
  * Pattern adapted from benji0383/LLM-Manager (MIT, commit a536608d4c1564c03c3cf524dd7db07fac6acc70; see NOTICE).
  */
-import { probeHardware } from "./image-hardware.js";
+import { defaultRunner, probeHardware } from "./image-hardware.js";
 import type { createLlamacppSupervisor } from "./llamacpp-server.js";
 
 export type EngineState = "stopped" | "loading" | "ready" | "failed";
@@ -37,7 +37,7 @@ export type MultiEngineSupervisorOpts = {
 };
 
 async function defaultReadGpu(): Promise<GpuMonitorReading> {
-  const hw = await probeHardware();
+  const hw = await probeHardware({ run: defaultRunner });
   const totalMb = hw.gpu?.vramTotalMb ?? null;
   const freeMb = hw.gpu?.vramFreeMb ?? null;
   const usedMb = totalMb !== null && freeMb !== null ? Math.max(0, totalMb - freeMb) : null;

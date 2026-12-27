@@ -16,7 +16,8 @@ describe("adaptation licence gate (S93-01 / brief S92-01)", () => {
         .split("|")
         .slice(1, -1)
         .map((c) => c.trim());
-      const [repo, , , , verdict] = cols;
+      const repo = cols[0] ?? "";
+      const verdict = cols[4] ?? "";
       expect(verdict.length, repo).toBeGreaterThan(0);
       if (verdict === "`copy`" || verdict === "`adapt`") {
         const bareRepo = repo.replaceAll("`", "");
