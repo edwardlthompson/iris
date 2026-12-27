@@ -248,6 +248,7 @@ import { DEFAULT_APPROVAL, parseApprovalLevel } from "./approval-model.js";
 import { cleanDisabledTiers } from "./routing-tiers-model.js";
 import {
   DEFAULT_SOURCE_ORDER,
+  LEG_ORDER_AUTO_KEY,
   LEG_ORDER_KEY,
   cleanSourceOrder,
 } from "./routing-source-order-model.js";
@@ -1179,6 +1180,17 @@ let legOrder = (() => {
     return [...DEFAULT_SOURCE_ORDER];
   }
 })();
+/** True when Iris picks sources automatically; false when manual legOrder is active (S91-03). */
+let legOrderAuto = (() => {
+  try {
+    const raw = localStorage.getItem(LEG_ORDER_AUTO_KEY);
+    if (raw === "1") return true;
+    if (raw === "0") return false;
+  } catch {
+    /* ignore storage errors */
+  }
+  return legOrder.join() === DEFAULT_SOURCE_ORDER.join();
+})();
 botsTab.setTiers(disabledTiers);
 let lastAutoModel = null;
 let activeChatId = null;
@@ -1426,6 +1438,13 @@ function applyShared(prefs) {
     legOrder = cleanSourceOrder(prefs.legOrder);
     localStorage.setItem(LEG_ORDER_KEY, JSON.stringify(legOrder));
   }
+  if (typeof prefs.legOrderAuto === "boolean") {
+    legOrderAuto = prefs.legOrderAuto;
+    localStorage.setItem(LEG_ORDER_AUTO_KEY, legOrderAuto ? "1" : "0");
+  } else if (Array.isArray(prefs.legOrder)) {
+    legOrderAuto = legOrder.join() === DEFAULT_SOURCE_ORDER.join();
+  }
+  refreshUsage();
   syncChips();
 showAppLockGate();
   botsTab.setTiers(disabledTiers);
@@ -1452,6 +1471,10 @@ function pushLegOrder() {
   if (ws?.readyState === 1) ws.send(JSON.stringify({ type: "prefs", legOrder }));
 }
 
+function pushLegOrderAuto() {
+  if (ws?.readyState === 1) ws.send(JSON.stringify({ type: "prefs", legOrderAuto }));
+}
+
 function activeModelId() {
   return isManual(preset)
     ? pickedModel
@@ -1460,10 +1483,15 @@ function activeModelId() {
 
 function syncChips() {}
 
+function activeSourceOrder() {
+  return legOrderAuto ? DEFAULT_SOURCE_ORDER : legOrder;
+}
+
 function openUsageMetersSheet() {
   usageSheetOpen = true;
   showUsageSheet(usage, {
     statusError: usageStatusError,
+    sourceOrder: activeSourceOrder(),
     onLeaderboard: () => openCostsSheet("leaderboard"),
     onRefresh: () => {
       ws?.send(JSON.stringify({ type: "status" }));
@@ -1481,6 +1509,7 @@ function refreshUsage() {
   renderUsageBar(usageBar, usage, {
     paired: isPaired,
     statusError: usageStatusError,
+    sourceOrder: activeSourceOrder(),
     onOpen: () => openUsageMetersSheet(),
   });
   // Auto-repaint the usage sheet when fresh status arrives and it is still open
@@ -1488,6 +1517,7 @@ function refreshUsage() {
     if (document.querySelector("#sheet.open .uSheetCard, #sheet.open [data-usage-refresh]")) {
       showUsageSheet(usage, {
         statusError: usageStatusError,
+        sourceOrder: activeSourceOrder(),
         onLeaderboard: () => openCostsSheet("leaderboard"),
         onRefresh: () => ws?.send(JSON.stringify({ type: "status" })),
       });
@@ -4493,11 +4523,20 @@ function openPresetPicker() {
   showPresetSheet(preset, {
     disabledTiers,
     legOrder,
+    legOrderAuto,
+    legs,
     models,
+    onOrderAuto: (active) => {
+      legOrderAuto = Boolean(active);
+      localStorage.setItem(LEG_ORDER_AUTO_KEY, legOrderAuto ? "1" : "0");
+      pushLegOrderAuto();
+      refreshUsage();
+    },
     onOrder: (next) => {
       legOrder = cleanSourceOrder(next);
       localStorage.setItem(LEG_ORDER_KEY, JSON.stringify(legOrder));
       pushLegOrder();
+      refreshUsage();
     },
     onTiers: (off) => {
       disabledTiers = cleanDisabledTiers(off);

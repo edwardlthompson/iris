@@ -88,11 +88,18 @@ describe("UI prefs", () => {
     expect((await readPrefs(file)).legOrder).toBeUndefined();
     expect(parseLegOrder((await readPrefs(file)).legOrder)).toEqual([...DEFAULT_SOURCE_ORDER]);
 
-    await savePrefs({ approval: "auto", legOrder: ["vendor:anthropic", "pool"] }, file);
+    await savePrefs(
+      { approval: "auto", legOrder: ["vendor:anthropic", "pool"], legOrderAuto: false },
+      file,
+    );
+    expect((await readPrefs(file)).legOrderAuto).toBe(false);
+    await savePrefs({ legOrderAuto: true }, file);
+    expect((await readPrefs(file)).legOrderAuto).toBe(true);
     await resetLegOrder(file);
     const after = await readPrefs(file);
     expect(after.approval).toBe("auto");
     expect(after.legOrder).toBeUndefined();
+    expect(after.legOrderAuto).toBe(true);
   });
 
   it("refuses to overwrite an unreadable ui-prefs.json when saving or resetting legOrder (S90-02)", async () => {

@@ -16,6 +16,7 @@ const AA_ROWS = [
   { name: "OpenAI: GPT-5.3-Codex", cost: 14, score: 53 },
   { name: "Google: Gemini 4 Neon", cost: 15, score: 54 },
   { name: "Google: Gemini 4 Carbon", cost: 20, score: 52.9 },
+  { name: "Google: Gemini 4 Hydrogen", cost: 7.5, score: 46.2 },
   { name: "Google: Gemini 3.8 Flash", cost: 3.75, score: 15.5 },
   { name: "OpenAI: gpt-oss-120b", cost: 0.6, score: 14.4 },
   { name: "SpaceXSI: Grok 4.7", cost: 6, score: 27.3 },
@@ -66,6 +67,8 @@ const EXPECTED_TIER: Record<string, LadderModel["level"]> = {
   "ag:claude": "expensive", // was balanced: it runs Claude Sonnet 5.5, named only by its picker label
   "ag:gemini-4-neon": "expensive",
   "ag:gemini-4-carbon": "expensive",
+  "ag:gemini-4-hydrogen": "expensive",
+  "ag:gemini-helium": "balanced", // not listed on AA yet; unpriced non-flash name falls into balanced
   "ag:gpt-oss-120b": "savings",
   "ag:flash": "balanced", // was savings: it runs Gemini 3.8 Flash at AA $3.75
   "grok-4.7:low": "expensive",

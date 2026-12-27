@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { clearCreditHolds, creditHolds, holdUntil } from "./credit-memory.js";
 import { routeNote, sourceRouteReason } from "./route-note.js";
 import { routePrompt, type QuotaInput } from "./route-prompt.js";
 import { sourceOf } from "./route-source.js";
@@ -77,6 +78,45 @@ describe("routePrompt source order (S90-03)", () => {
     expect(sourceOf(res.pick)).toBe("leg:claude");
     expect(res.skippedSources).toEqual(["vendor:google"]);
     expect(res.note).toContain("vendor:google exhausted, next leg:claude");
+  });
+
+  it("falls down on token exhaustion or time hold and immediately recovers once quota/time returns (S91-04)", () => {
+    const order = ["vendor:google", "leg:claude", "pool", "leg:ollama"];
+    const baseNow = 1_700_000_000_000;
+    clearCreditHolds();
+    try {
+      // 1. Time hold puts vendor:google on cooldown -> falls down to leg:claude.
+      holdUntil("pool:venice/gemini-2.5-flash-lite", baseNow + 60_000, "quota reset in 1m");
+      const held = routePrompt({
+        text: "Fix a typo in README.md",
+        preset: "savings",
+        disabledTiers: ["balanced", "expensive"],
+        sourceOrder: order,
+        quota: { ...QUOTA, creditsOut: creditHolds(baseNow) },
+        aaLadders: AA,
+      });
+      expect(sourceOf(held.pick)).toBe("leg:claude");
+      expect(held.skippedSources).toEqual(["vendor:google"]);
+      expect(held.note).toContain("vendor:google exhausted, next leg:claude");
+
+      // 2. Once time passes hold.until, creditHolds drops the hold -> top source recovers immediately.
+      const recovered = routePrompt({
+        text: "Fix a typo in README.md",
+        preset: "savings",
+        disabledTiers: ["balanced", "expensive"],
+        sourceOrder: order,
+        quota: { ...QUOTA, creditsOut: creditHolds(baseNow + 60_001) },
+        aaLadders: AA,
+      });
+      expect(sourceOf(recovered.pick)).toBe("vendor:google");
+      expect(recovered.skippedSources).toBeUndefined();
+
+      // 3. Report the chosen model's own label and AA score even when it sits off the Pareto frontier.
+      expect(recovered.stageLines?.[0]).toContain(recovered.pick.label);
+      expect(recovered.note).toContain("(32%)");
+    } finally {
+      clearCreditHolds();
+    }
   });
 });
 

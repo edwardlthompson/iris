@@ -242,6 +242,7 @@ import {
 } from "./skill-loader.js";
 import { ensureStarterSkills } from "./starter-skills.js";
 import { parseLegOrder, readPrefs, savePrefs } from "./prefs.js";
+import { DEFAULT_SOURCE_ORDER } from "./route-source.js";
 import { handleRulesMessage } from "./control-rules.js";
 import { handleToolQueryMessage } from "./control-tools.js";
 import { handleCodeExtraMessage } from "./control-code-extras.js";
@@ -779,6 +780,7 @@ type InMsg =
       approval?: string;
       disabledTiers?: string[];
       legOrder?: string[];
+      legOrderAuto?: boolean;
       goal?: boolean;
       autoCommit?: boolean;
       fast?: boolean;
@@ -1868,6 +1870,7 @@ export function createControlHandler(deps: ControlDeps) {
             approval: msg.approval,
             disabledTiers: msg.disabledTiers,
             legOrder: msg.legOrder,
+            legOrderAuto: msg.legOrderAuto,
             goal: msg.goal,
             autoCommit: msg.autoCommit,
             fast: msg.fast,
@@ -4431,7 +4434,14 @@ export function createControlHandler(deps: ControlDeps) {
       const repoChanges = await changesFor(lockedRepo().path).catch(() => []);
       // Tiers the user switched off in the Routing menu: no pick, fallback or mid-run escalation lands on one.
       const disabledTiers = parseDisabledTiers(prefsNow.disabledTiers);
-      const sourceOrder = prefsNow.legOrder?.length ? parseLegOrder(prefsNow.legOrder) : undefined;
+      const hasCustomSavedOrder = Boolean(
+        prefsNow.legOrder?.length &&
+        parseLegOrder(prefsNow.legOrder).join() !== DEFAULT_SOURCE_ORDER.join(),
+      );
+      const useManualOrder =
+        prefsNow.legOrderAuto === false ||
+        (prefsNow.legOrderAuto === undefined && hasCustomSavedOrder);
+      const sourceOrder = useManualOrder ? parseLegOrder(prefsNow.legOrder) : undefined;
       const localRoute = routePrompt({
         disabledTiers,
         ...(sourceOrder ? { sourceOrder } : {}),

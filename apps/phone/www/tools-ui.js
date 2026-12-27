@@ -5,14 +5,16 @@ import { manualModels } from "./model-picker.js";
 import { cleanDisabledTiers, tierChecklist, toggleTier } from "./routing-tiers-model.js";
 import {
   DEFAULT_SOURCE_ORDER,
+  LEG_ORDER_AUTO_KEY,
   LEG_ORDER_KEY,
   cleanSourceOrder,
   firstChoicesHtml,
-  moveSource,
-  reorderSourceDrop,
+  moveVisibleSource,
+  reorderVisibleSourceDrop,
   setSourceOrderDragging,
   sourceLabel,
   sourceOrderListHtml,
+  visibleSourceOrder,
 } from "./routing-source-order-model.js";
 import { closeSheet, openSheet } from "./shell.js";
 import { staleLabel, staleTooltip } from "./usage-stale.js";
@@ -837,12 +839,43 @@ function saveLegOrderLocal(next) {
   }
 }
 
+function saveLegOrderAutoLocal(active) {
+  try {
+    globalThis.localStorage?.setItem(LEG_ORDER_AUTO_KEY, active ? "1" : "0");
+  } catch {
+    /* private/full storage: in-memory flag still works for this session */
+  }
+}
+
 export function showPresetSheet(
   current,
-  { onPick, disabledTiers = [], onTiers, legOrder, models = [], onOrder } = {},
+  {
+    onPick,
+    disabledTiers = [],
+    onTiers,
+    legOrder,
+    legOrderAuto,
+    legs = [],
+    models = [],
+    onOrder,
+    onOrderAuto,
+  } = {},
 ) {
   let off = cleanDisabledTiers(disabledTiers);
   let order = cleanSourceOrder(legOrder ?? loadSavedLegOrder());
+  let autoOrder =
+    typeof legOrderAuto === "boolean"
+      ? legOrderAuto
+      : (() => {
+          try {
+            const raw = globalThis.localStorage?.getItem(LEG_ORDER_AUTO_KEY);
+            if (raw === "1") return true;
+            if (raw === "0") return false;
+          } catch {
+            /* ignore storage read errors */
+          }
+          return order.join() === DEFAULT_SOURCE_ORDER.join();
+        })();
   let hasSavedOrder = Boolean(legOrder?.length);
   if (!hasSavedOrder) {
     try {
@@ -851,56 +884,91 @@ export function showPresetSheet(
       hasSavedOrder = false;
     }
   }
+  const activeMode = current === "manual" ? "manual" : "auto";
+  const SPENDING_MODES = PRESETS.filter((p) => p.id === "auto" || p.id === "manual");
   let lastLiveMsg = "";
   let pendingFocus = null;
   const paint = () => {
-    const modes = PRESETS.map((p) => {
-      const cur = p.id === current ? " cur" : "";
-      return `<button type="button" class="opt${cur}" data-preset="${p.id}"><span class="lbl">${p.label}<span class="sub">${p.hint}</span></span></button>`;
-    }).join("");
     const tiers = tierChecklist(off)
       .map((t) => {
         const note = t.last ? `${t.hint} · keep at least one on` : t.hint;
-        return `<button type="button" class="opt tierOpt${t.on ? " cur" : ""}" role="checkbox" aria-checked="${t.on}" data-tier="${t.id}"${t.last ? " aria-disabled=\"true\"" : ""}><span class="lbl">${t.on ? "☑" : "☐"} ${t.label}<span class="sub">${t.on ? note : `${t.hint} · off, Auto skips it`}</span></span></button>`;
+        return `<button type="button" class="opt tierOpt${t.on ? " cur" : ""}" role="checkbox" aria-checked="${t.on}" data-tier="${t.id}"${t.last ? ' aria-disabled="true"' : ""}><span class="lbl">${t.on ? "☑" : "☐"} ${t.label}<span class="sub">${t.on ? note : `${t.hint} · off, Auto skips it`}</span></span></button>`;
       })
       .join("");
+    const spendingModes = SPENDING_MODES.map((p) => {
+      const cur = p.id === activeMode ? " cur" : "";
+      const btn = `<button type="button" class="opt${cur}" data-preset="${p.id}"><span class="lbl">${p.label}<span class="sub">${p.hint}</span></span></button>`;
+      if (p.id !== "auto") return btn;
+      const tierNote =
+        activeMode === "manual"
+          ? `<p class="hint" style="margin:2px 0 6px">Applies when Spending is set to Auto.</p>`
+          : "";
+      return (
+        `${btn}` +
+        `<div class="tierUnderAuto" style="margin:4px 0 10px 12px;padding-left:10px;border-left:2px solid var(--line,#3c3c3c)${activeMode === "manual" ? ";opacity:.6" : ""}">` +
+        `<h4 style="margin:4px 0 6px">Tiers Auto may use</h4>${tierNote}${tiers}</div>`
+      );
+    }).join("");
     const liveHtml = `<div id="srcOrderLive" role="status" aria-live="polite" aria-atomic="true" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)">${esc(lastLiveMsg)}</div>`;
     const orderHtml =
-      `<h4>Source order</h4>${liveHtml}${sourceOrderListHtml(order, { models, hasSavedPrefs: hasSavedOrder })}` +
-      `<h4>First choice per tier</h4>${firstChoicesHtml(order, off, models)}`;
-    openSheet(
-      `<h3>Routing</h3>${modes}<h4>Tiers Auto may use</h4>${tiers}${orderHtml}${closeButtonHtml()}`,
-    );
+      `<h4>Source order</h4>${liveHtml}` +
+      `${sourceOrderListHtml(order, { models, hasSavedPrefs: hasSavedOrder, legs, autoOrder, includeAutoToggle: true })}` +
+      `<h4>First choice per tier</h4>${firstChoicesHtml(order, off, models, { autoOrder })}`;
+    openSheet(`<h3>Routing</h3><h4>Spending</h4>${spendingModes}${orderHtml}${closeButtonHtml()}`);
     const sheet = document.getElementById("sheet");
     if (!sheet) return;
     if (pendingFocus) {
-      const sel = pendingFocus.reset
-        ? `[data-src-reset="1"]`
-        : `[data-src-move="${pendingFocus.id}"][data-src-dir="${pendingFocus.dir}"]:not([disabled]), [data-src-move="${pendingFocus.id}"]:not([disabled])`;
+      const sel = pendingFocus.auto
+        ? "#srcOrderAuto"
+        : pendingFocus.reset
+          ? `[data-src-reset="1"]`
+          : `[data-src-move="${pendingFocus.id}"][data-src-dir="${pendingFocus.dir}"]:not([disabled]), [data-src-move="${pendingFocus.id}"]:not([disabled])`;
       sheet.querySelector?.(sel)?.focus?.();
       pendingFocus = null;
     }
+    if (sheet._irisChange) sheet.removeEventListener("change", sheet._irisChange);
+    const onChange = (ev) => {
+      const box = ev.target?.closest?.("[data-src-auto]");
+      if (!box) return;
+      autoOrder = Boolean(box.checked);
+      lastLiveMsg = autoOrder
+        ? "Source order set to Auto. Sources are locked."
+        : "Source order set to manual. You can reorder connected sources.";
+      pendingFocus = { auto: true };
+      saveLegOrderAutoLocal(autoOrder);
+      onOrderAuto?.(autoOrder);
+      sheet.removeEventListener("click", h);
+      sheet.removeEventListener("change", onChange);
+      paint();
+    };
+    sheet._irisChange = onChange;
+    sheet.addEventListener("change", onChange);
     if (sheet._irisPick) sheet.removeEventListener("click", sheet._irisPick);
     const h = (ev) => {
       if (ev.target.closest("[data-close]")) return;
+      if (ev.target.closest("[data-src-auto]")) return;
       const mv = ev.target.closest("[data-src-move]");
       if (mv) {
+        if (autoOrder) return;
         const id = mv.getAttribute("data-src-move");
         const delta = Number(mv.getAttribute("data-src-dir"));
-        const next = moveSource(order, id, delta);
+        const next = moveVisibleSource(order, id, delta, legs);
         if (next.join() === order.join()) return;
         order = next;
         hasSavedOrder = true;
-        const pos = order.indexOf(id) + 1;
-        lastLiveMsg = `Moved ${sourceLabel(id)} to position ${pos} of ${order.length}.`;
+        const vis = visibleSourceOrder(order, legs);
+        const pos = vis.indexOf(id) + 1;
+        lastLiveMsg = `Moved ${sourceLabel(id)} to position ${pos} of ${vis.length}.`;
         pendingFocus = { id, dir: delta };
         saveLegOrderLocal(order);
         onOrder?.(order);
         sheet.removeEventListener("click", h);
+        sheet.removeEventListener("change", onChange);
         paint();
         return;
       }
       if (ev.target.closest("[data-src-reset]")) {
+        if (autoOrder) return;
         order = [...DEFAULT_SOURCE_ORDER];
         hasSavedOrder = true;
         lastLiveMsg = "Source order reset to default.";
@@ -908,6 +976,7 @@ export function showPresetSheet(
         saveLegOrderLocal(order);
         onOrder?.(order);
         sheet.removeEventListener("click", h);
+        sheet.removeEventListener("change", onChange);
         paint();
         return;
       }
@@ -918,12 +987,14 @@ export function showPresetSheet(
         off = next;
         onTiers?.(off);
         sheet.removeEventListener("click", h);
+        sheet.removeEventListener("change", onChange);
         paint();
         return;
       }
       const row = ev.target.closest("[data-preset]");
       if (!row) return;
       sheet.removeEventListener("click", h);
+      sheet.removeEventListener("change", onChange);
       closeSheet();
       onPick?.(row.getAttribute("data-preset"));
     };
@@ -938,13 +1009,14 @@ export function showPresetSheet(
     }
     let draggedId = "";
     const onDragStart = (ev) => {
+      if (autoOrder) return;
       const row = ev.target?.closest?.("[data-src-row]");
       if (!row) return;
       draggedId = row.getAttribute("data-src-row") || "";
       setSourceOrderDragging(Boolean(draggedId));
     };
     const onDragOver = (ev) => {
-      if (draggedId && ev.target?.closest?.("[data-src-row]")) ev.preventDefault();
+      if (!autoOrder && draggedId && ev.target?.closest?.("[data-src-row]")) ev.preventDefault();
     };
     const onDrop = (ev) => {
       const targetRow = ev.target?.closest?.("[data-src-row]");
@@ -952,9 +1024,9 @@ export function showPresetSheet(
       const fromId = draggedId;
       draggedId = "";
       setSourceOrderDragging(false);
-      if (!fromId || !targetId || fromId === targetId) return;
+      if (autoOrder || !fromId || !targetId || fromId === targetId) return;
       ev.preventDefault();
-      const next = reorderSourceDrop(order, fromId, targetId);
+      const next = reorderVisibleSourceDrop(order, fromId, targetId);
       if (next.join() === order.join()) return;
       order = next;
       saveLegOrderLocal(order);
@@ -1113,7 +1185,11 @@ function appMark(key) {
   return `<span class="uMark" aria-hidden="true"><svg viewBox="0 0 24 24">${body}</svg></span>`;
 }
 
-export function renderUsageBar(el, usage, { onOpen, paired = false, statusError = "" } = {}) {
+export function renderUsageBar(
+  el,
+  usage,
+  { onOpen, paired = false, statusError = "", sourceOrder = DEFAULT_SOURCE_ORDER } = {},
+) {
   if (!el) return;
   const products = Array.isArray(usage?.products) ? usage.products : [];
   const groups = [];
@@ -1139,7 +1215,7 @@ export function renderUsageBar(el, usage, { onOpen, paired = false, statusError 
       return;
     }
     el.hidden = false;
-    lastBar = { el, usage, onOpen, paired, statusError };
+    lastBar = { el, usage, onOpen, paired, statusError, sourceOrder };
     const sub = statusError ? "Tap to retry" : "Syncing…";
     const tip = statusError ? `Usage meters unavailable (${statusError}). Tap to retry.` : "Syncing usage meters from host…";
     el.innerHTML = `<button type="button" class="uChip uFallback" data-usage-chip="sync" title="${esc(tip)}" aria-label="${esc(tip)}">${quotaRingSvg(null, null, true)}<span class="uMeta"><span class="uName">Usage</span><span class="uNums"><span class="uSep">${esc(sub)}</span></span></span></button>`;
@@ -1149,11 +1225,12 @@ export function renderUsageBar(el, usage, { onOpen, paired = false, statusError 
     return;
   }
   el.hidden = false;
-  lastBar = { el, usage, onOpen, paired, statusError };
+  lastBar = { el, usage, onOpen, paired, statusError, sourceOrder };
   const repOf = (g) => g.items.slice().sort((a, b) => (a.d7Left ?? 101) - (b.d7Left ?? 101))[0];
   const ordered = sortPrograms(groups, loadProgramSort(), {
     label: (g) => g.label,
     left: (g) => remainingPct(repOf(g)),
+    sourceOrder,
   });
   el.innerHTML = ordered
     .map((g) => {
@@ -1215,15 +1292,19 @@ function onProgramSortClick(ev) {
       onOpen: lastBar.onOpen,
       paired: lastBar.paired,
       statusError: lastBar.statusError,
+      sourceOrder: lastBar.sourceOrder,
     });
   }
-  if (lastUsageForSort) showUsageSheet(lastUsageForSort);
+  if (lastUsageForSort) showUsageSheet(lastUsageForSort, lastUsageOpts);
 }
+
+let lastUsageOpts = {};
 
 export function showUsageSheet(usage, opts = {}) {
   const products = usage?.products || [];
   // The usage sheet fills the window on every screen, like every other popup.
   lastUsageForSort = usage;
+  lastUsageOpts = opts;
   if (!products.length) {
     const msg = opts.statusError
       ? `Could not read usage meters (${esc(opts.statusError)}).`
@@ -1244,6 +1325,7 @@ export function showUsageSheet(usage, opts = {}) {
   const cards = sortPrograms(
     products.filter((p) => !p.hidden),
     mode,
+    { sourceOrder: opts.sourceOrder ?? lastBar?.sourceOrder ?? DEFAULT_SOURCE_ORDER },
   )
     .map((p) => {
       const has5 = p.h5Left != null && Number.isFinite(Number(p.h5Left));

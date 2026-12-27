@@ -36,6 +36,8 @@ export type UiPrefs = {
   disabledTiers?: string[] | undefined;
   /** Owner-configured routing source order (S90-02). Empty or omitted falls back to DEFAULT_SOURCE_ORDER. */
   legOrder?: string[] | undefined;
+  /** True when Iris picks sources automatically; false when the owner's manual legOrder applies (S91-03). */
+  legOrderAuto?: boolean | undefined;
   /** Keep going until the repo's check passes (goal mode, A-028). Off unless the owner turns it on. */
   goal?: boolean | undefined;
   /** Commit each file set a passing check covered (A-055). Off unless the owner turns it on. */
@@ -108,6 +110,7 @@ export async function savePrefs(patch: UiPrefs, file?: string): Promise<UiPrefs>
     if (cleaned.success && cleaned.data.length > 0) next.legOrder = cleaned.data;
     else delete next.legOrder;
   }
+  if (typeof patch.legOrderAuto === "boolean") next.legOrderAuto = patch.legOrderAuto;
   if (typeof patch.goal === "boolean") next.goal = patch.goal;
   if (typeof patch.autoCommit === "boolean") next.autoCommit = patch.autoCommit;
   if (typeof patch.fast === "boolean") next.fast = patch.fast;

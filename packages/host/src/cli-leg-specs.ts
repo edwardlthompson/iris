@@ -236,6 +236,8 @@ const ANTIGRAVITY_MODEL: Record<string, string> = {
   "Claude Sonnet 5.5": "claude-sonnet-5-5",
   "Gemini 4 Neon": "gemini-4-neon",
   "Gemini 4 Carbon": "gemini-4-carbon",
+  "Gemini 4 Hydrogen": "gemini-4-hydrogen",
+  "Gemini Helium": "gemini-helium",
   "Gemini 3.8 Flash": "gemini-3.8-flash",
   "GPT-OSS 120B": "gpt-oss-120b-medium",
 };

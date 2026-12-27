@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   loadProgramSort,
   normalizeProgramSort,
+  programSourceId,
   remainingPct,
   saveProgramSort,
   sortAlpha,
@@ -73,6 +74,23 @@ describe("sortPrograms", () => {
   it("treats an unknown mode as name order", () => {
     expect(normalizeProgramSort("bogus")).toBe("name");
     expect(names("bogus")).toEqual(names("name"));
+  });
+
+  it("sorts by the routing source ladder and puts unmapped programs last (S91-05)", () => {
+    const items = [
+      { name: "Cursor", program: "cursor", d7Left: 40 },
+      { name: "Actions", program: "actions", d7Left: null },
+      { name: "Antigravity", program: "antigravity-cli", d7Left: 75 },
+      { name: "Venice", program: "venice", d7Left: 50 },
+      { name: "Claude Code", program: "claude", d7Left: 10 },
+    ];
+    expect(programSourceId(items[2])).toBe("leg:antigravity");
+    expect(programSourceId(items[3])).toBe("pool");
+    expect(
+      sortPrograms(items, "source-order", {
+        sourceOrder: ["leg:antigravity", "pool", "leg:claude", "leg:cursor"],
+      }).map((p) => p.name),
+    ).toEqual(["Antigravity", "Venice", "Claude Code", "Cursor", "Actions"]);
   });
 });
 

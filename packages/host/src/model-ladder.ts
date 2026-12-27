@@ -104,6 +104,22 @@ const ROWS: Omit<LadderModel, "remainingPct" | "level" | "score">[] = [
     pickerLabel: "Gemini 4 Carbon",
   },
   {
+    id: "ag:gemini-4-hydrogen",
+    leg: "antigravity",
+    label: "Antigravity · Gemini 4 Hydrogen",
+    quota: "ag-gemini",
+    effort: "medium",
+    pickerLabel: "Gemini 4 Hydrogen",
+  },
+  {
+    id: "ag:gemini-helium",
+    leg: "antigravity",
+    label: "Antigravity · Gemini Helium",
+    quota: "ag-gemini",
+    effort: "medium",
+    pickerLabel: "Gemini Helium",
+  },
+  {
     id: "ag:gpt-oss-120b",
     leg: "antigravity",
     label: "Antigravity · GPT-OSS 120B",

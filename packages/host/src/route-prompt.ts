@@ -436,6 +436,17 @@ export function routePrompt(opts: {
         if (foundIdx >= 0) {
           index = foundIdx;
           picked = rungs[foundIdx]!;
+        } else {
+          // Chosen model qualified under the ceiling but sits off the Pareto frontier: report its own
+          // label and score instead of leaving the previous frontier rung's metadata on `picked` (S91-04).
+          const chosenScore = aaScoreOf(chosen, aaScores) ?? picked.score;
+          picked = {
+            ...picked,
+            label: chosen.label,
+            leg: chosen.leg,
+            score: chosenScore,
+            model: chosen,
+          };
         }
         const unheldAll = ladderInventory({ ...quota, creditsOut: {} });
         const fundedIds = new Set(qualifyingModels.map((m) => m.id));

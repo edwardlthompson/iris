@@ -12,7 +12,17 @@ function read(name: string): string {
 describe("@iris/phone shell chrome (remote absorb)", () => {
   it("ships Chat / Dual pane / Files and forbids Screen", () => {
     const html = read("index.html");
-    expect(html).toMatch(/id="tabChat"[^>]*>Code</);
+    expect(html).toMatch(
+      /id="tabChat"[^>]*aria-label="Code"[^>]*>.*<span class="tabText">Code<\/span>/,
+    );
+    expect(html).toMatch(/id="tabFiles"[^>]*aria-label="Files"[^>]*>.*📁.*Files/);
+    expect(html).toMatch(/id="tabBots"[^>]*aria-label="Bots"[^>]*>.*🤖.*Bots/);
+    expect(html).toMatch(/id="tabImages"[^>]*aria-label="Media"[^>]*>.*🖼️.*Media/);
+    expect(html).toMatch(/id="tabAudio"[^>]*aria-label="Audio"[^>]*>.*🎵.*Audio/);
+    expect(html).toMatch(/id="tabFeed"[^>]*aria-label="Feed"[^>]*>.*🔔.*Feed/);
+    const css = read("css/remote-a.css");
+    expect(css).toMatch(/@media \(orientation: portrait\) and \(max-width: 640px\)/);
+    expect(css).toMatch(/\.seg \.tabEmoji \{ display: none; \}/);
     expect(html).toMatch(/id="tabPane"/);
     expect(html).toMatch(/id="tabFiles"/);
     expect(html).not.toMatch(/tabScreen|screenView|id="liveBanner"/);

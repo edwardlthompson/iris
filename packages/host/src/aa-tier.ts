@@ -25,10 +25,11 @@ export function bandForOutputPrice(price: number): AaTier {
 }
 
 const NAME_TIER: ReadonlyArray<[RegExp, AaTier]> = [
-  [/flash|mini|nano|lite|haiku|3b|7b/i, "savings"],
+  // Word boundaries prevent substrings like "ge[mini]" from matching "mini".
+  [/\b(?:flash|mini|nano|lite|haiku|3b|7b)\b/i, "savings"],
   // Frontier-sounding names were Performance before the collapse, and Performance is now Balanced. "Pro" is too
   // generic to mean Expensive: DeepSeek V4 Pro is priced at $3.96.
-  [/opus|fable|ultra|pro|max|astra|terra/i, "balanced"],
+  [/\b(?:opus|fable|ultra|pro|max|astra|terra)\b/i, "balanced"],
 ];
 
 /** The AA row for a canonical key, from the snapshot the daily job keeps current. */

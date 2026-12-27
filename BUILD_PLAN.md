@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 1 · LOCAL 1 · CLOUD 0 · AUTO 0 · HUMAN 1 · ADB 2 · **4 open**
+**Remaining:** AGENT 2 · LOCAL 2 · CLOUD 0 · AUTO 0 · HUMAN 1 · ADB 2 · **5 open**
 <!-- /remaining-tally -->
 
 **Sprint state:** [`docs/STATE.md`](docs/STATE.md) · **Decisions:** [`docs/DECISIONS.md`](docs/DECISIONS.md) · **Finished work:** [COMPLETED_TASKS.md](COMPLETED_TASKS.md) · **Product index:** [docs/PRODUCT_WORK_ORDER.md](docs/PRODUCT_WORK_ORDER.md)
@@ -59,6 +59,13 @@ Bot parity plan: [docs/specs/bot-parity-plan.md](docs/specs/bot-parity-plan.md).
 - ✅ [AGENT][LOCAL] **S90-13** Empty, single-source and all-exhausted states — depends: S90-12 · scope: apps/phone/www/routing-source-order-model.js, apps/phone/www/tools-ui.js, apps/phone/www/ladder-plan-view.js
 - ✅ [AGENT][LOCAL] **S90-14** Accessibility pass on the order list — depends: S90-13 · scope: apps/phone/www/tools-ui.js, apps/phone/src/routing-order-menu.test.ts
 - ✅ [AGENT][LOCAL] **S90-15** Docs, CHANGELOG, version — depends: S90-14 · scope: docs/features/routing-source-order.md, README.md, CHANGELOG.md, apps/phone/www/app-version.js, apps/phone/www/sw.js
+- ✅ [AGENT][LOCAL] **S91-01** Hide unconnected legs in the Routing source sorting menu (keep saved `legOrder` intact for reconnects) — depends: S90-15 · scope: apps/phone/www/routing-source-order-model.js, apps/phone/www/tools-ui.js, apps/phone/www/boot.js, apps/phone/src/routing-order-menu.test.ts
+- ✅ [AGENT][LOCAL] **S91-02** Audit Antigravity/Anthropic model catalog & AA pricing for Helium, Hydrogen, Flash, GPT-OSS 120B, and Haiku; added live `agy models` entries `ag:gemini-helium` (unpriced, `balanced` after fixing `\b` word boundary in `aa-tier.ts` so `ge[mini]` no longer matches `mini`) and `ag:gemini-4-hydrogen` (AA `46.2`, `$7.50/M`, `expensive`). Noted `agy models` no longer lists `gpt-oss-120b` or `gemini-3.8-flash` — depends: S91-01 · scope: packages/host/src/model-ladder.ts, packages/host/src/cli-leg-specs.ts, packages/host/src/aa-tier.ts
+- ✅ [AGENT][LOCAL] **S91-03** Routing menu restructure: `Spending` heading, keep `Auto` + `Manual` only (remove static `Savings`/`Balanced`/`Expensive`), nest `Tiers Auto may use` under `Auto`, and add `Source order` `Auto` toggle (`legOrderAuto` in prefs/host/phone) that grays out and disables source sorting below when on — depends: S91-02 · scope: packages/host/src/prefs.ts, packages/host/src/control.ts, apps/phone/www/routing-source-order-model.js, apps/phone/www/tools-ui.js, apps/phone/www/boot.js, apps/phone/src/routing-menu.test.ts, apps/phone/src/shell-chrome.test.ts
+- ✅ [AGENT][LOCAL] **S91-04** Harden exhaustion/cooldown fallback & automatic recovery back to top source (fix non-frontier `picked` metadata in `route-prompt.ts` and test token exhaustion, time-hold cooldown, and hold-expiry recovery) — depends: S91-03 · scope: packages/host/src/route-prompt.ts, packages/host/src/route-source-order.test.ts
+- ✅ [AGENT][LOCAL] **S91-05** Add `Source order` (`Ladder`) sort option to bottom usage dials and usage sheet following the user's source ladder — depends: S91-04 · scope: apps/phone/www/list-sort.js, apps/phone/www/tools-ui.js, apps/phone/www/boot.js, apps/phone/src/list-sort.test.ts
+- ✅ [AGENT][LOCAL] **S91-06** Mobile portrait tab titles as emojis (`💻` Code, `📁` Files, `🤖` Bots, `🖼️` Media, `🎵` Audio, `🔔` Feed) with `aria-label`/`title` preserved and text kept in landscape/desktop — depends: S91-05 · scope: apps/phone/www/index.html, apps/phone/www/css/remote-a.css, apps/phone/src/shell-chrome.test.ts
+- 🔲 [AGENT][LOCAL] **S91-07** Tests, Prettier/typecheck/lint, bump `UI 379`, commit, rebuild & install Desktop + connected Android, `WD-1` check, and live browser smoke (desktop + 360px portrait) — scope: apps/phone/www/app-version.js, apps/phone/www/sw.js
 <!-- local-agent-lane:end -->
 
 ### Cloud agent (Cursor Cloud)

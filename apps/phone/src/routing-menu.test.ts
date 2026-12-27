@@ -7,14 +7,19 @@ const here = dirname(fileURLToPath(import.meta.url));
 const toolsUi = readFileSync(resolve(here, "../www/tools-ui.js"), "utf8");
 
 describe("Coding Setup routing menu", () => {
-  it("lists every routing method, not only Auto and Manual", () => {
-    const ids = [...toolsUi.matchAll(/\{ id: "(\w+)", label: "\w+", hint: /g)].map((m) => m[1]);
-    expect(ids).toEqual(["auto", "manual", "savings", "balanced", "expensive"]);
+  it("shows Spending with only Auto and Manual, nesting Tiers Auto may use under Auto (S91-03)", () => {
+    expect(toolsUi).toContain("<h4>Spending</h4>");
+    expect(toolsUi).toContain('PRESETS.filter((p) => p.id === "auto" || p.id === "manual")');
+    expect(toolsUi).toContain("Tiers Auto may use");
+    expect(toolsUi.indexOf('data-preset="${p.id}"')).toBeLessThan(
+      toolsUi.indexOf("Tiers Auto may use"),
+    );
+    expect(toolsUi).toContain("includeAutoToggle: true");
   });
 
-  it("paints the menu from the full preset list", () => {
-    expect(toolsUi).toContain("const modes = PRESETS.map((p) => {");
-    expect(toolsUi).not.toContain('filter((p) => p.id === "auto" || p.id === "manual")');
+  it("still recognizes legacy preset names in PRESETS for existing saved prefs", () => {
+    const ids = [...toolsUi.matchAll(/\{ id: "(\w+)", label: "\w+", hint: /g)].map((m) => m[1]);
+    expect(ids).toEqual(["auto", "manual", "savings", "balanced", "expensive"]);
   });
 });
 

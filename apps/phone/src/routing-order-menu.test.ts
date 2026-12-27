@@ -17,10 +17,12 @@ import {
   firstChoicesHtml,
   isSourceOrderDragging,
   moveSource,
+  moveVisibleSource,
   orderStateMessage,
   reorderSourceDrop,
   setSourceOrderDragging,
   sourceOrderListHtml,
+  visibleSourceOrder,
 } from "../www/routing-source-order-model.js";
 
 const www = join(dirname(fileURLToPath(import.meta.url)), "..", "www");
@@ -108,7 +110,7 @@ describe("Drag with repaint suppression (S90-09)", () => {
     setSourceOrderDragging(false);
     expect(isSourceOrderDragging()).toBe(false);
     expect(toolsUi).toContain("setSourceOrderDragging(Boolean(draggedId))");
-    expect(toolsUi).toContain("reorderSourceDrop(order, fromId, targetId)");
+    expect(toolsUi).toContain("reorderVisibleSourceDrop(order, fromId, targetId)");
     expect(
       reorderSourceDrop(["leg:claude", "vendor:google", "pool"], "pool", "leg:claude"),
     ).toEqual(["pool", "leg:claude", "vendor:google"]);
@@ -295,7 +297,78 @@ describe("Order list accessibility (S90-14)", () => {
     expect(toolsUi).toContain(
       'id="srcOrderLive" role="status" aria-live="polite" aria-atomic="true"',
     );
-    expect(toolsUi).toContain("Moved ${sourceLabel(id)} to position ${pos} of ${order.length}.");
+    expect(toolsUi).toContain("Moved ${sourceLabel(id)} to position ${pos} of ${vis.length}.");
     expect(toolsUi).toContain("sheet.querySelector?.(sel)?.focus?.()");
+  });
+});
+
+describe("Connected-only sorting & Auto source toggle (S91-01, S91-03)", () => {
+  it("hides unconnected legs without dropping them from saved legOrder when reordering visible rows", () => {
+    const legs = [
+      { id: "claude", connected: true, disconnected: false },
+      { id: "cursor", connected: false, disconnected: false },
+      { id: "antigravity", connected: true, disconnected: false },
+      { id: "grok", connected: false, disconnected: true },
+      { id: "codex", connected: false, disconnected: false },
+      { id: "venice", connected: true, disconnected: false },
+      { id: "ollama", connected: false, disconnected: false },
+    ];
+    expect(visibleSourceOrder(DEFAULT_SOURCE_ORDER, legs)).toEqual([
+      "leg:claude",
+      "leg:antigravity",
+      "pool",
+    ]);
+    const moved = moveVisibleSource(DEFAULT_SOURCE_ORDER, "leg:claude", 1, legs);
+    expect(visibleSourceOrder(moved, legs)).toEqual(["leg:antigravity", "leg:claude", "pool"]);
+    expect(moved).toContain("leg:cursor");
+    expect(moved).toContain("leg:ollama");
+    const html = sourceOrderListHtml(DEFAULT_SOURCE_ORDER, { legs });
+    expect(html).toContain("Claude Code");
+    expect(html).toContain("Antigravity");
+    expect(html).not.toContain('data-src-row="leg:cursor"');
+    expect(html).not.toContain('data-src-row="leg:ollama"');
+  });
+
+  it("grays out and disables source rows when Auto toggle is on, and previews by score", () => {
+    const html = sourceOrderListHtml(DEFAULT_SOURCE_ORDER, {
+      includeAutoToggle: true,
+      autoOrder: true,
+    });
+    expect(html).toContain('id="srcOrderAuto"');
+    expect(html).toContain(" checked");
+    expect(html).toContain("srcOrderWrap is-auto");
+    expect(html).toContain("opacity:.45;pointer-events:none");
+    expect(html).toContain('draggable="false"');
+    expect(html).toContain(
+      'data-src-reset="1" style="min-height:44px;opacity:.45;pointer-events:none" disabled',
+    );
+
+    const models = [
+      {
+        id: "pool:venice/gemini-2.5-flash-lite",
+        leg: "pool",
+        label: "Gemini 2.5 Flash Lite",
+        level: "savings",
+        score: 32,
+        remainingPct: 100,
+      },
+      {
+        id: "claude:haiku-5.5",
+        leg: "claude",
+        label: "Claude Haiku 5.5",
+        level: "savings",
+        score: 55,
+        remainingPct: 100,
+      },
+    ];
+    const order = ["vendor:google", "leg:claude"];
+    const manual = firstChoicesByTier(order, ["free", "balanced", "expensive"], models, {
+      autoOrder: false,
+    });
+    const auto = firstChoicesByTier(order, ["free", "balanced", "expensive"], models, {
+      autoOrder: true,
+    });
+    expect(manual[0].model?.id).toBe("pool:venice/gemini-2.5-flash-lite");
+    expect(auto[0].model?.id).toBe("claude:haiku-5.5");
   });
 });
