@@ -10,8 +10,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-* **order:** manual routing source order (`S90-01`–`S90-15`) — `route-source.ts`, fail-closed `legOrder` prefs with reset, tier-ceiling + source-order routing, exhausted-source skip & reason formatting, Routing menu arrow/drag list with live per-tier preview & a11y, ladder **My order** mode, conditional wording, and PNG export.
-* **llamacpp:** local `llama.cpp` leg (`S92-01`–`S92-06`, `S92-08`, `S92-09`, `S92-11` / brief `S91-*`) — capability profile, `llama-server` supervisor, canonical launch flags (`-fa --jinja -ngl 99`, `q8_0` KV cache), 20 GB ComfyUI VRAM guard, pinned SHA-256 **Muse Glimmer 1.5 30B** (`Q4_K_M`) catalog entry, resumable installer with single-model selection, 7-state health UI, and `leg:llamacpp` frontier labels. PC migration (`S92-10`) and Qwen removal (`S92-07`) wait on `llama-server.exe` installation.
+* **order:** manual routing source order (`S90-01`–`S90-15`, `S91-01`–`S91-07`) — `route-source.ts`, fail-closed `legOrder` prefs with reset, `Spending` (`Auto`/`Manual`) UI, arrow + touch pointer drag reordering with live per-tier previews, **My order** ladder mode & PNG export, `Ladder` dial sort, and mobile emoji tabs.
+* **llamacpp:** local `llama.cpp` leg (`S92-01`–`S92-11`) — supervised `llama-server` (`-fa on --jinja -ngl 99`, `q8_0` KV cache, 32k context / `:8080`), VRAM contention guard, pinned SHA-256 **Muse Glimmer 1.5 30B** (`Q4_K_M`), auto-ranking in the Routing Ladder on install, HF Score sort, aligned metric columns, Disconnect button, and online Ollama/ComfyUI legs.
+* **adapt:** 14-repo adaptations (`S93-01`–`S93-05`, `S93-07`–`S93-14`), `ECC` parity modules, `244`-repo `docs/INSPIRATION.md` registry, and `INSP-01`–`INSP-39` parity stack (ACP legs `opencode`/`gemini`/`goose`/`qwen-code`, LlamaFirewall triad, entropy/PII redaction, blind relay server, self-hosted push, `router-eval`, `cascade`, circuit breakers, memory decay, branch guard, arg allowlist, worktrees, hybrid search, temporal memory, MCP retry, faster-whisper/TTS catalogs).
+* **integrations:** **OpenBot** steering & Chief-of-Staff digest UI, **OpenSandbox** lifecycle & egress guard, **CodeGraph** hash-keyed code graph, **Replit** workspace-handoff leg, **Hermes** live voice-chat model plugins, cross-bot `<activity_feed>` awareness, and dark-blue (`#0b1020`) PNG/SVG/PDF/PPTX/XLSX exports (`UI 386`).
+
+### Fixed
+
+* **failover:** unified cross-leg quota, token, ACP `-32003`, and subscription/non-payment detection (`leg-limit-patterns.ts`), plus Claude run-limit timeout reporting, CI polling guard, and `promptBox`/`nativePlugin` `boot.js` crash fix (`UI 385`).
+* **deps:** raised `LITELLM_MIN_VERSION` to `1.115.1` (LTS `1.108.34`), bumped MCP `optional_min_pins` (`server-filesystem` `2.5.0`, `mcp-server-git` `2026.12.18`), bumped `pnpm@12.31.0`, hardened URL query-param redaction, and adapted `llmfit v1.1.28` compute-capability / multi-GPU checks.
 
 ## [1.8.1](https://github.com/edwardlthompson/iris/compare/v1.8.0...v1.8.1) (2026-12-27)
 
