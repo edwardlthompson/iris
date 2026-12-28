@@ -85,7 +85,33 @@ describe("S87–S89 end-to-end phone wiring", () => {
     expect(onAction).toHaveBeenCalledWith("open_thread", { targetId: "bot_42" });
   });
 
-  it("renders Project Manager and OpenUI opt-in toggles in bot settings form", () => {
+  it("renders Project Manager toggle and OpenUI opt-out toggle (checked by default) in bot settings form", () => {
+    const htmlDefault = renderBotForm(
+      {
+        isNew: true,
+        bot: { id: "b0", name: "New Bot" },
+        sched: null,
+      },
+      [],
+      [],
+      [],
+      [],
+    );
+    expect(htmlDefault).toMatch(/id="btOpenUI"[^>]*checked/);
+
+    const htmlOptOut = renderBotForm(
+      {
+        isNew: false,
+        bot: { id: "b2", name: "Plain Bot", openui: false },
+        sched: null,
+      },
+      [],
+      [],
+      [],
+      [],
+    );
+    expect(htmlOptOut).not.toMatch(/id="btOpenUI"[^>]*checked/);
+
     const html = renderBotForm(
       {
         isNew: false,

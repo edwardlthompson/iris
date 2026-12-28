@@ -93,7 +93,7 @@ const CHAT_HISTORY_MESSAGES = 500;
 const CHAT_TOOL_STEPS = 16;
 
 const OPENUI_BOT_NOTE =
-  "[Interactive OpenUI Replies (opt-in)]\n" +
+  "[Interactive OpenUI Replies (on by default; opt out in bot settings)]\n" +
   "Always include a concise Markdown answer. When showing structured comparisons, charts, metrics, checklists, or interactive forms, ALSO append a fenced ```openui block starting with `root = Card(...)` using ONLY these positional signatures:\n" +
   "- Card(title?: string, children?: any[])\n" +
   '- Text(content: string, tone?: "body" | "muted" | "heading" | "warn")\n' +
@@ -295,7 +295,7 @@ async function runBotTurnOnce(
   if (isPmBot) {
     promptText = `${PM_BOT_NOTE}\n\n${promptText}`;
   }
-  if (bot.openui === true) {
+  if (bot.openui !== false) {
     promptText = `${OPENUI_BOT_NOTE}\n\n${promptText}`;
   }
   const steered = drainMidTurnMessages(bot.id);

@@ -27,8 +27,27 @@ afterEach(() => {
 });
 
 describe("S87–S89 host persistence and wiring", () => {
-  it("persists explicit isOrchestrator and openui flags on bots without clobbering on partial save", () => {
+  it("defaults openui to true (opt-out) and persists explicit flags on partial save", () => {
     useTempIrisHome();
+    const defaultBot = saveBot({
+      name: "Default Bot",
+      systemPrompt: "Answer clearly.",
+    });
+    expect(defaultBot.openui).toBe(true);
+
+    const optedOut = saveBot({
+      name: "Plain Bot",
+      systemPrompt: "Markdown only.",
+      openui: false,
+    });
+    expect(optedOut.openui).toBe(false);
+    const optedOutUpdated = saveBot({
+      id: optedOut.id,
+      name: "Plain Bot Renamed",
+      systemPrompt: "Markdown only.",
+    });
+    expect(optedOutUpdated.openui).toBe(false);
+
     const saved = saveBot({
       name: "PM Bot",
       systemPrompt: "Coordinate work.",

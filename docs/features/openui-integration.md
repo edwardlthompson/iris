@@ -1,6 +1,6 @@
 # Feature: openui-integration
 
-Opt-in OpenUI Lang 1.0 rendering island inside Iris with vendored offline assets (`@openuidev/browser-bundle@0.2.4`, MIT), an eight-component library generated against `@openuidev/lang-core@1.4.2`, mandatory markdown fallback, safe action dispatch to existing host routes, and one-release coexistence with `create_document` HTML.
+Default-on (opt-out per bot) OpenUI Lang 1.0 rendering island inside Iris with vendored offline assets (`@openuidev/browser-bundle@0.2.4`, MIT), an eight-component library generated against `@openuidev/lang-core@1.4.2`, mandatory markdown fallback, safe action dispatch to existing host routes, and one-release coexistence with `create_document` HTML.
 
 ## Acceptance criteria
 
