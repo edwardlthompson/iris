@@ -542,3 +542,27 @@ Catch-up for Nov 17–18 (the daily brief did not run those mornings).
 - [x] Bump `packageManager` in `package.json` (and CI pin) from `pnpm@12.30.1` to `pnpm@12.31.0` and evaluate adding `pnpm permissions check` to CI. Label: [AGENT][LOCAL] · Priority: P2 · https://github.com/pnpm/pnpm/releases/tag/v12.31.0 — Done 2026-12-28 (`pnpm permissions check` not present in `pnpm@12.31.0`).
 - [x] Review `NousResearch/hermes-agent` `v1.1.1` / Dec 27 rollup voice-chat & mobile-gateway fixes against `voice-live-plugins.ts` and confirm Iris's OpenBot-adapted error logs strip failed-query parameter values. Label: [AGENT][LOCAL] · Priority: P2 · https://github.com/NousResearch/hermes-agent/releases — Done 2026-12-28 (`error-redact.ts` hardened + tested).
 - [x] Track `opencode-native 0.1.0-preview.10` (`opencode 2.6.7`) global `~/` plugin path expansion and byte-exact API streaming patterns for Iris's `opencode` CLI leg. Label: [AGENT][LOCAL] · Priority: P3 · https://github.com/anomalyco/opencode/releases — Done 2026-12-28 (`cli-leg-specs.ts` note added).
+
+## 2026-12-28 (JEV Upstream Sync)
+
+**News and updates**
+
+- New JEV SystemOne model available: `cloudflare/clef-2` (free) [source](https://jevmodel.org/changelog)
+- New JEV SystemOne model available: `google/gemini-decision-1` (paid) [source](https://jevmodel.org/changelog)
+- New JEV SystemOne model available: `google/gemini-decision-2` (paid) [source](https://jevmodel.org/changelog)
+- New JEV SystemOne model available: `liquid/d1.3-ultra` (free) [source](https://jevmodel.org/changelog)
+- New JEV SystemOne model available: `microsoft/microsoft-decision-1.1` (free) [source](https://jevmodel.org/changelog)
+- New JEV SystemOne model available: `openai/gpt-6-luna-decisions` (free) [source](https://jevmodel.org/changelog)
+- SystemOne API limits updated: `{"maxQuestions":8,"maxChoices":20,"maxContextTokens":262144,"rpm":120}` [source](https://jevmodel.org/changelog)
+- JEV MCP server updated: `jevmodel.org@latest` [source](https://jevmodel.org/changelog)
+
+**Tasks for the planning agent**
+
+- [ ] Review JEV upstream change (New JEV SystemOne model available: cloudflare/clef-2 (free)) and wire into SystemOneClient if beneficial. Label: `[AGENT][LOCAL]` · Priority: P2 · https://jevmodel.org/models.md
+- [ ] Review JEV upstream change (New JEV SystemOne model available: google/gemini-decision-1 (paid)) and wire into SystemOneClient if beneficial. Label: `[AGENT][LOCAL]` · Priority: P2 · https://jevmodel.org/models.md
+- [ ] Review JEV upstream change (New JEV SystemOne model available: google/gemini-decision-2 (paid)) and wire into SystemOneClient if beneficial. Label: `[AGENT][LOCAL]` · Priority: P2 · https://jevmodel.org/models.md
+- [ ] Review JEV upstream change (New JEV SystemOne model available: liquid/d1.3-ultra (free)) and wire into SystemOneClient if beneficial. Label: `[AGENT][LOCAL]` · Priority: P2 · https://jevmodel.org/models.md
+- [ ] Review JEV upstream change (New JEV SystemOne model available: microsoft/microsoft-decision-1.1 (free)) and wire into SystemOneClient if beneficial. Label: `[AGENT][LOCAL]` · Priority: P2 · https://jevmodel.org/models.md
+- [ ] Review JEV upstream change (New JEV SystemOne model available: openai/gpt-6-luna-decisions (free)) and wire into SystemOneClient if beneficial. Label: `[AGENT][LOCAL]` · Priority: P2 · https://jevmodel.org/models.md
+- [ ] Review JEV upstream change (SystemOne API limits updated: {"maxQuestions":8,"maxChoices":20,"maxContextTokens":262144,"rpm":120}) and wire into SystemOneClient if beneficial. Label: `[AGENT][LOCAL]` · Priority: P2 · https://jevmodel.org/models.md
+- [ ] Review JEV upstream change (JEV MCP server updated: jevmodel.org@latest) and wire into SystemOneClient if beneficial. Label: `[AGENT][LOCAL]` · Priority: P2 · https://jevmodel.org/models.md
