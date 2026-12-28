@@ -63,7 +63,7 @@ Opt-in snippets (not on the FOSS allowlist — add only after review):
 Add a pinned server with `claude mcp add-json` (same pin policy as above), for example:
 
 ```bash
-claude mcp add-json filesystem '{"command":"npx","args":["-y","@modelcontextprotocol/server-filesystem@2.4.3","/absolute/allowed/dir"]}'
+claude mcp add-json filesystem '{"command":"npx","args":["-y","@modelcontextprotocol/server-filesystem@2.5.0","/absolute/allowed/dir"]}'
 ```
 
 Project `.mcp.json` edits need Claude Code 2.1.327 or later. Earlier versions ignore the project file.

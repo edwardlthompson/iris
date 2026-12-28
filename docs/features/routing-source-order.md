@@ -50,7 +50,7 @@
 ## Fallback validation
 
 - Why tests are not feasible: N/A (automated tests exist)
-- Command: `pnpm lint && pnpm typecheck && pnpm test`
+- Command: `bash scripts/verify.sh` (`pnpm lint && pnpm typecheck && pnpm test`)
 
 ## Definition of Done
 

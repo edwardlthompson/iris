@@ -43,7 +43,7 @@
 ## Fallback validation
 
 - Why tests are not feasible: N/A for unit tests; live PC migration (`S92-10`) requires `llama-server.exe` on this PC.
-- Command: `pnpm --filter @iris/host test -- src/llamacpp-leg.test.ts`
+- Command: `bash scripts/verify.sh` (targeted: `pnpm --filter @iris/host test -- src/llamacpp-leg.test.ts`)
 
 ## Open items
 

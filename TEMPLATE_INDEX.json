@@ -2659,6 +2659,13 @@
       "owner": "maintainer"
     },
     {
+      "path": ".github/workflows/signpath-windows.yml",
+      "purpose": "SignPath OSS Windows code-signing workflow (INSP-36)",
+      "read_when": "release",
+      "update_when": "milestone_boundary",
+      "owner": "maintainer"
+    },
+    {
       "path": "scripts/install-commit-msg-hook.sh",
       "purpose": "Best-effort local commit-msg hook install",
       "read_when": "bootstrap_session_start",

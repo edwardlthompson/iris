@@ -69,7 +69,7 @@
 
 ## Fallback validation
 
-- Command: `pnpm --filter @iris/host test -- src/adaptations-licence.test.ts`
+- Command: `bash scripts/verify.sh` (targeted: `pnpm --filter @iris/host test -- src/adaptations-licence.test.ts`)
 
 ## Open items
 

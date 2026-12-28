@@ -366,7 +366,7 @@ export function ladderInventory(q: Quota): LadderModel[] {
     base.push(
       ...buildPoolLadderModels({
         poolModels: q.poolModels,
-        defaultModel: q.poolModel ?? "default",
+        defaultModel: q.poolModel ?? (q.poolModels?.length ? undefined : "default"),
         remainingPct: q.poolLeft ?? 100,
         openRouterPrivacy: q.poolPrivacy,
         // poolModels is optional; the quota object always carries it when the pool is on.
@@ -564,7 +564,14 @@ export function fallbackOrder(level: string, q: Quota, aa?: AaScores): LadderMod
       (a, b) =>
         aaOf(a) - aaOf(b) || legPriority(b) - legPriority(a) || b.remainingPct - a.remainingPct,
     );
-  return [...exact, ...cheaper, ...richer].filter((m) => !dominated(m, funded, aa));
+  // Keep AA-scored models (even in a cheaper band) ahead of unscored placeholders such as unpriced variants.
+  const scoredExact = exact.filter((m) => scoreOf(m, aa) !== undefined);
+  const unscoredExact = exact.filter((m) => scoreOf(m, aa) === undefined);
+  const scoredCheaper = cheaper.filter((m) => scoreOf(m, aa) !== undefined);
+  const unscoredCheaper = cheaper.filter((m) => scoreOf(m, aa) === undefined);
+  return [...scoredExact, ...scoredCheaper, ...unscoredExact, ...unscoredCheaper, ...richer].filter(
+    (m) => !dominated(m, funded, aa),
+  );
 }
 
 /**
