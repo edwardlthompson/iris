@@ -50,6 +50,7 @@ import {
 } from "./bots-thread-html.js";
 import { hydrateOpenUIIslands } from "./openui-island.js";
 import { ledgerPanelHtml } from "./ledger-panel.js";
+import { digestPanelHtml } from "./digest-panel.js";
 import { closeSheet, openSheet } from "./shell.js";
 import { openImagePreview } from "./image-preview.js";
 import { readPhoto } from "./photo-shrink.js";
@@ -123,6 +124,11 @@ export function createBotsTab(rootEl, actions) {
   let ledgerOpen = false;
   let ledgerRows = [];
   let ledgerAudit = null;
+  let digestOpen = false;
+  let digestLoading = false;
+  let digestText = "";
+  let digestItems = [];
+  const steerPending = new Map();
   let ladderModels = [];
   let availableSkills = [];
   // The local checkouts a repo bot can be pinned to, from the host's repo list.
@@ -278,6 +284,7 @@ export function createBotsTab(rootEl, actions) {
   function renderMain() {
     if (editing) return renderBotForm(editing, ladderModels, availableSkills, disabledTiers, repoNames);
     if (ledgerOpen) return ledgerPanelHtml({ rows: ledgerRows, audit: ledgerAudit });
+    if (digestOpen) return digestPanelHtml({ digest: digestText, items: digestItems, loading: digestLoading });
     if (routinesOpen) return routinesPanelHtml({ routines, bots, editing: routineEditing, loading: !routinesLoaded });
     const bot = bots.find((b) => b.id === selectedId) || bots[0] || null;
     if (!bot) {
@@ -335,7 +342,8 @@ export function createBotsTab(rootEl, actions) {
       `<button type="button" class="botsModePill${deepResearchMode ? " on" : ""}" data-bt="toggleDeepResearch" aria-pressed="${deepResearchMode ? "true" : "false"}" title="Deep research: multi-step plan & cross-checks">🔬 Deep</button>` +
       `</div>` +
       (busyBots.has(bot.id)
-        ? `<button type="button" class="botsStopBtn" id="botsStopBtn" data-bt="stop" aria-label="Stop reply">Stop</button>`
+        ? `<button type="button" class="botsModePill" id="botsSteerBtn" data-bt="steer" title="Queue steering note for this running turn" aria-label="Steer running turn">Steer${steerPending.get(bot.id) ? ` (${steerPending.get(bot.id)})` : ""}</button>` +
+          `<button type="button" class="botsStopBtn" id="botsStopBtn" data-bt="stop" aria-label="Stop reply">Stop</button>`
         : "") +
       `<button type="submit" class="botsPrimaryBtn">Send</button>` +
       `</div>` +
@@ -581,6 +589,7 @@ export function createBotsTab(rootEl, actions) {
         `<button type="button" class="botsRailMenuItem" data-bt="gallery">🏛 Bot gallery</button>` +
         `<button type="button" class="botsRailMenuItem" data-bt="routines">Routines</button>` +
         `<button type="button" class="botsRailMenuItem" data-bt="ledger">Team ledger</button>` +
+        `<button type="button" class="botsRailMenuItem" data-bt="digest">Chief of Staff digest</button>` +
         `<button type="button" class="botsRailMenuItem" data-bt="import">Import bot</button>` +
         `</div>`
       : "";
@@ -976,6 +985,7 @@ export function createBotsTab(rootEl, actions) {
     } else if (act === "ledger") {
       editing = null;
       routinesOpen = false;
+      digestOpen = false;
       railMenuOpen = false;
       ledgerOpen = true;
       mobileView = "detail";
@@ -984,6 +994,33 @@ export function createBotsTab(rootEl, actions) {
     } else if (act === "closeLedger") {
       ledgerOpen = false;
       render();
+    } else if (act === "digest") {
+      editing = null;
+      routinesOpen = false;
+      ledgerOpen = false;
+      railMenuOpen = false;
+      digestOpen = true;
+      digestLoading = true;
+      mobileView = "detail";
+      actions.onDigestLoad?.();
+      render();
+    } else if (act === "refreshDigest") {
+      digestLoading = true;
+      actions.onDigestLoad?.();
+      render();
+    } else if (act === "closeDigest") {
+      digestOpen = false;
+      render();
+    } else if (act === "steer") {
+      const inp = rootEl.querySelector("#botsCompInput");
+      const text = inp?.value.trim();
+      if (!text || !selectedId) {
+        actions.onNotice?.("Type a steering note first.", true);
+        return;
+      }
+      inp.value = "";
+      fitBotsComposer(inp);
+      actions.onSteerBot?.(selectedId, text);
     } else if (act === "routines") {
       editing = null;
       railMenuOpen = false;
@@ -1711,6 +1748,19 @@ export function createBotsTab(rootEl, actions) {
       ledgerAudit = audit ?? null;
       if (ledgerOpen) render();
     },
+    setDigest({ digest, items } = {}) {
+      if (typeof digest === "string") digestText = digest;
+      if (Array.isArray(items)) digestItems = items;
+      digestLoading = false;
+      if (digestOpen) render();
+    },
+    setSteerPending(botId, pending) {
+      if (!botId) return;
+      const count = Number(pending) || 0;
+      if (count > 0) steerPending.set(botId, count);
+      else steerPending.delete(botId);
+      if (botId === selectedId && busyBots.has(botId)) render();
+    },
     setModels(list) {
       ladderModels = Array.isArray(list) ? list : [];
       render();
@@ -1737,7 +1787,10 @@ export function createBotsTab(rootEl, actions) {
     },
     setBusy(botId, busy) {
       if (busy) busyBots.add(botId);
-      else busyBots.delete(botId);
+      else {
+        busyBots.delete(botId);
+        steerPending.delete(botId);
+      }
       if (botId === selectedId) voiceOverlay.setBusy(busy);
       render();
     },

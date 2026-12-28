@@ -21,6 +21,7 @@ import { staleLabel, staleTooltip } from "./usage-stale.js";
 import { historySheetHtml } from "./history-handoff.js";
 import { repoMenuHtml, repoSwitcherHtml, toggleFavoriteRepo } from "./repo-switcher.js";
 import { hiddenLegIdsFromStorage, installCancelHtml, installFinishedView, legsListHtml } from "./legs-list-model.js";
+import { validateReplitUrlClient } from "./replit-handoff.js";
 import {
   PROGRAM_SORT_OPTIONS,
   loadProgramSort,
@@ -154,6 +155,9 @@ export function showLegsSheet(
     onUninstallLocal,
     onDisconnect,
     onConnect,
+    replitState = null,
+    replitError = "",
+    onReplitSave,
   } = {},
 ) {
   const sheetBefore = document.getElementById("sheet");
@@ -176,6 +180,8 @@ export function showLegsSheet(
     showIdle: localShowIdle,
     hiddenLegIds,
     showHidden: localShowHidden,
+    replitState,
+    replitError,
   });
   openSheet(`<h3>Legs</h3>${listHtml}${closeButtonHtml()}`);
   if (prevScroll > 0) {
@@ -218,11 +224,43 @@ export function showLegsSheet(
         onUninstallLocal,
         onDisconnect,
         onConnect,
+        replitState,
+        replitError,
+        onReplitSave,
       });
     }),
   );
   const rerenderLegs = () =>
-    showLegsSheet(legs, { activeLeg, preset, localModels, onAdd, onInstallLocal, onUninstallLocal, onDisconnect, onConnect });
+    showLegsSheet(legs, {
+      activeLeg,
+      preset,
+      localModels,
+      onAdd,
+      onInstallLocal,
+      onUninstallLocal,
+      onDisconnect,
+      onConnect,
+      replitState,
+      replitError,
+      onReplitSave,
+    });
+  sheetEl?.querySelectorAll("[data-replit-save]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const mode = sheetEl.querySelector("#replitModeSel")?.value || "free";
+      const rawUrl = sheetEl.querySelector("#replitUrlInp")?.value || "";
+      const errEl = sheetEl.querySelector("[data-replit-err]");
+      const checked = validateReplitUrlClient(rawUrl);
+      if (rawUrl.trim() && checked === null) {
+        if (errEl) {
+          errEl.textContent = "Use an https:// URL on replit.com, .replit.app, or .replit.dev.";
+          errEl.style.color = "#f87171";
+          errEl.hidden = false;
+        }
+        return;
+      }
+      onReplitSave?.({ mode, workspaceUrl: checked ?? "" });
+    }),
+  );
   // Hide disconnects the leg in Iris, so routing skips it, then takes it off the list. Restore only lifts the hide.
   document.getElementById("sheet")?.querySelectorAll("[data-leg-hide]").forEach((b) =>
     b.addEventListener("click", () => {
@@ -259,6 +297,9 @@ export function showLegsSheet(
         onUninstallLocal,
         onDisconnect,
         onConnect,
+        replitState,
+        replitError,
+        onReplitSave,
       });
     }),
   );
@@ -281,6 +322,9 @@ export function showLegsSheet(
         onUninstallLocal,
         onDisconnect,
         onConnect,
+        replitState,
+        replitError,
+        onReplitSave,
       });
     }),
   );
@@ -296,6 +340,9 @@ export function showLegsSheet(
         onUninstallLocal,
         onDisconnect,
         onConnect,
+        replitState,
+        replitError,
+        onReplitSave,
       });
     }),
   );

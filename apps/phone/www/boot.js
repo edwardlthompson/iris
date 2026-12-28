@@ -715,6 +715,19 @@ const botsTab = createBotsTab(document.getElementById("botsView"), {
   onSelectBot: (id) => ws?.send(JSON.stringify({ type: "bot_thread", id })),
   onClearThread: (id) => ws?.send(JSON.stringify({ type: "bot_thread_clear", id })),
   onStopBot: (id) => ws?.send(JSON.stringify({ type: "bot_stop", id })),
+  onSteerBot: (botId, text) => {
+    if (ws?.readyState !== WebSocket.OPEN) {
+      setStatusMsg("Host disconnected — could not queue steer note.", true);
+      return;
+    }
+    ws.send(JSON.stringify({ type: "bot_steer", botId, text }));
+    setStatusMsg("Queuing mid-turn steer note…");
+  },
+  onDigestLoad: () => {
+    if (ws?.readyState !== WebSocket.OPEN) return;
+    ws.send(JSON.stringify({ type: "chief_of_staff_digest", limit: 25 }));
+    ws.send(JSON.stringify({ type: "bot_findings_list", limit: 25 }));
+  },
   onVoteBot: (id, idx, vote) => ws?.send(JSON.stringify({ type: "bot_feedback", id, idx, vote })),
   onOpenMemory: (botId) => ws?.send(JSON.stringify({ type: "bot_memory_list", botId })),
   onOpenSecrets: (botId) => ws?.send(JSON.stringify({ type: "bot_secrets_list", botId })),
@@ -2827,6 +2840,21 @@ showAppLockGate();
     } else if (msg.type === "ledger_result") {
       botsTab.setLedger(Array.isArray(msg.rows) ? msg.rows : [], msg.audit ?? null);
       if (msg.error) setStatusMsg(msg.error, true);
+    } else if (msg.type === "bot_steer_queued") {
+      botsTab.setSteerPending?.(msg.botId, msg.pending);
+      setStatusMsg(msg.queued ? `Steer queued (${msg.pending}) for next step.` : "Empty steer note ignored.");
+    } else if (msg.type === "chief_of_staff_digest_result") {
+      botsTab.setDigest?.({ digest: String(msg.digest || "") });
+    } else if (msg.type === "bot_findings") {
+      botsTab.setDigest?.({ items: Array.isArray(msg.items) ? msg.items : [] });
+    } else if (msg.type === "replit_leg") {
+      replitState = msg;
+      replitError = msg.ok === false && msg.error ? String(msg.error) : "";
+      if (replitError) setStatusMsg(replitError, true);
+      else if ("ok" in msg && msg.ok) setStatusMsg("Saved Replit workspace handoff.");
+      if (document.getElementById("sheet")?.classList.contains("open") && document.querySelector("[data-replit-panel]")) {
+        paintLegs();
+      }
     } else if (msg.type === "feed_page_result") {
       ensureFeedTab()?.setPage(msg, Boolean(msg.append));
     } else if (msg.type === "feed_open_thread") {
@@ -4267,11 +4295,15 @@ showAppLockGate();
 }
 
 let lastLocalModels = [];
+let replitState = null;
+let replitError = "";
+
 /** Legs sheet. Painted again when a fresh status arrives, so it never stays on an empty first paint. */
 function openLegs() {
   ws?.send(JSON.stringify({ type: "status" }));
   ws?.send(JSON.stringify({ type: "github_auth_status" }));
   ws?.send(JSON.stringify({ type: "local_models_list" }));
+  ws?.send(JSON.stringify({ type: "replit_leg_status" }));
   paintLegs();
 }
 
@@ -4280,6 +4312,17 @@ function paintLegs() {
     activeLeg,
     preset,
     localModels: lastLocalModels,
+    replitState,
+    replitError,
+    onReplitSave: (patch) => {
+      replitError = "";
+      if (ws?.readyState !== WebSocket.OPEN) {
+        replitError = "Host disconnected — could not save.";
+        paintLegs();
+        return;
+      }
+      ws.send(JSON.stringify({ type: "replit_leg_set", patch }));
+    },
     onInstallLocal: (modelId) => {
       showLocalInstallModal(modelId, {
         onCancel: (id) => ws?.send(JSON.stringify({ type: "local_model_cancel", modelId: id })),

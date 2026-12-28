@@ -6,6 +6,7 @@
 import { canDisconnect, splitLegsForSheet } from "./leg-disconnect-model.js";
 import { idleLineHtml, legIsOn } from "./legs-idle-model.js";
 import { sortAlpha } from "./list-sort.js";
+import { replitHandoffHtml } from "./replit-handoff.js";
 
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -308,6 +309,8 @@ export function legsListHtml({
   showIdle = false,
   hiddenLegIds = [],
   showHidden = false,
+  replitState = null,
+  replitError = "",
 } = {}) {
   const hiddenSet = new Set(hiddenLegIds);
   const hiddenLegs = legs.filter((leg) => hiddenSet.has(leg.id));
@@ -323,7 +326,13 @@ export function legsListHtml({
         showIdle,
       )
     : "";
-  const shownRows = legsShown.map((leg) => legRowHtml(leg, { autoMode, activeLeg, hideable: true })).join("");
+  const shownRows = legsShown
+    .map(
+      (leg) =>
+        legRowHtml(leg, { autoMode, activeLeg, hideable: true }) +
+        (leg.id === "replit" ? replitHandoffHtml(replitState, replitError) : ""),
+    )
+    .join("");
   const hiddenRows = showHidden ? orderLegs(hiddenLegs).map((leg) => hiddenLegRowHtml(leg)).join("") : "";
   const hiddenChip = hiddenLegs.length ? showHiddenChipHtml(hiddenLegs.length, showHidden) : "";
   const legRows = shownRows + hiddenRows + hiddenChip;

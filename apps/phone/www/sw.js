@@ -1,5 +1,5 @@
 /** Shell cache plus notification taps that open the approval sheet. */
-const CACHE = "iris-shell-v383";
+const CACHE = "iris-shell-v384";
 const ASSETS = [
   "./",
   "./index.html",
@@ -14,6 +14,8 @@ const ASSETS = [
   "./feed-tab.js",
   "./feed-row.js",
   "./ledger-panel.js",
+  "./digest-panel.js",
+  "./replit-handoff.js",
   "./vendor/openui/openui-bundle.min.js",
   "./vendor/openui/openui-styles.css",
   "./openui-island.js",
