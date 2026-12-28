@@ -18,6 +18,8 @@ jobs:
     if: ${{ vars.SIGNPATH_ENABLED == 'true' }}
     steps:
       - name: Sign via SignPath Foundation (pinned action placeholder — enable after enrollment)
+        env:
+          ARTIFACT_NAME: ${{ inputs.artifact_name }}
         run: |
-          echo "SignPath enrollment required before enabling submission for ${{ inputs.artifact_name }}."
+          echo "SignPath enrollment required before enabling submission for ${ARTIFACT_NAME}."
           echo "See docs/WINDOWS_SIGNING.md and INSP-36."
