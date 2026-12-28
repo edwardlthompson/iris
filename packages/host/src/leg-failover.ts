@@ -27,7 +27,8 @@ export function actionForCliTimeout(ranTools: boolean): "failover" | "error" {
   return ranTools ? "error" : "failover";
 }
 
-const CREDITS_REFUSAL = /requires usage credits/i;
+const CREDITS_REFUSAL =
+  /requires usage credits|credit balance is too low|can['’]t use your (?:claude )?subscription|plan has ended|payment is past due|claude\.ai\/settings\/billing/i;
 const AUTH_OR_MISSING =
   /not logged in|please run \/login|authentication[_\s-]*error|unauthorized|\b401\b|enoent|not installed|not signed in|not ready/i;
 

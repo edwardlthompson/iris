@@ -20,7 +20,7 @@ export class QuotaLimitError extends Error {
 }
 
 const QUOTA_ERROR =
-  /\b(?:429|rate[ -]?limit(?:ed)?|too many requests|resource[_ ]exhausted|insufficient[_ ]quota|usage[_ ]limit|quota[_ ]limit|(?:usage|credit|spending|billing)[ -]?(?:cap|limit)|quota (?:reached|exceeded|exhausted)|out of (?:usage )?credits?)\b/i;
+  /\b(?:429|rate[ -]?limit(?:ed)?|too many requests|resource[_ ]exhausted|insufficient[_ ]quota|usage[_ ]limit|quota[_ ]limit|(?:usage|credit|spending|billing)[ -]?(?:cap|limit)|quota (?:reached|exceeded|exhausted)|out of (?:usage )?credits?|credit balance is too low|plan has ended|payment is past due|subscription (?:has )?(?:ended|expired|canceled|cancelled))\b|can['’]t use your (?:claude )?subscription|claude\.ai\/settings\/billing/i;
 
 /**
  * Normalize the different quota spellings used by CLI, Claude and OpenAI-compatible providers.

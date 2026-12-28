@@ -33,6 +33,12 @@ describe("quotaFailureFromError", () => {
   it("reads a Claude quota failure and skips a submit that may already have been sent", () => {
     const claude = new ClaudeRunError("error:success", "usage limit reached", 0);
     expect(quotaFailureFromError(claude)?.kind).toBe("credits");
+    const billing = new ClaudeRunError(
+      "error:success",
+      "Claude Code can't use your Claude subscription, usually because your plan has ended or a payment is past due · Pay or renew at https://claude.ai/settings/billing",
+      0,
+    );
+    expect(quotaFailureFromError(billing)).toMatchObject({ kind: "credits", toolUses: 0 });
     expect(quotaFailureFromError(new AmbiguousSubmitError("token limit reached"))).toBeNull();
     expect(quotaFailureFromError(new Error("agent exited (1)"))).toBeNull();
   });

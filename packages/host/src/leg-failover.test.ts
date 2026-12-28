@@ -9,6 +9,8 @@ import {
 
 const FABLE_NEEDS_CREDITS =
   "Fable 5.2 requires usage credits. Switch to another model, or manage usage credits at https://claude.ai/settings/usage?from=cc_cli_limit_message, to continue.";
+const SUBSCRIPTION_ENDED =
+  "Claude Code can't use your Claude subscription, usually because your plan has ended or a payment is past due · Pay or renew at https://claude.ai/settings/billing";
 
 describe("leg failover", () => {
   it("allows another leg when the prompt was certainly not sent", () => {
@@ -43,6 +45,13 @@ describe("Claude refusals that ran nothing", () => {
   it("lets the next model take a prompt that Fable refused for lack of usage credits", () => {
     expect(refusedBeforeRun(new ClaudeRunError("error:success", FABLE_NEEDS_CREDITS, 0))).toBe(
       true,
+    );
+  });
+
+  it("lets the next model take a prompt when Claude's subscription or billing fails before any tool", () => {
+    expect(refusedBeforeRun(new ClaudeRunError("error:success", SUBSCRIPTION_ENDED, 0))).toBe(true);
+    expect(refusedBeforeRun(new ClaudeRunError("error:success", SUBSCRIPTION_ENDED, 1))).toBe(
+      false,
     );
   });
 
