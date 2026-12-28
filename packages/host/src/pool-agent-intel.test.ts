@@ -56,6 +56,20 @@ describe("pool-agent-intel (#59, #60, #64)", () => {
     });
     expect(redCi.action).toBe("nudge");
     if (redCi.action === "nudge") expect(redCi.reason).toBe("unfinished_ci");
+
+    const waitingBg = evaluateTurnCompletion({
+      replyText:
+        "I'm waiting for the CI watch to finish. I haven't merged #148 or built the installers yet.",
+      modifiedCount: 0,
+      ranVerifyCmd: true,
+      hasCommandTool: true,
+      nudgesUsed: 0,
+    });
+    expect(waitingBg.action).toBe("nudge");
+    if (waitingBg.action === "nudge") {
+      expect(waitingBg.reason).toBe("unfinished_ci");
+      expect(waitingBg.message).toMatch(/foreground/i);
+    }
   });
 
   it("escalates on 2 repeated errors or 3 consecutive tool errors", () => {

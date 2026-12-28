@@ -69,11 +69,15 @@ describe("runClaudeTurn steering", () => {
   it("relentlessly nudges Claude back in when it stops waiting on queued or red CI until CI is green", async () => {
     const queued =
       "The changes are committed, pushed, and in PR #144. I stopped before merging and releasing because two required checks are still queued.";
+    const bgWait =
+      "I'm waiting for the CI watch to finish. I haven't merged #148 or built the installers yet.";
     const red = "The CI workflow failed on lint; push needs a fix.";
     expect(stoppedWaitingOnExternalCi(queued)).toBe(true);
+    expect(stoppedWaitingOnExternalCi(bgWait)).toBe(true);
     expect(stoppedWaitingOnExternalCi(red)).toBe(true);
     const r = fakeRunner([
       () => ({ stopReason: "submitted", sessionId: "sess-ci", texts: [queued] }),
+      () => ({ stopReason: "submitted", sessionId: "sess-ci", texts: [bgWait] }),
       () => ({ stopReason: "submitted", sessionId: "sess-ci", texts: [red] }),
       () => ({
         stopReason: "submitted",
@@ -82,9 +86,10 @@ describe("runClaudeTurn steering", () => {
       }),
     ]);
     const out = await runClaudeTurn("ship it", r.run, r.interrupt);
-    expect(r.calls).toHaveLength(3);
+    expect(r.calls).toHaveLength(4);
     expect(r.calls[1]?.prompt).toMatch(/gh run watch/);
-    expect(r.calls[2]?.prompt).toMatch(/--log-failed/);
+    expect(r.calls[2]?.prompt).toMatch(/foreground/i);
+    expect(r.calls[3]?.prompt).toMatch(/--log-failed/);
     expect(out.texts[0]).toContain("all checks passed");
   });
 
