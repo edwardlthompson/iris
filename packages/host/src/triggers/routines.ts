@@ -13,6 +13,7 @@ import { checkWatchUrl, checkWatchedPage, type WatchState } from "./watch-page.j
 import { drainRoutineEvents, recordDeadLetter, verifyWebhookAuth } from "./webhook-server.js";
 import { jsonArray, readStateFile } from "../state-file.js";
 import { emitProducerEvent } from "../feed/feed-producers.js";
+import { evaluateRoutineChecklist, recordBotFinding, routineParts } from "../openbot-routines.js";
 
 export type GithubFilter = "any" | "pr" | "issue" | "mention";
 const GITHUB_FILTERS: readonly GithubFilter[] = ["any", "pr", "issue", "mention"];
@@ -483,7 +484,7 @@ async function fire(
         outcome: "error",
         detail: clip(`The judgment check failed: ${judged.message}`),
       });
-    case "ran":
+    case "ran": {
       if (!judged.result.ok) {
         recordDeadLetter({
           kind: "routine",
@@ -493,11 +494,27 @@ async function fire(
           payload: context,
         });
       }
+      const parts = judged.result.ok ? routineParts(routine.prompt) : [];
+      const check = parts.length >= 2 ? evaluateRoutineChecklist(parts, judged.result.text) : null;
+      const detail =
+        check && !check.complete
+          ? clip(`${judged.result.text} | ${check.nudge}`)
+          : clip(judged.result.text);
+      if (!process.env.VITEST) {
+        recordBotFinding({
+          botId: routine.botId,
+          botName: routine.name,
+          origin: "routine",
+          severity: !judged.result.ok ? "error" : check && !check.complete ? "attention" : "info",
+          summary: detail,
+        });
+      }
       return addRunRecord(
         started,
         judged.result.ok
-          ? { at: now, trigger, outcome: "ran", detail: clip(judged.result.text) }
-          : { at: now, trigger, outcome: "error", detail: clip(judged.result.text) },
+          ? { at: now, trigger, outcome: "ran", detail }
+          : { at: now, trigger, outcome: "error", detail },
       );
+    }
   }
 }

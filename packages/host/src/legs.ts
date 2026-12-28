@@ -6,6 +6,7 @@ import { locateLlamaServerBinary } from "./llamacpp-server.js";
 import { findLlamacppCatalogEntry } from "./llamacpp-catalog.js";
 import { readSelectedLlamacppModel } from "./llamacpp-install.js";
 import { voiceEngineStatus, type VoiceStatus } from "./voice-install.js";
+import { REPLIT_LEG_REASON, replitLegStatus } from "./replit-leg.js";
 import {
   processNameProbe,
   probeCursorLeg,
@@ -188,6 +189,11 @@ export const LEG_CATALOG = [
     id: "audio",
     label: "Audio / Voice (Kokoro)",
     setup: "Install Kokoro 82M in Settings → Audio / Voice for local speech synthesis.",
+  },
+  {
+    id: "replit",
+    label: "Replit (Free Mode · UI handoff)",
+    setup: REPLIT_LEG_REASON,
   },
 ] as { id: string; label: string; setup: string }[];
 
@@ -853,6 +859,22 @@ export async function snapshotLegs(overrides: SnapshotLegsOverrides = {}) {
         rank: 0,
         enabled: installed,
         connected: installed,
+      };
+    }
+    if (meta.id === "replit") {
+      const rs = replitLegStatus();
+      return {
+        id: meta.id,
+        label: meta.label,
+        setup: meta.setup,
+        hasCredentials: false,
+        quotaOk: false,
+        available: false,
+        disabledReason: "ui_only_no_api",
+        model: `mode: ${rs.state.mode}${rs.cooldownActive ? " (cooldown)" : ""} · handoff: ${rs.launchUrl}`,
+        rank: 0,
+        enabled: false,
+        connected: false,
       };
     }
     return {

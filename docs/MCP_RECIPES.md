@@ -95,6 +95,10 @@ Reference: [GHSA-mx6p-3fg7-v6pj](https://github.com/advisories/GHSA-mx6p-3fg7-v6
 
 Bind strictly to `127.0.0.1` when using Streamable HTTP, or prefer stdio with pinned `uv` environments (`uv run --frozen`). Validate tool annotations (`readOnlyHint`, `destructiveHint`) before allowlisting.
 
+### CodeGraph local code-intelligence MCP (`colbymchenry/codegraph`, MIT)
+
+Iris ships a built-in zero-dependency graph in `packages/host/src/codegraph.ts`. For Rust-accelerated AST indexing across Claude Code, Cursor, Codex, OpenCode, Gemini, Antigravity, Kiro, Copilot, and Qwen Code, install a pinned release of `@colbymchenry/codegraph` locally and run it over stdio (never unpinned `npx -y`).
+
 ## Examples
 
 - [`.cursor/mcp.web.example`](../.cursor/mcp.web.example) — FOSS baseline only (no filesystem/git/fetch)

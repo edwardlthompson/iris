@@ -3,6 +3,9 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { promisify } from "node:util";
+import { enqueueMidTurnMessage, pendingMidTurnCount } from "./openbot-steer.js";
+import { formatChiefOfStaffDigest, listBotFindings } from "./openbot-routines.js";
+import { replitLegStatus, saveReplitLegState, type ReplitMode } from "./replit-leg.js";
 
 const execFileAsync = promisify(execFile);
 import { exportFileName, uniqueExportName } from "./export-names.js";
@@ -397,7 +400,20 @@ export type ExtraBotMsg =
   | { type: "first_run_probe" }
   | { type: "sync_state_get" }
   | { type: "sync_state_patch"; patch?: Partial<SyncedWorkspaceState> }
-  | { type: "untrusted_scan_secrets"; text?: string };
+  | { type: "untrusted_scan_secrets"; text?: string }
+  | { type: "bot_steer"; botId: string; text: string; id?: string }
+  | { type: "bot_findings_list"; limit?: number; sinceMs?: number }
+  | { type: "chief_of_staff_digest"; limit?: number; maxChars?: number }
+  | { type: "replit_leg_status" }
+  | {
+      type: "replit_leg_set";
+      patch?: {
+        mode?: ReplitMode;
+        workspaceUrl?: string;
+        cooldownEndsAt?: number;
+        weeklyResetAt?: number;
+      };
+    };
 
 /** Handles Phases 2, 3b, 4c, 5, 6, and 7 WS routes. Returns true when handled. */
 export async function handleBotExtraMessage(
@@ -1417,6 +1433,39 @@ export async function handleBotExtraMessage(
     case "untrusted_scan_secrets":
       reply({ type: "untrusted_scan_result", ...scanOutboundForSecrets(String(m.text || "")) });
       return true;
+    case "bot_steer": {
+      const queued = enqueueMidTurnMessage(String(m.botId || ""), String(m.text || ""), m.id);
+      reply({
+        type: "bot_steer_queued",
+        botId: m.botId,
+        queued,
+        pending: pendingMidTurnCount(String(m.botId || "")),
+      });
+      return true;
+    }
+    case "bot_findings_list":
+      reply({
+        type: "bot_findings",
+        items: listBotFindings({ limit: m.limit, sinceMs: m.sinceMs }),
+      });
+      return true;
+    case "chief_of_staff_digest": {
+      const findings = listBotFindings({ limit: m.limit ?? 20 });
+      reply({
+        type: "chief_of_staff_digest_result",
+        digest: formatChiefOfStaffDigest(findings, m.maxChars),
+        count: findings.length,
+      });
+      return true;
+    }
+    case "replit_leg_status":
+      reply({ type: "replit_leg", ...replitLegStatus() });
+      return true;
+    case "replit_leg_set": {
+      const next = saveReplitLegState(m.patch || {});
+      reply({ type: "replit_leg", ...replitLegStatus(), state: next });
+      return true;
+    }
     default:
       return false;
   }

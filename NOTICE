@@ -58,3 +58,18 @@ ArmorerLabs/Armorer-Gauntlet returned HTTP 404 on 2026-12-27; row S93-06 is stop
     Commit: a8022388d26e25ec7f7d4bd34a020662ac16a250
     Licence: Apache-2.0
     Files / scope: single-file distribution reference note -> docs/features/adaptations.md
+
+12. CopilotKit/OpenBot
+    Commit: b267acafb2f9aed9a8c8182c3fdb774f6b28ad63
+    Licence: MIT
+    Files / scope: mid-turn steering, approval outcomes/standing rules, retry classification, routine checklists, Chief-of-Staff schedule & findings log -> packages/host/src/openbot-steer.ts, packages/host/src/openbot-policy.ts, packages/host/src/openbot-routines.ts
+
+13. opensandbox-group/OpenSandbox
+    Commit: 614dca01e248af8c9ada1aabb581a07b024c54ca
+    Licence: Apache-2.0
+    Files / scope: sandbox lifecycle API, egress policy model, execd HTTP contract adapter -> packages/host/src/opensandbox.ts
+
+14. colbymchenry/codegraph
+    Commit: 18f594fa14876a095fc5481fb95836c2a7f89ac9
+    Licence: MIT
+    Files / scope: local persistent code knowledge graph, answer-freshness hash verification, cross-call explore dedup -> packages/host/src/codegraph.ts

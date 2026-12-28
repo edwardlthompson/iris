@@ -11,6 +11,9 @@ import {
 } from "./bot-threads.js";
 import { botFilesDir, recordBotTurnMemory } from "./bot-memory.js";
 import { formatCrossBotFeedContext } from "./feed/feed-context.js";
+import { drainMidTurnMessages, formatMidTurnSteerBlock } from "./openbot-steer.js";
+import { classifyModelError, resolveTurnOrigin } from "./openbot-policy.js";
+import { evaluateRoutineChecklist, recordBotFinding, routineParts } from "./openbot-routines.js";
 import { saveBotReplyFiles } from "./bot-file-saves.js";
 import { createLogger } from "./logger.js";
 import { resolveBotChatPolicy } from "./bot-chat-prefs.js";
@@ -140,6 +143,13 @@ export async function runBotTurn(opts: BotTurnOpts): Promise<BotTurnResult> {
   );
   if (!raw.ok) {
     if (!process.env.VITEST) {
+      recordBotFinding({
+        botId: effectiveBot.id,
+        botName: effectiveBot.name || effectiveBot.id,
+        origin: resolveTurnOrigin({ askedBy: opts.askedBy, scheduled: opts.scheduled }),
+        severity: "error",
+        summary: raw.error,
+      });
       recordPromptFailure({
         source: opts.scheduled ? "schedule" : "bot",
         category: "bot_failed",
@@ -287,6 +297,14 @@ async function runBotTurnOnce(
   }
   if (bot.openui === true) {
     promptText = `${OPENUI_BOT_NOTE}\n\n${promptText}`;
+  }
+  const steered = drainMidTurnMessages(bot.id);
+  if (steered.length) {
+    promptText = `${promptText}\n\n${formatMidTurnSteerBlock(steered)}`;
+  }
+  const checklistParts = scheduled ? routineParts(opts.text) : [];
+  if (checklistParts.length >= 2) {
+    promptText = `${promptText}\n\n[Routine Checklist (${checklistParts.length} parts): end every part explicitly as Done, Blocked (reason), or Skipped (reason).]`;
   }
   if (opts.files?.length) {
     const fileBlock = opts.files
@@ -638,9 +656,12 @@ async function runBotTurnOnce(
         detail: refusal ? refusal.detail : lastErr.slice(0, 600),
         ms: Date.now() - attemptStart,
       });
+      const errClass = classifyModelError(lastErr, refusal?.status, attempts.length - 1);
       if (isProviderExhausted(lastErr)) {
         noteProviderExhausted(providerOf(cand));
         botLog.warn("bot provider is out of balance, holding it", { provider: providerOf(cand) });
+      } else if (errClass.kind === "needs_person") {
+        botLog.warn("bot model hit non-retryable limit", { model, reason: errClass.reason });
       }
       if (!bot.model) noteModelFailure(bot.id, model, refusal?.status);
       if (refusal)
@@ -733,6 +754,17 @@ async function runBotTurnOnce(
           `[iris] could not save this turn to the bot's memory: ${err instanceof Error ? err.message : String(err)}`,
         );
       }
+      const checklistEval =
+        checklistParts.length >= 2
+          ? evaluateRoutineChecklist(checklistParts, citedText)
+          : { complete: true, nudge: "" };
+      recordBotFinding({
+        botId: bot.id,
+        botName: bot.name || bot.id,
+        origin: resolveTurnOrigin({ askedBy: opts.askedBy, scheduled: opts.scheduled }),
+        severity: checklistEval.complete ? "info" : "attention",
+        summary: checklistEval.complete ? citedText.slice(0, 200) : checklistEval.nudge,
+      });
     }
     recordBotSpend(bot.id, out.usage.costUsd);
     recordCostEntry({

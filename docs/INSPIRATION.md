@@ -198,6 +198,9 @@
 | `a2ui-project/a2ui` | Apache-2.0 | Watch | Declarative UI | Cross-platform trusted native widget streaming spec |
 | `vercel-labs/json-render` | Apache-2.0 | Watch | Streaming UI | JSONL patch-based UI catalog rendering |
 | `CopilotKit/CopilotKit` | MIT | Watch | Generative UI UX | Shared agent state, HITL approval cards, generative widget patterns |
+| `CopilotKit/OpenBot` | MIT | Adapted | Chat & Schedule Bots | Mid-turn steering, approval outcomes/standing rules, retry policy, routine checklists, Chief-of-Staff schedule & findings log (`openbot-*.ts`) |
+| `opensandbox-group/OpenSandbox` | Apache-2.0 | Adapted | Sandbox Runtime | Unified lifecycle state machine, egress policy, execd HTTP client + local fallback (`opensandbox.ts`) |
+| `colbymchenry/codegraph` | MIT | Adapted | Code Intelligence | Persistent hash-keyed code knowledge graph, freshness check, explore dedup (`codegraph.ts`) |
 | `assistant-ui/assistant-ui` | MIT | Watch | Chat UI Primitives | Thread ergonomics, tool-call cards, attachment/export affordances |
 | `mermaid-js/mermaid` | MIT | Dependency | Diagrams | Safe SVG diagram rendering and new chart types |
 | `KaTeX/KaTeX` | MIT | Reference | Math Rendering | Fast sandboxed math formatting inside chat replies |
