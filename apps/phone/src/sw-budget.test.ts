@@ -1,12 +1,14 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+
+const wwwDir = resolve(dirname(fileURLToPath(import.meta.url)), "../www");
 
 /** Workbox-aligned offline Service Worker precache asset budget check (INSP-36). */
 describe("sw precache asset budget (INSP-36)", () => {
   it("tracks shell asset count and enforces total uncompressed budget (<= 12 MiB)", () => {
-    const swPath = resolve(process.cwd(), "apps/phone/www/sw.js");
-    const wwwDir = resolve(process.cwd(), "apps/phone/www");
+    const swPath = resolve(wwwDir, "sw.js");
     const sw = readFileSync(swPath, "utf8");
     const match = /const\s+ASSETS\s*=\s*\[([\s\S]*?)\];/.exec(sw);
     expect(match).not.toBeNull();

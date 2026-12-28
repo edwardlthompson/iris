@@ -104,7 +104,7 @@ describe("toggling Condensed On/Off", () => {
     draw();
     expect(itemsEl.children.length).toBe(3);
     expect((itemsEl.children[0] as ReturnType<typeof makeEl>).innerHTML).toContain(
-      ">Condensed</button>",
+      ">Condense</button>",
     );
 
     clickToggle(itemsEl);
@@ -112,7 +112,7 @@ describe("toggling Condensed On/Off", () => {
     // Condensed keeps only the first prompt and the final reply.
     expect(itemsEl.children.length).toBe(2);
     expect((itemsEl.children[0] as ReturnType<typeof makeEl>).innerHTML).toContain(
-      ">Full</button>",
+      ">Show full</button>",
     );
 
     clickToggle(itemsEl);
