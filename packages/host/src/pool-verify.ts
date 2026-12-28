@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
+import { detectPackageManager } from "./package-manager.js";
 import { runBrowserAction } from "./pool-browser.js";
 import { runLockedCommand } from "./pool-tools.js";
 import { lockedRepo } from "./workspace-lock.js";
@@ -30,9 +31,12 @@ function readScript(absRoot: string, name: string): string | null {
  * long-standing default. A script that emits is not run: use a no-emit tsc against a root tsconfig, or nothing.
  */
 function safeTypecheck(absRoot: string): string | null {
+  const pm = detectPackageManager(absRoot);
   const script = readScript(absRoot, "typecheck");
-  if (script === null || /--noEmit\b/.test(script)) return "pnpm typecheck";
-  return existsSync(join(absRoot, "tsconfig.json")) ? "npx tsc --noEmit -p tsconfig.json" : null;
+  if (script === null || /--noEmit\b/.test(script)) return pm.run("typecheck");
+  return existsSync(join(absRoot, "tsconfig.json"))
+    ? `${pm.exec("tsc --noEmit -p tsconfig.json")}`
+    : null;
 }
 
 function findNearestManifestDir(absFile: string, absRoot: string, fileName: string): string | null {
@@ -77,17 +81,18 @@ export function detectFastVerifyCommand(
           (f) => `"${relative(pkgDir, resolve(absRoot, f)).replace(/\\/g, "/").replace(/"/g, "")}"`,
         )
         .join(" ");
+      const pm = detectPackageManager(pkgDir);
       const eslint =
         existsSync(join(pkgDir, "node_modules/.bin/eslint")) ||
         existsSync(join(pkgDir, "node_modules/.bin/eslint.cmd"));
       const typecheck = hasTs ? safeTypecheck(pkgDir) : null;
       const baseCmd = eslint
         ? typecheck
-          ? `npx eslint ${safeFiles} && ${typecheck}`
-          : `npx eslint ${safeFiles}`
+          ? `${pm.exec(`eslint ${safeFiles}`)} && ${typecheck}`
+          : pm.exec(`eslint ${safeFiles}`)
         : hasTs
           ? typecheck
-          : "pnpm lint";
+          : pm.run("lint");
       return baseCmd ? prefixCd(absRoot, pkgDir, baseCmd) : null;
     }
   }

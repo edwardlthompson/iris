@@ -2,7 +2,17 @@
 
 > Archive of finished BUILD_PLAN items.
 
-## Routing Source Order (`S90`–`S91`), `llama.cpp` Leg (`S92`), Adaptations (`S93`), Cross-Bot Feed & Owner/ADB Checks (2026-12-27)
+## Routing Source Order (`S90`–`S91`), `llama.cpp` Leg (`S92`), Adaptations (`S93`), ECC Parity & Inspiration Registry (2026-12-27)
+
+- ✅ [AGENT][LOCAL] **ECC-01**–**ECC-07** Clean-room parity from `WorldFlowAI/everything-claude-code` (unlicensed mirror; canonical upstream is MIT `affaan-m/ECC`, 330k stars):
+  - `ECC-01` `packages/host/src/strategic-compact.ts` — phase-boundary tool-call compaction advisor (`COMPACT_THRESHOLD`, default 50 / interval 25).
+  - `ECC-02` `packages/host/src/session-pattern-eval.ts` — zero-LLM continuous-learning session evaluator emitting opt-in draft skills under `~/.iris/learned-skills/`.
+  - `ECC-03` `packages/host/src/context-modes.ts` — built-in `dev` / `research` / `review` coding context overlays.
+  - `ECC-04` `packages/host/src/eval-metrics.ts` — unbiased combinatorial `pass@k`, empirical `pass^k`, and 6-phase verification loop formatter.
+  - `ECC-05` `packages/host/src/diff-hygiene-audit.ts` — added-line debug statement auditor (`console.log`, `debugger`, `binding.pry`, `pdb.set_trace`) and unsolicited doc-sprawl detector.
+  - `ECC-06` `packages/host/src/package-manager.ts` wired into `packages/host/src/pool-verify.ts` — detects `pnpm`/`npm`/`yarn`/`bun` via env, `packageManager`, or lockfile instead of assuming `pnpm`.
+  - `ECC-07` `docs/INSPIRATION.md` + `packages/host/src/inspiration-scan.ts` (News Bot registry parser, Atom feed target builder, deduplicated `## News Bot to-dos` formatter) + live News Bot prompt updated to scan `Watch` and `Adapted` rows.
+  - Skipped deliberately: tmux-blocking & Zed-only `git push` hooks (superseded by `WD-1` and `branch-guard.ts`), `clickhouse-io` skill, and adding 2 extra starter skills (kept `STARTER_SKILLS` at 60 to preserve `sprint-f.test.ts`).
 
 - ✅ [AGENT][LOCAL] **S90-01**–**S90-15** Manual source ordering (`legOrder` in prefs, router/tier-shift/exhaustion walk, reason strings, 44 px arrows + drag + repaint suppression, `My order` ladder mode & PNG export, edge states, accessibility, docs/CHANGELOG/version).
 - ✅ [AGENT][LOCAL] **S91-01**–**S91-07** Routing UI polish (`UI 379`): connected-only source list, Antigravity `agy models` audit (`ag:gemini-helium` & `ag:gemini-4-hydrogen`, `ge[mini]` word-boundary fix in `aa-tier.ts`), `Spending` (`Auto`/`Manual` + nested `Tiers Auto may use` + `Source order` `Auto` toggle), exhaustion/cooldown recovery tests, `Ladder` sort on usage dials, mobile portrait emoji tabs (`💻 📁 🤖 🖼️ 🎵 🔔`).

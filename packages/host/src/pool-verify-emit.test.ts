@@ -29,4 +29,10 @@ describe("detectFastVerifyCommand never emits build output", () => {
       "pnpm typecheck",
     );
   });
+
+  it("uses npm run typecheck for npm lockfile repos instead of assuming pnpm (ECC-06)", () => {
+    const dir = repoWithTypecheck("tsc --noEmit");
+    writeFileSync(join(dir, "package-lock.json"), "{}");
+    expect(detectFastVerifyCommand(["src/a.ts"], dir)).toBe("npm run typecheck");
+  });
 });
