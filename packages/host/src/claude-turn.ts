@@ -33,6 +33,19 @@ export function steerClaudeTurn(text: string): boolean {
 }
 
 const MAX_STEERS_PER_TURN = 20;
+const MAX_AUTO_NUDGES = 2;
+const TURN_WALL_LIMIT_MS = 60 * 60 * 1000;
+
+/** Never auto-nudge Claude back in when it cleanly stopped waiting on queued/pending external CI or PR conflicts. */
+export function stoppedWaitingOnExternalCi(replyText: string): boolean {
+  const s = String(replyText || "");
+  return (
+    /\b(?:checks?|ci|runners?|workflows?|builds?)\s+(?:are|is|remain|still)\s+(?:pending|queued|running|in progress)\b/i.test(
+      s,
+    ) ||
+    /\bstopped\s+(?:before|waiting)[^.]{0,120}\b(?:queued|pending|ci|checks?|runners?)\b/i.test(s)
+  );
+}
 
 /**
  * Run `prompt`. Each steer that arrives during the turn starts a new run that resumes the
@@ -42,6 +55,7 @@ export async function runClaudeTurn(
   prompt: string,
   runOnce: (prompt: string, resume?: string) => Promise<TurnRun>,
   interrupt: () => boolean,
+  wallLimitMs = TURN_WALL_LIMIT_MS,
 ): Promise<TurnRun> {
   const state: Active = { pending: [], interrupt };
   active = state;
@@ -52,6 +66,7 @@ export async function runClaudeTurn(
   const usage = { inputTokens: 0, outputTokens: 0 };
   let sawUsage = false;
   let nudgesUsed = 0;
+  const startedAt = Date.now();
   try {
     for (let i = 0; i <= MAX_STEERS_PER_TURN; i += 1) {
       const out = await runOnce(next, resume);
@@ -63,24 +78,28 @@ export async function runClaudeTurn(
       }
       if (out.sessionId) resume = out.sessionId;
       let follow = state.pending.shift();
+      const withinWall = Date.now() - startedAt < wallLimitMs;
       if (
         follow === undefined &&
         resume &&
+        withinWall &&
         out.stopReason !== "interrupted" &&
         out.stopReason !== "cancelled"
       ) {
         const replyText = out.texts[out.texts.length - 1] || out.texts[0] || "";
-        const decision = evaluateTurnCompletion({
-          replyText,
-          modifiedCount: 0,
-          ranVerifyCmd: true,
-          hasCommandTool: true,
-          nudgesUsed,
-          maxNudges: 8,
-        });
-        if (decision.action === "nudge") {
-          nudgesUsed += 1;
-          follow = decision.message;
+        if (!stoppedWaitingOnExternalCi(replyText)) {
+          const decision = evaluateTurnCompletion({
+            replyText,
+            modifiedCount: 0,
+            ranVerifyCmd: true,
+            hasCommandTool: true,
+            nudgesUsed,
+            maxNudges: MAX_AUTO_NUDGES,
+          });
+          if (decision.action === "nudge") {
+            nudgesUsed += 1;
+            follow = decision.message;
+          }
         }
       }
       if (follow === undefined) break;

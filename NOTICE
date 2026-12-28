@@ -73,3 +73,8 @@ ArmorerLabs/Armorer-Gauntlet returned HTTP 404 on 2026-12-27; row S93-06 is stop
     Commit: 18f594fa14876a095fc5481fb95836c2a7f89ac9
     Licence: MIT
     Files / scope: local persistent code knowledge graph, answer-freshness hash verification, cross-call explore dedup -> packages/host/src/codegraph.ts
+
+15. NousResearch/hermes-agent
+    Commit: 985c9fe317d169a1d5d23bc432d8a70b8a7d87c7
+    Licence: MIT
+    Files / scope: live speech-to-speech voice engine plugin registry, auto-selection order (ElevenLabs opt-in only), Grok Voice / Gemini Live / GPT-Live session descriptors, and shared one-voice delegation policy -> packages/host/src/voice-live-plugins.ts

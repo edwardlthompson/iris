@@ -4,7 +4,7 @@
 import { isSpeaking, speakText, stopSpeaking, toggleBotMic } from "./bot-voice.js";
 import { escHtml } from "./bots-tab-form.js";
 
-export function createVoiceOverlay(rootEl, { onSend }) {
+export function createVoiceOverlay(rootEl, { onSend, onEngineChange, onEngineLoad }) {
   let active = false;
   let botName = "";
   let state = "idle"; // idle | listening | thinking | speaking
@@ -15,6 +15,9 @@ export function createVoiceOverlay(rootEl, { onSend }) {
   let camOn = false;
   let screenStream = null;
   let screenOn = false;
+  let voiceMode = "auto";
+  let voiceResolved = "chained";
+  let voiceEngines = [];
 
   async function toggleScreenShare() {
     if (screenOn) {
@@ -92,8 +95,28 @@ export function createVoiceOverlay(rootEl, { onSend }) {
           : state === "speaking"
             ? "Speaking… tap orb to interrupt"
             : "Tap orb to speak";
+    const engineOpts = [
+      ["auto", "Auto"],
+      ["chained", "Iris Default"],
+      ...(voiceEngines.length
+        ? voiceEngines.map((e) => [e.id, `${e.label}${e.ready ? "" : " (no key)"}`])
+        : [
+            ["grok-live", "Grok Voice (xAI)"],
+            ["gemini-live", "Gemini Live"],
+            ["gpt-live", "GPT-Live (OpenAI)"],
+            ["elevenlabs-live", "ElevenLabs Live"],
+          ]),
+    ]
+      .map(([id, lbl]) => `<option value="${escHtml(id)}"${voiceMode === id ? " selected" : ""}>${escHtml(lbl)}</option>`)
+      .join("");
     node.innerHTML =
-      `<div class="bvTop"><span class="bvName">${escHtml(botName || "Bot")}</span><div style="display:flex;gap:6px"><button type="button" class="botsBtn" data-bv="cam">${camOn ? "📷 Cam On" : "📷 Cam"}</button><button type="button" class="botsBtn" data-bv="screen">${screenOn ? "📺 Sharing" : "📺 Share"}</button><button type="button" class="botsBtn" data-bv="close">✕ End</button></div></div>` +
+      `<div class="bvTop"><span class="bvName">${escHtml(botName || "Bot")}</span>` +
+      `<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">` +
+      `<select class="botsBtn" data-bv-engine aria-label="Voice chat model" style="max-width:165px">${engineOpts}</select>` +
+      `<button type="button" class="botsBtn" data-bv="cam">${camOn ? "📷 Cam On" : "📷 Cam"}</button>` +
+      `<button type="button" class="botsBtn" data-bv="screen">${screenOn ? "📺 Sharing" : "📺 Share"}</button>` +
+      `<button type="button" class="botsBtn" data-bv="close">✕ End</button></div></div>` +
+      `<div class="hint" style="text-align:center;font-size:11px;margin-top:4px;opacity:.8">Engine: ${escHtml(voiceResolved === "chained" ? "Iris Default (STT → Bot → TTS)" : voiceResolved)}</div>` +
       (camOn || screenOn ? `<video class="bvCam" autoplay muted playsinline style="width:140px;height:105px;object-fit:cover;border-radius:10px;margin:8px auto 0;border:1px solid rgba(255,255,255,.2)"></video>` : "") +
       `<div class="bvCenter">` +
       `<button type="button" class="bvOrb ${state}" data-bv="orb" aria-label="${escHtml(label)}">` +
@@ -170,11 +193,20 @@ export function createVoiceOverlay(rootEl, { onSend }) {
     }
   });
 
+  rootEl.addEventListener("change", (ev) => {
+    const sel = ev.target?.closest?.("[data-bv-engine]");
+    if (!sel) return;
+    voiceMode = sel.value || "auto";
+    onEngineChange?.(voiceMode);
+    paint();
+  });
+
   function open(name) {
     botName = name || "Bot";
     active = true;
     state = "idle";
     interim = "";
+    onEngineLoad?.();
     paint();
     startListening();
   }
@@ -214,5 +246,13 @@ export function createVoiceOverlay(rootEl, { onSend }) {
     }
   }
 
-  return { open, close, isOpen: () => active, onReply, setBusy };
+  function setVoiceStatus(snap) {
+    if (!snap) return;
+    if (typeof snap.mode === "string") voiceMode = snap.mode;
+    if (typeof snap.resolved === "string") voiceResolved = snap.resolved;
+    if (Array.isArray(snap.engines)) voiceEngines = snap.engines;
+    if (active) paint();
+  }
+
+  return { open, close, isOpen: () => active, onReply, setBusy, setVoiceStatus };
 }

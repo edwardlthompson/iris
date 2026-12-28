@@ -728,6 +728,12 @@ const botsTab = createBotsTab(document.getElementById("botsView"), {
     ws.send(JSON.stringify({ type: "chief_of_staff_digest", limit: 25 }));
     ws.send(JSON.stringify({ type: "bot_findings_list", limit: 25 }));
   },
+  onVoiceLiveLoad: () => {
+    if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "voice_live_status" }));
+  },
+  onVoiceLiveSet: (mode) => {
+    if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "voice_live_set", mode }));
+  },
   onVoteBot: (id, idx, vote) => ws?.send(JSON.stringify({ type: "bot_feedback", id, idx, vote })),
   onOpenMemory: (botId) => ws?.send(JSON.stringify({ type: "bot_memory_list", botId })),
   onOpenSecrets: (botId) => ws?.send(JSON.stringify({ type: "bot_secrets_list", botId })),
@@ -2847,6 +2853,9 @@ showAppLockGate();
       botsTab.setDigest?.({ digest: String(msg.digest || "") });
     } else if (msg.type === "bot_findings") {
       botsTab.setDigest?.({ items: Array.isArray(msg.items) ? msg.items : [] });
+    } else if (msg.type === "voice_live_status_result") {
+      botsTab.setVoiceLiveStatus?.(msg);
+      if (msg.ok) setStatusMsg(`Voice engine: ${msg.resolved || msg.mode}`);
     } else if (msg.type === "replit_leg") {
       replitState = msg;
       replitError = msg.ok === false && msg.error ? String(msg.error) : "";

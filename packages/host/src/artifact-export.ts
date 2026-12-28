@@ -39,14 +39,31 @@ export function extractSvgFromContent(content: string, explicitSvg?: string): st
   return inline ? inline[0] : "";
 }
 
-/** Normalize CSS variables / currentColor so resvg renders dark crisp text on white backgrounds. */
+/** Normalize CSS variables / currentColor and ensure a dark-blue Iris backdrop when the SVG has none. */
 function normalizeSvgForRaster(rawSvg: string): string {
   let svg = rawSvg.trim();
   if (!/\bxmlns=/.test(svg)) svg = svg.replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg"');
-  return svg
+  svg = svg
     .replace(/var\(--accent,\s*([^)]+)\)/g, "$1")
+    .replace(/var\(--(?:bg|surface|panel)[^,]*,\s*([^)]+)\)/g, "$1")
     .replace(/var\([^,]+,\s*([^)]+)\)/g, "$1")
-    .replace(/\bcurrentColor\b/g, "#1f2937");
+    .replace(/\bcurrentColor\b/g, "#e7eefc");
+  const vb = /viewBox=["'][\d.-]+\s+[\d.-]+\s+([\d.]+)\s+([\d.]+)["']/i.exec(svg);
+  const fullBg =
+    /<rect\b(?![^>]*\bx=["'](?!0["'])[0-9.-])[^>]*width=["']100%["'][^>]*fill=/i.test(
+      svg.slice(0, 400),
+    ) ||
+    Boolean(
+      vb &&
+      new RegExp(
+        `<rect\\b(?![^>]*\\bx=["'](?!0["'])[0-9.-])[^>]*width=["']${vb[1]!.replace(".", "\\.")}["'][^>]*height=["']${vb[2]!.replace(".", "\\.")}["'][^>]*fill=`,
+        "i",
+      ).test(svg.slice(0, 400)),
+    );
+  if (!fullBg) {
+    svg = svg.replace(/(<svg\b[^>]*>)/i, '$1<rect width="100%" height="100%" fill="#0b1020"/>');
+  }
+  return svg;
 }
 
 /** Strip raw SVG/OpenUI code blocks when turning surrounding prose into document blocks. */
@@ -147,7 +164,7 @@ function toHtml(title: string, md: string, svg = ""): string {
       (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] || c,
     );
   const prose = stripVisualBlocks(md);
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>body{font-family:system-ui,sans-serif;max-width:860px;margin:32px auto;padding:0 16px;line-height:1.55;color:#111}.chart{margin:16px 0;text-align:center}.chart svg{max-width:100%;height:auto}</style></head><body><h1>${esc(title)}</h1>${svg ? `<div class="chart">${svg}</div>` : ""}<pre style="white-space:pre-wrap;font-family:inherit;background:none;padding:0">${esc(prose)}</pre></body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>body{font-family:system-ui,sans-serif;max-width:860px;margin:32px auto;padding:24px 20px;line-height:1.55;background:#0b1020;color:#e7eefc}.chart{margin:16px 0;padding:12px;border-radius:10px;background:#0b1020;text-align:center}.chart svg{max-width:100%;height:auto}</style></head><body><h1>${esc(title)}</h1>${svg ? `<div class="chart">${svg}</div>` : ""}<pre style="white-space:pre-wrap;font-family:inherit;background:none;padding:0;color:#e7eefc">${esc(prose)}</pre></body></html>`;
 }
 
 /** Build a PDF embedding an optional chart PNG plus clean markdown blocks. */
@@ -164,6 +181,12 @@ async function renderPdfWithSvg(
       margin: 50,
       info: { Title: title, Creator: "Iris" },
     });
+    const paintBg = () => {
+      doc.save().rect(0, 0, doc.page.width, doc.page.height).fill("#0b1020").restore();
+      doc.fillColor("#e7eefc");
+    };
+    paintBg();
+    doc.on("pageAdded", paintBg);
     const chunks: Buffer[] = [];
     doc.on("data", (c: Buffer) => chunks.push(c));
     doc.on("end", () => resolve(Buffer.concat(chunks)));
@@ -230,6 +253,7 @@ async function renderPptxWithSvg(
   pres.title = title;
   pres.author = "Iris";
   const cover = pres.addSlide();
+  cover.background = { color: "0B1020" };
   cover.addText(title, {
     x: 0.8,
     y: 0.35,
@@ -237,7 +261,7 @@ async function renderPptxWithSvg(
     h: 0.7,
     fontSize: 28,
     bold: true,
-    color: "1F2937",
+    color: "E7EEFC",
   });
   cover.addImage({
     data: `image/png;base64,${png.toString("base64")}`,
@@ -256,6 +280,7 @@ async function renderPptxWithSvg(
   );
   if (textItems.length) {
     const s2 = pres.addSlide();
+    s2.background = { color: "0B1020" };
     s2.addText("Key Takeaways", {
       x: 0.7,
       y: 0.35,
@@ -263,7 +288,7 @@ async function renderPptxWithSvg(
       h: 0.7,
       fontSize: 26,
       bold: true,
-      color: "1F2937",
+      color: "E7EEFC",
     });
     s2.addText(textItems.slice(0, 10), {
       x: 0.7,
@@ -272,7 +297,7 @@ async function renderPptxWithSvg(
       h: 5.4,
       fontSize: 16,
       valign: "top",
-      color: "1F2937",
+      color: "CBD5E1",
     });
   }
   const out = await pres.write({ outputType: "nodebuffer" });
@@ -298,8 +323,8 @@ async function renderXlsxWithSvg(
     : extractChartTableRows(content, svg);
   if (chartData) {
     const header = ws.addRow(chartData.columns);
-    header.font = { bold: true };
-    header.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE8EEF9" } };
+    header.font = { bold: true, color: { argb: "FFE7EEFC" } };
+    header.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF15203B" } };
     for (const row of chartData.rows) ws.addRow(row);
     chartData.columns.forEach((_, idx) => {
       ws.getColumn(idx + 1).width = idx === 0 ? 28 : 16;

@@ -5,11 +5,11 @@ import type { Block, Cell } from "./spec-blocks.js";
 import type { DocumentSpec } from "./spec.js";
 
 const STYLE =
-  "body{font-family:Arial,Helvetica,sans-serif;max-width:900px;margin:32px auto;padding:0 16px;color:#1f2937;line-height:1.5}" +
-  "table{border-collapse:collapse;width:100%;margin:12px 0}" +
-  "td,th{border:1px solid #d1d5db;padding:6px 8px;text-align:left}" +
-  "th{background:#e8eef9}" +
-  "figure{margin:16px 0}svg{max-width:100%;height:auto}";
+  "body{font-family:Arial,Helvetica,sans-serif;max-width:900px;margin:32px auto;padding:24px 20px;background:#0b1020;color:#e7eefc;line-height:1.5}" +
+  "table{border-collapse:collapse;width:100%;margin:12px 0;background:#11182c}" +
+  "td,th{border:1px solid #24314f;padding:6px 8px;text-align:left;color:#e7eefc}" +
+  "th{background:#15203b}" +
+  "figure{margin:16px 0}svg{max-width:100%;height:auto;border-radius:10px}";
 
 /** A standalone HTML page. Charts are inline SVG, so the page needs no network and no scripts. */
 export function renderHtml(spec: DocumentSpec): string {

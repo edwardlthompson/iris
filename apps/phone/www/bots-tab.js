@@ -240,7 +240,11 @@ export function createBotsTab(rootEl, actions) {
     }
     actions.onRunBot(selectedId, text);
   };
-  const voiceOverlay = createVoiceOverlay(rootEl, { onSend: sendCurrentBotPrompt });
+  const voiceOverlay = createVoiceOverlay(rootEl, {
+    onSend: sendCurrentBotPrompt,
+    onEngineLoad: () => actions.onVoiceLiveLoad?.(),
+    onEngineChange: (mode) => actions.onVoiceLiveSet?.(mode),
+  });
 
   /**
    * The cog's menu for the open bot. It holds what used to sit in the header: call, auto-read, files, export and
@@ -1753,6 +1757,9 @@ export function createBotsTab(rootEl, actions) {
       if (Array.isArray(items)) digestItems = items;
       digestLoading = false;
       if (digestOpen) render();
+    },
+    setVoiceLiveStatus(snap) {
+      voiceOverlay.setVoiceStatus?.(snap);
     },
     setSteerPending(botId, pending) {
       if (!botId) return;

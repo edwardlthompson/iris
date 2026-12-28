@@ -1,4 +1,12 @@
-import { chartHeader, esc, PALETTE, svgFrame } from "./chart-parts.js";
+import {
+  CHART_BG,
+  CHART_FG,
+  CHART_MUTED,
+  chartHeader,
+  esc,
+  PALETTE,
+  svgFrame,
+} from "./chart-parts.js";
 import type { ChartSpec } from "./spec-blocks.js";
 
 const CX = 380;
@@ -12,7 +20,7 @@ export function pieSvg(chart: ChartSpec): string {
   const parts: string[] = [chartHeader(chart.title, [])];
   if (total <= 0) {
     parts.push(
-      `<text x="${CX}" y="${CY}" text-anchor="middle" font-size="32" fill="#6b7280">No data</text>`,
+      `<text x="${CX}" y="${CY}" text-anchor="middle" font-size="32" fill="${CHART_MUTED}">No data</text>`,
     );
     return svgFrame(parts.join(""));
   }
@@ -27,7 +35,7 @@ export function pieSvg(chart: ChartSpec): string {
       const [x0, y0] = [CX + R * Math.cos(angle), CY + R * Math.sin(angle)];
       const [x1, y1] = [CX + R * Math.cos(next), CY + R * Math.sin(next)];
       parts.push(
-        `<path d="M${CX} ${CY} L${x0} ${y0} A${R} ${R} 0 ${large} 1 ${x1} ${y1} Z" fill="${color}" stroke="#ffffff" stroke-width="2"/>`,
+        `<path d="M${CX} ${CY} L${x0} ${y0} A${R} ${R} 0 ${large} 1 ${x1} ${y1} Z" fill="${color}" stroke="${CHART_BG}" stroke-width="2"/>`,
       );
       angle = next;
     }
@@ -35,7 +43,7 @@ export function pieSvg(chart: ChartSpec): string {
     const row = 200 + i * 56;
     parts.push(`<rect x="720" y="${row - 18}" width="22" height="22" fill="${color}"/>`);
     parts.push(
-      `<text x="756" y="${row}" font-size="24" fill="#111827">${esc(chart.labels[i] ?? "")}: ${share}%</text>`,
+      `<text x="756" y="${row}" font-size="24" fill="${CHART_FG}">${esc(chart.labels[i] ?? "")}: ${share}%</text>`,
     );
   });
   return svgFrame(parts.join(""));

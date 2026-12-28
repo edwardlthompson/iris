@@ -4,6 +4,7 @@ import {
   resetClaudeTurnForTests,
   runClaudeTurn,
   steerClaudeTurn,
+  stoppedWaitingOnExternalCi,
   type TurnRun,
 } from "./claude-turn.js";
 
@@ -63,5 +64,15 @@ describe("runClaudeTurn steering", () => {
     };
     await expect(runClaudeTurn("x", boom, () => true)).rejects.toThrow("exited 1");
     expect(claudeTurnActive()).toBe(false);
+  });
+
+  it("never auto-nudges Claude back in when it stopped waiting on queued external CI", async () => {
+    const msg =
+      "The changes are committed, pushed, and in PR #144. I stopped before merging and releasing because two required checks are still queued.";
+    expect(stoppedWaitingOnExternalCi(msg)).toBe(true);
+    const r = fakeRunner([() => ({ stopReason: "submitted", sessionId: "sess-ci", texts: [msg] })]);
+    const out = await runClaudeTurn("ship it", r.run, r.interrupt);
+    expect(r.calls).toHaveLength(1);
+    expect(out.texts[0]).toBe(msg);
   });
 });

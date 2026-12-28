@@ -122,5 +122,29 @@ describe("artifact-export chart/table exports", { timeout: 30_000 }, () => {
     expect(htmlOut.ok).toBe(true);
     const htmlText = Buffer.from(htmlOut.dataBase64, "base64").toString("utf8");
     expect(htmlText).toContain("<svg");
+    expect(htmlText).toContain("background:#0b1020");
+    expect(htmlText).toContain("color:#e7eefc");
+  });
+
+  it("adds a dark-blue Iris backdrop when exporting a transparent-background light-text SVG to PNG", async () => {
+    useTempIrisHome();
+    const transparentSvg = `<svg viewBox="0 0 200 80" xmlns="http://www.w3.org/2000/svg"><text x="10" y="40" fill="#e7eefc">Light text</text></svg>`;
+    const svgOut = await exportReplyArtifact({
+      format: "svg",
+      title: "Dark Check",
+      content: transparentSvg,
+    });
+    expect(svgOut.ok).toBe(true);
+    const savedSvg = Buffer.from(svgOut.dataBase64, "base64").toString("utf8");
+    expect(savedSvg).toContain('fill="#0b1020"');
+    const pngOut = await exportReplyArtifact({
+      format: "png",
+      title: "Dark Check",
+      content: transparentSvg,
+    });
+    expect(pngOut.ok).toBe(true);
+    expect(Buffer.from(pngOut.dataBase64, "base64").subarray(0, 8).toString("hex")).toBe(
+      "89504e470d0a1a0a",
+    );
   });
 });

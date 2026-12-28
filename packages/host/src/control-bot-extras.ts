@@ -6,6 +6,11 @@ import { promisify } from "node:util";
 import { enqueueMidTurnMessage, pendingMidTurnCount } from "./openbot-steer.js";
 import { formatChiefOfStaffDigest, listBotFindings } from "./openbot-routines.js";
 import { replitLegStatus, saveReplitLegState, type ReplitMode } from "./replit-leg.js";
+import {
+  createVoiceLiveSession,
+  getVoiceLiveStatusSnapshot,
+  saveVoiceLivePref,
+} from "./voice-live-plugins.js";
 
 const execFileAsync = promisify(execFile);
 import { exportFileName, uniqueExportName } from "./export-names.js";
@@ -413,7 +418,10 @@ export type ExtraBotMsg =
         cooldownEndsAt?: number;
         weeklyResetAt?: number;
       };
-    };
+    }
+  | { type: "voice_live_status" }
+  | { type: "voice_live_set"; mode?: string; voice?: string; model?: string }
+  | { type: "voice_live_session"; engine?: string; voice?: string; model?: string };
 
 /** Handles Phases 2, 3b, 4c, 5, 6, and 7 WS routes. Returns true when handled. */
 export async function handleBotExtraMessage(
@@ -1475,6 +1483,19 @@ export async function handleBotExtraMessage(
       }
       return true;
     }
+    case "voice_live_status":
+      reply({ type: "voice_live_status_result", ...getVoiceLiveStatusSnapshot() });
+      return true;
+    case "voice_live_set":
+      saveVoiceLivePref({ mode: m.mode, voice: m.voice, model: m.model });
+      reply({ type: "voice_live_status_result", ok: true, ...getVoiceLiveStatusSnapshot() });
+      return true;
+    case "voice_live_session":
+      reply({
+        type: "voice_live_session_result",
+        ...(await createVoiceLiveSession({ engine: m.engine, voice: m.voice, model: m.model })),
+      });
+      return true;
     default:
       return false;
   }

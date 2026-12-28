@@ -21,6 +21,12 @@ export async function renderPdf(spec: DocumentSpec): Promise<Buffer> {
       margin: MARGIN,
       info: { Title: spec.title, Creator: "Iris" },
     });
+    const paintBg = () => {
+      doc.save().rect(0, 0, doc.page.width, doc.page.height).fill("#0b1020").restore();
+      doc.fillColor("#e7eefc");
+    };
+    paintBg();
+    doc.on("pageAdded", paintBg);
     const chunks: Buffer[] = [];
     doc.on("data", (chunk: Buffer) => chunks.push(chunk));
     doc.on("end", () => resolve(Buffer.concat(chunks)));
@@ -100,7 +106,7 @@ function drawTable(doc: Doc, columns: string[], rows: Cell[][]): void {
     doc
       .moveTo(MARGIN, y + h)
       .lineTo(MARGIN + w, y + h)
-      .strokeColor("#d1d5db")
+      .strokeColor("#24314f")
       .stroke();
     doc.y = y + h;
   });

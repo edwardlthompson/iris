@@ -201,6 +201,7 @@
 | `CopilotKit/OpenBot` | MIT | Adapted | Chat & Schedule Bots | Mid-turn steering, approval outcomes/standing rules, retry policy, routine checklists, Chief-of-Staff schedule & findings log (`openbot-*.ts`) |
 | `opensandbox-group/OpenSandbox` | Apache-2.0 | Adapted | Sandbox Runtime | Unified lifecycle state machine, egress policy, execd HTTP client + local fallback (`opensandbox.ts`) |
 | `colbymchenry/codegraph` | MIT | Adapted | Code Intelligence | Persistent hash-keyed code knowledge graph, freshness check, explore dedup (`codegraph.ts`) |
+| `NousResearch/hermes-agent` | MIT | Adapted | Voice Chat Plugins | Live speech-to-speech engine plugins (`grok-live`, `gemini-live`, `gpt-live`, `elevenlabs-live`), auto order, delegation policy (`voice-live-plugins.ts`) |
 | `assistant-ui/assistant-ui` | MIT | Watch | Chat UI Primitives | Thread ergonomics, tool-call cards, attachment/export affordances |
 | `mermaid-js/mermaid` | MIT | Dependency | Diagrams | Safe SVG diagram rendering and new chart types |
 | `KaTeX/KaTeX` | MIT | Reference | Math Rendering | Fast sandboxed math formatting inside chat replies |
