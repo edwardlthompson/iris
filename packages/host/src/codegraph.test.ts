@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   ExploreDedupSession,
@@ -62,12 +62,20 @@ describe("CodeGraph local knowledge graph", () => {
         unchecked: [],
       });
       writeFileSync(join(dir, "x.ts"), "export const v = 2;\n", "utf8");
-      expect(
-        validateAnswerFreshness(dir, [
-          { path: "x.ts", contentHash: goodHash },
-          { path: "../outside.ts", contentHash: goodHash },
-        ]).stale,
-      ).toEqual(["x.ts", "../outside.ts"]);
+      const sib = `${dir}-evil`;
+      try {
+        mkdirSync(sib, { recursive: true });
+        writeFileSync(join(sib, "leak.ts"), content, "utf8");
+        expect(
+          validateAnswerFreshness(dir, [
+            { path: "x.ts", contentHash: goodHash },
+            { path: "../outside.ts", contentHash: goodHash },
+            { path: `../${basename(sib)}/leak.ts`, contentHash: goodHash },
+          ]).stale,
+        ).toEqual(["x.ts", "../outside.ts", `../${basename(sib)}/leak.ts`]);
+      } finally {
+        rmSync(sib, { recursive: true, force: true });
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

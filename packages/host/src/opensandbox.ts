@@ -42,11 +42,36 @@ export function transitionSandboxState(
   return { ...record, state: next, ...(reason !== undefined ? { reason } : {}) };
 }
 
-const METADATA_HOSTS = new Set(["169.254.169.254", "metadata.google.internal", "metadata"]);
+const METADATA_HOSTS = new Set([
+  "169.254.169.254",
+  "metadata.google.internal",
+  "metadata",
+  "fd00:ec2::254",
+  "::ffff:169.254.169.254",
+  "::ffff:a9fe:a9fe",
+]);
+
+function isMetadataHost(host: string): boolean {
+  const bare = host
+    .replace(/^\[|\]$/g, "")
+    .replace(/\.+$/, "")
+    .toLowerCase();
+  if (METADATA_HOSTS.has(bare)) return true;
+  if (/^169\.254\.\d{1,3}\.\d{1,3}$/.test(bare)) return true;
+  if (/^::ffff:(?:169\.254\.\d{1,3}\.\d{1,3}|a9fe:[0-9a-f]{1,4})$/.test(bare)) return true;
+  return false;
+}
 
 function hostMatches(host: string, target: string): boolean {
-  const h = host.toLowerCase();
-  const t = target.toLowerCase().trim();
+  const h = host
+    .replace(/^\[|\]$/g, "")
+    .replace(/\.+$/, "")
+    .toLowerCase();
+  const t = target
+    .replace(/^\[|\]$/g, "")
+    .replace(/\.+$/, "")
+    .toLowerCase()
+    .trim();
   if (!t) return false;
   if (t.startsWith("*.")) return h === t.slice(2) || h.endsWith(`.${t.slice(2)}`);
   return h === t;
@@ -62,12 +87,17 @@ export function isEgressAllowed(policy: EgressPolicy, hostOrUrl: string): boolea
       return false;
     }
   }
-  host = host.replace(/:\d+$/, "").toLowerCase();
+  const isBracketed = /^\[.*\]$/.test(host);
+  host = host.replace(/^\[|\]$/g, "");
+  if (!isBracketed && (host.match(/:/g)?.length ?? 0) === 1) {
+    host = host.replace(/:\d+$/, "");
+  }
+  host = host.replace(/\.+$/, "").toLowerCase();
   if (!host) return false;
-  // Block cloud metadata endpoints unless an explicit allow rule names them.
+  // Block cloud metadata endpoints (incl. IPv6-mapped & AWS IMDSv2) unless explicitly allowed.
   const matched = policy.rules.find((r) => hostMatches(host, r.target));
   if (matched) return matched.action === "allow";
-  if (METADATA_HOSTS.has(host)) return false;
+  if (isMetadataHost(host)) return false;
   return policy.defaultAction === "allow";
 }
 

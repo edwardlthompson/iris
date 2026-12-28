@@ -5,7 +5,7 @@
  */
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 export type CodeNode = {
   id: string;
@@ -195,7 +195,8 @@ export function validateAnswerFreshness(
     }
     try {
       const target = resolve(absRoot, item.path);
-      if (!target.startsWith(absRoot)) {
+      const rel = relative(absRoot, target);
+      if (!rel || rel.startsWith("..") || isAbsolute(rel)) {
         stale.push(item.path);
         continue;
       }

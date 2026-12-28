@@ -1462,8 +1462,17 @@ export async function handleBotExtraMessage(
       reply({ type: "replit_leg", ...replitLegStatus() });
       return true;
     case "replit_leg_set": {
-      const next = saveReplitLegState(m.patch || {});
-      reply({ type: "replit_leg", ...replitLegStatus(), state: next });
+      try {
+        const next = saveReplitLegState(m.patch || {});
+        reply({ type: "replit_leg", ok: true, ...replitLegStatus(), state: next });
+      } catch (err) {
+        reply({
+          type: "replit_leg",
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+          ...replitLegStatus(),
+        });
+      }
       return true;
     }
     default:

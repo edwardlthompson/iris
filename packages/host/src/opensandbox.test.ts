@@ -35,6 +35,18 @@ describe("OpenSandbox lifecycle and egress policy", () => {
     expect(
       isEgressAllowed({ defaultAction: "allow", rules: [] }, "http://169.254.169.254/latest/"),
     ).toBe(false);
+    expect(
+      isEgressAllowed({ defaultAction: "allow", rules: [] }, "http://169.254.169.254./latest/"),
+    ).toBe(false);
+    expect(
+      isEgressAllowed(
+        { defaultAction: "allow", rules: [] },
+        "http://[::ffff:169.254.169.254]/latest/",
+      ),
+    ).toBe(false);
+    expect(
+      isEgressAllowed({ defaultAction: "allow", rules: [] }, "http://[fd00:ec2::254]/latest/"),
+    ).toBe(false);
   });
 
   it("calls remote OpenSandbox HTTP endpoints with API and egress auth headers", async () => {
