@@ -1727,8 +1727,8 @@ function lastPromptText() {
 /** Sends the last prompt again as a new turn. The turn options menu runs it. */
 function runLastPromptAgain() {
   const prompt = lastPromptText();
-  if (!prompt || !promptBox) return;
-  promptBox.value = prompt;
+  if (!prompt || !promptEl) return;
+  promptEl.value = prompt;
   document.getElementById("send")?.click();
 }
 
@@ -3330,8 +3330,8 @@ showAppLockGate();
       }
     } else if (msg.type === "overrule_decision_result") {
       setStatusMsg(msg.message || (msg.ok ? "Decision overruled." : "Overrule failed."), !msg.ok);
-      if (msg.ok && msg.rerunPrompt && promptBox) {
-        promptBox.value = msg.rerunPrompt;
+      if (msg.ok && msg.rerunPrompt && promptEl) {
+        promptEl.value = msg.rerunPrompt;
         document.getElementById("send")?.click();
       }
     } else if (msg.type === "supervisor_receipt") {
@@ -5919,11 +5919,11 @@ function openAppLockSheet() {
     showAppLockGate();
   });
   body?.querySelector("#alSecureOn")?.addEventListener("click", () => {
-    void nativePlugin()?.setSecureScreen?.({ enabled: true });
+    void window.Capacitor?.Plugins?.IrisLink?.setSecureScreen?.({ enabled: true });
     setStatusMsg("Screen privacy (FLAG_SECURE) enabled ✓");
   });
   body?.querySelector("#alSecureOff")?.addEventListener("click", () => {
-    void nativePlugin()?.setSecureScreen?.({ enabled: false });
+    void window.Capacitor?.Plugins?.IrisLink?.setSecureScreen?.({ enabled: false });
     setStatusMsg("Screen privacy disabled");
   });
   body?.querySelector("#alClose")?.addEventListener("click", () => closeSheet());
@@ -6309,8 +6309,8 @@ document.addEventListener("click", (ev) => {
     ev.stopPropagation();
     const text = followBtn.getAttribute("data-followup");
     if (followBtn.closest("#sheet")) closeSheet();
-    if (text && promptBox) {
-      promptBox.value = text;
+    if (text && promptEl) {
+      promptEl.value = text;
       document.getElementById("send")?.click();
     }
     return;
@@ -6319,9 +6319,9 @@ document.addEventListener("click", (ev) => {
   if (editForkBtn) {
     ev.stopPropagation();
     const raw = editForkBtn.closest(".msg")?.dataset?.rawBody || "";
-    if (promptBox) {
-      promptBox.value = raw;
-      promptBox.focus();
+    if (promptEl) {
+      promptEl.value = raw;
+      promptEl.focus();
       setStatusMsg("Loaded prompt for edit/fork.");
     }
     return;
