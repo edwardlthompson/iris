@@ -6,6 +6,81 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.0](https://github.com/edwardlthompson/iris/compare/v1.8.1...v1.9.0) (2026-12-28)
+
+
+### Added
+
+* **adapt:** add cascade route verb reusing source ladder (S93-08) ([2b27046](https://github.com/edwardlthompson/iris/commit/2b27046f134f13eecfed2387da6a6d24ee5fdfbc))
+* **adapt:** add clean-room blind relay for sealed frames (S93-05) ([4cc48b1](https://github.com/edwardlthompson/iris/commit/4cc48b14a92c0067dafa8d8e0266e8e10d153366))
+* **adapt:** add ledger row branch/worktree lifecycle (S93-13) ([ef96d36](https://github.com/edwardlthompson/iris/commit/ef96d36d48611f3ec8d0050d4a2e3ef0f9b374e4))
+* **adapt:** add memory decay and extractive compression (S93-10) ([d6f0c58](https://github.com/edwardlthompson/iris/commit/d6f0c584505b49824aa8a00488ee847df4aad8fb))
+* **adapt:** add multi-engine supervision states and GPU read (S93-04) ([e962cdc](https://github.com/edwardlthompson/iris/commit/e962cdcabf3626ee5e67fde57a822e0d96b92afb))
+* **adapt:** add per-source circuit breaker and monthly cap (S93-09) ([4b61eb9](https://github.com/edwardlthompson/iris/commit/4b61eb9a1d3af03472ea97ca98dff252e73c6be0))
+* **adapt:** add protected-branch push guard (S93-11) ([14e4f2f](https://github.com/edwardlthompson/iris/commit/14e4f2f4d5920047e242fdc86fdbbc75963692bc))
+* **adapt:** add quant-to-VRAM fit table with MoE active params (S93-02) ([aff650f](https://github.com/edwardlthompson/iris/commit/aff650ffa8f866dcbe596721a69eb14e88c29bd1))
+* **adapt:** add recency-aware local model scoring for rungs (S93-03) ([99ff002](https://github.com/edwardlthompson/iris/commit/99ff0022f773a5ebfff63e78192291a183bb868f))
+* **adapt:** add router eval harness with cost-quality curve (S93-07) ([4ef9cd0](https://github.com/edwardlthompson/iris/commit/4ef9cd0726df5433ecd061f647119b0da40d55a6))
+* **adapt:** complete 14-repo licence gate, NOTICE, and adaptations doc (S93-01) ([1289451](https://github.com/edwardlthompson/iris/commit/12894517dee6378fae5a4984f972e342f07be124))
+* **adapt:** enforce strict arg-level command allowlist (S93-12) ([e25f7fb](https://github.com/edwardlthompson/iris/commit/e25f7fba4dca79608400cc76374940227eda9e7a))
+* **host:** add ECC parity modules and 244-repo inspiration registry ([97586f3](https://github.com/edwardlthompson/iris/commit/97586f3928d668a7cc77d7e22f755d7be5b6affb))
+* **host:** complete INSP-01..INSP-39 parity modules (UI 383) ([9bc97c8](https://github.com/edwardlthompson/iris/commit/9bc97c863f2f47fbbd3dc1db102e710b0244e60b))
+* **host:** integrate OpenBot, OpenSandbox, CodeGraph, and Replit leg ([816d876](https://github.com/edwardlthompson/iris/commit/816d876eeac7f411295a4ff5ed2305a2fdc1a59d))
+* **host:** unify cross-leg quota, token, and billing failover ([a79c6de](https://github.com/edwardlthompson/iris/commit/a79c6deb6d2d6d5371e4d25401ef22da5c0d6320))
+* **host:** wire cross-bot feed awareness, llamacpp leg, and decisions/ADB ([8c528cf](https://github.com/edwardlthompson/iris/commit/8c528cf863f97bc09c9587b2a72ad8867e321269))
+* **iris:** dark exports, hermes voice plugins, CI nudge guard (UI 386) ([f4c92e3](https://github.com/edwardlthompson/iris/commit/f4c92e32931ab853009db2e6e3637a7cf2ab2e6b))
+* **legs:** add HF Score sort, mark Muse Glimmer installed, fix mobile Tools/View icons ([53c8ef4](https://github.com/edwardlthompson/iris/commit/53c8ef4c88597be9351e4d111fa3d8ed14c46bcf))
+* **legs:** add llamacpp disconnect, media legs, Ollama online state, and aligned metric columns (UI 382) ([c25e298](https://github.com/edwardlthompson/iris/commit/c25e29852b71edb1452fa182904b744f9491efd0))
+* **llamacpp:** add canonical launch flags and context/port clamping (S92-03) ([624bdc9](https://github.com/edwardlthompson/iris/commit/624bdc9bdc8f8e4271c6f14de918070ecd438c66))
+* **llamacpp:** add leg health UI states dimmed never hidden (S92-08) ([d2975e4](https://github.com/edwardlthompson/iris/commit/d2975e496a5ed51326a92f1795d9fcbfd14c1c96))
+* **llamacpp:** add leg:llamacpp source id and frontier route state (S92-09) ([6ba1fed](https://github.com/edwardlthompson/iris/commit/6ba1fed8ef3f3e5310e2c049410f2a19cde701f9))
+* **llamacpp:** add llama-server supervisor with health check and tree stop (S92-02) ([4c0cfc0](https://github.com/edwardlthompson/iris/commit/4c0cfc0415a8a4542dec59cfa1d169efe2d5a523))
+* **llamacpp:** add pinned Muse Glimmer 1.5 30B catalog entry with sha256 (S92-05) ([671c2b1](https://github.com/edwardlthompson/iris/commit/671c2b169bae8b266925ed51b9e0ebb08d614f5b))
+* **llamacpp:** add resumable GGUF installer with sha256 verify and single select (S92-06) ([9ac48f3](https://github.com/edwardlthompson/iris/commit/9ac48f3187eb4af61084c2e6fad77fce70b05c34))
+* **llamacpp:** add VRAM guard reusing ComfyUI hardware probe (S92-04) ([c2ec131](https://github.com/edwardlthompson/iris/commit/c2ec13198deb33cccb286571050ee4b4f761cfa4))
+* **llamacpp:** finalize docs, README, CHANGELOG, and UI v380 (S92-11) ([695e2f9](https://github.com/edwardlthompson/iris/commit/695e2f94a8766f140d57343e91042e34f76d2da6))
+* **llamacpp:** register llamacpp leg and capability profile (S92-01) ([eb51cfb](https://github.com/edwardlthompson/iris/commit/eb51cfb5863d11f0fc2be79eae97aaee61a8494c))
+* **llamacpp:** verify Muse Glimmer 1.5 migration, fix -fa on and WinGet lookup, uninstall Qwen (S92-10, S92-07) ([ac69179](https://github.com/edwardlthompson/iris/commit/ac6917960702bbaded17d244bff4467e05f4e33b))
+* **llamacpp:** wire llama.cpp execution pipeline into pool-runtime, control, and bot fallback ([1c04885](https://github.com/edwardlthompson/iris/commit/1c0488577e9b937c1d39b50c70b944d211cc95e4))
+* **order:** add aria-live move announcements and focus retention ([5862aa6](https://github.com/edwardlthompson/iris/commit/5862aa64e86593a73d4bb3308414d9259fbdea9d))
+* **order:** add My order mode and preserve legId on ladder page ([5662054](https://github.com/edwardlthompson/iris/commit/566205472761f37d00dfec57531f32435fe2dad1))
+* **order:** add pointer drag with repaint suppression while dragging ([a1f76c3](https://github.com/edwardlthompson/iris/commit/a1f76c3a2419db12b093d1a514427ad5245c5bae))
+* **order:** add route-source ids, vendor derivation, and orderSources ([3106b13](https://github.com/edwardlthompson/iris/commit/3106b13e40fe959b9264e16586b4de2ee11dadde))
+* **order:** add source order list with 44px arrows and reset to Routing menu ([9010f88](https://github.com/edwardlthompson/iris/commit/9010f88c2e530ac19b616486b7f1307b1aa58978))
+* **order:** add zod-validated legOrder and resetLegOrder to prefs ([cc2aab2](https://github.com/edwardlthompson/iris/commit/cc2aab27e88d9a229b8b47b6f227355be980195c))
+* **order:** finalize routing source order docs, changelog, and UI v376 ([699737a](https://github.com/edwardlthompson/iris/commit/699737af4c42317a0cf22c16f3e274313627c9e1))
+* **order:** follow My order mode in PNG export layout and drawing ([1716d98](https://github.com/edwardlthompson/iris/commit/1716d98489594536dfca9d1bda1c9fa80ed68d31))
+* **order:** format source and fall-through reason in routeNote ([4f182ea](https://github.com/edwardlthompson/iris/commit/4f182ea6fdc4a5cfd1418076e7af3a0aec62dde6))
+* **order:** keep source order in snapTier and insertAfter ([c236847](https://github.com/edwardlthompson/iris/commit/c23684721d77d03af3d546ccfb0925569aae1095))
+* **order:** order router candidates by source after tier ceiling ([b31819a](https://github.com/edwardlthompson/iris/commit/b31819a3857e9d22957c97ba83c0600e81c1098e))
+* **order:** render explicit empty, single-source, unfunded, and all-exhausted states ([151c0cb](https://github.com/edwardlthompson/iris/commit/151c0cb2b315a96866cb3fba14960b591377f223))
+* **order:** show first choice per enabled tier in Routing menu ([221ddae](https://github.com/edwardlthompson/iris/commit/221ddae9de6b6b77e24345ca69c93002eb03e077))
+* **order:** skip exhausted sources without ending routing walk ([c69beb6](https://github.com/edwardlthompson/iris/commit/c69beb67425f0ca0f5cdfc85b493a8c9394a3c8f))
+* **order:** update four not-an-order strings for My order mode ([51087d4](https://github.com/edwardlthompson/iris/commit/51087d448d0ad45c82ea4e643132271ecae6e0c0))
+* **phone:** add steer, digest, and Replit handoff UI (UI 384) ([79126a9](https://github.com/edwardlthompson/iris/commit/79126a99dffcad7540317544ce0cfcc1c562418c))
+* **routing:** connected-only source list, Spending/Auto UI, Ladder dial sort, emoji tabs, and Helium/Hydrogen (UI 379) ([de63d19](https://github.com/edwardlthompson/iris/commit/de63d194bf47669c1df3fd1f7167edb0868c0a4d))
+* **routing:** double coding turn caps and disable default per-turn spend guard ([a247b35](https://github.com/edwardlthompson/iris/commit/a247b3528ee18d7e00614d95ea1a55c2c6fce148))
+
+
+### Fixed
+
+* **adapt:** resolve typecheck errors and R-02 state-file check ([7e01e89](https://github.com/edwardlthompson/iris/commit/7e01e8903981bc3e4c0c2b8033c2956f21b69f7f))
+* **bots:** cancel timed-out CLI legs and raise 30s timeout to 5m ([99172c5](https://github.com/edwardlthompson/iris/commit/99172c53bfd2cb510d49ae376244dc670067c564))
+* **bots:** honor manual legOrder and legOrderAuto in bot routing ([cdf7ed4](https://github.com/edwardlthompson/iris/commit/cdf7ed4fb371db128dd5fbf29d96f6067d06ee7f))
+* **ci:** pass SignPath artifact_name through env to fix zizmor ([f9b2333](https://github.com/edwardlthompson/iris/commit/f9b23338c983cfd53c9848e447b7140eb8c4bb5d))
+* **ci:** resolve template index, fallback validation, MCP pins, and ladder ranking ([2296c3c](https://github.com/edwardlthompson/iris/commit/2296c3c9d3476d0803a090f7ea2f95d888223b8e))
+* **claude:** report run-limit timeouts, log failures, cap CI polling ([a001c1f](https://github.com/edwardlthompson/iris/commit/a001c1f5a3a91496248e1273c137d1a2f1dcbf20))
+* **host:** close IPv6 metadata, sibling-prefix, and RPC error bugs ([fbe3b55](https://github.com/edwardlthompson/iris/commit/fbe3b554a5c49c79f7541afb5e04fabe5a0ac1a0))
+* **host:** fail over on Claude subscription and billing refusals ([c30229d](https://github.com/edwardlthompson/iris/commit/c30229d60d7bf62b46b687a62ed9f533f29e6030))
+* **ladder:** auto-rank installed local models by AA score and refresh ladder immediately ([fcb9678](https://github.com/edwardlthompson/iris/commit/fcb9678721102fea18d800f9e78f078ea70fdd90))
+* **legs:** list gemini/goose/qwen-code and widen local probe timeouts ([9d688ad](https://github.com/edwardlthompson/iris/commit/9d688adc2c31756d2d21a1477e83aa85bcd92d0c))
+* **llamacpp:** use measured 18 GB runtime VRAM floor for desktop headroom ([544c711](https://github.com/edwardlthompson/iris/commit/544c711ff40d81f4099035df9ce6ecbf9accd7f3))
+* **phone:** add touch pointer drag (S90-A2), dedup tier label, bump UI 381, archive done rows ([d2d8904](https://github.com/edwardlthompson/iris/commit/d2d8904f5fbcd148960ded3861e2b2399f109d54))
+* **phone:** preserve scrollTop on drag reorder and archive S90-A2 ([ffe7343](https://github.com/edwardlthompson/iris/commit/ffe73430a9297e18b8909dbb723070535a00c033))
+* **phone:** replace undeclared promptBox and nativePlugin in boot.js (UI 385) ([5bf0984](https://github.com/edwardlthompson/iris/commit/5bf098422af334bc6b8499a5bc66e631237df997))
+* **routing:** fix source order row buttons and duplicate ladder label (UI 378) ([49fd026](https://github.com/edwardlthompson/iris/commit/49fd026b1a2bc76ecc91f183d648a2c7db37db94))
+* **routing:** wire live legOrder and fix timer, live replay, condense label, and stale inflight runs ([33e8870](https://github.com/edwardlthompson/iris/commit/33e88700a89103279f839673105d0c20e9130f36))
+
 ## [Unreleased]
 
 ### Added
