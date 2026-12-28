@@ -81,7 +81,7 @@ _All 39 rows (`INSP-01`–`INSP-39`) completed and archived in [COMPLETED_TASKS.
 
 _Finished News Bot items are archived in [COMPLETED_TASKS.md](COMPLETED_TASKS.md)._
 
-- [ ] Evaluate vLLM v0.36.0's Anthropic `/v1/messages` endpoint as a local-leg target. — Label: [HUMAN] · Priority: P3 · https://github.com/vllm-project/vllm/releases/tag/v0.36.0 _(recommendation in [docs/features/adaptations.md](docs/features/adaptations.md): keep `llama.cpp` as primary on RTX 4090; defer `vLLM` as an optional Linux/multi-GPU leg)_
+_All 2026-12-28 News Bot to-dos completed and decided (see [COMPLETED_TASKS.md](COMPLETED_TASKS.md))._
 
 
 ## Synced status

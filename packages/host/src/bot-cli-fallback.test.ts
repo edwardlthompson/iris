@@ -93,6 +93,35 @@ describe("the CLI fallback and quota notices", () => {
     expect(out?.text).toBe("Funded answer.");
   });
 
+  it("holds Claude after an error:success subscription refusal and moves to the next leg", async () => {
+    claudeRun.mockResolvedValueOnce({
+      stopReason: "error:success",
+      texts: [
+        "Claude Code can't use your Claude subscription, usually because your plan has ended or a payment is past due",
+      ],
+      usage: {},
+    });
+    runCliPrompt.mockResolvedValueOnce({
+      stopReason: "end_turn",
+      text: "Fallback leg answered.",
+      usage: {},
+    });
+    const { tryBotCliFallback } = await import("./bot-cli-fallback.js");
+    const attempts: Array<{ model: string; ok: boolean; detail?: string }> = [];
+    const out = await tryBotCliFallback({
+      botId: "b-sub",
+      prompt: "news",
+      cwd: "C:/tmp",
+      level: "turbo",
+      askPhone: async () => false,
+      onAttempt: (a) => attempts.push(a),
+    });
+    expect(out?.text).toBe("Fallback leg answered.");
+    expect(attempts[0]?.detail).toMatch(/billing wall/);
+    const { isProviderHeld } = await import("./bot-provider-holds.js");
+    expect(isProviderHeld("cli:claude")).toBe(true);
+  });
+
   it("answers from Claude first when Claude is ready, and does not fall to Ollama or the other legs", async () => {
     claudeRun.mockResolvedValueOnce({
       stopReason: "end_turn",

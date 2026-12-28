@@ -1,3 +1,5 @@
+import { isBillingRefusal } from "./leg-limit-patterns.js";
+
 /** What one turn consumed, as the CLI reported it. A field the CLI does not report stays out. */
 export type CliTurnUsage = {
   inputTokens?: number;
@@ -29,19 +31,24 @@ const SHORT_REPLY = 200;
 
 const EXHAUSTED_PATTERNS = [
   /usage limit (reached|exceeded)/i,
-  /hit your ([a-z]+ ){0,3}limit/i,
+  /hit your ([a-z0-9-]+ ){0,3}limit/i,
+  /reached your ([a-z0-9-]+ ){0,3}limit/i,
+  /(?:5-hour|5h|weekly|daily|monthly) (?:limit|quota)/i,
   /spending cap/i,
-  /out of credits/i,
+  /out of (?:usage )?credits/i,
   /status 402|payment required/i,
   /free_user_usage_limit|pro_user_usage_limit/i,
-  /quota exceeded/i,
+  /quota (?:reached|exceeded|exhausted)/i,
+  /servicequotaexceededexception/i,
 ];
 
 const RATE_PATTERNS = [
-  /rate[ _]limit/i,
+  /rate[ _-]limit/i,
   /too many requests/i,
-  /status 429|\b429\b/i,
+  /status 429|\b429\b|\b529\b/i,
   /resource[ _]exhausted/i,
+  /throttlingexception|overloaded_error/i,
+  /-32003\b/,
 ];
 
 const count = (v: unknown): number | undefined =>
@@ -73,7 +80,7 @@ export function normalizeCliUsage(raw: unknown): CliTurnUsage | null {
 
 /** The kind of limit a message names, or null. The wording is taken from the CLIs' own messages. */
 export function limitKindOf(text: string): LimitKind | null {
-  if (EXHAUSTED_PATTERNS.some((p) => p.test(text))) return "exhausted";
+  if (isBillingRefusal(text) || EXHAUSTED_PATTERNS.some((p) => p.test(text))) return "exhausted";
   if (RATE_PATTERNS.some((p) => p.test(text))) return "rate";
   return null;
 }

@@ -9,7 +9,8 @@ import { ladderInventory, type LadderModel, type Quota } from "./model-ladder.js
 
 const NOTICE_CHARS = 300;
 const MINUTE_MS = 60_000;
-const QUOTA_SPENT = /\bquota (?:reached|exceeded|exhausted)\b/i;
+const QUOTA_SPENT =
+  /\b(?:quota (?:reached|exceeded|exhausted)|usage limit (?:reached|exceeded)|(?:hit|reached) (?:your|the) (?:[a-z0-9-]+ ){0,3}(?:limit|cap)|(?:5-hour|5h|weekly|daily|monthly) (?:limit|quota)|spending cap|(?:free|pro)_user_usage_limit)\b/i;
 const RESET_IN =
   /\bresets? in\s+(?:(\d+)\s*d\s*)?(?:(\d+)\s*h\s*)?(?:(\d+)\s*m\s*)?(?:(\d+)\s*s)?/i;
 

@@ -1,4 +1,10 @@
 import { AmbiguousSubmitError } from "./leg-failover.js";
+import {
+  ERROR_REPLY_PREFIX_RE,
+  isQuotaOrRateText,
+  isShortRefusalReply,
+  isTokenLimitText,
+} from "./leg-limit-patterns.js";
 
 /** What a model said before it ran out of tokens, kept so the next agent in line can pick the work up. */
 export type TokenHandoff = {
@@ -8,35 +14,27 @@ export type TokenHandoff = {
   partial: string;
 };
 
-const OUT_OF_TOKENS =
-  /context (window|limit|length)|prompt is longer than|maximum context|prompt is too long|token limit|out of tokens|too many tokens|max_tokens|usage limit|quota (reached|exceeded|exhausted|limit)|resource_exhausted|rate[ -]?limit|\b429\b|\b529\b|hit (your|the) limit|limit reached|cap reached|insufficient (credits|quota|balance)|out of credits|credit balance|overloaded_error/i;
-
 /**
- * True when a model stopped because it ran out of tokens, hit a rate/quota limit, or exhausted credits.
+ * True when a model stopped because it ran out of tokens or hit a rate/quota limit.
+ * Pure billing/credit refusals stay separate (handled by `classifyQuotaText` / `isBillingRefusal`).
  */
 export function outOfTokens(err: unknown): boolean {
   if (err instanceof AmbiguousSubmitError) return false;
   const text = err instanceof Error ? err.message : String(err ?? "");
-  return OUT_OF_TOKENS.test(text);
+  return isTokenLimitText(text) || isQuotaOrRateText(text);
 }
 
 /**
  * A short reply that reads as a provider error, not as an answer. Only these can be read as a limit: a finished
  * answer that mentions "429" or "rate limit" is not a limit.
  */
-export const ERROR_REPLY = /^\s*(?:⚠|error\b|api error\b|\[error|provider error\b)/i;
+export const ERROR_REPLY = ERROR_REPLY_PREFIX_RE;
 
 /** True when a model exited normally (without throwing) but its stopReason or short reply is actually a limit/quota error. */
 export function replyHitTokenLimit(text: string, stopReason?: string): boolean {
-  if (stopReason && /max_tokens|quota|rate_limit|credit/i.test(stopReason)) return true;
+  if (stopReason && /max_tokens|quota|rate_limit|credit|-32003/i.test(stopReason)) return true;
   const trimmed = String(text ?? "").trim();
-  // Only short error-like replies (< 600 chars) count, so normal long answers discussing rate limits aren't misclassified.
-  return (
-    trimmed.length > 0 &&
-    trimmed.length < 600 &&
-    ERROR_REPLY.test(trimmed) &&
-    OUT_OF_TOKENS.test(trimmed)
-  );
+  return isShortRefusalReply(trimmed) && (isTokenLimitText(trimmed) || isQuotaOrRateText(trimmed));
 }
 
 const PARTIAL_CHARS = 1200;

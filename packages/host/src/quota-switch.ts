@@ -7,11 +7,9 @@ import {
   type QuotaFailureKind,
 } from "./quota-failure.js";
 import { ClaudeRunError } from "./claude-failure.js";
+import { isShortRefusalReply } from "./leg-limit-patterns.js";
 import { checkCliReply, quotaGroupIds } from "./quota-hold.js";
-import { ERROR_REPLY, tokenHandoffPrompt, type TokenHandoff } from "./token-handoff.js";
-
-/** A normal reply may mention limits. Only a short one is read as the limit itself. */
-const SHORT_REPLY = 600;
+import { tokenHandoffPrompt, type TokenHandoff } from "./token-handoff.js";
 
 /**
  * What to do when the model that just ran cannot finish because its quota or token limit is spent.
@@ -68,11 +66,8 @@ export function planQuotaSwitch(input: QuotaSwitchInput): QuotaSwitch | null {
   }
   const stopHit = input.stopReason ? classifyQuotaText("", input.stopReason, input.now) : null;
   const trimmed = input.text.trim();
-  // A short reply counts only when it reads as a provider error. A finished answer that mentions "429" does not.
-  const textHit =
-    trimmed.length > 0 && trimmed.length < SHORT_REPLY && ERROR_REPLY.test(trimmed)
-      ? classifyQuotaText(trimmed, "", input.now)
-      : null;
+  // A short reply counts only when it reads as a provider error or unmistakable refusal. A finished answer that mentions "429" does not.
+  const textHit = isShortRefusalReply(trimmed) ? classifyQuotaText(trimmed, "", input.now) : null;
   if (!stopHit && !textHit) return null;
   const kind: QuotaFailureKind =
     stopHit?.kind === "credits" || textHit?.kind === "credits" ? "credits" : "tokens";

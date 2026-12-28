@@ -1,3 +1,5 @@
+import { isBillingRefusal } from "./leg-limit-patterns.js";
+
 /**
  * Clean-room OpenBot parity: approval outcomes, standing rules, turn origins,
  * work-owner metadata, and unified model-call retry/exhaustion classification.
@@ -112,7 +114,13 @@ export function classifyModelError(
   attempt = 0,
 ): RetryDecision {
   const msg = String(errorText || "");
-  if (httpStatus === 401 || httpStatus === 402 || httpStatus === 403 || NEEDS_PERSON_RE.test(msg)) {
+  if (
+    httpStatus === 401 ||
+    httpStatus === 402 ||
+    httpStatus === 403 ||
+    NEEDS_PERSON_RE.test(msg) ||
+    isBillingRefusal(msg)
+  ) {
     return {
       kind: "needs_person",
       retryable: false,

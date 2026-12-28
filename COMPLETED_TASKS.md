@@ -11,7 +11,7 @@
 - ✅ [AGENT][LOCAL] [P2] Bumped `packageManager` from `pnpm@12.30.1` → `pnpm@12.31.0` in `package.json`, `.github/workflows/ci.yml`, `scripts/pnpm-pin.test.mjs`, and `pnpm-lock.yaml`. Evaluated `pnpm permissions check`: command does not exist in `pnpm@12.31.0` (`unrecognized subcommand 'check'`), so not added to CI.
 - ✅ [AGENT][LOCAL] [P2] Reviewed `NousResearch/hermes-agent` `v1.1.1`/`v1.1.2` rollup against `voice-live-plugins.ts` and hardened `packages/host/src/error-redact.ts` query-parameter redaction (`api_key`, `apikey`, `token`, `key`, `code`, `access_token`, `refresh_token`, `client_secret`, `secret`, `password`, `auth`, `signature`, `sig`, `session`) with tests in `error-redact.test.ts`; recorded in `docs/features/adaptations.md`.
 - ✅ [AGENT][LOCAL] [P3] Added `opencode-native 0.1.0-preview.10` (`opencode 2.6.7`) `~/` global plugin path expansion and byte-exact API streaming tracking note to `opencodeSpec` in `packages/host/src/cli-leg-specs.ts`.
-- _(Note: the `[HUMAN]` P3 item evaluating `vLLM v0.36.0` Anthropic `/v1/messages` remains open in `BUILD_PLAN.md` with the default recommendation recorded in `docs/features/adaptations.md`.)_
+- ✅ [HUMAN] [P3] Decided (Option 1 — Recommended): defer `vLLM v0.36.0` Anthropic `/v1/messages` and keep `llama.cpp` as primary local leg on RTX 4090 (24 GB Windows); revisit `vLLM` only on Linux/multi-GPU hardware. Recorded in `docs/features/adaptations.md`.
 
 ## Routing Source Order (`S90`–`S91`), `llama.cpp` Leg (`S92`), Adaptations (`S93`), ECC Parity & Inspiration Registry (2026-12-27)
 

@@ -1,7 +1,7 @@
 import { ClaudeRunError } from "./claude-failure.js";
 import { AmbiguousSubmitError } from "./leg-failover.js";
+import { isBillingRefusal, isQuotaOrRateText, isTokenLimitText } from "./leg-limit-patterns.js";
 import { quotaNoticeIn } from "./quota-hold.js";
-import { outOfTokens } from "./token-handoff.js";
 
 export type QuotaFailureKind = "credits" | "tokens";
 
@@ -19,12 +19,10 @@ export class QuotaLimitError extends Error {
   }
 }
 
-const QUOTA_ERROR =
-  /\b(?:429|rate[ -]?limit(?:ed)?|too many requests|resource[_ ]exhausted|insufficient[_ ]quota|usage[_ ]limit|quota[_ ]limit|(?:usage|credit|spending|billing)[ -]?(?:cap|limit)|quota (?:reached|exceeded|exhausted)|out of (?:usage )?credits?|credit balance is too low|plan has ended|payment is past due|subscription (?:has )?(?:ended|expired|canceled|cancelled))\b|can['’]t use your (?:claude )?subscription|claude\.ai\/settings\/billing/i;
-
 /**
- * Normalize the different quota spellings used by CLI, Claude and OpenAI-compatible providers.
- * Token/context exhaustion is included because it needs the same continuation handoff.
+ * Normalize the different quota, billing/subscription, and rate-limit spellings used by every CLI,
+ * Claude, ACP (`-32003`), and OpenAI-compatible provider. Token/context exhaustion is included because
+ * it needs the same continuation handoff.
  */
 export function classifyQuotaText(
   text: string,
@@ -35,8 +33,8 @@ export function classifyQuotaText(
   if (notice) return { kind: "credits", retryAt: notice.retryAt };
   const blob = `${stopReason}\n${text}`.trim();
   if (!blob) return null;
-  if (QUOTA_ERROR.test(blob)) return { kind: "credits" };
-  if (outOfTokens(blob)) return { kind: "tokens" };
+  if (isBillingRefusal(blob) || isQuotaOrRateText(blob)) return { kind: "credits" };
+  if (isTokenLimitText(blob)) return { kind: "tokens" };
   return null;
 }
 

@@ -9,8 +9,9 @@ import { type CliLegId } from "./cli-leg-specs.js";
 import type { AaCategoryLadders } from "./benchmark-ladder.js";
 import { createCliRunRegistry } from "./cli-run-registry.js";
 import { createCliSessionStore } from "./cli-sessions.js";
-import { normalizeCliUsage } from "./cli-usage.js";
+import { LIMIT_COOLDOWN_MS, limitKindOf, normalizeCliUsage } from "./cli-usage.js";
 import { isProviderHeld, noteProviderExhausted } from "./bot-provider-holds.js";
+import { isBillingRefusal } from "./leg-limit-patterns.js";
 import { quotaNoticeIn } from "./quota-hold.js";
 import { fallbackOrder, ladderInventory, type LadderModel, type Quota } from "./model-ladder.js";
 import type { AaScores } from "./aa-order.js";
@@ -89,9 +90,7 @@ export async function botCliLegOrder(tier?: string): Promise<BotLeg[]> {
 const botCliSessions = createCliSessionStore(
   join(process.env.IRIS_HOME || join(homedir(), ".iris"), "bot-cli-sessions.json"),
 );
-/** A billing wall, e.g. Cursor's "Add a payment method to continue": the leg cannot answer until it is paid for. */
-const BILLING_BLOCK =
-  /\bpayment method\b|\badd (a )?(payment|billing)\b|\bbilling (is )?(required|needed)\b/i;
+/** A billing wall, e.g. Cursor's "Add a payment method" or Claude's "plan has ended / payment is past due". */
 /** How long a leg stays out after a billing wall, since nothing on the reply says when it clears. */
 const BILLING_HOLD_MS = 6 * 60 * 60 * 1000;
 
@@ -102,7 +101,26 @@ export function billingBlockIn(text: string): boolean {
       .split(/\n\s*\n/)
       .pop() ?? ""
   ).trim();
-  return last.length > 0 && last.length <= 300 && BILLING_BLOCK.test(last);
+  return last.length > 0 && last.length <= 350 && isBillingRefusal(last);
+}
+
+/** Holds `cli:<leg>` when an error or refusal proves the leg is billed-out, quota-spent, or rate-limited. */
+function holdIfLimitOrBilling(hold: string, text: string, now = Date.now()): string | null {
+  if (isBillingRefusal(text)) {
+    noteProviderExhausted(hold, now, now + BILLING_HOLD_MS);
+    return "billing wall";
+  }
+  const notice = quotaNoticeIn(text, now);
+  if (notice) {
+    noteProviderExhausted(hold, now, notice.retryAt);
+    return "quota notice";
+  }
+  const kind = limitKindOf(text);
+  if (kind) {
+    noteProviderExhausted(hold, now, now + LIMIT_COOLDOWN_MS[kind]);
+    return kind === "exhausted" ? "quota limit" : "rate limit";
+  }
+  return null;
 }
 
 const botCliRuns = createCliRunRegistry();
@@ -262,15 +280,18 @@ export async function tryBotCliFallback(opts: {
         continue;
       }
       if (out.stopReason.startsWith("error") || out.stopReason === "timeout" || !out.text.trim()) {
+        const held = holdIfLimitOrBilling(hold, `${out.stopReason}\n${out.text}`);
         opts.onAttempt?.({
           model: modelLabel,
           ok: false,
-          detail: out.text || out.stopReason,
+          detail: held
+            ? `${held}: ${(out.text || out.stopReason).slice(0, 200)}`
+            : out.text || out.stopReason,
           ms: Date.now() - t0,
         });
         continue;
       }
-      // A quota notice is not an answer: hold the leg until its reset time and try the next one.
+      // A quota notice or standalone limit reply is not an answer: hold the leg and try the next one.
       const notice = quotaNoticeIn(out.text, Date.now());
       if (notice) {
         noteProviderExhausted(hold, Date.now(), notice.retryAt);
@@ -278,6 +299,17 @@ export async function tryBotCliFallback(opts: {
           model: modelLabel,
           ok: false,
           detail: out.text.trim().slice(0, 300),
+          ms: Date.now() - t0,
+        });
+        continue;
+      }
+      const shortLimit =
+        out.text.trim().length <= 350 ? holdIfLimitOrBilling(hold, out.text) : null;
+      if (shortLimit) {
+        opts.onAttempt?.({
+          model: modelLabel,
+          ok: false,
+          detail: `${shortLimit}: ${out.text.trim().slice(0, 200)}`,
           ms: Date.now() - t0,
         });
         continue;
@@ -298,10 +330,12 @@ export async function tryBotCliFallback(opts: {
         },
       };
     } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      holdIfLimitOrBilling(hold, msg);
       opts.onAttempt?.({
         model: modelLabel,
         ok: false,
-        detail: err instanceof Error ? err.message : String(err),
+        detail: msg,
         ms: Date.now() - t0,
       });
     } finally {
