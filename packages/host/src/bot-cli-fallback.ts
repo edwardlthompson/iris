@@ -117,6 +117,7 @@ async function runClaudeLeg(opts: {
   cwd: string;
   level: ApprovalLevel;
   alias: ClaudeAlias;
+  signal?: AbortSignal | undefined;
 }): Promise<{
   text: string;
   stopReason: string;
@@ -134,10 +135,14 @@ async function runClaudeLeg(opts: {
     model,
     cwd: opts.cwd,
     permissionMode,
+    ...(opts.signal ? { signal: opts.signal } : {}),
   });
   const run = await session.run(opts.prompt);
   return { text: run.texts.join("\n"), stopReason: run.stopReason, usage: run.usage };
 }
+
+/** Default per-leg CLI timeout for repo/PM bot turns (chat turns pass their own remaining cap). */
+export const BOT_CLI_DEFAULT_TIMEOUT_MS = 300_000;
 
 /** The text a CLI leg returns when its own agent loop fails, e.g. "⚠ agent executor error: …". */
 const EXECUTOR_ERROR = /^\s*⚠\s*agent executor error/i;
@@ -165,9 +170,15 @@ export async function tryBotCliFallback(opts: {
   onlyLeg?: BotLeg | undefined;
   /** The Claude alias the route picked for a Claude leg. Otherwise the tier picks it. */
   claudeAlias?: ClaudeAlias | undefined;
+  /** Optional abort signal from the caller (e.g. phone Stop button). */
+  signal?: AbortSignal | undefined;
+  /** Per-leg timeout in ms (defaults to BOT_CLI_DEFAULT_TIMEOUT_MS, never 30s). */
+  timeoutMs?: number | undefined;
 }): Promise<BotCliFallbackResult | null> {
   const legs = opts.onlyLeg ? [opts.onlyLeg] : await botCliLegOrder(opts.tier);
+  const timeoutMs = Math.max(1, opts.timeoutMs ?? BOT_CLI_DEFAULT_TIMEOUT_MS);
   for (const leg of legs) {
+    if (opts.signal?.aborted) return null;
     const hold = `cli:${leg}`;
     // A leg whose quota is spent is skipped until its reset time, not asked again.
     if (isProviderHeld(hold)) continue;
@@ -177,33 +188,53 @@ export async function tryBotCliFallback(opts: {
     const t0 = Date.now();
     const alias = opts.claudeAlias ?? claudeAliasFor(opts.tier);
     const modelLabel = leg === "claude" ? CLAUDE_MODEL_ID[alias] : `${leg}/cli`;
+    const legAbort = new AbortController();
+    let cancelAcp: (() => void) | undefined;
+    const cancelLeg = () => {
+      legAbort.abort();
+      cancelAcp?.();
+    };
+    const onOuterAbort = () => cancelLeg();
+    opts.signal?.addEventListener("abort", onOuterAbort, { once: true });
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const out =
+      const timeoutPromise = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          cancelLeg();
+          reject(new Error(`${leg} CLI timed out after ${Math.round(timeoutMs / 1000)}s`));
+        }, timeoutMs);
+        timer.unref?.();
+      });
+      const out = await Promise.race([
         leg === "claude"
-          ? await runClaudeLeg({ prompt: opts.prompt, cwd: opts.cwd, level: opts.level, alias })
-          : await Promise.race([
-              runCliPrompt({
-                spec: spec!,
-                level: opts.level,
-                levelNow: async () => opts.level,
-                text: opts.prompt,
-                cwd: opts.cwd,
-                chatKey: `bot:${opts.botId}`,
-                newChat: false,
-                sessions: botCliSessions,
-                askPhone: opts.askPhone,
-                stream: () => {},
-                trackRun: () => () => {},
-                runs: botCliRuns,
-              }),
-              new Promise<never>((_, reject) => {
-                const timer = setTimeout(
-                  () => reject(new Error(`${leg} CLI timed out after 30s`)),
-                  30_000,
-                );
-                timer.unref?.();
-              }),
-            ]);
+          ? runClaudeLeg({
+              prompt: opts.prompt,
+              cwd: opts.cwd,
+              level: opts.level,
+              alias,
+              signal: legAbort.signal,
+            })
+          : runCliPrompt({
+              spec: spec!,
+              level: opts.level,
+              levelNow: async () => opts.level,
+              text: opts.prompt,
+              cwd: opts.cwd,
+              chatKey: `bot:${opts.botId}`,
+              newChat: false,
+              sessions: botCliSessions,
+              askPhone: opts.askPhone,
+              stream: () => {},
+              trackRun: (cancel) => {
+                cancelAcp = cancel;
+                return () => {
+                  cancelAcp = undefined;
+                };
+              },
+              runs: botCliRuns,
+            }),
+        timeoutPromise,
+      ]);
       // An executor error is the CLI's own failure, returned as the reply text. It is not an answer: the leg's saved
       // session is dropped so the next reply starts clean, and the next leg is tried.
       if (billingBlockIn(out.text)) {
@@ -269,6 +300,9 @@ export async function tryBotCliFallback(opts: {
         detail: err instanceof Error ? err.message : String(err),
         ms: Date.now() - t0,
       });
+    } finally {
+      if (timer) clearTimeout(timer);
+      opts.signal?.removeEventListener("abort", onOuterAbort);
     }
   }
   return null;

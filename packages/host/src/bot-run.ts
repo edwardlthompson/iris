@@ -514,6 +514,8 @@ async function runBotTurnOnce(
         onAttempt: (a) => attempts.push(a),
         onlyLeg: step.leg,
         ...(alias ? { claudeAlias: alias } : {}),
+        ...(opts.signal ? { signal: opts.signal } : {}),
+        ...(capLeft !== undefined ? { timeoutMs: capLeft } : {}),
       });
       if (cliOut) {
         answeredByCli = true;
@@ -650,6 +652,8 @@ async function runBotTurnOnce(
       tier,
       askPhone: (summary) => askPhone(summary, summary),
       onAttempt: (a) => attempts.push(a),
+      ...(opts.signal ? { signal: opts.signal } : {}),
+      ...(capMs === undefined ? {} : { timeoutMs: Math.max(1, capMs - clock.activeMs()) }),
     });
     if (cliOut) {
       answeredByCli = true;

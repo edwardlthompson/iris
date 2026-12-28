@@ -202,4 +202,30 @@ describe("the ladder order for CLI legs", () => {
     const order = await botCliLegOrder("balanced");
     expect(order).toEqual(["antigravity", "grok", "claude", "cursor"]);
   });
+
+  it("cancels the underlying ACP run on timeout instead of orphaning it", async () => {
+    const { tryBotCliFallback, BOT_CLI_DEFAULT_TIMEOUT_MS } = await import("./bot-cli-fallback.js");
+    expect(BOT_CLI_DEFAULT_TIMEOUT_MS).toBeGreaterThanOrEqual(180_000);
+    const cancel = vi.fn();
+    runCliPrompt.mockImplementation(
+      (input: { trackRun?: (fn: () => void) => () => void }) =>
+        new Promise(() => {
+          input.trackRun?.(cancel);
+        }),
+    );
+    const attempts: Array<{ ok: boolean; detail?: string }> = [];
+    const out = await tryBotCliFallback({
+      botId: "b-timeout",
+      prompt: "long scan",
+      cwd: "C:/tmp",
+      level: "turbo",
+      onlyLeg: "antigravity",
+      timeoutMs: 25,
+      askPhone: async () => false,
+      onAttempt: (a) => attempts.push(a),
+    });
+    expect(out).toBeNull();
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(attempts[0]?.detail).toMatch(/timed out/);
+  });
 });
