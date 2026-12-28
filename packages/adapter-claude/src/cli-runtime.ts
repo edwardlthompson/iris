@@ -223,12 +223,14 @@ export function runToEnd(
   idleMs = CLAUDE_IDLE_LIMIT_MS,
   stdinText?: string,
   cwd?: string,
+  runLimitMs = CLAUDE_RUN_LIMIT_MS,
 ): Promise<{
   stdout: string;
   stderr: string;
   code: number | null;
   interrupted: boolean;
   stalled: boolean;
+  timedOut: boolean;
 }> {
   return new Promise((resolve, reject) => {
     const child = spawn(cmd, args, {
@@ -261,7 +263,11 @@ export function runToEnd(
         cut = pending.indexOf("\n");
       }
     };
-    const timer = setTimeout(() => killTree(child), CLAUDE_RUN_LIMIT_MS);
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      killTree(child);
+    }, runLimitMs);
     let stalled = false;
     const stall = () => {
       stalled = true;
@@ -298,7 +304,7 @@ export function runToEnd(
       if (pending) emitLines("\n");
       const interrupted = interruptRequested;
       interruptRequested = false;
-      resolve({ stdout, stderr, code, interrupted, stalled });
+      resolve({ stdout, stderr, code, interrupted, stalled, timedOut });
     });
   });
 }
@@ -319,6 +325,46 @@ export function markExitOneFailure(
   );
 }
 
+/**
+ * Builds a human-readable failure summary when Claude exits before emitting a `result` event,
+ * avoiding raw truncated NDJSON fragments from `stream-json` stdout.
+ */
+export function summarizeClaudeFailureTail(stdout: string, stderr: string): string {
+  const errText = stderr.replace(/\s+$/, "").trim();
+  if (errText) return errText.slice(-600);
+  const lines = stdout.split(/\r?\n/).filter(Boolean);
+  let sessionId = "";
+  let lastNote = "";
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const line = lines[i]!;
+    try {
+      const parsed = JSON.parse(line) as {
+        session_id?: string;
+        type?: string;
+        task_description?: string;
+        description?: string;
+        message?: { content?: Array<{ type?: string; text?: string; name?: string }> };
+      };
+      if (!sessionId && typeof parsed.session_id === "string") sessionId = parsed.session_id;
+      if (!lastNote) {
+        if (parsed.description) lastNote = `last task: ${parsed.description}`;
+        else if (parsed.task_description) lastNote = `last task: ${parsed.task_description}`;
+        else if (Array.isArray(parsed.message?.content)) {
+          const textPart = parsed.message.content.find((c) => c.type === "text" && c.text?.trim());
+          if (textPart?.text) lastNote = textPart.text.trim();
+        }
+      }
+      if (sessionId && lastNote) break;
+    } catch {
+      if (!lastNote && !line.trimStart().startsWith("{")) lastNote = line.trim();
+    }
+  }
+  const bits = [];
+  if (lastNote) bits.push(lastNote.slice(0, 400));
+  if (sessionId) bits.push(`session ${sessionId}`);
+  return bits.length ? bits.join(" · ") : stdout.replace(/\s+$/, "").slice(-400);
+}
+
 /** Headless `claude -p`. Uses the signed-in claude.ai account, not ANTHROPIC_API_KEY. */
 export function createCliClaudeRuntime(): ClaudeRuntime {
   return {
@@ -331,7 +377,7 @@ export function createCliClaudeRuntime(): ClaudeRuntime {
         ...(options?.allowedTools?.length ? { allowedTools: options.allowedTools } : {}),
       });
       const parser = createAgentParser();
-      const { stdout, stderr, code, interrupted, stalled } = await runToEnd(
+      const { stdout, stderr, code, interrupted, stalled, timedOut } = await runToEnd(
         claudeCommand(),
         args,
         // Marks these runs as Iris's own, so the Claude Code hook does not report them a second time.
@@ -349,6 +395,12 @@ export function createCliClaudeRuntime(): ClaudeRuntime {
           `Claude Code printed nothing for ${Math.round(CLAUDE_IDLE_LIMIT_MS / 60_000)} minutes, so Iris stopped it.`,
         );
       }
+      if (timedOut) {
+        const tail = summarizeClaudeFailureTail(stdout, stderr);
+        throw new Error(
+          `Claude Code reached the ${Math.round(CLAUDE_RUN_LIMIT_MS / 60_000)}-minute run limit, so Iris stopped it${tail ? `: ${tail}` : "."}`,
+        );
+      }
       const messages = parseStreamOutput(stdout);
       const finished = messages.some((m) => m.type === "result");
       if (!finished && interrupted) {
@@ -358,7 +410,7 @@ export function createCliClaudeRuntime(): ClaudeRuntime {
         return;
       }
       if (!finished) {
-        const tail = (stderr || stdout).replace(/\s+$/, "").slice(-600);
+        const tail = summarizeClaudeFailureTail(stdout, stderr);
         throw new Error(
           `Claude Code exited ${code ?? "without a code"} before it finished${tail ? `: ${tail}` : ""}`,
         );

@@ -4844,7 +4844,7 @@ export function createControlHandler(deps: ControlDeps) {
               const profileNote = formatUserProfilePrompt();
               const autoDirective = prepared.readOnly
                 ? "\n\n[Read-Only Mode: Do not edit files, write files, or run mutating commands.]"
-                : "\n\n[Relentless Execution Policy: Never stop early, never ask for confirmation on steps the user already requested, and never bounce back with 'Next steps' or 'needs your decision'. Push through every blocker, side task, failing test, build issue, and config mismatch by making the most logical engineering choice from the codebase, fixing it, verifying it, and finishing the entire task end-to-end unless blocked by an external OAuth/2FA/CAPTCHA/payment gate.]";
+                : "\n\n[Relentless Execution Policy: Never stop early, never ask for confirmation on steps the user already requested, and never bounce back with 'Next steps' or 'needs your decision'. Push through every blocker, side task, failing test, build issue, and config mismatch by making the most logical engineering choice from the codebase, fixing it, verifying it, and finishing the entire task end-to-end unless blocked by an external OAuth/2FA/CAPTCHA/payment gate. CI Polling Budget: never run long blind sleep loops (no sleep > 60s, max ~5 min waiting total per batch). Inspect status once, fix or rebase failures immediately, and if remote runners stay queued or PRs conflict (e.g. competing major bumps), finish all actionable PRs/code cleanly and report the exact queued or conflicting PRs instead of waiting out the 60-minute run limit.]";
               const claudePrompt = `${prompt}${attachedImagesNote(attachedPaths)}${skippedImagesNote(saved.skipped)}${profileNote ? `\n\n${profileNote}` : ""}${autoDirective}`;
               const runClaudeIn = (cwdPath: string) =>
                 runClaudeTurn(
@@ -5613,6 +5613,25 @@ export function createControlHandler(deps: ControlDeps) {
             if (leg === "claude") {
               // Claude Code may already have edited files. Never re-run the prompt on another leg.
               const claudeErr = claudeFailureText(detail);
+              recordPromptFailure({
+                source: "code",
+                category: /run limit|printed nothing|timed out|stalled/i.test(detail)
+                  ? "timeout"
+                  : "error",
+                leg: "claude",
+                model: pick.label,
+                stopReason: /run limit/i.test(detail)
+                  ? "error:run_limit"
+                  : /printed nothing|stalled/i.test(detail)
+                    ? "error:stalled"
+                    : "error:claude_failed",
+                cwd: lock.path,
+                prompt: msg.text,
+                error: detail,
+                elapsedMs: Date.now() - turnStartedAt,
+                streamId,
+                dedupKey: `turn:${streamId}`,
+              });
               rememberTurn("claude", msg.text, `⚠️ ${claudeErr}`, {
                 startedAt: turnStartedAt,
                 model: pick.label,
