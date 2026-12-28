@@ -170,7 +170,11 @@ export function piSpec(command: string): CliLegSpec {
   };
 }
 
-/** OpenCode (`sst/opencode`) over ACP stdio server (`opencode acp`, INSP-01). */
+/**
+ * OpenCode (`sst/opencode` / `anomalyco/opencode`) over ACP stdio server (`opencode acp`, INSP-01).
+ * Tracked `cli-rs-v0.1.0-preview.10` / `v2.6.7` (2026-12-26): global `~/` plugin path expansion and
+ * byte-exact API streaming semantics apply when running OpenCode native plugins.
+ */
 export function opencodeSpec(command: string): CliLegSpec {
   return {
     id: "opencode",

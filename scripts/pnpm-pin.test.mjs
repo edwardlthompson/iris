@@ -7,7 +7,7 @@ import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-const PNPM = "12.30.1";
+const PNPM = "12.31.0";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 async function readText(path) {
@@ -38,7 +38,7 @@ test(`every pnpm/action-setup version pin in the workflows is ${PNPM}`, async ()
 
 test(`the lockfile resolves pnpm ${PNPM} and keeps no pnpm 12.29.0 entry`, async () => {
   const lock = await readText(join(root, "pnpm-lock.yaml"));
-  assert.match(lock, /packageManagerDependencies:\n\s+pnpm:\n\s+specifier: 12\.30\.1\n\s+version: 12\.30\.1\n/);
+  assert.match(lock, /packageManagerDependencies:\n\s+pnpm:\n\s+specifier: 12\.31\.0\n\s+version: 12\.31\.0\n/);
   assert.ok(lock.includes(`pnpm@${PNPM}:`), `expected a pnpm@${PNPM} package entry in pnpm-lock.yaml`);
   assert.doesNotMatch(lock, /pnpm@12\.29\.0|@pnpm\/exe\.[\w.-]+@12\.29\.0/);
 });

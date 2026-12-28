@@ -2,6 +2,17 @@
 
 > Archive of finished BUILD_PLAN items.
 
+## News Bot To-Dos (2026-12-28)
+
+- ✅ [AGENT][LOCAL] [P1] Raised `LITELLM_MIN_VERSION` from `1.113.4` → `1.115.1` (and LTS floor `1.108.25` → `1.108.34`) across `packages/pool/src/litellm.ts`, `litellm-privacy.test.ts`, `packaging/windows/build-msi.mjs`, `packaging/linux/build-deb.mjs`, `packaging/windows/start-litellm.ps1`, and `packaging/verify-artifacts.test.mjs`.
+- ✅ [AGENT][LOCAL] [P1] Bumped `.cursor/mcp-allowlist.json` `optional_min_pins` from `server-filesystem` `2.4.3` → `2.5.0` (`GHSA-rppc-7pwm-qf4p`) and `mcp-server-git` `2026.12.11` → `2026.12.18` (`ext::` remote credential redaction), mirrored in `docs/MCP_RECIPES.md`.
+- ✅ [AGENT][LOCAL] [P2] Adapted `llmfit v1.1.28` fit fixes into `packages/host/src/local-fit.ts` (`MIN_VLLM_COMPUTE_CAPABILITY = 7.0`, `effectiveMultiGpuVramGb()`, `backend`/`computeCapability`/`gpuCount` inputs, `effectiveVramGb` output) with unit tests in `local-fit.test.ts`.
+- ✅ [AGENT][LOCAL] [P2] Audited ECC-adapted hooks and MCP reconnect/health-check paths (`packages/host/src/connectors/mcp-*.ts`, `device-bridge-mcp*.ts`, `claude-activity-hook.ts`, `permission-hook.ts`) against `CVE-2026-160584`: zero `spawn`/`execFile`/`exec(`/`execSync`/`shell:` shell interpolation found; recorded in `docs/features/adaptations.md`.
+- ✅ [AGENT][LOCAL] [P2] Bumped `packageManager` from `pnpm@12.30.1` → `pnpm@12.31.0` in `package.json`, `.github/workflows/ci.yml`, `scripts/pnpm-pin.test.mjs`, and `pnpm-lock.yaml`. Evaluated `pnpm permissions check`: command does not exist in `pnpm@12.31.0` (`unrecognized subcommand 'check'`), so not added to CI.
+- ✅ [AGENT][LOCAL] [P2] Reviewed `NousResearch/hermes-agent` `v1.1.1`/`v1.1.2` rollup against `voice-live-plugins.ts` and hardened `packages/host/src/error-redact.ts` query-parameter redaction (`api_key`, `apikey`, `token`, `key`, `code`, `access_token`, `refresh_token`, `client_secret`, `secret`, `password`, `auth`, `signature`, `sig`, `session`) with tests in `error-redact.test.ts`; recorded in `docs/features/adaptations.md`.
+- ✅ [AGENT][LOCAL] [P3] Added `opencode-native 0.1.0-preview.10` (`opencode 2.6.7`) `~/` global plugin path expansion and byte-exact API streaming tracking note to `opencodeSpec` in `packages/host/src/cli-leg-specs.ts`.
+- _(Note: the `[HUMAN]` P3 item evaluating `vLLM v0.36.0` Anthropic `/v1/messages` remains open in `BUILD_PLAN.md` with the default recommendation recorded in `docs/features/adaptations.md`.)_
+
 ## Routing Source Order (`S90`–`S91`), `llama.cpp` Leg (`S92`), Adaptations (`S93`), ECC Parity & Inspiration Registry (2026-12-27)
 
 - ✅ [AGENT][LOCAL] **INSP-01**–**INSP-39** Completed all 39 clean-room Inspiration parity gaps (`UI 383` / `iris-shell-v383`) across 6 waves:

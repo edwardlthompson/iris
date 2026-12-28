@@ -20,7 +20,11 @@ const RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, "<redacted-secret>"],
   [/\b\d{3}-\d{2}-\d{4}\b/g, "<redacted-ssn>"],
   [
-    /(?:api[_-]?key|access[_-]?token|token|password|store[_-]?password|key[_-]?password|secret|authorization)\s*[:=]\s*\S+/gi,
+    /([?&])(api[_-]?key|apikey|token|key|code|access_token|refresh_token|client_secret|secret|password|auth|signature|sig|session)=[^&\s]+/gi,
+    "$1$2=<redacted-secret>",
+  ],
+  [
+    /(?<![?&])(?:api[_-]?key|access[_-]?token|token|password|store[_-]?password|key[_-]?password|secret|authorization)\s*[:=]\s*[^&\s]+/gi,
     "<redacted-secret>",
   ],
   [
@@ -33,7 +37,6 @@ const RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/\\\\[^\\\s]+\\[^\\\s]+\\/g, "<redacted-unc>"],
   [/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, "<redacted-ip>"],
   [/\b(?:[0-9a-f]{1,4}:){2,7}[0-9a-f]{1,4}\b/gi, "<redacted-ip>"],
-  [/([?&])(token|key|code|access_token)=[^&\s]+/gi, "$1$2=<redacted-secret>"],
 ];
 
 /** Redacts one piece of diagnostic text. `home`, when given, is the exact home folder to replace. */

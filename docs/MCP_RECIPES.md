@@ -34,8 +34,8 @@ Activation: [`CURSOR_INTEGRATIONS.md`](CURSOR_INTEGRATIONS.md). Requires Docker 
 
 | Package | Registry | Minimum pin | Advisories |
 |---------|----------|-------------|------------|
-| `@modelcontextprotocol/server-filesystem` | npm | `2.4.3` | [v2.7.0](https://github.com/modelcontextprotocol/servers/releases/tag/v2.7.0) (5 advisories, including `--read-only-dir` bypasses) + [v2.4.1](https://github.com/modelcontextprotocol/servers/releases/tag/v2.6.0) (Windows directory checks) + [v2.4.0](https://github.com/modelcontextprotocol/servers/releases/tag/v2.4.0) + [v2.5.0](https://github.com/modelcontextprotocol/servers/releases/tag/v2.5.0) |
-| `mcp-server-git` | PyPI | `2026.12.11` | [v2.7.0](https://github.com/modelcontextprotocol/servers/releases/tag/v2.7.0) (20 advisories, 5 critical) + [v2.6.0](https://github.com/modelcontextprotocol/servers/releases/tag/v2.6.0) (six more holes) + the earlier fixes |
+| `@modelcontextprotocol/server-filesystem` | npm | `2.5.0` | [v2.7.0](https://github.com/modelcontextprotocol/servers/releases/tag/v2.7.0) (5 advisories, including `--read-only-dir` bypasses) + [GHSA-rppc-7pwm-qf4p](https://github.com/advisories/GHSA-rppc-7pwm-qf4p) (quadratic CPU stall) + [v2.4.1](https://github.com/modelcontextprotocol/servers/releases/tag/v2.6.0) + [v2.4.0](https://github.com/modelcontextprotocol/servers/releases/tag/v2.4.0) + [v2.5.0](https://github.com/modelcontextprotocol/servers/releases/tag/v2.5.0) |
+| `mcp-server-git` | PyPI | `2026.12.18` | [v2.7.0](https://github.com/modelcontextprotocol/servers/releases/tag/v2.7.0) (20 advisories, 5 critical; `ext::` remote credential redaction in `2026.12.18`) + [v2.6.0](https://github.com/modelcontextprotocol/servers/releases/tag/v2.6.0) |
 | `mcp-server-fetch` | PyPI | `2026.12.11` | [v2.7.0](https://github.com/modelcontextprotocol/servers/releases/tag/v2.7.0) (4 advisories: two memory blowups, a 16-minute hang, and robots.txt ignored when it starts with a UTF-8 BOM) + [v2.4.0](https://github.com/modelcontextprotocol/servers/releases/tag/v2.4.0) (SSRF/robots) + later fetch pins |
 | `@modelcontextprotocol/server-everything` | npm | `2.4.1` | [v2.7.0](https://github.com/modelcontextprotocol/servers/releases/tag/v2.7.0) (1 advisory: gzip memory DoS) + [v2.5.0](https://github.com/modelcontextprotocol/servers/releases/tag/v2.5.0) (NAT64) |
 
@@ -45,11 +45,11 @@ Opt-in snippets (not on the FOSS allowlist — add only after review):
 {
   "filesystem": {
     "command": "npx",
-    "args": ["-y", "@modelcontextprotocol/server-filesystem@2.4.3", "/absolute/allowed/dir"]
+    "args": ["-y", "@modelcontextprotocol/server-filesystem@2.5.0", "/absolute/allowed/dir"]
   },
   "git": {
     "command": "uvx",
-    "args": ["mcp-server-git==2026.12.11"]
+    "args": ["mcp-server-git==2026.12.18"]
   },
   "fetch": {
     "command": "uvx",

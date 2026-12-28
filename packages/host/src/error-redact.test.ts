@@ -35,6 +35,9 @@ describe("redactDiagnostic", () => {
     expect(redactDiagnostic("GET /pair?code=123456&x=1")).toBe(
       "GET /pair?code=<redacted-secret>&x=1",
     );
+    expect(redactDiagnostic("GET /v1/live?api_key=abc123&session=sess99&sig=deadbeef&ok=1")).toBe(
+      "GET /v1/live?api_key=<redacted-secret>&session=<redacted-secret>&sig=<redacted-secret>&ok=1",
+    );
     expect(redactDiagnostic("Failed: fe80:0:0:0:1234:5678:9abc:def0")).toBe(
       "Failed: <redacted-ip>",
     );

@@ -4,6 +4,14 @@
  */
 
 export const DEFAULT_KV_OVERHEAD_GB = 2.0;
+/** Minimum CUDA compute capability required by vLLM (Volta+, llmfit v1.1.28 / PR #1461). */
+export const MIN_VLLM_COMPUTE_CAPABILITY = 7.0;
+
+/** Total usable VRAM across Windows/Linux multi-GPU setups (llmfit v1.1.28). */
+export function effectiveMultiGpuVramGb(perGpuVramGb: number, gpuCount = 1): number {
+  const count = Number.isFinite(gpuCount) && gpuCount >= 1 ? Math.floor(gpuCount) : 1;
+  return Math.max(0, Math.round(perGpuVramGb * count * 10) / 10);
+}
 
 export const QUANT_BYTES_PER_PARAM: Readonly<Record<string, number>> = Object.freeze({
   F32: 4.0,
@@ -30,6 +38,9 @@ export type LocalFitInput = {
   activeParamsB?: number | undefined;
   quant: string;
   kvCacheGb?: number | undefined;
+  backend?: "llamacpp" | "vllm" | "ollama" | undefined;
+  computeCapability?: number | undefined;
+  gpuCount?: number | undefined;
 };
 
 export type LocalFitResult =
@@ -41,6 +52,7 @@ export type LocalFitResult =
       activeVramGb: number;
       totalWeightsGb: number;
       minFreeVramGb: number;
+      effectiveVramGb: number;
     }
   | { ok: false; reason: string };
 
@@ -50,6 +62,17 @@ export function fitsLocalVram(model: LocalFitInput, availableVramGb: number): Lo
   if (bpp === undefined) {
     return { ok: false, reason: `Unknown quant: ${model.quant}` };
   }
+  if (
+    model.backend === "vllm" &&
+    typeof model.computeCapability === "number" &&
+    model.computeCapability < MIN_VLLM_COMPUTE_CAPABILITY
+  ) {
+    return {
+      ok: false,
+      reason: `vLLM requires CUDA compute capability >= ${MIN_VLLM_COMPUTE_CAPABILITY.toFixed(1)} (Volta+); got ${model.computeCapability}.`,
+    };
+  }
+  const effectiveVramGb = effectiveMultiGpuVramGb(availableVramGb, model.gpuCount);
   const kvGb = model.kvCacheGb ?? DEFAULT_KV_OVERHEAD_GB;
   const totalWeightsGb = model.paramsB * bpp;
   const requiredVramGb = Math.round((totalWeightsGb + kvGb) * 10) / 10;
@@ -59,7 +82,7 @@ export function fitsLocalVram(model: LocalFitInput, availableVramGb: number): Lo
       : model.paramsB;
   const activeVramGb = Math.round((activeParams * bpp + kvGb) * 10) / 10;
   const isMoe = activeParams < model.paramsB;
-  if (requiredVramGb <= availableVramGb) {
+  if (requiredVramGb <= effectiveVramGb) {
     return {
       ok: true,
       fits: true,
@@ -68,9 +91,10 @@ export function fitsLocalVram(model: LocalFitInput, availableVramGb: number): Lo
       activeVramGb,
       totalWeightsGb: Math.round(totalWeightsGb * 10) / 10,
       minFreeVramGb: Math.ceil(requiredVramGb),
+      effectiveVramGb,
     };
   }
-  if (isMoe && activeVramGb <= availableVramGb) {
+  if (isMoe && activeVramGb <= effectiveVramGb) {
     return {
       ok: true,
       fits: true,
@@ -79,6 +103,7 @@ export function fitsLocalVram(model: LocalFitInput, availableVramGb: number): Lo
       activeVramGb,
       totalWeightsGb: Math.round(totalWeightsGb * 10) / 10,
       minFreeVramGb: Math.ceil(activeVramGb),
+      effectiveVramGb,
     };
   }
   return {
@@ -89,5 +114,6 @@ export function fitsLocalVram(model: LocalFitInput, availableVramGb: number): Lo
     activeVramGb,
     totalWeightsGb: Math.round(totalWeightsGb * 10) / 10,
     minFreeVramGb: Math.ceil(isMoe ? activeVramGb : requiredVramGb),
+    effectiveVramGb,
   };
 }
