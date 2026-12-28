@@ -137,6 +137,14 @@ flowchart LR
 
 A prompt goes from your phone or desktop app to the host on your PC, gets enriched with your encrypted local profile and per-repo chat state, and routes to the best funded leg or bot — with zero cloud lock-in.
 
+## What this is not
+
+- **Not a hosted service.** Iris has no account and no backend of its own. It runs on your PC, and it stops when your PC is off.
+- **Not a model.** It brings no model of its own. Replies come from the CLI legs you install (Claude Code, Cursor, Antigravity, Grok Build), your credit pool, or local models.
+- **Not unattended by default.** Only Claude Code runs with no phone approvals. Cursor, Antigravity and Grok Build ask you on the phone, unless you choose Turbo.
+- **Not a cloud sandbox or an online demo of the app.** The GitHub Pages demo builds `examples/web`, a sample web app. It is not the phone app.
+- **Not a place where your credentials leave your machine.** Connector credentials stay on your PC. Iris contacts GitHub only for update checks, opt-in release watches and your tunnel gist, and Cloudflare only while the remote tunnel is on.
+
 ## Quick start
 
 TypeScript · Node 22 · pnpm workspaces · vitest · eslint + prettier · tsup · zod
