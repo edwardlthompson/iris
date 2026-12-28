@@ -152,6 +152,23 @@ export const LEG_CATALOG = [
       "Install Pi and the pi-acp adapter, then run `pi` and type /login. Needs Node.js 22.19 or newer. Setup sheet does the rest.",
   },
   {
+    id: "gemini",
+    label: "Gemini CLI",
+    setup:
+      "Install `@google/gemini-cli` and sign in or set GEMINI_API_KEY. Runs headless via `gemini --acp`.",
+  },
+  {
+    id: "goose",
+    label: "Goose",
+    setup: "Install Block Goose CLI and configure provider keys. Runs headless via `goose acp`.",
+  },
+  {
+    id: "qwen-code",
+    label: "Qwen Code",
+    setup:
+      "Install Qwen Code CLI and set DASHSCOPE_API_KEY or OpenAI-compatible env. Runs via `qwen --acp`.",
+  },
+  {
     id: "llamacpp",
     label: "llama.cpp (local)",
     setup:
@@ -188,7 +205,7 @@ export async function probeOllamaDaemonStatus(
 ): Promise<OllamaDaemonStatus> {
   try {
     const res = await fetchImpl("http://127.0.0.1:11434/api/tags", {
-      signal: AbortSignal.timeout(1200),
+      signal: AbortSignal.timeout(3000),
     });
     if (!res.ok) return { online: false, models: null };
     const data = (await res.json()) as { models?: Array<{ name?: string; model?: string }> };
@@ -206,7 +223,7 @@ async function probeComfyOnline(fetchImpl: typeof fetch = fetch): Promise<boolea
   const base = (process.env.COMFYUI_URL || "http://127.0.0.1:8188").replace(/\/+$/, "");
   try {
     const res = await fetchImpl(`${base}/system_stats`, {
-      signal: AbortSignal.timeout(1200),
+      signal: AbortSignal.timeout(3000),
     });
     return res.ok;
   } catch {
@@ -568,14 +585,14 @@ export async function snapshotLegs(overrides: SnapshotLegsOverrides = {}) {
         }
         return probeOllamaDaemonStatus();
       },
-      capOr(1_800),
+      capOr(3_000),
       { online: false, models: null },
     ),
-    safeProbe("comfyui", () => probeComfyOnline(), capOr(1_200), false),
+    safeProbe("comfyui", () => probeComfyOnline(), capOr(3_000), false),
     safeProbe<VoiceStatus | null>(
       "voice-kokoro",
       () => voiceEngineStatus("kokoro"),
-      capOr(1_200),
+      capOr(3_000),
       null,
     ),
     veniceKey
