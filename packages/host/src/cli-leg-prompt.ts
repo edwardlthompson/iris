@@ -6,6 +6,7 @@ import { eventsFromUpdate } from "./cli-leg-events.js";
 import { runCliLegTurn, type CliConfigFor } from "./cli-leg-run.js";
 import type { CliRunRecord } from "./cli-run-registry.js";
 import { runSupervisedCliTurn } from "./supervisor/cli-supervise.js";
+import { CI_MONITORING_POLICY } from "./pool-agent-intel.js";
 import { formatUserProfilePrompt, learnFromUserMessage } from "./user-profile.js";
 
 export type CliStreamEvent = { kind: string; at: number; [key: string]: unknown };
@@ -54,7 +55,7 @@ export async function runCliPrompt(input: CliPromptInput): Promise<AcpTurnResult
   const profileNote = formatUserProfilePrompt();
   const autoDirective = input.readOnly
     ? "\n\n[Read-Only Mode: Do not edit files, write files, or run mutating commands.]"
-    : "\n\n[Relentless Execution Policy: Never stop early, never ask for confirmation on steps the user already requested, and never bounce back with 'Next steps' or 'needs your decision'. Push through every blocker, side task, failing test, build issue, and config mismatch by making the most logical engineering choice from the codebase, fixing it, verifying it, and finishing the entire task end-to-end unless blocked by an external OAuth/2FA/CAPTCHA/payment gate.]";
+    : `\n\n[Relentless Execution Policy: Never stop early, never ask for confirmation on steps the user already requested, and never bounce back with 'Next steps' or 'needs your decision'. Push through every blocker, side task, failing test, build issue, and config mismatch by making the most logical engineering choice from the codebase, fixing it, verifying it, and finishing the entire task end-to-end unless blocked by an external OAuth/2FA/CAPTCHA/payment gate. ${CI_MONITORING_POLICY}]`;
   const enrichedPrompt = `${input.text}${profileNote ? `\n\n${profileNote}` : ""}${autoDirective}`;
   const forkFrom = input.branchFromChatKey
     ? input.sessions.get(input.spec.id, input.branchFromChatKey)

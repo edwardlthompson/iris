@@ -33,6 +33,29 @@ describe("pool-agent-intel (#59, #60, #64)", () => {
       nudgesUsed: 0,
     });
     expect(oauth.action).toBe("accept");
+
+    const queuedCi = evaluateTurnCompletion({
+      replyText: "Two required checks are still queued on PR #42.",
+      modifiedCount: 0,
+      ranVerifyCmd: true,
+      hasCommandTool: true,
+      nudgesUsed: 0,
+    });
+    expect(queuedCi.action).toBe("nudge");
+    if (queuedCi.action === "nudge") {
+      expect(queuedCi.reason).toBe("unfinished_ci");
+      expect(queuedCi.message).toMatch(/gh run watch/);
+    }
+
+    const redCi = evaluateTurnCompletion({
+      replyText: "The CI workflow failed after pushing.",
+      modifiedCount: 0,
+      ranVerifyCmd: true,
+      hasCommandTool: true,
+      nudgesUsed: 0,
+    });
+    expect(redCi.action).toBe("nudge");
+    if (redCi.action === "nudge") expect(redCi.reason).toBe("unfinished_ci");
   });
 
   it("escalates on 2 repeated errors or 3 consecutive tool errors", () => {

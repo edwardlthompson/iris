@@ -66,13 +66,38 @@ describe("runClaudeTurn steering", () => {
     expect(claudeTurnActive()).toBe(false);
   });
 
-  it("never auto-nudges Claude back in when it stopped waiting on queued external CI", async () => {
-    const msg =
+  it("relentlessly nudges Claude back in when it stops waiting on queued or red CI until CI is green", async () => {
+    const queued =
       "The changes are committed, pushed, and in PR #144. I stopped before merging and releasing because two required checks are still queued.";
-    expect(stoppedWaitingOnExternalCi(msg)).toBe(true);
-    const r = fakeRunner([() => ({ stopReason: "submitted", sessionId: "sess-ci", texts: [msg] })]);
+    const red = "The CI workflow failed on lint; push needs a fix.";
+    expect(stoppedWaitingOnExternalCi(queued)).toBe(true);
+    expect(stoppedWaitingOnExternalCi(red)).toBe(true);
+    const r = fakeRunner([
+      () => ({ stopReason: "submitted", sessionId: "sess-ci", texts: [queued] }),
+      () => ({ stopReason: "submitted", sessionId: "sess-ci", texts: [red] }),
+      () => ({
+        stopReason: "submitted",
+        sessionId: "sess-ci",
+        texts: ["Fixed lint, pushed, all checks passed, and merged PR #144."],
+      }),
+    ]);
     const out = await runClaudeTurn("ship it", r.run, r.interrupt);
-    expect(r.calls).toHaveLength(1);
-    expect(out.texts[0]).toBe(msg);
+    expect(r.calls).toHaveLength(3);
+    expect(r.calls[1]?.prompt).toMatch(/gh run watch/);
+    expect(r.calls[2]?.prompt).toMatch(/--log-failed/);
+    expect(out.texts[0]).toContain("all checks passed");
+  });
+
+  it("caps relentless auto-nudges so a stuck turn cannot loop forever", async () => {
+    const queued = "Two required checks are still queued.";
+    const r = fakeRunner(
+      Array.from({ length: 20 }, () => () => ({
+        stopReason: "submitted",
+        sessionId: "sess-cap",
+        texts: [queued],
+      })),
+    );
+    await runClaudeTurn("ship it", r.run, r.interrupt);
+    expect(r.calls).toHaveLength(13); // 1 initial + 12 max auto-nudges
   });
 });

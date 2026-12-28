@@ -1,4 +1,4 @@
-import { evaluateTurnCompletion } from "./pool-agent-intel.js";
+import { evaluateTurnCompletion, isUnfinishedCiReply } from "./pool-agent-intel.js";
 
 /**
  * One Claude Code turn that can be steered. Steering stops the run in progress, then resumes the
@@ -33,18 +33,12 @@ export function steerClaudeTurn(text: string): boolean {
 }
 
 const MAX_STEERS_PER_TURN = 20;
-const MAX_AUTO_NUDGES = 2;
+const MAX_AUTO_NUDGES = 12;
 const TURN_WALL_LIMIT_MS = 60 * 60 * 1000;
 
-/** Never auto-nudge Claude back in when it cleanly stopped waiting on queued/pending external CI or PR conflicts. */
+/** True when a reply stopped while external CI checks/builds are still queued, running, or red. */
 export function stoppedWaitingOnExternalCi(replyText: string): boolean {
-  const s = String(replyText || "");
-  return (
-    /\b(?:checks?|ci|runners?|workflows?|builds?)\s+(?:are|is|remain|still)\s+(?:pending|queued|running|in progress)\b/i.test(
-      s,
-    ) ||
-    /\bstopped\s+(?:before|waiting)[^.]{0,120}\b(?:queued|pending|ci|checks?|runners?)\b/i.test(s)
-  );
+  return isUnfinishedCiReply(replyText);
 }
 
 /**
@@ -87,19 +81,17 @@ export async function runClaudeTurn(
         out.stopReason !== "cancelled"
       ) {
         const replyText = out.texts[out.texts.length - 1] || out.texts[0] || "";
-        if (!stoppedWaitingOnExternalCi(replyText)) {
-          const decision = evaluateTurnCompletion({
-            replyText,
-            modifiedCount: 0,
-            ranVerifyCmd: true,
-            hasCommandTool: true,
-            nudgesUsed,
-            maxNudges: MAX_AUTO_NUDGES,
-          });
-          if (decision.action === "nudge") {
-            nudgesUsed += 1;
-            follow = decision.message;
-          }
+        const decision = evaluateTurnCompletion({
+          replyText,
+          modifiedCount: 0,
+          ranVerifyCmd: true,
+          hasCommandTool: true,
+          nudgesUsed,
+          maxNudges: MAX_AUTO_NUDGES,
+        });
+        if (decision.action === "nudge") {
+          nudgesUsed += 1;
+          follow = decision.message;
         }
       }
       if (follow === undefined) break;

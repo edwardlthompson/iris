@@ -1,4 +1,5 @@
 import type { WebSocket } from "ws";
+import { CI_MONITORING_POLICY } from "./pool-agent-intel.js";
 import { ReadMarkSchema } from "@iris/protocol";
 import { applyHostReadMark, loadHostReadState } from "./read-state.js";
 import { listBotWorkspaceAndDocs } from "./bot-files.js";
@@ -4844,7 +4845,7 @@ export function createControlHandler(deps: ControlDeps) {
               const profileNote = formatUserProfilePrompt();
               const autoDirective = prepared.readOnly
                 ? "\n\n[Read-Only Mode: Do not edit files, write files, or run mutating commands.]"
-                : "\n\n[Relentless Execution Policy: Never stop early, never ask for confirmation on steps the user already requested, and never bounce back with 'Next steps' or 'needs your decision'. Push through every blocker, side task, failing test, build issue, and config mismatch by making the most logical engineering choice from the codebase, fixing it, verifying it, and finishing the entire task end-to-end unless blocked by an external OAuth/2FA/CAPTCHA/payment gate. CI Polling Budget: max 1 bounded check (<= 2 minutes total across all PRs combined per turn). Never repeat sleep loops across chained PRs — finish all unblocked local/PR work, merge what is already green, and stop cleanly with exact status of pending or conflicting PRs.]";
+                : `\n\n[Relentless Execution Policy: Never stop early, never ask for confirmation on steps the user already requested, and never bounce back with 'Next steps' or 'needs your decision'. Push through every blocker, side task, failing test, build issue, and config mismatch by making the most logical engineering choice from the codebase, fixing it, verifying it, and finishing the entire task end-to-end unless blocked by an external OAuth/2FA/CAPTCHA/payment gate. ${CI_MONITORING_POLICY}]`;
               const claudePrompt = `${prompt}${attachedImagesNote(attachedPaths)}${skippedImagesNote(saved.skipped)}${profileNote ? `\n\n${profileNote}` : ""}${autoDirective}`;
               const runClaudeIn = (cwdPath: string) =>
                 runClaudeTurn(
