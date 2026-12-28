@@ -25,7 +25,9 @@ describe("mcp-app-view io.modelcontextprotocol/ui compliance (INSP-30)", () => {
   });
 
   it("validates postMessage schema and enforces payload cap", () => {
-    expect(validateMcpAppMessage({ jsonrpc: "2.0", method: "ui/resize", params: { h: 300 } })).not.toBeNull();
+    expect(
+      validateMcpAppMessage({ jsonrpc: "2.0", method: "ui/resize", params: { h: 300 } }),
+    ).not.toBeNull();
     expect(validateMcpAppMessage({ type: "ready" })).not.toBeNull();
     expect(validateMcpAppMessage("raw")).toBeNull();
     expect(validateMcpAppMessage({ type: "huge", data: "x".repeat(40_000) })).toBeNull();
