@@ -23,3 +23,8 @@ export {
 } from "./address.js";
 export { newChallenge, proofFor, proofMatches, sessionKeyFor, type Challenge } from "./auth.js";
 export { RelayServer, RelayClient, type RelayServerOpts, type RelayClientOpts } from "./relay.js";
+export {
+  startBlindRelayServer,
+  type BlindRelayHttpFrame,
+  type BlindRelayServerHandle,
+} from "./blind-relay-server.js";

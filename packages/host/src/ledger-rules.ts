@@ -124,3 +124,30 @@ export function deleteLedgerRowWithCascade(
   }
   return { removed, deletedRoutineId: null };
 }
+
+/** Returns proposed/paused/active rows whose `dependsOn` prerequisites are all `done` (`beads`, INSP-17). */
+export function readyLedgerRows(rows: readonly LedgerRow[]): LedgerRow[] {
+  const doneIds = new Set(rows.filter((r) => r.status === "done").map((r) => r.id));
+  return rows.filter(
+    (r) => r.status !== "done" && (r.dependsOn ?? []).every((depId) => doneIds.has(depId)),
+  );
+}
+
+/** Detects dependency cycles in ledger rows before dispatching tasks (INSP-17). */
+export function hasLedgerCycle(rows: readonly LedgerRow[]): boolean {
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const visiting = new Set<string>();
+  const visited = new Set<string>();
+  const dfs = (id: string): boolean => {
+    if (visiting.has(id)) return true;
+    if (visited.has(id)) return false;
+    visiting.add(id);
+    for (const dep of byId.get(id)?.dependsOn ?? []) {
+      if (byId.has(dep) && dfs(dep)) return true;
+    }
+    visiting.delete(id);
+    visited.add(id);
+    return false;
+  };
+  return rows.some((r) => dfs(r.id));
+}

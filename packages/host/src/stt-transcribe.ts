@@ -5,13 +5,34 @@ import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
 
-/** Transcribe a local audio file via `whisper-cli` (whisper.cpp) or optional OpenAI Whisper API (B-026). */
+/** Local STT engine catalog covering whisper.cpp and faster-whisper (INSP-33). */
+export const STT_MODEL_CATALOG = Object.freeze([
+  { id: "whisper-large-v3-turbo", engine: "faster-whisper", quant: "int8", approxMb: 850 },
+  { id: "whisper-small-q5_1", engine: "whisper.cpp", quant: "Q5_1", approxMb: 190 },
+]);
+
+/** Transcribe a local audio file via `faster-whisper`, `whisper-cli` (whisper.cpp), or optional OpenAI Whisper API (B-026, INSP-33). */
 export async function transcribeAudioFile(
   filePath: string,
   opts?: { modelPath?: string; openaiKey?: string; fetchFn?: typeof fetch },
 ): Promise<{ ok: boolean; engine: string; text?: string; error?: string }> {
   if (!existsSync(filePath))
     return { ok: false, engine: "none", error: `Audio file not found: ${filePath}` };
+  // 0. Try faster-whisper CLI bridge when explicitly installed.
+  const fwBin = process.env.FASTER_WHISPER_BIN?.trim();
+  if (fwBin) {
+    try {
+      const { stdout } = await execFileAsync(fwBin, [filePath], {
+        windowsHide: true,
+        timeout: 60_000,
+        maxBuffer: 4 * 1024 * 1024,
+      });
+      const text = String(stdout || "").trim();
+      if (text) return { ok: true, engine: "faster-whisper", text };
+    } catch {
+      /* fall through to whisper.cpp */
+    }
+  }
   // 1. Try local whisper.cpp binary first (FOSS, offline).
   const modelPath = opts?.modelPath || process.env.WHISPER_MODEL_PATH || "";
   if (modelPath && existsSync(modelPath)) {

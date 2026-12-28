@@ -75,6 +75,39 @@ export function parseSysctlMemsize(out: string): number | null {
   return Number.isFinite(bytes) && bytes > 0 ? Math.round(bytes / 1048576) : null;
 }
 
+/** `rocm-smi --showmeminfo vram --json` parser for AMD hosts (INSP-14). */
+export function parseRocmSmiJson(out: string): GpuInfo | null {
+  try {
+    const parsed = JSON.parse(out) as Record<string, Record<string, unknown>>;
+    const first = Object.values(parsed)[0];
+    if (!first) return null;
+    const totalB = Number(first["VRAM Total Memory (B)"]);
+    const usedB = Number(first["VRAM Total Used Memory (B)"]);
+    if (!Number.isFinite(totalB) || totalB <= 0) return null;
+    const totalMb = Math.round(totalB / 1048576);
+    const freeMb = Number.isFinite(usedB)
+      ? Math.max(0, totalMb - Math.round(usedB / 1048576))
+      : null;
+    const name = typeof first["Card series"] === "string" ? first["Card series"] : null;
+    return { vendor: "amd", name, vramTotalMb: totalMb, vramFreeMb: freeMb };
+  } catch {
+    return null;
+  }
+}
+
+/** `system_profiler SPDisplaysDataType -json` parser for Apple Silicon unified memory (INSP-14). */
+export function parseAppleMetalInfo(out: string, systemRamMb: number | null): GpuInfo | null {
+  try {
+    const parsed = JSON.parse(out) as { SPDisplaysDataType?: Array<Record<string, unknown>> };
+    const card = parsed.SPDisplaysDataType?.[0];
+    if (!card) return null;
+    const name = typeof card.sppci_model === "string" ? card.sppci_model : "Apple Silicon";
+    return { vendor: "apple", name, vramTotalMb: systemRamMb, vramFreeMb: systemRamMb };
+  } catch {
+    return null;
+  }
+}
+
 /** A program that has video memory on the card. usedMb is null when Windows hides its share. */
 export type ComputeApp = { name: string; usedMb: number | null };
 

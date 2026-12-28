@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { ApprovalLevel } from "./approval-ladder.js";
 import { resolveCliSpec } from "./cli-leg-registry.js";
 import { cliLegReadiness } from "./cli-leg-shared.js";
-import { runCliPrompt } from "./cli-leg-prompt.js";
+import { runCliPrompt, type CliStreamEvent } from "./cli-leg-prompt.js";
 import { ClaudeSession, createCliClaudeRuntime } from "@iris/adapter-claude";
 import { type CliLegId } from "./cli-leg-specs.js";
 import type { AaCategoryLadders } from "./benchmark-ladder.js";
@@ -174,6 +174,8 @@ export async function tryBotCliFallback(opts: {
   signal?: AbortSignal | undefined;
   /** Per-leg timeout in ms (defaults to BOT_CLI_DEFAULT_TIMEOUT_MS, never 30s). */
   timeoutMs?: number | undefined;
+  /** Optional live stream callback forwarding CLI progress events to the phone (INSP-39). */
+  onStream?: ((event: CliStreamEvent) => void) | undefined;
 }): Promise<BotCliFallbackResult | null> {
   const legs = opts.onlyLeg ? [opts.onlyLeg] : await botCliLegOrder(opts.tier);
   const timeoutMs = Math.max(1, opts.timeoutMs ?? BOT_CLI_DEFAULT_TIMEOUT_MS);
@@ -224,7 +226,9 @@ export async function tryBotCliFallback(opts: {
               newChat: false,
               sessions: botCliSessions,
               askPhone: opts.askPhone,
-              stream: () => {},
+              stream: (ev) => {
+                opts.onStream?.(ev);
+              },
               trackRun: (cancel) => {
                 cancelAcp = cancel;
                 return () => {

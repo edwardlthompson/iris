@@ -7,6 +7,10 @@ export const LLAMACPP_HOST = "127.0.0.1";
 export type LlamacppLaunchPrefs = {
   context?: number | undefined;
   port?: number | undefined;
+  /** Optional hybrid CPU/GPU MoE offload layer count (`--n-cpu-moe`, INSP-13). */
+  nCpuMoe?: number | undefined;
+  /** Optional multi-GPU tensor split ratio (`--tensor-split`, e.g. `"0.6,0.4"`, INSP-13). */
+  tensorSplit?: string | undefined;
 };
 
 /** Clamps context length into [8192, 65536], defaulting to 32768. */
@@ -36,7 +40,7 @@ export function llamacppHealthUrl(port?: number): string {
 export function buildLlamacppArgs(modelPath: string, prefs: LlamacppLaunchPrefs = {}): string[] {
   const context = clampLlamacppContext(prefs.context);
   const port = normalizeLlamacppPort(prefs.port);
-  return [
+  const args = [
     "-m",
     modelPath,
     "-c",
@@ -57,4 +61,11 @@ export function buildLlamacppArgs(modelPath: string, prefs: LlamacppLaunchPrefs 
     "--port",
     String(port),
   ];
+  if (typeof prefs.nCpuMoe === "number" && Number.isInteger(prefs.nCpuMoe) && prefs.nCpuMoe > 0) {
+    args.push("--n-cpu-moe", String(prefs.nCpuMoe));
+  }
+  if (prefs.tensorSplit && /^\d+(?:\.\d+)?(?:,\d+(?:\.\d+)?)+$/.test(prefs.tensorSplit.trim())) {
+    args.push("--tensor-split", prefs.tensorSplit.trim());
+  }
+  return args;
 }

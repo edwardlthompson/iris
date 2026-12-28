@@ -114,3 +114,25 @@ export function exportOtlpJson(spans = listRecentTraces(100)): Record<string, un
     ],
   };
 }
+
+/** Optional OTLP/HTTP JSON exporter targeting self-hosted Langfuse / Arize Phoenix (INSP-38). */
+export async function exportOtlpHttp(
+  endpointUrl: string,
+  spans: TraceSpan[] = listRecentTraces(100),
+  opts?: { headers?: Record<string, string>; fetchFn?: typeof fetch },
+): Promise<{ ok: boolean; status?: number; error?: string }> {
+  const url = endpointUrl.trim();
+  if (!url) return { ok: false, error: "Empty OTLP endpoint URL." };
+  const fetchFn = opts?.fetchFn ?? globalThis.fetch;
+  try {
+    const res = await fetchFn(url, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...(opts?.headers ?? {}) },
+      body: JSON.stringify(exportOtlpJson(spans)),
+      signal: AbortSignal.timeout(8_000),
+    });
+    return { ok: res.ok, status: res.status };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}

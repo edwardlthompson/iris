@@ -516,6 +516,16 @@ async function runBotTurnOnce(
         ...(alias ? { claudeAlias: alias } : {}),
         ...(opts.signal ? { signal: opts.signal } : {}),
         ...(capLeft !== undefined ? { timeoutMs: capLeft } : {}),
+        onStream: (ev) => {
+          const text = typeof ev.text === "string" ? ev.text : "";
+          if (ev.kind === "thought" && text) {
+            if (ev.part === "thinking") {
+              report({ ...live, phase: "thinking", thinking: appendThinking(live.thinking, text) });
+            } else {
+              report({ ...live, phase: "writing", text: live.text + text });
+            }
+          }
+        },
       });
       if (cliOut) {
         answeredByCli = true;
@@ -654,6 +664,17 @@ async function runBotTurnOnce(
       onAttempt: (a) => attempts.push(a),
       ...(opts.signal ? { signal: opts.signal } : {}),
       ...(capMs === undefined ? {} : { timeoutMs: Math.max(1, capMs - clock.activeMs()) }),
+      onStream: (ev) => {
+        const text = typeof ev.text === "string" ? ev.text : "";
+        if (ev.kind === "thought" && text) {
+          report({
+            ...live,
+            phase: ev.part === "thinking" ? "thinking" : "writing",
+            text: ev.part === "thinking" ? live.text : live.text + text,
+            thinking: ev.part === "thinking" ? appendThinking(live.thinking, text) : live.thinking,
+          });
+        }
+      },
     });
     if (cliOut) {
       answeredByCli = true;

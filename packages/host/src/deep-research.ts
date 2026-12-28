@@ -1,4 +1,5 @@
 import { webFetchUrl, webSearchDocs } from "./pool-web.js";
+import { htmlToCleanMarkdown } from "./web-extract.js";
 
 export interface DeepResearchSource {
   id: number;
@@ -25,7 +26,7 @@ export async function gatherDeepResearchSources(
   const fetched = await Promise.all(
     uniqueUrls.map(async (url) => {
       const body = await webFetchUrl(url).catch(() => "");
-      return { url, body: body.replace(/\s+/g, " ").trim().slice(0, 1200) };
+      return { url, body: htmlToCleanMarkdown(body, 1200) };
     }),
   );
   let idx = 1;

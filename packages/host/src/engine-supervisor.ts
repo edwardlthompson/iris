@@ -36,7 +36,7 @@ export type MultiEngineSupervisorOpts = {
   now?: () => number;
 };
 
-async function defaultReadGpu(): Promise<GpuMonitorReading> {
+export async function defaultReadGpu(): Promise<GpuMonitorReading> {
   const hw = await probeHardware({ run: defaultRunner });
   const totalMb = hw.gpu?.vramTotalMb ?? null;
   const freeMb = hw.gpu?.vramFreeMb ?? null;
@@ -140,4 +140,58 @@ export function createLlamacppEngineAdapter(
       return supervisor.stop(port);
     },
   };
+}
+
+/** Health-probing adapter for local HTTP engines (Ollama, ComfyUI, Kokoro/Audio, vLLM, SGLang) (INSP-12). */
+export function createEndpointEngineAdapter(opts: {
+  id: string;
+  label: string;
+  healthUrl: string;
+  fetchFn?: typeof fetch;
+}): EngineAdapter {
+  const fetchFn = opts.fetchFn ?? globalThis.fetch;
+  return {
+    id: opts.id,
+    label: opts.label,
+    async start() {
+      try {
+        const res = await fetchFn(opts.healthUrl, { signal: AbortSignal.timeout(4_000) });
+        return res.ok ? { ok: true } : { ok: false, reason: `${opts.label} HTTP ${res.status}` };
+      } catch (err) {
+        return { ok: false, reason: err instanceof Error ? err.message : String(err) };
+      }
+    },
+    async stop() {
+      return true;
+    },
+  };
+}
+
+/** Registers Iris's default local engine set (ollama, comfyui, audio, plus optional extra) (INSP-12). */
+export function registerDefaultEngines(opts?: {
+  ollamaUrl?: string;
+  comfyUrl?: string;
+  audioUrl?: string;
+  extra?: readonly EngineAdapter[];
+  supervisorOpts?: MultiEngineSupervisorOpts;
+}) {
+  const adapters: EngineAdapter[] = [
+    ...(opts?.extra ?? []),
+    createEndpointEngineAdapter({
+      id: "ollama",
+      label: "Ollama (Local)",
+      healthUrl: opts?.ollamaUrl ?? "http://127.0.0.1:11434/api/tags",
+    }),
+    createEndpointEngineAdapter({
+      id: "comfyui",
+      label: "ComfyUI (Image & Video)",
+      healthUrl: opts?.comfyUrl ?? "http://127.0.0.1:8188/system_stats",
+    }),
+    createEndpointEngineAdapter({
+      id: "audio",
+      label: "Audio / Voice (Kokoro)",
+      healthUrl: opts?.audioUrl ?? "http://127.0.0.1:8880/v1/models",
+    }),
+  ];
+  return createMultiEngineSupervisor(adapters, opts?.supervisorOpts);
 }

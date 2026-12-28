@@ -15,11 +15,14 @@ export const QUANT_BYTES_PER_PARAM: Readonly<Record<string, number>> = Object.fr
   Q5_K_S: 0.68,
   Q4_K_M: 0.58,
   "UD-Q4_K_XL": 0.56,
+  "UD-Q3_K_XL": 0.45,
   Q4_K_S: 0.55,
   Q4_0: 0.52,
   IQ4_XS: 0.5,
   IQ3_M: 0.42,
+  IQ3_XXS: 0.38,
   IQ2_M: 0.34,
+  IQ2_XXS: 0.27,
 });
 
 export type LocalFitInput = {

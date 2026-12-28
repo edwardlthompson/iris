@@ -13,7 +13,19 @@ import { MUSE_BUNDLED_CATALOG, museSpec } from "./muse-leg.js";
  * How each command-line leg is started over ACP, and what each approval level means on it.
  */
 export type CliLegId =
-  "cursor" | "antigravity" | "grok" | "codex" | "muse" | "kiro" | "fx" | "copilot" | "pi";
+  | "cursor"
+  | "antigravity"
+  | "grok"
+  | "codex"
+  | "muse"
+  | "kiro"
+  | "fx"
+  | "copilot"
+  | "pi"
+  | "opencode"
+  | "gemini"
+  | "goose"
+  | "qwen-code";
 
 /** One session config option the leg sets, such as Kiro's autopilot. */
 export type LegConfigOption = { configId: string; value: string };
@@ -154,6 +166,64 @@ export function piSpec(command: string): CliLegSpec {
     args: [],
     authMethodId: null,
     modeFor: () => null,
+    limits: { turbo: "Iris asks you about nothing.", ...LADDER_LIMITS },
+  };
+}
+
+/** OpenCode (`sst/opencode`) over ACP stdio server (`opencode acp`, INSP-01). */
+export function opencodeSpec(command: string): CliLegSpec {
+  return {
+    id: "opencode",
+    label: "OpenCode",
+    command,
+    args: ["acp"],
+    authMethodId: null,
+    modeFor: (level) => (level === "ask" || level === "ultra" ? "plan" : "build"),
+    keyEnv: ["OPENROUTER_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"],
+    limits: { turbo: "Iris asks you about nothing.", ...LADDER_LIMITS },
+  };
+}
+
+/** Gemini CLI (`google-gemini/gemini-cli`) over experimental ACP stdio (`gemini --acp`, INSP-01). */
+export function geminiCliSpec(command: string): CliLegSpec {
+  return {
+    id: "gemini",
+    label: "Gemini CLI",
+    command,
+    args: ["--acp"],
+    authMethodId: null,
+    modeFor: (level) =>
+      level === "ask" || level === "ultra" ? "plan" : level === "turbo" ? "yolo" : "auto_edit",
+    keyEnv: ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
+    limits: { turbo: "Iris asks you about nothing.", ...LADDER_LIMITS },
+  };
+}
+
+/** Goose (`block/goose`) over ACP server (`goose acp`, INSP-01). */
+export function gooseSpec(command: string): CliLegSpec {
+  return {
+    id: "goose",
+    label: "Goose",
+    command,
+    args: ["acp"],
+    authMethodId: null,
+    modeFor: (level) =>
+      level === "ask" || level === "ultra" ? "chat" : level === "turbo" ? "auto" : "smart_approve",
+    keyEnv: ["ANTHROPIC_API_KEY", "OPENAI_API_KEY"],
+    limits: { turbo: "Iris asks you about nothing.", ...LADDER_LIMITS },
+  };
+}
+
+/** Qwen Code (`QwenLM/qwen-code`) over ACP stdio (`qwen --acp`, INSP-01). */
+export function qwenCodeSpec(command: string): CliLegSpec {
+  return {
+    id: "qwen-code",
+    label: "Qwen Code",
+    command,
+    args: ["--acp"],
+    authMethodId: null,
+    modeFor: (level) => (level === "ask" || level === "ultra" ? "plan" : "auto_edit"),
+    keyEnv: ["DASHSCOPE_API_KEY", "OPENAI_API_KEY"],
     limits: { turbo: "Iris asks you about nothing.", ...LADDER_LIMITS },
   };
 }

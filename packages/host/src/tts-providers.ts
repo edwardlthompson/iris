@@ -14,6 +14,19 @@ export type TtsProviderResult = {
   error?: string;
 };
 
+/** Local/optional TTS engine metadata beyond Kokoro (`piper` CPU fallback + `chatterbox` expressive, INSP-34). */
+export const TTS_ENGINE_CATALOG = Object.freeze([
+  { id: "kokoro", label: "Kokoro 82M", local: true, approxMb: 350, features: ["natural", "cpu"] },
+  { id: "piper", label: "Piper TTS", local: true, approxMb: 70, features: ["fast", "cpu"] },
+  {
+    id: "chatterbox",
+    label: "Chatterbox",
+    local: true,
+    approxMb: 1200,
+    features: ["emotion", "zero-shot-clone"],
+  },
+]);
+
 /** Try synthesizing speech via local Piper, OpenAI TTS, or ElevenLabs when configured (B-027). */
 export async function synthesizeWithProvider(
   text: string,

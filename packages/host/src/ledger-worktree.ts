@@ -3,7 +3,7 @@
  * Pattern adapted from OrchestratorInc/agent-orchestrator (Apache-2.0, commit 1bed23de28c3837d9c2e8e1a56bde749943e6158; see NOTICE).
  */
 import { execFile } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 
@@ -68,6 +68,38 @@ export async function createLedgerWorktree(
     absRoot,
   );
   return spec;
+}
+
+/**
+ * Copies gitignored artifacts listed in `.worktreeinclude` (e.g. `.env`, local certs)
+ * from `repoRoot` into a freshly created worktree (INSP-16, inspired by `kbwo/ccmanager`).
+ */
+export function copyWorktreeIncludes(repoRoot: string, worktreePath: string): string[] {
+  const manifest = join(resolve(repoRoot), ".worktreeinclude");
+  if (!existsSync(manifest)) return [];
+  const copied: string[] = [];
+  for (const rawLine of readFileSync(manifest, "utf8").split(/\r?\n/)) {
+    const rel = rawLine.trim();
+    if (!rel || rel.startsWith("#") || rel.includes("..")) continue;
+    const src = join(resolve(repoRoot), rel);
+    const dst = join(resolve(worktreePath), rel);
+    if (!existsSync(src)) continue;
+    mkdirSync(dirname(dst), { recursive: true });
+    copyFileSync(src, dst);
+    copied.push(rel);
+  }
+  return copied;
+}
+
+export type WorkerRunState = "busy" | "waiting" | "idle";
+
+/** tmux-free worker state classifier matching `kbwo/ccmanager` UI badges (INSP-16). */
+export function workerStatusOf(info: {
+  running: boolean;
+  awaitingApproval?: boolean;
+}): WorkerRunState {
+  if (info.awaitingApproval) return "waiting";
+  return info.running ? "busy" : "idle";
 }
 
 /** Removes a ledger row's linked worktree and optional branch (for row delete cascade). */

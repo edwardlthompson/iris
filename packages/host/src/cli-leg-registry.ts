@@ -10,6 +10,10 @@ import {
   fxSpec,
   copilotSpec,
   piSpec,
+  opencodeSpec,
+  geminiCliSpec,
+  gooseSpec,
+  qwenCodeSpec,
   type CliLegId,
   type CliLegSpec,
 } from "./cli-leg-specs.js";
@@ -25,6 +29,10 @@ const TOOL_FOR: Record<CliLegId, string> = {
   fx: "fx",
   copilot: "copilot",
   pi: "pi",
+  opencode: "opencode",
+  gemini: "gemini",
+  goose: "goose",
+  "qwen-code": "qwen-code",
 };
 
 const SPEC_FOR: Record<CliLegId, (command: string) => CliLegSpec> = {
@@ -37,6 +45,10 @@ const SPEC_FOR: Record<CliLegId, (command: string) => CliLegSpec> = {
   fx: fxSpec,
   copilot: copilotSpec,
   pi: piSpec,
+  opencode: opencodeSpec,
+  gemini: geminiCliSpec,
+  goose: gooseSpec,
+  "qwen-code": qwenCodeSpec,
 };
 
 export const CLI_LEG_LABELS: Record<CliLegId, string> = {
@@ -49,6 +61,10 @@ export const CLI_LEG_LABELS: Record<CliLegId, string> = {
   fx: "fx",
   copilot: "GitHub Copilot",
   pi: "Pi",
+  opencode: "OpenCode",
+  gemini: "Gemini CLI",
+  goose: "Goose",
+  "qwen-code": "Qwen Code",
 };
 
 export type CliLegDeps = {

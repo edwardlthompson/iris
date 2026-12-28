@@ -102,3 +102,14 @@ export function recordGoalPass(
   writeAll(all);
   return cur;
 }
+
+/** Formats a compact file-backed resume anchor for fresh-context loop passes (INSP-04 / INSP-19). */
+export function formatGoalResumeAnchor(goal: GoalRunState): string {
+  const done = goal.criteria.filter((c) => c.passed).length;
+  const lines = [
+    `Goal: ${goal.objective} [${goal.status}]`,
+    `Progress: ${done}/${goal.criteria.length} criteria · pass ${goal.passCount}/${goal.maxPasses} · $${goal.spentUsd.toFixed(2)}/$${goal.budgetUsd.toFixed(2)}`,
+    ...goal.criteria.map((c) => `- [${c.passed ? "x" : " "}] ${c.id}: ${c.label}`),
+  ];
+  return lines.join("\n");
+}

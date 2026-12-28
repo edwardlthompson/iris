@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { tryLocalGenerativeAudio } from "./media-workflows.js";
 import { synthesizeAudioBriefing } from "./rag-store.js";
 import { synthesizeWithProvider } from "./tts-providers.js";
 
@@ -70,6 +71,16 @@ export async function generateAudioClip(opts: {
   if (!prompt)
     return { ok: false, mode, engine: "iris-audio", mimeType: "audio/wav", error: "Empty prompt." };
   if (mode === "music" || mode === "sfx") {
+    const localGen = await tryLocalGenerativeAudio(mode, prompt);
+    if (localGen.ok && localGen.base64) {
+      return {
+        ok: true,
+        mode,
+        engine: "local-audio-gen",
+        mimeType: localGen.mimeType || "audio/wav",
+        base64: localGen.base64,
+      };
+    }
     const wav = buildProceduralWavBuffer({
       mode,
       prompt,

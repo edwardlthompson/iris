@@ -13,3 +13,4 @@ export {
 } from "./providers.js";
 export { approvalDeepLink, parseApprovalDeepLink } from "./deeplink.js";
 export { BackgroundApprovalSocket, type AppLifecycle } from "./background.js";
+export { createNtfyTransporter, createGotifyTransporter } from "./self-hosted-push.js";

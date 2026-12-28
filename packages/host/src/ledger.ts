@@ -42,6 +42,7 @@ export const LedgerRowSchema = z.object({
   routineId: z.string().max(64).nullable().default(null),
   lastRunId: z.string().max(64).nullable().default(null),
   ownerApproved: z.boolean().default(false),
+  dependsOn: z.array(z.string().min(1).max(64)).optional(),
   createdAt: z.number().int().nonnegative(),
 });
 

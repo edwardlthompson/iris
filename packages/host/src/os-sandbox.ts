@@ -53,6 +53,41 @@ export function buildDockerSandboxInvocation(
   };
 }
 
+/** Build an unprivileged Linux `bubblewrap` (`bwrap`) namespace sandbox command (INSP-22). */
+export function buildBubblewrapInvocation(
+  command: string,
+  absCwd: string,
+  opts?: { network?: boolean },
+): { bin: string; args: string[] } {
+  const args = [
+    "--ro-bind",
+    "/usr",
+    "/usr",
+    "--ro-bind",
+    "/lib",
+    "/lib",
+    "--ro-bind",
+    "/bin",
+    "/bin",
+    "--proc",
+    "/proc",
+    "--dev",
+    "/dev",
+    "--tmpfs",
+    "/tmp",
+    "--bind",
+    absCwd,
+    absCwd,
+    "--chdir",
+    absCwd,
+    "--unshare-pid",
+    "--die-with-parent",
+  ];
+  if (!opts?.network) args.push("--unshare-net");
+  args.push("sh", "-c", command);
+  return { bin: "bwrap", args };
+}
+
 const DEFAULT_MEMORY_MB = 2048;
 
 /**

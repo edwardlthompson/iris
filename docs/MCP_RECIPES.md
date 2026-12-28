@@ -78,6 +78,23 @@ Stdio first. Use HTTP only when a server must run as a separate process, and the
 
 Reference: [GHSA-mx6p-3fg7-v6pj](https://github.com/advisories/GHSA-mx6p-3fg7-v6pj).
 
+## Additional verified recipes (INSP-32)
+
+### Official GitHub MCP Server (pinned Docker image)
+
+```json
+{
+  "github": {
+    "command": "docker",
+    "args": ["run", "-i", "--rm", "-e", "GITHUB_PERSONAL_ACCESS_TOKEN", "ghcr.io/github/github-mcp-server:v0.14.0"]
+  }
+}
+```
+
+### FastMCP local Python tool server (`jlowin/fastmcp`)
+
+Bind strictly to `127.0.0.1` when using Streamable HTTP, or prefer stdio with pinned `uv` environments (`uv run --frozen`). Validate tool annotations (`readOnlyHint`, `destructiveHint`) before allowlisting.
+
 ## Examples
 
 - [`.cursor/mcp.web.example`](../.cursor/mcp.web.example) — FOSS baseline only (no filesystem/git/fetch)

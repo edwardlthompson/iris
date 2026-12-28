@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { BUILTIN_CONTEXT_MODES } from "./context-modes.js";
 import { jsonArray, readStateFile } from "./state-file.js";
 
 export interface CustomCodeMode {
@@ -52,6 +53,19 @@ export function listCustomModes(): CustomCodeMode[] {
   return readStateFile(modesFile(), [] as CustomCodeMode[], (text) =>
     jsonArray<CustomCodeMode>(text),
   );
+}
+
+/** Returns built-in `dev`/`research`/`review` modes merged with saved custom modes (INSP-03). */
+export function listAllModes(): CustomCodeMode[] {
+  const builtins: CustomCodeMode[] = Object.values(BUILTIN_CONTEXT_MODES).map((m) => ({
+    id: m.id,
+    name: m.label,
+    systemPrompt: `${m.focus} ${m.rules.join(" ")}`,
+    allowedTools: [...m.favoredTools],
+  }));
+  const custom = listCustomModes();
+  const customIds = new Set(custom.map((c) => c.id));
+  return [...builtins.filter((b) => !customIds.has(b.id)), ...custom];
 }
 
 export function saveCustomMode(mode: CustomCodeMode): CustomCodeMode[] {
