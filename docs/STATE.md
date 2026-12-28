@@ -1,7 +1,7 @@
-Row: Complete — sprint/91-llamacpp + sprint/92-adapt merged into main (UI 381)
+Row: Complete — Inspiration parity audit (all 14 sections / 244 repos) + Argus CLI timeout fix
 Branch: main
-Feature doc: docs/features/adaptations.md
-Last green commit: d2d8904
-Done in this row: Fixed S90-A2 Android WebView touch drag (pointer events + scrollTop preservation), deduplicated First choice per tier, bumped UI 381 / sw.js iris-shell-v381, rebuilt & installed app-release.apk on 8bf09993, verified live S90-A2 swipe reorder and auto-reconnect, archived all completed S90-S93/owner/ADB rows into COMPLETED_TASKS.md, and fast-forward merged sprint/91-llamacpp + sprint/92-adapt into main.
-Next exact step: Optional follow-ups — owner push/release approval, or alternate source for stopped S93-06 (ArmorerLabs/Armorer-Gauntlet HTTP 404).
-Blockers: S93-06 stopped (ArmorerLabs/Armorer-Gauntlet HTTP 404).
+Feature doc: docs/INSPIRATION.md
+Last green commit: 99172c5
+Done in this row: (1) Diagnosed Argus (`de91634c`) stall: `cdf7ed4` DID route Argus to `antigravity/cli` at 20:01:55, but `bot-cli-fallback.ts` hit its hardcoded 30s `Promise.race` timeout at 20:02:25 without canceling the orphaned ACP run (ran silently until 20:13:49), then fell through to `claude.exe` haiku (PID 47672) with no timeout/signal while `gh api` rate limit was 0/5000 (resets 20:30:07 local). Fixed & committed `99172c5` (5m default timeout, ACP `trackRun` cancel + `ClaudeSession` `AbortSignal`, host restarted via `WD-1` to PID 44980). (2) Audited all 14 sections (244 unique repos) of `docs/INSPIRATION.md` against Iris's live codebase and wrote 39 verified gap rows (`INSP-01`–`INSP-39`, no separate gap file) directly into `BUILD_PLAN.md` under `## Inspiration Parity Gaps`.
+Next exact step: Start executing `INSP-01`–`INSP-39` by priority (`P1` first: `INSP-39`, `INSP-20`, `INSP-21`, `INSP-30`), OR perform deeper line-by-line upstream code dives on specific repos after `gh api` rate limit resets at 2026-12-28T00:30:07Z. Note: sections 1–14 are all covered at architectural/code-parity level; per-repo deep source reading of all 244 external repos can continue incrementally per `INSP-*` row.
+Blockers: `S93-06` stopped (`ArmorerLabs/Armorer-Gauntlet` HTTP 404). `gh api` REST quota temporarily 0/5000 until 2026-12-28T00:30:07Z.
