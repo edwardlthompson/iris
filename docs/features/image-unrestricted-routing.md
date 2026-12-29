@@ -26,11 +26,12 @@ prompts. The mode is the user's Unrestricted switch and nothing else; the prompt
   Safe, because the model decides what it makes. If it refuses, the local model makes the picture.
 - ✅ A named engine is still refused in Safe mode when it makes only Unrestricted pictures.
 - ✅ The two floors (`checkImagePrompt`) stop a prompt before any engine runs, in every mode, including recipes.
-- ✅ Venice images are never blurred: `safe_mode` is always false. Venice's content-violation flag, its blurred-image
+- ✅ Venice images: `safe_mode` is true for Safe jobs, so Venice blurs what its model flags, and false for Unrestricted
+  jobs. Venice's content-violation flag, its blurred-image
   flag, and an HTTP 422 "Content policy violation" are the model's refusal, carried with the model's own words.
 - ✅ A technical failure (quota, timeout, bad size) is not a refusal: it moves to the next engine in both modes.
-- ✅ The phone shows every picture: thumbnails are not blurred and do not need a tap to reveal. Unrestricted pictures
-  can be saved to the gallery. The picker lists every engine and model in both modes.
+- ✅ The phone shows a picture only after the user taps it: each is blurred until then, opened on the paired phone, and
+  never saved to the device gallery (see `private-media.md`). The picker lists every engine and model in both modes.
 - ✅ The Civitai model search includes NSFW models unless the caller asks for SFW only.
 
 ## Engine order by mode
@@ -61,7 +62,7 @@ prompts. The mode is the user's Unrestricted switch and nothing else; the prompt
 | Router gate, floors and mode | `packages/router/src/image-gate.ts` |
 | Pool refusal type and engines | `packages/pool/src/image/refusal.ts`, `registry.ts`, `venice-images.ts`, `http.ts`, `hosted-engines.ts`, `fake-engine.ts` |
 | Host runner, recipes, service, Civitai search | `packages/host/src/image-runner.ts`, `image-pipeline.ts`, `image-service.ts`, `image-studio-pro.ts` |
-| Phone gallery and picker | `apps/phone/www/images-tab.js`, `images-tab-model.js`, `images-gallery-menu.js`, `css/images-tab.css` |
+| Phone gallery and picker | `apps/phone/www/images-tab.js`, `images-tab-model.js`, `images-gallery-menu.js`, `media-seal.js`, `css/images-tab.css` |
 | Feature doc | `docs/features/image-unrestricted-routing.md` |
 
 ## Tests
@@ -69,14 +70,15 @@ prompts. The mode is the user's Unrestricted switch and nothing else; the prompt
 Automated: yes
 
 - Router: `packages/router/src/image-gate.test.ts`. The two floors, `engineAllowsMode`, `gateEngines`, `resolveImageMode`.
-- Pool: `packages/pool/src/image/venice-images.test.ts` (safe_mode false; refusal from the header and from HTTP 422; a
+- Pool: `packages/pool/src/image/venice-images.test.ts` (safe_mode true in Safe, false in Unrestricted; refusal from the header and from HTTP 422; a
   503 is not a refusal; quality). `packages/pool/src/image/registry.test.ts` (failover, abort, `stopOnRefusal`).
 - Host: `packages/host/src/image-runner.test.ts` (order, refusal fallback, named engine, floors, Safe refusal final).
   `packages/host/src/image-pipeline.test.ts` (recipes). `packages/host/src/image-no-censor.test.ts` (the switch decides
   the mode; a Safe refusal reaches the phone; the typography preference). `packages/host/src/civitai-search.test.ts`
   (NSFW included by default).
 - Phone: `apps/phone/src/images-tab-model.test.ts` (no blur code; the picker lists everything).
-  `apps/phone/src/images-gallery-menu.test.ts` (bulk save includes Unrestricted pictures).
+  `apps/phone/src/images-gallery-menu.test.ts` (no save, Remove BG or Export SVG for a picture), and
+  `apps/phone/src/images-sealed.test.ts` (a sealed picture opens only on a tap).
 
 ## Fallback validation
 
@@ -101,7 +103,8 @@ Also flagged `uncensored: true` by Venice but filed as restricted in the app lad
 
 ## Rules that apply to every model
 
-- Iris sends `safe_mode: false` to Venice on every job. Iris does not blur, filter or relabel a picture.
+- Iris sends `safe_mode: true` to Venice for Safe jobs and `safe_mode: false` for Unrestricted jobs. Iris itself does not
+  blur, filter or relabel a picture; in Safe mode Venice blurs what its model flags.
 - The provider can still reject a prompt with HTTP 422 "Content policy violation" (retryable: false, charged on
   post-generation moderation). That rejection, and Venice's own content-violation or blurred flags, are the model's
   refusal. They are reported with the model's own words.
@@ -114,8 +117,8 @@ Also flagged `uncensored: true` by Venice but filed as restricted in the app lad
   minors or of real people on request. That is a legal line, so it is not removed here.
 - Non-sexual images of named real people (for example a fake news photo) are no longer blocked by Iris. The model
   decides. Flagged for a decision.
-- Unrestricted pictures stay sealed at rest in the host's image store (`packages/host/src/image-store.ts`). That is
-  storage privacy, not moderation, so it is kept. The phone can now save them to the gallery.
+- Pictures are sealed to each paired phone in the host's image store (`packages/host/src/image-store.ts`). That is
+  privacy, not moderation, so it is kept. The phone no longer saves them to the device gallery (see `private-media.md`).
 - The Media tab has a Video mode in the phone UI, but no video operation exists in the protocol or the image service.
   Video is not traced by this change.
 - Free-tier access to Unrestricted generation is reported inconsistently (Venice's blog vs. an independent review in

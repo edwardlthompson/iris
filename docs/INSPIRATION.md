@@ -253,6 +253,18 @@
 | `rhasspy/piper` | MIT | Watch | Fast Local TTS | Ultra-low-latency CPU fallback voices |
 | `ggerganov/whisper.cpp` | MIT | Watch | Local STT | Zero-Python fast local voice transcription |
 | `SYSTRAN/faster-whisper` | MIT | Watch | Local STT | CTranslate2 4x faster local Whisper transcription |
+| `k2-fsa/sherpa-onnx` | Apache-2.0 | Watch | Streaming STT | Offline cross-platform ONNX runtime for streaming Zipformer, Moonshine, Parakeet & SenseVoice with built-in WebSocket server |
+| `moonshine-ai/moonshine` | MIT (streaming) | Watch | Streaming STT | Ultra-low-latency CPU-friendly streaming STT built for edge/desktop without Whisper's 30s chunk padding (note: legacy non-streaming non-English weights use Community Licence) |
+| `cjpais/Handy` | MIT | Watch | Desktop Dictation | Tauri 2 + Rust push-to-talk dictation architecture using Silero VAD, `transcribe-rs`/`transcribe.cpp` (Whisper, Parakeet, Moonshine) & hardware accel |
+| `KoljaB/RealtimeSTT` | Apache-2.0 | Watch | Streaming STT | Dual-path live preview + accurate final pass with Silero/WebRTC VAD and tail-anchored live-flush |
+| `QuentinFuxa/WhisperLiveKit` | MIT | Watch | Streaming STT | WebSocket streaming server built on LocalAgreement-2 stabilization (`ufal/whisper_streaming`) |
+| `ufal/whisper_streaming` | MIT | Watch | Streaming STT | LocalAgreement policy for flicker-free incremental prefix commits from chunked ASR |
+| `snakers4/silero-vad` | MIT | Watch | VAD | Lightweight single-thread CPU Voice Activity Detection model for pause/end-of-speech gating |
+| `ricky0123/vad` | ISC | Watch | VAD (Web) | Browser `@ricky0123/vad-web` ONNX Runtime Web wrapper around Silero VAD |
+| `speaches-ai/speaches` | MIT | Watch | Speech Server | OpenAI-compatible realtime WebSocket/HTTP streaming STT + TTS server (replaces archived `fedirz/faster-whisper-server`) |
+| `kyutai-labs/moshi` | Apache-2.0 / CC-BY-4.0 | Watch | Semantic VAD / STT | ~160-200ms streaming architecture and semantic end-of-speech probability reference |
+| `OpenWhispr/openwhispr` | MIT | Watch | Desktop Dictation | Cross-platform Parakeet + Whisper desktop dictation UX and model picker |
+| `braden-w/whispering` | MIT | Watch | Desktop Dictation | Local/cloud push-to-talk dictation workflow and post-processing hooks |
 | `resemble-ai/chatterbox` | MIT | Watch | Expressive TTS | Open-weights voice cloning & prosody controls |
 | `SWivid/F5-TTS` | MIT | Reference | Zero-Shot TTS | Flow-matching natural TTS reference |
 | `kohya-ss/sd-scripts` | Apache-2.0 | Reference | LoRA / Training | Model metadata, LoRA tagging, safetensors inspection |

@@ -542,3 +542,18 @@ Catch-up for Nov 17–18 (the daily brief did not run those mornings).
 - [x] Bump `packageManager` in `package.json` (and CI pin) from `pnpm@12.30.1` to `pnpm@12.31.0` and evaluate adding `pnpm permissions check` to CI. Label: [AGENT][LOCAL] · Priority: P2 · https://github.com/pnpm/pnpm/releases/tag/v12.31.0 — Done 2026-12-28 (`pnpm permissions check` not present in `pnpm@12.31.0`).
 - [x] Review `NousResearch/hermes-agent` `v1.1.1` / Dec 27 rollup voice-chat & mobile-gateway fixes against `voice-live-plugins.ts` and confirm Iris's OpenBot-adapted error logs strip failed-query parameter values. Label: [AGENT][LOCAL] · Priority: P2 · https://github.com/NousResearch/hermes-agent/releases — Done 2026-12-28 (`error-redact.ts` hardened + tested).
 - [x] Track `opencode-native 0.1.0-preview.10` (`opencode 2.6.7`) global `~/` plugin path expansion and byte-exact API streaming patterns for Iris's `opencode` CLI leg. Label: [AGENT][LOCAL] · Priority: P3 · https://github.com/anomalyco/opencode/releases — Done 2026-12-28 (`cli-leg-specs.ts` note added).
+
+## 2026-12-29
+
+**Security & stack updates**
+
+- LiteLLM GHSA-6G5V-V6MM-QQFV (critical, CVSS 9.9, proxy virtual-key field abuse, published 18 December 2026): the OX Security advisory lists fixed lines 1.114.1, 1.113.7 and 1.112.9. Iris's `LITELLM_MIN_VERSION` is already `1.115.1`, so no change is needed. Note: a search did not find separate release notes for `1.115.1`, so its fix list is unverified. [advisory](https://www.ox.security/ox-radar/cve/GHSA-6G5V-V6MM-QQFV/)
+- pnpm `v12.31.0` conflict: the 2026-12-28 entry above says `pnpm permissions check` is not in `pnpm@12.31.0`. A release-notes mirror for 12.31.0 lists the command, with the PR reference #19144, and an `unused: prune` option. Iris's `package.json` pins `pnpm@12.31.0`, so re-check the official changelog and add the CI check if it is there. [release notes mirror](https://newreleases.io/project/npm/pnpm/release/12.31.0)
+
+**Product, competitor & hardware inspiration**
+
+- No new items. The `Point and Shoot` repo is not cloned locally and a web search found no public repo under that name, so it was not scanned.
+
+**Tasks for the planning agent**
+
+- [ ] Re-verify whether `pnpm permissions check` ships in `pnpm@12.31.0` against the official changelog. If it does, add it to CI, and correct the 2026-12-28 note. Label: [AGENT][LOCAL] · Priority: P2 · https://newreleases.io/project/npm/pnpm/release/12.31.0
