@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 5 · LOCAL 5 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 0 · **5 open**
+**Remaining:** AGENT 5 · LOCAL 5 · CLOUD 0 · AUTO 1 · HUMAN 0 · ADB 0 · **6 open**
 <!-- /remaining-tally -->
 
 **Sprint state:** [`docs/STATE.md`](docs/STATE.md) · **Decisions:** [`docs/DECISIONS.md`](docs/DECISIONS.md) · **Finished work:** [COMPLETED_TASKS.md](COMPLETED_TASKS.md) · **Inspiration registry:** [docs/INSPIRATION.md](docs/INSPIRATION.md) · **Product index:** [docs/PRODUCT_WORK_ORDER.md](docs/PRODUCT_WORK_ORDER.md)
@@ -92,6 +92,7 @@ Auto-managed. Do not hand-edit inside the markers.
 **Open PRs:**
 
 <!-- open-prs-sync:begin -->
+- 🔲 [AUTO] Merge Dependabot [#85](https://github.com/edwardlthompson/iris/pull/85) (chore(deps): bump tar from 8.1.0 to 8.2.3 in the npm_and_yarn group across 1 directory)
 - 🔲 [AGENT][LOCAL] Merge release [#84](https://github.com/edwardlthompson/iris/pull/84) (chore(main): release 1.10.0) — scope: .
 <!-- open-prs-sync:end -->
 
