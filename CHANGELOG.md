@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.10.0](https://github.com/edwardlthompson/iris/compare/v1.9.0...v1.10.0) (2026-12-29)
+
+
+### Added
+
+* **host:** relentlessly monitor CI until green and auto-fix failures ([8cd6299](https://github.com/edwardlthompson/iris/commit/8cd62995a08bddd0a8be776d9886d7bd0edd3bc4))
+* **openui:** enable OpenUI by default for all bots (opt-out) ([e5ae73c](https://github.com/edwardlthompson/iris/commit/e5ae73caf46750b406bf5b3b6fb9fd74ae939919))
+* seal media to paired phones, add speech-to-text and next steps ([5a8b394](https://github.com/edwardlthompson/iris/commit/5a8b39474fadb0aa59cb01c27babc3aefc09f090))
+
+
+### Fixed
+
+* **host:** catch background CI wait replies and enforce foreground watch ([e5b613c](https://github.com/edwardlthompson/iris/commit/e5b613cfd5d876081e2f2040b1859b6b5f918519))
+
 ## [Unreleased]
 
 ### Added
