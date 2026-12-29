@@ -1,10 +1,14 @@
 /** Shell cache plus notification taps that open the approval sheet. */
-const CACHE = "iris-shell-v387";
+const CACHE = "iris-shell-v400";
 const ASSETS = [
   "./",
   "./index.html",
   "./manifest.webmanifest",
   "./shell.js",
+  "./ui-primitives.js",
+  "./mic-meter.js",
+  "./stt-worklet.js",
+  "./stt-stabilizer.js",
   "./sheet-levels.js",
   "./host-restart-model.js",
   "./error-report.js",
@@ -208,6 +212,7 @@ const ASSETS = [
   "./offline-cache.js",
   "./theme-plugins.js",
   "./schedule-ops-ui.js",
+  "./media-seal.js",
   "./secure-channel.js",
   "./tunnel-address.js",
   "./vendor/noble-hashes-1.8.0/crypto.js",
@@ -221,6 +226,14 @@ const ASSETS = [
   "./vendor/noble-ciphers-1.3.0/_arx.js",
   "./vendor/noble-ciphers-1.3.0/_poly1305.js",
   "./vendor/noble-ciphers-1.3.0/salsa.js",
+  "./vendor/noble-ciphers-1.3.0/chacha.js",
+  "./vendor/noble-curves-1.9.7/esm/ed25519.js",
+  "./vendor/noble-curves-1.9.7/esm/utils.js",
+  "./vendor/noble-curves-1.9.7/esm/abstract/curve.js",
+  "./vendor/noble-curves-1.9.7/esm/abstract/edwards.js",
+  "./vendor/noble-curves-1.9.7/esm/abstract/hash-to-curve.js",
+  "./vendor/noble-curves-1.9.7/esm/abstract/modular.js",
+  "./vendor/noble-curves-1.9.7/esm/abstract/montgomery.js",
   "./css/themes.css",
   "./css/remote-a.css",
   "./css/remote-b.css",

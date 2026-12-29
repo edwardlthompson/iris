@@ -12,6 +12,7 @@ body.audio-only #paneSplit {
   display: flex;
   flex-direction: column;
   overflow-y: auto;
+  overflow-x: hidden;
   background: var(--bg, #0e101a);
 }
 
@@ -20,16 +21,22 @@ body.audio-only #paneSplit {
   flex-direction: column;
   gap: 10px;
   padding: 12px;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 
 .imgBadge {
   padding: 4px 10px;
   border-radius: 999px;
-  background: #b3261e;
-  color: #fff;
+  background: var(--badge-unread, #b3261e);
+  color: var(--badge-unread-fg, #fff);
   font-size: 12px;
   font-weight: 600;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .imgRow {
@@ -174,6 +181,23 @@ body.audio-only #paneSplit {
 .imgGalleryBar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
 .imgGalleryBar input[type="search"] { flex: 1 1 160px; min-width: 0; padding: 8px 10px; border-radius: 8px; }
 .imgThumb.imgSelected { outline: 3px solid #5b9dff; outline-offset: -3px; }
+
+/* A sealed picture that has not been opened: a blurred placeholder, with no picture data behind it. The user taps to reveal. */
+.imgThumb.imgSealed {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px;
+  font-size: 13px;
+  text-align: center;
+  color: rgba(255, 255, 255, 0.9);
+  background:
+    radial-gradient(circle at 30% 30%, rgba(120, 140, 220, 0.55), transparent 60%),
+    radial-gradient(circle at 75% 70%, rgba(220, 120, 160, 0.5), transparent 55%),
+    rgba(40, 44, 60, 0.9);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+}
 
 /* The upper part of the tab: a header, a card for the prompt, a card for the generate controls, and a disclosure for
    the reference picture, recipes and Studio. Every control keeps a 44px tap target. */

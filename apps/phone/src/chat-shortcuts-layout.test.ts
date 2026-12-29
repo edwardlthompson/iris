@@ -48,11 +48,11 @@ describe("Reload session is in the upper-left ⋯ menu, not on the message box",
   });
 
   it("offers Reload session as a row in the connection menu, beside Restart Host and Reload UI", () => {
-    const row = shell.indexOf('data-act="reload-session"');
+    const row = shell.indexOf('act: "reload-session"');
     expect(row).toBeGreaterThan(-1);
-    expect(shell.slice(row, row + 120)).toMatch(/<span class="lbl">Reload session<\/span>/);
-    expect(row).toBeLessThan(shell.indexOf('data-act="restart-host"'));
-    expect(shell.indexOf('data-act="reload"')).toBeGreaterThan(row);
+    expect(shell.slice(Math.max(0, row - 100), row + 40)).toMatch(/label: "Reload session"/);
+    expect(row).toBeLessThan(shell.indexOf('act: "restart-host"'));
+    expect(shell.indexOf('act: "reload"')).toBeGreaterThan(shell.indexOf('act: "reload-session"'));
   });
 
   it("the menu row dispatches the reload event, and boot.js re-reads the full history on it", () => {

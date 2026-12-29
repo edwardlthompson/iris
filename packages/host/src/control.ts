@@ -8,7 +8,10 @@ import { createLogger } from "./logger.js";
 import { emitProducerEvent } from "./feed/feed-producers.js";
 import { formatCrossBotFeedContext } from "./feed/feed-context.js";
 import { readFeedEvents } from "./feed/feed-log.js";
-import { feedPage } from "./feed/feed-read.js";
+import { feedPage, unreadFeedCount } from "./feed/feed-read.js";
+import { buildTurnNextActions } from "./next-actions.js";
+import { SttDaemonManager } from "./stt-server.js";
+import { createDefaultCleanupLlm, polishTranscript } from "./stt-cleanup.js";
 import {
   dispatchFeedQuickAction,
   handleFeedComment,
@@ -80,6 +83,7 @@ import {
   setCliUsageReader,
 } from "./cli-leg-shared.js";
 import { createCliUsageStore } from "./cli-usage-store.js";
+import { addMediaRecipient } from "./media-recipients.js";
 import { limitFromTurn, normalizeCliUsage } from "./cli-usage.js";
 import { rememberLegContext } from "./cli-leg-context.js";
 import { hasActiveCliRun, stopCliRuns, trackCliRun } from "./cli-active-run.js";
@@ -817,6 +821,9 @@ type InMsg =
   | { type: "preview_probe" }
   | { type: "preview_fetch"; port: number; path?: string }
   | { type: "feed_page"; cursor?: string | null; limit?: number }
+  | { type: "stt_status" }
+  | { type: "stt_start" }
+  | { type: "stt_cleanup"; text: string; enabled?: boolean; reqId?: string }
   | { type: "feed_action"; action: string; id: string }
   | { type: "feed_comment"; id: string; text: string }
   | { type: "ledger_list" }
@@ -1214,11 +1221,26 @@ export function createControlHandler(deps: ControlDeps) {
    * An agent turn ended, so its files may have changed. The list is read fresh (not from the cache) and sent to the
    * paired phones, which reload an open file that changed.
    */
+  const sttDaemon = new SttDaemonManager();
+  if (process.env.VITEST !== "true") void sttDaemon.start();
+  const pushNextActions = () => {
+    // git and gh run off the main thread, so a turn's end never holds up pairing or chat.
+    void buildTurnNextActions(lockPath(), {}, { includeGh: true })
+      .then((actions) => {
+        for (const sock of sockets) {
+          if (paired.has(sock)) sendToPhone(sock, { type: "next_actions_update", actions });
+        }
+      })
+      .catch(() => {
+        /* next-step suggestions are best-effort */
+      });
+  };
   const pushFilesRefresh = () => {
     void readFilesRefresh(() => listChanges(lockPath())).then((msg) => {
       if (!msg) return;
       for (const sock of sockets) if (paired.has(sock)) sendToPhone(sock, msg);
     });
+    pushNextActions();
   };
   startScheduleLoop({
     onResult: (sched, text, ok) => {
@@ -1664,6 +1686,22 @@ export function createControlHandler(deps: ControlDeps) {
         reason: "device_scope_denied",
         detail: `Device role does not allow "${String(msg.type || "")}".`,
       });
+      return;
+    }
+
+    if (msg.type === "media_key") {
+      // The phone's public key for sealed pictures (media-seal.ts). Only the public half is sent, and only it is kept.
+      try {
+        const added = await addMediaRecipient(String(msg.publicKey ?? ""));
+        // Pictures kept before any device had a key are sealed now, to every device on the list.
+        if (added.added)
+          void imageServiceFor()
+            .migrateLegacy()
+            .catch(() => undefined);
+        send(ws, { type: "media_key_saved", kid: added.kid, added: added.added });
+      } catch (err) {
+        send(ws, { type: "error", reason: err instanceof Error ? err.message : String(err) });
+      }
       return;
     }
 
@@ -3507,8 +3545,32 @@ export function createControlHandler(deps: ControlDeps) {
     }
 
     if (msg.type === "feed_page") {
+      const readState = loadHostReadState();
       const page = feedPage({ cursor: msg.cursor ?? null, limit: msg.limit });
-      send(ws, { type: "feed_page_result", ...page, append: Boolean(msg.cursor) });
+      const unreadCount = unreadFeedCount(readState["feed:all"] ?? 0);
+      send(ws, { type: "feed_page_result", ...page, unreadCount, append: Boolean(msg.cursor) });
+      return;
+    }
+
+    if (msg.type === "stt_status") {
+      send(ws, { type: "stt_status_result", ...sttDaemon.status() });
+      return;
+    }
+
+    if (msg.type === "stt_start") {
+      void sttDaemon.start().then((status) => send(ws, { type: "stt_status_result", ...status }));
+      return;
+    }
+
+    if (msg.type === "stt_cleanup") {
+      const reqId = typeof msg.reqId === "string" ? msg.reqId : undefined;
+      void polishTranscript(msg.text || "", {
+        enabled: msg.enabled !== false,
+        llmFn: createDefaultCleanupLlm(),
+        timeoutMs: 5_000,
+      }).then((result) =>
+        send(ws, { type: "stt_cleanup_result", ...(reqId ? { reqId } : {}), ...result }),
+      );
       return;
     }
 
@@ -4566,10 +4628,15 @@ export function createControlHandler(deps: ControlDeps) {
         cloudChatPaths.set(activeChat.get(ws) ?? "unified", routed.pick.id);
       lastRun = { text: msg.text, preset: routed.preset, escalated: escalationNote !== null };
       if (escalationNote)
-        streamLegStep(streamId, { kind: "note", text: escalationNote, at: Date.now() });
+        streamLegStep(streamId, {
+          kind: "note",
+          tag: "routing",
+          text: escalationNote,
+          at: Date.now(),
+        });
       // The Stage 1 explanation, one line each: the reason, the rung limit, the suggested rung, and the picked rung.
       for (const line of routed.stageLines?.length ? routed.stageLines : [routed.note]) {
-        streamLegStep(streamId, { kind: "note", text: line, at: Date.now() });
+        streamLegStep(streamId, { kind: "note", tag: "stage1", text: line, at: Date.now() });
       }
       // The text the model is sent, when shaping added to the user's words: the feed shows it as "Sent as".
       const sentAs = sentAsStep(routed, Date.now());
@@ -4732,6 +4799,7 @@ export function createControlHandler(deps: ControlDeps) {
         );
         streamLegStep(streamId, {
           kind: "note",
+          tag: "routing",
           text: `${shift.reason} (${tier} tier).`,
           at: Date.now(),
         });
@@ -4757,7 +4825,12 @@ export function createControlHandler(deps: ControlDeps) {
           );
         const nextPick = order.find((m) => !dead.has(m.leg) && !refusedModels.has(m.id));
         const noteText = nextPick ? `${plan.note} Next: ${nextPick.label}.` : plan.note;
-        streamLegStep(streamId, { kind: "note", text: noteText, at: Date.now() });
+        streamLegStep(streamId, {
+          kind: "note",
+          tag: "failover",
+          text: noteText,
+          at: Date.now(),
+        });
         setPromptStage(
           nextPick
             ? `Failover → ${nextPick.label}…`

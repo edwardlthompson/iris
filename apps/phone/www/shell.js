@@ -2,6 +2,7 @@ import { UI_VERSION } from "./app-version.js";
 import { bindJumpUnread } from "./jump-unread.js";
 import { fetchUiText, newerLiveOrigin, uiPage } from "./live-ui.js";
 import { closeButtonHtml } from "./close-button.js";
+import { menuRowHtml, sheetHeadHtml } from "./ui-primitives.js";
 import { createSheetLevels } from "./sheet-levels.js";
 /** Shell chrome: mode tabs, sheets, composer (no Screen). UI matches cursor-remote-lite. */
 /** The UI build shown in the chrome. Always app-version.js's UI_VERSION, so it can't fall behind. */
@@ -134,9 +135,40 @@ export function applyViews() {
   }
 }
 
+const TAB_LABELS = {
+  chat: ["tabChat", "chatBadge", "Code"],
+  files: ["tabFiles", "filesBadge", "Files"],
+  bots: ["tabBots", "botsBadge", "Bots"],
+  images: ["tabImages", "imagesBadge", "Media"],
+  audio: ["tabAudio", "audioBadge", "Audio"],
+  feed: ["tabFeed", "feedBadge", "Feed"],
+};
+
+const tabUnreadCounts = new Map();
+
+/** Set a numeric red unread badge on any of the 6 tabs (0 hides, >99 displays "99+"). */
+export function setTabUnread(tabId, count) {
+  const meta = TAB_LABELS[tabId];
+  if (!meta) return;
+  const [btnId, badgeId, baseLabel] = meta;
+  const n = Math.max(0, Math.trunc(Number(count) || 0));
+  tabUnreadCounts.set(tabId, n);
+  const badge = $(badgeId);
+  if (badge) {
+    badge.hidden = n <= 0;
+    badge.textContent = n <= 0 ? "" : n > 99 ? "99+" : String(n);
+  }
+  const btn = $(btnId);
+  if (btn) btn.setAttribute("aria-label", n > 0 ? `${baseLabel}, ${n} unread` : baseLabel);
+}
+
+export function getTabUnread(tabId) {
+  return tabUnreadCounts.get(tabId) || 0;
+}
+
 export function setBotsUnread(on) {
-  const el = $("botsBadge");
-  if (el) el.hidden = !on;
+  if (typeof on === "number") return setTabUnread("bots", on);
+  setTabUnread("bots", on ? Math.max(1, getTabUnread("bots")) : 0);
 }
 
 /** Separator position is remembered per device and per orientation (rows in portrait, columns in landscape). */
@@ -518,20 +550,22 @@ export function setStatusWithBadge(text, badgeHtml = "", err = false) {
   }
 }
 
-/** ⋯ menu: the status that used to live behind the bell, plus reload and disconnect. */
+/** Host Status & Recovery sheet (#connDot, OD-5): live health and emergency actions only (no legs list, no duplicate Cloud mode). */
 function showMainMenu(onUnpair, info, onRestartHost) {
   const connected = !!info?.connected;
-  const legs = info?.legs?.length ? info.legs.map((n) => esc(n)).join(", ") : "none";
   openSheet(
-    `<h3>Iris</h3><div class="statusConn ${connected ? "ok" : ""}"><i></i><span>${connected ? "Connected" : "Disconnected"}</span></div>` +
-      `<p class="hint">${esc(info?.host || "No host")}</p><p class="hint">Legs: ${legs}</p><p class="hint">UI ${UI_BUILD}</p>` +
-      `<button type="button" class="opt" data-act="cloud-mode"><span class="lbl">Connection mode (Local / Cloud)</span></button>` +
-      `<button type="button" class="opt" data-act="report"><span class="lbl">Report an error</span></button>` +
-      `<button type="button" class="opt" data-act="reload-session"><span class="lbl">Reload session</span></button>` +
-      `<button type="button" class="opt" data-act="restart-host"><span class="lbl">Restart Host</span></button>` +
-      `<button type="button" class="opt" data-act="reload"><span class="lbl">Reload UI</span></button>` +
-      `<button type="button" class="opt danger" data-act="unpair"><span class="lbl">Disconnect</span></button>` +
-      `${closeButtonHtml()}`,
+    sheetHeadHtml({
+      title: "Connection",
+      subtitle: `${connected ? "Connected" : "Disconnected"} · UI ${UI_BUILD}`,
+    }) +
+      `<div class="uxConnCard statusConn ${connected ? "ok" : ""}"><i></i><span>${connected ? "Host reachable" : "Disconnected"}</span>` +
+      `<span class="hint uxConnHost">${esc(info?.host || "No host")}</span></div>` +
+      menuRowHtml({ icon: "🔄", label: "Reload session", hint: "Reset live turn state", act: "reload-session", chevron: true }) +
+      menuRowHtml({ icon: "🌐", label: "Reload UI", hint: "Clear cache & refresh app", act: "reload", chevron: true }) +
+      menuRowHtml({ icon: "🔁", label: "Restart Host", hint: "Respawn background host", act: "restart-host", chevron: true }) +
+      menuRowHtml({ icon: "🩺", label: "Connection Doctor", hint: "Diagnose host & network", act: "conn-doctor", chevron: true }) +
+      menuRowHtml({ icon: "🐞", label: "Report an error", hint: "Send diagnostics bundle", act: "report", chevron: true }) +
+      menuRowHtml({ icon: "⏏️", label: "Disconnect", hint: "Unpair this device", act: "unpair", danger: true }),
   );
   const sheet = $("sheet");
   if (!sheet) return;
@@ -539,9 +573,9 @@ function showMainMenu(onUnpair, info, onRestartHost) {
     const t = ev.target.closest("[data-act],[data-close]");
     if (!t) return;
     if (t.hasAttribute("data-close")) closeSheet();
-    else if (t.dataset.act === "cloud-mode") {
+    else if (t.dataset.act === "conn-doctor") {
       closeSheet();
-      document.dispatchEvent(new CustomEvent("iris:cloud-mode"));
+      document.dispatchEvent(new CustomEvent("iris:conn-doctor"));
     } else if (t.dataset.act === "report") {
       closeSheet();
       document.dispatchEvent(new CustomEvent("iris:report-error"));
@@ -599,24 +633,32 @@ export function bindShell({
   bindToBottom();
   bindJumpUnread($("list"), $("toUnread"), ".msg", { mirror: [$("toBottom")] });
 
-  $("tabChat")?.addEventListener("click", openCode);
+  $("tabChat")?.addEventListener("click", () => {
+    setTabUnread("chat", 0);
+    openCode();
+  });
   $("tabPane")?.addEventListener("click", toggleDual);
-  $("tabFiles")?.addEventListener("click", () => pickSide("files"));
+  $("tabFiles")?.addEventListener("click", () => {
+    setTabUnread("files", 0);
+    pickSide("files");
+  });
   $("tabBots")?.addEventListener("click", () => {
     pickSide("bots");
-    setBotsUnread(false);
     onBotsTab?.();
   });
   // Images is a single view only. It does not take a side of the dual pane.
   $("tabImages")?.addEventListener("click", () => {
+    setTabUnread("images", 0);
     setMode("images");
     onImagesTab?.();
   });
   $("tabAudio")?.addEventListener("click", () => {
+    setTabUnread("audio", 0);
     setMode("audio");
     onAudioTab?.();
   });
   $("tabFeed")?.addEventListener("click", () => {
+    setTabUnread("feed", 0);
     setMode("feed");
     onFeedTab?.();
   });

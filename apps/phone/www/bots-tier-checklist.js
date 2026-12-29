@@ -23,7 +23,7 @@ export function botTierRowsHtml(disabled) {
 export function botTierChecklistHtml(disabled) {
   return (
     `<div class="botTierBox" id="btTierBox">` +
-    `<span class="botTierTitle">Tiers Auto may use</span>` +
+    `<span class="botTierTitle">🎚️ Tiers Auto may use</span>` +
     `<p class="botsFormHint">Shared with the coding chat's Routing menu. Switching a tier off here switches it off for Chat too.</p>` +
     botTierRowsHtml(disabled) +
     `</div>`

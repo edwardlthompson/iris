@@ -291,7 +291,8 @@ describe("the report entry points stay in place", () => {
   });
 
   it("offers Report an error in the menu and opens the sheet from it", () => {
-    expect(read("shell.js")).toContain('data-act="report"');
+    // The menu row is built by menuRowHtml, which writes data-act from its act argument.
+    expect(read("shell.js")).toContain('act: "report"');
     expect(read("shell.js")).toContain('dispatchEvent(new CustomEvent("iris:report-error"))');
     expect(read("boot.js")).toContain('addEventListener("iris:report-error"');
   });

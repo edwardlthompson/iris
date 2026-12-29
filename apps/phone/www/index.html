@@ -41,12 +41,12 @@
       <span id="titleText" hidden>Connecting…</span>
       <button type="button" id="cloudPill" class="cloudPill" title="Switch Local / Cloud mode" hidden></button>
       <div class="seg" role="tablist" aria-label="Workspace views">
-        <button type="button" id="tabChat" class="on" role="tab" aria-selected="true" aria-label="Code" title="Code"><span class="tabEmoji" aria-hidden="true">💻</span><span class="tabText">Code</span></button>
-        <button type="button" id="tabFiles" role="tab" aria-selected="false" aria-label="Files" title="Files"><span class="tabEmoji" aria-hidden="true">📁</span><span class="tabText">Files</span></button>
-        <button type="button" id="tabBots" role="tab" aria-selected="false" aria-label="Bots" title="Bots"><span class="tabEmoji" aria-hidden="true">🤖</span><span class="tabText">Bots</span><span id="botsBadge" class="botsBadge" hidden></span></button>
-        <button type="button" id="tabImages" role="tab" aria-selected="false" aria-label="Media" title="Media"><span class="tabEmoji" aria-hidden="true">🖼️</span><span class="tabText">Media</span></button>
-        <button type="button" id="tabAudio" role="tab" aria-selected="false" aria-label="Audio" title="Audio"><span class="tabEmoji" aria-hidden="true">🎵</span><span class="tabText">Audio</span></button>
-        <button type="button" id="tabFeed" role="tab" aria-selected="false" aria-label="Feed" title="Feed"><span class="tabEmoji" aria-hidden="true">🔔</span><span class="tabText">Feed</span></button>
+        <button type="button" id="tabChat" class="on" role="tab" aria-selected="true" aria-label="Code" title="Code"><span class="tabEmoji" aria-hidden="true">💻</span><span class="tabText">Code</span><span id="chatBadge" class="tabBadge" data-tab-badge="chat" hidden></span></button>
+        <button type="button" id="tabFiles" role="tab" aria-selected="false" aria-label="Files" title="Files"><span class="tabEmoji" aria-hidden="true">📁</span><span class="tabText">Files</span><span id="filesBadge" class="tabBadge" data-tab-badge="files" hidden></span></button>
+        <button type="button" id="tabBots" role="tab" aria-selected="false" aria-label="Bots" title="Bots"><span class="tabEmoji" aria-hidden="true">🤖</span><span class="tabText">Bots</span><span id="botsBadge" class="tabBadge" data-tab-badge="bots" hidden></span></button>
+        <button type="button" id="tabImages" role="tab" aria-selected="false" aria-label="Media" title="Media"><span class="tabEmoji" aria-hidden="true">🖼️</span><span class="tabText">Media</span><span id="imagesBadge" class="tabBadge" data-tab-badge="images" hidden></span></button>
+        <button type="button" id="tabAudio" role="tab" aria-selected="false" aria-label="Audio" title="Audio"><span class="tabEmoji" aria-hidden="true">🎵</span><span class="tabText">Audio</span><span id="audioBadge" class="tabBadge" data-tab-badge="audio" hidden></span></button>
+        <button type="button" id="tabFeed" role="tab" aria-selected="false" aria-label="Feed" title="Feed"><span class="tabEmoji" aria-hidden="true">🔔</span><span class="tabText">Feed</span><span id="feedBadge" class="tabBadge" data-tab-badge="feed" hidden></span></button>
       </div>
       <button type="button" id="settingsBtn" class="iconBtn" aria-label="Settings" title="Settings">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -71,13 +71,13 @@
       <section id="chatView" class="view active" aria-label="Code">
         <div id="chatTop" class="chatTop" style="display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:4px 8px">
           <span id="chatContextMeter" class="hint" hidden style="font-size:12px;padding:2px 6px;border:1px solid var(--border,#334);border-radius:10px;margin-right:auto" title="Context window usage"></span>
-          <button type="button" id="paletteBtn" class="iconTitleBtn" title="Command palette &amp; Repo tools (Ctrl+K)" aria-label="Command palette">
+          <button type="button" id="paletteBtn" class="iconTitleBtn" title="Commands &amp; Quick Jump (Ctrl+K)" aria-label="Commands">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 3a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3H6a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3V6a3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3h12a3 3 0 0 0 3-3 3 3 0 0 0-3-3z"/></svg>
-            <span class="itLabel">Tools</span>
+            <span class="itLabel">Commands</span>
           </button>
-          <button type="button" id="chatTopSetupBtn" class="iconTitleBtn" title="Open Coding Setup menu" aria-label="Coding Setup" aria-controls="chatSettingsMenu" aria-expanded="false">
+          <button type="button" id="chatTopSetupBtn" class="iconTitleBtn" title="Open Coding menu" aria-label="Coding" aria-controls="chatSettingsMenu" aria-expanded="false">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
-            <span class="itLabel">Coding Setup</span>
+            <span class="itLabel">Coding</span>
           </button>
           <button type="button" id="tabPane" class="iconTitleBtn paneToggle" aria-pressed="false" aria-label="View: Single pane. Tap to cycle view" title="View">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
@@ -184,6 +184,7 @@
         <span id="presenceText"></span>
         <button type="button" id="takeControl">Take control</button>
       </div>
+      <div id="nextBubble" hidden></div>
       <div id="composerPanel">
         <div id="planBar" hidden></div>
         <div id="slashPreview" class="slashPreview" aria-live="polite" hidden></div>
@@ -299,53 +300,76 @@
           </svg>
         </button>
       </div>
-      <!-- Chat settings popup menu -->
+      <!-- Chat settings popup menu (Settings-style uniform layout) -->
       <div id="chatSettingsMenu" class="chatSettingsMenu" role="dialog" aria-label="Chat settings" hidden>
-        <div class="csmHead">Coding Setup &amp; Controls</div>
+        <div class="uxSheetHead">
+          <span class="uxHeadSpacer" aria-hidden="true"></span>
+          <div class="uxSheetTitleWrap">
+            <h3 class="uxSheetTitle">Coding Setup &amp; Controls</h3>
+            <div class="uxSheetSub">Workspace, routing, guardrails &amp; skills</div>
+          </div>
+          <button type="button" id="csmClose" class="uxHeadBtn csmCloseBtn" aria-label="Close">✕</button>
+        </div>
         <div class="csmSection">
-          <div class="csmLabel">Workspace &amp; Chat Controls</div>
+          <div class="uxGroupHead csmLabel">Workspace &amp; Chat Controls</div>
           <div id="chatTabStrip" role="toolbar" aria-label="Chat shortcuts">
-            <button type="button" id="chatRepoBtn" class="iconTitleBtn" aria-label="Repo" title="Pick the repo Iris is locked to"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 7h5l2 2h11v10H3z"/></svg><span class="itLabel">Repo</span></button>
-            <button type="button" id="chatHistoryBtn" class="iconTitleBtn" aria-label="History" title="Older chats in this repo"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span class="itLabel">History</span></button>
-            <button type="button" id="chatRoutingBtn" class="iconTitleBtn" aria-label="Routing" title="Which leg a prompt goes to"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="8" r="2"/><path d="M6 7v10M18 10c0 4-6 3-12 7"/></svg><span class="itLabel">Routing</span></button>
-            <button type="button" id="chatApprovalsBtn" class="iconTitleBtn" aria-label="Approvals" title="When a tool waits for your Allow"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg><span class="itLabel">Approvals</span></button>
-            <button type="button" id="revertTurnBtn" class="iconTitleBtn" hidden aria-label="Revert last turn" title="Revert last turn's file edits">Revert</button>
-            <button type="button" id="chatCondensedBtn" class="iconTitleBtn" title="Toggle condensed view (prompt + final response only)">Condensed: Off</button>
-            <button type="button" id="chatPmModeBtn" class="iconTitleBtn" aria-pressed="false" title="Project Manager mode: Auto lets Stage 1 enable PM on complex or cross-app prompts (tap to cycle Auto / On / Off)">PM: Auto</button>
-            <span id="chatUsagePill" class="chatUsagePill" role="button" tabindex="0" title="Usage for this chat (tap for Costs)">0 turns</span>
+            <button type="button" id="chatRepoBtn" class="iconTitleBtn uxMenuRow" aria-label="Repo" title="Pick the repo Iris is locked to"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 7h5l2 2h11v10H3z"/></svg><span class="csmRowIcon" aria-hidden="true">📁</span><span class="csmRowMain"><span class="itLabel">Repo</span><span class="csmRowSub">Pick the repo Iris is locked to</span></span><span class="csmRowChev" aria-hidden="true">›</span></button>
+            <button type="button" id="chatHistoryBtn" class="iconTitleBtn uxMenuRow" aria-label="History" title="Older chats in this repo"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span class="csmRowIcon" aria-hidden="true">🕘</span><span class="csmRowMain"><span class="itLabel">History</span><span class="csmRowSub">Older chats in this repo</span></span><span class="csmRowChev" aria-hidden="true">›</span></button>
+            <button type="button" id="chatRoutingBtn" class="iconTitleBtn uxMenuRow" aria-label="Routing" title="Which leg a prompt goes to"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="8" r="2"/><path d="M6 7v10M18 10c0 4-6 3-12 7"/></svg><span class="csmRowIcon" aria-hidden="true">🔀</span><span class="csmRowMain"><span class="itLabel">Routing</span><span class="csmRowSub">Which leg &amp; tiers a prompt uses</span></span><span class="csmRowChev" aria-hidden="true">›</span></button>
+            <button type="button" id="chatApprovalsBtn" class="iconTitleBtn uxMenuRow" aria-label="Approvals" title="When a tool waits for your Allow"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg><span class="csmRowIcon" aria-hidden="true">🛡️</span><span class="csmRowMain"><span class="itLabel">Approvals</span><span class="csmRowSub">When a tool waits for your Allow</span></span><span class="csmRowChev" aria-hidden="true">›</span></button>
+            <button type="button" id="revertTurnBtn" class="iconTitleBtn uxMenuRow csmAutoEmoji" hidden aria-label="Revert last turn" title="Revert last turn's file edits">Revert</button>
+            <button type="button" id="chatCondensedBtn" class="iconTitleBtn uxMenuRow csmAutoEmoji" title="Toggle condensed view (prompt + final response only)">Condensed: Off</button>
+            <button type="button" id="chatPmModeBtn" class="iconTitleBtn uxMenuRow csmAutoEmoji" aria-pressed="false" title="Project Manager mode: Auto lets Stage 1 enable PM on complex or cross-app prompts (tap to cycle Auto / On / Off)">PM: Auto</button>
+            <span id="chatUsagePill" class="chatUsagePill uxMenuRow csmAutoEmoji" role="button" tabindex="0" title="Usage for this chat (tap for Costs)">0 turns</span>
           </div>
         </div>
         <div class="csmSection">
-          <div class="csmLabel">Workspace briefing</div>
-          <div class="csmRow">
-            <button type="button" id="codingBriefingBtn" class="iconTitleBtn">Show briefing</button>
+          <div class="uxGroupHead csmLabel">Briefing &amp; Guardrails</div>
+          <div class="csmCard">
+            <div class="csmCardTop">
+              <span class="csmRowIcon" aria-hidden="true">📋</span>
+              <span class="csmRowMain">
+                <span class="csmCardTitle">Workspace briefing</span>
+                <span class="csmHint">Summary of changes, diffs &amp; checks in chat</span>
+              </span>
+              <button type="button" id="codingBriefingBtn" class="iconTitleBtn csmInlineAct">Show</button>
+            </div>
           </div>
-          <p class="csmHint">A summary of this workspace: what changed, the diffs and the checks. It appears in the chat.</p>
-        </div>
-        <div class="csmSection">
-          <div class="csmLabel">Turn cap per chat</div>
-          <div class="csmRow">
-            <input type="range" id="turnCapSlider" min="5" max="200" step="5" value="40" />
-            <span id="turnCapValue" class="csmValue">40 turns</span>
+          <div class="csmCard">
+            <div class="csmCardTop">
+              <span class="csmRowIcon" aria-hidden="true">🔢</span>
+              <span class="csmRowMain">
+                <span class="csmCardTitle">Turn cap per chat</span>
+                <span class="csmHint">Agent stops when this cap is reached</span>
+              </span>
+              <span id="turnCapValue" class="csmValue">40 turns</span>
+            </div>
+            <div class="csmRow">
+              <input type="range" id="turnCapSlider" min="5" max="200" step="5" value="40" aria-label="Turn cap per chat" />
+            </div>
           </div>
-          <p class="csmHint">Limits maximum turns per chat session. Agent stops when cap is reached.</p>
-        </div>
-        <div class="csmSection">
-          <div class="csmLabel">Per-turn budget guardrail</div>
-          <div class="csmRow">
-            <select id="perTurnBudgetSelect" class="csmSelect">
-              <option value="0" selected>No limit</option>
-              <option value="0.25">$0.25</option>
-              <option value="0.50">$0.50</option>
-              <option value="1.00">$1.00</option>
-              <option value="2.00">$2.00</option>
-              <option value="5.00">$5.00</option>
-              <option value="10.00">$10.00</option>
-            </select>
+          <div class="csmCard">
+            <div class="csmCardTop">
+              <span class="csmRowIcon" aria-hidden="true">💸</span>
+              <span class="csmRowMain">
+                <span class="csmCardTitle">Per-turn budget guardrail</span>
+                <span class="csmHint">Warns or blocks turns above this cost</span>
+              </span>
+            </div>
+            <div class="csmRow">
+              <select id="perTurnBudgetSelect" class="csmSelect" aria-label="Per-turn budget guardrail">
+                <option value="0" selected>No limit</option>
+                <option value="0.25">$0.25</option>
+                <option value="0.50">$0.50</option>
+                <option value="1.00">$1.00</option>
+                <option value="2.00">$2.00</option>
+                <option value="5.00">$5.00</option>
+                <option value="10.00">$10.00</option>
+              </select>
+            </div>
           </div>
-          <p class="csmHint">Warns or blocks turns exceeding this cost. Works with monthly budget in Costs sheet.</p>
         </div>
-        <div class="csmSection">
+        <div class="csmSection csmCard">
           <div class="csmSkillsHead">
             <button
               type="button"
@@ -354,16 +378,14 @@
               aria-expanded="false"
               aria-controls="chatSkillsList"
             >
+              <span class="csmRowIcon" aria-hidden="true">🧩</span>
               <span class="csmSkillsChevron" aria-hidden="true">▸</span>
-              <span class="csmLabel">Coding Skills</span>
+              <span class="csmLabel csmCardTitle">Coding Skills</span>
               <span id="codingSkillsCount" class="csmSkillsCount"></span>
             </button>
             <button type="button" id="addCodingSkillBtn" class="iconTitleBtn csmSkillsAddBtn">+ Add Skill</button>
           </div>
           <div id="chatSkillsList" hidden></div>
-        </div>
-        <div class="csmSection">
-          <button type="button" id="csmClose" class="csmCloseBtn">Close</button>
         </div>
       </div>
       <div id="msg" aria-live="polite"></div>

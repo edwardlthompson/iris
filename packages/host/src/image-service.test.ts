@@ -1,4 +1,6 @@
-import { mkdtemp, readFile } from "node:fs/promises";
+import { testMedia } from "./media-test-phone.js";
+import { openMedia, type SealedMedia } from "./media-seal.js";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -11,12 +13,19 @@ import {
   discoverLocalEngines,
 } from "./image-service.js";
 
+const mediaTest = testMedia();
+
+/** A real 1x1 PNG, base64: what the phone sends as the picture for an upscale. */
+const PNG_1X1 =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+
 async function service(
   engines: FakeImageEngine[],
   extra: Partial<Parameters<typeof createImageService>[0]> = {},
 ) {
   const dir = await mkdtemp(path.join(tmpdir(), "iris-svc-"));
   const svc = createImageService({
+    ...mediaTest.options,
     ...extra,
     dir,
     discover: async () => engines,
@@ -101,6 +110,7 @@ describe("image service", () => {
     const { dir, svc, send } = await service([]);
     await svc.handle({ type: "image_settings", unrestricted: true }, send);
     const again = createImageService({
+      ...mediaTest.options,
       dir,
       discover: async () => [],
       probe: async () => ({
@@ -153,9 +163,12 @@ describe("image service", () => {
     await svc.handle({ type: "image_list", threadId: "t1" }, send);
     const list = sent.find((m) => m.type === "image_list") as { receipts: unknown[] };
     expect(list.receipts).toHaveLength(1);
+    // The gallery list carries no prompt: the phone reads it only from the sealed picture.
+    expect(JSON.stringify(list)).not.toContain("a fox");
 
     await svc.handle({ type: "image_get", id: done.receipts[0]!.id }, send);
-    expect(sent.find((m) => m.type === "image_data")).toBeTruthy();
+    const sealed = sent.find((m) => m.type === "image_sealed") as { envelope: SealedMedia };
+    expect(openMedia(sealed.envelope, mediaTest.phone).header).toMatchObject({ prompt: "a fox" });
   });
 
   it("never includes the prompt in the notice text", async () => {
@@ -204,6 +217,22 @@ describe("image service", () => {
     expect(sent.at(-1)).toMatchObject({ type: "image_error" });
   });
 
+  it("says so, and keeps the picture, when it cannot be shredded", async () => {
+    const { dir, svc, sent, send } = await service([new FakeImageEngine({ id: "fake" })]);
+    await svc.handle({ type: "image_generate", threadId: "t", prompt: "a lake" }, send);
+    const done = sent.find((m) => m.type === "image_done") as { receipts: Array<{ id: string }> };
+    const id = done.receipts[0]!.id;
+    const sealed = path.join(dir, "images", "private", `${id}.sealed`);
+    await rm(sealed);
+    await mkdir(sealed);
+    await svc.handle({ type: "image_delete", id }, send);
+    expect(sent.at(-1)).toMatchObject({
+      type: "image_error",
+      reason: expect.stringMatching(/still kept/),
+    });
+    expect(sent.some((m) => m.type === "image_deleted")).toBe(false);
+  });
+
   it("upscales from a gallery id", async () => {
     const eng = new FakeImageEngine({ id: "fake" });
     const { svc, sent, send } = await service([eng]);
@@ -217,6 +246,7 @@ describe("image service", () => {
         prompt: "upscale",
         op: "upscale",
         inputImageId: done.receipts[0]!.id,
+        inputData: PNG_1X1,
         scale: 2,
       },
       send,
@@ -270,7 +300,12 @@ describe("image service: measuring and hardware", () => {
   it("shows the cost of measuring first, and runs nothing until confirmed", async () => {
     const eng = new FakeImageEngine({ id: "cloud", kind: "cloud" });
     const dir = await mkdtemp(path.join(tmpdir(), "iris-svc-"));
-    const svc = createImageService({ dir, discover: async () => [eng], probe: smallGpu });
+    const svc = createImageService({
+      ...mediaTest.options,
+      dir,
+      discover: async () => [eng],
+      probe: smallGpu,
+    });
     const sent: Array<Record<string, unknown>> = [];
     await svc.handle({ type: "image_measure" }, (r) => void sent.push(r));
     expect(sent[0]?.type).toBe("image_measure_plan");
@@ -281,7 +316,12 @@ describe("image service: measuring and hardware", () => {
   it("measures within the cap once confirmed", async () => {
     const eng = new FakeImageEngine({ id: "local" });
     const dir = await mkdtemp(path.join(tmpdir(), "iris-svc-"));
-    const svc = createImageService({ dir, discover: async () => [eng], probe: smallGpu });
+    const svc = createImageService({
+      ...mediaTest.options,
+      dir,
+      discover: async () => [eng],
+      probe: smallGpu,
+    });
     const sent: Array<Record<string, unknown>> = [];
     await svc.handle({ type: "image_measure", confirm: true, capUsd: 0 }, (r) => void sent.push(r));
     expect(sent.at(-1)?.type).toBe("image_measure_done");
@@ -290,7 +330,12 @@ describe("image service: measuring and hardware", () => {
 
   it("gives the phone one line about the hardware and no more", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "iris-svc-"));
-    const svc = createImageService({ dir, discover: async () => [], probe: smallGpu });
+    const svc = createImageService({
+      ...mediaTest.options,
+      dir,
+      discover: async () => [],
+      probe: smallGpu,
+    });
     const sent: Array<Record<string, unknown>> = [];
     await svc.handle({ type: "image_state" }, (r) => void sent.push(r));
     expect(sent[0]?.hardware).toBe("3 GB video memory (under-6)");
@@ -301,7 +346,12 @@ describe("image service: measuring and hardware", () => {
     const big = new FakeImageEngine({ id: "big", info: { models: ["flux1-dev.safetensors"] } });
     const small = new FakeImageEngine({ id: "small", info: { models: ["sd15.safetensors"] } });
     const dir = await mkdtemp(path.join(tmpdir(), "iris-svc-"));
-    const svc = createImageService({ dir, discover: async () => [big, small], probe: smallGpu });
+    const svc = createImageService({
+      ...mediaTest.options,
+      dir,
+      discover: async () => [big, small],
+      probe: smallGpu,
+    });
     const sent: Array<Record<string, unknown>> = [];
     await svc.handle(
       { type: "image_generate", threadId: "t", prompt: "a fox" },
@@ -312,6 +362,7 @@ describe("image service: measuring and hardware", () => {
 
     // A new folder: no probe is cached in it yet, so the unknown memory is read live.
     const unknown = createImageService({
+      ...mediaTest.options,
       dir: await mkdtemp(path.join(tmpdir(), "iris-svc-")),
       discover: async () => [big],
       probe: async () => ({ ...(await smallGpu()), gpu: null }),
@@ -353,12 +404,14 @@ describe("image service: memory of the card", () => {
   it("keeps the probe in the image folder, so a later service reads it without probing again", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "iris-svc-"));
     const first = createImageService({
+      ...mediaTest.options,
       dir,
       discover: async () => [],
       probe: card({ totalMb: 3000 }),
     });
     await first.handle({ type: "image_state" }, () => {});
     const later = createImageService({
+      ...mediaTest.options,
       dir,
       discover: async () => [],
       probe: async () => {
@@ -378,6 +431,7 @@ describe("image service: memory of the card", () => {
       failWith: "out of memory",
     });
     const svc = createImageService({
+      ...mediaTest.options,
       dir,
       discover: async () => [engine],
       probe: card({ totalMb: 24000 }),
@@ -410,6 +464,7 @@ describe("image service: memory of the card", () => {
     }
     const engine = new OomOnce({ id: "local", info: { models: [FLUX] } });
     const svc = createImageService({
+      ...mediaTest.options,
       dir,
       discover: async () => [engine],
       probe: card({ totalMb: 24000 }),
@@ -426,6 +481,7 @@ describe("image service: memory of the card", () => {
     // Reads: the card before the run, then during it.
     const readings = [500, 6100];
     const svc = createImageService({
+      ...mediaTest.options,
       dir,
       discover: async () => [engine],
       probe: card({ totalMb: 12000 }),
@@ -445,6 +501,7 @@ describe("image service: memory of the card", () => {
     const engine = new FakeImageEngine({ id: "local", info: { models: [FLUX] } });
     const readings = [5000, 9000];
     const svc = createImageService({
+      ...mediaTest.options,
       dir,
       discover: async () => [engine],
       probe: card({ totalMb: 12000 }),
@@ -457,6 +514,7 @@ describe("image service: memory of the card", () => {
   it("says how much video memory other programs hold, in the one line", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "iris-svc-"));
     const svc = createImageService({
+      ...mediaTest.options,
       dir,
       discover: async () => [],
       probe: card({ totalMb: 12000, freeMb: 5000, heldByOthersMb: 3000 }),
@@ -494,6 +552,7 @@ describe("image service: memory of the card", () => {
       info: { models: ["flux1-krea-dev_fp8_scaled.safetensors"] },
     });
     const svc = createImageService({
+      ...mediaTest.options,
       dir,
       discover: async () => [comfy],
       probe: async () => ({

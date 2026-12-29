@@ -20,6 +20,11 @@
   --warn: #e5c07b;
   --ok: #6c6;
   --bad: #f77;
+  --badge-unread: #dc2626;
+  --badge-unread-fg: #ffffff;
+  --vu-green: #22c55e;
+  --vu-yellow: #eab308;
+  --vu-red: #ef4444;
   --glow: none;
   --font: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --feed-bg: #020605;
@@ -148,8 +153,8 @@
   box-shadow: 0 0 0 3px rgba(61, 255, 180, 0.2), 0 0 10px rgba(61, 255, 180, 0.7);
 }
 :root[data-theme="cyberpunk"] .connDot.unread::after {
-  background: var(--warn);
-  box-shadow: 0 0 0 2px var(--bg), 0 0 8px var(--warn);
+  background: var(--badge-unread, #dc2626);
+  box-shadow: 0 0 0 2px var(--bg), 0 0 8px rgba(220, 38, 38, 0.7);
 }
 :root[data-theme="cyberpunk"] header,
 :root[data-theme="cyberpunk"] #composerPanel {
@@ -189,6 +194,8 @@
   --warn: #ffff00;
   --ok: #ffffff;
   --bad: #ffffff;
+  --badge-unread: #ff2d2d;
+  --badge-unread-fg: #ffffff;
   --glow: none;
   --font: "Atkinson Hyperlegible", "Verdana", "Tahoma", "Segoe UI", system-ui, sans-serif;
   --feed-bg: #000000;

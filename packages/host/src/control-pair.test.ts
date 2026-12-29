@@ -9,6 +9,8 @@ import { createControlHandler, type ControlDeps } from "./control.js";
 import { issueDeviceToken } from "./devices.js";
 import { ladderInventory } from "./model-ladder.js";
 import type { PairingService } from "./pairing.js";
+import { listMediaRecipients } from "./media-recipients.js";
+import { mediaKeyId } from "./media-seal.js";
 import { finishSpake2Client, startSpake2Client } from "./spake2-pair.js";
 
 // The control handler starts Claude Code's permission watch and never stops it. The watch writes a heartbeat into
@@ -330,4 +332,45 @@ describe("control handler: challenge-response pairing", () => {
     expect(wire).not.toContain(String(pairedFrame!.token));
     expect(wire).not.toContain(CODE);
   });
+
+  it("keeps a paired phone's public key for sealed pictures, once; a key of the wrong length is refused", async () => {
+    const token = await issueDeviceToken(devices);
+    const handle = makeHandler();
+    const ws = new FakeSocket();
+    handle.open(ws as unknown as WebSocket, LAN);
+    const nonce = challengeOf(ws);
+    await handle(
+      ws as unknown as WebSocket,
+      JSON.stringify({ type: "pair", proof: proofFor(token, nonce) }),
+    );
+    const key = sessionKeyFor(token, nonce);
+    const raw = Buffer.alloc(32, 7);
+    const publicKey = raw.toString("base64");
+
+    await handle.binary(
+      ws as unknown as WebSocket,
+      sealText(key, JSON.stringify({ type: "media_key", publicKey })),
+    );
+    const saved = sealedFrames(ws, key).filter((f) => f.type === "media_key_saved");
+    expect(saved.at(-1)).toMatchObject({ type: "media_key_saved", added: true });
+    expect(await listMediaRecipients()).toEqual([{ kid: mediaKeyId(raw), publicKey }]);
+
+    await handle.binary(
+      ws as unknown as WebSocket,
+      sealText(key, JSON.stringify({ type: "media_key", publicKey })),
+    );
+    const again = sealedFrames(ws, key).filter((f) => f.type === "media_key_saved");
+    expect(again.at(-1)).toMatchObject({ added: false });
+    expect(await listMediaRecipients()).toHaveLength(1);
+
+    await handle.binary(
+      ws as unknown as WebSocket,
+      sealText(
+        key,
+        JSON.stringify({ type: "media_key", publicKey: Buffer.alloc(31).toString("base64") }),
+      ),
+    );
+    expect(sealedFrames(ws, key).at(-1)).toMatchObject({ type: "error" });
+    expect(await listMediaRecipients()).toHaveLength(1);
+  }, 45_000);
 });

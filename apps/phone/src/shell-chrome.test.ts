@@ -123,7 +123,8 @@ describe("@iris/phone shell chrome (remote absorb)", () => {
     const gear = read("settings-sheet.js");
     expect(shell).toMatch(/Reload UI/);
     expect(shell).toMatch(/Disconnect/);
-    expect(shell).toMatch(/Legs: \$\{legs\}/);
+    // OD-5: the status sheet is health and recovery only. Legs are listed in the gear sheet (checked below).
+    expect(shell).not.toMatch(/Legs: \$\{legs\}/);
     expect(shell).toMatch(/Connected/);
     expect(shell).toMatch(/UI \$\{UI_BUILD\}/);
     expect(gear).toMatch(/row\("legs"/);

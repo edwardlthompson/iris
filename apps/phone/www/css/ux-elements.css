@@ -173,11 +173,14 @@
 .uxPill {
   display: inline-flex;
   align-items: center;
+  gap: 6px;
   padding: 2px 8px;
   border-radius: 999px;
   font-size: 12px;
   border: 1px solid var(--line);
   color: var(--muted);
+  white-space: nowrap;
+  max-width: 100%;
 }
 
 .uxBadge.ok {
@@ -911,3 +914,368 @@ div.legPick {
 /* The co-author badge after a commit Iris made: the Iris logo, then "Co-authored by Iris". */
 .coAuthorBadge { display: inline-flex; align-items: center; gap: 6px; margin-left: 6px; padding: 2px 9px 2px 3px; border-radius: 999px; background: rgba(127, 127, 127, 0.14); font-size: 0.92em; vertical-align: middle; white-space: nowrap; }
 .coAuthorLogo { width: 18px; height: 18px; border-radius: 5px; flex: none; }
+
+/* UX-08: End-of-turn one-tap Next-Step Bubble docked above composer */
+#nextBubble { padding: 4px 10px 0; }
+#nextBubble[hidden] { display: none !important; }
+.uxNextBubble { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); overflow-x: auto; scrollbar-width: none; }
+.uxNextBubble::-webkit-scrollbar { display: none; }
+.uxNextLabel { flex: none; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+.uxNextChips { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.uxNextChip { flex: none; min-height: 44px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--ctl); color: var(--text); font-size: 12.5px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.uxNextChip.primary { border-color: var(--accent2); background: var(--accent); color: var(--on-accent); }
+.uxNextChip.armed { border-color: var(--warn); color: var(--warn); background: var(--ctl); }
+.uxNextDismiss { flex: none; min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; background: transparent; border: none; color: var(--muted); border-radius: 8px; }
+
+/* UX-09: Shared UI primitives (sheet header, menu row, accessible switch, segmented control, destructive confirm) */
+.uxSheetHead { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.uxSheetTitleWrap { flex: 1 1 auto; min-width: 0; text-align: center; }
+.uxSheetTitle { margin: 0; font-size: 16px; }
+.uxSheetSub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.uxHeadBtn { flex: none; min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; background: transparent; border: 1px solid transparent; color: var(--text); border-radius: 8px; padding: 0; }
+.uxHeadSpacer { flex: none; width: 44px; height: 44px; }
+.uxMenuRow { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; text-align: left; }
+.uxMenuIcon { flex: none; width: 22px; text-align: center; font-size: 16px; }
+.uxMenuMain { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.uxMenuHint { font-size: 11.5px; color: var(--muted); font-weight: 400; white-space: normal; }
+.uxMenuChev { flex: none; color: var(--muted); font-size: 18px; line-height: 1; }
+.uxGroupHead { margin: 14px 4px 6px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+.uxSwitchLabel { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; cursor: pointer; position: relative; }
+.uxSwitchInput { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+.uxSwitchTrack { flex: none; width: 40px; height: 22px; border-radius: 999px; background: var(--line); position: relative; transition: background 0.15s; border: 1px solid var(--line2, var(--line)); }
+.uxSwitchTrack::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--text); transition: transform 0.15s; }
+.uxSwitchInput:checked + .uxSwitchTrack { background: var(--accent); border-color: var(--accent2); }
+.uxSwitchInput:checked + .uxSwitchTrack::after { transform: translateX(18px); background: var(--on-accent); }
+.uxSwitchInput:focus-visible + .uxSwitchTrack { outline: 2px solid var(--link); outline-offset: 2px; }
+.uxSeg { display: flex; gap: 2px; padding: 3px; border-radius: 10px; border: 1px solid var(--line); background: var(--deep); flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.uxSegBtn { flex: 1 1 auto; min-height: 40px; padding: 6px 10px; border: none; border-radius: 7px; background: transparent; color: var(--muted); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.uxSegBtn.on { background: var(--accent); color: var(--on-accent); }
+.uxDangerBtn.armed { background: var(--badge-unread); border-color: var(--badge-unread); color: var(--badge-unread-fg); }
+
+/* Uniform Settings-style cards across Connection, Commands, Coding Setup & Bots menus (zero raw hex) */
+.uxConnCard { display: flex; align-items: center; gap: 8px; padding: 10px 12px; margin-bottom: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--ctl); font-size: 13px; }
+.uxConnHost { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.uxInput { width: 100%; box-sizing: border-box; min-height: 44px; padding: 8px 12px; margin-bottom: 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--ctl); color: var(--text); font: inherit; font-size: 14px; }
+.uxInput:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+.uxPalList { display: flex; flex-direction: column; gap: 4px; }
+.uxPalList .uxMenuRow, #sheet .uxMenuRow { margin: 0 0 6px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--ctl); color: var(--text); }
+#sheet .uxMenuRow.on { border-color: var(--accent2); background: var(--panel); }
+#sheet .uxMenuRow.danger { border-color: var(--bad); color: var(--bad); }
+.uxMenuRow .val { flex: none; font-size: 12px; color: var(--muted); white-space: nowrap; }
+
+.chatSettingsMenu { background: var(--panel); color: var(--text); }
+.chatSettingsMenu .csmCloseBtn { width: 44px; min-width: 44px; padding: 0; border: 1px solid transparent; background: transparent; color: var(--text); font-size: 18px; }
+.chatSettingsMenu .csmCloseBtn:hover { background: var(--ctl); }
+.chatSettingsMenu #chatTabStrip { display: flex; flex-direction: column; gap: 6px; }
+.chatSettingsMenu #chatTabStrip .iconTitleBtn svg { display: none; }
+.chatSettingsMenu #chatTabStrip .uxMenuRow,
+.chatSettingsMenu #chatTabStrip .chatUsagePill {
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 10px 12px;
+  min-height: 48px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--ctl);
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  text-align: left;
+  cursor: pointer;
+}
+.chatSettingsMenu #chatTabStrip .uxMenuRow[hidden] { display: none; }
+.chatSettingsMenu .csmRowIcon { flex: none; width: 22px; text-align: center; font-size: 16px; line-height: 1; }
+.chatSettingsMenu .csmRowMain { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.chatSettingsMenu .csmRowMain .itLabel,
+.chatSettingsMenu .csmCardTitle { font-size: 14px; font-weight: 600; color: var(--text); }
+.chatSettingsMenu .csmRowSub,
+.chatSettingsMenu .csmHint { font-size: 11.5px; font-weight: 400; color: var(--muted); line-height: 1.3; margin: 0; }
+.chatSettingsMenu .csmRowChev { flex: none; color: var(--muted); font-size: 18px; line-height: 1; }
+.chatSettingsMenu .csmAutoEmoji::before { flex: none; width: 22px; text-align: center; font-size: 16px; }
+.chatSettingsMenu #revertTurnBtn::before { content: "↩️"; }
+.chatSettingsMenu #chatCondensedBtn::before { content: "📰"; }
+.chatSettingsMenu #chatPmModeBtn::before { content: "🧭"; }
+.chatSettingsMenu #chatUsagePill::before { content: "📊"; }
+.chatSettingsMenu #chatUsagePill.high::before { content: none; }
+.chatSettingsMenu .csmCard { padding: 10px 12px; margin-bottom: 8px; border-radius: 10px; border: 1px solid var(--line); background: var(--ctl); display: flex; flex-direction: column; gap: 8px; }
+.chatSettingsMenu .csmCardTop { display: flex; align-items: center; gap: 10px; }
+.chatSettingsMenu .csmInlineAct { flex: none; min-height: 36px; padding: 4px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font-size: 12.5px; font-weight: 600; }
+.chatSettingsMenu .csmSelect { border-radius: 8px; background: var(--panel); border: 1px solid var(--line); color: var(--text); }
+.chatSettingsMenu .csmValue { color: var(--text); text-align: right; }
+.chatSettingsMenu .csmSkillsHead { gap: 6px; flex-wrap: nowrap; align-items: center; }
+.chatSettingsMenu .csmSkillsToggle { min-height: 44px; padding: 0; gap: 5px; flex: 1 1 auto; min-width: 0; overflow: hidden; }
+.chatSettingsMenu .csmSkillsToggle .csmCardTitle { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+.chatSettingsMenu .csmSkillsCount { flex: 0 0 auto; white-space: nowrap; font-size: 11px; }
+.chatSettingsMenu .csmSkillsAddBtn { flex: 0 0 auto; white-space: nowrap; min-height: 44px; padding: 0 8px; font-size: 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--text); }
+
+.botsMoreHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 6px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.botsMoreHeadText { flex: 1 1 auto; min-width: 0; }
+.botsMoreSheet .botsMoreItem { min-height: 46px; border-radius: 10px; border: 1px solid var(--line); background: var(--ctl); color: var(--text); display: flex; align-items: center; gap: 8px; }
+.botsRailMenu .botsRailMenuItem { min-height: 42px; border-radius: 8px; display: flex; align-items: center; gap: 8px; }
+
+/* Settings-style Bot Form cards, collapsible sections & full-sheet Bots menu (zero raw hex) */
+.botsForm .botsFormBody { overflow-x: hidden; }
+.bfCard { display: flex; flex-direction: column; gap: 10px; padding: 12px; margin-bottom: 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--ctl); color: var(--text); min-width: 0; max-width: 100%; box-sizing: border-box; }
+.bfCard > .btSkillsField, .bfCard > .botsFormHint { margin-bottom: 0; }
+.bfCard .botTierRow { width: 100%; min-width: 0; box-sizing: border-box; white-space: normal; text-align: left; }
+.bfCard .botTierRow > span, .bfCard .botTierRow small { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.bfCard select, .bfCard input, .bfCard textarea { max-width: 100%; box-sizing: border-box; }
+.bfSubCollapse { border-radius: 10px; border: 1px solid var(--line); background: var(--panel); padding: 0; }
+.bfSplit2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.bfSplit3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+@media (max-width: 420px) {
+  .bfSplit2, .bfSplit3 { grid-template-columns: minmax(0, 1fr); }
+}
+.btCollapse { display: block; padding: 0; }
+.btCollapseSum { list-style: none; display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 8px 12px; cursor: pointer; user-select: none; }
+.btCollapseSum::-webkit-details-marker { display: none; }
+.btCollapseIcon { flex: none; width: 22px; text-align: center; font-size: 16px; line-height: 1; }
+.btCollapseMain { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.btCollapseMain .btSkillsLabel { font-size: 14px; font-weight: 600; color: var(--text); }
+.btCollapseHint { font-size: 11.5px; color: var(--muted); font-weight: 400; line-height: 1.3; }
+.btCollapseCount { flex: none; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.btCollapseChev { flex: none; color: var(--muted); font-size: 12px; transition: transform 120ms ease; }
+.btCollapse[open] > .btCollapseSum .btCollapseChev { transform: rotate(90deg); }
+.btCollapseBody { padding: 4px 12px 12px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
+.btVisOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.bfCard .btRemitStep { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.btOptList { gap: 2px; padding: 6px 12px; }
+.botsForm label.btOptRow { flex-direction: row; align-items: center; gap: 10px; min-height: 44px; padding: 4px 0; border-bottom: 1px solid var(--line); font-size: 13.5px; cursor: pointer; }
+.botsForm label.btOptRow:last-child { border-bottom: 0; }
+.btOptText { flex: 1 1 auto; min-width: 0; color: var(--text); }
+.botsForm .botsFormBody > .uxGroupHead { margin: 12px 4px 6px; }
+.botsForm .botsFormBody > .uxGroupHead:first-child { margin-top: 4px; }
+.botsForm .botsFormHead, .botsForm .uxSheetHead { flex: none; padding: 8px 14px; margin: 0; }
+.botsForm .botsFormFoot { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 14px max(14px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--panel); }
+.botsForm .botsFormFoot .botsPrimaryBtn, .botsForm .botsFormFoot .botsBtn { min-height: 44px; border-radius: 10px; }
+
+.botsRailBackdrop { position: fixed; inset: 0; z-index: 210; display: flex; align-items: center; justify-content: center; padding: max(12px, env(safe-area-inset-top)) 14px max(12px, env(safe-area-inset-bottom)); background: rgba(0, 0, 0, 0.55); }
+.botsRailSheet { width: 100%; max-width: 480px; max-height: 88vh; max-height: 88dvh; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; box-sizing: border-box; padding: 14px; border-radius: 16px; border: 1px solid var(--line); background: var(--panel); color: var(--text); display: flex; flex-direction: column; gap: 4px; }
+.botsRailList { display: flex; flex-direction: column; gap: 6px; }
+.botsRailCard { margin: 0; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--ctl); color: var(--text); }
+.botsRailCard:hover { border-color: var(--accent2); }
+.botsRailSheet .botsRailMenuLabel { margin-bottom: 4px; text-transform: none; letter-spacing: 0; font-size: 13px; font-weight: 600; opacity: 1; color: var(--text); }
+@media (max-width: 520px) {
+  .botsRailBackdrop { align-items: flex-end; padding: max(12px, env(safe-area-inset-top)) 0 0; }
+  .botsRailSheet { max-width: none; max-height: 90dvh; border-bottom-left-radius: 0; border-bottom-right-radius: 0; padding-bottom: max(18px, env(safe-area-inset-bottom)); }
+}
+
+/* UX-13: Clean Feed & Audio classes (no inline styles/raw hex) */
+.feedPane { max-width: 100%; overflow-x: hidden; box-sizing: border-box; }
+.feedHead { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.feedTitle { margin: 0; font-size: 15px; }
+.feedMuteToggle { margin-left: auto; }
+.feedFilters { display: flex; gap: 6px; padding: 6px 12px; overflow-x: auto; border-bottom: 1px solid var(--line); scrollbar-width: none; }
+.feedRow { content-visibility: auto; contain-intrinsic-size: 72px; padding: 10px 12px; border-bottom: 1px solid var(--line); max-width: 100%; overflow-wrap: anywhere; word-break: break-word; box-sizing: border-box; }
+.feedRow.muted { opacity: 0.55; }
+.feedRowHead { display: flex; gap: 6px; flex-wrap: wrap; align-items: baseline; font-size: 12px; color: var(--muted); }
+.feedTime { margin-left: auto; font-variant-numeric: tabular-nums; }
+.feedSummary { margin: 4px 0 6px; font-size: 13px; line-height: 1.35; }
+.feedActions { display: flex; gap: 6px; flex-wrap: wrap; }
+.feedDivider { padding: 4px 12px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--badge-unread); border-bottom: 1px solid var(--badge-unread); background: var(--panel); }
+.feedMore { margin: 12px; }
+.feedEmpty { padding: 16px; }
+.audioPane { max-width: 860px; margin: 0 auto; padding: 12px; display: grid; gap: 12px; }
+.audioHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.audioTitle { margin: 0; font-size: 18px; }
+.audioPrompt { width: 100%; box-sizing: border-box; padding: 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--ctl); color: var(--text); }
+.audioControls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.audioGenBtn { margin-left: auto; min-height: 44px; background: var(--accent); border-color: var(--accent2); color: var(--on-accent); font-weight: 600; }
+.audioClip { border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin: 8px 0; background: var(--panel); }
+.audioClipHead { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
+.audioClip audio { width: 100%; height: 36px; }
+.audioClipDl { display: inline-block; margin-top: 6px; text-decoration: none; }
+.audioMiniBtn { margin-left: 4px; padding: 2px 8px; font-size: 11px; min-height: 30px; }
+
+/* STT-08: Shared green -> yellow -> red VU clipping mic meter across Code, Bots, and Audio */
+.uxMicMeterWrap { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 12px; color: var(--muted); }
+.uxMicMeterWrap[hidden] { display: none !important; }
+.uxMicMeter { position: relative; flex: 0 1 180px; min-width: 96px; height: 10px; border-radius: 999px; background: var(--deep); border: 1px solid var(--line); overflow: hidden; }
+.uxMicMeterFill { height: 100%; width: 0%; border-radius: 999px; background: linear-gradient(90deg, var(--vu-green) 0%, var(--vu-green) 65%, var(--vu-yellow) 65%, var(--vu-yellow) 88%, var(--vu-red) 88%, var(--vu-red) 100%); background-size: 180px 100%; transition: width 0.05s linear; }
+.uxMicPeak { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--text); left: 0%; opacity: 0.85; pointer-events: none; }
+.uxMicClip { flex: none; padding: 1px 6px; border-radius: 4px; font: 700 10px/1.4 system-ui, sans-serif; letter-spacing: 0.05em; background: var(--badge-unread); color: var(--badge-unread-fg); }
+.uxMicClip[hidden] { display: none !important; }
+.uxSttTail { font-style: italic; opacity: 0.72; }
+.uxSttStatus { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.uxSttUndo { min-height: 32px; padding: 2px 8px; font-size: 11px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .uxSwitchTrack, .uxSwitchTrack::after, .uxMicMeterFill { transition: none !important; }
+}
+
+/* Unified Button & Control Scale (zero raw hex): one height per role across every screen */
+:root {
+  --ui-btn-h: 44px;   /* Standard buttons, tabs, selects, icon buttons, filter chips */
+  --ui-row-h: 48px;   /* Full-width Settings-style menu rows & collapsible headers */
+  --ui-micro-h: 36px; /* Inline micro-actions inside message/status lines only */
+  --ui-btn-r: 10px;
+}
+
+/* Bots: standard buttons, tabs, selects, density switch & inputs = 44px */
+#botsView .botsBtn,
+#botsView .botsPrimaryBtn,
+#botsView .botsDensityBtn,
+#botsView .botsMicBtn,
+#botsView .botsSortSel,
+#botsView .botsUnreadBtn,
+#botsView .botsRailTab,
+#botsView .botsForm select,
+#botsView .botsForm input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="hidden"]) {
+  min-height: var(--ui-btn-h);
+  border-radius: var(--ui-btn-r);
+  box-sizing: border-box;
+}
+#botsView .botsBtn,
+#botsView .botsPrimaryBtn,
+#botsView .botsDensityBtn,
+#botsView .botsUnreadBtn,
+#botsView .botsRailTab {
+  height: var(--ui-btn-h);
+  padding: 0 12px;
+  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+#botsView .botsRailTab { flex: 1; padding: 0 8px; border-radius: 0; }
+#botsView .botsSortSel {
+  display: block;
+  height: var(--ui-btn-h);
+  line-height: normal;
+  padding: 0 28px 0 12px;
+  font-size: 13px;
+  text-align: left;
+  white-space: nowrap;
+  flex: 1 1 auto;
+  min-width: 112px;
+}
+#botsView .botsUnreadBtn { flex: 0 0 auto; white-space: nowrap; }
+#botsView .botsRailTabs,
+#botsView .botsDensity { border-radius: var(--ui-btn-r); overflow: hidden; }
+#botsView .botsSecHead { min-height: var(--ui-btn-h); }
+
+/* Square 44x44 icon buttons (defined after generic .botsBtn so padding: 0 wins) */
+#botsView .botsRailHead .botsBtn,
+#botsView .botsPlusBtn,
+#botsView .botsBackBtn,
+#botsView .botsMoreBtn,
+#botsView .botsFilesCloseBtn {
+  width: var(--ui-btn-h);
+  min-width: var(--ui-btn-h);
+  height: var(--ui-btn-h);
+  min-height: var(--ui-btn-h);
+  padding: 0;
+  border-radius: var(--ui-btn-r);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  font-size: 16px;
+}
+#botsView .botsPlusBtn { font-size: 20px; line-height: 1; }
+
+/* Inline micro-actions tucked inside message/status lines = uniform 36px */
+#botsView .botsShareMsg,
+#botsView .botsSpeakMsg,
+.uxSttUndo {
+  min-height: var(--ui-micro-h);
+  height: var(--ui-micro-h);
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Global bars, sheets, Legs, Feed, Audio, Media, Live View & Coding Setup = 44px */
+.legAct,
+.legSortChip,
+.uxSegBtn,
+.uxInlineBtn,
+.uxFilterPill,
+.uxNextChip,
+.uxHeadBtn,
+.chatSettingsMenu .csmInlineAct,
+.chatSettingsMenu .csmSkillsAddBtn,
+.chatSettingsMenu .csmSelect,
+.feedHead button,
+.feedActions button,
+.audioControls button,
+.audioControls select,
+.audioGenBtn,
+.audioMiniBtn,
+#imagesView .imgHead .seg button,
+.imgBtn,
+.imgCard select,
+#paneLiveView .leHead button,
+#paneLiveView .leFilterBtn,
+#paneLiveView .leFilterLink {
+  min-height: var(--ui-btn-h);
+  height: var(--ui-btn-h);
+  border-radius: var(--ui-btn-r);
+  box-sizing: border-box;
+}
+#imagesView .imgHead .seg button {
+  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+}
+.audioMiniBtn {
+  padding: 0 12px;
+  font-size: 12.5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.legSortChip,
+.uxFilterPill,
+.uxNextChip {
+  padding: 0 12px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12.5px;
+}
+.legAct,
+.audioGenBtn,
+.chatSettingsMenu .csmInlineAct,
+.chatSettingsMenu .csmSkillsAddBtn {
+  padding: 0 12px;
+  font-size: 13px;
+}
+.feedActions button { padding: 0 12px; font-size: 12.5px; }
+.chatSettingsMenu .csmSelect { display: block; line-height: normal; padding: 0 28px 0 12px; }
+/* Cross-browser vertically centered selects with inline themed chevron (no Chromium wrapping quirk, zero raw hex) */
+#botsView .botsSortSel,
+#botsView .botsForm select,
+.chatSettingsMenu .csmSelect,
+.audioControls select,
+.imgCard select {
+  -webkit-appearance: none;
+  appearance: none;
+  line-height: normal;
+  padding-right: 30px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+    linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position:
+    calc(100% - 16px) 50%,
+    calc(100% - 11px) 50%;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+}
+.uxMenuRow,
+.botsMoreSheet .botsMoreItem,
+.botsRailCard,
+.btCollapseSum {
+  min-height: var(--ui-row-h);
+}

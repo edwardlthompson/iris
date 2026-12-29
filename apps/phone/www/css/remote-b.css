@@ -129,7 +129,7 @@
   .leBadge.live i { background: #00e676; box-shadow: 0 0 8px #00e676; animation: pulse 1s ease-in-out infinite; }
   .leBadge.idle { background: #25282e; color: #9aa0a6; border: 1px solid #353941; }
   .leBadge.idle i { background: #777; }
-  .leFollow, .leOpen { padding: 3px 8px; font-size: 11.5px; border-radius: 6px; }
+  .leFollow, .leOpen { padding: 3px 8px; font-size: 11.5px; border-radius: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
   .leFollow.on { background: var(--accent, #0e639c); border-color: var(--accent2, #1177bb); color: var(--on-accent, #fff); }
   .leFiles { flex: none; display: flex; gap: 5px; padding: 6px 10px; overflow-x: auto; scrollbar-width: none; background: #1a1d22; border-bottom: 1px solid var(--line2, #282c34); }
   .leFiles::-webkit-scrollbar { display: none; }
@@ -503,6 +503,8 @@
   max-height: 55dvh;
   overflow-y: auto;
   overscroll-behavior: contain;
+  position: relative;
+  z-index: 4;
   padding: 4px 10px calc(8px + env(safe-area-inset-bottom, 0px));
   background: #15181d;
   border-bottom: 1px solid #2a303a;
@@ -548,6 +550,38 @@
   outline: 2px solid #7cffb0;
   outline-offset: 2px;
 }
+#paneLiveView .leSection {
+  border-top: 1px solid var(--line, #2a303a);
+  padding: 2px 0;
+}
+#paneLiveView .leSection:first-child {
+  border-top: 0;
+}
+#paneLiveView .leSectionHead {
+  list-style: none;
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font: 700 11px/1 system-ui, sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted, #9aa7b8);
+  cursor: pointer;
+}
+#paneLiveView .leSectionHead::after {
+  content: "▸";
+  font-size: 12px;
+}
+#paneLiveView .leSection[open] > .leSectionHead::after {
+  content: "▾";
+}
+#paneLiveView .leFilterRow[data-cat="lifecycle"] .leFilterName {
+  color: var(--link, #8ab4f8);
+}
+#paneLiveView .leFilterRow[data-cat="routing"] .leFilterName {
+  color: var(--warn, #e5c07b);
+}
 #paneLiveView .leFilterRow[data-cat="thinking"] .leFilterName {
   color: #a9b8ff;
 }
@@ -555,10 +589,16 @@
   color: #9aa7b8;
 }
 #paneLiveView .leFilterRow[data-cat="changes"] .leFilterName {
-  color: #3ddc97;
+  color: var(--ok, #3ddc97);
 }
 #paneLiveView .leFilterRow[data-cat="prompts"] .leFilterName {
   color: #c9f7dd;
+}
+#paneLiveView .leFilterRow[data-cat="errors"] .leFilterName {
+  color: var(--bad, #f77);
+}
+#paneLiveView .leFilterRow[data-cat="receipts"] .leFilterName {
+  color: var(--accent2, #7cc7ff);
 }
 #paneLiveView .leFilterRow[data-cat="others"] .leFilterName {
   color: #9fb0c8;
@@ -1000,7 +1040,7 @@ body.dual-pane .paneToggle .ptDual { display: block; }
 body.dual-pane .paneToggle { color: var(--link, #9cc8ff); background: var(--ctl, #2d2d2d); }
 /* Portrait stacks the panes in rows, so the icon's divider lies flat. */
 @media (orientation: portrait) {
-  .paneToggle .ptDual { transform: rotate(90deg); }
+  .paneToggle .ptDual { transform-box: fill-box; transform-origin: center; transform: rotate(90deg); }
 }
 
 /* Dual pane is strictly Coding Chat + Files: Bots and Images never occupy the second column. */

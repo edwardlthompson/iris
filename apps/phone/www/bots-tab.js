@@ -5,6 +5,8 @@
  */
 import { exportFileName } from "./export-file-name.js";
 import { speakText, stopSpeaking, toggleBotMic } from "./bot-voice.js";
+import { createMicMeterController, micMeterHtml } from "./mic-meter.js";
+import { createSttStabilizer } from "./stt-stabilizer.js";
 import { joinDictation } from "./voice.js";
 import { dayLabel, daySeparatorHtml } from "./run-time.js";
 import { bindJumpUnread } from "./jump-unread.js";
@@ -137,6 +139,8 @@ export function createBotsTab(rootEl, actions) {
   let editing = null;
   let voiceMode = false;
   let micListening = false;
+  let botMicBase = "";
+  let botMicStab = null;
   const docImageUrls = new Map();
   const docImagePending = new Set();
   let mobileView = "list"; // "list" | "detail"
@@ -256,8 +260,9 @@ export function createBotsTab(rootEl, actions) {
       `<div class="botsMoreBackdrop" data-bt="closeMore">` +
       `<div class="botsMoreSheet" role="menu">` +
       `<div class="botsSheetHandle" aria-hidden="true"></div>` +
-      `<div class="botsMoreTitle">${esc(bot.name)}</div>` +
-      `<div class="botsMoreInfo">${esc(info)}</div>` +
+      `<div class="botsMoreHead"><div class="botsMoreHeadText"><div class="botsMoreTitle">${esc(bot.name)}</div>` +
+      `<div class="botsMoreInfo">${esc(info)}</div></div>` +
+      `<button type="button" class="uxHeadBtn" data-bt="closeMore" aria-label="Close">✕</button></div>` +
       `<button type="button" class="botsMoreItem" data-bt="edit">⚙ Bot settings</button>` +
       `<button type="button" class="botsMoreItem" data-bt="call">🎙 Call</button>` +
       `<button type="button" class="botsMoreItem" data-bt="voice">🔊 Auto-read replies: ${voiceMode ? "on" : "off"}</button>` +
@@ -336,6 +341,8 @@ export function createBotsTab(rootEl, actions) {
       `<div class="botsPhotoStrip" id="botsPhotoStrip">${pictureStripHtml()}</div>` +
       `<form class="botsComposer" id="botsCompForm">` +
       `<textarea id="botsCompInput" rows="1" enterkeyhint="enter" placeholder="Message ${esc(bot.name)}…" autocomplete="off"></textarea>` +
+      micMeterHtml("botsMicMeter") +
+      `<div id="botsSttStatus" class="uxSttStatus" role="status" hidden></div>` +
       `<div class="botsComposerActions">` +
       `<button type="button" class="botsModePill botsExtrasBtn" data-bt="extras" aria-expanded="${extrasOpen ? "true" : "false"}" aria-controls="botsExtras" title="More: dictate, photo, file, sources, deep research" aria-label="More options">＋</button>` +
       `<div class="botsExtras${extrasOpen ? " open" : ""}" id="botsExtras">` +
@@ -588,14 +595,24 @@ export function createBotsTab(rootEl, actions) {
         ` data-bt="railTab" data-tab="${t.id}">${t.label}<span class="botsRailCount">${counts[t.id]}</span></button>`,
     ).join("");
     const menu = railMenuOpen
-      ? `<div class="botsRailMenu" role="menu" aria-label="Bots settings">` +
-        `<div class="botsRailMenuLabel">Density</div>${botsDensitySwitchHtml(density)}` +
-        `<button type="button" class="botsRailMenuItem" data-bt="gallery">🏛 Bot gallery</button>` +
-        `<button type="button" class="botsRailMenuItem" data-bt="routines">Routines</button>` +
-        `<button type="button" class="botsRailMenuItem" data-bt="ledger">Team ledger</button>` +
-        `<button type="button" class="botsRailMenuItem" data-bt="digest">Chief of Staff digest</button>` +
-        `<button type="button" class="botsRailMenuItem" data-bt="import">Import bot</button>` +
-        `</div>`
+      ? `<div class="botsRailBackdrop" data-bt="closeRailMenu">` +
+        `<div class="botsRailSheet" role="dialog" aria-label="Bots settings">` +
+        `<div class="uxSheetHead">` +
+        `<span class="uxHeadSpacer" aria-hidden="true"></span>` +
+        `<div class="uxSheetTitleWrap"><h3 class="uxSheetTitle">🤖 Bots Menu</h3>` +
+        `<div class="uxSheetSub">Display, tools &amp; automation</div></div>` +
+        `<button type="button" class="uxHeadBtn" data-bt="closeRailMenu" aria-label="Close">✕</button>` +
+        `</div>` +
+        `<div class="uxGroupHead">Display</div>` +
+        `<div class="bfCard"><div class="botsRailMenuLabel">↕️ List &amp; chat density</div>${botsDensitySwitchHtml(density)}</div>` +
+        `<div class="uxGroupHead">Manage</div>` +
+        `<div class="botsRailList">` +
+        `<button type="button" class="opt setRow uxMenuRow botsRailCard" data-bt="gallery"><span class="uxMenuIcon" aria-hidden="true">🏛️</span><span class="uxMenuMain"><span class="lbl">Bot gallery</span><span class="uxMenuHint">Browse &amp; install curated bot presets</span></span><span class="uxMenuChev" aria-hidden="true">›</span></button>` +
+        `<button type="button" class="opt setRow uxMenuRow botsRailCard" data-bt="routines"><span class="uxMenuIcon" aria-hidden="true">⏰</span><span class="uxMenuMain"><span class="lbl">Routines</span><span class="uxMenuHint">Schedules, page watches &amp; GitHub triggers</span></span><span class="uxMenuChev" aria-hidden="true">›</span></button>` +
+        `<button type="button" class="opt setRow uxMenuRow botsRailCard" data-bt="ledger"><span class="uxMenuIcon" aria-hidden="true">📋</span><span class="uxMenuMain"><span class="lbl">Team ledger</span><span class="uxMenuHint">Active PM assignments &amp; worker audit</span></span><span class="uxMenuChev" aria-hidden="true">›</span></button>` +
+        `<button type="button" class="opt setRow uxMenuRow botsRailCard" data-bt="digest"><span class="uxMenuIcon" aria-hidden="true">📰</span><span class="uxMenuMain"><span class="lbl">Chief of Staff digest</span><span class="uxMenuHint">Cross-bot summary &amp; top priorities</span></span><span class="uxMenuChev" aria-hidden="true">›</span></button>` +
+        `<button type="button" class="opt setRow uxMenuRow botsRailCard" data-bt="import"><span class="uxMenuIcon" aria-hidden="true">📥</span><span class="uxMenuMain"><span class="lbl">Import bot</span><span class="uxMenuHint">Load a bot JSON or share link</span></span><span class="uxMenuChev" aria-hidden="true">›</span></button>` +
+        `</div></div></div>`
       : "";
     return (
       `<aside class="botsRail" aria-label="Bots list">` +
@@ -722,16 +739,29 @@ export function createBotsTab(rootEl, actions) {
     }
     if (ev.target.id === "btSkillsAll") {
       const on = ev.target.checked;
-      rootEl.querySelectorAll("[data-bt-skill]").forEach((x) => {
+      const chips = [...rootEl.querySelectorAll("[data-bt-skill]")];
+      chips.forEach((x) => {
         x.checked = on;
       });
+      const count = rootEl.querySelector("#btSkillsCount");
+      if (count) count.textContent = `${on ? chips.length : 0} / ${chips.length}`;
       return;
     }
     if (ev.target.hasAttribute?.("data-bt-skill")) {
       // One chip changed by hand: the switch reads on only when every chip is on.
       const chips = [...rootEl.querySelectorAll("[data-bt-skill]")];
+      const checkedCount = chips.filter((x) => x.checked).length;
       const all = rootEl.querySelector("#btSkillsAll");
-      if (all) all.checked = chips.length > 0 && chips.every((x) => x.checked);
+      if (all) all.checked = chips.length > 0 && checkedCount === chips.length;
+      const count = rootEl.querySelector("#btSkillsCount");
+      if (count) count.textContent = `${checkedCount} / ${chips.length}`;
+      return;
+    }
+    if (ev.target.hasAttribute?.("data-bt-repo")) {
+      const boxes = [...rootEl.querySelectorAll("[data-bt-repo]")];
+      const checkedCount = boxes.filter((x) => x.checked).length;
+      const count = rootEl.querySelector("#btRepoCount");
+      if (count) count.textContent = `${checkedCount === boxes.length ? "All" : checkedCount} / ${boxes.length}`;
       return;
     }
     if (ev.target.id === "btMode") {
@@ -869,10 +899,10 @@ export function createBotsTab(rootEl, actions) {
     }
     const el = ev.target.closest("[data-bt]");
     // A tap outside the Bots settings menu closes it.
-    if (railMenuOpen && !ev.target.closest(".botsRailMenuWrap")) {
+    if (railMenuOpen && !ev.target.closest(".botsRailSheet") && !ev.target.closest(".botsRailGear")) {
       railMenuOpen = false;
       paintRail();
-      if (!el || el.dataset.bt === "railMenu") return;
+      if (!el || el.dataset.bt === "railMenu" || el.dataset.bt === "closeRailMenu") return;
     }
     if (!el) return;
     const act = el.dataset.bt;
@@ -890,9 +920,17 @@ export function createBotsTab(rootEl, actions) {
     if (["pick", "new", "newChat", "newSched", "tpl", "edit", "editId"].includes(act)) routinesOpen = false;
     if (act === "repoAll" || act === "repoNone") {
       // Select all / Select none over the repo checkboxes of the open bot form.
-      rootEl.querySelectorAll("[data-bt-repo]").forEach((x) => {
+      const boxes = [...rootEl.querySelectorAll("[data-bt-repo]")];
+      boxes.forEach((x) => {
         x.checked = act === "repoAll";
       });
+      const count = rootEl.querySelector("#btRepoCount");
+      if (count) count.textContent = `${act === "repoAll" ? "All" : 0} / ${boxes.length}`;
+      return;
+    }
+    if (act === "closeRailMenu") {
+      railMenuOpen = false;
+      paintRail();
       return;
     }
     if (act === "railMenu") {
@@ -1513,8 +1551,12 @@ export function createBotsTab(rootEl, actions) {
       if (prompt) actions.onRunBot?.(selectedId, prompt);
     } else if (act === "mic") {
       // Like the coding chat's Dictate: update the mic pill in-place so render() never wipes #botsCompInput.
+      // Only capture base + create a new stabilizer when starting (never on Stop, which would double streamed text).
       const inp0 = rootEl.querySelector("#botsCompInput");
-      let base = inp0?.value || "";
+      if (!micListening) {
+        botMicBase = inp0?.value || "";
+        botMicStab = createSttStabilizer();
+      }
       const updateMicButton = (on) => {
         const micBtn = rootEl.querySelector('[data-bt="mic"]');
         if (!micBtn) return;
@@ -1523,18 +1565,96 @@ export function createBotsTab(rootEl, actions) {
         micBtn.setAttribute("aria-pressed", String(on));
         micBtn.textContent = on ? "🎙 Listening…" : "🎙 Dictate";
       };
+      const meterCtrl = createMicMeterController(rootEl.querySelector("#botsMicMeter"));
+      const stab = botMicStab || createSttStabilizer();
       const ok = toggleBotMic({
         onState: (on) => {
           micListening = on;
+          meterCtrl.show(on);
+          if (!on) stab.reset();
           updateMicButton(on);
+        },
+        onLevel: (reading) => {
+          meterCtrl.update(reading);
         },
         onTranscript: (text, isFinal) => {
           const inp = rootEl.querySelector("#botsCompInput");
-          if (inp) {
-            inp.value = joinDictation(base, text);
-            if (isFinal) base = inp.value;
-            fitBotsComposer(inp);
+          if (!inp) return;
+          const capturedBase = botMicBase;
+          const shown = isFinal ? stab.finalize(text).full : stab.push(text).full;
+          inp.value = joinDictation(capturedBase, shown);
+          if (isFinal) {
+            const beforeValue = inp.value;
+            botMicBase = inp.value;
+            botMicStab = null;
+            if (actions.onSttCleanup && shown.trim()) {
+              const statusEl = rootEl.querySelector("#botsSttStatus");
+              if (statusEl) {
+                statusEl.hidden = false;
+                statusEl.textContent = "Polishing transcript…";
+              }
+              void actions
+                .onSttCleanup(shown)
+                .then((res) => {
+                  const curInp = rootEl.querySelector("#botsCompInput");
+                  const curSt = rootEl.querySelector("#botsSttStatus");
+                  if (!curInp || curInp.value !== beforeValue) {
+                    if (curSt) {
+                      curSt.hidden = true;
+                      curSt.textContent = "";
+                    }
+                    return;
+                  }
+                  const polished = String(res?.text || "").trim();
+                  if (res?.changed && polished) {
+                    const nextValue = joinDictation(capturedBase, polished);
+                    curInp.value = nextValue;
+                    botMicBase = nextValue;
+                    fitBotsComposer(curInp);
+                    if (curSt) {
+                      curSt.hidden = false;
+                      curSt.textContent = "";
+                      const lbl = document.createElement("span");
+                      lbl.textContent = res.method === "llm" ? "✨ Transcript cleaned up" : "Cleaned up";
+                      const undo = document.createElement("button");
+                      undo.type = "button";
+                      undo.className = "uxSttUndo";
+                      undo.textContent = "Undo";
+                      undo.addEventListener("click", () => {
+                        const uInp = rootEl.querySelector("#botsCompInput");
+                        if (uInp && uInp.value === nextValue) {
+                          uInp.value = beforeValue;
+                          botMicBase = beforeValue;
+                          fitBotsComposer(uInp);
+                        }
+                        curSt.hidden = true;
+                        curSt.textContent = "";
+                      });
+                      curSt.append(lbl, undo);
+                      setTimeout(() => {
+                        if (curSt.contains(undo)) {
+                          curSt.hidden = true;
+                          curSt.textContent = "";
+                        }
+                      }, 15000);
+                    }
+                    return;
+                  }
+                  if (curSt) {
+                    curSt.hidden = true;
+                    curSt.textContent = "";
+                  }
+                })
+                .catch(() => {
+                  const curSt = rootEl.querySelector("#botsSttStatus");
+                  if (curSt) {
+                    curSt.hidden = true;
+                    curSt.textContent = "";
+                  }
+                });
+            }
           }
+          fitBotsComposer(inp);
         },
         onError: (msg) => {
           const inp = rootEl.querySelector("#botsCompInput");

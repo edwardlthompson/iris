@@ -6,6 +6,9 @@ import { FakeImageEngine } from "@iris/pool";
 import { IMAGE_LADDER_MODELS } from "./image-ladder.js";
 import { createImageService } from "./image-service.js";
 import { TYPOGRAPHY_ENGINE, detectTypographyRoute } from "./image-studio-pro.js";
+import { testMedia } from "./media-test-phone.js";
+
+const mediaTest = testMedia();
 
 const PROBE = async () => ({
   gpu: null,
@@ -23,7 +26,12 @@ async function engineThatMade(
   extra: { engine?: string; preferEngine?: string; cloudMode?: string } = {},
 ): Promise<string | undefined> {
   const dir = await mkdtemp(path.join(tmpdir(), "iris-typo-"));
-  const svc = createImageService({ dir, discover: async () => engines, probe: PROBE });
+  const svc = createImageService({
+    ...mediaTest.options,
+    dir,
+    discover: async () => engines,
+    probe: PROBE,
+  });
   const sent: Array<Record<string, unknown>> = [];
   await svc.handle(
     { type: "image_generate", threadId: "t", prompt: 'a poster saying "OPEN"', ...extra },

@@ -13,9 +13,8 @@ import { saveGalleryImage } from "../www/images-save.js";
 const esc = (s: string) => s;
 
 describe("gallery menu", () => {
-  it("offers Save, Edit prompt, Retry, Vary, Use as reference, Upscale ×2 and ×4, and Delete", () => {
+  it("offers Favourite, Edit prompt, Retry, Vary, Use as reference, Upscale ×2 and ×4, and Delete, and no Save", () => {
     expect(GALLERY_MENU_ACTIONS.map((a) => a.id)).toEqual([
-      "save",
       "fav",
       "prompt",
       "copySettings",
@@ -25,8 +24,6 @@ describe("gallery menu", () => {
       "reference",
       "upscale",
       "upscale4",
-      "removeBg",
-      "exportSvg",
       "metadata",
       "delete",
     ]);
@@ -97,7 +94,7 @@ describe("gallery menu", () => {
   it("renders action buttons and the full prompt in the sheet", () => {
     const longPrompt = "A".repeat(150);
     const html = galleryMenuHtml({ id: "x", prompt: longPrompt }, esc);
-    expect(html).toContain('data-gallery-action="save"');
+    expect(html).not.toContain('data-gallery-action="save"');
     expect(html).toContain('data-gallery-action="prompt"');
     expect(html).toContain('data-gallery-action="upscale"');
     expect(html).toContain('data-gallery-action="upscale4"');
@@ -204,10 +201,8 @@ describe("gallery search and bulk download (#47)", () => {
     expect(filterReceipts(undefined as never, "x")).toEqual([]);
   });
 
-  it("bulkSavable saves every selected image, Unrestricted ones included: Iris does not hold back the user's own pictures", async () => {
-    const { bulkSavable } = await import("../www/images-gallery-menu.js");
-    const out = bulkSavable(rows, new Set(["a1", "c3", "missing"]));
-    expect(out.savable.map((r: { id: string }) => r.id)).toEqual(["a1", "c3"]);
-    expect(bulkSavable(rows, new Set()).savable).toEqual([]);
+  it("has no bulk save: a sealed picture is never written out, not even as a selection", async () => {
+    const mod = (await import("../www/images-gallery-menu.js")) as Record<string, unknown>;
+    expect(mod.bulkSavable).toBeUndefined();
   });
 });

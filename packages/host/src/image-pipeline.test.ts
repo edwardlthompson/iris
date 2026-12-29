@@ -1,3 +1,4 @@
+import { testMedia } from "./media-test-phone.js";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -5,6 +6,8 @@ import { describe, expect, it } from "vitest";
 import { FakeImageEngine, createImageRegistry } from "@iris/pool";
 import { createRecipeStore, planRecipe, runRecipe, type Recipe } from "./image-pipeline.js";
 import { ImageStore, type ImageReceipt } from "./image-store.js";
+
+const mediaTest = testMedia();
 
 const recipe: Recipe = {
   id: "r",
@@ -19,7 +22,11 @@ async function setup(engines: FakeImageEngine[]) {
   const dir = await mkdtemp(path.join(tmpdir(), "iris-pipe-"));
   const registry = createImageRegistry();
   for (const e of engines) registry.add(e);
-  return { dir, registry, store: new ImageStore(path.join(dir, "images")) };
+  return {
+    dir,
+    registry,
+    store: new ImageStore(path.join(dir, "images"), { recipients: mediaTest.recipients }),
+  };
 }
 const infosOf = (engines: FakeImageEngine[]) => Promise.all(engines.map((e) => e.describe()));
 
@@ -236,6 +243,7 @@ describe("runRecipe", () => {
       threadId: "t",
       registry,
       store,
+      masks: new Map([["mask-1", new Uint8Array([1, 2, 3])]]),
       signal: new AbortController().signal,
     });
     expect(out.ok).toBe(true);

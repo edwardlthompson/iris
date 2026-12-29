@@ -25,6 +25,10 @@ import { applyLearnedCaps, type LearnedSettings } from "./image-tuning.js";
 /** The only text a notification or the lock screen may show for an image, in every mode. */
 export const IMAGE_NOTICE_TEXT = "Image ready";
 
+/** Said when a run needs a kept picture: the host holds none in clear, so the phone sends the picture with the request. */
+export const NEEDS_PHONE_PICTURE =
+  "A kept picture is sealed to your phone. Open it there and send it from there.";
+
 export type ImageRunInput = {
   registry: ImageRegistry;
   store: ImageStore;
@@ -48,8 +52,13 @@ export type ImageRunInput = {
   quality?: ImageQuality;
   /** generate (default), img2img or style from a reference picture, or upscale from a stored image. */
   op?: "generate" | "img2img" | "style" | "upscale" | "inpaint";
-  /** Required when op is img2img, style or upscale: id of an image already on the host. */
+  /** The id of the picture the request starts from. A label only: the bytes come in inputBytes. */
   inputImageId?: string;
+  /**
+   * The picture itself, in memory, for img2img, style and upscale. The phone sends it: a kept picture is sealed to the
+   * phone, so the host has no bytes to read from its store.
+   */
+  inputBytes?: Uint8Array;
   /** img2img only: how far the picture may change, from 0 (keep it) to 1 (replace it). Adapters default to 0.6. */
   strength?: number;
   /** Upscale factor; adapters default to 2. */
@@ -100,14 +109,8 @@ export async function runImagePrompt(input: ImageRunInput): Promise<ImageRunOutp
     input.op === "inpaint"
       ? input.op
       : "generate";
-  if (op === "upscale" && !input.inputImageId) {
-    return { ok: false, kind: "failed", reason: "Upscale needs an image from the gallery." };
-  }
-  if (op === "img2img" && !input.inputImageId) {
-    return { ok: false, kind: "failed", reason: "Image-to-image needs a reference image." };
-  }
-  if (op === "style" && !input.inputImageId) {
-    return { ok: false, kind: "failed", reason: "Style needs a reference image." };
+  if ((op === "upscale" || op === "img2img" || op === "style") && !input.inputBytes) {
+    return { ok: false, kind: "failed", reason: NEEDS_PHONE_PICTURE };
   }
   const allowed = gateEngines([...infos.values()], {
     mode: input.mode,
@@ -193,10 +196,9 @@ export async function runImagePrompt(input: ImageRunInput): Promise<ImageRunOutp
   }
 
   let picture: { image: Uint8Array } | undefined;
-  if (op !== "generate" && input.inputImageId) {
-    const src = await input.store.read(input.inputImageId);
-    if (!src.ok) return { ok: false, kind: "failed", reason: src.reason };
-    picture = { image: src.bytes };
+  if (op !== "generate") {
+    if (!input.inputBytes) return { ok: false, kind: "failed", reason: NEEDS_PHONE_PICTURE };
+    picture = { image: input.inputBytes };
   }
 
   const notes = new Map<string, string[]>();

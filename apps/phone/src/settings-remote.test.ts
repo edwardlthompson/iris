@@ -104,22 +104,16 @@ describe("nativeVpnActive (Sprint 26, row 23)", () => {
   });
 });
 
-describe("the Settings menu: one guide block, single-line rows (Sprint 36, row 73)", () => {
+describe("the Settings menu: unified rows without dead .setGuide wall (UX-10)", () => {
   const sheetSrc = readFileSync(join(www, "settings-sheet.js"), "utf8");
 
-  it("draws each row with a label and its value, and no hint under it", () => {
+  it("uses shared menuRowHtml and drops the hidden .setGuide wall", () => {
     const rowFn = sheetSrc.slice(
       sheetSrc.indexOf("const row = "),
-      sheetSrc.indexOf("openSheet(", sheetSrc.indexOf("const row = ")),
+      sheetSrc.indexOf("export function showSettingsSheet"),
     );
-    expect(rowFn).not.toMatch(/hint/);
-    expect(rowFn).toMatch(/class="lbl"/);
-  });
-
-  it("names every row in one guide block at the top of the menu", () => {
-    const start = sheetSrc.indexOf("<h3>Settings</h3>");
-    const block = sheetSrc.slice(start, start + 2200);
-    expect(block).toMatch(/setGuide/);
+    expect(rowFn).toContain("menuRowHtml");
+    expect(sheetSrc).not.toContain('class="setGuide"');
     for (const name of ["Legs", "Theme", "Model ladder", "Remote access", "Permissions", "Model"]) {
       expect(sheetSrc).toContain(`["${name}"`);
     }

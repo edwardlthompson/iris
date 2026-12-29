@@ -114,8 +114,8 @@ export function buildOutpaintGraph(opts: {
     },
     "8": { class_type: "VAEDecode", inputs: { samples: ["7", 0], vae: ["1", 2] } },
     "9": {
-      class_type: "SaveImage",
-      inputs: { images: ["8", 0], filename_prefix: "iris_outpaint" },
+      class_type: "SaveImageWebsocket",
+      inputs: { images: ["8", 0] },
     },
   };
 }
@@ -173,7 +173,7 @@ export function buildRelightGraph(
       class_type: "ICLightConditioning",
       inputs: { image: ["1", 0], prompt, direction: lightDir },
     },
-    "3": { class_type: "SaveImage", inputs: { images: ["2", 0], filename_prefix: "iris_relight" } },
+    "3": { class_type: "SaveImageWebsocket", inputs: { images: ["2", 0] } },
   };
 }
 
@@ -220,7 +220,7 @@ export function buildAlphaCutoutGraph(imageName: string, engine: "layerdiffuse" 
       class_type: engine === "layerdiffuse" ? "LayeredDiffusionDecodeRGBA" : "RMBG",
       inputs: { image: ["1", 0] },
     },
-    "3": { class_type: "SaveImage", inputs: { images: ["2", 0], filename_prefix: "iris_alpha" } },
+    "3": { class_type: "SaveImageWebsocket", inputs: { images: ["2", 0] } },
   };
 }
 

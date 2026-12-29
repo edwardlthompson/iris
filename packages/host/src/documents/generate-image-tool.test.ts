@@ -2,12 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { BotAttachment } from "../bot-threads.js";
 import { runGenerateImageTool } from "./generate-image-tool.js";
-import { readDocumentFile } from "./store.js";
-
-const TINY_PNG_B64 =
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 
 describe("runGenerateImageTool", () => {
   let prevHome: string | undefined;
@@ -26,36 +21,49 @@ describe("runGenerateImageTool", () => {
   });
 
   it("rejects empty prompts", async () => {
-    const documents: BotAttachment[] = [];
-    const res = await runGenerateImageTool({ prompt: "   " }, { ownerId: "b1", documents });
+    const res = await runGenerateImageTool({ prompt: "   " }, { ownerId: "b1" });
     expect(res).toMatch(/Provide a visual prompt/i);
-    expect(documents).toHaveLength(0);
   });
 
-  it("saves the generated image as a BotAttachment and stores the bytes", async () => {
-    const documents: BotAttachment[] = [];
+  it("tells the agent the picture's id and that it stays sealed: no bytes, no attachment", async () => {
     const res = await runGenerateImageTool(
       { prompt: "Iris logo", filename: "iris-logo" },
-      { ownerId: "b1", documents },
-      { generate: async () => ({ ok: true, base64: TINY_PNG_B64 }) },
+      { ownerId: "b1" },
+      { generate: async () => ({ ok: true, id: "img-abc123" }) },
     );
-    expect(res).toContain("Generated image iris-logo.png");
-    expect(documents).toHaveLength(1);
-    expect(documents[0]?.mime).toBe("image/png");
-    expect(documents[0]?.filename).toBe("iris-logo.png");
-    const saved = readDocumentFile("b1", documents[0]!.id, "png");
-    expect(saved?.toString("base64")).toBe(TINY_PNG_B64);
+    expect(res).toContain("img-abc123");
+    expect(res).toMatch(/sealed to the user's paired devices/);
+    expect(res).toMatch(/not attached to this reply/);
+    // A picture's bytes are long base64 runs. None may reach the agent.
+    expect(res).not.toMatch(/[A-Za-z0-9+/=]{60,}/);
+  });
+
+  it("reports a refusal from the service as text, and attaches nothing", async () => {
+    const res = await runGenerateImageTool(
+      { prompt: "a lake" },
+      { ownerId: "b1" },
+      {
+        generate: async () => ({
+          ok: false,
+          reason:
+            "Pair your phone first: pictures are sealed to a paired device, and none has a key yet.",
+        }),
+      },
+    );
+    expect(res).toBe(
+      "Could not generate image: Pair your phone first: pictures are sealed to a paired device, and none has a key yet.",
+    );
   });
 
   it("asks for the text engine when the prompt has quoted typography", async () => {
     const asked: Array<Record<string, unknown>> = [];
     await runGenerateImageTool(
       { prompt: 'a poster saying "OPEN"' },
-      { ownerId: "b1", documents: [] },
+      { ownerId: "b1" },
       {
         generate: async (opts) => {
           asked.push({ ...opts });
-          return { ok: true, base64: TINY_PNG_B64 };
+          return { ok: true, id: "img-1" };
         },
       },
     );
@@ -66,11 +74,11 @@ describe("runGenerateImageTool", () => {
     const asked: Array<Record<string, unknown>> = [];
     await runGenerateImageTool(
       { prompt: "a mountain lake at dawn" },
-      { ownerId: "b1", documents: [] },
+      { ownerId: "b1" },
       {
         generate: async (opts) => {
           asked.push({ ...opts });
-          return { ok: true, base64: TINY_PNG_B64 };
+          return { ok: true, id: "img-2" };
         },
       },
     );

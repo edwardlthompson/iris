@@ -38,18 +38,16 @@ import {
 import { engineStatusText, folderText, modelRowView, TEST_PROMPT } from "./images-models-model.js";
 import {
   base64FromDataUrl,
-  bulkSavable,
   bulkDeleteHtml,
   neighbourWithPicture,
   filterReceipts,
-  galleryFileName,
   galleryMenuHtml,
   gridActionsHtml,
   referenceFromReceipt,
   upscaleRequest,
   varyRequest,
 } from "./images-gallery-menu.js";
-import { saveGalleryImage } from "./images-save.js";
+import { bytesToBase64, loadMediaKey, openMediaEnvelope } from "./media-seal.js";
 import {
   EXAMPLE_PROMPTS,
   addPromptHistory,
@@ -120,15 +118,20 @@ export function bindImagesTab({ root, send, threadId }) {
   const pictures = new Map();
   /** image id → reason string for images whose load failed on the host (so the user can retry). */
   const failed = new Map();
-  const retriedOnce = new Set();
   let recipes = [];
   // The recipe the builder sheet is drawing. Null until "New recipe" is tapped.
   let draft = null;
   // The Models sheet's last host reply, and a note about the last install or folder change.
   let models = null;
   let modelNote = "";
-  /** When Save needs bytes that are not loaded yet, finish after the next image_data for this id. */
-  let pendingSaveId = null;
+  /** Pictures opened on this phone this session, by id: the address to show, the bytes to send back, and the header. */
+  const revealed = new Map();
+  /** Actions waiting for a sealed picture to open, by id. */
+  const opening = new Map();
+  /** This phone's key for sealed pictures. The host seals each picture to it, and only this phone can open one. */
+  const mediaKeys = loadMediaKey();
+  /** A reference picture being uploaded: its bytes stay on this phone until the host has saved it. */
+  let pendingReference = null;
   let menuOpened = false;
   // Gallery search, and multi-select for bulk download. Selection only changes on tap while selecting.
   let galleryQuery = "";
@@ -229,7 +232,6 @@ export function bindImagesTab({ root, send, threadId }) {
         <button type="button" id="imgGalleryAll" class="imgBtn">Select all shown</button>
         <button type="button" id="imgGalleryDelete" class="imgBtn">Delete selected (0)</button>
         <button type="button" id="imgGalleryDeleteAll" class="imgBtn">Delete all shown</button>
-        <button type="button" id="imgGalleryDownload" class="imgBtn imgPrimary">Download (0)</button>
         <button type="button" id="imgGalleryDone" class="imgBtn">Done</button>
       </div>
       <div id="imgGallery" class="imgGallery"></div>
@@ -305,16 +307,16 @@ export function bindImagesTab({ root, send, threadId }) {
     $("imgGalleryDelete").textContent = `Delete selected (${selected.size})`;
     $("imgGallerySelect").textContent = selecting ? "Cancel selection" : "Select";
     $("imgGallerySelectBar").hidden = !selecting;
-    $("imgGalleryDownload").textContent = `Download (${bulkSavable(receipts, selected).savable.length})`;
     $("imgGallery").innerHTML = shown.length || !galleryQuery
       ? shown
           .map((r) => {
             const src = pictures.get(r.id);
             const pick = selecting && selected.has(r.id) ? " imgSelected" : "";
             const failReason = failed.get(r.id);
+            // A picture is not opened until the user taps it: until then the card is a blurred placeholder.
             return src
-              ? `<button type="button" class="imgThumb${pick}" data-id="${esc(r.id)}"><img alt="${esc(r.prompt)}" src="${src}" /></button>`
-              : `<button type="button" class="imgThumb${pick}" data-id="${esc(r.id)}" data-load="1">${failReason ? esc(failReason) : "Load image"}</button>`;
+              ? `<button type="button" class="imgThumb${pick}" data-id="${esc(r.id)}"><img alt="Picture" src="${src}" /></button>`
+              : `<button type="button" class="imgThumb imgSealed${pick}" data-id="${esc(r.id)}" data-load="1">${failReason ? esc(failReason) : "Tap to reveal"}</button>`;
           })
           .join("")
       : `<p class="imgNote">No images match "${esc(galleryQuery)}".</p>`;
@@ -359,6 +361,76 @@ export function bindImagesTab({ root, send, threadId }) {
     });
   }
 
+  /** Actions that need the picture's prompt or bytes: the phone opens the picture first, then runs them. */
+  const PICTURE_ACTIONS = new Set(["prompt", "copySettings", "retry", "compare", "metadata", "vary", "reference", "upscale", "upscale4"]);
+
+  /** Opens a sealed picture with this phone's key. The host keeps no key that opens it, so nothing else can. */
+  function openSealedPicture(msg) {
+    const waiting = opening.get(msg.id) || [];
+    opening.delete(msg.id);
+    let opened;
+    try {
+      opened = openMediaEnvelope(msg.envelope, mediaKeys);
+    } catch {
+      const reason = "This picture was kept for another device, so it cannot be opened here.";
+      failed.set(msg.id, reason);
+      for (const w of waiting) w.reject(new Error(reason));
+      return paint();
+    }
+    const base64 = bytesToBase64(opened.bytes);
+    const url = URL.createObjectURL(new Blob([opened.bytes], { type: imageMime(base64).mime }));
+    const before = revealed.get(msg.id);
+    if (before) URL.revokeObjectURL(before.url);
+    const entry = { url, base64, header: opened.header };
+    revealed.set(msg.id, entry);
+    pictures.set(msg.id, url);
+    failed.delete(msg.id);
+    // The prompt and seed come back with the picture, for this session only: the list itself never carries them.
+    const row = receipts.find((x) => x.id === msg.id);
+    if (row) {
+      row.prompt = opened.header.prompt ?? "";
+      row.sentPrompt = opened.header.sentPrompt ?? "";
+      row.seed = opened.header.seed ?? null;
+    }
+    // At most 100 pictures stay open: the oldest is closed and its address freed.
+    while (revealed.size > 100) {
+      const oldest = revealed.keys().next().value;
+      if (oldest === msg.id) break;
+      URL.revokeObjectURL(revealed.get(oldest).url);
+      revealed.delete(oldest);
+      pictures.delete(oldest);
+    }
+    for (const w of waiting) w.resolve(entry);
+    paint();
+  }
+
+  /** Opens a picture on this phone, fetching its sealed copy if it is not open yet. Resolves with its bytes, held in memory only. */
+  function revealPicture(id) {
+    const have = revealed.get(id);
+    if (have) return Promise.resolve(have);
+    return new Promise((resolve, reject) => {
+      const waiter = { resolve, reject };
+      opening.set(id, [...(opening.get(id) || []), waiter]);
+      // A reply that never comes must not leave the action waiting for ever.
+      setTimeout(() => {
+        const list = opening.get(id);
+        if (!list?.includes(waiter)) return;
+        const rest = list.filter((w) => w !== waiter);
+        if (rest.length) opening.set(id, rest);
+        else opening.delete(id);
+        reject(new Error("The picture did not open in time. Try again."));
+      }, 20000);
+      send({ type: "image_get", id });
+    });
+  }
+
+  /** Fails the actions waiting on one picture, with the host's reason. */
+  function rejectOpening(id, reason) {
+    const waiting = opening.get(id) || [];
+    opening.delete(id);
+    for (const w of waiting) w.reject(new Error(reason));
+  }
+
   /** Opens a loaded image full screen. Arrows and swipes step to the previous or next loaded image, in the order shown. */
   function openReceiptPreview(r) {
     const src = pictures.get(r.id);
@@ -367,7 +439,6 @@ export function bindImagesTab({ root, send, threadId }) {
       src,
       alt: r.prompt,
       caption: r.contentMode === "unrestricted" ? `${r.prompt} (Encrypted · Private)` : r.prompt,
-      onSave: () => saveReceiptImage(r),
       onEditPrompt: () => loadPromptFromReceipt(r),
       onReceipt: () => openReceiptSheet(r),
       onStep: (dir) => {
@@ -378,38 +449,6 @@ export function bindImagesTab({ root, send, threadId }) {
       },
     });
   }
-
-  /** Saves each selected image in turn. Stops if the user cancels a save dialog. Unloaded images are requested, so a second tap saves them. */
-  $("imgGalleryDownload").addEventListener("click", async () => {
-    const { savable } = bulkSavable(receipts, selected);
-    if (!savable.length) {
-      note = "Select at least one image that can be saved.";
-      return paint();
-    }
-    let saved = 0;
-    let notLoaded = 0;
-    let cancelled = false;
-    for (const r of savable) {
-      const base64 = base64FromDataUrl(pictures.get(r.id));
-      if (!base64) {
-        notLoaded++;
-        send({ type: "image_get", id: r.id });
-        continue;
-      }
-      const result = await saveGalleryImage({ filename: galleryFileName(r), base64 }, window, {
-        onHostSave: (doc) => send({ type: "document_save_desktop", ...doc }),
-      });
-      if (result === "saved" || result === "downloaded") saved++;
-      else {
-        cancelled = true;
-        break;
-      }
-    }
-    const parts = [cancelled ? `Save cancelled after ${saved} of ${savable.length}.` : `Saved ${saved} of ${savable.length}.`];
-    if (notLoaded) parts.push(`${notLoaded} still loading; tap Download again to save them.`);
-    note = parts.join(" ");
-    paint();
-  });
 
   let setupModal = null;
   function openProgressDialog(title, initialStep, stopType = null) {
@@ -551,6 +590,8 @@ export function bindImagesTab({ root, send, threadId }) {
       height,
       ...readStudioRequest(root),
       ...referenceRequest(reference, $("imgRefStrength").value, $("imgRefMode").value),
+      // The reference's bytes come with the run, from this phone: the host keeps the reference sealed.
+      ...(reference?.base64 ? { inputData: reference.base64 } : {}),
     });
     paint();
   });
@@ -560,7 +601,7 @@ export function bindImagesTab({ root, send, threadId }) {
     $("imgFavFilter").classList.toggle("on", favsOnly);
     paint();
   });
-  $("imgQuickRefineGo")?.addEventListener("click", () => {
+  $("imgQuickRefineGo")?.addEventListener("click", async () => {
     const edit = $("imgQuickRefine")?.value?.trim();
     const latest = receipts[0];
     if (!edit || !latest?.id) return;
@@ -582,6 +623,13 @@ export function bindImagesTab({ root, send, threadId }) {
       paint();
       return;
     }
+    // The picture goes with the request: the host keeps no copy it can read.
+    const picture = await revealPicture(latest.id).catch((err) => {
+      error = err.message;
+      paint();
+      return null;
+    });
+    if (!picture) return;
     send({
       type: "image_generate",
       threadId,
@@ -589,6 +637,7 @@ export function bindImagesTab({ root, send, threadId }) {
       engine: $("imgEngine").value || "auto",
       op: "img2img",
       inputImageId: latest.id,
+      inputData: picture.base64,
       strength: 0.55,
     });
     paint();
@@ -678,6 +727,7 @@ export function bindImagesTab({ root, send, threadId }) {
     reader.addEventListener("load", () => {
       // readAsDataURL gives "data:<type>;base64,<data>"; only the data goes to the host.
       const data = String(reader.result).split(",")[1] ?? "";
+      pendingReference = { base64: data };
       send({ type: "image_reference", threadId, name: file.name, data });
     });
     reader.readAsDataURL(file);
@@ -693,17 +743,32 @@ export function bindImagesTab({ root, send, threadId }) {
   $("imgAspect").addEventListener("change", syncCustomRow);
   syncCustomRow();
   $("imgRecipe").addEventListener("change", paint);
-  $("imgRecipeGo").addEventListener("click", () => {
+  $("imgRecipeGo").addEventListener("click", async () => {
+    const recipeId = $("imgRecipe").value;
+    // An inpaint step's mask is sealed too: the phone opens each mask the recipe needs and sends it with the run.
+    const maskIds = (recipes.find((x) => x.id === recipeId)?.steps || [])
+      .filter((s) => s.op === "inpaint" && s.maskImageId)
+      .map((s) => s.maskImageId);
     busy = true;
     progress = null;
     progressSince = null;
     error = "";
     note = "";
+    let masks;
+    try {
+      const opened = await Promise.all(maskIds.map((id) => revealPicture(id)));
+      masks = Object.fromEntries(maskIds.map((id, i) => [id, opened[i].base64]));
+    } catch (err) {
+      busy = false;
+      error = err.message;
+      return paint();
+    }
     send({
       type: "image_recipe_run",
-      recipeId: $("imgRecipe").value,
+      recipeId,
       threadId,
       prompt: $("imgPrompt").value,
+      ...(maskIds.length ? { masks } : {}),
     });
     paint();
   });
@@ -731,35 +796,6 @@ export function bindImagesTab({ root, send, threadId }) {
     });
     document.getElementById("imgModels")?.addEventListener("click", () => openModels());
   });
-  function saveReceiptImage(r) {
-    const finishSave = async (src) => {
-      const base64 = base64FromDataUrl(src);
-      if (!base64) {
-        error = "Could not read that image to save.";
-        return paint();
-      }
-      const result = await saveGalleryImage(
-        { filename: galleryFileName(r), base64 },
-        window,
-        { onHostSave: (doc) => send({ type: "document_save_desktop", ...doc }) },
-      );
-      note =
-        result === "saved" || result === "downloaded"
-          ? `Saved ${galleryFileName(r)}.`
-          : "Save cancelled.";
-      paint();
-    };
-    const src = pictures.get(r.id);
-    if (!src) {
-      pendingSaveId = r.id;
-      note = "Loading image to save…";
-      paint();
-      send({ type: "image_get", id: r.id });
-      return;
-    }
-    return finishSave(src);
-  }
-
   function loadPromptFromReceipt(r) {
     const promptEl = $("imgPrompt");
     if (promptEl) {
@@ -808,7 +844,18 @@ export function bindImagesTab({ root, send, threadId }) {
       b.addEventListener("click", async () => {
         const action = b.dataset.galleryAction;
         closeSheet();
-        if (action === "save") return saveReceiptImage(r);
+        // Actions that use the picture or its prompt open it first, so the phone has the bytes and the prompt.
+        if (PICTURE_ACTIONS.has(action)) {
+          try {
+            await revealPicture(r.id);
+            // The reveal patches the listed row, which can be a newer object than this menu's: copy the prompt and seed here too.
+            const fresh = receipts.find((x) => x.id === r.id);
+            if (fresh && fresh !== r) Object.assign(r, fresh);
+          } catch (err) {
+            error = err.message;
+            return paint();
+          }
+        }
         if (action === "prompt") return loadPromptFromReceipt(r);
         if (action === "delete") {
           send({ type: "image_delete", id: r.id });
@@ -846,23 +893,22 @@ export function bindImagesTab({ root, send, threadId }) {
           return paint();
         }
         if (action === "compare") {
-          const prev = receipts.find((x) => x.id !== r.id && pictures.get(x.id)) || r;
+          // Compare shows this picture beside the one before it in the list. Both are opened first.
+          const prev = receipts.find((x) => x.id !== r.id && !failed.has(x.id)) || r;
+          if (prev.id !== r.id) {
+            try {
+              await revealPicture(prev.id);
+            } catch (err) {
+              error = err.message;
+              return paint();
+            }
+          }
           showSplitCompareSheet(pictures.get(prev.id) || "", pictures.get(r.id) || "", {
             model: r.model || r.engineId || "auto",
             seed: r.seed ?? "random",
             size: `${r.width || "?"}x${r.height || "?"}`,
           });
           return;
-        }
-        if (action === "removeBg") {
-          note = "Removing background…";
-          send({ type: "studio_pro_action", action: "remove_bg", query: r.id });
-          return paint();
-        }
-        if (action === "exportSvg") {
-          note = "Exporting SVG vector…";
-          send({ type: "studio_pro_action", action: "export_svg", query: r.id });
-          return paint();
         }
         if (action === "metadata") {
           const body = openSheet(
@@ -885,7 +931,7 @@ export function bindImagesTab({ root, send, threadId }) {
         if (action === "reference") {
           const next = referenceFromReceipt(r);
           if (next) {
-            reference = next;
+            reference = { ...next, base64: revealed.get(r.id)?.base64 ?? "" };
             referenceNote = `${next.name} is set as the reference. Generate to change it.`;
           }
           return paint();
@@ -896,7 +942,12 @@ export function bindImagesTab({ root, send, threadId }) {
           progressSince = null;
           error = "";
           note = action === "upscale4" ? "Upscaling ×4…" : "Upscaling…";
-          send({ type: "image_generate", threadId, ...upscaleRequest(r, action === "upscale4" ? 4 : 2) });
+          send({
+            type: "image_generate",
+            threadId,
+            ...upscaleRequest(r, action === "upscale4" ? 4 : 2),
+            inputData: revealed.get(r.id)?.base64,
+          });
           return paint();
         }
       }),
@@ -956,7 +1007,11 @@ export function bindImagesTab({ root, send, threadId }) {
     if (btn.dataset.load) {
       failed.delete(r.id);
       paint();
-      return send({ type: "image_get", id: r.id });
+      void revealPicture(r.id).catch((err) => {
+        failed.set(r.id, err.message);
+        paint();
+      });
+      return;
     }
     const src = pictures.get(r.id);
     if (!src) return openReceiptSheet(r);
@@ -1193,24 +1248,8 @@ export function bindImagesTab({ root, send, threadId }) {
         progress = msg;
       }
       else if (msg.type === "image_list") {
+        // Nothing is fetched here: a picture is opened only when the user taps it.
         receipts = msg.receipts;
-        // Request all images that aren't loaded or failed
-        for (const r of receipts) {
-          if (!pictures.has(r.id) && !failed.has(r.id)) {
-            send({ type: "image_get", id: r.id });
-          }
-        }
-        // Retry each failed image at most once per session to prevent 500ms retry storms (E-042).
-        const toRetry = [...failed.keys()].filter((id) => !retriedOnce.has(id));
-        if (toRetry.length > 0) {
-          for (const id of toRetry) retriedOnce.add(id);
-          setTimeout(() => {
-            for (const id of toRetry) {
-              const r = receipts.find((x) => x.id === id);
-              if (r && !pictures.has(id)) send({ type: "image_get", id: r.id });
-            }
-          }, 1500);
-        }
       } else if (msg.type === "studio_resolve_prompt_result") {
         const prevEl = $("stPromptPreview");
         if (prevEl) {
@@ -1218,38 +1257,13 @@ export function bindImagesTab({ root, send, threadId }) {
             ? `Resolved: ${msg.prompt}${msg.negativePrompt ? `\nNeg: ${msg.negativePrompt}` : ""}`
             : "";
         }
-      } else if (msg.type === "image_data") {
-        failed.delete(msg.id);
-        const meta = imageMime(msg.base64);
-        const dataUrl = `data:${meta.mime};base64,${msg.base64}`;
-        while (pictures.size > 100) {
-          const oldest = pictures.keys().next().value;
-          if (!oldest || oldest === msg.id) break;
-          pictures.delete(oldest);
-        }
-        pictures.set(msg.id, dataUrl);
-        if (pendingSaveId === msg.id) {
-          const id = pendingSaveId;
-          pendingSaveId = null;
-          const r = receipts.find((x) => x.id === id);
-          if (r) {
-            void saveGalleryImage(
-              {
-                filename: galleryFileName(r),
-                base64: msg.base64,
-              },
-              window,
-              { onHostSave: (doc) => send({ type: "document_save_desktop", ...doc }) },
-            ).then((result) => {
-              note =
-                result === "saved" || result === "downloaded"
-                  ? `Saved ${galleryFileName(r)}.`
-                  : "Save cancelled.";
-              paint();
-            });
-          }
-        }
+      } else if (msg.type === "image_sealed") {
+        openSealedPicture(msg);
       } else if (msg.type === "image_deleted") {
+        // The open picture and its address go with it: nothing of it stays in memory.
+        const gone = revealed.get(msg.id);
+        if (gone) URL.revokeObjectURL(gone.url);
+        revealed.delete(msg.id);
         pictures.delete(msg.id);
         failed.delete(msg.id);
         receipts = receipts.filter((r) => r.id !== msg.id);
@@ -1260,7 +1274,6 @@ export function bindImagesTab({ root, send, threadId }) {
         const sized = renderedSizeNote(lastAsked, msg.receipts?.[0]);
         if (sized) note = `${note} ${sized}`.trim();
         receipts = [...msg.receipts, ...receipts];
-        for (const r of msg.receipts) send({ type: "image_get", id: r.id });
       } else if (msg.type === "image_measure_plan") {
         openSheet(`<h3>Measure my engines</h3><p>${esc(measurePlanText(msg.plan))}</p>
           <p class="imgNote">Uses a fixed set of Safe prompts and writes one result per image. Auto uses them to pick.</p>
@@ -1291,9 +1304,9 @@ export function bindImagesTab({ root, send, threadId }) {
         busy = false;
         note = recipeDoneNote(msg);
         receipts = [...msg.receipts, ...receipts];
-        for (const r of msg.receipts) send({ type: "image_get", id: r.id });
       } else if (msg.type === "image_reference_saved") {
-        reference = { id: msg.id, name: msg.name };
+        reference = { id: msg.id, name: msg.name, base64: pendingReference?.base64 ?? "" };
+        pendingReference = null;
         referenceNote = `${msg.name} is set as the reference (${msg.width}×${msg.height}).`;
       } else if (msg.type === "image_error" && msg.kind === "reference") {
         referenceNote = msg.reason || "The reference picture could not be used.";
@@ -1303,6 +1316,7 @@ export function bindImagesTab({ root, send, threadId }) {
         // Per-image fetch failure — store the reason on the thumb so "Load image" becomes the reason text.
         // The thumb's click handler (line 399) calls image_get again, so the user can retry.
         failed.set(msg.id, msg.reason || "Load failed");
+        rejectOpening(msg.id, msg.reason || "The picture did not open.");
       } else if (msg.type === "image_error") {
         // Generation error without a specific image id.
         busy = false;

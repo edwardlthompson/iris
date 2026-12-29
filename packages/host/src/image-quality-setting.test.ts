@@ -4,11 +4,15 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { FakeImageEngine } from "@iris/pool";
 import { createImageService } from "./image-service.js";
+import { testMedia } from "./media-test-phone.js";
+
+const mediaTest = testMedia();
 
 /** A picture service on its own folder. Passing a folder reopens the settings saved there. */
 async function service(engines: FakeImageEngine[], folder?: string) {
   const dir = folder ?? (await mkdtemp(path.join(tmpdir(), "iris-quality-")));
   const svc = createImageService({
+    ...mediaTest.options,
     dir,
     discover: async () => engines,
     probe: async () => ({

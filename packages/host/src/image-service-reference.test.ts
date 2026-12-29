@@ -1,9 +1,13 @@
+import { testMedia } from "./media-test-phone.js";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { FakeImageEngine } from "@iris/pool";
 import { createImageService } from "./image-service.js";
+import { openMedia, type SealedMedia } from "./media-seal.js";
+
+const mediaTest = testMedia();
 
 /** A minimal PNG header with the given size. The service only reads the header, so this is enough. */
 function pngBase64(width: number, height: number): string {
@@ -19,6 +23,7 @@ function pngBase64(width: number, height: number): string {
 async function service(engines: FakeImageEngine[]) {
   const dir = await mkdtemp(path.join(tmpdir(), "iris-ref-svc-"));
   const svc = createImageService({
+    ...mediaTest.options,
     dir,
     discover: async () => engines,
     probe: async () => ({
@@ -51,7 +56,12 @@ describe("image service reference pictures", () => {
     });
     const id = String(sent[sent.length - 1]?.id);
     await svc.handle({ type: "image_get", id }, send);
-    expect(sent[sent.length - 1]).toMatchObject({ type: "image_data", id });
+    const sealed = sent[sent.length - 1] as { type: string; envelope: SealedMedia };
+    expect(sealed).toMatchObject({ type: "image_sealed", id });
+    // Only the paired phone can open it: its bytes are the uploaded picture.
+    expect(Buffer.from(openMedia(sealed.envelope, mediaTest.phone).bytes)).toEqual(
+      Buffer.from(pngBase64(640, 480), "base64"),
+    );
   });
 
   it("refuses an upload that is not a picture, with the reference kind", async () => {
@@ -84,13 +94,59 @@ describe("image service reference pictures", () => {
         engine: "auto",
         op: "img2img",
         inputImageId: id,
+        inputData: pngBase64(64, 64),
         strength: 0.35,
       },
       send,
     );
     expect(eng.lastJob).toMatchObject({ op: "img2img", strength: 0.35, inputImageId: id });
-    expect(eng.lastInput?.image).toBeInstanceOf(Uint8Array);
+    expect(eng.lastInput?.image).toEqual(new Uint8Array(Buffer.from(pngBase64(64, 64), "base64")));
     expect(sent.some((m) => m.type === "image_done")).toBe(true);
+  });
+
+  it("a kept picture the phone does not send again is refused with the phone message, and no engine runs", async () => {
+    const eng = new FakeImageEngine({ id: "i2i-no-bytes" });
+    const { svc, sent, send } = await service([eng]);
+    await svc.handle(
+      { type: "image_reference", threadId: "t1", name: "fox.png", data: pngBase64(64, 64) },
+      send,
+    );
+    const id = String(sent[sent.length - 1]?.id);
+    await svc.handle(
+      {
+        type: "image_generate",
+        threadId: "t1",
+        prompt: "a fox",
+        engine: "auto",
+        op: "img2img",
+        inputImageId: id,
+        strength: 0.35,
+      },
+      send,
+    );
+    expect(sent[sent.length - 1]).toMatchObject({ type: "image_error" });
+    expect(String(sent[sent.length - 1]?.reason)).toMatch(/sealed to your phone/);
+    expect(eng.runs).toBe(0);
+  });
+
+  it("refuses an inputData that is not a picture, with the reference kind", async () => {
+    const eng = new FakeImageEngine({ id: "i2i-bad" });
+    const { svc, sent, send } = await service([eng]);
+    await svc.handle(
+      {
+        type: "image_generate",
+        threadId: "t1",
+        prompt: "a fox",
+        engine: "auto",
+        op: "img2img",
+        inputImageId: "img-x",
+        inputData: Buffer.from("hello").toString("base64"),
+        strength: 0.35,
+      },
+      send,
+    );
+    expect(sent[sent.length - 1]).toMatchObject({ type: "image_error", kind: "reference" });
+    expect(eng.runs).toBe(0);
   });
 });
 
@@ -114,14 +170,61 @@ describe("image service style reference", () => {
         engine: "auto",
         op: "style",
         inputImageId: id,
+        inputData: pngBase64(64, 64),
         strength: 0.35,
       },
       send,
     );
     expect(eng.lastJob).toMatchObject({ op: "style", inputImageId: id });
     expect(eng.lastJob?.strength).toBeUndefined();
-    expect(eng.lastInput?.image).toBeInstanceOf(Uint8Array);
+    expect(eng.lastInput?.image).toEqual(new Uint8Array(Buffer.from(pngBase64(64, 64), "base64")));
     expect(sent.some((m) => m.type === "image_done")).toBe(true);
+  });
+});
+
+describe("image service without a paired device: nothing is made, and nothing is kept", () => {
+  it("refuses a generate before any engine runs, names the pairing, and keeps nothing", async () => {
+    const eng = new FakeImageEngine({ id: "unpaired" });
+    const dir = await mkdtemp(path.join(tmpdir(), "iris-unpaired-"));
+    const svc = createImageService({
+      dir,
+      discover: async () => [eng],
+      mediaRecipients: async () => [],
+      probe: async () => ({
+        gpu: null,
+        ramMb: null,
+        cpuCores: null,
+        arch: null,
+        unifiedMemory: false,
+        freeDiskMb: null,
+        probedAt: 0,
+      }),
+    });
+    const sent: Array<Record<string, unknown>> = [];
+    await svc.handle(
+      { type: "image_generate", threadId: "t1", prompt: "a fox", engine: "auto" },
+      (r) => void sent.push(r),
+    );
+    expect(sent.some((m) => m.type === "image_done")).toBe(false);
+    expect(eng.runs).toBe(0);
+    expect(sent[sent.length - 1]).toMatchObject({ type: "image_error", kind: "pairing" });
+    expect(String(sent[sent.length - 1]?.reason)).toMatch(/Pair your phone first/);
+  });
+
+  it("refuses a reference upload the same way, and stores no file", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "iris-unpaired-ref-"));
+    const svc = createImageService({
+      dir,
+      discover: async () => [],
+      mediaRecipients: async () => [],
+    });
+    const sent: Array<Record<string, unknown>> = [];
+    await svc.handle(
+      { type: "image_reference", threadId: "t1", name: "fox.png", data: pngBase64(64, 64) },
+      (r) => void sent.push(r),
+    );
+    expect(sent[sent.length - 1]).toMatchObject({ type: "image_error", kind: "pairing" });
+    expect(sent.some((m) => m.type === "image_reference_saved")).toBe(false);
   });
 });
 

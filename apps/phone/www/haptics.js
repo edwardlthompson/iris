@@ -3,7 +3,9 @@ import { nativePlugin } from "./native-link.js";
 /** The haptic each app event plays. The Android side maps each kind to a system feedback constant. */
 const KIND_BY_EVENT = {
   send: "send",
+  turn_start: "select",
   turn_complete: "done",
+  turn_failover: "attention",
   tool_approval: "attention",
   approval: "attention",
   needs_you: "attention",

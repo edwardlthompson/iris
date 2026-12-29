@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ImageJob } from "@iris/protocol";
 import { createComfyEngine, isFluxCheckpoint, styleGraph } from "./comfyui.js";
-import type { FetchLike } from "./http.js";
+import { liveFeedFake, type FakeComfy } from "./comfy-feed-fake.js";
 
 const FLUX = "flux1-dev-fp8.safetensors";
 const SDXL = "sd_xl_base_1.0.safetensors";
@@ -28,18 +28,17 @@ const listing = (node: string, input: string, names: string[]) => ({
 
 type Node = { class_type: string; inputs: Record<string, unknown> };
 
-/** A ComfyUI that lists the given files, takes an upload, runs one graph and returns one picture. */
+/** A ComfyUI that lists the given files, takes an upload, and accepts prompts. Its live feed returns one picture. */
 function fakeComfy(files: {
   checkpoints: string[];
   styleModels?: string[];
   clipVisions?: string[];
-}) {
+}): { f: FakeComfy; seen: { uploaded: boolean; prompts: Array<Record<string, Node>> } } {
   const seen: { uploaded: boolean; prompts: Array<Record<string, Node>> } = {
     uploaded: false,
     prompts: [],
   };
-  let polls = 0;
-  const f: FetchLike = async (url, init) => {
+  const f = liveFeedFake(async (url, init) => {
     if (url.endsWith("/object_info/CheckpointLoaderSimple")) {
       return json(listing("CheckpointLoaderSimple", "ckpt_name", files.checkpoints));
     }
@@ -57,29 +56,19 @@ function fakeComfy(files: {
       seen.prompts.push(JSON.parse(String(init?.body)).prompt);
       return json({ prompt_id: "p1" });
     }
-    if (url.includes("/history/p1")) {
-      polls += 1;
-      return json(
-        polls < 2
-          ? {}
-          : {
-              p1: {
-                outputs: {
-                  "7": { images: [{ filename: "a.png", subfolder: "", type: "output" }] },
-                },
-              },
-            },
-      );
-    }
-    if (url.includes("/view?")) return new Response(new Uint8Array([137, 80]), { status: 200 });
     return json({}, 404);
-  };
+  });
   return { f, seen };
 }
 
 const ready = { checkpoints: [FLUX], styleModels: [STYLE_MODEL], clipVisions: [CLIP_VISION] };
-const engineFor = (f: FetchLike) =>
-  createComfyEngine({ id: "comfy", baseUrl: "http://127.0.0.1:8188", pollMs: 1, fetch: f });
+const engineFor = (f: FakeComfy) =>
+  createComfyEngine({
+    id: "comfy",
+    baseUrl: "http://127.0.0.1:8188",
+    fetch: f,
+    webSocket: f.webSocket,
+  });
 const models = { styleModel: STYLE_MODEL, clipVision: CLIP_VISION };
 
 describe("Flux style graph", () => {

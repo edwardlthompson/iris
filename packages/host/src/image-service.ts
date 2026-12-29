@@ -40,9 +40,11 @@ import { createHardwareCache, refreshHardwareCache } from "./image-hardware-cach
 import { measureEngines, planMeasurement } from "./image-measure.js";
 import { IMAGE_NOTICE_TEXT, runImagePrompt } from "./image-runner.js";
 import { referenceFromPhone } from "./image-reference.js";
+import { listMediaRecipients } from "./media-recipients.js";
+import type { MediaRecipient } from "./media-seal.js";
 import { sizeFromPhone } from "./image-size.js";
 import { MODEL_NEEDS, stepDown, tierOf, tuneFor, vramBudgetMb } from "./image-tuning.js";
-import { ImageStore, type ImageReceipt } from "./image-store.js";
+import { ImageStore, NO_RECIPIENT_TEXT, type ImageReceipt } from "./image-store.js";
 import { createRecipeStore, parseSteps, runRecipe } from "./image-pipeline.js";
 import { createModelInstaller, type ModelInstallDeps } from "./image-model-install.js";
 
@@ -157,6 +159,8 @@ export type ImageServiceDeps = {
   unloadOllama?: () => Promise<void>;
   /** Releases cached ComfyUI model weights after an out-of-memory error. */
   freeComfy?: () => Promise<void>;
+  /** The device keys pictures are sealed to. Defaults to the keys the phones sent (media-recipients.ts). */
+  mediaRecipients?: () => Promise<MediaRecipient[]>;
   now?: () => number;
   /** The model downloader. Defaults to the real one; tests inject a fake. */
   modelInstall?: ModelInstallDeps;
@@ -188,8 +192,10 @@ export type ImageMessage =
       preferEngine?: string;
       /** generate (default), img2img or style from a reference picture, or upscale from a gallery image. */
       op?: "generate" | "img2img" | "style" | "upscale" | "inpaint";
-      /** Gallery id when op is img2img, style or upscale. */
+      /** Gallery id when op is img2img, style or upscale. Only a label: a kept picture is sealed, so see inputData. */
       inputImageId?: string;
+      /** The picture itself, base64 PNG or JPEG, for img2img, style or upscale. The phone sends it from its own copy. */
+      inputData?: string;
       /** img2img: how far the picture may change, 0 to 1. */
       strength?: number;
       scale?: 2 | 4;
@@ -205,7 +211,14 @@ export type ImageMessage =
   | { type: "image_recipe_list" }
   | { type: "image_recipe_save"; name: string; steps: unknown }
   | { type: "image_recipe_remove"; id: string }
-  | { type: "image_recipe_run"; recipeId: string; threadId: string; prompt: string }
+  | {
+      type: "image_recipe_run";
+      recipeId: string;
+      threadId: string;
+      prompt: string;
+      /** The masks an inpaint step needs, by mask image id, as base64 PNG or JPEG. The phone sends them from its own copy. */
+      masks?: Record<string, string>;
+    }
   | { type: "image_models"; compatibleOnly?: boolean }
   | { type: "image_models_folder"; folder: string }
   | { type: "image_install"; id: string }
@@ -363,9 +376,20 @@ async function ensureLocalComfyRunning(
 }
 
 /** Everything the phone's Images tab asks of the host. control.ts only forwards messages here. */
+/**
+ * The receipt a phone may see before it opens a picture: everything but the prompt, the sent prompt and the seed. The phone
+ * gets the prompt only from the sealed picture, when the user opens it.
+ */
+export function redactReceipt(r: ImageReceipt): ImageReceipt {
+  return { ...r, prompt: "", sentPrompt: "", seed: null };
+}
+
 export function createImageService(deps: ImageServiceDeps) {
   const settingsFile = path.join(deps.dir, "image-settings.json");
-  const store = new ImageStore(path.join(deps.dir, "images"));
+  const mediaRecipients = deps.mediaRecipients ?? (() => listMediaRecipients());
+  const store = new ImageStore(path.join(deps.dir, "images"), { recipients: mediaRecipients });
+  /** True when no paired device has a key, so a picture could not be kept. Checked before any engine is run. */
+  const noDeviceToKeepFor = async (): Promise<boolean> => (await mediaRecipients()).length === 0;
   const recipes = createRecipeStore(deps.dir);
   const bench = new ImageBenchLog(deps.dir);
   const installer = createModelInstaller(deps.modelInstall);
@@ -508,6 +532,7 @@ export function createImageService(deps: ImageServiceDeps) {
     prompt: string,
     send: Send,
     signal: AbortSignal,
+    masks: ReadonlyMap<string, Uint8Array> = new Map(),
   ): Promise<void> => {
     const recipe = (await recipes.list()).find((r) => r.id === recipeId);
     if (!recipe) {
@@ -528,6 +553,7 @@ export function createImageService(deps: ImageServiceDeps) {
       registry,
       store,
       signal,
+      masks,
       ...(deps.now ? { now: deps.now } : {}),
       onStep: (index, engineId) =>
         send({ type: "image_recipe_step", index, of: recipe.steps.length, engine: engineId }),
@@ -658,6 +684,8 @@ export function createImageService(deps: ImageServiceDeps) {
   };
 
   return {
+    /** Moves pictures the earlier store kept into the sealed store. Runs once a phone has sent its device key. */
+    migrateLegacy: () => store.migrateLegacy(),
     /** Auto-connects local ComfyUI on host start and runs a watchdog to reconnect if it drops. */
     startComfyWatchdog(
       onState?: (payload: Record<string, unknown>) => void,
@@ -888,6 +916,10 @@ export function createImageService(deps: ImageServiceDeps) {
           send({ type: "image_error", kind: "reference", reason: checked.reason });
           return;
         }
+        if (await noDeviceToKeepFor()) {
+          send({ type: "image_error", kind: "pairing", reason: NO_RECIPIENT_TEXT });
+          return;
+        }
         const { bytes, width, height } = checked.reference;
         const id = `img-${randomUUID().slice(0, 12)}`;
         const name = String(msg.name || "Reference picture").slice(0, 120);
@@ -911,21 +943,30 @@ export function createImageService(deps: ImageServiceDeps) {
         return;
       }
       if (msg.type === "image_get") {
-        const r = await store.read(msg.id);
+        // The host sends the sealed picture as it is. The phone opens it with its own key; the host cannot.
+        const r = await store.readSealed(String(msg.id ?? ""));
         send(
           r.ok
-            ? { type: "image_data", id: msg.id, base64: Buffer.from(r.bytes).toString("base64") }
-            : { type: "image_error", reason: r.reason },
+            ? { type: "image_sealed", id: msg.id, envelope: r.envelope }
+            : { type: "image_error", id: msg.id, reason: r.reason },
         );
         return;
       }
       if (msg.type === "image_delete") {
-        const ok = await store.remove(msg.id);
-        send(
-          ok
-            ? { type: "image_deleted", id: msg.id }
-            : { type: "image_error", reason: "That image is no longer on this computer." },
-        );
+        try {
+          const ok = await store.remove(msg.id);
+          send(
+            ok
+              ? { type: "image_deleted", id: msg.id }
+              : { type: "image_error", reason: "That image is no longer on this computer." },
+          );
+        } catch {
+          // Overwriting failed, so the files are still there: the picture stays listed and the user can try again.
+          send({
+            type: "image_error",
+            reason: "Could not delete that picture securely, so it is still kept. Try again.",
+          });
+        }
         return;
       }
       if (msg.type === "image_rate") {
@@ -935,7 +976,7 @@ export function createImageService(deps: ImageServiceDeps) {
             at: (deps.now ?? Date.now)(),
             engineId: receipt.engineId,
             model: receipt.model,
-            category: classifyImagePrompt(receipt.prompt),
+            category: (await store.category(msg.id)) ?? classifyImagePrompt(""),
             seconds: receipt.seconds,
             costUsd: receipt.costUsd,
             quality: msg.keep ? 1 : 0,
@@ -1014,9 +1055,24 @@ export function createImageService(deps: ImageServiceDeps) {
           send({ type: "image_error", reason: "An image is already being made. Stop it first." });
           return;
         }
+        // The flag is taken before the first await below, so a second tap is refused while this one checks its input.
         running = new AbortController();
+        const signal = running.signal;
         try {
-          await runSavedRecipe(msg.recipeId, msg.threadId, msg.prompt, send, running.signal);
+          if (await noDeviceToKeepFor()) {
+            send({ type: "image_error", kind: "pairing", reason: NO_RECIPIENT_TEXT });
+            return;
+          }
+          const masks = new Map<string, Uint8Array>();
+          for (const [maskId, data] of Object.entries(msg.masks ?? {})) {
+            const checked = referenceFromPhone(data);
+            if (!checked.ok) {
+              send({ type: "image_error", kind: "reference", reason: checked.reason });
+              return;
+            }
+            masks.set(maskId, checked.reference.bytes);
+          }
+          await runSavedRecipe(msg.recipeId, msg.threadId, msg.prompt, send, signal, masks);
         } finally {
           running = null;
         }
@@ -1081,6 +1137,21 @@ export function createImageService(deps: ImageServiceDeps) {
         });
         return;
       }
+      // Nothing is generated when the picture could not be kept: no engine runs and no money is spent.
+      if (await noDeviceToKeepFor()) {
+        send({ type: "image_error", kind: "pairing", reason: NO_RECIPIENT_TEXT });
+        return;
+      }
+      // A picture the phone holds in clear, for vary, upscale and style. It is checked like a reference picture first.
+      let inputBytes: Uint8Array | undefined;
+      if (typeof msg.inputData === "string" && msg.inputData !== "") {
+        const checked = referenceFromPhone(msg.inputData);
+        if (!checked.ok) {
+          send({ type: "image_error", kind: "reference", reason: checked.reason });
+          return;
+        }
+        inputBytes = checked.reference.bytes;
+      }
       running = new AbortController();
       try {
         const fits = await fitMap();
@@ -1133,6 +1204,7 @@ export function createImageService(deps: ImageServiceDeps) {
             ? { op: msg.op }
             : {}),
           ...(msg.inputImageId ? { inputImageId: msg.inputImageId } : {}),
+          ...(inputBytes ? { inputBytes } : {}),
           ...(msg.op === "img2img" &&
           typeof msg.strength === "number" &&
           Number.isFinite(msg.strength)
@@ -1197,7 +1269,7 @@ export function createImageService(deps: ImageServiceDeps) {
           out.ok
             ? {
                 type: "image_done",
-                receipts: out.receipts,
+                receipts: out.receipts.map(redactReceipt),
                 why: out.why,
                 notes: out.notes,
                 notice: IMAGE_NOTICE_TEXT,

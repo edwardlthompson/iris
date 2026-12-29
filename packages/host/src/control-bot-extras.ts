@@ -421,7 +421,8 @@ export type ExtraBotMsg =
     }
   | { type: "voice_live_status" }
   | { type: "voice_live_set"; mode?: string; voice?: string; model?: string }
-  | { type: "voice_live_session"; engine?: string; voice?: string; model?: string };
+  | { type: "voice_live_session"; engine?: string; voice?: string; model?: string }
+  | { type: "media_key"; publicKey?: string };
 
 /** Handles Phases 2, 3b, 4c, 5, 6, and 7 WS routes. Returns true when handled. */
 export async function handleBotExtraMessage(

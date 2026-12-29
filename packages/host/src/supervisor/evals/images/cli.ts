@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { img2imgGraph, txt2imgGraph } from "@iris/pool";
+import { img2imgGraph, queueGraphPictures, txt2imgGraph } from "@iris/pool";
 import { FREE_IMAGE_MODELS } from "../../../image-models.js";
 import { createGalleryThumbnail } from "../../../image-thumb.js";
 import { auditAllImageGraphs, type GraphAuditReport } from "./graph-audit.js";
@@ -66,7 +66,7 @@ async function runOneGen(
   seed: number,
   size: number,
   steps: number,
-): Promise<{ png: Buffer; ms: number; promptId: string }> {
+): Promise<{ png: Buffer; ms: number }> {
   const t0 = Date.now();
   const graph = txt2imgGraph(
     {
@@ -81,50 +81,15 @@ async function runOneGen(
     },
     checkpoint,
   );
-  const queued = await fetchJson<{ prompt_id: string }>(`${COMFY_BASE}/prompt`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ prompt: graph }),
+  // The picture comes over the run's live feed, never from ComfyUI's folders. A run that takes longer than three minutes is stopped.
+  const [picture] = await queueGraphPictures({
+    id: "comfyui",
+    baseUrl: COMFY_BASE,
+    graph,
+    signal: AbortSignal.timeout(180_000),
   });
-  const pid = queued.prompt_id;
-  for (let i = 0; i < 180; i += 1) {
-    await new Promise((r) => setTimeout(r, 1_000));
-    const hist = await fetchJson<
-      Record<
-        string,
-        {
-          outputs?: Record<
-            string,
-            { images?: Array<{ filename: string; subfolder: string; type: string }> }
-          >;
-          status?: { status_str?: string; messages?: unknown[] };
-        }
-      >
-    >(`${COMFY_BASE}/history/${pid}`);
-    const entry = hist[pid];
-    if (!entry) continue;
-    if (entry.status?.status_str === "error") {
-      throw new Error(
-        `ComfyUI execution error: ${JSON.stringify(entry.status.messages ?? []).slice(0, 260)}`,
-      );
-    }
-    const img = Object.values(entry.outputs ?? {})
-      .flatMap((o) => o.images ?? [])
-      .find((x) => x.filename);
-    if (img) {
-      const qs = new URLSearchParams({
-        filename: img.filename,
-        subfolder: img.subfolder || "",
-        type: img.type || "output",
-      });
-      const res = await fetch(`${COMFY_BASE}/view?${qs.toString()}`, {
-        signal: AbortSignal.timeout(15_000),
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status} downloading ${img.filename}`);
-      return { png: Buffer.from(await res.arrayBuffer()), ms: Date.now() - t0, promptId: pid };
-    }
-  }
-  throw new Error(`Timed out waiting for ComfyUI prompt ${pid}`);
+  if (!picture) throw new Error("ComfyUI returned no picture");
+  return { png: Buffer.from(picture), ms: Date.now() - t0 };
 }
 
 async function testCancelRecovery(checkpoint: string): Promise<{ ok: boolean; detail: string }> {
@@ -292,50 +257,14 @@ async function main(): Promise<void> {
         checkpoint,
         uploaded.name,
       );
-      const q2 = await fetchJson<{ prompt_id: string }>(`${COMFY_BASE}/prompt`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: g2 }),
+      const [picture2] = await queueGraphPictures({
+        id: "comfyui",
+        baseUrl: COMFY_BASE,
+        graph: g2,
+        signal: AbortSignal.timeout(120_000),
       });
-      let foundPng: Buffer | null = null;
-      for (let i = 0; i < 120; i += 1) {
-        await new Promise((r) => setTimeout(r, 1_000));
-        const hist = await fetchJson<
-          Record<
-            string,
-            {
-              outputs?: Record<
-                string,
-                { images?: Array<{ filename: string; subfolder: string; type: string }> }
-              >;
-              status?: { status_str?: string; messages?: unknown[] };
-            }
-          >
-        >(`${COMFY_BASE}/history/${q2.prompt_id}`);
-        const entry = hist[q2.prompt_id];
-        if (!entry) continue;
-        if (entry.status?.status_str === "error") {
-          throw new Error(
-            `img2img error: ${JSON.stringify(entry.status.messages ?? []).slice(0, 180)}`,
-          );
-        }
-        const img = Object.values(entry.outputs ?? {})
-          .flatMap((o) => o.images ?? [])
-          .find((x) => x.filename);
-        if (img) {
-          const qs = new URLSearchParams({
-            filename: img.filename,
-            subfolder: img.subfolder || "",
-            type: img.type || "output",
-          });
-          const res = await fetch(`${COMFY_BASE}/view?${qs.toString()}`, {
-            signal: AbortSignal.timeout(15_000),
-          });
-          if (res.ok) foundPng = Buffer.from(await res.arrayBuffer());
-          break;
-        }
-      }
-      if (!foundPng) throw new Error("img2img timed out or produced no image");
+      if (!picture2) throw new Error("img2img timed out or produced no image");
+      const foundPng: Buffer = Buffer.from(picture2);
       const p2 = join(tmp, "img2img.png");
       writeFileSync(p2, foundPng);
       const h2 = measureImageHealth(p2);

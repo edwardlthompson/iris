@@ -1,4 +1,6 @@
 /** The microphone button in the composer: tap to dictate into the message box, tap again to stop. */
+import { createMicMeterController, micMeterHtml } from "./mic-meter.js";
+import { createSttStabilizer } from "./stt-stabilizer.js";
 import { dictationActive, joinDictation, startDictation, stopDictation, voiceSupported } from "./voice.js";
 import {
   desktopDictationAvailable,
@@ -10,13 +12,7 @@ import {
   stopDesktopDictation,
 } from "./voice-desktop.js";
 
-/** A ten-step bar for the input level, so the user can see whether the chosen microphone hears them. */
-function meter(level) {
-  const n = Math.round(level * 10);
-  return "█".repeat(n) + "░".repeat(10 - n);
-}
-
-export function bindVoice() {
+export function bindVoice({ cleanup = null } = {}) {
   const btn = document.getElementById("dictate");
   const box = document.getElementById("text");
   if (!btn || !box) return;
@@ -25,13 +21,18 @@ export function bindVoice() {
     return;
   }
 
-  // A visible line under the message box: says when Iris is listening, and why dictation stopped.
+  // Visible line + shared green -> yellow -> red VU clipping meter under the message box (STT-08).
   const note = document.createElement("div");
   note.id = "dictateNote";
   note.setAttribute("role", "status");
-  // The note goes below the message box row, not inside it: inside the row it would squeeze the box.
+  const meterWrap = document.createElement("div");
+  meterWrap.innerHTML = micMeterHtml("codeMicMeter");
+  const meterEl = meterWrap.firstElementChild;
   const boxRow = box.closest(".textWrap") || box;
   boxRow.insertAdjacentElement("afterend", note);
+  if (meterEl) note.insertAdjacentElement("afterend", meterEl);
+  const micMeter = createMicMeterController(meterEl);
+  const stabilizer = createSttStabilizer();
   let noteTimer = null;
   const say = (text, { err = false, sticky = false } = {}) => {
     clearTimeout(noteTimer);
@@ -45,14 +46,62 @@ export function bindVoice() {
     box.value = joinDictation(base, spoken);
     box.dispatchEvent(new Event("input", { bubbles: true }));
   };
+  const showWithUndo = (rawValue, cleanedValue, method) => {
+    clearTimeout(noteTimer);
+    note.textContent = "";
+    note.classList.remove("err");
+    note.classList.add("uxSttStatus");
+    const msg = document.createElement("span");
+    msg.textContent = method === "llm" ? "✨ Transcript cleaned up" : "Cleaned up";
+    const undo = document.createElement("button");
+    undo.type = "button";
+    undo.className = "uxSttUndo";
+    undo.textContent = "Undo";
+    undo.addEventListener("click", () => {
+      if (box.value === cleanedValue) {
+        box.value = rawValue;
+        base = rawValue;
+        box.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      say("");
+    });
+    note.append(msg, undo);
+    noteTimer = setTimeout(() => say(""), 15000);
+  };
+  const runCleanup = async (capturedBase, rawSpoken) => {
+    if (!cleanup || !rawSpoken?.trim()) return;
+    const beforeValue = box.value;
+    say("Polishing transcript…", { sticky: true });
+    try {
+      const res = await cleanup(rawSpoken);
+      if (box.value !== beforeValue) {
+        say("");
+        return;
+      }
+      const polished = String(res?.text || "").trim();
+      if (res?.changed && polished) {
+        const nextValue = joinDictation(capturedBase, polished);
+        box.value = nextValue;
+        base = nextValue;
+        box.dispatchEvent(new Event("input", { bubbles: true }));
+        showWithUndo(beforeValue, nextValue, res.method);
+        return;
+      }
+    } catch {
+      /* keep raw transcript untouched on cleanup failure */
+    }
+    say("");
+  };
   const finish = () => {
     btn.classList.remove("listening");
     btn.setAttribute("aria-pressed", "false");
+    micMeter.show(false);
+    stabilizer.reset();
     base = box.value;
   };
 
   if (desktopDictationAvailable()) {
-    bindDesktop({ btn, box, say, show, finish, setBase: (v) => (base = v) });
+    bindDesktop({ btn, box, say, show, finish, micMeter, stabilizer, runCleanup, setBase: (v) => (base = v), getBase: () => base });
     return;
   }
 
@@ -62,15 +111,21 @@ export function bindVoice() {
       return;
     }
     base = box.value;
+    const capturedBase = base;
+    stabilizer.reset();
     btn.classList.add("listening");
     btn.setAttribute("aria-pressed", "true");
+    micMeter.show(true);
     say("Listening. Tap Dictate again to stop.", { sticky: true });
     await startDictation({
-      onPartial: (text) => show(text),
+      onPartial: (text) => show(stabilizer.push(text).full),
+      onLevel: (reading) => micMeter.update(reading),
       onFinal: (text) => {
-        if (text) show(text);
+        const finalText = stabilizer.finalize(text).full;
+        if (finalText) show(finalText);
         finish();
-        say("");
+        if (finalText) void runCleanup(capturedBase, finalText);
+        else say("");
       },
       onError: (msg) => {
         finish();
@@ -81,8 +136,8 @@ export function bindVoice() {
   });
 }
 
-/** The desktop app: the chosen microphone, a level meter while listening, and a right-click picker. */
-function bindDesktop({ btn, box, say, show, finish, setBase }) {
+/** The desktop app: the chosen microphone, green -> yellow -> red VU meter, live partials, and right-click picker. */
+function bindDesktop({ btn, box, say, show, finish, micMeter, stabilizer, runCleanup, setBase, getBase }) {
   let menu = null;
   const closeMenu = () => {
     menu?.remove();
@@ -101,12 +156,16 @@ function bindDesktop({ btn, box, say, show, finish, setBase }) {
     if (recognizing) return;
     if (recordingNow()) {
       recognizing = true;
-      say("Recognizing…", { sticky: true });
+      micMeter.show(false);
+      say("Finalizing…", { sticky: true });
+      const capturedBase = getBase();
+      let finalText = "";
       try {
         const text = await stopDesktopDictation();
-        if (text) show(text);
-        say(text ? "" : "Nothing was heard. Check the microphone: right-click Dictate to choose it.", {
-          err: !text,
+        finalText = stabilizer.finalize(text).full;
+        if (finalText) show(finalText);
+        say(finalText ? "" : "Nothing was heard. Check the microphone: right-click Dictate to choose it.", {
+          err: !finalText,
         });
       } catch (e) {
         say(String(e?.message || e), { err: true });
@@ -115,22 +174,20 @@ function bindDesktop({ btn, box, say, show, finish, setBase }) {
       }
       finish();
       setBase(box.value);
+      if (finalText) void runCleanup(capturedBase, finalText);
       return;
     }
     setBase(box.value);
+    stabilizer.reset();
     btn.classList.add("listening");
     btn.setAttribute("aria-pressed", "true");
+    micMeter.show(true);
     const pick = savedMic();
-    let shown = -1;
     try {
       const label = await startDesktopDictation({
         deviceId: pick?.id || null,
-        onLevel: (level) => {
-          const n = Math.round(level * 10);
-          if (n === shown) return;
-          shown = n;
-          say(`Listening on ${pick?.label || "the default microphone"} ${meter(level)}`, { sticky: true });
-        },
+        onLevel: (reading) => micMeter.update(reading),
+        onPartial: (text) => show(stabilizer.push(text).full),
       });
       say(`Listening on ${label || pick?.label || "the default microphone"}. Tap Dictate again to stop.`, {
         sticky: true,

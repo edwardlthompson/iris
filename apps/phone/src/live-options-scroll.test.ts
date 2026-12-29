@@ -33,7 +33,7 @@ describe("the Live view options panel scrolls and stays on the screen", () => {
   it("the speech settings are inside that panel, so they scroll with it", () => {
     const html = readFileSync(new URL("../www/live-edit-ui.js", import.meta.url), "utf8");
     expect(html).toMatch(
-      /<div class="leFilter" id="leFilter"[^>]*>\$\{filterPanelHtml\(enabled\)\}\$\{pacing\}\$\{speech\}<\/div>/,
+      /<div class="leFilter" id="leFilter"[^>]*>\$\{filterPanelHtml\(enabled\)\}\$\{channels\}\$\{pacing\}<\/div>/,
     );
   });
 });

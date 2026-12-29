@@ -1,4 +1,5 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { testMedia } from "./media-test-phone.js";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,6 +30,8 @@ import { ImageStore } from "./image-store.js";
 import { buildXyGridJobs } from "./image-xy-grid.js";
 
 /** The repository root, whatever folder the tests run from (packages/host or the root). */
+const mediaTest = testMedia();
+
 const REPO_ROOT = join(fileURLToPath(new URL(".", import.meta.url)), "..", "..", "..");
 
 function makePngChunk(type: string, data: Buffer): Buffer {
@@ -238,7 +241,7 @@ describe("Section E — Image Generator & Studio", () => {
     expect(src).not.toContain("showCreativeUpscaleSheet({");
   });
 
-  it("E-013 / E-042: emits SeamlessTile node and refuses to overwrite corrupt unrestricted.key", async () => {
+  it("E-013: emits a SeamlessTile node in the txt2img graph", async () => {
     const g = txt2imgGraph(
       {
         prompt: "brick wall",
@@ -253,27 +256,34 @@ describe("Section E — Image Generator & Studio", () => {
     ) as Record<string, { class_type: string; inputs: Record<string, unknown> }>;
     expect(g["210"]?.class_type).toBe("SeamlessTile");
     expect(g["5"]?.inputs.model).toEqual(["210", 0]);
+  });
 
+  it("E-042: a corrupt unrestricted.key from the earlier store is never overwritten, and its pictures stay put", async () => {
     const imgDir = join(tmpHome, "images");
-    const store = new ImageStore(imgDir);
+    const legacy = join(imgDir, "unrestricted");
+    mkdirSync(legacy, { recursive: true });
     writeFileSync(join(tmpHome, "unrestricted.key"), "corrupt-key-bytes", "utf8");
-    await expect(
-      store.save(new Uint8Array([1, 2, 3]), {
-        id: "img1",
-        threadId: "t1",
-        engineId: "comfyui",
-        model: null,
-        seed: 1,
-        width: 64,
-        height: 64,
-        steps: 1,
-        seconds: 1,
-        costUsd: 0,
-        prompt: "p",
-        sentPrompt: "p",
-        contentMode: "unrestricted",
-        createdAt: Date.now(),
-      }),
-    ).rejects.toThrow(/unrestricted\.key/);
+    writeFileSync(join(legacy, "old.enc"), "not a picture", "utf8");
+    writeFileSync(join(legacy, "old.meta.enc"), "not a receipt", "utf8");
+    const store = new ImageStore(imgDir, { recipients: mediaTest.recipients });
+    expect(await store.migrateLegacy()).toEqual({ migrated: 0, failed: 1 });
+    await store.save(new Uint8Array([1, 2, 3]), {
+      id: "img1",
+      threadId: "t1",
+      engineId: "comfyui",
+      model: null,
+      seed: 1,
+      width: 64,
+      height: 64,
+      steps: 1,
+      seconds: 1,
+      costUsd: 0,
+      prompt: "p",
+      sentPrompt: "p",
+      contentMode: "unrestricted",
+      createdAt: Date.now(),
+    });
+    expect(readFileSync(join(tmpHome, "unrestricted.key"), "utf8")).toBe("corrupt-key-bytes");
+    expect(readFileSync(join(legacy, "old.meta.enc"), "utf8")).toBe("not a receipt");
   });
 });

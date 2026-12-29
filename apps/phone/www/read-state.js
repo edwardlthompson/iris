@@ -15,6 +15,28 @@ export function chatReadKey(chatId) {
 }
 
 export const LIVE_READ_KEY = "live:stream";
+export const FEED_READ_KEY = "feed:all";
+export const FILES_READ_KEY = "files:all";
+export const MEDIA_READ_KEY = "media:all";
+export const AUDIO_READ_KEY = "audio:all";
+
+/** Format a numeric unread count for red tab pills (`""` for 0, `"1"`..`"99"`, `"99+"`). */
+export function formatBadgeCount(count) {
+  const n = Math.trunc(Number(count) || 0);
+  if (n <= 0) return "";
+  return n > 99 ? "99+" : String(n);
+}
+
+/** Count entries whose numeric timestamp is strictly newer than `lastReadAt`. */
+export function countUnreadAfter(timestamps, lastReadAt = 0) {
+  const floor = Math.max(0, Math.trunc(Number(lastReadAt) || 0));
+  let total = 0;
+  for (const ts of timestamps || []) {
+    const n = Number(ts);
+    if (Number.isFinite(n) && n > floor) total += 1;
+  }
+  return total;
+}
 
 function cleanMap(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};

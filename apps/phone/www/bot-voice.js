@@ -566,11 +566,10 @@ export function stopSpeaking() {
 /**
  * Toggle microphone dictation for a bot. It uses the same engine as the coding chat's Dictate button (voice.js):
  * the Android app's recognizer, the desktop app's chosen microphone, or the browser's speech recognition.
- * Calls onTranscript(text, isFinal), onState(listening) and onError(message). Returns false only when listening could
- * not start; a tap that stops listening returns true.
+ * Calls onTranscript(text, isFinal), onState(listening), onLevel({rms,peak,level,clipping}) and onError(message).
  */
-export function toggleBotMic({ onTranscript, onState, onError } = {}) {
-  if (desktopDictationAvailable()) return toggleDesktopMic({ onTranscript, onState, onError });
+export function toggleBotMic({ onTranscript, onState, onError, onLevel } = {}) {
+  if (desktopDictationAvailable()) return toggleDesktopMic({ onTranscript, onState, onError, onLevel });
   // A tap while listening stops it. That is handled, not a failure, so the caller must not report it.
   if (dictationActive()) {
     stopDictation();
@@ -588,6 +587,7 @@ export function toggleBotMic({ onTranscript, onState, onError } = {}) {
       heard = text;
       onTranscript?.(text.trim(), false);
     },
+    onLevel: (reading) => onLevel?.(reading),
     onFinal: (text) => {
       const last = (text || heard).trim();
       if (last) onTranscript?.(last, true);
@@ -597,8 +597,8 @@ export function toggleBotMic({ onTranscript, onState, onError } = {}) {
   return true;
 }
 
-/** The desktop app's dictation: a tap starts the chosen microphone, a second tap recognizes what it heard. */
-function toggleDesktopMic({ onTranscript, onState, onError }) {
+/** The desktop app's dictation: streams live partials when warm STT is up, and feeds the shared VU clipping meter. */
+function toggleDesktopMic({ onTranscript, onState, onError, onLevel }) {
   if (recordingNow()) {
     void stopDesktopDictation()
       .then((text) => {
@@ -610,7 +610,13 @@ function toggleDesktopMic({ onTranscript, onState, onError }) {
   }
   stopSpeaking();
   onState?.(true);
-  startDesktopDictation({ deviceId: savedMic()?.id || null }).catch((err) => {
+  startDesktopDictation({
+    deviceId: savedMic()?.id || null,
+    onLevel: (reading) => onLevel?.(reading),
+    onPartial: (text) => {
+      if (text?.trim()) onTranscript?.(text.trim(), false);
+    },
+  }).catch((err) => {
     onState?.(false);
     onError?.(String(err?.message || err));
   });

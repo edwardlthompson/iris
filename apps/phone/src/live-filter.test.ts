@@ -7,10 +7,20 @@ import {
   readFilter,
 } from "../www/live-filter.js";
 
-const ALL = ["thinking", "actions", "changes", "prompts", "others"];
+const ALL = [
+  "lifecycle",
+  "routing",
+  "thinking",
+  "prompts",
+  "actions",
+  "changes",
+  "errors",
+  "receipts",
+  "others",
+];
 
 describe("live filter categories", () => {
-  it("names the five categories, in the order the panel shows them", () => {
+  it("names the nine categories, in the order the panel shows them", () => {
     expect(CATEGORIES.map((c) => c.key)).toEqual(ALL);
   });
 
@@ -20,12 +30,15 @@ describe("live filter categories", () => {
       [{ kind: "thought", part: "text" }, "prompts"],
       [{ kind: "tool" }, "actions"],
       [{ kind: "result" }, "actions"],
+      [{ kind: "result", ok: false }, "errors"],
       [{ kind: "edit" }, "changes"],
       [{ kind: "prompt" }, "prompts"],
-      [{ kind: "end" }, "prompts"],
+      [{ kind: "end" }, "lifecycle"],
       [{ kind: "sent" }, "prompts"],
-      [{ kind: "start" }, "others"],
+      [{ kind: "start" }, "lifecycle"],
       [{ kind: "note" }, "others"],
+      [{ kind: "note", tag: "stage1", text: "pick" }, "routing"],
+      [{ kind: "proof_receipt", summary: "ok" }, "receipts"],
       [{ kind: "something-new" }, "others"],
     ];
     for (const [item, key] of cases) {
@@ -39,8 +52,15 @@ describe("live filter categories", () => {
     expect(readFilter("[]")).toEqual([]);
   });
 
-  it("drops saved keys it does not know, and shows everything for a value it cannot read", () => {
-    expect(readFilter('["actions","bogus"]')).toEqual(["actions"]);
+  it("migrates legacy v1 arrays keeping new v2 keys ON, drops bogus keys, and defaults unreadable JSON", () => {
+    expect(readFilter('["actions","bogus"]')).toEqual([
+      "actions",
+      "lifecycle",
+      "routing",
+      "errors",
+      "receipts",
+    ]);
+    expect(readFilter('{"v":2,"enabled":["actions","bogus"]}')).toEqual(["actions"]);
     expect(readFilter("{not json")).toEqual(ALL);
     expect(readFilter('"actions"')).toEqual(ALL);
   });
@@ -50,10 +70,10 @@ describe("live filter categories", () => {
     expect(filterActive(["actions"])).toBe(true);
   });
 
-  it("draws one checkbox per category, checked when it is on, with select all and none", () => {
+  it("draws one switch per category, checked when it is on, with select all and none", () => {
     const html = filterPanelHtml(["actions", "others"]);
     for (const c of CATEGORIES) expect(html).toContain(`data-le-cat="${c.key}"`);
-    expect(html.match(/type="checkbox"/g)).toHaveLength(5);
+    expect(html.match(/role="switch"/g)).toHaveLength(9);
     expect(html).toContain('data-le-cat="actions" checked');
     expect(html).toContain('data-le-cat="others" checked');
     expect(html).not.toContain('data-le-cat="thinking" checked');

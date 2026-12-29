@@ -51,6 +51,8 @@ public class IrisLinkPlugin extends Plugin {
   private PluginCall pendingMic;
   private PluginCall activeListen;
   private SpeechRecognizer recognizer;
+  private boolean keepListening = false;
+  private StringBuilder continuousTranscript = new StringBuilder();
   private IrisSpeaker speaker;
 
   public IrisLinkPlugin() {
@@ -350,6 +352,7 @@ public class IrisLinkPlugin extends Plugin {
   /** Voice input: stop listening now; the pending listen call resolves with what was heard. */
   @PluginMethod
   public void stopListening(PluginCall call) {
+    keepListening = false;
     Activity activity = getActivity();
     if (activity != null) {
       activity.runOnUiThread(() -> {
@@ -477,32 +480,67 @@ public class IrisLinkPlugin extends Plugin {
     // A new listen ends the one still waiting, so its JavaScript promise is not left pending.
     PluginCall previous = activeListen;
     activeListen = call;
+    keepListening = true;
+    continuousTranscript = new StringBuilder();
     if (previous != null) previous.reject("dictation restarted");
+    launchRecognizerSession();
+  }
+
+  private void launchRecognizerSession() {
+    destroyRecognizer();
+    if (activeListen == null || !keepListening) return;
     recognizer = SpeechRecognizer.createSpeechRecognizer(getContext());
     recognizer.setRecognitionListener(new RecognitionListener() {
       @Override
       public void onPartialResults(Bundle partial) {
         String text = firstResult(partial);
         if (text.isEmpty()) return;
+        String combined = continuousTranscript.length() > 0 ? continuousTranscript + " " + text : text;
         JSObject data = new JSObject();
-        data.put("text", text);
+        data.put("text", combined);
         notifyListeners("speechPartial", data);
       }
 
       @Override
       public void onResults(Bundle results) {
-        finishListen(firstResult(results), "");
+        String chunk = firstResult(results);
+        if (!chunk.isEmpty()) {
+          if (continuousTranscript.length() > 0) continuousTranscript.append(' ');
+          continuousTranscript.append(chunk);
+        }
+        if (keepListening && activeListen != null) {
+          JSObject data = new JSObject();
+          data.put("text", continuousTranscript.toString());
+          notifyListeners("speechPartial", data);
+          launchRecognizerSession();
+          return;
+        }
+        finishListen(continuousTranscript.toString(), "");
       }
 
       @Override
       public void onError(int error) {
-        // No speech or a timeout ends with nothing heard; the page keeps whatever it already has.
-        finishListen("", "error " + error);
+        // Silence timeouts restart seamlessly while user has not tapped Stop (STT-06).
+        if (keepListening && activeListen != null
+            && (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)) {
+          launchRecognizerSession();
+          return;
+        }
+        finishListen(continuousTranscript.toString(), "error " + error);
       }
 
       @Override public void onReadyForSpeech(Bundle params) {}
       @Override public void onBeginningOfSpeech() {}
-      @Override public void onRmsChanged(float rmsdB) {}
+      @Override
+      public void onRmsChanged(float rmsdB) {
+        // Normalize Android SpeechRecognizer dB (-2..10 typical) into 0..1 for the shared VU meter.
+        float norm = Math.max(0f, Math.min(1f, (rmsdB + 2f) / 12f));
+        JSObject lvl = new JSObject();
+        lvl.put("level", norm);
+        lvl.put("peak", norm);
+        lvl.put("clipping", rmsdB >= 9.5f);
+        notifyListeners("speechLevel", lvl);
+      }
       @Override public void onBufferReceived(byte[] buffer) {}
       @Override public void onEndOfSpeech() {}
       @Override public void onEvent(int eventType, Bundle params) {}

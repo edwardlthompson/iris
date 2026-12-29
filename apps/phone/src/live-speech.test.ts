@@ -61,7 +61,7 @@ describe("createNarrator", () => {
       { category: "prompts", text: "Now the test passes." },
     ]);
     expect(n.feed({ kind: "end", elapsedMs: 1000 })).toEqual([
-      { category: "prompts", text: "Done in 1 seconds." },
+      { category: "lifecycle", text: "Done in 1 seconds." },
     ]);
   });
 
@@ -178,7 +178,7 @@ describe("the read-aloud panel", () => {
 });
 
 describe("the filter still reads its saved choice", () => {
-  it("keeps the saved categories", () => {
-    expect(readFilter('["prompts"]')).toEqual(["prompts"]);
+  it("keeps the saved v2 categories", () => {
+    expect(readFilter('{"v":2,"enabled":["prompts"]}')).toEqual(["prompts"]);
   });
 });

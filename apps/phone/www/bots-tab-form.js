@@ -4,6 +4,7 @@
 import { botTierChecklistHtml } from "./bots-tier-checklist.js";
 import { recurrenceFromCron } from "./schedule-picker-model.js";
 import { schedulePickerHtml } from "./schedule-picker.js";
+import { sheetHeadHtml } from "./ui-primitives.js";
 
 export const escHtml = (s) =>
   String(s ?? "").replace(
@@ -191,7 +192,8 @@ export function fmtTime(ts) {
 export function botSkillsFieldHtml(availableSkills = [], attached = []) {
   if (!availableSkills.length) return "";
   const have = new Set(Array.isArray(attached) ? attached : []);
-  const allOn = availableSkills.every((sk) => have.has(sk.name));
+  const onCount = availableSkills.filter((sk) => have.has(sk.name)).length;
+  const allOn = onCount === availableSkills.length;
   const chips = availableSkills
     .map((sk) => {
       const on = have.has(sk.name);
@@ -202,10 +204,19 @@ export function botSkillsFieldHtml(availableSkills = [], attached = []) {
     })
     .join("");
   return (
-    `<div class="btSkillsField" id="btSkillsField">` +
-    `<div class="btSkillsHead"><span class="btSkillsLabel">Skills</span>` +
+    `<details class="btCollapse bfCard" id="btSkillsField">` +
+    `<summary class="btCollapseSum">` +
+    `<span class="btCollapseIcon" aria-hidden="true">🧩</span>` +
+    `<span class="btCollapseMain"><span class="btSkillsLabel">Skills</span>` +
+    `<span class="btCollapseHint">Tap to pick which SKILL.md packs this bot uses</span></span>` +
+    `<span class="btCollapseCount" id="btSkillsCount">${onCount} / ${availableSkills.length}</span>` +
+    `<span class="btCollapseChev" aria-hidden="true">▸</span>` +
+    `</summary>` +
+    `<div class="btCollapseBody">` +
+    `<div class="btSkillsHead"><span class="botsFormHint">Toggle individual skills below</span>` +
     `<label class="btSkillsAll"><input type="checkbox" id="btSkillsAll"${allOn ? " checked" : ""}> Select all</label></div>` +
-    `<div class="btSkillsGrid">${chips}</div></div>`
+    `<div class="btSkillsGrid">${chips}</div>` +
+    `</div></details>`
   );
 }
 
@@ -232,6 +243,7 @@ export function botRepoAccessFieldHtml(repoNames = [], saved) {
   const names = Array.isArray(repoNames) ? [...new Set(repoNames.filter(Boolean))] : [];
   if (!names.length) return "";
   const have = Array.isArray(saved) ? new Set(saved) : null;
+  const onCount = have ? names.filter((n) => have.has(n)).length : names.length;
   const chips = names
     .map((name) => {
       const on = !have || have.has(name);
@@ -242,12 +254,21 @@ export function botRepoAccessFieldHtml(repoNames = [], saved) {
     })
     .join("");
   return (
-    `<div class="btSkillsField" id="btRepoAccessField">` +
-    `<div class="btSkillsHead"><span class="btSkillsLabel">Repos it can reach</span>` +
+    `<details class="btCollapse bfSubCollapse" id="btRepoAccessField">` +
+    `<summary class="btCollapseSum">` +
+    `<span class="btCollapseIcon" aria-hidden="true">🗂️</span>` +
+    `<span class="btCollapseMain"><span class="btSkillsLabel">Repos it can reach</span>` +
+    `<span class="btCollapseHint">Limit which local repos this bot may inspect</span></span>` +
+    `<span class="btCollapseCount" id="btRepoCount">${onCount === names.length ? "All" : onCount} / ${names.length}</span>` +
+    `<span class="btCollapseChev" aria-hidden="true">▸</span>` +
+    `</summary>` +
+    `<div class="btCollapseBody">` +
+    `<div class="btSkillsHead"><span class="botsFormHint">Chat and scheduled bots reach only the repos ticked here.</span>` +
     `<span class="btRepoAccessBtns">` +
     `<button type="button" class="botsBtn" data-bt="repoAll">Select all</button> ` +
     `<button type="button" class="botsBtn" data-bt="repoNone">Select none</button></span></div>` +
-    `<div class="btSkillsGrid">${chips}</div></div>`
+    `<div class="btSkillsGrid">${chips}</div>` +
+    `</div></details>`
   );
 }
 
@@ -343,17 +364,28 @@ export function botJobDescriptionHtml(remit = {}) {
     (k) =>
       `<label class="btSkillChip"><input type="checkbox" data-bt-remit-kind="${k}"${kinds.has(k) ? " checked" : ""}> ${k}</label>`,
   ).join("");
+  const summary = remit?.brief ? "Configured" : "Optional";
   return (
+    `<details class="btCollapse bfCard" id="btRemitDetails">` +
+    `<summary class="btCollapseSum">` +
+    `<span class="btCollapseIcon" aria-hidden="true">📋</span>` +
+    `<span class="btCollapseMain"><span class="btSkillsLabel">Job description (remit)</span>` +
+    `<span class="btCollapseHint">7-column brief, tools, trigger &amp; done check</span></span>` +
+    `<span class="btCollapseCount">${summary}</span>` +
+    `<span class="btCollapseChev" aria-hidden="true">▸</span>` +
+    `</summary>` +
+    `<div class="btCollapseBody">` +
     `<fieldset id="btRemitStep" class="btRemitStep">` +
-    `<legend>Job description (remit)</legend>` +
-    `<label>1. Brief (max 400 chars)<textarea id="btRemitBrief" rows="2" maxlength="400" placeholder="What is this bot responsible for?">${escHtml(remit?.brief || "")}</textarea></label>` +
-    `<div class="btSkillsField"><span class="btSkillsLabel">2. Allowed tool kinds</span><div class="btSkillsGrid">${chips}</div></div>` +
-    `<label>3. Approval<select id="btRemitApproval">${APPROVAL_OPTIONS.map((o) => `<option value="${o.value}"${(remit?.approval || "ask") === o.value ? " selected" : ""}>${escHtml(o.label)}</option>`).join("")}</select></label>` +
-    `<label>4. Trigger<input id="btRemitTrigger" value="${escHtml(remit?.trigger || "")}" placeholder="e.g. 0 7 * * * or manual"></label>` +
-    `<label>5. Timezone<input id="btRemitTz" value="${escHtml(remit?.tz || "UTC")}" placeholder="e.g. America/New_York"></label>` +
-    `<label>6. Done when<input id="btRemitDoneWhen" value="${escHtml(remit?.doneWhen || "")}" placeholder="How do we know the run succeeded?"></label>` +
-    `<label>7. Notify / check<input id="btRemitCheck" value="${escHtml(remit?.check || "")}" placeholder="Verification check or notify rule"></label>` +
-    `</fieldset>`
+    `<legend class="btVisOnly">Job description (remit)</legend>` +
+    `<label>📝 1. Brief (max 400 chars)<textarea id="btRemitBrief" rows="2" maxlength="400" placeholder="What is this bot responsible for?">${escHtml(remit?.brief || "")}</textarea></label>` +
+    `<div class="btSkillsField"><span class="btSkillsLabel">🧰 2. Allowed tool kinds</span><div class="btSkillsGrid">${chips}</div></div>` +
+    `<label>🛡️ 3. Approval<select id="btRemitApproval">${APPROVAL_OPTIONS.map((o) => `<option value="${o.value}"${(remit?.approval || "ask") === o.value ? " selected" : ""}>${escHtml(o.label)}</option>`).join("")}</select></label>` +
+    `<label>⏰ 4. Trigger<input id="btRemitTrigger" value="${escHtml(remit?.trigger || "")}" placeholder="e.g. 0 7 * * * or manual"></label>` +
+    `<label>🌍 5. Timezone<input id="btRemitTz" value="${escHtml(remit?.tz || "UTC")}" placeholder="e.g. America/New_York"></label>` +
+    `<label>✅ 6. Done when<input id="btRemitDoneWhen" value="${escHtml(remit?.doneWhen || "")}" placeholder="How do we know the run succeeded?"></label>` +
+    `<label>🔔 7. Notify / check<input id="btRemitCheck" value="${escHtml(remit?.check || "")}" placeholder="Verification check or notify rule"></label>` +
+    `</fieldset>` +
+    `</div></details>`
   );
 }
 
@@ -396,75 +428,98 @@ export function renderBotForm(editing, ladderModels, availableSkills = [], disab
     (o) =>
       `<option value="${o.value}"${(b.replyTier || "auto") === o.value ? " selected" : ""}>${escHtml(o.label)}</option>`,
   ).join("");
+  const title = editing.isNew ? "New Bot" : b.name || "Bot settings";
+  const head = sheetHeadHtml({
+    title,
+    back: true,
+    subtitle: "Identity, model, skills, schedule & permissions",
+  }).replaceAll("data-close", 'data-bt="cancel"');
   return (
     `<div class="botsForm">` +
     `<div class="botsSheetHandle" aria-hidden="true"></div>` +
-    `<div class="botsFormHead">` +
-    `<button type="button" class="botsBtn botsBackBtn" data-bt="cancel" aria-label="Back">←</button>` +
-    `<h3>${editing.isNew ? "New Bot" : `Edit ${escHtml(b.name)}`}</h3>` +
-    `</div>` +
+    head +
     `<div class="botsFormBody">` +
-    `<label>Name<input id="btName" value="${escHtml(b.name || "")}" placeholder="e.g. Morning AI Brief"></label>` +
-    `<label>Folder (optional)<input id="btFolder" value="${escHtml(b.folder || "")}" placeholder="e.g. Work, Trading, Research"></label>` +
-    `<label>Persona / Instructions<textarea id="btSys" rows="3" placeholder="How should this bot behave?">${escHtml(b.systemPrompt || "")}</textarea></label>` +
-    `<label>Model<select id="btModel">${modelOpts}</select></label>` +
-    `<label>Mode<select id="btMode"><option value="chat"${b.mode !== "repo" ? " selected" : ""}>Chat & Web Search (no repo access)</option><option value="repo"${b.mode === "repo" ? " selected" : ""}>Repo Agent (can read/edit/run tools)</option></select></label>` +
-    `<label id="btRepoWrap"${b.mode === "repo" ? "" : " hidden"}>Which repo (a Repo Agent works only here)<select id="btRepo">` +
+    `<div class="uxGroupHead">Identity</div>` +
+    `<div class="bfCard">` +
+    `<label>🪪 Name<input id="btName" value="${escHtml(b.name || "")}" placeholder="e.g. Morning AI Brief"></label>` +
+    `<label>📁 Folder (optional)<input id="btFolder" value="${escHtml(b.folder || "")}" placeholder="e.g. Work, Trading, Research"></label>` +
+    `<label>💬 Persona / Instructions<textarea id="btSys" rows="3" placeholder="How should this bot behave?">${escHtml(b.systemPrompt || "")}</textarea></label>` +
+    `</div>` +
+    `<div class="uxGroupHead">Model &amp; Routing</div>` +
+    `<div class="bfCard">` +
+    `<label>🧠 Model<select id="btModel">${modelOpts}</select></label>` +
+    `<label>🛠️ Mode<select id="btMode"><option value="chat"${b.mode !== "repo" ? " selected" : ""}>💬 Chat &amp; Web Search (no repo access)</option><option value="repo"${b.mode === "repo" ? " selected" : ""}>🧰 Repo Agent (can read/edit/run tools)</option></select></label>` +
+    `<label id="btRepoWrap"${b.mode === "repo" ? "" : " hidden"}>📌 Which repo (a Repo Agent works only here)<select id="btRepo">` +
     repoPickOptionsHtml(repoNames, b.repoName) +
     `</select></label>` +
     editOtherReposFieldHtml(b) +
-    `<p class="botsFormHint">Chat and scheduled bots reach only the repos ticked here. A Repo Agent in chat stays on its one repo.</p>` +
     botRepoAccessFieldHtml(repoNames, b.repoAccess) +
-    `<label>Approval<select id="btApproval">${approvalOpts}</select></label>` +
-    `<p class="botsFormHint">This bot's approval level governs its tool actions unless the owner explicitly locks or overrides it in Chat.</p>` +
-    `<label>Highest tier this bot may use<select id="btTier">${tierOpts}</select></label>` +
-    `<p class="botsFormHint">Iris rates each prompt's difficulty, then picks the best-scoring model that fits. This setting is the most it may spend: a hard prompt on "Savings only" still gets a Savings model. Each reply says which model ran and why.</p>` +
+    `<label>🛡️ Approval<select id="btApproval">${approvalOpts}</select></label>` +
+    `<p class="botsFormHint">Governs this bot's tool actions unless overridden in Chat.</p>` +
+    `<label>📶 Highest tier this bot may use<select id="btTier">${tierOpts}</select></label>` +
+    `<p class="botsFormHint">Iris picks the best model that fits each prompt's difficulty within this ceiling.</p>` +
     botTierChecklistHtml(disabledTiers) +
-    `<label>Web search<select id="btWeb"><option value="on"${b.webSearch === false ? "" : " selected"}>On</option><option value="off"${b.webSearch === false ? " selected" : ""}>Off</option></select></label>` +
-    `<label>Search focus<select id="btSearchFocus">${SEARCH_FOCUS_OPTIONS.map((o) => `<option value="${o.value}"${(b.searchFocus || "web") === o.value ? " selected" : ""}>${escHtml(o.label)}</option>`).join("")}</select></label>` +
-    botSkillsFieldHtml(availableSkills, b.skills) +
-    `<label>Capability profile<select id="btProfile">` +
-    `<option value="research"${!b.profile || b.profile === "research" ? " selected" : ""}>Research &amp; Docs</option>` +
-    `<option value="analyst"${b.profile === "analyst" ? " selected" : ""}>Data Analyst (Python/Node)</option>` +
-    `<option value="repo_watcher"${b.profile === "repo_watcher" ? " selected" : ""}>Repo Watcher (Read-Only)</option>` +
-    `<option value="full"${b.profile === "full" ? " selected" : ""}>Full Agent (Worktree + MCP)</option>` +
+    `<div class="bfSplit2">` +
+    `<label>🌐 Web search<select id="btWeb"><option value="on"${b.webSearch === false ? "" : " selected"}>On</option><option value="off"${b.webSearch === false ? " selected" : ""}>Off</option></select></label>` +
+    `<label>🎯 Search focus<select id="btSearchFocus">${SEARCH_FOCUS_OPTIONS.map((o) => `<option value="${o.value}"${(b.searchFocus || "web") === o.value ? " selected" : ""}>${escHtml(o.label)}</option>`).join("")}</select></label>` +
+    `</div>` +
+    `<label>🧩 Capability profile<select id="btProfile">` +
+    `<option value="research"${!b.profile || b.profile === "research" ? " selected" : ""}>📚 Research &amp; Docs</option>` +
+    `<option value="analyst"${b.profile === "analyst" ? " selected" : ""}>📊 Data Analyst (Python/Node)</option>` +
+    `<option value="repo_watcher"${b.profile === "repo_watcher" ? " selected" : ""}>👀 Repo Watcher (Read-Only)</option>` +
+    `<option value="full"${b.profile === "full" ? " selected" : ""}>⚙️ Full Agent (Worktree + MCP)</option>` +
     `</select></label>` +
-    `<label>Schedule<select id="btPreset">${sched.opts}</select></label>` +
+    `<label>💸 Monthly spend cap (USD, optional)<input id="btMonthlyCap" type="number" min="0.01" step="0.01" value="${b.monthlyCapUsd != null ? escHtml(String(b.monthlyCapUsd)) : ""}" placeholder="No cap (leave blank to clear)"></label>` +
+    `</div>` +
+    (availableSkills.length ? `<div class="uxGroupHead">Skills</div>${botSkillsFieldHtml(availableSkills, b.skills)}` : "") +
+    `<div class="uxGroupHead">Schedule &amp; Notifications</div>` +
+    `<div class="bfCard">` +
+    `<label>⏰ Schedule<select id="btPreset">${sched.opts}</select></label>` +
     schedulePickerHtml({
       id: "btPicker",
       cronId: "btPickedCron",
       rec: pickerRec || undefined,
       hidden: !isPicker,
     }) +
-    `<label id="btCustomWrap" ${isCustom ? "" : "hidden"}>Advanced cron code (only for patterns the picker can't show)<input id="btCron" value="${escHtml(isCustom ? currentCron : "")}" placeholder="0 7 * * *"></label>` +
-    `<label>Scheduled task prompt (if scheduled)<input id="btTask" value="${escHtml(s?.prompt || "")}" placeholder="What should it run on schedule?"></label>` +
+    `<label id="btCustomWrap" ${isCustom ? "" : "hidden"}>🧮 Advanced cron code (only for patterns the picker can't show)<input id="btCron" value="${escHtml(isCustom ? currentCron : "")}" placeholder="0 7 * * *"></label>` +
+    `<label>📝 Scheduled task prompt (if scheduled)<input id="btTask" value="${escHtml(s?.prompt || "")}" placeholder="What should it run on schedule?"></label>` +
     runOnCloudFieldHtml(s) +
-    `<div style="display:flex;gap:12px;flex-wrap:wrap;margin:6px 0">` +
-    `<label class="btSkillChip"><input type="checkbox" id="btLocalOnly"${b.localOnly ? " checked" : ""}> Local models only</label>` +
-    `<label class="btSkillChip"><input type="checkbox" id="btPrimary"${b.primary ? " checked" : ""}> Primary bot</label>` +
-    `<label class="btSkillChip"><input type="checkbox" id="btPinned"${b.pinned ? " checked" : ""}> Pinned</label>` +
-    `<label class="btSkillChip"><input type="checkbox" id="btOrchestrator"${b.isOrchestrator ? " checked" : ""}> Project Manager (orchestrator)</label>` +
-    `<label class="btSkillChip"><input type="checkbox" id="btOpenUI"${b.openui !== false ? " checked" : ""}> Interactive OpenUI replies (charts, tables, cards)</label>` +
-    `</div>` +
-    `<label>Monthly spend cap (USD, optional)<input id="btMonthlyCap" type="number" min="0.01" step="0.01" value="${b.monthlyCapUsd != null ? escHtml(String(b.monthlyCapUsd)) : ""}" placeholder="No cap (leave blank to clear)"></label>` +
-    `<label>Schedule timezone (IANA, optional)<input id="btTimezone" value="${escHtml(s?.timezone || "")}" placeholder="e.g. America/New_York"></label>` +
-    `<div style="display:flex;gap:8px;flex-wrap:wrap">` +
-    `<label style="flex:1;min-width:90px">Max retries<input id="btMaxRetries" type="number" min="0" max="5" value="${s?.maxRetries != null ? escHtml(String(s.maxRetries)) : "1"}"></label>` +
-    `<label style="flex:1;min-width:90px">Timeout (sec)<input id="btTimeoutSec" type="number" min="30" max="3600" value="${s?.timeoutSec != null ? escHtml(String(s.timeoutSec)) : "240"}"></label>` +
-    `<label style="flex:1;min-width:90px">Priority<select id="btPriority"><option value="normal"${!s?.priority || s?.priority === "normal" ? " selected" : ""}>Normal</option><option value="high"${s?.priority === "high" ? " selected" : ""}>High</option><option value="low"${s?.priority === "low" ? " selected" : ""}>Low</option></select></label>` +
-    `</div>` +
-    `<label>Notify<select id="btNotify">` +
+    `<label>🔔 Notify<select id="btNotify">` +
     `<option value="always"${!s?.notifyOn || s?.notifyOn === "always" ? " selected" : ""}>Always notify when done</option>` +
     `<option value="change"${s?.notifyOn === "change" ? " selected" : ""}>Only notify if output changed</option>` +
     `<option value="error"${s?.notifyOn === "error" ? " selected" : ""}>Only notify on errors</option>` +
     `</select></label>` +
+    `<details class="btCollapse bfSubCollapse">` +
+    `<summary class="btCollapseSum">` +
+    `<span class="btCollapseIcon" aria-hidden="true">⚙️</span>` +
+    `<span class="btCollapseMain"><span class="btSkillsLabel">Limits &amp; timezone</span>` +
+    `<span class="btCollapseHint">Retries, timeout, priority &amp; IANA timezone</span></span>` +
+    `<span class="btCollapseChev" aria-hidden="true">▸</span>` +
+    `</summary>` +
+    `<div class="btCollapseBody">` +
+    `<label>🌍 Schedule timezone (IANA, optional)<input id="btTimezone" value="${escHtml(s?.timezone || "")}" placeholder="e.g. America/New_York"></label>` +
+    `<div class="bfSplit3">` +
+    `<label>🔁 Max retries<input id="btMaxRetries" type="number" min="0" max="5" value="${s?.maxRetries != null ? escHtml(String(s.maxRetries)) : "1"}"></label>` +
+    `<label>⏱️ Timeout (sec)<input id="btTimeoutSec" type="number" min="30" max="3600" value="${s?.timeoutSec != null ? escHtml(String(s.timeoutSec)) : "240"}"></label>` +
+    `<label>🚩 Priority<select id="btPriority"><option value="normal"${!s?.priority || s?.priority === "normal" ? " selected" : ""}>Normal</option><option value="high"${s?.priority === "high" ? " selected" : ""}>High</option><option value="low"${s?.priority === "low" ? " selected" : ""}>Low</option></select></label>` +
+    `</div></div></details>` +
+    `</div>` +
+    `<div class="uxGroupHead">Options</div>` +
+    `<div class="bfCard btOptList">` +
+    `<label class="btOptRow"><span class="uxMenuIcon" aria-hidden="true">🏠</span><span class="btOptText">Local models only</span><input type="checkbox" id="btLocalOnly"${b.localOnly ? " checked" : ""}></label>` +
+    `<label class="btOptRow"><span class="uxMenuIcon" aria-hidden="true">⭐</span><span class="btOptText">Primary bot</span><input type="checkbox" id="btPrimary"${b.primary ? " checked" : ""}></label>` +
+    `<label class="btOptRow"><span class="uxMenuIcon" aria-hidden="true">📌</span><span class="btOptText">Pinned</span><input type="checkbox" id="btPinned"${b.pinned ? " checked" : ""}></label>` +
+    `<label class="btOptRow"><span class="uxMenuIcon" aria-hidden="true">🧭</span><span class="btOptText">Project Manager (orchestrator)</span><input type="checkbox" id="btOrchestrator"${b.isOrchestrator ? " checked" : ""}></label>` +
+    `<label class="btOptRow"><span class="uxMenuIcon" aria-hidden="true">✨</span><span class="btOptText">Interactive OpenUI replies (charts, tables, cards)</span><input type="checkbox" id="btOpenUI"${b.openui !== false ? " checked" : ""}></label>` +
+    `</div>` +
+    `<div class="uxGroupHead">Remit</div>` +
     botJobDescriptionHtml(b.remit) +
     `</div>` +
     `<div class="botsFormFoot">` +
-    `<button type="button" class="botsPrimaryBtn" data-bt="save">Save Bot</button>` +
+    `<button type="button" class="botsPrimaryBtn" data-bt="save">💾 Save Bot</button>` +
     `<button type="button" class="botsBtn" data-bt="connectors">🔌 Connectors &amp; MCP</button>` +
     (!editing.isNew && b.id
-      ? `<button type="button" class="botsBtn danger" data-bt="delEditing" data-id="${escHtml(b.id)}">Delete Bot</button>`
+      ? `<button type="button" class="botsBtn danger" data-bt="delEditing" data-id="${escHtml(b.id)}">🗑️ Delete Bot</button>`
       : "") +
     `<button type="button" class="botsBtn" data-bt="cancel">Cancel</button>` +
     `</div></div>`

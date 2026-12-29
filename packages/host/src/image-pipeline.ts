@@ -11,6 +11,7 @@ import type {
 } from "@iris/protocol";
 import { checkImagePrompt, engineAllowsMode, gateEngines, translatePrompt } from "@iris/router";
 import type { ImageStore } from "./image-store.js";
+import { NEEDS_PHONE_PICTURE } from "./image-runner.js";
 import { randomUUID } from "node:crypto";
 
 /** One step: the op, the engine ("auto" lets the gate pick), and for inpaint the stored mask image. */
@@ -90,6 +91,8 @@ export type RunRecipeInput = {
   registry: ImageRegistry;
   store: ImageStore;
   signal: AbortSignal;
+  /** The masks inpaint steps need, by mask image id. The phone sends them: a kept mask is sealed to it. */
+  masks?: ReadonlyMap<string, Uint8Array>;
   now?: () => number;
   onStep?: (index: number, engineId: string) => void;
 };
@@ -97,24 +100,25 @@ export type RunRecipeInput = {
 export type RunRecipeOutput =
   { ok: true; receiptIds: string[] } | { ok: false; reason: string; failedStep: number | null };
 
-/** The pictures a step works on: the earlier step's image, and for inpaint the saved mask. Generate takes none. */
+/**
+ * The pictures a step works on: the earlier step's picture, held in memory from the run that made it, and for inpaint the
+ * mask the phone sent. Generate takes none.
+ */
 async function stepInputs(
   step: PipelineStep,
-  previous: string | undefined,
-  store: ImageStore,
+  previous: Uint8Array | undefined,
+  masks: ReadonlyMap<string, Uint8Array>,
 ): Promise<{ ok: true; input: ImageRunInput } | { ok: false; reason: string }> {
   const input: ImageRunInput = {};
   if (step.op !== "generate") {
     if (!previous) return { ok: false, reason: "This step needs an earlier image." };
-    const src = await store.read(previous);
-    if (!src.ok) return { ok: false, reason: `The earlier image is missing: ${src.reason}` };
-    input.image = src.bytes;
+    input.image = previous;
   }
   if (step.op === "inpaint") {
     if (!step.maskImageId) return { ok: false, reason: "Inpaint needs a mask image." };
-    const mask = await store.read(step.maskImageId);
-    if (!mask.ok) return { ok: false, reason: `The mask image is missing: ${mask.reason}` };
-    input.mask = mask.bytes;
+    const mask = masks.get(step.maskImageId);
+    if (!mask) return { ok: false, reason: `The mask image is missing: ${NEEDS_PHONE_PICTURE}` };
+    input.mask = mask;
   }
   return { ok: true, input };
 }
@@ -133,6 +137,7 @@ export async function runRecipe(input: RunRecipeInput): Promise<RunRecipeOutput>
 
   const receiptIds: string[] = [];
   let previous: string | undefined;
+  let previousBytes: Uint8Array | undefined;
   for (const step of plan.steps) {
     const info = infos.find((i: import("@iris/protocol").EngineInfo) => i.id === step.engineId)!;
     // Safe is re-checked at run time: the gate in planRecipe saw the engine list at planning time.
@@ -167,7 +172,11 @@ export async function runRecipe(input: RunRecipeInput): Promise<RunRecipeOutput>
         ? infos.filter((e) => e.kind === "local" && e.id !== info.id && e.ops.includes(step.op))
         : [];
     // The step's own recipe entry carries the mask id; the plan does not.
-    const picture = await stepInputs(input.recipe.steps[step.index]!, previous, input.store);
+    const picture = await stepInputs(
+      input.recipe.steps[step.index]!,
+      previousBytes,
+      input.masks ?? new Map(),
+    );
     if (!picture.ok) return { ok: false, reason: picture.reason, failedStep: step.index };
     input.onStep?.(step.index, info.id);
     try {
@@ -203,6 +212,7 @@ export async function runRecipe(input: RunRecipeInput): Promise<RunRecipeOutput>
       });
       receiptIds.push(id);
       previous = id;
+      previousBytes = img.bytes;
     } catch (err) {
       return {
         ok: false,

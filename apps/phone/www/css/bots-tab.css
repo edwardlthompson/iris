@@ -18,14 +18,27 @@ body.feed-only #paneSplit {
   background: var(--bg, #0e101a);
 }
 
-.botsBadge {
-  display: inline-block;
-  min-width: 7px;
-  height: 7px;
+.botsBadge,
+.tabBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
   border-radius: 999px;
-  background: var(--accent, #2ea8ff);
-  margin-left: 5px;
+  background: var(--badge-unread, #dc2626);
+  color: var(--badge-unread-fg, #fff);
+  font: 700 10.5px/1 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  margin-left: 4px;
   vertical-align: middle;
+  box-shadow: 0 0 0 1.5px var(--panel, #252526);
+  pointer-events: none;
+}
+.botsBadge[hidden],
+.tabBadge[hidden] {
+  display: none !important;
 }
 
 #botsView.active {

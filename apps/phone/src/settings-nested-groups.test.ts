@@ -80,45 +80,57 @@ beforeEach(() => {
   document.body.innerHTML = "";
 });
 
-describe("the top Settings menu lists the five groups and no nested group", () => {
-  it("draws Models, Agents, Look, Tools and System, each once", () => {
+describe("the top Settings menu lists six balanced groups (UX-10, max 2 levels deep)", () => {
+  it("draws Routing & Models, Connections & Remote, Bots & Extensions, Notifications, Appearance, and System", () => {
     showSettingsSheet(allOpts());
     const acts = actsOf(lastSheetHtml());
-    for (const top of ["models", "agents", "look", "tools", "system"]) expect(acts).toContain(top);
-    for (const nested of ["schedules", "connect", "check", "protect", "data"])
-      expect(acts).not.toContain(nested);
+    for (const top of ["models", "connect", "agents", "notifications", "look", "system"]) {
+      expect(acts).toContain(top);
+    }
+    for (const flat of ["schedules", "tools", "protect", "diagnostics"]) {
+      expect(acts).not.toContain(flat);
+    }
   });
 });
 
-describe("Tools keeps the everyday tools and nests the schedule rows in Schedules", () => {
-  it("draws Tasks, Mobile Shell, Quick Capture, Search, Glossary and a Schedules entry", () => {
-    showSettingsGroup("tools", allOpts());
+describe("Connections & Remote holds pairing, legs, cloud mode, and host reachability", () => {
+  it("draws legs, cloudmode, remote, saved-hosts, scan-qr, mesh, wol, autostart without push-alerts", () => {
+    showSettingsGroup("connect", allOpts());
     const acts = actsOf(lastSheetHtml());
     expect(acts).toEqual(
       expect.arrayContaining([
-        "tasks",
-        "mobile-shell",
-        "quick-capture",
-        "search",
-        "glossary",
-        "schedules",
+        "legs",
+        "cloudmode",
+        "remote",
+        "saved-hosts",
+        "scan-qr",
+        "mesh-status",
+        "wol",
+        "autostart",
       ]),
     );
-    for (const moved of [
-      "schedule-builder",
-      "schedule-calendar",
-      "schedule-history",
-      "commitments",
-      "dlq-held",
-      "workflow-canvas",
-    ]) {
-      expect(acts).not.toContain(moved);
-    }
+    expect(acts).not.toContain("push-alerts");
+    expect(acts).not.toContain("conn-doctor");
   });
+});
 
-  it("Schedules draws the six schedule rows, and nothing from Tools", () => {
-    showSettingsGroup("schedules", allOpts());
-    const acts = actsOf(lastSheetHtml());
+describe("Notifications & Live View renders inline switches for OD-6 channels", () => {
+  it("draws all 6 notification switches and Push Alerts", () => {
+    showSettingsGroup("notifications", allOpts());
+    const html = lastSheetHtml();
+    expect(html.match(/data-set-notify=/g)).toHaveLength(6);
+    expect(actsOf(html)).toContain("push-alerts");
+  });
+});
+
+describe("System & Data uses flat inline sections (Schedules, Tools, Security & Data, Diagnostics)", () => {
+  it("renders schedules, tools, protect/data, and diagnostics rows in one level-2 sheet", () => {
+    showSettingsGroup("system", allOpts());
+    const html = lastSheetHtml();
+    const acts = actsOf(html);
+    for (const heading of ["Schedules", "Tools", "Security &amp; Data", "Diagnostics"]) {
+      expect(html).toContain(heading);
+    }
     expect(acts).toEqual(
       expect.arrayContaining([
         "schedule-builder",
@@ -127,105 +139,36 @@ describe("Tools keeps the everyday tools and nests the schedule rows in Schedule
         "commitments",
         "dlq-held",
         "workflow-canvas",
+        "tasks",
+        "mobile-shell",
+        "quick-capture",
+        "search",
+        "glossary",
+        "device-scopes",
+        "app-lock",
+        "perms",
+        "audit-export",
+        "backup-restore",
+        "offline-cache",
+        "conn-doctor",
+        "first-run-doctor",
+        "about",
       ]),
     );
-    expect(acts).not.toContain("tasks");
-    expect(acts).not.toContain("search");
   });
 
-  it("the schedule guide lines say what each row shows, and History no longer repeats Calendar", () => {
-    showSettingsGroup("schedules", allOpts());
-    const html = lastSheetHtml();
-    expect(html).toContain("<b>Schedule History</b> past runs and their results");
-    expect(html).toContain("<b>Schedule Calendar</b> next 7 days, overlaps &amp; snooze");
-  });
-});
-
-describe("System keeps four nested groups and About", () => {
-  it("System draws Connect, Check, Protect, Data and About, and none of their rows", () => {
-    showSettingsGroup("system", allOpts());
-    const acts = actsOf(lastSheetHtml());
-    expect(acts).toEqual(expect.arrayContaining(["connect", "check", "protect", "data", "about"]));
-    for (const row of [
-      "remote",
-      "push-alerts",
-      "conn-doctor",
-      "device-scopes",
-      "backup-restore",
-      "perms",
-    ]) {
-      expect(acts).not.toContain(row);
-    }
-  });
-
-  it("Connect draws remote access, paired PCs, push, mesh, wake and autostart", () => {
-    showSettingsGroup("connect", allOpts());
-    const acts = actsOf(lastSheetHtml());
-    expect(acts).toEqual(
-      expect.arrayContaining([
-        "remote",
-        "saved-hosts",
-        "scan-qr",
-        "push-alerts",
-        "mesh-status",
-        "wol",
-        "autostart",
-      ]),
-    );
-    expect(acts).not.toContain("conn-doctor");
-    expect(acts).not.toContain("perms");
-  });
-
-  it("Check draws the two doctors", () => {
-    showSettingsGroup("check", allOpts());
-    const acts = actsOf(lastSheetHtml());
-    expect(acts).toEqual(expect.arrayContaining(["conn-doctor", "first-run-doctor"]));
-    expect(acts).not.toContain("remote");
-  });
-
-  it("Protect draws device scopes, app lock, permissions and the audit log", () => {
-    showSettingsGroup("protect", allOpts());
-    const acts = actsOf(lastSheetHtml());
-    expect(acts).toEqual(
-      expect.arrayContaining(["device-scopes", "app-lock", "perms", "audit-export"]),
-    );
-    expect(acts).not.toContain("backup-restore");
-  });
-
-  it("Data draws backup and restore, and offline cache", () => {
-    showSettingsGroup("data", allOpts());
-    const acts = actsOf(lastSheetHtml());
-    expect(acts).toEqual(expect.arrayContaining(["backup-restore", "offline-cache"]));
-    expect(acts).not.toContain("device-scopes");
-  });
-
-  it("a nested group with nothing shown is not offered in its parent", () => {
+  it("omits empty sections cleanly", () => {
     const opts = {
       ...allOpts(),
-      onSavedHosts: undefined,
-      onScanQr: undefined,
-      onRemoteAccess: undefined,
+      onScheduleBuilder: undefined,
+      onScheduleCalendar: undefined,
+      onScheduleHistory: undefined,
+      onCommitments: undefined,
+      onDlqAndHeld: undefined,
+      onWorkflowCanvas: undefined,
     };
-    for (const k of [
-      "onConnectionDoctor",
-      "onFirstRunDoctor",
-      "onDeviceScopes",
-      "onAppLock",
-      "onPermissions",
-      "onAuditExport",
-      "onBackupRestore",
-      "onOfflineCache",
-      "onPushAlerts",
-      "onMeshStatus",
-      "onWakeOnLan",
-      "onStartWithWindows",
-    ]) {
-      (opts as Record<string, unknown>)[k] = undefined;
-    }
     showSettingsGroup("system", opts);
-    const acts = actsOf(lastSheetHtml());
-    expect(acts).not.toContain("connect");
-    expect(acts).not.toContain("check");
-    expect(acts).toContain("about");
+    expect(lastSheetHtml()).not.toContain(">Schedules<");
+    expect(lastSheetHtml()).toContain("about");
   });
 });

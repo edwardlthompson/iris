@@ -1,0 +1,40 @@
+{
+  "note": "Test vector made by packages/host/src/media-seal.ts. The private key is a test key only; it opens nothing real.",
+  "recipient": {
+    "privateKey": "4I8D6GL6WFlAPwAin7N+LbbfKI9mYmKkfZwmKzHy3E8=",
+    "publicKey": "BcfwQbVDZUrnYN76h14nHyNQS4UccDw5emjXpr25sWI=",
+    "kid": "9c602ef307c39066"
+  },
+  "envelope": {
+    "v": 1,
+    "alg": "x25519-hkdf-sha256/chacha20poly1305",
+    "id": "img-fixture-1",
+    "recipients": [
+      {
+        "kid": "9c602ef307c39066",
+        "epk": "Yo7/N53uahBpxHnzk87UbFWYnNE3WCgFyAkuxY/B5mM=",
+        "wn": "05jBPS5xvnf72BEx",
+        "wk": "f2+eRQl4BobOjhKPBV5pSp8m5DCy+PYpvL7Q0ruDNX6YkCksicET2YPEZH9IDJFz"
+      }
+    ],
+    "nonce": "EvNL4bfhrLAwLgPv",
+    "ct": "/BZkxlFvKRJnLXH0X4mnwupCfeZnt1tiPeC01GqP6IKREj7k2h+DFcMnj4nkjjCTMRdB3z2lLh7XSVgUWPwDYQWHbcbU0LxYP4JOZXKVOg09X2cMxgGC/G31N6fZTA8I7udA6fPIxpGmJs20nm9NU+ZnCTIvAviJp11xI3QySWfIhTk+EOe6IL+p7haGi9U553Js6D71keAcIKx/AtnFOI4KWlk2pzhlWHihyYxy2H/II70o4K3xarWhK0wsSfG6bNJzkOnMqsB7h61eXd5SRkWm8hAJeA4q4C7x3rfV/HqxCeOqOMs2aiVPe98hCZR4NxmUO6ukzQQSXnogtjcIScTXOYD28XsFsUWlJG6GFP/3cyZcEHpsp4Q70CnJccIK1IFfH7DC+OGRpPMT+iJCQ+6qtg4byuWlrDl+6zZZds1VkcR8RZEy3o3mpbEZ5hzGapQMHzA7Do3UFuOmPpbCT2eP"
+  },
+  "header": {
+    "id": "img-fixture-1",
+    "threadId": "t-fixture",
+    "engineId": "venice-test",
+    "model": null,
+    "seed": null,
+    "width": 8,
+    "height": 8,
+    "steps": null,
+    "seconds": 0,
+    "costUsd": 0,
+    "prompt": "a red fox at dawn",
+    "sentPrompt": "a red fox at dawn",
+    "contentMode": "unrestricted",
+    "createdAt": 1700000000000
+  },
+  "bytes": "AAMGCQwPEhUYGx4hJCcqLTAzNjk8P0JFSEtOUVRXWl1gY2ZpbG9ydXh7foGEh4qNkJOWmZyfoqWoq66xtLe6vQ=="
+}

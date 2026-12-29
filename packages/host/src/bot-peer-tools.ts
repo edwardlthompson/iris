@@ -48,7 +48,7 @@ export async function runBotToolCall(
     return runCreateDocument(args, { ownerId: ctx.ownerId, documents: ctx.documents });
   }
   if (name === "generate_image") {
-    return runGenerateImageTool(args, { ownerId: ctx.ownerId, documents: ctx.documents });
+    return runGenerateImageTool(args, { ownerId: ctx.ownerId });
   }
   if (name === "bot_configure_self") {
     const cur = ctx.listBots().find((b) => b.id === ctx.ownerId);

@@ -19,7 +19,17 @@ import {
 } from "./agent-stream.js";
 import { isFollowing, paintKeepingPlace } from "./follow-scroll.js";
 import { bindJumpUnread, createNewLineEl } from "./jump-unread.js";
-import { CATEGORIES, filterActive, filterPanelHtml, readFilter } from "./live-filter.js";
+import {
+  CATEGORIES,
+  DEFAULT_NOTIFY_CHANNELS,
+  filterActive,
+  filterPanelHtml,
+  notifyChannelPanelHtml,
+  readFilter,
+  readNotifyChannels,
+  serializeFilter,
+  serializeNotifyChannels,
+} from "./live-filter.js";
 import { createNarrator, speechPanelHtml, voicePickHtml } from "./live-speech.js";
 import {
   createSpeechQueue,
@@ -55,6 +65,30 @@ let filterOn = null;
 /** Whether the filter panel is open. Kept here, so the head redraws with the panel's state. */
 let filterOpen = false;
 const FILTER_KEY = "iris.liveFilter";
+export const NOTIFY_CHANNELS_KEY = "iris.notifyChannels";
+let notifyChannels = null;
+
+export function getNotifyChannels() {
+  if (!notifyChannels) {
+    try {
+      notifyChannels = readNotifyChannels(globalThis.localStorage?.getItem(NOTIFY_CHANNELS_KEY));
+    } catch {
+      notifyChannels = { ...DEFAULT_NOTIFY_CHANNELS };
+    }
+  }
+  return notifyChannels;
+}
+
+export function setNotifyChannel(key, on) {
+  const next = { ...getNotifyChannels(), [key]: Boolean(on) };
+  notifyChannels = next;
+  try {
+    globalThis.localStorage?.setItem(NOTIFY_CHANNELS_KEY, serializeNotifyChannels(next));
+  } catch {
+    /* ignore storage errors */
+  }
+  return next;
+}
 /** Read aloud is off until it is turned on on this device. Null until first read. */
 let ttsOn = null;
 const TTS_ON_KEY = "iris.liveTts";
@@ -263,7 +297,7 @@ function setCategories(el, keys) {
   filterOn = enabled;
   setStreamFilter(filterActive(enabled) ? enabled : null);
   try {
-    localStorage.setItem(FILTER_KEY, JSON.stringify(enabled));
+    localStorage.setItem(FILTER_KEY, serializeFilter(enabled));
   } catch {
     /* storage unavailable: the choice lasts until the page reloads */
   }
@@ -294,12 +328,15 @@ function panelHtml(enabled) {
     native: isAndroidSpeech(),
   });
   const pacing =
+    `<details class="leSection"><summary class="leSectionHead">Playback &amp; speech</summary>` +
     `<div class="leSpeech" role="group" aria-label="Stream pacing">` +
-    `<label class="leFilterRow"><input type="checkbox" data-le-smooth${smooth ? " checked" : ""}>` +
-    `<span class="leFilterName">Smooth stream</span></label>` +
+    `<label class="leFilterRow uxSwitchLabel"><span class="leFilterName">Smooth stream</span>` +
+    `<input type="checkbox" class="uxSwitchInput" role="switch" data-le-smooth${smooth ? " checked" : ""}>` +
+    `<span class="uxSwitchTrack" aria-hidden="true"></span></label>` +
     `<p class="leSpeechHint">Reveals thoughts and actions line by line. Turn off for instant output.</p>` +
-    `</div>`;
-  return `<div class="leFilter" id="leFilter" role="group" aria-label="Show in the Live view"${filterOpen ? "" : " hidden"}>${filterPanelHtml(enabled)}${pacing}${speech}</div>`;
+    `</div>${speech}</details>`;
+  const channels = notifyChannelPanelHtml(getNotifyChannels(), { open: false });
+  return `<div class="leFilter" id="leFilter" role="group" aria-label="Show in the Live view"${filterOpen ? "" : " hidden"}>${filterPanelHtml(enabled)}${channels}${pacing}</div>`;
 }
 
 function footHtml() {
@@ -449,6 +486,10 @@ export function renderLiveEditPane(el, data, opts = {}) {
   el.onchange = (ev) => {
     const t = ev.target;
     if (t.matches?.("[data-le-cat]")) setCategories(el, checkedCategories(el));
+    if (t.matches?.("[data-le-notify]")) {
+      const key = t.getAttribute("data-le-notify");
+      if (key) setNotifyChannel(key, t.checked);
+    }
     if (t.matches?.("[data-le-smooth]")) {
       setSmoothStreamOn(t.checked);
       renderLiveEditPane(el, null);

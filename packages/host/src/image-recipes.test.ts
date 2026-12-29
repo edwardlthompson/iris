@@ -1,9 +1,12 @@
+import { testMedia } from "./media-test-phone.js";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { FakeImageEngine } from "@iris/pool";
 import { createImageService } from "./image-service.js";
+
+const mediaTest = testMedia();
 
 const probe = async () => ({
   gpu: null,
@@ -17,7 +20,12 @@ const probe = async () => ({
 
 async function service(engines: FakeImageEngine[]) {
   const dir = await mkdtemp(path.join(tmpdir(), "iris-recipe-svc-"));
-  const svc = createImageService({ dir, discover: async () => engines, probe });
+  const svc = createImageService({
+    ...mediaTest.options,
+    dir,
+    discover: async () => engines,
+    probe,
+  });
   const sent: Array<Record<string, unknown>> = [];
   const send = (r: Record<string, unknown>) => void sent.push(r);
   return { svc, sent, send };

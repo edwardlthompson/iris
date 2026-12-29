@@ -212,7 +212,27 @@ export function applyAgentEvents(events, onApplied) {
         break;
       }
       case "note":
-        push({ kind: "note", text: String(ev.text || ""), at });
+        push({
+          kind: "note",
+          text: String(ev.text || ""),
+          ...(ev.tag ? { tag: String(ev.tag) } : {}),
+          at,
+        });
+        break;
+      case "error":
+        push({
+          kind: "error",
+          text: String(ev.text || ev.detail || ev.reason || "Error"),
+          at,
+        });
+        break;
+      case "proof_receipt":
+        push({
+          kind: "proof_receipt",
+          text: String(ev.summary || ev.text || "Verification receipt"),
+          ok: ev.ok !== false,
+          at,
+        });
         break;
       case "sent":
         push({

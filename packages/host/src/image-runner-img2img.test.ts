@@ -1,3 +1,4 @@
+import { testMedia } from "./media-test-phone.js";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -7,6 +8,8 @@ import { FakeImageEngine, createImageRegistry } from "@iris/pool";
 import { runImagePrompt, type ImageRunInput } from "./image-runner.js";
 import { ImageStore } from "./image-store.js";
 
+const mediaTest = testMedia();
+
 async function setup() {
   const dir = await mkdtemp(path.join(tmpdir(), "iris-i2i-"));
   const eng = new FakeImageEngine({ id: "i2i" });
@@ -14,7 +17,7 @@ async function setup() {
   registry.add(eng);
   const base: ImageRunInput = {
     registry,
-    store: new ImageStore(path.join(dir, "images")),
+    store: new ImageStore(path.join(dir, "images"), { recipients: mediaTest.recipients }),
     bench: new ImageBenchLog(dir),
     threadId: "t1",
     prompt: "a red fox in snow",
@@ -38,10 +41,11 @@ describe("runImagePrompt img2img", () => {
       ...base,
       op: "img2img",
       inputImageId: id,
+      inputBytes: new Uint8Array([1, 2, 3]),
       strength: 0.3,
     });
     expect(out.ok).toBe(true);
-    expect(eng.lastInput?.image).toBeInstanceOf(Uint8Array);
+    expect(eng.lastInput?.image).toEqual(new Uint8Array([1, 2, 3]));
     expect(eng.lastJob).toMatchObject({ op: "img2img", strength: 0.3, inputImageId: id });
   });
 

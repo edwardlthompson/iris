@@ -73,7 +73,13 @@ function checkNodeGraph(
         }
       }
     }
-    if ((cls === "SaveImage" || cls === "SaveAnimatedWEBP") && Array.isArray(inputs.images)) {
+    if (
+      (cls === "SaveImage" ||
+        cls === "PreviewImage" ||
+        cls === "SaveImageWebsocket" ||
+        cls === "SaveAnimatedWEBP") &&
+      Array.isArray(inputs.images)
+    ) {
       const src = graph[String(inputs.images[0])];
       if (src?.class_type && LATENT_PRODUCERS.has(src.class_type)) {
         issues.push({

@@ -28,9 +28,9 @@ export function bindAudioTab({ root, send }) {
             (e) =>
               `<span class="uxPill">${e.running ? "🟢" : e.installed ? "🟡" : "⚪"} ${esc(e.label || e.id)}${
                 !e.installed
-                  ? ` <button type="button" class="opt" data-voice-install="${esc(e.id)}" style="margin-left:4px;padding:1px 6px;font-size:11px">Install</button>`
+                  ? ` <button type="button" class="opt audioMiniBtn" data-voice-install="${esc(e.id)}">Install</button>`
                   : !e.running
-                    ? ` <button type="button" class="opt" data-voice-start="${esc(e.id)}" style="margin-left:4px;padding:1px 6px;font-size:11px">Start</button>`
+                    ? ` <button type="button" class="opt audioMiniBtn" data-voice-start="${esc(e.id)}">Start</button>`
                     : ""
               }</span>`,
           )
@@ -41,42 +41,42 @@ export function bindAudioTab({ root, send }) {
       ? clips
           .map(
             (c, i) =>
-              `<div style="border:1px solid var(--line,#3c3c3c);border-radius:10px;padding:10px;margin:8px 0;background:rgba(255,255,255,.03)">` +
-              `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">` +
+              `<div class="audioClip">` +
+              `<div class="audioClipHead">` +
               `<strong>${esc(c.mode.toUpperCase())} · ${esc(c.engine || "Iris Audio")}</strong>` +
               `<span class="hint">${esc(c.createdAt)}</span>` +
               `</div>` +
-              `<div class="hint" style="margin-bottom:6px">${esc(c.prompt)}</div>` +
+              `<div class="hint">${esc(c.prompt)}</div>` +
               (c.src
-                ? `<audio controls src="${esc(c.src)}" style="width:100%;height:36px"></audio>` +
-                  `<div style="margin-top:6px"><a class="opt" href="${esc(c.src)}" data-export-name="iris-audio-${i + 1}.wav" style="display:inline-block;text-decoration:none">⬇ Download WAV</a></div>`
+                ? `<audio controls src="${esc(c.src)}"></audio>` +
+                  `<a class="opt audioClipDl" href="${esc(c.src)}" data-export-name="iris-audio-${i + 1}.wav">⬇ Download WAV</a>`
                 : `<div class="hint">${esc(c.note || "Spec queued.")}</div>`) +
               `</div>`,
           )
           .join("")
-      : `<div class="hint" style="padding:12px 0">No audio generated yet. Pick Speech, Voice Clone, Music, or SFX above and tap Generate.</div>`;
+      : `<div class="hint feedEmpty">No audio generated yet. Pick Speech, Voice Clone, Music, or SFX above and tap Generate.</div>`;
 
     root.innerHTML =
-      `<div style="max-width:860px;margin:0 auto;padding:12px;display:grid;gap:12px">` +
-      `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">` +
-      `<h2 style="margin:0;font-size:18px">🎵 Generative Audio</h2>` +
+      `<div class="audioPane">` +
+      `<div class="audioHead">` +
+      `<h2 class="audioTitle">Generative Audio</h2>` +
       `<div class="uxPillWrap">${engineChips}</div>` +
       `</div>` +
-      `<div style="display:flex;gap:6px;flex-wrap:wrap">` +
-      `<button type="button" class="opt ${mode === "speech" ? "on" : ""}" data-audio-mode="speech">🗣 Speech (TTS)</button>` +
-      `<button type="button" class="opt ${mode === "voice_clone" ? "on" : ""}" data-audio-mode="voice_clone">🎙 Voice Clone</button>` +
-      `<button type="button" class="opt ${mode === "music" ? "on" : ""}" data-audio-mode="music">🎼 Music</button>` +
-      `<button type="button" class="opt ${mode === "sfx" ? "on" : ""}" data-audio-mode="sfx">🔊 Sound FX</button>` +
+      `<div class="uxSeg" role="radiogroup" aria-label="Audio mode">` +
+      `<button type="button" class="uxSegBtn ${mode === "speech" ? "on" : ""}" role="radio" aria-checked="${mode === "speech"}" data-audio-mode="speech">Speech</button>` +
+      `<button type="button" class="uxSegBtn ${mode === "voice_clone" ? "on" : ""}" role="radio" aria-checked="${mode === "voice_clone"}" data-audio-mode="voice_clone">Voice Clone</button>` +
+      `<button type="button" class="uxSegBtn ${mode === "music" ? "on" : ""}" role="radio" aria-checked="${mode === "music"}" data-audio-mode="music">Music</button>` +
+      `<button type="button" class="uxSegBtn ${mode === "sfx" ? "on" : ""}" role="radio" aria-checked="${mode === "sfx"}" data-audio-mode="sfx">Sound FX</button>` +
       `</div>` +
-      `<textarea id="audioPrompt" rows="3" placeholder="${esc(promptPlaceholder)}" style="width:100%;box-sizing:border-box;padding:10px;border-radius:10px;border:1px solid var(--line,#3c3c3c);background:var(--ctl,#1e1e1e);color:inherit"></textarea>` +
-      `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">` +
+      `<textarea id="audioPrompt" class="audioPrompt" rows="3" placeholder="${esc(promptPlaceholder)}"></textarea>` +
+      `<div class="audioControls">` +
       (mode === "speech" || mode === "voice_clone"
-        ? `<label style="display:flex;align-items:center;gap:6px">Voice <select id="audioVoice"><option value="af_heart">Heart (Warm Female)</option><option value="am_adam">Adam (Deep Male)</option><option value="af_bella">Bella (Clear)</option><option value="bf_emma">Emma (British)</option><option value="sapi">System Voice (SAPI)</option></select></label>`
-        : `<label style="display:flex;align-items:center;gap:6px">Duration <input id="audioDuration" type="number" min="2" max="30" value="6" style="width:64px" />s</label>`) +
+        ? `<label class="uxInlineLabel">Voice <select id="audioVoice"><option value="af_heart">Heart (Warm Female)</option><option value="am_adam">Adam (Deep Male)</option><option value="af_bella">Bella (Clear)</option><option value="bf_emma">Emma (British)</option><option value="sapi">System Voice (SAPI)</option></select></label>`
+        : `<label class="uxInlineLabel">Duration <input id="audioDuration" type="number" min="2" max="30" value="6" style="width:64px" />s</label>`) +
       (mode === "voice_clone"
         ? `<input id="audioRefVoice" placeholder="Reference voice WAV/MP3 path or URL" style="flex:1;min-width:180px" />`
         : "") +
-      `<button type="button" id="audioGenBtn" class="opt" style="margin-left:auto;background:var(--accent,#0e639c);color:#fff" ${busy ? "disabled" : ""}>${busy ? "Generating…" : "✨ Generate Audio"}</button>` +
+      `<button type="button" id="audioGenBtn" class="opt audioGenBtn" ${busy ? "disabled" : ""}>${busy ? "Generating…" : "Generate Audio"}</button>` +
       `</div>` +
       (statusText ? `<div class="uxNotice" role="status">${esc(statusText)}</div>` : "") +
       `<div>${clipRows}</div>` +

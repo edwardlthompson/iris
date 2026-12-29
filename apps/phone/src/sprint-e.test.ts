@@ -26,14 +26,16 @@ describe("Sprint E (Image generator)", () => {
     expect(html).toContain('id="stCfg"');
   });
 
-  it("E-046, E-057..E-071: gallery menu exposes fav, copySettings, compare, removeBg, exportSvg, metadata", () => {
+  it("E-046, E-057..E-071: gallery menu exposes fav, copySettings, compare and metadata; no export of a sealed picture", () => {
     const ids = GALLERY_MENU_ACTIONS.map((a) => a.id);
     expect(ids).toContain("fav");
     expect(ids).toContain("copySettings");
     expect(ids).toContain("compare");
-    expect(ids).toContain("removeBg");
-    expect(ids).toContain("exportSvg");
     expect(ids).toContain("metadata");
+    // Remove BG and Export SVG wrote the picture out in clear, and Save did too: a sealed picture is never written out.
+    expect(ids).not.toContain("removeBg");
+    expect(ids).not.toContain("exportSvg");
+    expect(ids).not.toContain("save");
   });
 
   it("E-026..E-028, E-050: prompt enhancer, typography routing, and creative upscale payload work", () => {

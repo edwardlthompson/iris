@@ -1,3 +1,4 @@
+import { testMedia } from "./media-test-phone.js";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -8,13 +9,15 @@ import { FakeImageEngine, createImageRegistry } from "@iris/pool";
 import { IMAGE_NOTICE_TEXT, runImagePrompt, type ImageRunInput } from "./image-runner.js";
 import { ImageStore } from "./image-store.js";
 
+const mediaTest = testMedia();
+
 async function setup(engines: FakeImageEngine[]) {
   const dir = await mkdtemp(path.join(tmpdir(), "iris-run-"));
   const registry = createImageRegistry();
   for (const e of engines) registry.add(e);
   const base: ImageRunInput = {
     registry,
-    store: new ImageStore(path.join(dir, "images")),
+    store: new ImageStore(path.join(dir, "images"), { recipients: mediaTest.recipients }),
     bench: new ImageBenchLog(dir),
     threadId: "t1",
     prompt: "a red fox in snow",
@@ -37,7 +40,7 @@ describe("runImagePrompt", () => {
     if (!out.ok) return;
     expect(steps.length).toBeGreaterThan(0);
     expect(out.receipts[0]?.engineId).toBe("fake");
-    expect(await base.store.read(out.receipts[0]!.id)).toMatchObject({ ok: true });
+    expect(await base.store.readSealed(out.receipts[0]!.id)).toMatchObject({ ok: true });
     expect(await base.bench.read()).toHaveLength(1);
   });
 
@@ -249,11 +252,12 @@ describe("runImagePrompt", () => {
       ...base,
       op: "upscale",
       inputImageId: id,
+      inputBytes: new Uint8Array([1, 2, 3]),
       scale: 2,
       prompt: "upscale",
     });
     expect(out.ok).toBe(true);
-    expect(eng.lastInput?.image).toBeInstanceOf(Uint8Array);
+    expect(eng.lastInput?.image).toEqual(new Uint8Array([1, 2, 3]));
     expect(eng.runs).toBe(2);
   });
 

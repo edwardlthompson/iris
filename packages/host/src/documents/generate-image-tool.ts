@@ -1,30 +1,17 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { BotAttachment } from "../bot-threads.js";
 import { createImageService, defaultCloudImageEngines } from "../image-service.js";
 import { detectTypographyRoute } from "../image-studio-pro.js";
-import { documentFilename, newDocumentId, saveDocumentFile, type ImageKind } from "./store.js";
-
-const IMAGE_MIME: Record<ImageKind, string> = {
-  png: "image/png",
-  jpg: "image/jpeg",
-  webp: "image/webp",
-};
-
-function imageKindFromBase64(b64: string): ImageKind {
-  if (b64.startsWith("UklGR")) return "webp";
-  if (b64.startsWith("/9j/")) return "jpg";
-  return "png";
-}
 
 export type GenerateImageDeps = {
+  /** Makes one picture and keeps it sealed. Resolves to its id, never to its bytes. */
   generate?: (opts: {
     threadId: string;
     prompt: string;
     width?: number;
     height?: number;
     preferEngine?: string;
-  }) => Promise<{ ok: true; base64: string } | { ok: false; reason: string }>;
+  }) => Promise<{ ok: true; id: string } | { ok: false; reason: string }>;
 };
 
 let sharedImageSvc: ReturnType<typeof createImageService> | null = null;
@@ -50,7 +37,7 @@ async function defaultGenerate(opts: {
   width?: number;
   height?: number;
   preferEngine?: string;
-}): Promise<{ ok: true; base64: string } | { ok: false; reason: string }> {
+}): Promise<{ ok: true; id: string } | { ok: false; reason: string }> {
   const svc = getOrCreateImageService();
   const replies: Array<Record<string, unknown>> = [];
   await svc.handle(
@@ -71,17 +58,17 @@ async function defaultGenerate(opts: {
     { receipts?: Array<{ id: string }> } | undefined;
   const id = done?.receipts?.[0]?.id;
   if (!id) return { ok: false, reason: "No image receipt was returned." };
-  replies.length = 0;
-  await svc.handle({ type: "image_get", id }, (r) => replies.push(r));
-  const data = replies.find((r) => r.type === "image_data") as { base64?: string } | undefined;
-  if (!data?.base64) return { ok: false, reason: "Could not read generated image bytes." };
-  return { ok: true, base64: data.base64 };
+  return { ok: true, id };
 }
 
-/** The generate_image bot tool: generates an image and attaches it to the reply for inline display. */
+/**
+ * The generate_image bot tool. It makes a picture and keeps it sealed to the user's paired devices. The agent is told
+ * the picture's id and nothing else: its bytes are never returned, never attached to the reply, and never saved as a
+ * document. Only the user opens it, on their own phone.
+ */
 export async function runGenerateImageTool(
   args: Record<string, unknown>,
-  ctx: { ownerId: string; documents: BotAttachment[] },
+  ctx: { ownerId: string },
   deps: GenerateImageDeps = {},
 ): Promise<string> {
   const prompt = String(args.prompt ?? "").trim();
@@ -104,19 +91,8 @@ export async function runGenerateImageTool(
     ...(preferEngine ? { preferEngine } : {}),
   });
   if (!gen.ok) return `Could not generate image: ${gen.reason}`;
-  const kind = imageKindFromBase64(gen.base64);
-  const bytes = Buffer.from(gen.base64, "base64");
-  const id = newDocumentId();
-  const requestedName = typeof args.filename === "string" ? args.filename.trim() : undefined;
-  const filename = documentFilename(prompt, kind, requestedName);
-  saveDocumentFile(ctx.ownerId, id, kind, bytes);
-  const attachment: BotAttachment = {
-    id,
-    filename,
-    mime: IMAGE_MIME[kind],
-    bytes: bytes.length,
-  };
-  ctx.documents.push(attachment);
-  const kb = Math.max(1, Math.round(bytes.length / 1024));
-  return `Generated image ${filename} (${kb} KB). It is attached and displayed inline for the user.`;
+  return (
+    `Made a picture (${gen.id}). It is kept sealed to the user's paired devices: it is not attached to this reply, ` +
+    "not shown to you, and not saved to any gallery. The user opens it on their own phone."
+  );
 }

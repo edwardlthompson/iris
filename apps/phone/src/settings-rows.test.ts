@@ -68,7 +68,9 @@ describe("settings rows read at a glance", () => {
   });
 
   it("marks each row so the settings layout does not reach the other sheets", () => {
-    expect(settings).toMatch(/class="opt setRow"/);
+    expect(settings).toMatch(/menuRowHtml\(/);
+    const prim = readFileSync(join(www, "ui-primitives.js"), "utf8");
+    expect(prim).toMatch(/opt setRow uxMenuRow/);
   });
 
   it("keeps each row a 44 px touch target", () => {

@@ -12,7 +12,22 @@ export type FeedPage = {
   items: FeedEvent[];
   nextCursor: string | null;
   total: number;
+  unreadCount?: number;
 };
+
+/** Count feed items strictly newer than `lastReadAt`. */
+export function unreadFeedCount(
+  lastReadAt = 0,
+  opts: { events?: readonly FeedEvent[] | undefined; dir?: string | undefined } = {},
+): number {
+  const floor = Math.max(0, Math.trunc(Number(lastReadAt) || 0));
+  const all = opts.events ?? readFeedEvents(opts.dir);
+  let count = 0;
+  for (const ev of all) {
+    if (Number.isFinite(ev.ts) && ev.ts > floor) count += 1;
+  }
+  return count;
+}
 
 function encodeCursor(ev: FeedEvent): string {
   return `${ev.ts}:${ev.seq}`;

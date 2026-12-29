@@ -224,6 +224,11 @@ describe("Section D — Platform, Security, Portability & Self-Hosted Gateway", 
   it("D-024: exports and restores AES-256-GCM passphrase backups excluding master keys", () => {
     writeFileSync(join(tmpHome, "bots.json"), JSON.stringify([{ id: "b1" }]), "utf8");
     writeFileSync(join(tmpHome, "master.key"), "RAW_MASTER_KEY_DO_NOT_EXPORT", "utf8");
+    writeFileSync(
+      join(tmpHome, "unrestricted.key"),
+      "RAW_LEGACY_PICTURE_KEY_DO_NOT_EXPORT",
+      "utf8",
+    );
     const archive = createEncryptedBackup({
       irisHome: tmpHome,
       passphrase: "correct-horse-battery",
@@ -238,6 +243,7 @@ describe("Section D — Platform, Security, Portability & Self-Hosted Gateway", 
       expect(ok.ok).toBe(true);
       expect(existsSync(join(target, "bots.json"))).toBe(true);
       expect(existsSync(join(target, "master.key"))).toBe(false);
+      expect(existsSync(join(target, "unrestricted.key"))).toBe(false);
     } finally {
       rmSync(target, { recursive: true, force: true });
     }

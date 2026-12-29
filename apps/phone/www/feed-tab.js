@@ -35,22 +35,61 @@ export function isRowMuted(ev, mute) {
   );
 }
 
-export function feedTabHtml({ items = [], nextCursor = null, mute = { actors: [], kinds: [] }, showMuted = false } = {}) {
+export function feedTabHtml({
+  items = [],
+  nextCursor = null,
+  mute = { actors: [], kinds: [] },
+  showMuted = false,
+  kindFilter = "all",
+  lastReadAt = 0,
+} = {}) {
   const sorted = [...items].sort((a, b) => (b.ts || 0) - (a.ts || 0) || (b.seq || 0) - (a.seq || 0));
-  const rows = sorted
-    .filter((ev) => showMuted || !isRowMuted(ev, mute))
-    .map((ev) => renderFeedRowHtml(ev, { muted: isRowMuted(ev, mute) }))
+  const filters = [
+    ["all", "All"],
+    ["code", "Code"],
+    ["bot", "Bots"],
+    ["routine", "Routines"],
+    ["approval", "Approvals"],
+    ["media", "Media"],
+  ];
+  const filterBar =
+    `<div class="feedFilters" role="tablist" aria-label="Filter feed by kind">` +
+    filters
+      .map(
+        ([f, lbl]) =>
+          `<button type="button" class="uxFilterPill${kindFilter === f ? " on" : ""}" data-feed-filter="${f}" role="tab" aria-selected="${kindFilter === f}">${lbl}</button>`,
+      )
+      .join("") +
+    `</div>`;
+  const visible = sorted.filter((ev) => {
+    if (!showMuted && isRowMuted(ev, mute)) return false;
+    if (kindFilter !== "all" && !String(ev?.kind || "").toLowerCase().startsWith(kindFilter)) return false;
+    return true;
+  });
+  let placedDivider = false;
+  const rows = visible
+    .map((ev) => {
+      let divider = "";
+      if (!placedDivider && lastReadAt > 0 && Number(ev.ts) <= lastReadAt && visible.some((x) => Number(x.ts) > lastReadAt)) {
+        placedDivider = true;
+        divider = `<div class="feedDivider" role="separator">Earlier activity</div>`;
+      }
+      return divider + renderFeedRowHtml(ev, { muted: isRowMuted(ev, mute) });
+    })
     .join("");
-  const empty = `<p class="hint" style="padding:16px">No activity yet. Completed code, bot, routine, media, and approval events appear here.</p>`;
+  const empty = `<p class="hint feedEmpty">No activity yet. Completed code, bot, routine, media, and approval events appear here.</p>`;
   const more = nextCursor
-    ? `<button type="button" class="opt" data-feed-more="${String(nextCursor).replace(/"/g, "&quot;")}" style="margin:12px">Load older</button>`
+    ? `<button type="button" class="opt feedMore" data-feed-more="${String(nextCursor).replace(/"/g, "&quot;")}">Load older</button>`
     : "";
   return (
-    `<div class="feedPane" style="max-width:100%;overflow-x:hidden;box-sizing:border-box">` +
-    `<div class="feedHead" style="display:flex;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--border,#2a3140)">` +
-    `<h3 style="margin:0;font-size:15px">Feed</h3>` +
-    `<label style="margin-left:auto;font-size:12px"><input type="checkbox" data-feed-show-muted${showMuted ? " checked" : ""}> Show muted</label>` +
+    `<div class="feedPane">` +
+    `<div class="feedHead">` +
+    `<h3 class="feedTitle">Feed</h3>` +
+    `<label class="uxSwitchLabel feedMuteToggle"><span class="hint">Show muted</span>` +
+    `<input type="checkbox" class="uxSwitchInput" role="switch" data-feed-show-muted${showMuted ? " checked" : ""}>` +
+    `<span class="uxSwitchTrack" aria-hidden="true"></span></label>` +
     `</div>` +
+    filterBar +
     `<div class="feedList" role="feed" aria-label="Activity feed">${rows || empty}</div>` +
     more +
     `</div>`
@@ -61,13 +100,21 @@ export function bindFeedTab({ root, send, storage = globalThis.localStorage }) {
   let items = [];
   let nextCursor = null;
   let showMuted = false;
+  let kindFilter = "all";
+  let lastReadAt = 0;
   let mute = loadFeedMute(storage);
 
   const paint = () => {
-    root.innerHTML = feedTabHtml({ items, nextCursor, mute, showMuted });
+    root.innerHTML = feedTabHtml({ items, nextCursor, mute, showMuted, kindFilter, lastReadAt });
   };
 
   root.addEventListener("click", (ev) => {
+    const fBtn = ev.target.closest?.("[data-feed-filter]");
+    if (fBtn) {
+      kindFilter = fBtn.getAttribute("data-feed-filter") || "all";
+      paint();
+      return;
+    }
     const moreBtn = ev.target.closest?.("[data-feed-more]");
     if (moreBtn) {
       send?.({ type: "feed_page", cursor: moreBtn.getAttribute("data-feed-more") });
@@ -98,7 +145,8 @@ export function bindFeedTab({ root, send, storage = globalThis.localStorage }) {
   });
 
   return {
-    open() {
+    open(seenAt = 0) {
+      lastReadAt = Math.max(0, Number(seenAt) || 0);
       send?.({ type: "feed_page" });
       paint();
     },

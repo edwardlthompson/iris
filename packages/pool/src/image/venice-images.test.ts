@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createVeniceImagesEngine } from "./venice-images.js";
 
 describe("createVeniceImagesEngine", () => {
-  it("sends safe_mode false on every job, so Venice never blurs an image", async () => {
+  it("sends safe_mode false for Unrestricted pictures and leaves the provider's blur on for Safe ones", async () => {
     const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
     const fetchStub = async (url: string, init?: RequestInit) => {
       if (init?.body) calls.push({ url, body: JSON.parse(String(init.body)) });
@@ -36,8 +36,40 @@ describe("createVeniceImagesEngine", () => {
     );
 
     expect(calls[0]?.url).toBe("https://api.venice.ai/api/v1/image/generate");
+    // Unrestricted: Venice does not blur. Safe: the censored model keeps its own blur, so the model does the censoring.
     expect(calls[0]?.body.safe_mode).toBe(false);
-    expect(calls[1]?.body.safe_mode).toBe(false);
+    expect(calls[1]?.body.safe_mode).toBe(true);
+  });
+
+  it("a Safe picture that Venice's own filter blurs is that model's final answer, not a technical failure", async () => {
+    const fetchStub = async () =>
+      new Response(JSON.stringify({ images: ["QUJD"] }), {
+        status: 200,
+        headers: { "x-venice-is-blurred": "true" },
+      });
+    const eng = createVeniceImagesEngine({
+      id: "venice-gpt-image-2",
+      model: "gpt-image-2",
+      pricePerImageUsd: 0.27,
+      resolveKey: async () => "vk-test",
+      fetch: fetchStub,
+    });
+    const err = await eng
+      .run(
+        {
+          prompt: "test",
+          width: 1024,
+          height: 1024,
+          count: 1,
+          op: "generate",
+          contentMode: "safe",
+        },
+        () => {},
+        new AbortController().signal,
+      )
+      .catch((e: unknown) => e);
+    expect(err).toMatchObject({ name: "ImageRefusal", refusal: true });
+    expect(String((err as Error).message)).toMatch(/its own filter blurred/);
   });
 
   it("treats Venice's content-violation flag as the model's refusal, with the model's own words", async () => {

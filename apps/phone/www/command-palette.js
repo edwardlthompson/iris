@@ -1,11 +1,59 @@
-/** Ctrl+K Command Palette + rich audio chime profiles. */
+/** Ctrl+K Command Palette (Settings-style emoji submenus + instant search) & audio chime profiles. */
 import { closeSheet, openSheet } from "./shell.js";
-import { closeButtonHtml } from "./close-button.js";
+import { menuRowHtml, sheetHeadHtml } from "./ui-primitives.js";
 
-const esc = (s) =>
-  String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const GROUP_ICONS = {
+  "Execution & Performance": ["⚡", "Models, modes, arena & defaults"],
+  "Sessions & Recovery": ["🗂️", "Checkpoints, resume, subagents & search"],
+  "Workspace & Sharing": ["🛠️", "Shell, worktrees, loops, vim & voice"],
+  "Diagnostics & Evals": ["📊", "Traces, regressions & statusline"],
+};
+
+const CMD_ICONS = {
+  "Planner / Executor models": "🧠",
+  "Custom Modes": "🎭",
+  "Multi-Model Arena": "⚔️",
+  "Reset Coding Tools to Defaults": "♻️",
+  "Step Checkpoints": "⏪",
+  "Resume Interrupted Run": "▶️",
+  "Team Task Board": "📋",
+  "Subagent Threads": "🤖",
+  "Goal Runs": "🎯",
+  "Search All Threads": "🔍",
+  "Side question (no interrupt)": "💬",
+  "Shell History": "🖥️",
+  "Git Worktrees": "🌳",
+  "Workspace Packages": "📦",
+  "Active Loops": "🔁",
+  "Toggle Vim input mode": "⌨️",
+  "Share live read-only link": "🔗",
+  "Voice Coding Mode": "🎙️",
+  "Execution Traces (OTel)": "📈",
+  "Eval Regressions": "🧪",
+  Statusline: "📌",
+};
+
+const iconForCmd = (label) => {
+  if (CMD_ICONS[label]) return CMD_ICONS[label];
+  if (/keep-going|keep going/i.test(label)) return "🏃";
+  if (/fast mode/i.test(label)) return "⚡";
+  if (/auto-commit/i.test(label)) return "💾";
+  return "🔧";
+};
 
 export function openCommandPalette(commands = []) {
+  let activeGroup = null;
+  const groups = [];
+  const byGroup = new Map();
+  for (const c of commands) {
+    const g = c.group || "Other";
+    if (!byGroup.has(g)) {
+      byGroup.set(g, []);
+      groups.push(g);
+    }
+    byGroup.get(g).push(c);
+  }
+
   const filterVisible = (q) => {
     const needle = String(q || "").trim().toLowerCase();
     return commands.filter(
@@ -16,54 +64,93 @@ export function openCommandPalette(commands = []) {
         (c.group && c.group.toLowerCase().includes(needle)),
     );
   };
-  const render = (q) => {
-    const visible = filterVisible(q);
-    let lastGroup = "";
-    return visible
-      .map((c, i) => {
-        const grp = c.group || "";
-        const header =
-          grp && grp !== lastGroup
-            ? `<div class="hint" style="margin:10px 0 4px;font-weight:600;text-transform:uppercase;font-size:11px;letter-spacing:.04em">${esc(grp)}</div>`
-            : "";
-        lastGroup = grp;
-        const desc = c.desc ? `<span class="hint" style="display:block;margin-top:2px;font-size:11px;white-space:normal">${esc(c.desc)}</span>` : "";
-        return (
-          header +
-          `<button type="button" class="opt" data-cmd-idx="${i}" style="flex-direction:column;align-items:flex-start;text-align:left"><span class="lbl">${esc(c.label)}</span>${desc}</button>`
-        );
+
+  const renderRows = (list) =>
+    list
+      .map((c, i) =>
+        menuRowHtml({
+          icon: iconForCmd(c.label),
+          label: c.label,
+          hint: c.desc || "",
+          attrs: `data-cmd-idx="${i}"`,
+          chevron: true,
+        }),
+      )
+      .join("");
+
+  const renderBody = (q) => {
+    const needle = String(q || "").trim();
+    if (needle) return { html: renderRows(filterVisible(needle)), list: filterVisible(needle), mode: "search" };
+    if (activeGroup && byGroup.has(activeGroup)) {
+      const items = byGroup.get(activeGroup);
+      return { html: renderRows(items), list: items, mode: "group" };
+    }
+    const html = groups
+      .map((g) => {
+        const items = byGroup.get(g) || [];
+        const [icon, fallbackHint] = GROUP_ICONS[g] || ["🔧", "Commands"];
+        return menuRowHtml({
+          icon,
+          label: g,
+          hint: `${items.length} ${items.length === 1 ? "command" : "commands"} · ${fallbackHint}`,
+          attrs: `data-cmd-group="${g.replace(/"/g, "&quot;")}"`,
+          chevron: true,
+        });
       })
       .join("");
+    return { html, list: [], mode: "root" };
   };
-  openSheet(
-    `<h3>Coding Tools</h3>` +
-      `<input id="cmdPalIn" class="uxInput" placeholder="Filter tools &amp; settings (Ctrl+K)…" aria-label="Coding Tools filter">` +
-      // Not class setGuide: css/remote-a.css hides .setGuide inside #sheet, which would hide every option.
-      `<div id="cmdPalList" style="margin-top:8px">${render("")}</div>` +
-      closeButtonHtml(),
-  );
-  // openSheet fills #sheet and returns nothing, so the palette reads its own sheet back from the DOM.
-  const body = document.getElementById("sheet");
-  if (!body) return;
-  const input = body.querySelector("#cmdPalIn");
-  const list = body.querySelector("#cmdPalList");
-  const bind = () => {
-    const visible = filterVisible(input?.value || "");
-    list?.querySelectorAll("[data-cmd-idx]").forEach((b) =>
-      b.addEventListener("click", () => {
-        const idx = Number(b.getAttribute("data-cmd-idx"));
-        closeSheet();
-        visible[idx]?.run?.();
-      }),
+
+  const paint = (query = "", { fromRoot = false } = {}) => {
+    const inGroup = Boolean(activeGroup && !query.trim());
+    const title = inGroup ? activeGroup : "Commands";
+    const sub = inGroup ? "Tap ← to see all groups" : "Browse by group or type to filter";
+    const { html, list } = renderBody(query);
+    const levelKey = inGroup ? `cmd-palette:${activeGroup}` : "cmd-palette";
+    const redraw = inGroup
+      ? () => paint("", { fromRoot: false })
+      : () => {
+          activeGroup = null;
+          paint("", { fromRoot: true });
+        };
+    openSheet(
+      sheetHeadHtml({ title, back: inGroup, subtitle: sub }) +
+        `<input id="cmdPalIn" class="uxInput" value="${query.replace(/"/g, "&quot;")}" placeholder="Filter commands (Ctrl+K)…" aria-label="Commands filter">` +
+        // Not class setGuide: css/remote-a.css hides .setGuide inside #sheet, which would hide every option.
+        `<div id="cmdPalList" class="uxPalList">${html}</div>`,
+      { key: levelKey, redraw },
     );
+    const body = document.getElementById("sheet");
+    if (!body) return;
+    // Clear any stale onclick left by a previous sheet (e.g. Settings).
+    body.onclick = null;
+    const input = body.querySelector("#cmdPalIn");
+    const listEl = body.querySelector("#cmdPalList");
+    const bindItems = (shown) => {
+      listEl?.querySelectorAll("[data-cmd-group]")?.forEach((b) =>
+        b.addEventListener("click", () => {
+          activeGroup = b.getAttribute("data-cmd-group");
+          paint("");
+        }),
+      );
+      listEl?.querySelectorAll("[data-cmd-idx]")?.forEach((b) =>
+        b.addEventListener("click", () => {
+          const idx = Number(b.getAttribute("data-cmd-idx"));
+          closeSheet();
+          shown[idx]?.run?.();
+        }),
+      );
+    };
+    bindItems(list);
+    if (!fromRoot) input?.focus();
+    input?.addEventListener("input", () => {
+      const next = renderBody(input.value);
+      if (listEl) listEl.innerHTML = next.html;
+      bindItems(next.list);
+    });
   };
-  bind();
-  input?.focus();
-  input?.addEventListener("input", () => {
-    if (list) list.innerHTML = render(input.value);
-    bind();
-  });
-  body.querySelector("[data-close]")?.addEventListener("click", closeSheet);
+
+  paint("");
 }
 
 /** Play a subtle WebAudio chime profile when a background turn finishes. */

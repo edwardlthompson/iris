@@ -22,8 +22,9 @@ export type VeniceImagesOptions = {
 };
 
 /**
- * Venice's native /image/generate. Iris never asks Venice to blur a picture (safe_mode is always false): each model
- * decides what it makes, and a refusal comes back as an ImageRefusal carrying the model's own words.
+ * Venice's native /image/generate. An Unrestricted picture is sent with safe_mode false, so Venice does not blur it. A Safe
+ * picture keeps Venice's own blur on (safe_mode true): the censored model does the censoring, and Iris adds none on top.
+ * A refusal or a blur comes back as an ImageRefusal carrying the model's own words.
  */
 export function createVeniceImagesEngine(opts: VeniceImagesOptions): ImageEngine {
   const f = opts.fetch ?? fetch;
@@ -77,8 +78,8 @@ export function createVeniceImagesEngine(opts: VeniceImagesOptions): ImageEngine
           prompt: job.prompt,
           width: job.width,
           height: job.height,
-          // Never blurred. Iris filters nothing; the model's own safety answer is the one that comes back.
-          safe_mode: false,
+          // Unrestricted: never blurred. Safe: the provider's own blur stays on, so the model does the censoring.
+          safe_mode: job.contentMode !== "unrestricted",
           hide_watermark: true,
           ...(job.steps ? { steps: job.steps } : {}),
           ...(job.seed !== undefined ? { seed: job.seed } : {}),

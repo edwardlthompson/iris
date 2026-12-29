@@ -2043,7 +2043,7 @@ export async function runPoolTurn(
       });
       result = await runGenerateImageTool(
         { ...args, prompt: enhancedPrompt },
-        { ownerId: opts?.chatKey || "code-chat", documents: opts?.botTools?.documents ?? [] },
+        { ownerId: opts?.chatKey || "code-chat" },
       );
       steps.push(`generate_image: ${rawPrompt.slice(0, 60)}`);
     } else if (name === "notebook_edit") {

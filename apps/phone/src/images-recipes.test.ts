@@ -44,13 +44,14 @@ describe("image error per-id handling", () => {
     expect(tab).toMatch(/failed\.set\(msg\.id, msg\.reason/);
   });
 
-  it("clears the failed entry on retry click and re-sends image_get", () => {
+  it("clears the failed entry on a tap, and asks the host for the sealed picture to open it", () => {
     expect(tab).toMatch(/failed\.delete\(r\.id\)/);
-    expect(tab).toMatch(/send\(\{ type: "image_get", id: r\.id \}\)/);
+    expect(tab).toMatch(/revealPicture\(r\.id\)/);
+    expect(tab).toMatch(/send\(\{ type: "image_get", id \}\)/);
   });
 
-  it("shows the failure reason text instead of 'Load image' when the failed map has an entry", () => {
-    expect(tab).toMatch(/failReason \? esc\(failReason\) : "Load image"/);
+  it("shows the failure reason text, or a blurred 'Tap to reveal' card, never a loaded picture", () => {
+    expect(tab).toMatch(/failReason \? esc\(failReason\) : "Tap to reveal"/);
   });
 
   it("does not set busy=false for per-image errors (only for generation errors without id)", () => {

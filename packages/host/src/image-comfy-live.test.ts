@@ -1,3 +1,4 @@
+import { testMedia } from "./media-test-phone.js";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -10,6 +11,8 @@ import { createImageService } from "./image-service.js";
  * only when IRIS_LIVE_COMFY=1, because it needs the server running and the model files on disk. Pictures are written
  * to IRIS_LIVE_OUT, or to a folder in the temp directory when that is not set.
  */
+const mediaTest = testMedia();
+
 const outDir = process.env.IRIS_LIVE_OUT ?? path.join(tmpdir(), "iris-live-images");
 const PROMPT = "a lighthouse on a rocky coast at dawn, oil painting";
 const PNG_SIGNATURE = "89504e470d0a1a0a";
@@ -18,7 +21,7 @@ describe.runIf(process.env.IRIS_LIVE_COMFY === "1")("ComfyUI live test images", 
   for (const model of FREE_IMAGE_MODELS.filter((m) => m.id === "sd15" || m.id === "sdxl-turbo")) {
     it(`makes a test image with ${model.label}`, async () => {
       const dir = await mkdtemp(path.join(tmpdir(), "iris-live-"));
-      const svc = createImageService({ dir });
+      const svc = createImageService({ ...mediaTest.options, dir });
       const sent: Array<Record<string, unknown>> = [];
       const send = (reply: Record<string, unknown>) => void sent.push(reply);
 

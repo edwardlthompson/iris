@@ -1,3 +1,4 @@
+import { testMedia } from "./media-test-phone.js";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -7,13 +8,15 @@ import { FakeImageEngine, createImageRegistry } from "@iris/pool";
 import { runImagePrompt, type ImageRunInput } from "./image-runner.js";
 import { ImageStore } from "./image-store.js";
 
+const mediaTest = testMedia();
+
 async function setup(engines: FakeImageEngine[]): Promise<ImageRunInput> {
   const dir = await mkdtemp(path.join(tmpdir(), "iris-style-"));
   const registry = createImageRegistry();
   for (const e of engines) registry.add(e);
   return {
     registry,
-    store: new ImageStore(path.join(dir, "images")),
+    store: new ImageStore(path.join(dir, "images"), { recipients: mediaTest.recipients }),
     bench: new ImageBenchLog(dir),
     threadId: "t1",
     prompt: "a red fox in snow",
@@ -36,9 +39,15 @@ describe("runImagePrompt style reference", () => {
     expect(first.ok).toBe(true);
     if (!first.ok) return;
     const id = first.receipts[0]!.id;
-    const out = await runImagePrompt({ ...base, op: "style", inputImageId: id, strength: 0.3 });
+    const out = await runImagePrompt({
+      ...base,
+      op: "style",
+      inputImageId: id,
+      inputBytes: new Uint8Array([1, 2, 3]),
+      strength: 0.3,
+    });
     expect(out.ok).toBe(true);
-    expect(eng.lastInput?.image).toBeInstanceOf(Uint8Array);
+    expect(eng.lastInput?.image).toEqual(new Uint8Array([1, 2, 3]));
     expect(eng.lastJob).toMatchObject({ op: "style", inputImageId: id });
     expect(eng.lastJob?.strength).toBeUndefined();
   });
@@ -55,7 +64,12 @@ describe("runImagePrompt style reference", () => {
     const first = await runImagePrompt({ ...base });
     if (!first.ok) throw new Error("the engine without style should still generate");
     const id = first.receipts[0]!.id;
-    const out = await runImagePrompt({ ...base, op: "style", inputImageId: id });
+    const out = await runImagePrompt({
+      ...base,
+      op: "style",
+      inputImageId: id,
+      inputBytes: new Uint8Array([1, 2, 3]),
+    });
     expect(out).toMatchObject({ ok: false, kind: "no-engine" });
     expect(plain.runs).toBe(1);
   });

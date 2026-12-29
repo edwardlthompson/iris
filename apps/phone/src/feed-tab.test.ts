@@ -25,8 +25,7 @@ describe("feed-tab & feed-row (S87-16)", () => {
     });
     expect(html).toContain("scout");
     expect(html).toContain("[bot]");
-    expect(html).toContain("content-visibility:auto");
-    expect(html).toContain("overflow-wrap:anywhere");
+    expect(html).toContain('class="feedRow"');
     expect(html).toContain('data-feed-act="mute-actor"');
   });
 

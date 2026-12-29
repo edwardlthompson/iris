@@ -41,7 +41,7 @@ function endSession() {
  * Starts listening. onPartial gets the words so far, onFinal the last words when the user stops,
  * onError a short message when dictation cannot run.
  */
-export async function startDictation({ onPartial, onFinal, onError }) {
+export async function startDictation({ onPartial, onFinal, onError, onLevel = null }) {
   if (session || starting) return;
   const plugin = nativePlugin();
   if (plugin) {
@@ -54,7 +54,18 @@ export async function startDictation({ onPartial, onFinal, onError }) {
         return;
       }
       const handle = await plugin.addListener("speechPartial", (d) => onPartial(String(d?.text || "")));
-      session = { handle, stop: () => plugin.stopListening().catch(() => {}) };
+      const lvlHandle = onLevel
+        ? await plugin.addListener("speechLevel", (d) => onLevel(d)).catch(() => null)
+        : null;
+      session = {
+        handle: {
+          remove: () => {
+            handle?.remove?.();
+            lvlHandle?.remove?.();
+          },
+        },
+        stop: () => plugin.stopListening().catch(() => {}),
+      };
     } finally {
       starting = false;
     }

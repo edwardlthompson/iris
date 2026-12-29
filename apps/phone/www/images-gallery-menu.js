@@ -1,6 +1,9 @@
 /** Quick actions on a right-clicked or long-pressed gallery image. */
+/**
+ * Pictures are sealed to the user's phone and are never written out: there is no Save, no bulk download, and no export
+ * of a picture to a file, the device gallery included.
+ */
 export const GALLERY_MENU_ACTIONS = [
-  { id: "save", label: "Save…" },
   { id: "fav", label: "⭐ Favourite" },
   { id: "prompt", label: "Edit prompt" },
   { id: "copySettings", label: "📋 Copy settings" },
@@ -10,8 +13,6 @@ export const GALLERY_MENU_ACTIONS = [
   { id: "reference", label: "Use as reference" },
   { id: "upscale", label: "Upscale ×2" },
   { id: "upscale4", label: "Upscale ×4" },
-  { id: "removeBg", label: "✂ Remove BG" },
-  { id: "exportSvg", label: "📐 Export SVG" },
   { id: "metadata", label: "ℹ Metadata" },
   { id: "delete", label: "Delete" },
 ];
@@ -94,14 +95,6 @@ export function filterReceipts(receipts, query) {
   );
 }
 
-/**
- * The selected rows, in the order listed. Every selected image is saved, Unrestricted ones included. Ids with no
- * matching row are ignored.
- */
-export function bulkSavable(receipts, selectedIds) {
-  const list = Array.isArray(receipts) ? receipts : [];
-  return { savable: list.filter((r) => selectedIds?.has?.(r?.id)) };
-}
 
 /**
  * The index of the next image one step `dir` (-1 or 1) from `at` that has its picture loaded, or -1 when there is none.

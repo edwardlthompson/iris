@@ -18,6 +18,8 @@ import {
   closeSheet,
   openSheet,
   setBotsUnread,
+  setTabUnread,
+  getTabUnread,
   setConnOk,
   setGateOpen,
   setMode,
@@ -209,7 +211,11 @@ import { formatTurnDateTime, renderChat, setRunBusy, setRunStage } from "./chat-
 import { firstUnreadChatIndex, lineVisibleIn, markUnseenDivider } from "./chat-new-line.js";
 import { firstUnseenIndex, loadChatSeen, markChatSeen, saveChatSeen } from "./chat-unseen.js";
 import {
+  AUDIO_READ_KEY,
+  FEED_READ_KEY,
+  FILES_READ_KEY,
   LIVE_READ_KEY,
+  MEDIA_READ_KEY,
   chatReadKey,
   loadReadState,
   markThreadRead,
@@ -230,12 +236,14 @@ import {
 import { normalizeWorkspaceName, openFileToReload } from "./files-live.js";
 import {
   clearLiveStream,
+  getNotifyChannels,
   liveFeedLastId,
   markLiveUnreadBoundary,
   pushAgentEvents,
   renderLiveEditPane,
   showStreamHistory,
 } from "./live-edit-ui.js";
+import { renderNextActionsBubble } from "./quick-chips.js";
 import {
   SEND_MODES,
   THEMES,
@@ -284,6 +292,7 @@ import { deliverLiveLadderSnapshot, needsHostSnapshot, setLadderSnapshotRequeste
 import { isDesktopShell } from "./native-link.js";
 import { installErrorCapture, pendingBannerEntry } from "./error-report.js";
 import { bindErrorBanner, openErrorReportSheet } from "./error-report-ui.js";
+import { loadMediaKey, mediaKeyPublicB64 } from "./media-seal.js";
 import {
   formatChatUsage,
   getChatUsage,
@@ -315,7 +324,28 @@ installErrorCapture({
 errorBanner.show(pendingBannerEntry(localStorage, { currentVersion: APP_VERSION, maxAgeMs: 60 * 60 * 1000 }));
 document.addEventListener("iris:report-error", () => openErrorReportSheet({ onReport: sendClientError }));
 
-bindVoice();
+const pendingSttCleanups = new Map();
+let sttCleanupSeq = 0;
+function requestSttCleanup(text) {
+  const raw = String(text || "").trim();
+  if (!raw || ws?.readyState !== WebSocket.OPEN) {
+    return Promise.resolve({ text: raw, raw, changed: false, method: "none" });
+  }
+  const reqId = `sc-${++sttCleanupSeq}`;
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      pendingSttCleanups.delete(reqId);
+      resolve({ text: raw, raw, changed: false, method: "none" });
+    }, 5500);
+    pendingSttCleanups.set(reqId, (res) => {
+      clearTimeout(timer);
+      resolve(res);
+    });
+    ws.send(JSON.stringify({ type: "stt_cleanup", reqId, text: raw }));
+  });
+}
+
+bindVoice({ cleanup: requestSttCleanup });
 
 // GitHub update check at launch and every 24 hours, plus the one-time donate note after an update.
 const updates = startUpdates();
@@ -709,6 +739,7 @@ function showBotMemorySheet(msg) {
 let cachedSchedules = [];
 
 const botsTab = createBotsTab(document.getElementById("botsView"), {
+  onSttCleanup: requestSttCleanup,
   onReadMark: (threadKey, lastReadAt) => sendReadMark(threadKey, lastReadAt),
   onLoadThread: (id) => ws?.send(JSON.stringify({ type: "bot_thread", id })),
   // Picking a bot asks the host for its conversation, so the thread is ready when the bot opens.
@@ -1905,6 +1936,7 @@ const chatModes = createChatModes({
 });
 
 function sendPrompt(text, extra = {}) {
+  renderNextActionsBubble(document.getElementById("nextBubble"), []);
   const slashUi = !extra.skipClientSlash
     ? resolveClientSlash(text, { canBranch: canBranch(branchCaps, activeLeg) })
     : null;
@@ -2393,6 +2425,8 @@ function bindSocket(socket) {
     setAboutReleaseWatch(releaseWatchStatus?.on === true);
     if (msg.type === "release") celebrator.onRelease(msg);
     if (msg.type === "paired") {
+      // This phone's public key for sealed pictures (media-seal.js). The host seals each picture to it. Only the public half goes out.
+      ws?.send(JSON.stringify({ type: "media_key", publicKey: mediaKeyPublicB64(loadMediaKey()) }));
       if (msg.uiSettings && Object.keys(msg.uiSettings).length > 0) {
         applySyncedUiSettings(msg.uiSettings);
       } else if (msg.uiSettings) {
@@ -2574,6 +2608,9 @@ function bindSocket(socket) {
       // An agent turn changed these files: the list updates, and an open file that changed reloads.
       const files = msg.files || [];
       renderChangedFiles(files, { onOpen: requestFile });
+      if (files.length && getMode() !== "files" && getMode() !== "dual" && getMode() !== "triple") {
+        setTabUnread("files", files.length);
+      }
       const { view, name } = workspaceFileView();
       const again = openFileToReload({ view, openName: name, changed: files });
       if (again && ws) {
@@ -2603,8 +2640,11 @@ function bindSocket(socket) {
     ) {
       imagesTab?.handle(msg);
       // Same words in every mode: no prompt, engine or picture on the lock screen.
-      if ((msg.type === "image_done" || msg.type === "image_recipe_done") && document.hidden)
-        notifyShade("Iris", imageNoticeBody());
+      if (msg.type === "image_done" || msg.type === "image_recipe_done" || msg.type === "image_error") {
+        if (getMode() !== "images") setTabUnread("images", getTabUnread("images") + 1);
+        if ((msg.type === "image_done" || msg.type === "image_recipe_done") && document.hidden)
+          notifyShade("Iris", imageNoticeBody());
+      }
     } else if (msg.type === "branch_caps") {
       branchCaps = msg.legs || null;
     } else if (msg.type === "branch_chat_ack") {
@@ -2660,6 +2700,22 @@ function bindSocket(socket) {
       setRunStage("");
       paintQueue();
       setStatusMsg("Stopped");
+    } else if (msg.type === "next_actions_update") {
+      renderNextActionsBubble(document.getElementById("nextBubble"), msg.actions || [], {
+        onPick: (action) => {
+          if (action?.prompt) sendPrompt(action.prompt);
+        },
+      });
+    } else if (msg.type === "turn_failover") {
+      const channels = getNotifyChannels();
+      if (shouldAlertTurnEvent("turn_failover", { channels })) {
+        const dest = msg.to ? `→ ${msg.to}` : "no backup left";
+        notifyShade("Iris · Failover", `${msg.from || "Leg"} ${dest}: ${msg.reason || "switching model"}`);
+        playHaptic(hapticKindFor("turn_failover"));
+      }
+      if (getMode() === "bots" || getMode() === "images" || getMode() === "audio" || getMode() === "feed") {
+        setTabUnread("chat", getTabUnread("chat") + 1);
+      }
     } else if (msg.type === "turn_complete") {
       const wasStopped = userStopped || msg.stopReason === "cancelled";
       holdRun = false;
@@ -2681,9 +2737,20 @@ function bindSocket(socket) {
       } else {
         userStopped = false;
         flushQueue();
+        if (Array.isArray(msg.nextActions)) {
+          renderNextActionsBubble(document.getElementById("nextBubble"), msg.nextActions, {
+            onPick: (action) => {
+              if (action?.prompt) sendPrompt(action.prompt);
+            },
+          });
+        }
+        if (getMode() !== "chat" && getMode() !== "dual" && getMode() !== "triple") {
+          setTabUnread("chat", getTabUnread("chat") + 1);
+        }
         if (
           shouldAlertTurnEvent("turn_complete", {
             quietActive: Boolean(lastBudgetSummary?.config?.quietHours?.enabled),
+            channels: getNotifyChannels(),
           }) &&
           Date.now() - lastTurnNotifiedAt > 3000
         ) {
@@ -2864,8 +2931,17 @@ showAppLockGate();
       if (document.getElementById("sheet")?.classList.contains("open") && document.querySelector("[data-replit-panel]")) {
         paintLegs();
       }
+    } else if (msg.type === "stt_cleanup_result") {
+      const cb = msg.reqId ? pendingSttCleanups.get(msg.reqId) : null;
+      if (cb) {
+        pendingSttCleanups.delete(msg.reqId);
+        cb(msg);
+      }
     } else if (msg.type === "feed_page_result") {
       ensureFeedTab()?.setPage(msg, Boolean(msg.append));
+      if (getMode() !== "feed" && Number.isFinite(Number(msg.unreadCount))) {
+        setTabUnread("feed", Number(msg.unreadCount));
+      }
     } else if (msg.type === "feed_open_thread") {
       const targetBot = cachedBots.find((b) => b.id === msg.actor || b.name === msg.actor);
       if (targetBot) {
@@ -2942,7 +3018,7 @@ showAppLockGate();
     } else if (msg.type === "bot_file_error") {
       setStatusMsg(msg.error || "Could not open file.", true);
     } else if (msg.type === "bot_unread") {
-      if (!document.body.classList.contains("bots-only")) setBotsUnread(true);
+      if (!document.body.classList.contains("bots-only")) setBotsUnread(getTabUnread("bots") + 1);
       notifyShade(msg.title || `Iris · ${msg.name || "Bot"}`, msg.body || "Reply ready");
     } else if (msg.type === "node_action") {
       // A targeted action is answered only by the named shell, so an agent can
@@ -4792,6 +4868,7 @@ async function openSettings() {
 /** The Images tab is built on first open, so pairing and start-up never wait on it. */
 let imagesTab = null;
 function openImagesTab() {
+  sendReadMark(MEDIA_READ_KEY, Date.now());
   const root = document.getElementById("imagesView");
   if (!root || ws?.readyState !== WebSocket.OPEN) return;
   imagesTab ??= bindImagesTab({
@@ -4805,6 +4882,7 @@ function openImagesTab() {
 /** The Audio tab is built on first open. */
 let audioTab = null;
 function openAudioTab() {
+  sendReadMark(AUDIO_READ_KEY, Date.now());
   const root = document.getElementById("audioView");
   if (!root) return;
   audioTab ??= bindAudioTab({
@@ -4830,8 +4908,17 @@ function ensureFeedTab() {
   return feedTab;
 }
 function openFeedTab() {
-  ensureFeedTab()?.open();
+  const lastSeenFeed = readState[FEED_READ_KEY] || 0;
+  ensureFeedTab()?.open(lastSeenFeed);
+  setTabUnread("feed", 0);
+  sendReadMark(FEED_READ_KEY, Date.now());
 }
+document.addEventListener("iris:conn-doctor", () => {
+  ws?.send(JSON.stringify({ type: "connection_doctor" }));
+});
+document.getElementById("tabFiles")?.addEventListener("click", () => {
+  sendReadMark(FILES_READ_KEY, Date.now());
+});
 
 bindShell({
   onUnpair: unpair,

@@ -9,14 +9,17 @@ const www = join(dirname(fileURLToPath(import.meta.url)), "..", "www");
 const read = (file: string) => readFileSync(join(www, file), "utf8");
 
 describe("Workspace briefing lives in Coding Setup", () => {
-  it("Coding Setup holds the briefing button, between its heading and its Close button", () => {
+  it("Coding Setup holds the briefing button inside the menu alongside its header Close button", () => {
     const html = read("index.html");
     const menu = html.indexOf('id="chatSettingsMenu"');
+    const menuEnd = html.indexOf('id="msg"', menu);
     const button = html.indexOf('id="codingBriefingBtn"');
     const close = html.indexOf('id="csmClose"');
     expect(menu).toBeGreaterThan(-1);
     expect(button).toBeGreaterThan(menu);
-    expect(close).toBeGreaterThan(button);
+    expect(button).toBeLessThan(menuEnd);
+    expect(close).toBeGreaterThan(menu);
+    expect(close).toBeLessThan(menuEnd);
   });
 
   it("the button closes Coding Setup and asks the host for the briefing", () => {

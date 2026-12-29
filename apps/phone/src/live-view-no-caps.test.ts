@@ -49,4 +49,10 @@ describe("live view CSS does not cap what it shows", () => {
     expect(declarationsOf("#paneLiveView .leFoot")).toMatch(/min-height:\s*var\(--foot-bar-h\)/);
     expect(declarationsOf("#runPin .runCard")).toMatch(/min-height:\s*var\(--foot-bar-h\)/);
   });
+
+  it("never locks the Live view filter dropdown drawer (.leFilter) to a single button height", () => {
+    const ux = readFileSync(join(www, "css", "ux-elements.css"), "utf8");
+    expect(ux).not.toMatch(/#paneLiveView \.leFilter\s*\{[^}]*height:\s*var\(--ui-btn-h\)/);
+    expect(ux).not.toMatch(/#paneLiveView \.leFilter\s*,/);
+  });
 });

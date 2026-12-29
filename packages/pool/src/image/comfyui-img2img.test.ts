@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ImageJob } from "@iris/protocol";
 import { createComfyEngine, img2imgGraph } from "./comfyui.js";
+import { liveFeedFake } from "./comfy-feed-fake.js";
 import type { FetchLike } from "./http.js";
 
 const job: ImageJob = {
@@ -67,9 +68,8 @@ describe("ComfyUI adapter img2img", () => {
 
   it("uploads the picture to ComfyUI's input folder, then queues the img2img graph", async () => {
     const seen: { uploaded: boolean; prompt?: Record<string, Node> } = { uploaded: false };
-    let polls = 0;
-    const f: FetchLike = async (url, init) => {
-      if (url.includes("/object_info/")) return json(ckptInfo);
+    const fake = liveFeedFake(async (url, init) => {
+      if (url.endsWith("/object_info/CheckpointLoaderSimple")) return json(ckptInfo);
       if (url.endsWith("/upload/image")) {
         seen.uploaded = init?.body instanceof FormData;
         return json({ name: "iris-ref.png" });
@@ -78,28 +78,13 @@ describe("ComfyUI adapter img2img", () => {
         seen.prompt = JSON.parse(String(init?.body)).prompt;
         return json({ prompt_id: "p1" });
       }
-      if (url.includes("/history/p1")) {
-        polls += 1;
-        return json(
-          polls < 2
-            ? {}
-            : {
-                p1: {
-                  outputs: {
-                    "7": { images: [{ filename: "a.png", subfolder: "", type: "output" }] },
-                  },
-                },
-              },
-        );
-      }
-      if (url.includes("/view?")) return new Response(new Uint8Array([137, 80]), { status: 200 });
       return json({}, 404);
-    };
+    });
     const engine = createComfyEngine({
       id: "comfy",
       baseUrl: "http://127.0.0.1:8188",
-      pollMs: 1,
-      fetch: f,
+      fetch: fake,
+      webSocket: fake.webSocket,
     });
     const picture = new Uint8Array([137, 80, 78, 71]);
     const out = await engine.run(job, () => undefined, new AbortController().signal, {

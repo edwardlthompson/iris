@@ -5,13 +5,35 @@ const esc = (s) =>
 
 /**
  * Smart Notification Triage: mid-turn stream updates stay silent so the user is never spammed.
- * Only approvals, agent questions, and final turn completion chime/alert.
+ * Honors user-configured Notification Channels (OD-6 defaults: turn_end, routing_failover, errors, approvals ON).
  */
-const ALERT_EVENTS = new Set(["tool_approval", "approval", "question", "needs_you", "turn_complete"]);
+const ALERT_CHANNEL = {
+  turn_start: "turn_start",
+  turn_complete: "turn_end",
+  turn_failover: "routing_failover",
+  routing_stage1: "routing_stage1",
+  error: "errors",
+  tool_approval: "approvals",
+  approval: "approvals",
+  question: "approvals",
+  needs_you: "approvals",
+};
 
-export function shouldAlertTurnEvent(eventType, { quietActive = false } = {}) {
+const DEFAULT_CHANNELS = {
+  turn_start: false,
+  turn_end: true,
+  routing_stage1: false,
+  routing_failover: true,
+  errors: true,
+  approvals: true,
+};
+
+export function shouldAlertTurnEvent(eventType, { quietActive = false, channels = null } = {}) {
   const kind = String(eventType || "");
-  if (!ALERT_EVENTS.has(kind)) return false;
+  const channel = ALERT_CHANNEL[kind];
+  if (!channel) return false;
+  const enabled = channels ? { ...DEFAULT_CHANNELS, ...channels } : DEFAULT_CHANNELS;
+  if (!enabled[channel]) return false;
   if (quietActive && kind === "turn_complete") return false;
   return true;
 }

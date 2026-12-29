@@ -4,7 +4,14 @@ import { homedir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { decryptAtRest, derivePassphraseKey, encryptAtRest } from "./at-rest-crypto.js";
 
-const EXCLUDE_NAMES = new Set(["master.key", "profile-key.bin", ".key", "host-keys"]);
+// unrestricted.key is the legacy key for old unrestricted pictures: it is never exported, like the other keys.
+const EXCLUDE_NAMES = new Set([
+  "master.key",
+  "profile-key.bin",
+  ".key",
+  "host-keys",
+  "unrestricted.key",
+]);
 
 export interface EncryptedBackupArchive {
   format: "iris-backup.v1";

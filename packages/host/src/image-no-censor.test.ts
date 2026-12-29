@@ -1,3 +1,4 @@
+import { testMedia } from "./media-test-phone.js";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -6,9 +7,12 @@ import { FakeImageEngine } from "@iris/pool";
 import { createImageService } from "./image-service.js";
 
 /** A picture service whose only engines are the ones given, with no hardware probe. */
+const mediaTest = testMedia();
+
 async function service(engines: FakeImageEngine[]) {
   const dir = await mkdtemp(path.join(tmpdir(), "iris-nocensor-"));
   const svc = createImageService({
+    ...mediaTest.options,
     dir,
     discover: async () => engines,
     probe: async () => ({

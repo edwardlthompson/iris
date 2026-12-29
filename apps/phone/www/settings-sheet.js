@@ -1,42 +1,104 @@
 /** Settings sheet (gear, top right) and the send-mode sheet (message box). */
 import { closeSheet, openSheet } from "./shell.js";
-import { closeButtonHtml } from "./close-button.js";
 import { sortAlpha } from "./list-sort.js";
 import { approvalRows } from "./approval-model.js";
 import { hapticKindFor, playHaptic } from "./haptics.js";
 import { CLOUD_MODES, needsCloudConfirm } from "./cloud-mode-model.js";
+import { menuRowHtml, sheetHeadHtml, switchRowHtml } from "./ui-primitives.js";
+import { NOTIFY_CHANNELS } from "./live-filter.js";
+import { getNotifyChannels, setNotifyChannel } from "./live-edit-ui.js";
+
+/** Leading emoji icons for every level-2 Settings row (keeps row(act, label, value) signature unchanged). */
+const ROW_ICONS = {
+  legs: "🔌",
+  theme: "🎨",
+  "theme-presets": "✨",
+  model: "🧠",
+  ladder: "🪜",
+  "routing-ladder": "🔀",
+  "usage-meters": "📊",
+  budget: "💸",
+  leaderboard: "🏆",
+  autonomy: "🧭",
+  cloudmode: "☁️",
+  "mesh-status": "🕸️",
+  wol: "🌅",
+  autostart: "🚀",
+  "stt-settings": "🎙️",
+  import: "📥",
+  plugins: "🧩",
+  "mcp-oauth": "🔑",
+  "bot-secrets": "🔐",
+  "bot-memory": "🧠",
+  "user-profile": "👤",
+  voices: "🔊",
+  "text-size": "🔤",
+  tasks: "⚙️",
+  "mobile-shell": "🖥️",
+  "quick-capture": "📸",
+  "schedule-builder": "⏰",
+  "schedule-calendar": "📅",
+  "schedule-history": "🕘",
+  commitments: "📌",
+  "dlq-held": "🚧",
+  "workflow-canvas": "🗺️",
+  search: "🔍",
+  glossary: "📖",
+  remote: "🌐",
+  "saved-hosts": "💻",
+  "scan-qr": "📷",
+  "push-alerts": "📲",
+  "conn-doctor": "🩺",
+  "first-run-doctor": "🔬",
+  "test-confetti": "🎉",
+  "device-scopes": "🪪",
+  "app-lock": "🔒",
+  perms: "🛡️",
+  "audit-export": "📜",
+  "backup-restore": "💾",
+  "offline-cache": "📦",
+  about: "ℹ️",
+};
+
+const APPROVAL_ICONS = { ask: "🙋", auto: "⚡", plan: "📝", turbo: "🚀", full: "🔥" };
+const SEND_MODE_ICONS = { queue: "⏳", steer: "🧭" };
+const THEME_ICONS = { cyberpunk: "🌆", hacker: "🟢", "high-contrast": "⬛", professional: "💼" };
+const CLOUD_MODE_ICONS = { local: "🏠", auto: "⚖️", cloud: "☁️" };
 
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 /**
- * Repo, History, Routing and Approvals live on the Chat tab's shortcut strip, so they are not repeated here.
- * Reload session is the reload button on the message box, Bots have their own tab, and Diff review lives on the Files tab.
- */
-
-/**
- * Settings groups. The top menu lists them; each opens a sub menu. A sub menu lists its nested groups first, then its
- * own rows, so a long group (Tools, System) splits into a few short lists instead of one long one.
+ * Six balanced top groups (max 2 levels deep; UX-10).
+ * Repo, History, Routing, and Approvals live on the Code tab bar to avoid duplication.
  */
 const SETTINGS_GROUPS = [
-  { id: "models", label: "Models", hint: "model, ladders, usage meters, budget, leaderboard" },
-  { id: "agents", label: "Agents", hint: "legs, autonomy, cloud mode, plugins, MCP, bots" },
-  { id: "look", label: "Look", hint: "theme, text size, read-aloud voices" },
-  { id: "tools", label: "Tools", hint: "tasks, shell, capture, search, glossary, schedules" },
-  { id: "system", label: "System", hint: "connect, check, protect, data, about" },
+  { id: "models", icon: "⚡", label: "Routing & Models", hint: "Model, ladders, budget, meters" },
+  { id: "connect", icon: "🔗", label: "Connections & Remote", hint: "Cloud mode, legs, pairing, hosts" },
+  { id: "agents", icon: "🤖", label: "Bots & Extensions", hint: "Autonomy, plugins, MCP, memory" },
+  { id: "notifications", icon: "🔔", label: "Notifications & Live View", hint: "Channels, alerts, quiet hours" },
+  { id: "look", icon: "🎨", label: "Appearance & Audio", hint: "Theme, text size, voices, STT" },
+  { id: "system", icon: "🛠️", label: "System & Data", hint: "Schedules, tools, security, diagnostics" },
 ];
 
-/** Groups nested inside a top group's sub menu. Each opens its rows the way a top group does. */
-const SUB_GROUPS = [
-  { id: "schedules", parent: "tools", label: "Schedules", hint: "builder, calendar, history, held runs" },
-  { id: "connect", parent: "system", label: "Connect", hint: "remote access, paired PCs, push, wake" },
-  { id: "check", parent: "system", label: "Check", hint: "connection and first-run diagnostics" },
-  { id: "protect", parent: "system", label: "Protect", hint: "scopes, app lock, permissions, audit log" },
-  { id: "data", parent: "system", label: "Data", hint: "encrypted backup and offline cache" },
-];
+/** Section labels shown inside level-2 groups (flat — zero extra drill-down level). */
+const SUB_SECTIONS = {
+  schedules: "Schedules",
+  tools: "Tools",
+  protect: "Security & Data",
+  diagnostics: "Diagnostics",
+};
 
-/** The top group a Settings group sits in: itself, or its parent when it is nested. */
-const topGroupOf = (id) => SUB_GROUPS.find((s) => s.id === id)?.parent || id;
+const GROUP_OF_SUB = {
+  schedules: "system",
+  tools: "system",
+  protect: "system",
+  data: "system",
+  check: "system",
+  diagnostics: "system",
+};
+
+const topGroupOf = (id) => GROUP_OF_SUB[id] || id;
 
 /** A Settings value is a plain value or a function that reads it now, so a menu redrawn after a change shows the change. */
 const now = (v) => (typeof v === "function" ? v() : v);
@@ -103,7 +165,7 @@ function settingsRows(opts) {
   } = opts || {};
   const remoteNow = now(remote);
   return [
-    ["Legs", "agent sources and status", "agents", true, "legs", row("legs", "Legs")],
+    ["Legs", "agent sources and status", "connect", true, "legs", row("legs", "Legs")],
     ["Theme", "the colours of the app", "look", true, "theme", row("theme", "Theme", themeName)],
     ["Theme Presets", "accessibility presets & custom CSS vars", "look", Boolean(onThemePresets), "theme-presets", row("theme-presets", "Theme Presets")],
     ["Model", "the model a manual route uses", "models", Boolean(now(manual)), "model", row("model", "Model", modelName)],
@@ -113,7 +175,11 @@ function settingsRows(opts) {
     ["Budget", "monthly cap, cloud cap, quiet hours", "models", Boolean(onBudget), "budget", row("budget", "Budget", costsValue || "Set a cap")],
     ["Leaderboard", "spend and usage by repo, chat and bot", "models", Boolean(onLeaderboard), "leaderboard", row("leaderboard", "Leaderboard")],
     ["Autonomy", "heartbeat, channels, SOUL, skills", "agents", Boolean(onAutonomy), "autonomy", row("autonomy", "Autonomy")],
-    ["Cloud mode", "PC host, cloud or auto", "agents", Boolean(onCloudMode), "cloudmode", row("cloudmode", "Cloud mode", cloudModeValue)],
+    ["Cloud mode", "PC host, cloud or auto", "connect", Boolean(onCloudMode), "cloudmode", row("cloudmode", "Cloud mode", cloudModeValue)],
+    ["Mesh Status", "inspect Tailscale mesh nodes", "connect", Boolean(onMeshStatus), "mesh-status", row("mesh-status", "Mesh Status")],
+    ["Wake-on-LAN", "wake sleeping PC via magic packet", "connect", Boolean(onWakeOnLan), "wol", row("wol", "Wake-on-LAN")],
+    ["Windows Autostart", "launch Iris Desktop at sign-in", "connect", Boolean(onStartWithWindows), "autostart", row("autostart", "Windows Autostart")],
+    ["STT Engine", "streaming dictation & cleanup", "look", Boolean(opts?.onSttSettings), "stt-settings", row("stt-settings", "Dictation & STT", now(opts?.sttValue) || "Auto")],
     ["Import", "pull CLIs, rules, MCP into Iris", "agents", Boolean(onImport), "import", row("import", "Import", importValue || "Scan this PC")],
     ["Plugins", "enable or disable Iris plugins", "agents", Boolean(onPlugins), "plugins", row("plugins", "Plugins")],
     ["MCP OAuth", "inspect lazy MCP tools & OAuth PKCE", "agents", Boolean(onMcpOAuth), "mcp-oauth", row("mcp-oauth", "MCP OAuth")],
@@ -136,19 +202,17 @@ function settingsRows(opts) {
     ["Remote access", "reach this PC off the Wi-Fi", "connect", Boolean(onRemoteAccess), "remote", row("remote", "Remote access", remoteNow?.hint || "Checking…")],
     ["Saved Hosts", "switch between paired PCs", "connect", Boolean(onSavedHosts), "saved-hosts", row("saved-hosts", "Saved Hosts")],
     ["QR Pair", "pair via camera QR code", "connect", Boolean(onScanQr), "scan-qr", row("scan-qr", "QR Pair")],
-    ["Push Alerts", "self-hosted ntfy or UnifiedPush", "connect", Boolean(onPushAlerts), "push-alerts", row("push-alerts", "Push Alerts")],
-    ["Mesh Status", "inspect Tailscale mesh nodes", "connect", Boolean(onMeshStatus), "mesh-status", row("mesh-status", "Mesh Status")],
-    ["Wake-on-LAN", "wake sleeping PC via magic packet", "connect", Boolean(onWakeOnLan), "wol", row("wol", "Wake-on-LAN")],
-    ["Windows Autostart", "launch Iris Desktop at sign-in", "connect", Boolean(onStartWithWindows), "autostart", row("autostart", "Windows Autostart")],
-    ["Connection Doctor", "diagnose host & network health", "check", Boolean(onConnectionDoctor), "conn-doctor", row("conn-doctor", "Connection Doctor")],
-    ["First-Run Doctor", "probe runtimes, CLIs & local models", "check", Boolean(onFirstRunDoctor), "first-run-doctor", row("first-run-doctor", "First-Run Doctor")],
+    ["Push Alerts", "self-hosted ntfy or UnifiedPush", "notifications", Boolean(onPushAlerts), "push-alerts", row("push-alerts", "Push Alerts")],
+    ["Connection Doctor", "diagnose host & network health", "diagnostics", Boolean(onConnectionDoctor), "conn-doctor", row("conn-doctor", "Connection Doctor")],
+    ["First-Run Doctor", "probe runtimes, CLIs & local models", "diagnostics", Boolean(onFirstRunDoctor), "first-run-doctor", row("first-run-doctor", "First-Run Doctor")],
+    ["Test release confetti", "play release celebration now", "diagnostics", Boolean(opts?.onCelebrateTest), "test-confetti", row("test-confetti", "Test release confetti")],
     ["Device Scopes", "viewer, approver, executor, admin", "protect", Boolean(onDeviceScopes), "device-scopes", row("device-scopes", "Device Scopes")],
     ["App Lock", "PIN lock & FLAG_SECURE screenshots", "protect", Boolean(onAppLock), "app-lock", row("app-lock", "App Lock")],
     ["Permissions", "notifications and background", "protect", Boolean(onPermissions), "perms", row("perms", "Permissions")],
     ["Audit Log", "download CSV audit trail", "protect", Boolean(onAuditExport), "audit-export", row("audit-export", "Audit Log")],
-    ["Backup & Restore", "encrypted archive of ~/.iris", "data", Boolean(onBackupRestore), "backup-restore", row("backup-restore", "Backup & Restore")],
-    ["Offline Cache", "read-only threads cached offline", "data", Boolean(onOfflineCache), "offline-cache", row("offline-cache", "Offline Cache")],
-    ["About", "version, changelog, updates, donate", "system", Boolean(onAbout), "about", row("about", "About", aboutValue)],
+    ["Backup & Restore", "encrypted archive of ~/.iris", "protect", Boolean(onBackupRestore), "backup-restore", row("backup-restore", "Backup & Restore")],
+    ["Offline Cache", "read-only threads cached offline", "protect", Boolean(onOfflineCache), "offline-cache", row("offline-cache", "Offline Cache")],
+    ["About", "version, changelog, updates, donate", "diagnostics", Boolean(onAbout), "about", row("about", "About", aboutValue)],
   ];
 }
 
@@ -205,13 +269,13 @@ function settingsHandlers(opts) {
     "schedule-calendar": o.onScheduleCalendar,
     commitments: o.onCommitments,
     "dlq-held": o.onDlqAndHeld,
+    "stt-settings": o.onSttSettings,
   };
   for (const g of SETTINGS_GROUPS) handlers[g.id] = () => showSettingsGroup(g.id, opts);
-  for (const s of SUB_GROUPS) handlers[s.id] = () => showSettingsGroup(s.id, opts);
   return handlers;
 }
 
-/** Routes taps on the open Settings menu or sub menu. The sheet stays open: the person backs out with Back or Esc (row 74). */
+/** Routes taps on the open Settings menu or sub menu. */
 function bindSettingsTaps(opts) {
   const sheet = document.getElementById("sheet");
   if (!sheet) return;
@@ -222,53 +286,65 @@ function bindSettingsTaps(opts) {
     const handlers = settingsHandlers(opts);
     handlers[t.dataset.act]?.();
   };
+  sheet.onchange = (ev) => {
+    const t = ev.target;
+    if (t?.matches?.("[data-set-notify]")) {
+      const key = t.getAttribute("data-set-notify");
+      if (key) setNotifyChannel(key, Boolean(t.checked));
+    }
+  };
 }
 
-/** One Settings row: its label, and its value when there is one. */
-const row = (act, label, value = "") => {
-  const text = now(value);
-  return `<button type="button" class="opt setRow" data-act="${act}"><span class="lbl">${esc(label)}</span>${text ? `<span class="val">${esc(text)}</span>` : ""}</button>`;
-};
+const row = (act, label, value = "") =>
+  menuRowHtml({ icon: ROW_ICONS[act] || "•", act, label, value: now(value), chevron: true });
 
-/** The top Settings menu: one row for each group that has something to show, with a guide line for each. */
+/** Top Settings menu: 6 balanced groups with icons, hints, and chevrons (no dead .setGuide wall). */
 export function showSettingsSheet(opts) {
   const vpnNote = opts?.vpnNote || null;
-  const groups = SETTINGS_GROUPS.filter((g) => settingsRows(opts).some(([, , group, on]) => topGroupOf(group) === g.id && on));
-  // The release celebration test sits on this top menu, not inside a group, so it is one tap away.
-  const confetti = opts?.onCelebrateTest
-    ? {
-        guide: '<div class="setLine"><b>Test release confetti</b> plays the release celebration now</div>',
-        row: row("test-confetti", "Test release confetti"),
-      }
-    : { guide: "", row: "" };
+  const groups = SETTINGS_GROUPS.filter(
+    (g) => g.id === "notifications" || settingsRows(opts).some(([, , group, on]) => topGroupOf(group) === g.id && on),
+  );
   openSheet(
-    `<h3>Settings</h3>` +
+    sheetHeadHtml({ title: "Settings" }) +
       (vpnNote ? `<p class="hint">${esc(vpnNote)}</p>` : "") +
-      `<div class="setGuide">${groups.map((g) => `<div class="setLine"><b>${esc(g.label)}</b> ${esc(g.hint)}</div>`).join("")}${confetti.guide}</div>` +
-      groups.map((g) => row(g.id, g.label)).join("") +
-      confetti.row +
-      closeButtonHtml(),
+      groups
+        .map((g) => menuRowHtml({ icon: g.icon, label: g.label, hint: g.hint, act: g.id, chevron: true }))
+        .join(""),
     { key: "settings", redraw: () => showSettingsSheet(opts) },
   );
   bindSettingsTaps(opts);
 }
 
-/** One group as a sub menu: a guide line for each row it shows, then the rows. Back returns to the top menu. */
+/** Level-2 group sheet with clean inline section headers (never drills 4 levels deep). */
 export function showSettingsGroup(groupId, opts) {
-  const group = SETTINGS_GROUPS.find((g) => g.id === groupId) || SUB_GROUPS.find((s) => s.id === groupId);
+  const group = SETTINGS_GROUPS.find((g) => g.id === groupId);
   if (!group) return;
-  const shown = settingsRows(opts).filter(([, , , on]) => on);
-  // A nested group is offered only when it holds at least one row this app can run.
-  const nested = SUB_GROUPS.filter((s) => s.parent === groupId && shown.some(([, , g]) => g === s.id));
-  const rows = shown.filter(([, , g]) => g === groupId);
-  const guide =
-    nested.map((s) => `<div class="setLine"><b>${esc(s.label)}</b> ${esc(s.hint)}</div>`).join("") +
-    rows.map(([name, what]) => `<div class="setLine"><b>${esc(name)}</b> ${esc(what)}</div>`).join("");
+  const shown = settingsRows(opts).filter(([, , g, on]) => on && topGroupOf(g) === groupId);
+  let body = "";
+  if (groupId === "notifications") {
+    const ch = getNotifyChannels();
+    body +=
+      `<div class="uxGroupHead">Notification channels</div>` +
+      NOTIFY_CHANNELS.map((c) =>
+        switchRowHtml({
+          label: c.label,
+          checked: Boolean(ch[c.key]),
+          dataAttr: `data-set-notify="${esc(c.key)}"`,
+        }),
+      ).join("") +
+      `<div class="uxGroupHead">Delivery</div>`;
+  }
+  const direct = shown.filter(([, , g]) => g === groupId);
+  body += direct.map(([, , , , , html]) => html).join("");
+  if (groupId === "system") {
+    for (const [subKey, heading] of Object.entries(SUB_SECTIONS)) {
+      const items = shown.filter(([, , g]) => g === subKey);
+      if (!items.length) continue;
+      body += `<div class="uxGroupHead">${esc(heading)}</div>` + items.map(([, , , , , html]) => html).join("");
+    }
+  }
   openSheet(
-    `<h3>${esc(group.label)}</h3><div class="setGuide">${guide}</div>` +
-      nested.map((s) => row(s.id, s.label)).join("") +
-      rows.map(([, , , , , html]) => html).join("") +
-      closeButtonHtml(),
+    sheetHeadHtml({ title: group.label, back: true, subtitle: group.hint }) + body,
     { key: `settings-${groupId}`, redraw: () => showSettingsGroup(groupId, opts) },
   );
   bindSettingsTaps(opts);
@@ -276,19 +352,23 @@ export function showSettingsGroup(groupId, opts) {
 
 /** The approval ladder for the chosen leg. Each rung shows what that leg cannot ask about. */
 export function showApprovalSheet(current, leg, onPick) {
-  // Each row stacks its name above its text, so a long hint never squeezes the name into a narrow column.
-  const stacked = 'style="flex-direction:column;align-items:stretch;text-align:left"';
   const cliLeg = ["cursor", "antigravity", "grok"].includes(leg);
   const note = cliLeg
     ? ""
     : '<p class="hint">Claude Code always runs without phone approvals. These rungs set the Cursor, Antigravity and Grok Build legs.</p>';
   const rows = approvalRows(current, leg)
-    .map(
-      (r) =>
-        `<button type="button" class="opt${r.on ? " on" : ""}" data-level="${r.level}" ${stacked}><span class="lbl" style="flex:none">${esc(r.label)}${r.on ? " ✓" : ""}</span><span class="hint" style="display:block;margin-top:4px">${esc(r.hint)}</span>${r.limit ? `<span class="hint" style="display:block;margin-top:4px">${esc(r.limit)}</span>` : ""}</button>`,
+    .map((r) =>
+      menuRowHtml({
+        icon: APPROVAL_ICONS[r.level] || "🛡️",
+        label: r.label,
+        hint: [r.hint, r.limit].filter(Boolean).join(" · "),
+        value: r.on ? "✓" : "",
+        className: r.on ? "on" : "",
+        attrs: `data-level="${esc(r.level)}"`,
+      }),
     )
     .join("");
-  openSheet(`<h3>Approvals</h3>${note}${rows}${closeButtonHtml()}`, {
+  openSheet(sheetHeadHtml({ title: "Approvals", back: true, subtitle: "When tools ask for permission" }) + note + rows, {
     key: "approvals",
     redraw: () => showApprovalSheet(current, leg, onPick),
   });
@@ -312,12 +392,18 @@ export const SEND_MODES = {
 /** Two choices for what Send does while an agent is still working. */
 export function showSendModeSheet(current, onPick) {
   const rows = Object.entries(SEND_MODES)
-    .map(
-      ([id, m]) =>
-        `<button type="button" class="opt${id === current ? " on" : ""}" data-mode="${id}"><span class="lbl">${esc(m.label)}${id === current ? " ✓" : ""}</span><span class="hint">${esc(m.hint)}</span></button>`,
+    .map(([id, m]) =>
+      menuRowHtml({
+        icon: SEND_MODE_ICONS[id] || "➡️",
+        label: m.label,
+        hint: m.hint,
+        value: id === current ? "✓" : "",
+        className: id === current ? "on" : "",
+        attrs: `data-mode="${esc(id)}"`,
+      }),
     )
     .join("");
-  openSheet(`<h3>While the agent is running</h3>${rows}${closeButtonHtml()}`, {
+  openSheet(sheetHeadHtml({ title: "While running", back: true, subtitle: "What Send does mid-turn" }) + rows, {
     key: "send-mode",
     redraw: () => showSendModeSheet(current, onPick),
   });
@@ -346,12 +432,18 @@ export const THEMES = {
 
 export function showThemeSheet(current, onPick) {
   const rows = sortAlpha(Object.entries(THEMES), ([, t]) => t.label)
-    .map(
-      ([id, t]) =>
-        `<button type="button" class="opt${id === current ? " on" : ""}" data-theme-pick="${id}"><span class="lbl">${esc(t.label)}${id === current ? " ✓" : ""}</span><span class="hint">${esc(t.hint)}</span></button>`,
+    .map(([id, t]) =>
+      menuRowHtml({
+        icon: THEME_ICONS[id] || "🎨",
+        label: t.label,
+        hint: t.hint,
+        value: id === current ? "✓" : "",
+        className: id === current ? "on" : "",
+        attrs: `data-theme-pick="${esc(id)}"`,
+      }),
     )
     .join("");
-  openSheet(`<h3>Theme</h3>${rows}${closeButtonHtml()}`, {
+  openSheet(sheetHeadHtml({ title: "Theme", back: true, subtitle: "Colours and contrast" }) + rows, {
     key: "theme",
     redraw: () => showThemeSheet(current, onPick),
   });
@@ -372,21 +464,50 @@ export function showThemeSheet(current, onPick) {
  * `onPick(mode)` runs only once the mode is confirmed (or needs no confirmation).
  */
 export function showCloudModeSheet(current, onPick, confirmEveryTime = false, syncOpts = null) {
-  const rows = CLOUD_MODES.map(
-    (m) =>
-      `<button type="button" class="opt${m.id === current ? " on" : ""}" data-mode="${m.id}" style="flex-direction:column;align-items:stretch;text-align:left"><span class="lbl" style="flex:none">${esc(m.label)}${m.id === current ? " ✓" : ""}</span><span class="hint" style="display:block;margin-top:4px">${esc(m.hint)}</span></button>`,
+  const rows = CLOUD_MODES.map((m) =>
+    menuRowHtml({
+      icon: CLOUD_MODE_ICONS[m.id] || "☁️",
+      label: m.label,
+      hint: m.hint,
+      value: m.id === current ? "✓" : "",
+      className: m.id === current ? "on" : "",
+      attrs: `data-mode="${esc(m.id)}"`,
+    }),
   ).join("");
   const vaultLabel =
     syncOpts?.backedBy === "android-keystore"
       ? "Android Keystore (hardware encrypted)"
       : "browser storage (PC/web fallback)";
   const syncRow = syncOpts
-    ? `<button type="button" class="opt${syncOpts.enabled ? " on" : ""}" data-sync-keys="1" style="margin-top:8px;flex-direction:column;align-items:stretch;text-align:left"><span class="lbl" style="flex:none">Mirror cloud keys to this device (${syncOpts.enabled ? "On ✓" : "Off"})</span><span class="hint" style="display:block;margin-top:4px">${esc(vaultLabel)} · ${syncOpts.keyCount || 0} synced. Wiped only on Disconnect/Unpair.</span></button>${syncOpts.onClearKeys ? `<button type="button" class="opt" data-clear-keys="1" style="margin-top:4px">Clear synced keys from this device</button>` : ""}${syncOpts.onOpenPlugins ? `<button type="button" class="opt" data-cloud-plugins="1" style="margin-top:4px">Cloud agent plugins (Copilot, Codex, Devin, Jules, OpenHands)</button>` : ""}`
+    ? `<div class="uxGroupHead">Synced credentials</div>` +
+      menuRowHtml({
+        icon: "🔐",
+        label: "Mirror cloud keys to this device",
+        hint: `${vaultLabel} · ${syncOpts.keyCount || 0} synced. Wiped only on Disconnect.`,
+        value: syncOpts.enabled ? "On ✓" : "Off",
+        className: syncOpts.enabled ? "on" : "",
+        attrs: 'data-sync-keys="1"',
+      }) +
+      (syncOpts.onClearKeys
+        ? menuRowHtml({ icon: "🧹", label: "Clear synced keys", hint: "Remove mirrored keys from this device", attrs: 'data-clear-keys="1"', danger: true })
+        : "") +
+      (syncOpts.onOpenPlugins
+        ? menuRowHtml({ icon: "🧩", label: "Cloud agent plugins", hint: "Copilot, Codex, Devin, Jules, OpenHands", attrs: 'data-cloud-plugins="1"', chevron: true })
+        : "")
     : "";
-  openSheet(`<h3>Cloud mode</h3><p class="hint">Where coding and chat work runs. Local never uses cloud agents or cloud APIs.</p>${rows}${syncRow}${closeButtonHtml()}`, {
-    key: "cloudmode",
-    redraw: () => showCloudModeSheet(current, onPick, confirmEveryTime, syncOpts),
-  });
+  openSheet(
+    sheetHeadHtml({
+      title: "Cloud mode",
+      back: true,
+      subtitle: "Local never uses cloud agents or APIs",
+    }) +
+      rows +
+      syncRow,
+    {
+      key: "cloudmode",
+      redraw: () => showCloudModeSheet(current, onPick, confirmEveryTime, syncOpts),
+    },
+  );
   const sheet = document.getElementById("sheet");
   if (!sheet) return;
   sheet.onclick = (ev) => {
@@ -414,7 +535,10 @@ export function showCloudModeSheet(current, onPick, confirmEveryTime = false, sy
     const next = t.dataset.mode;
     if (needsCloudConfirm(current, next, confirmEveryTime)) {
       openSheet(
-        `<h3>Turn on ${esc(CLOUD_MODES.find((m) => m.id === next).label)} mode?</h3><p class="hint">Cloud and Auto spend your cloud provider tokens. Each turn bills your cloud accounts, not the PC host.</p><button type="button" class="opt on" data-confirm="yes" data-target="${next}">Turn on</button><button type="button" class="opt" data-confirm="no">Keep ${esc(CLOUD_MODES.find((m) => m.id === current).label)}</button>`,
+        sheetHeadHtml({ title: `Turn on ${CLOUD_MODES.find((m) => m.id === next).label}?`, back: true }) +
+          `<p class="hint">Cloud and Auto spend your cloud provider tokens. Each turn bills your cloud accounts, not the PC host.</p>` +
+          menuRowHtml({ icon: "✅", label: "Turn on", className: "on", attrs: `data-confirm="yes" data-target="${esc(next)}"` }) +
+          menuRowHtml({ icon: "↩️", label: `Keep ${CLOUD_MODES.find((m) => m.id === current).label}`, attrs: 'data-confirm="no"' }),
         { key: "cloudmode-confirm", redraw: () => showCloudModeSheet(current, onPick, confirmEveryTime, syncOpts) },
       );
       return;

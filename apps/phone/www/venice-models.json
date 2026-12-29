@@ -1,5 +1,5 @@
 {
-  "savedAt": 1798332345140,
+  "savedAt": 1798497136861,
   "models": [
     "gemini-4-carbon",
     "gemini-4-argon",
@@ -79,7 +79,6 @@
     "kimi-k2-6",
     "inkling-2-mini",
     "xiaomi-mimo-v2-6-flash",
-    "deepseek-v4-pro",
     "deepseek-v4-flash",
     "deepseek-v4-flash-0731",
     "deepseek-v4-1-flash-1017",
@@ -152,6 +151,13 @@
     "hy4"
   ],
   "added": [],
-  "retired": [],
-  "retiredModels": []
+  "retired": [
+    "deepseek-v4-pro"
+  ],
+  "retiredModels": [
+    {
+      "id": "deepseek-v4-pro",
+      "retiredOn": "2026-12-28"
+    }
+  ]
 }

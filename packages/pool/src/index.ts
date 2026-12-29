@@ -30,9 +30,11 @@ export type { FetchLike } from "./image/http.js";
 export {
   createComfyEngine,
   img2imgGraph,
+  queueGraphPictures,
   txt2imgGraph,
   samplerPresetFor,
   type ComfyOptions,
+  type QueueOptions,
 } from "./image/comfyui.js";
 export {
   CONTROLNET_PREPROCESSORS,

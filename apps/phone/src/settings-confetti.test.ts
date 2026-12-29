@@ -14,15 +14,14 @@ describe("the test release confetti lives in the main Settings menu", () => {
     expect(profile).not.toContain("onCelebrateTest");
   });
 
-  it("is a row on the top Settings menu, after the groups", () => {
+  it("lives in Diagnostics inside System & Data instead of floating loose at the top level", () => {
     const settings = read("settings-sheet.js");
-    const top = settings.slice(settings.indexOf("export function showSettingsSheet"));
-    const topBody = top.slice(0, top.indexOf("/** One group as a sub menu"));
-    expect(topBody).toContain('row("test-confetti", "Test release confetti")');
-    // The rendered menu puts the confetti row after the group rows.
-    expect(topBody.indexOf('groups.map((g) => row(g.id, g.label)).join("")')).toBeLessThan(
-      topBody.indexOf("confetti.row +"),
+    expect(settings).toContain(
+      '["Test release confetti", "play release celebration now", "diagnostics"',
     );
+    const top = settings.slice(settings.indexOf("export function showSettingsSheet"));
+    const topBody = top.slice(0, top.indexOf("export function showSettingsGroup"));
+    expect(topBody).not.toContain("test-confetti");
   });
 
   it("runs the same release celebration when the row is tapped", () => {
