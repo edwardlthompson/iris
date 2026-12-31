@@ -7,7 +7,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const css = readFileSync(resolve(here, "../www/css/bots-tab.css"), "utf8");
 
 // The Bots page on a phone should spend its height on the conversation. Each rule guards a source of dead space that was
-// measured on device 8bf09993: a 209px header with the back button on its own row, a 96px band under the composer from
+// measured on the test phone: a 209px header with the back button on its own row, a 96px band under the composer from
 // the safe-area inset counted twice, and a 44px header row on every reply.
 describe("bots page on a phone is compact", () => {
   const mobile = css.slice(css.indexOf("@media (max-width: 720px)"));

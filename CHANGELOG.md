@@ -22,12 +22,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 * **pairing:** the six-digit code is no longer the host's fingerprint. A phone on the home network that gives a valid code is held until the PC allows it.
 * **images:** Venice's own blur stays on for Safe pictures and is off for Unrestricted ones (`safe_mode` follows the content mode), so a censored model does the censoring and Iris adds none on top.
+* **release tool:** the two test-device serials are read from `apps/phone/tools/devices.local.json`, which is git-ignored, instead of the committed `apps/phone/tools/release-loop.mjs`.
 
 * **usage:** the usage sheet's sort row uses icons for the remaining share (↑, ↓) and the ladder order, so it fits a phone screen and no longer scrolls sideways. A–Z and Leaderboard keep their words.
 
 ### Fixed
 
 * **usage:** Antigravity's Claude/GPT meter no longer shows a fixed 100%. Its `usage` command (CLI 1.6.6) reports that family at 100% with no reset time, so Iris shows no figure for it ("no meter"). Routing still treats the family as available, as before.
+* **pairing:** a phone's handshake was closed 10 seconds after its socket opened, even while it was still progressing (`pair_timeout`). Each message now starts that 10-second window again, with 60 seconds in all.
 * **host:** the one-tap next-step list after an agent turn is computed off the main thread, so git and gh calls no longer hold up pairing or chat.
 * **failover:** unified cross-leg quota, token, ACP `-32003`, and subscription/non-payment detection (`leg-limit-patterns.ts`), plus Claude run-limit timeout reporting, CI polling guard, and `promptBox`/`nativePlugin` `boot.js` crash fix (`UI 385`).
 * **deps:** raised `LITELLM_MIN_VERSION` to `1.115.1` (LTS `1.108.34`), bumped MCP `optional_min_pins` (`server-filesystem` `2.5.0`, `mcp-server-git` `2026.12.18`), bumped `pnpm@12.31.0`, hardened URL query-param redaction, and adapted `llmfit v1.1.28` compute-capability / multi-GPU checks.

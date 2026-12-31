@@ -57,9 +57,9 @@ describe("agent-traps standalone catalog & portability", () => {
     // T17: Destructive device/DB commands blocked
     const guardRe =
       /\badb\s+(?:-s\s+\S+\s+)?uninstall\b|\bpm\s+clear\b|\b(?:DROP|TRUNCATE)\s+TABLE\b/i;
-    assert.ok(guardRe.test("adb -s R52T10C5SEP uninstall org.aetherfeed.app"));
+    assert.ok(guardRe.test("adb -s TABLET_SERIAL uninstall org.aetherfeed.app"));
     assert.ok(guardRe.test("DROP TABLE users;"));
-    assert.ok(!guardRe.test("adb -s R52T10C5SEP install -r app-debug.apk"));
+    assert.ok(!guardRe.test("adb -s TABLET_SERIAL install -r app-debug.apk"));
     // T18: Signing secret keys matched
     const secretRe = /\b(?:store_password|key_password)\b|--ks-pass|-storepass|-keypass/i;
     assert.ok(secretRe.test("keytool -storepass secret123"));

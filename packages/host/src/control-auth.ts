@@ -2,8 +2,10 @@ import type { IncomingHttpHeaders } from "node:http";
 
 /** Most sockets allowed to sit unpaired at once. The next one is refused. */
 export const PENDING_MAX = 5;
-/** How long an unpaired socket may stay open before it is closed. */
+/** How long an unpaired socket may sit silent before it is closed. Each message from it starts this window again. */
 export const PENDING_IDLE_MS = 10_000;
+/** The most an unpaired socket may stay open in all, however often it sends. */
+export const PENDING_CAP_MS = 60_000;
 /** Failed proofs or codes from one address before it is refused for a while. */
 export const FAILURE_MAX = 5;
 export const FAILURE_WINDOW_MS = 60_000;
@@ -123,33 +125,58 @@ export function createPairLimiter(opts: { max: number; windowMs: number; now?: (
 export interface PendingGate {
   /** Admits an unpaired socket. False when the pending limit is full. onIdle runs if it never pairs. */
   admit(sock: object, onIdle: () => void): boolean;
+  /** The socket sent a message: its idle window starts again, but it never runs past the total cap. */
+  touch(sock: object): void;
   /** The socket paired, or closed: stop its idle timer. */
   release(sock: object): void;
   size(): number;
 }
 
-export function createPendingGate(opts: { max?: number; idleMs?: number } = {}): PendingGate {
+interface PendingEntry {
+  timer?: ReturnType<typeof setTimeout>;
+  /** The moment the socket must be closed by, whatever it sends. */
+  deadline: number;
+  onIdle: () => void;
+}
+
+export function createPendingGate(
+  opts: { max?: number; idleMs?: number; capMs?: number; now?: () => number } = {},
+): PendingGate {
   const max = opts.max ?? PENDING_MAX;
   const idleMs = opts.idleMs ?? PENDING_IDLE_MS;
-  const timers = new Map<object, ReturnType<typeof setTimeout>>();
+  const capMs = opts.capMs ?? PENDING_CAP_MS;
+  const now = opts.now ?? Date.now;
+  const entries = new Map<object, PendingEntry>();
+  // Starts the next wait: the idle window, cut short so the socket never outlives its cap.
+  const arm = (sock: object, entry: PendingEntry): void => {
+    if (entry.timer) clearTimeout(entry.timer);
+    const wait = Math.max(0, Math.min(idleMs, entry.deadline - now()));
+    const timer = setTimeout(() => {
+      entries.delete(sock);
+      entry.onIdle();
+    }, wait);
+    timer.unref?.();
+    entry.timer = timer;
+  };
   return {
     admit(sock, onIdle) {
-      if (timers.size >= max) return false;
-      const timer = setTimeout(() => {
-        timers.delete(sock);
-        onIdle();
-      }, idleMs);
-      timer.unref?.();
-      timers.set(sock, timer);
+      if (entries.size >= max) return false;
+      const entry: PendingEntry = { deadline: now() + capMs, onIdle };
+      entries.set(sock, entry);
+      arm(sock, entry);
       return true;
     },
+    touch(sock) {
+      const entry = entries.get(sock);
+      if (entry) arm(sock, entry);
+    },
     release(sock) {
-      const timer = timers.get(sock);
-      if (timer) clearTimeout(timer);
-      timers.delete(sock);
+      const entry = entries.get(sock);
+      if (entry?.timer) clearTimeout(entry.timer);
+      entries.delete(sock);
     },
     size() {
-      return timers.size;
+      return entries.size;
     },
   };
 }

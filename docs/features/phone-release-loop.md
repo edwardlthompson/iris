@@ -1,11 +1,21 @@
 # Feature: Phone release loop
 
-> Checklist markers: 🔲 open · ✅ done · ❌ blocked. Status: build, verify and the Gradle 8.14.9 build are proven on this machine, and the build-only runs are timed. The host check reads the host's WebSocket upgrade. The old `/health` check could never pass, because the host has no HTTP route. On 2026-12-13 the host answered the upgrade in 1.0 to 3.4 s, three runs in a row, which is over the 1 s pairing rule, so the install gate refuses. The cause is found (history 22). Its fix is in source only: the host's dist must be rebuilt and the host restarted, and both need the owner's approval. The install and the on-phone check wait for that, and for phone `8bf09993` to connect to the host.
+> Checklist markers: 🔲 open · ✅ done · ❌ blocked. Status: build, verify and the Gradle 8.14.9 build are proven on this machine, and the build-only runs are timed. The host check reads the host's WebSocket upgrade. The old `/health` check could never pass, because the host has no HTTP route. On 2026-12-13 the host answered the upgrade in 1.0 to 3.4 s, three runs in a row, which is over the 1 s pairing rule, so the install gate refuses. The cause is found (history 22). Its fix is in source only: the host's dist must be rebuilt and the host restarted, and both need the owner's approval. The install and the on-phone check wait for that, and for phone `<phone-serial>` to connect to the host.
+
+## Test-device serials
+
+The release tool reads the two serials from `apps/phone/tools/devices.local.json`, beside `release-loop.mjs`. That file is git-ignored, so the serials never enter the repository. Write it once on each machine:
+
+```json
+{"phone": "<phone-serial>", "tablet": "<tablet-serial>"}
+```
+
+Until it exists, a run that installs stops before it touches a device and says where to write the file.
 
 ## Acceptance criteria
 
 - ✅ One command (`node tools/release-loop.mjs`, run from `apps/phone`) runs the guards, the tests, the bundle copy, the Gradle build, the APK check, the installs, and the phone check, and prints each stage with its time. Verified for the build-only mode (`--no-install`) on the timed runs below. The install stage's refusal was run live on 2026-12-13; a full install and the phone check are not yet run.
-- ✅ A run that installs stops before the build if a device is missing. Observed: the first run stopped at the guards with `8bf09993 is not connected` after 5.5 s, with nothing built or installed.
+- ✅ A run that installs stops before the build if a device is missing. Observed: the first run stopped at the guards with `<phone-serial> is not connected` after 5.5 s, with nothing built or installed.
 - ✅ A build-only run (`--no-install`) needs no device and does not read the host. Observed: the build and verify stages passed with the phone disconnected.
 - ✅ A build-only run with nothing changed finishes in 2.6 s, down from 9.2 s. Observed on this machine after the speed-up (see the stage table).
 - ✅ A stale or extra file inside the APK fails the run. Covered by the counterexample tests; the real APK passes (159 www files, no extra entries).
@@ -18,7 +28,7 @@
 - ✅ The host probe reads the upgrade, not plain HTTP. Tested with local servers (`probeHostSocket`, `classifyHostSocket`): an upgrade answered in time reads `up`, a 1.3 s answer reads `slow`, a silent host reads `hung`, a closed port reads `down`, and the server never answers a plain request.
 - 🔲 A device that is not connected to the host fails the run, and an empty device check never passes. Tested as pure functions (`pairingProblems`). The probe that feeds them runs only after the host answers, so it is not yet run live.
 - 🔲 Each device probe reads its own WebView only through its own port forward. Tested (`forwardProblem`); not yet run live.
-- 🔲 Both devices run the new build with the matching versionCode. Blocked: phone `8bf09993` is not connected to the host. The tablet `R52T10C5SEP` is connected.
+- 🔲 Both devices run the new build with the matching versionCode. Blocked: phone `<phone-serial>` is not connected to the host. The tablet `<tablet-serial>` is connected.
 - 🔲 The phone check reads the WebView's connection indicator through the app's own socket. Blocked: the phone is not connected to the host, and the host is too slow to pair.
 - ❌ The Iris host answers a WebSocket upgrade within 1 s on `127.0.0.1:7842`. Blocked: on 2026-12-13 it answered in 1.0 to 3.4 s and used one full core. The cause is in history 22. The fix needs the host's dist rebuilt and the host restarted, which need the owner's approval.
 - 🔲 The full run (install plus phone check) is timed. Blocked by the host and the phone.
@@ -240,7 +250,7 @@ Also corrected in the design, without a dedicated test (the end-to-end runs cove
 
 ## Open items
 
-- **Phone `8bf09993` is not connected to the host.** It shows the pairing form. Someone must enter a new 6-digit code from the host and tap Pair; the loop does not type codes or tap Pair. The tablet `R52T10C5SEP` is connected. The install and the phone check cannot run until it is back.
+- **Phone `<phone-serial>` is not connected to the host.** It shows the pairing form. Someone must enter a new 6-digit code from the host and tap Pair; the loop does not type codes or tap Pair. The tablet `<tablet-serial>` is connected. The install and the phone check cannot run until it is back.
 - **The full run is not timed.** It stops at the install gate while the host is slow, and at the pairing gate while a device is not connected. It was not run on 2026-12-13: a run that reads the host as `up` would install on both devices where their versionCode differs, and no fresh install was approved.
 - **The host fix is in source only.** The guard (history 22) and the adaptive cache (history 20) need the host's dist rebuilt (`pnpm run build` in `packages/host`) and the host restarted. The running host, pid 45596, was started by the watchdog at 20:49:25 and still runs the earlier build at one full core. Both steps need the owner's approval.
 - **The phone-side cause is not fixed.** `apps/phone/www/boot.js:1981` stores the host's `"unified"` id as the poll id. Ignoring that id (`msg.id === "unified" ? null : msg.id`) would also stop a New chat cut from being cleared by polls. The change is outside this feature's folder, and it needs a phone build and install, so it needs the owner's approval.

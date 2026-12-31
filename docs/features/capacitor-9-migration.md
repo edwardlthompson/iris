@@ -15,7 +15,7 @@ Reference: https://capacitorjs.com/docs/updating/9-0
 2. Update `apps/phone/android/variables.gradle` (`minSdkVersion = 26`, `compileSdkVersion = 37`, `targetSdkVersion = 37`).
 3. Update `apps/phone/android/build.gradle` AGP to `9.4.1` and `gradle-wrapper.properties` to `9.8.2`.
 4. Add ProGuard/R8 keep rules for `com.edwardlthompson.iris.**` in `apps/phone/android/app/proguard-rules.pro`.
-5. Run `./gradlew assembleDebug assembleRelease` and smoke on connected Android devices (`8bf09993`, `R52T10C5SEP`, `b5214fc6`) verifying notifications, background link, `ACTION_CREATE_DOCUMENT` Save PNG, and safe-area insets.
+5. Run `./gradlew assembleDebug assembleRelease` and smoke on connected Android devices (`<phone-serial>`, `<tablet-serial>`, `b5214fc6`) verifying notifications, background link, `ACTION_CREATE_DOCUMENT` Save PNG, and safe-area insets.
 
 ## Acceptance criteria
 
@@ -48,4 +48,4 @@ Reference: https://capacitorjs.com/docs/updating/9-0
 ## Fallback validation
 
 - Why tests are not feasible: the Capacitor and AGP upgrade changes the native build and runtime on Android, which needs a Gradle toolchain and physical devices; no unit test exercises those paths.
-- Command: `bash scripts/verify.sh` (repo gates), then `cd apps/phone/android && ./gradlew assembleDebug assembleRelease`, then the device smoke scenario above on `8bf09993`, `R52T10C5SEP`, and `b5214fc6`.
+- Command: `bash scripts/verify.sh` (repo gates), then `cd apps/phone/android && ./gradlew assembleDebug assembleRelease`, then the device smoke scenario above on `<phone-serial>`, `<tablet-serial>`, and `b5214fc6`.

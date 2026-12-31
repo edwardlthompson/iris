@@ -45,9 +45,9 @@ describe("adb calls name exactly one device and never use /sdcard paths", () => 
   });
 
   it("puts -s <serial> first", () => {
-    expect(loop.adbArgs("8bf09993", ["install", "-r", "app.apk"])).toEqual([
+    expect(loop.adbArgs("PHONE_SERIAL", ["install", "-r", "app.apk"])).toEqual([
       "-s",
-      "8bf09993",
+      "PHONE_SERIAL",
       "install",
       "-r",
       "app.apk",
@@ -55,27 +55,31 @@ describe("adb calls name exactly one device and never use /sdcard paths", () => 
   });
 
   it("refuses /sdcard paths, which Git Bash rewrites into Windows paths", () => {
-    expect(() => loop.adbArgs("8bf09993", ["push", "a.txt", "/sdcard/a.txt"])).toThrow(/sdcard/);
+    expect(() => loop.adbArgs("PHONE_SERIAL", ["push", "a.txt", "/sdcard/a.txt"])).toThrow(
+      /sdcard/,
+    );
   });
 
   it("treats an unauthorized device as not ready, not as connected", () => {
     const map = loop.parseAdbDevices(
-      "List of devices attached\n8bf09993\tdevice\nR52T10C5SEP\tunauthorized\n\n",
+      "List of devices attached\nPHONE_SERIAL\tdevice\nTABLET_SERIAL\tunauthorized\n\n",
     );
-    expect(map).toEqual({ "8bf09993": "device", R52T10C5SEP: "unauthorized" });
-    const check = loop.requireDevices(map, ["8bf09993", "R52T10C5SEP"]);
+    expect(map).toEqual({ PHONE_SERIAL: "device", TABLET_SERIAL: "unauthorized" });
+    const check = loop.requireDevices(map, ["PHONE_SERIAL", "TABLET_SERIAL"]);
     expect(check.ok).toBe(false);
-    expect(check.problems).toContain("R52T10C5SEP is unauthorized");
+    expect(check.problems).toContain("TABLET_SERIAL is unauthorized");
   });
 
   it("reports a device that is not listed at all", () => {
-    expect(loop.requireDevices({}, ["8bf09993"]).problems).toEqual(["8bf09993 is not connected"]);
+    expect(loop.requireDevices({}, ["PHONE_SERIAL"]).problems).toEqual([
+      "PHONE_SERIAL is not connected",
+    ]);
   });
 
   it("ignores the adb daemon's own status lines, which start a server", () => {
     const text =
-      "* daemon not running; starting now at tcp:5037\n* daemon started successfully\n8bf09993\tdevice\n";
-    expect(loop.parseAdbDevices(text)).toEqual({ "8bf09993": "device" });
+      "* daemon not running; starting now at tcp:5037\n* daemon started successfully\nPHONE_SERIAL\tdevice\n";
+    expect(loop.parseAdbDevices(text)).toEqual({ PHONE_SERIAL: "device" });
   });
 });
 
@@ -696,16 +700,16 @@ describe("install and pairing gates: no build is released while a device cannot 
 
   it("names a device that is not connected to the host, and the run fails", () => {
     const problems = loop.pairingProblems([
-      { role: "phone", serial: "8bf09993", state: "blocked" },
-      { role: "tablet", serial: "R52T10C5SEP", state: "connected" },
+      { role: "phone", serial: "PHONE_SERIAL", state: "blocked" },
+      { role: "tablet", serial: "TABLET_SERIAL", state: "connected" },
     ]);
     expect(problems).toHaveLength(1);
-    expect(problems[0]).toMatch(/phone 8bf09993 is not connected to the host/);
+    expect(problems[0]).toMatch(/phone PHONE_SERIAL is not connected to the host/);
   });
 
   it("counts a device whose WebView never started as not connected", () => {
     const problems = loop.pairingProblems([
-      { role: "phone", serial: "8bf09993", state: "no devtools socket within 20 s" },
+      { role: "phone", serial: "PHONE_SERIAL", state: "no devtools socket within 20 s" },
     ]);
     expect(problems).toHaveLength(1);
   });
@@ -713,8 +717,8 @@ describe("install and pairing gates: no build is released while a device cannot 
   it("passes only when every checked device is connected", () => {
     expect(
       loop.pairingProblems([
-        { role: "phone", serial: "8bf09993", state: "connected" },
-        { role: "tablet", serial: "R52T10C5SEP", state: "connected" },
+        { role: "phone", serial: "PHONE_SERIAL", state: "connected" },
+        { role: "tablet", serial: "TABLET_SERIAL", state: "connected" },
       ]),
     ).toEqual([]);
   });
@@ -728,13 +732,13 @@ describe("a device probe reads only its own WebView, through a forward that took
   it("refuses to read when the port forward did not take", () => {
     const problem = loop.forwardProblem(
       { code: 1, stderr: "cannot bind to 127.0.0.1:9444" },
-      "8bf09993",
+      "PHONE_SERIAL",
     );
-    expect(problem).toMatch(/port forward to 8bf09993 failed/);
+    expect(problem).toMatch(/port forward to PHONE_SERIAL failed/);
   });
 
   it("reads once the forward took", () => {
-    expect(loop.forwardProblem({ code: 0, stderr: "" }, "R52T10C5SEP")).toBeNull();
+    expect(loop.forwardProblem({ code: 0, stderr: "" }, "TABLET_SERIAL")).toBeNull();
   });
 });
 

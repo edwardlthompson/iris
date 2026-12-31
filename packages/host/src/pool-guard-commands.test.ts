@@ -167,16 +167,18 @@ describe("commandGuardReason: recursive deletes, git and Iris processes", () => 
   });
 
   it("refuses adb uninstall, pm clear, and DROP TABLE to prevent wiping user data", () => {
-    expect(commandGuardReason("adb -s R52T10C5SEP uninstall org.aetherfeed.app", tracked)).toMatch(
-      /destroys user data/i,
-    );
+    expect(
+      commandGuardReason("adb -s TABLET_SERIAL uninstall org.aetherfeed.app", tracked),
+    ).toMatch(/destroys user data/i);
     expect(commandGuardReason("adb shell pm clear org.aetherfeed.app", tracked)).toMatch(
       /destroys user data/i,
     );
     expect(commandGuardReason("sqlite3 db.sqlite 'DROP TABLE articles;'", tracked)).toMatch(
       /destroys user data/i,
     );
-    expect(commandGuardReason("adb -s R52T10C5SEP install -r app-release.apk", tracked)).toBeNull();
+    expect(
+      commandGuardReason("adb -s TABLET_SERIAL install -r app-release.apk", tracked),
+    ).toBeNull();
   });
 });
 

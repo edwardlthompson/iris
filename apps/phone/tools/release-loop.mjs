@@ -39,7 +39,25 @@ export const HOST_PORT = 7842;
 const PROBE_PORT = 9444;
 
 export const PACKAGE = "com.edwardlthompson.iris";
-export const DEVICES = { phone: "8bf09993", tablet: "R52T10C5SEP" };
+// The two test devices. Their serials are read from devices.local.json beside this file. That file is git-ignored, so the
+// serials never enter the repository. Each machine writes it once, as {"phone": "<serial>", "tablet": "<serial>"}.
+export const DEVICES = loadDeviceSerials();
+function loadDeviceSerials() {
+  try {
+    const raw = JSON.parse(readFileSync(new URL("./devices.local.json", import.meta.url), "utf8"));
+    return { phone: String(raw.phone ?? ""), tablet: String(raw.tablet ?? "") };
+  } catch {
+    return { phone: "", tablet: "" };
+  }
+}
+// Fails early, with the fix, when the serials have not been written on this machine.
+function requireLocalDevices() {
+  if (!DEVICES.phone || !DEVICES.tablet) {
+    throw new Error(
+      'Write both serials to apps/phone/tools/devices.local.json as {"phone": "<serial>", "tablet": "<serial>"}.',
+    );
+  }
+}
 export const RELEASE_CERT_SHA256 =
   "026082f42eca7b18bd169b28a6ff8fdb61b1e291653e8478e9745f701b6f919f";
 export const CORDOVA_FILES = ["cordova.js", "cordova_plugins.js"];
@@ -954,6 +972,7 @@ async function main(argv) {
       if (steps.hostProbe) hostCheck = probeHost();
       // Devices matter only when the run installs. A build-only run must work with no phone attached.
       if (steps.devices) {
+        requireLocalDevices();
         const devices = requireDevices(
           parseAdbDevices((await runFile(ADB, ["devices"])).stdout),
           Object.values(DEVICES),

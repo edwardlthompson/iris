@@ -40,13 +40,13 @@ test("desktopInstallerName matches Tauri's NSIS output for the current version",
 test("parseAdbDevices keeps only devices in the 'device' state", () => {
   const out = [
     "List of devices attached",
-    "R52T10C5SEP\tdevice",
-    "8bf09993\tdevice",
+    "TABLET_SERIAL\tdevice",
+    "PHONE_SERIAL\tdevice",
     "ABC123\toffline",
     "XYZ999\tunauthorized",
     "",
   ].join("\n");
-  assert.deepEqual(parseAdbDevices(out), ["R52T10C5SEP", "8bf09993"]);
+  assert.deepEqual(parseAdbDevices(out), ["TABLET_SERIAL", "PHONE_SERIAL"]);
 });
 
 test("parseAdbDevices returns nothing when no devices are attached", () => {

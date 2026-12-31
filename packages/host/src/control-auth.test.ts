@@ -113,6 +113,52 @@ describe("control gate: unauthenticated sockets", () => {
     expect(closed).toEqual([]);
     expect(gate.size()).toBe(0);
   });
+
+  it("a message from an unpaired socket starts its idle window again", () => {
+    vi.useFakeTimers();
+    const closed: number[] = [];
+    const gate = createPendingGate({ max: 5, idleMs: 10_000, capMs: 60_000 });
+    const sock = { id: 1 };
+    gate.admit(sock, () => closed.push(1));
+    vi.advanceTimersByTime(9_000);
+    gate.touch(sock);
+    vi.advanceTimersByTime(9_000);
+    expect(closed).toEqual([]);
+    vi.advanceTimersByTime(1_000);
+    expect(closed).toEqual([1]);
+    expect(gate.size()).toBe(0);
+  });
+
+  it("the total cap closes a socket that keeps sending, however often it talks", () => {
+    vi.useFakeTimers();
+    const closed: number[] = [];
+    const gate = createPendingGate({ max: 5, idleMs: 10_000, capMs: 25_000 });
+    const sock = { id: 1 };
+    gate.admit(sock, () => closed.push(1));
+    for (const step of [9_000, 9_000, 6_000]) {
+      vi.advanceTimersByTime(step);
+      gate.touch(sock);
+    }
+    // Now 24 s in. The cap is 25 s, so the socket closes then, not 10 s after its last message.
+    vi.advanceTimersByTime(999);
+    expect(closed).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(closed).toEqual([1]);
+    expect(gate.size()).toBe(0);
+  });
+
+  it("a touch after the socket has paired or closed does nothing", () => {
+    vi.useFakeTimers();
+    const closed: number[] = [];
+    const gate = createPendingGate({ max: 5, idleMs: 10_000 });
+    const sock = { id: 1 };
+    gate.admit(sock, () => closed.push(1));
+    gate.release(sock);
+    gate.touch(sock);
+    vi.advanceTimersByTime(60_000);
+    expect(closed).toEqual([]);
+    expect(gate.size()).toBe(0);
+  });
 });
 
 describe("control gate: a socket that closes before it pairs", () => {

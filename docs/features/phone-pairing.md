@@ -1,6 +1,6 @@
 # Phone pairing reliability
 
-**Status:** the host fixes are live since 21:34:26 (pid 26968). The phone fixes are installed on the test phone, 8bf09993, since 21:40:35, and on the tablet, R52T10C5SEP, since 21:43:31. The owner approved both installs. The timeout path has not been tested on the device.
+**Status:** the host fixes are live since 21:34:26 (pid 26968). The phone fixes are installed on the test phone, `<phone-serial>`, since 21:40:35, and on the tablet, `<tablet-serial>`, since 21:43:31. The owner approved both installs. The timeout path has not been tested on the device.
 
 ## Acceptance criteria
 
@@ -44,7 +44,7 @@
 
 ## What happened (2026-12-13)
 
-- The OnePlus 13 (test phone 8bf09993) showed "Pairing rejected by host" from about 20:50 local. The last pairing the host recorded was at 20:53:52 local. Nothing has been recorded since.
+- The OnePlus 13 (test phone `<phone-serial>`) showed "Pairing rejected by host" from about 20:50 local. The last pairing the host recorded was at 20:53:52 local. Nothing has been recorded since.
 - The host's main thread was saturated. Since its start at 20:49:25 the host used about 100% of one core. Probe sockets (open, read the challenge frame, close; no pairing and no failure count) got their challenge after 0.7 to 4.2 s, on loopback as well as over the LAN. The phone allows 8 s for the whole handshake.
 - The pairing recorded at 20:53:52 spent 7.9 s inside the host's handler. The phone's 8 s window had probably closed by then, so the reply and the new token in it were lost.
 - The phone most likely lost its saved token. `tryPair` removed the token after any failed saved-token attempt, including a timeout, and then retried by code. After that, only a code pairing could succeed. The phone's storage can't be read from here, so this is the best reading of the records, not a confirmed one.
@@ -83,9 +83,9 @@
 ## Done and open
 
 1. Done: `packages/host/dist` was rebuilt, and the host was restarted (pid 26968) after a live-run check.
-2. Done: the phone app was built with `node tools/release-loop.mjs --no-install`. The loop checked that the APK matches the 159 www files, is signed with the release certificate, and was built with Gradle 8.14.9. Then it was installed with `adb -s 8bf09993 install -r` at 21:40:35. The installed APK's SHA-256 matches the build, and the app's data was kept.
+2. Done: the phone app was built with `node tools/release-loop.mjs --no-install`. The loop checked that the APK matches the 159 www files, is signed with the release certificate, and was built with Gradle 8.14.9. Then it was installed with `adb -s <phone-serial> install -r` at 21:40:35. The installed APK's SHA-256 matches the build, and the app's data was kept.
 3. Done: after launch the app paired on its own. The host logged a code pairing at 21:40:44 and token pairings at 21:40:44 and 21:40:45. No code was typed and nothing was tapped.
-4. Done: the same build went to the tablet (R52T10C5SEP) at 21:43:31 with `adb -s R52T10C5SEP install -r`. The installed APK's SHA-256 matches the build, and the tablet's screen shows the connected chat view. Open: the loop's saved state doesn't record these manual installs, so its next run would install on both devices. The app's versionCode stayed 10101, so the loop's skip check can't tell builds apart from versionCode alone.
+4. Done: the same build went to the tablet (`<tablet-serial>`) at 21:43:31 with `adb -s <tablet-serial> install -r`. The installed APK's SHA-256 matches the build, and the tablet's screen shows the connected chat view. Open: the loop's saved state doesn't record these manual installs, so its next run would install on both devices. The app's versionCode stayed 10101, so the loop's skip check can't tell builds apart from versionCode alone.
 
 ## Checks that stay
 

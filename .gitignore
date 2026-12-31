@@ -121,3 +121,6 @@ apps/phone/www/pair-code.json
 .agent/chat-mirror/
 # generated icon options (not committed)
 out/
+
+# Test-device serials for the phone release tool. Local to each machine, never committed.
+apps/phone/tools/devices.local.json

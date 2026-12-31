@@ -5971,6 +5971,8 @@ export function createControlHandler(deps: ControlDeps) {
       ws.close(1008, "sealed_only");
       return;
     }
+    // A message from an unpaired socket starts its idle window again. A paired socket has already left the gate.
+    pending.touch(ws);
     await guarded(ws, text);
   };
   /** A sealed frame. It opens with the socket's key, or the socket is closed. */
@@ -5987,6 +5989,7 @@ export function createControlHandler(deps: ControlDeps) {
       ws.close(1008, "bad_seal");
       return;
     }
+    pending.touch(ws);
     await guarded(ws, text);
   };
 

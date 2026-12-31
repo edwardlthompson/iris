@@ -5,7 +5,7 @@
 - No Sprint A row passed its full gate in this session. 68 A-rows are still open in `GAP_LIST.md`.
 - The Claude CLI leg now gets `device_action`. A live Code-chat run reached the host, and the host's node dispatch answered it. No node was connected, so the answer was a failure.
 - The desktop app is connected to the host but not paired, so no desktop node answers. Pairing needs owner approval.
-- Phone 8bf09993 is not attached, so every Sprint A gate that needs the phone is stopped.
+- Phone `<phone-serial>` is not attached, so every Sprint A gate that needs the phone is stopped.
 
 ## Why no row passed
 
@@ -16,7 +16,7 @@ Row A-006 is first in file order. Its gate has five steps:
 | 1. Tests red, then green | Done earlier: 2 failing, then 14 passing |
 | 2. `npx tsc --noEmit -p packages/host/tsconfig.json` clean | Was clean when run earlier. Fails now in the other program's code (see Typecheck) |
 | 3. Suites from a clean `git archive HEAD` checkout | Not run |
-| 4. Android build, install on phone 8bf09993, screenshot | Not run: phone not attached |
+| 4. Android build, install on phone `<phone-serial>`, screenshot | Not run: phone not attached |
 | 5. Desktop stage | Not run: owner decision, and the desktop is not paired |
 
 The board rule is never to move past a row that has not passed, so no later row was started.
@@ -38,8 +38,8 @@ The board rule is never to move past a row that has not passed, so no later row 
 
 ## Phone and tablet
 
-- Phone 8bf09993: not in `adb devices`. Needs USB reattached.
-- Tablet R52T10C5SEP: attached. A Community Bot Gallery sheet was open at 10:43 that I did not open. I tapped its Close bar twice. I did not tap any Add button. The screen then went black, and Iris came back on the Bots tab as a new process (24186) with a changed bottom bar. Something else appears to be driving the tablet.
+- Phone `<phone-serial>`: not in `adb devices`. Needs USB reattached.
+- Tablet `<tablet-serial>`: attached. A Community Bot Gallery sheet was open at 10:43 that I did not open. I tapped its Close bar twice. I did not tap any Add button. The screen then went black, and Iris came back on the Bots tab as a new process (24186) with a changed bottom bar. Something else appears to be driving the tablet.
 
 ## Typecheck
 
@@ -63,9 +63,9 @@ These come from the other program's uncommitted edits. I did not change them.
 
 ## Needed from the owner
 
-1. Reattach phone 8bf09993 over USB, and confirm it shows as `device` in `adb devices`.
+1. Reattach phone `<phone-serial>` over USB, and confirm it shows as `device` in `adb devices`.
 2. Approve desktop pairing (see the closing question in the chat reply).
-3. Decide whether tablet R52T10C5SEP can stand in for the phone on non-layout gate steps. The board already names the tablet for the Repo tools device checks of rows A-008, A-010, A-013 and A-016. The gate in this work names the phone.
+3. Decide whether tablet `<tablet-serial>` can stand in for the phone on non-layout gate steps. The board already names the tablet for the Repo tools device checks of rows A-008, A-010, A-013 and A-016. The gate in this work names the phone.
 4. Decide the A-006 desktop stage: accept it as not run, as with A-005, or run it once the desktop is paired.
 5. Approve commits. None were made. Pushes need approval under CLAUDE.md.
 6. Downloads need permission: A-017 (`ipykernel`, `jupyter_client` from PyPI) and A-053 (`glab`). Not requested.
