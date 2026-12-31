@@ -1,5 +1,6 @@
 /** Composer tool sheets: Legs, History, Preset, Model, Usage. */
 import { agDialIndicators, agDialLabel } from "./ag-dial.js";
+import { usageSortRowHtml } from "./usage-sort-row.js";
 import { closeButtonHtml } from "./close-button.js";
 import { manualModels } from "./model-picker.js";
 import { cleanDisabledTiers, tierChecklist, toggleTier } from "./routing-tiers-model.js";
@@ -23,7 +24,6 @@ import { repoMenuHtml, repoSwitcherHtml, toggleFavoriteRepo } from "./repo-switc
 import { hiddenLegIdsFromStorage, installCancelHtml, installFinishedView, legsListHtml } from "./legs-list-model.js";
 import { validateReplitUrlClient } from "./replit-handoff.js";
 import {
-  PROGRAM_SORT_OPTIONS,
   loadProgramSort,
   remainingPct,
   saveProgramSort,
@@ -1453,10 +1453,7 @@ export function showUsageSheet(usage, opts = {}) {
     return;
   }
   const mode = loadProgramSort();
-  const sortRow = `<div class="sortRow" role="group" aria-label="Sort programs">${PROGRAM_SORT_OPTIONS.map(
-    ([id, label]) =>
-      `<button type="button" class="sortBtn${id === mode ? " on" : ""}" data-program-sort="${id}" aria-pressed="${id === mode}">${label}</button>`,
-  ).join("")}<button type="button" class="sortBtn" data-usage-leaderboard>Leaderboard</button></div>`;
+  const sortRow = usageSortRowHtml(mode);
   const cards = sortPrograms(
     products.filter((p) => !p.hidden),
     mode,

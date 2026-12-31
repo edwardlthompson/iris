@@ -686,3 +686,16 @@ Owner's direction: "Make sure there are no censors in Iris… I do not want Iris
 | OD-1 | **`S90-H1`:** Keep current source vocabulary (leg or pool vendor) and default fallback order (CLI legs → pool → ollama). | Owner selected recommended option. |
 | OD-2 | **`S92-H1`:** Keep `Q4_K_M` (~17.3 GB) for Muse Glimmer 1.5 and keep the empty `Ollama (Local)` leg alongside `llama.cpp (local)`. | Owner selected recommended option. |
 | OD-3 | **`BL-1` (`#134` Google Cloud OAuth) & `BL-2` (`#135`–`#136` Slack/SMTP):** Keep paused in Backlog until owner supplies credentials in `~/.iris/connectors.json`. | Owner selected recommended option. |
+
+## 2026-12-28 — Streaming STT Engine Decision (`OD-4` / `STT-H1`)
+
+| # | Decision | Why |
+|---|---|---|
+| OD-4 | **`STT-H1`:** Use **Option B — Dual-path `RealtimeSTT` pattern + optional Stage-3 cleanup (`STT-09`)**: fast CPU `sherpa-onnx` Moonshine / Zipformer live preview (~150–300 ms, 0 GB VRAM) while speaking + Parakeet TDT / Whisper accurate final ASR pass on stop + opt-in Stage-3 self-correction/filler/repeat cleanup pass (with Undo back to raw transcript). | Owner selected Option B on 2026-12-28 for polished live speed, technical-term accuracy, and spoken mistake correction. |
+
+## 2026-12-28 — UX Menu & Notification Channel Decisions (`OD-5`, `OD-6`)
+
+| # | Decision | Why |
+|---|---|---|
+| OD-5 | **`UX-H1`:** **Option A** — Keep `#connDot` as a slim Host Status & Recovery sheet (live health, `Reload session`, `Reload UI`, `Restart Host`, `Connection Doctor`, `Report an error`, `Disconnect`), removing the duplicate `Cloud mode` row. | Owner selected Option A on 2026-12-28: keeps emergency recovery 1 tap away without duplicating Settings. |
+| OD-6 | **`UX-H2`:** **Option A** — High-signal default Notification Channels: `turn_end`, `routing_failover`, `errors`, and `approvals` **ON**; `turn_start` and `routing_stage1` **OFF** (opt-in inside `Settings → Notifications & Live View` and Live View drawer). | Owner selected Option A on 2026-12-28: visible in the live stream without double-buzzing the phone on every prompt. |

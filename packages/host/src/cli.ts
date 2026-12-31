@@ -16,23 +16,9 @@ import {
   irisRepoRoot,
 } from "./benchmark-refresh.js";
 import { aaTableIsStale } from "./aa-table.js";
-import { listTransportRungs, startHostRuntime } from "./runtime.js";
+import { startHostRuntime } from "./runtime.js";
 import { hostUsage, wantsHelp } from "./cli-args.js";
 import { irisHome } from "./iris-home.js";
-
-/** Publish code for phone auto-pair (`GET /pair-code.json` via serve-phone). */
-async function publishPairCode(fingerprint: string, port: number): Promise<void> {
-  const rungs = listTransportRungs(port);
-  const payload = JSON.stringify({
-    code: fingerprint,
-    ws: rungs[0]?.ws ?? `ws://127.0.0.1:${port}`,
-    rungs,
-    ts: Date.now(),
-  });
-  const dir = irisHome();
-  await mkdir(dir, { recursive: true });
-  await writeFile(join(dir, "pair-code.json"), payload, "utf8");
-}
 
 /**
  * Records where this host's checkout lives (~/.iris/host-root.txt). The desktop app's watchdog reads it to respawn the
@@ -72,9 +58,6 @@ async function main(): Promise<void> {
       });
     },
   });
-  await publishPairCode(rt.fingerprint, rt.port).catch((e) =>
-    log.info("pair-code publish skipped", { err: String(e) }),
-  );
   await publishHostRoot().catch((e) => log.info("host-root publish skipped", { err: String(e) }));
   log.info("iris-host ready", {
     fingerprint: rt.fingerprint,
@@ -85,7 +68,7 @@ async function main(): Promise<void> {
   // Human-readable pairing banner for first-run / ADB testing.
   console.log("");
   console.log("=== Iris host ===");
-  console.log(`Pairing code:  ${rt.fingerprint}`);
+  console.log(`Pairing code:  ${rt.pairCodes.current().value} (changes every 10 minutes)`);
   console.log(`LAN WebSocket: ${rt.wsUrl}`);
   console.log("Phone: open the Iris PWA, enter the pairing code.");
   console.log("Legs adapt to credits — Cursor preferred when it has remaining quota.");

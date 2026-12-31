@@ -40,13 +40,25 @@ describe("control handler answers a message that fails inside", () => {
         throw new Error("pairing store unreadable");
       },
     } as unknown as PairingService;
-    const handle = createControlHandler({ pairing, fingerprint: "000000", stateDir: root });
+    // The code matches, and approval is off, so the request reaches the pairing service that throws.
+    const handle = createControlHandler({
+      pairing,
+      fingerprint: "000000",
+      stateDir: root,
+      requireApproval: false,
+    });
     const ws = new FakeSocket();
+    // A phone opens its socket before it sends a code, so the code reaches the pairing service.
+    handle.open(ws as unknown as WebSocket, {
+      headers: { host: "192.168.1.20:7842" },
+      remote: "192.168.1.50",
+    });
 
     await expect(
-      handle(ws as unknown as WebSocket, JSON.stringify({ type: "pair", code: "123456" })),
+      handle(ws as unknown as WebSocket, JSON.stringify({ type: "pair", code: "000000" })),
     ).resolves.toBeUndefined();
-    expect(ws.sent).toEqual([
+    // The challenge comes first; the error is the reply under test.
+    expect(ws.sent.filter((m) => (m as { type?: string }).type === "error")).toEqual([
       expect.objectContaining({
         type: "error",
         reason: "host_error",

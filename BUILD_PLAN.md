@@ -83,6 +83,14 @@ _Finished News Bot items are archived in [COMPLETED_TASKS.md](COMPLETED_TASKS.md
 
 _All 2026-12-28 News Bot to-dos completed and decided (see [COMPLETED_TASKS.md](COMPLETED_TASKS.md))._
 
+## UX, Live View, Badges & Next-Step Bubble Plan (2026-12-28)
+
+_All 16 rows (`UX-01`–`UX-14`, `UX-A1`–`UX-A2`, plus `OD-5`/`OD-6`) completed (`UI 388` / `iris-shell-v388`), verified on PWA, Windows desktop, OnePlus 13 and Galaxy Tab S7, and archived in [COMPLETED_TASKS.md](COMPLETED_TASKS.md). Full spec: [ux-and-workflow-plan.md](file:///C:/Users/edwar/.gemini/antigravity/brain/11877a7d-73e0-4926-9f95-79bbf275cee7/ux-and-workflow-plan.md)._
+
+## Real-Time Streaming Speech-to-Text (STT) Plan (2026-12-28)
+
+_All 10 rows (`STT-01`–`STT-09`, `STT-A1`, plus `OD-4` Option B) completed and archived in [COMPLETED_TASKS.md](COMPLETED_TASKS.md). Warm `sherpa-onnx` v2.0.4 daemon running live on `127.0.0.1:8082` (`nemotron-3.5-asr-streaming-0.6b-160ms-int8-2026-06-11`, CPU, 0 MB VRAM, 16 word-by-word partials / 155 ms final settle)._
+
 
 ## Synced status
 

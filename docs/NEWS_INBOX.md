@@ -557,3 +557,13 @@ Catch-up for Nov 17–18 (the daily brief did not run those mornings).
 **Tasks for the planning agent**
 
 - [ ] Re-verify whether `pnpm permissions check` ships in `pnpm@12.31.0` against the official changelog. If it does, add it to CI, and correct the 2026-12-28 note. Label: [AGENT][LOCAL] · Priority: P2 · https://newreleases.io/project/npm/pnpm/release/12.31.0
+
+## 2026-12-30
+
+**Security & stack updates**
+
+- pnpm `v12.31.0` correction to the 2026-12-28 entry: a release-notes mirror confirms `pnpm permissions check` ships in 12.31.0 (fails CI when dependency permission requests await approval, issue #19144) and adds `unused: prune` for `patchedDependencies` and `permissions`. The mirror says the check skips only undated versions, with a warning (#19295). The official pnpm CHANGELOG was not reachable in this run, so the 2026-12-29 re-verify task still applies. [release notes mirror](https://newreleases.io/project/npm/pnpm/release/12.31.0)
+
+**Product, competitor & hardware inspiration**
+
+- None new this run. Iris's Watch and Adapted rows were not re-scanned on 2026-12-30.

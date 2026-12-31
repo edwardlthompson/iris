@@ -25,6 +25,7 @@ export function officialAntigravityProducts(input: OfficialAgyInput): UsageProdu
     models: describeOfficialMeter({
       at: quota.at,
       credits: quota.credits,
+      noFigure: g.h5Left === null && g.d7Left === null,
       iris5h: input.iris5h,
       iris7d: input.iris7d,
       parked: input.parked,
@@ -42,9 +43,16 @@ export function officialAntigravityProducts(input: OfficialAgyInput): UsageProdu
 }
 
 /**
+ * The share routing assumes for a family Antigravity gives no figure for. Routing has always treated such a family as
+ * available, and a real limit error still puts a hold on it (quota-holds.ts), so this keeps that behaviour unchanged.
+ */
+export const UNREPORTED_LEFT = 100;
+
+/**
  * The figures routing reads for Antigravity's model families, under the names the model ladder uses. The
  * official reading is used whenever it was read; otherwise the open app's dials are.
  */
+
 /** The lower of the 5-hour and weekly figures: a family has only as much as the window that runs out first. */
 function lowerLeft(h5: number | null, d7: number | null): number | null {
   if (h5 === null) return d7;
@@ -59,7 +67,8 @@ export function antigravityGroups(
   const groups: Record<string, number | null> = {};
   if (quota) {
     for (const g of quota.groups) {
-      groups[g.id === "agy-gemini" ? "ag-gemini" : "ag-claudegpt"] = lowerLeft(g.h5Left, g.d7Left);
+      groups[g.id === "agy-gemini" ? "ag-gemini" : "ag-claudegpt"] =
+        lowerLeft(g.h5Left, g.d7Left) ?? UNREPORTED_LEFT;
     }
     return groups;
   }

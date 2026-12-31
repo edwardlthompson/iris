@@ -58,6 +58,8 @@ export type OfficialMeterInput = {
   at: number;
   /** Credits the command reported, or null when it gave none. */
   credits: number | null;
+  /** The command gave no figure for this model family, so the meter has nothing to show. */
+  noFigure?: boolean;
   iris5h: WindowTotals;
   iris7d: WindowTotals;
   parked: CliMeterInput["parked"];
@@ -68,7 +70,11 @@ export type OfficialMeterInput = {
  * command. Iris's runs are listed beside it, not taken from it: they cover every Antigravity model.
  */
 export function describeOfficialMeter(input: OfficialMeterInput): string {
-  const parts = [`Official reading from Antigravity's /usage at ${clock(input.at)}.`];
+  const parts = [
+    input.noFigure
+      ? `Antigravity's /usage at ${clock(input.at)} gives no figure for this family, so there is no meter.`
+      : `Official reading from Antigravity's /usage at ${clock(input.at)}.`,
+  ];
   if (input.credits !== null) parts.push(`Credits left: ${input.credits}.`);
   parts.push(
     `Iris ran ${ran(input.iris5h)} in the last 5 h and ${ran(input.iris7d)} in the last 7 d, on any Antigravity model.`,

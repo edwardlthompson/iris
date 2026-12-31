@@ -55,6 +55,7 @@ describe("host_restart control message", () => {
       fingerprint: CODE,
       stateDir: root,
       ...(hostRestart ? { hostRestart } : {}),
+      requireApproval: false,
     });
   }
 

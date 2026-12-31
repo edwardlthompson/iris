@@ -197,6 +197,8 @@ import {
 import { openGithubAuthWizard, receiveGithubAuthMessage } from "./github-auth.js";
 import { singleFlight } from "./single-flight.js";
 import { pairFailureMessage, pairOver } from "./secure-channel.js";
+import { deviceLabelFromAgent } from "./devices-model.js";
+import { devicesShellHtml, renderDevices } from "./devices-sheet.js";
 import {
   addressRung,
   createGistPoller,
@@ -2330,7 +2332,30 @@ function applySyncedUiSettings(settings) {
   }
 }
 
+// Whether the host is this PC's own console. Only then does Settings offer Devices.
+let isPcConsole = false;
+// The open Devices sheet's body, while it is open. The sheet asks the host again every two seconds.
+let devicesBody = null;
+const devicesSend = (obj) => ws?.send(JSON.stringify(obj));
+
+function openDevicesSheet() {
+  const body = openSheet(devicesShellHtml());
+  if (!body) return;
+  devicesBody = body;
+  body.querySelector("[data-dev-close]")?.addEventListener("click", () => closeSheet());
+  devicesSend({ type: "devices_list" });
+  const timer = setInterval(() => {
+    if (!body.isConnected) {
+      clearInterval(timer);
+      if (devicesBody === body) devicesBody = null;
+      return;
+    }
+    devicesSend({ type: "devices_list" });
+  }, 2000);
+}
+
 function applyPaired(msg) {
+  isPcConsole = msg.pcConsole === true;
   if (msg.token) localStorage.setItem("iris.deviceToken", msg.token);
   // The host's current rungs (a tunnel URL changes when cloudflared restarts): remember them for the next walk.
   const fresh = pairedRungs(msg);
@@ -3753,6 +3778,11 @@ showAppLockGate();
           `<button type="button" class="opt" id="frdCloseBtn" style="margin-top:8px">Close</button>`,
       );
       body?.querySelector("#frdCloseBtn")?.addEventListener("click", () => closeSheet());
+    } else if (msg.type === "devices") {
+      if (devicesBody?.isConnected) renderDevices(devicesBody, msg, devicesSend);
+    } else if (msg.type === "device_removed" || msg.type === "pair_decided" || msg.type === "pair_code") {
+      // A change on the host: ask again so the open sheet shows it.
+      if (devicesBody?.isConnected) devicesSend({ type: "devices_list" });
     } else if (msg.type === "device_scopes_result") {
       const scopes = Array.isArray(msg.scopes) ? msg.scopes : [];
       const rows = scopes
@@ -4856,6 +4886,7 @@ async function openSettings() {
     onThemePresets: openThemePresetsSheet,
     onFirstRunDoctor: () => ws?.send(JSON.stringify({ type: "first_run_probe" })),
     onDeviceScopes: () => ws?.send(JSON.stringify({ type: "device_scopes_list" })),
+    onDevices: isPcConsole ? openDevicesSheet : undefined,
     onBackupRestore: openBackupRestoreSheet,
     onOfflineCache: openOfflineCacheSheet,
     onPushAlerts: () => ws?.send(JSON.stringify({ type: "push_subs_list" })),
@@ -5089,6 +5120,10 @@ function notifyShade(title, body) {
   else if (Notification.permission !== "denied") Notification.requestPermission().then(fire);
 }
 
+// Why the last pairing attempt was refused. A decision by the PC holds for every address, so the walk stops on it.
+let lastPairFailed = "";
+const FINAL_PAIR_REASONS = new Set(["pair_denied", "pair_timeout", "code_used", "code_expired", "code_replaced"]);
+
 async function tryPair(code, wsUrl, { silent = false, token = "", forceCode = false, timeoutMs = 8000 } = {}) {
   const savedToken = forceCode ? "" : token || localStorage.getItem("iris.deviceToken") || "";
   if (!savedToken && !/^\d{6}$/.test(code)) {
@@ -5109,6 +5144,7 @@ async function tryPair(code, wsUrl, { silent = false, token = "", forceCode = fa
       opened = await openPaired(wsUrl, code, "", timeoutMs);
     }
     if (!opened.socket) {
+      lastPairFailed = opened.failed;
       if (!ws || ws.readyState !== WebSocket.OPEN) setConnOk(false);
       if (!silent) setStatusMsg(pairFailureMessage(opened.failed), true);
       return false;
@@ -5171,12 +5207,19 @@ function isDesktop() {
   );
 }
 
+/** The name this phone gives the PC: its device, or "This computer" for the PC's own window. */
+function pairLabel() {
+  return isDesktop() ? "This computer" : deviceLabelFromAgent(navigator.userAgent);
+}
+
 /** Connects, then runs the pairing handshake: a proof when there is a token, else the six-digit code. */
 function openPaired(wsUrl, code, token, timeoutMs) {
   const socket = new WebSocket(wsUrl);
   socket.binaryType = "arraybuffer";
   // Attach pairOver synchronously before "open" so an immediate host challenge frame can never be missed.
-  const pairing = pairOver(socket, token ? { token } : { code }, timeoutMs);
+  const pairing = pairOver(socket, token ? { token } : { code, label: pairLabel() }, timeoutMs, {
+    onPending: () => setStatusMsg("Waiting for approval on your computer…"),
+  });
   return new Promise((resolve, reject) => {
     const t = setTimeout(() => {
       socket.close();
@@ -5229,6 +5272,7 @@ async function upgradeFromTunnel(local, code, token) {
 
 async function walkRungs(rungs, code, token) {
   localStorage.setItem("iris.rungs", JSON.stringify(rungs));
+  lastPairFailed = "";
   // The rung that worked last time is tried first; the rest follow in their usual order (LAN, then the tunnels).
   const order = walkFromLastGood(
     isDesktop() ? rungs : rungOrder(rungs, { loopback: false }),
@@ -5236,6 +5280,7 @@ async function walkRungs(rungs, code, token) {
   );
   for (const rung of order) {
     if (!rung?.ws) continue;
+    if (FINAL_PAIR_REASONS.has(lastPairFailed)) break;
     activeRung = rungLabel(rung);
     if (await tryPair(code, rung.ws, { silent: true, token, timeoutMs: rungTimeoutMs(rung) })) {
       // Connected over a tunnel: move to a LAN rung in the background when one is reachable.
@@ -5248,6 +5293,11 @@ async function walkRungs(rungs, code, token) {
       }
       return true;
     }
+  }
+  // The PC decided on this phone, so no other address is asked and the gist is not read.
+  if (FINAL_PAIR_REASONS.has(lastPairFailed)) {
+    setStatusMsg(pairFailureMessage(lastPairFailed), true);
+    return false;
   }
   // Every saved rung failed. Off the LAN the saved tunnel address can be out of date, and the sealed address in the gist is the current one.
   return token ? tryGistAddress(code, token) : false;

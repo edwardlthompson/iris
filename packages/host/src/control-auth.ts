@@ -48,6 +48,14 @@ export function clientAddress(info: ConnInfo): string {
   return client ? client : remote;
 }
 
+/**
+ * True for the PC's own connection: it comes from loopback and not through the tunnel. Only the PC may read or change the
+ * device list. A phone on the home network, or one reached through the tunnel, never counts.
+ */
+export function isPcConnection(info: ConnInfo): boolean {
+  return LOOPBACK_ADDRESSES.has(info.remote ?? "") && !viaTunnel(info.headers);
+}
+
 export interface FailureLimiter {
   blocked(key: string): boolean;
   fail(key: string): void;

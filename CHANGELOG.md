@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+* **pairing:** a Devices page on the PC: six-digit codes that change every ten minutes and when a phone uses one, an Allow or Deny step for each new phone (two-minute window), and Remove for a paired device, which also drops its picture key.
 * **media:** pictures are sealed to each paired phone (X25519 + ChaCha20-Poly1305), never saved to the device gallery, blurred until tapped; once stored the host cannot read them, and agents cannot see them; still pictures from ComfyUI come back over its websocket and are never written to its output folder (video and reference uploads still are, see `docs/features/private-media.md`); Iris adds no censor to Unrestricted pictures; deleted pictures are overwritten in three passes before removal
 * **voice:** on-device streaming speech-to-text (sherpa-onnx, started by the host), with a cleanup pass that keeps the raw transcript for one-tap undo
 * **order:** manual routing source order (`S90-01`–`S90-15`, `S91-01`–`S91-07`) — `route-source.ts`, fail-closed `legOrder` prefs with reset, `Spending` (`Auto`/`Manual`) UI, arrow + touch pointer drag reordering with live per-tier previews, **My order** ladder mode & PNG export, `Ladder` dial sort, and mobile emoji tabs.
@@ -19,10 +20,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+* **pairing:** the six-digit code is no longer the host's fingerprint. A phone on the home network that gives a valid code is held until the PC allows it.
 * **images:** Venice's own blur stays on for Safe pictures and is off for Unrestricted ones (`safe_mode` follows the content mode), so a censored model does the censoring and Iris adds none on top.
+
+* **usage:** the usage sheet's sort row uses icons for the remaining share (↑, ↓) and the ladder order, so it fits a phone screen and no longer scrolls sideways. A–Z and Leaderboard keep their words.
 
 ### Fixed
 
+* **usage:** Antigravity's Claude/GPT meter no longer shows a fixed 100%. Its `usage` command (CLI 1.6.6) reports that family at 100% with no reset time, so Iris shows no figure for it ("no meter"). Routing still treats the family as available, as before.
 * **host:** the one-tap next-step list after an agent turn is computed off the main thread, so git and gh calls no longer hold up pairing or chat.
 * **failover:** unified cross-leg quota, token, ACP `-32003`, and subscription/non-payment detection (`leg-limit-patterns.ts`), plus Claude run-limit timeout reporting, CI polling guard, and `promptBox`/`nativePlugin` `boot.js` crash fix (`UI 385`).
 * **deps:** raised `LITELLM_MIN_VERSION` to `1.115.1` (LTS `1.108.34`), bumped MCP `optional_min_pins` (`server-filesystem` `2.5.0`, `mcp-server-git` `2026.12.18`), bumped `pnpm@12.31.0`, hardened URL query-param redaction, and adapted `llmfit v1.1.28` compute-capability / multi-GPU checks.

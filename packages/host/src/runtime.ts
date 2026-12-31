@@ -11,6 +11,8 @@ import { createReleaseWatchSwitch } from "./release-watch-switch.js";
 import { onRepoIdle, repoTurnBusy } from "./repo-turns.js";
 import type { HostDaemon } from "./daemon.js";
 import { pairedTokensByRecency } from "./devices.js";
+import { createPairCodeFile } from "./pair-code-file.js";
+import { createPairCodeStore, type PairCodeStore } from "./pair-code.js";
 import { createRemoteAccess, type RemoteAccess } from "./remote-access.js";
 import { createGistPublisher } from "./tunnel-publish.js";
 import { startUiOtaServer } from "./ui-ota.js";
@@ -96,6 +98,8 @@ export type HostRuntime = {
   remoteAccess: RemoteAccess;
   /** Stops the tunnel and waits until its address is withdrawn from the gist. Call before the host exits. */
   closeRemote: () => Promise<void>;
+  /** The six-digit code a new phone gives. It changes on its own and after a phone uses it. */
+  pairCodes: PairCodeStore;
 };
 
 /** Attach LAN WebSocket relay so phones can pair and talk to the host. */
@@ -154,6 +158,20 @@ export async function startHostRuntime(
     log: opts?.log,
   });
 
+  // The six-digit code a new phone gives. It changes every ten minutes and when a phone uses it. Each change is written
+  // to pair-code.json, which the PC's UI reads for its auto-pair, so the file never shows a code the host has replaced.
+  const codeFile = createPairCodeFile({
+    dir: home,
+    port: listenPort,
+    rungs: () => listTransportRungs(listenPort),
+    log: opts?.log,
+  });
+  const pairCodes = createPairCodeStore({ onChange: (code) => codeFile.publish(code.value) });
+  pairCodes.current();
+  // A code past its time is replaced even when no phone asks, so the file is never left showing an old one.
+  const codeTimer = setInterval(() => pairCodes.current(), 60_000);
+  codeTimer.unref();
+
   const control = createControlHandler({
     pairing: daemon.pairing,
     fingerprint,
@@ -167,6 +185,9 @@ export async function startHostRuntime(
     remotePublisher: publisher,
     onPhonePaired: (ws) => releases.attach(ws, (event) => sendToPhone(ws, event)),
     hostRestart: () => opts?.onRestartRequested?.(),
+    pairCodes,
+    // A new phone waits for the PC's Allow. The PC's own window is not asked.
+    requireApproval: true,
   });
   const relay = new RelayServer({
     discovery: new LanDiscovery(),
@@ -200,5 +221,6 @@ export async function startHostRuntime(
     wsUrl: `ws://${advertiseHost}:${port}`,
     remoteAccess,
     closeRemote,
+    pairCodes,
   };
 }

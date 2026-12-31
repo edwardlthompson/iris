@@ -6,7 +6,7 @@ import { mediaKeyId, type MediaRecipient } from "./media-seal.js";
 import { jsonArray, readStateFile } from "./state-file.js";
 
 /** A device key the host seals pictures to. Public material only: the phone keeps its private key. */
-export type MediaRecipientRecord = MediaRecipient & { addedAt: string };
+export type MediaRecipientRecord = MediaRecipient & { addedAt: string; deviceId?: string };
 
 export function mediaRecipientsFile(): string {
   return join(irisHome(), "media-recipients.json");
@@ -62,6 +62,7 @@ export async function listMediaRecipients(file = mediaRecipientsFile()): Promise
 export async function addMediaRecipient(
   publicKeyB64: string,
   file = mediaRecipientsFile(),
+  deviceId?: string,
 ): Promise<{ kid: string; added: boolean }> {
   const text = String(publicKeyB64 ?? "");
   const pub = Buffer.from(text, "base64");
@@ -71,9 +72,41 @@ export async function addMediaRecipient(
   const kid = mediaKeyId(pub);
   return serialized(file, async () => {
     const list = readRecords(file);
-    if (list.some((r) => r.kid === kid)) return { kid, added: false };
-    list.push({ kid, publicKey: text, addedAt: new Date().toISOString() });
+    const existing = list.find((r) => r.kid === kid);
+    if (existing) {
+      // A key sent again by a re-paired phone is linked to the new device, so removing that device removes the key.
+      if (deviceId && existing.deviceId !== deviceId) {
+        existing.deviceId = deviceId;
+        await writeRecords(file, list);
+      }
+      return { kid, added: false };
+    }
+    list.push({
+      kid,
+      publicKey: text,
+      addedAt: new Date().toISOString(),
+      ...(deviceId ? { deviceId } : {}),
+    });
     await writeRecords(file, list);
     return { kid, added: true };
   });
+}
+
+/** Removes every picture key that a removed device sent. Pictures sealed from now on are not sealed to it. */
+export async function removeMediaRecipientsFor(
+  deviceId: string,
+  file = mediaRecipientsFile(),
+): Promise<number> {
+  return serialized(file, async () => {
+    const list = readRecords(file);
+    const kept = list.filter((r) => r.deviceId !== deviceId);
+    const removed = list.length - kept.length;
+    if (removed > 0) await writeRecords(file, kept);
+    return removed;
+  });
+}
+
+/** The device each stored picture key belongs to, for the PC's Devices list. */
+export function mediaKeyDeviceIds(file = mediaRecipientsFile()): string[] {
+  return readRecords(file).flatMap((r) => (r.deviceId ? [r.deviceId] : []));
 }

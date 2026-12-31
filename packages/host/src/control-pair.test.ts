@@ -78,6 +78,17 @@ describe("control handler: challenge-response pairing", () => {
     rmSync(root, { recursive: true, force: true });
   });
 
+  // A snapshot with nothing in it. The real one runs the machine's CLI probes after each pairing, and under load those
+  // probes slowed the handshake until the pending window closed the socket before its reply (pair_timeout).
+  const quietLegs = (async () => ({
+    bestLeg: null,
+    legs: [],
+    models: [],
+    poolModels: [],
+    usage: null,
+    pickedModel: null,
+  })) as unknown as NonNullable<ControlDeps["snapshotLegs"]>;
+
   function makeHandler(
     opts: Partial<Pick<ControlDeps, "legacyPlainPair" | "snapshotLegs" | "liveLadders">> = {},
   ) {
@@ -87,7 +98,16 @@ describe("control handler: challenge-response pairing", () => {
           ? { ok: true, sessionId: CODE, fingerprint: CODE }
           : { ok: false, reason: "fingerprint_mismatch" },
     } as unknown as PairingService;
-    return createControlHandler({ pairing, fingerprint: CODE, stateDir: root, ...opts });
+    return createControlHandler({
+      pairing,
+      fingerprint: CODE,
+      stateDir: root,
+      // These tests are about the pairing protocol. The approval step has its own tests in control-approval.test.ts.
+      requireApproval: false,
+      snapshotLegs: quietLegs,
+      liveLadders: async () => null,
+      ...opts,
+    });
   }
 
   function challengeOf(ws: FakeSocket): string {

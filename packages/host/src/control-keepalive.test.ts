@@ -61,7 +61,12 @@ describe("keep-alive and pairing bookkeeping on the host (Dec 2026)", () => {
           ? { ok: true, sessionId: CODE, fingerprint: CODE }
           : { ok: false, reason: "fingerprint_mismatch" },
     } as unknown as PairingService;
-    return createControlHandler({ pairing, fingerprint: CODE, stateDir: root });
+    return createControlHandler({
+      pairing,
+      fingerprint: CODE,
+      stateDir: root,
+      requireApproval: false,
+    });
   }
 
   function challengeOf(ws: FakeSocket): string {

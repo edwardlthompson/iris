@@ -81,8 +81,8 @@ describe("the shell ships the new modules, and its cache and version move togeth
     expect(sw).toContain('"./vendor/noble-ciphers-1.3.0/chacha.js"');
   });
 
-  it("bumps the shell cache and the UI version to 400 together", () => {
-    expect(sw).toContain('const CACHE = "iris-shell-v400";');
-    expect(version).toMatch(/export const UI_VERSION = 400;/);
+  it("bumps the shell cache and the UI version to 402 together", () => {
+    expect(sw).toContain('const CACHE = "iris-shell-v402";');
+    expect(version).toMatch(/export const UI_VERSION = 402;/);
   });
 });

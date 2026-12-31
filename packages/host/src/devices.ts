@@ -1,11 +1,11 @@
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { proofMatches } from "@iris/relay-core";
 import { irisHome } from "./iris-home.js";
 import { jsonArray, readStateFile } from "./state-file.js";
 
-export type DeviceRecord = { token: string; pairedAt: string; lastSeenAt?: string };
+export type DeviceRecord = { token: string; pairedAt: string; lastSeenAt?: string; label?: string };
 
 /** A phone already seen within this window is not written again, so an active phone does not rewrite the list each time. */
 export const SEEN_WRITE_EVERY_MS = 10 * 60_000;
@@ -113,17 +113,72 @@ export async function pairedTokensByRecency(file?: string): Promise<string[]> {
   return [...list].sort((a, b) => activityMs(b) - activityMs(a)).map((d) => d.token);
 }
 
-/** Remember a phone so it can reconnect without the 6-digit code. */
-export async function issueDeviceToken(file?: string): Promise<string> {
+/** Remember a phone so it can reconnect without the 6-digit code. The label is the name the PC's Devices list shows. */
+export async function issueDeviceToken(file?: string, label?: unknown): Promise<string> {
   const path = file ?? devicesFile();
   const token = randomBytes(16).toString("hex");
   const now = new Date().toISOString();
   await serialized(path, async () => {
     const list = await readDevices(path);
-    list.push({ token, pairedAt: now, lastSeenAt: now });
+    list.push({ token, pairedAt: now, lastSeenAt: now, label: cleanLabel(label) });
     await writeDevices(path, list);
   });
   return token;
+}
+
+/** A device label: plain text with no control characters, at most 60 characters, and "Phone" when empty. */
+export function cleanLabel(raw: unknown): string {
+  const plain = typeof raw === "string" ? Array.from(raw).filter(isPrintable).join("") : "";
+  const text = plain.trim();
+  return text ? Array.from(text).slice(0, 60).join("") : "Phone";
+}
+
+/** Anything from a space up, except the delete character: control characters are below 0x20, and DEL is 0x7f. */
+function isPrintable(ch: string): boolean {
+  const code = ch.charCodeAt(0);
+  return code >= 0x20 && code !== 0x7f;
+}
+
+/** The id a phone is known by on the PC: a hash of its token, so the device list never shows a token. */
+export function deviceIdOf(token: string): string {
+  return createHash("sha256").update(token).digest("hex").slice(0, 16);
+}
+
+/** What the PC's Devices list shows for one paired phone. It holds no token. */
+export interface DeviceSummary {
+  id: string;
+  label: string;
+  pairedAt: string;
+  lastSeenAt: string;
+}
+
+function summarize(record: DeviceRecord): DeviceSummary {
+  return {
+    id: deviceIdOf(record.token),
+    label: cleanLabel(record.label),
+    pairedAt: record.pairedAt,
+    lastSeenAt: record.lastSeenAt ?? record.pairedAt,
+  };
+}
+
+/** Every paired phone, the most recently paired first. */
+export async function listDeviceRecords(file?: string): Promise<DeviceSummary[]> {
+  const list = await readDevices(file ?? devicesFile());
+  return list.map(summarize).sort((a, b) => Date.parse(b.pairedAt) - Date.parse(a.pairedAt));
+}
+
+/** Removes one paired phone, so its token no longer pairs. Null when no phone has that id. */
+export async function removeDeviceRecord(id: string, file?: string): Promise<DeviceSummary | null> {
+  const path = file ?? devicesFile();
+  return serialized(path, async () => {
+    const list = await readDevices(path);
+    const at = list.findIndex((d) => deviceIdOf(d.token) === id);
+    if (at < 0) return null;
+    const [removed] = list.splice(at, 1);
+    if (!removed) return null;
+    await writeDevices(path, list);
+    return summarize(removed);
+  });
 }
 
 /**

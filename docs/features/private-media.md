@@ -153,7 +153,7 @@ Pool
 Phone
 
 - `apps/phone/src/media-seal.test.ts`: the phone's open matches the shared vector, and the RFC 7748 check.
-- `apps/phone/src/images-sealed.test.ts`: reveal on tap, no save or fetch loop, the key is sent at pairing, and the shell cache and version (400).
+- `apps/phone/src/images-sealed.test.ts`: reveal on tap, no save or fetch loop, the key is sent at pairing, and the shell cache and version (402).
 - `apps/phone/src/images-gallery-menu.test.ts`, `images-recipes.test.ts`, `sprint-e.test.ts`: the menu has no save, Remove BG or Export SVG.
 - `apps/phone/src/chat-ui-markdown.test.ts`: "Android bundled web assets match www".
 

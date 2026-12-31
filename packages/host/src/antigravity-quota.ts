@@ -98,8 +98,10 @@ export function parseUsageOutput(stdout: string, now: number): Parsed {
     if (!id) continue;
     const group: AgQuotaGroup = { ...id, h5Left: null, d7Left: null, reset5h: null, reset7d: null };
     for (const b of g.buckets) {
+      // A bucket with no reset time is not a reading. CLI 1.6.6 reports the Claude and GPT buckets as a fixed 100% like
+      // this, with no reset, so their figure is left out rather than shown as full.
       const pct =
-        typeof b.remaining_fraction === "number"
+        typeof b.remaining_fraction === "number" && b.reset_time
           ? Math.max(0, Math.min(100, b.remaining_fraction * 100))
           : null;
       if (b.window === "5h") {

@@ -100,6 +100,7 @@ describe("control handler: the remote access switch (Sprint 26, row 20)", () => 
       stateDir: root,
       ...(remote ? { remoteAccess: remote } : {}),
       ...(publisher ? { remotePublisher: publisher } : {}),
+      requireApproval: false,
     });
   }
 

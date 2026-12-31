@@ -83,7 +83,11 @@ import {
   setCliUsageReader,
 } from "./cli-leg-shared.js";
 import { createCliUsageStore } from "./cli-usage-store.js";
-import { addMediaRecipient } from "./media-recipients.js";
+import {
+  addMediaRecipient,
+  mediaKeyDeviceIds,
+  removeMediaRecipientsFor,
+} from "./media-recipients.js";
 import { limitFromTurn, normalizeCliUsage } from "./cli-usage.js";
 import { rememberLegContext } from "./cli-leg-context.js";
 import { hasActiveCliRun, stopCliRuns, trackCliRun } from "./cli-active-run.js";
@@ -202,11 +206,23 @@ import {
   denyAllPending,
   BOT_APPROVAL_TIMEOUT_MS,
 } from "./approvals.js";
-import { deviceTokenOk, issueDeviceToken, matchDeviceProof, touchDevice } from "./devices.js";
+import {
+  cleanLabel,
+  deviceIdOf,
+  deviceTokenOk,
+  issueDeviceToken,
+  listDeviceRecords,
+  matchDeviceProof,
+  removeDeviceRecord,
+  touchDevice,
+} from "./devices.js";
+import { createPairCodeStore, type PairCodeCheck, type PairCodeStore } from "./pair-code.js";
+import { APPROVAL_TTL_MS, createPendingApprovals } from "./pending-approvals.js";
 import {
   admitPendingSocket,
   clientAddress,
   createPairLimiter,
+  isPcConnection,
   NEW_DEVICES_PER_HOUR,
   createFailureLimiter,
   createPendingGate,
@@ -485,6 +501,10 @@ export type ControlDeps = {
   onPhonePaired?: (ws: WebSocket) => void;
   /** Restarts this host: starts the restart helper and stops. Unset: the phone's restart request is refused. */
   hostRestart?: () => void;
+  /** The six-digit codes a new phone gives. Unset: a code that is the host fingerprint and is never replaced (tests and older callers). */
+  pairCodes?: PairCodeStore;
+  /** Whether a new phone waits for the PC's Allow before it is paired. Unset: on. A test that is not about approval turns it off. */
+  requireApproval?: boolean;
 };
 
 /** The image router knows three presets. Free/Auto/Manual fall back to balanced or savings. Old names map to their new tier. */
@@ -506,7 +526,11 @@ export function imageHostDir(stateDir: string | undefined): string {
 }
 
 type InMsg =
-  | { type: "pair"; code?: string; token?: string; proof?: string }
+  | { type: "pair"; code?: string; token?: string; proof?: string; label?: string }
+  | { type: "devices_list" }
+  | { type: "device_remove"; id?: string }
+  | { type: "pair_decide"; id?: string; allow?: boolean }
+  | { type: "pair_code_new" }
   | { type: "pair_spake2"; shareP?: string; confirmP?: string }
   | { type: "status" }
   | { type: "client_error"; message?: string; stack?: string; where?: string; kind?: string }
@@ -1033,6 +1057,14 @@ const LEGS_SNAPSHOT_TTL_MS = 5_000;
 /** How long a change list is reused. The phone asks for one every two seconds, and each one runs git. */
 const CHANGES_TTL_MS = 6_000;
 
+/** The word a phone is given for a code that is not accepted. A wrong code keeps the word it has always had. */
+function codeRefusal(status: PairCodeCheck): string {
+  if (status === "expired") return "code_expired";
+  if (status === "used") return "code_used";
+  if (status === "replaced") return "code_replaced";
+  return "fingerprint_mismatch";
+}
+
 export function createControlHandler(deps: ControlDeps) {
   // Hydrate API keys stored encrypted at rest (replacing legacy setx env persistence — D-013, X-022).
   try {
@@ -1043,7 +1075,7 @@ export function createControlHandler(deps: ControlDeps) {
     /* non-fatal on restricted homes */
   }
   const paired = new WeakMap<WebSocket, string>();
-  const spake2Pending = new WeakMap<WebSocket, Spake2ServerState>();
+  const spake2Pending = new WeakMap<WebSocket, { srv: Spake2ServerState; code: string }>();
   // Each socket's challenge (its nonce, handshake headers and address), from the moment it opened.
   const challenges = new WeakMap<WebSocket, { hex: string; info: ConnInfo }>();
   const pending = createPendingGate();
@@ -1051,6 +1083,14 @@ export function createControlHandler(deps: ControlDeps) {
   // New devices one address may mint per hour. A client that keeps pairing by code is stopped here, not left to fill the list.
   const newDevices = createPairLimiter({ max: NEW_DEVICES_PER_HOUR, windowMs: 60 * 60_000 });
   const legacyPlainPair = deps.legacyPlainPair ?? legacyPlainPairAllowed();
+  // The six-digit code a new phone gives (spent by the phone that uses it, then replaced), the phones waiting for the PC's
+  // Allow, and the sockets that are the PC's own. Only the PC's own socket may read or change the device list.
+  const pairCodes: PairCodeStore =
+    deps.pairCodes ?? createPairCodeStore({ random: () => deps.fingerprint });
+  const requireApproval = deps.requireApproval ?? true;
+  const deviceRequests = createPendingApprovals();
+  const pcSockets = new WeakSet<WebSocket>();
+  const socketDevice = new WeakMap<WebSocket, string>();
   // Callers within the time to live share one status snapshot and one change list (see ttl-single-flight.ts).
   const legsSnapshot = ttlSingleFlight(
     () => (deps.snapshotLegs ?? snapshotLegs)(),
@@ -1457,7 +1497,7 @@ export function createControlHandler(deps: ControlDeps) {
   const admitPhone = async (
     ws: WebSocket,
     startedAt: number,
-    opts: { byToken: boolean; token?: string; sealWith?: Uint8Array },
+    opts: { byToken: boolean; token?: string; sealWith?: Uint8Array; deviceId?: string },
   ) => {
     const result = deps.pairing.pair(deps.fingerprint);
     if (!result.ok) {
@@ -1465,6 +1505,8 @@ export function createControlHandler(deps: ControlDeps) {
       return;
     }
     paired.set(ws, result.sessionId);
+    const deviceId = opts.deviceId ?? (opts.token ? deviceIdOf(opts.token) : undefined);
+    if (deviceId) socketDevice.set(ws, deviceId);
     sockets.add(ws);
     pending.release(ws);
     // The phone gives a pairing a few seconds to answer, and a fresh snapshot can take longer. So the reply goes
@@ -1479,6 +1521,7 @@ export function createControlHandler(deps: ControlDeps) {
       type: "paired",
       sessionId: result.sessionId,
       fingerprint: deps.fingerprint,
+      pcConsole: pcSockets.has(ws),
       // Only the first pairing by code, and a legacy token, carry a token. A proof never does.
       ...(opts.token ? { token: opts.token } : {}),
       rungs: deps.rungs?.() ?? [],
@@ -1521,6 +1564,96 @@ export function createControlHandler(deps: ControlDeps) {
     pushChat(ws);
   };
 
+  /** The PC's own requests: the device list, a removal, the answer to a waiting phone, and a new code. Any other socket is refused. */
+  const DEVICE_ADMIN = new Set(["devices_list", "device_remove", "pair_decide", "pair_code_new"]);
+
+  /** A phone that is not the PC's own waits for the PC's Allow, unless approval is switched off. */
+  const requiresApproval = (info: ConnInfo | undefined): boolean =>
+    requireApproval && !isPcConnection(info ?? { headers: {}, remote: undefined });
+
+  /** Holds a phone that gave a valid code until the PC allows or denies it, or the window ends. False when the list is full. */
+  const holdForApproval = (
+    ws: WebSocket,
+    label: string,
+    complete: (token: string) => Promise<void>,
+  ): boolean => {
+    const request = deviceRequests.add(label, (outcome) => {
+      if (outcome === "allow") {
+        void issueDeviceToken(files.devices, label)
+          .then(complete)
+          .catch(() => send(ws, { type: "error", reason: "pair_failed" }));
+        return;
+      }
+      const reason = outcome === "deny" ? "pair_denied" : "pair_timeout";
+      recordPairTiming({ reply: "refused", reason, ms: 0, byToken: false });
+      send(ws, { type: "error", reason });
+      ws.close(1000, reason);
+    });
+    if (!request) return false;
+    pending.release(ws);
+    ws.once("close", () => deviceRequests.drop(request.id));
+    send(ws, { type: "pair_pending", waitMs: APPROVAL_TTL_MS });
+    return true;
+  };
+
+  /** Answers the PC's own requests. A phone or a tunnel that sends one is told pc_only. */
+  const handleDeviceAdmin = async (ws: WebSocket, msg: InMsg): Promise<void> => {
+    if (!pcSockets.has(ws)) {
+      send(ws, { type: "error", reason: "pc_only" });
+      return;
+    }
+    if (msg.type === "devices_list") {
+      const live = new Set<string>();
+      for (const s of sockets) {
+        const id = socketDevice.get(s);
+        if (id && s.readyState === s.OPEN) live.add(id);
+      }
+      const withKey = new Set(mediaKeyDeviceIds());
+      const devices = await listDeviceRecords(files.devices);
+      const code = pairCodes.current();
+      send(ws, {
+        type: "devices",
+        devices: devices.map((d) => ({ ...d, live: live.has(d.id), mediaKey: withKey.has(d.id) })),
+        pending: deviceRequests.list().map((p) => ({
+          id: p.id,
+          label: p.label,
+          requestedAt: p.requestedAt,
+          expiresAt: p.expiresAt,
+        })),
+        code: { value: code.value, expiresAt: code.expiresAt },
+      });
+      return;
+    }
+    if (msg.type === "pair_code_new") {
+      const code = pairCodes.refresh();
+      send(ws, { type: "pair_code", code: { value: code.value, expiresAt: code.expiresAt } });
+      return;
+    }
+    if (msg.type === "pair_decide") {
+      const id = String(msg.id ?? "");
+      const allow = msg.allow === true;
+      send(ws, { type: "pair_decided", id, allow, ok: deviceRequests.decide(id, allow) });
+      return;
+    }
+    if (msg.type === "device_remove") {
+      const id = String(msg.id ?? "");
+      const removed = await removeDeviceRecord(id, files.devices);
+      if (!removed) {
+        send(ws, { type: "device_removed", id, ok: false, closed: 0, mediaKeysRemoved: 0 });
+        return;
+      }
+      let closed = 0;
+      for (const s of [...sockets]) {
+        if (socketDevice.get(s) !== id) continue;
+        sockets.delete(s);
+        s.close(1000, "device_removed");
+        closed += 1;
+      }
+      const mediaKeysRemoved = await removeMediaRecipientsFor(id);
+      send(ws, { type: "device_removed", id, ok: true, closed, mediaKeysRemoved });
+    }
+  };
+
   /** A proof is checked against each stored token. A six-digit code works on the LAN only, never through a tunnel. */
   const handlePair = async (ws: WebSocket, msg: Extract<InMsg, { type: "pair" }>) => {
     const startedAt = Date.now();
@@ -1557,6 +1690,7 @@ export function createControlHandler(deps: ControlDeps) {
       await admitPhone(ws, startedAt, {
         byToken: true,
         sealWith: sessionKeyFor(device.token, challenge.hex),
+        deviceId: deviceIdOf(device.token),
       });
       return;
     }
@@ -1565,9 +1699,9 @@ export function createControlHandler(deps: ControlDeps) {
         turnAway("code_needs_lan");
         return;
       }
-      const result = deps.pairing.pair(msg.code);
-      if (!result.ok) {
-        refuse(result.reason, false);
+      const status = pairCodes.check(msg.code);
+      if (status !== "ok") {
+        refuse(codeRefusal(status), false);
         return;
       }
       if (!challenge) {
@@ -1579,12 +1713,21 @@ export function createControlHandler(deps: ControlDeps) {
         return;
       }
       failures.clear(remote);
-      const token = await issueDeviceToken(files.devices);
-      await admitPhone(ws, startedAt, {
-        byToken: false,
-        token,
-        sealWith: sessionKeyFor(token, challenge.hex),
-      });
+      const complete = (token: string) =>
+        admitPhone(ws, startedAt, {
+          byToken: false,
+          token,
+          sealWith: sessionKeyFor(token, challenge.hex),
+        });
+      if (!requiresApproval(challenge.info)) {
+        await complete(await issueDeviceToken(files.devices, msg.label));
+        return;
+      }
+      if (!holdForApproval(ws, cleanLabel(msg.label), complete)) {
+        turnAway("too_many_pending");
+        return;
+      }
+      pairCodes.spend(msg.code);
       return;
     }
     if (typeof msg.token === "string") {
@@ -1635,8 +1778,9 @@ export function createControlHandler(deps: ControlDeps) {
       }
       if (typeof msg.shareP === "string") {
         try {
-          const srv = await respondSpake2Server(deps.fingerprint, msg.shareP);
-          spake2Pending.set(ws, srv);
+          const code = pairCodes.current().value;
+          const srv = await respondSpake2Server(code, msg.shareP);
+          spake2Pending.set(ws, { srv, code });
           send(ws, { type: "pair_spake2", shareV: srv.shareVHex, confirmV: srv.confirmVHex });
         } catch {
           send(ws, { type: "error", reason: "bad_pair" });
@@ -1644,11 +1788,17 @@ export function createControlHandler(deps: ControlDeps) {
         return;
       }
       if (typeof msg.confirmP === "string") {
-        const srv = spake2Pending.get(ws);
+        const held = spake2Pending.get(ws);
         spake2Pending.delete(ws);
-        if (!srv || !verifySpake2Client(srv.expectedConfirmPHex, msg.confirmP)) {
+        if (!held || !verifySpake2Client(held.srv.expectedConfirmPHex, msg.confirmP)) {
           failures.fail(remote);
           send(ws, { type: "error", reason: "fingerprint_mismatch" });
+          return;
+        }
+        const status = pairCodes.check(held.code);
+        if (status !== "ok") {
+          failures.fail(remote);
+          send(ws, { type: "error", reason: codeRefusal(status) });
           return;
         }
         if (!newDevices.allow(remote)) {
@@ -1656,12 +1806,19 @@ export function createControlHandler(deps: ControlDeps) {
           return;
         }
         failures.clear(remote);
-        const token = await issueDeviceToken(files.devices);
-        setSessionKey(ws, srv.sessionKey);
-        await admitPhone(ws, Date.now(), {
-          byToken: false,
-          token,
-        });
+        const complete = async (token: string) => {
+          setSessionKey(ws, held.srv.sessionKey);
+          await admitPhone(ws, Date.now(), { byToken: false, token });
+        };
+        if (requiresApproval(challenge?.info)) {
+          if (!holdForApproval(ws, "Phone", complete)) {
+            send(ws, { type: "error", reason: "too_many_pending" });
+            return;
+          }
+          pairCodes.spend(held.code);
+          return;
+        }
+        await complete(await issueDeviceToken(files.devices));
         return;
       }
       send(ws, { type: "error", reason: "bad_pair" });
@@ -1679,6 +1836,11 @@ export function createControlHandler(deps: ControlDeps) {
       return;
     }
 
+    if (DEVICE_ADMIN.has(String(msg.type))) {
+      await handleDeviceAdmin(ws, msg);
+      return;
+    }
+
     const deviceId = paired.get(ws);
     if (deviceId && !canDevicePerform(deviceId, String(msg.type || ""))) {
       send(ws, {
@@ -1692,7 +1854,11 @@ export function createControlHandler(deps: ControlDeps) {
     if (msg.type === "media_key") {
       // The phone's public key for sealed pictures (media-seal.ts). Only the public half is sent, and only it is kept.
       try {
-        const added = await addMediaRecipient(String(msg.publicKey ?? ""));
+        const added = await addMediaRecipient(
+          String(msg.publicKey ?? ""),
+          undefined,
+          socketDevice.get(ws),
+        );
         // Pictures kept before any device had a key are sealed now, to every device on the list.
         if (added.added)
           void imageServiceFor()
@@ -5831,6 +5997,7 @@ export function createControlHandler(deps: ControlDeps) {
   const openSocket = (ws: WebSocket, info: ConnInfo) => {
     const nonce = newChallenge();
     challenges.set(ws, { hex: nonce.hex, info });
+    if (isPcConnection(info)) pcSockets.add(ws);
     ws.once("close", () => sockets.delete(ws));
     const admitted = admitPendingSocket(
       pending,

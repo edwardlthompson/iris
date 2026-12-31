@@ -69,7 +69,8 @@ export function openText(key, sealed) {
  */
 export function pairReply(challenge, creds) {
   if (creds.token) return { type: "pair", proof: proofFor(creds.token, challenge.nonce) };
-  return { type: "pair", code: creds.code };
+  // The label names this phone on the PC's Devices page. It is sent only with a code, the first pairing.
+  return creds.label ? { type: "pair", code: creds.code, label: creds.label } : { type: "pair", code: creds.code };
 }
 
 /**
@@ -112,6 +113,10 @@ export function secureSocket(socket, key) {
 
 const HEX32 = /^[0-9a-f]{32}$/;
 
+/** The host holds a new phone's request this long for the PC's Allow, and the phone waits this much longer for the answer. */
+const APPROVAL_WAIT_MS = 120000;
+const PENDING_GRACE_MS = 10000;
+
 function parseJson(text) {
   try {
     return JSON.parse(text);
@@ -121,26 +126,20 @@ function parseJson(text) {
 }
 
 /**
- * Runs the pairing handshake on a socket that has just opened. The host sends a challenge first.
- *
- * A phone that holds a token answers with a proof and takes the sealed paired reply, so the token never crosses the
- * wire. A phone with only the six-digit code answers with the code, and the host's plain paired reply carries the new
- * token; the session starts from that token.
- *
- * Resolves { socket, msg }, with the socket wrapped for sealed traffic. Resolves null when the host refuses, the
- * socket closes, or nothing arrives within timeoutMs; the socket is closed in that case.
- */
-/**
  * Runs the handshake on an open socket: a challenge, then a proof or a code, then the host's paired reply. Resolves with
  * the sealed socket and the reply, or with { failed: reason } when the phone is not paired. The reason is the host's own
- * word for a refusal ("too_many_pending", "proof_mismatch"), or the phone's word for what went wrong: "timeout",
- * "closed", "bad_frame", "bad_challenge" or "bad_reply".
+ * word for a refusal ("too_many_pending", "proof_mismatch", "pair_denied", "pair_timeout", "code_used"), or the phone's
+ * word for what went wrong: "timeout", "closed", "bad_frame", "bad_challenge" or "bad_reply".
+ *
+ * A code from a new phone may be held for the PC's Allow. Then the host sends pair_pending, opts.onPending runs once, and
+ * the wait becomes the host's window plus a grace period, instead of timeoutMs.
  */
-export function pairOver(socket, creds, timeoutMs) {
+export function pairOver(socket, creds, timeoutMs, opts = {}) {
   return new Promise((resolve) => {
     let nonce = null;
     let key = null;
     let settled = false;
+    let pending = false;
     const finish = (paired, reason = "closed") => {
       if (settled) return;
       settled = true;
@@ -181,6 +180,16 @@ export function pairOver(socket, creds, timeoutMs) {
         socket.send(JSON.stringify(pairReply({ type: "challenge", nonce }, creds)));
         return;
       }
+      if (msg?.type === "pair_pending") {
+        if (!pending) {
+          pending = true;
+          clearTimeout(timer);
+          const waitMs = Math.min(Number(msg.waitMs) || APPROVAL_WAIT_MS, APPROVAL_WAIT_MS);
+          timer = setTimeout(() => finish(null, "timeout"), waitMs + PENDING_GRACE_MS);
+          opts.onPending?.();
+        }
+        return;
+      }
       // After the challenge, plain text is only a code pairing's reply, with the new token in it.
       const codePaired =
         msg?.type === "paired" && !creds.token && typeof msg.token === "string" && HEX32.test(msg.token);
@@ -188,7 +197,7 @@ export function pairOver(socket, creds, timeoutMs) {
         ? finish({ key: sessionKeyFor(msg.token, nonce), msg })
         : finish(null, refusal(msg, "bad_reply"));
     };
-    const timer = setTimeout(() => finish(null, "timeout"), timeoutMs);
+    let timer = setTimeout(() => finish(null, "timeout"), timeoutMs);
     socket.addEventListener("message", onMessage);
     socket.addEventListener("close", onClose);
   });
@@ -199,5 +208,10 @@ export function pairFailureMessage(reason) {
   if (reason === "too_many_pending") return "The host is busy with other connections. Try again in a few seconds.";
   if (reason === "timeout") return "The host did not answer in time. It may be busy. Try again in a few seconds.";
   if (reason === "code_needs_lan") return "A pairing code works only on the home network, not through the tunnel.";
+  if (reason === "pair_denied") return "Your computer declined this phone. Open Devices on the computer to allow it.";
+  if (reason === "pair_timeout") return "Your computer did not answer in time. Open Devices on the computer, tap Allow, then try again.";
+  if (reason === "code_used") return "That code was already used by another phone. Use the newest code from your computer.";
+  if (reason === "code_expired") return "That code has expired. Use the newest code from your computer.";
+  if (reason === "code_replaced") return "A newer code replaced that one. Use the newest code from your computer.";
   return "Pairing rejected by host. Check the 6-digit code and host URL.";
 }

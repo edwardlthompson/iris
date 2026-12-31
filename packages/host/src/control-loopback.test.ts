@@ -71,7 +71,12 @@ describe("control plane over a real socket", () => {
           ? { ok: true, sessionId: CODE, fingerprint: CODE }
           : { ok: false, reason: "fingerprint_mismatch" },
     } as unknown as PairingService;
-    const control = createControlHandler({ pairing, fingerprint: CODE, stateDir: root });
+    const control = createControlHandler({
+      pairing,
+      fingerprint: CODE,
+      stateDir: root,
+      requireApproval: false,
+    });
     relay = await new RelayServer({
       discovery: new MemoryDiscovery(),
       fingerprint: CODE,
