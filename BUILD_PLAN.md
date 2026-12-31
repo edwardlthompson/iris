@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 5 · LOCAL 5 · CLOUD 0 · AUTO 2 · HUMAN 0 · ADB 0 · **7 open**
+**Remaining:** AGENT 5 · LOCAL 5 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 0 · **5 open**
 <!-- /remaining-tally -->
 
 **Sprint state:** [`docs/STATE.md`](docs/STATE.md) · **Decisions:** [`docs/DECISIONS.md`](docs/DECISIONS.md) · **Finished work:** [COMPLETED_TASKS.md](COMPLETED_TASKS.md) · **Inspiration registry:** [docs/INSPIRATION.md](docs/INSPIRATION.md) · **Product index:** [docs/PRODUCT_WORK_ORDER.md](docs/PRODUCT_WORK_ORDER.md)
@@ -100,8 +100,6 @@ Auto-managed. Do not hand-edit inside the markers.
 **Open PRs:**
 
 <!-- open-prs-sync:begin -->
-- 🔲 [AUTO] Merge Dependabot [#88](https://github.com/edwardlthompson/iris/pull/88) (chore(deps): bump the node-dependencies group in /examples/node with 3 updates)
-- 🔲 [AUTO] Merge Dependabot [#87](https://github.com/edwardlthompson/iris/pull/87) (chore(deps-dev): bump vite from 8.4.5 to 8.4.6 in /examples/web in the web-dependencies group)
 - 🔲 [AGENT][LOCAL] Merge release [#86](https://github.com/edwardlthompson/iris/pull/86) (chore(main): release 1.10.0) — scope: .
 <!-- open-prs-sync:end -->
 
