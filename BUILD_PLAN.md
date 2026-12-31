@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 4 · LOCAL 4 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 0 · **4 open**
+**Remaining:** AGENT 5 · LOCAL 5 · CLOUD 0 · AUTO 1 · HUMAN 0 · ADB 0 · **6 open**
 <!-- /remaining-tally -->
 
 **Sprint state:** [`docs/STATE.md`](docs/STATE.md) · **Decisions:** [`docs/DECISIONS.md`](docs/DECISIONS.md) · **Finished work:** [COMPLETED_TASKS.md](COMPLETED_TASKS.md) · **Inspiration registry:** [docs/INSPIRATION.md](docs/INSPIRATION.md) · **Product index:** [docs/PRODUCT_WORK_ORDER.md](docs/PRODUCT_WORK_ORDER.md)
@@ -45,6 +45,7 @@ Bot parity plan: [docs/specs/bot-parity-plan.md](docs/specs/bot-parity-plan.md).
 <!-- local-agent-lane:begin -->
 - 🔲 [AGENT][LOCAL] [P2] Smoke the Android app on Android 18 Beta 2 (API 38, build DP21.261204.009). Beta 2 is mostly fixes. Check background-service memory, main-thread MessageQueue assumptions, and share or capture intents that rely on an implicit URI grant. ([source](https://developer.android.com/about/versions/18/release-notes)) — scope: docs/NEWS_INBOX.md
 - ❌ [AGENT][LOCAL] **S93-06** (brief S92-06) "Ready for instructions" push state — stopped: `ArmorerLabs/Armorer-Gauntlet` HTTP 404 / licence unreadable — scope: none
+- 🔲 [AGENT][LOCAL] [P2] Re-verify whether `pnpm permissions check` ships in `pnpm@12.31.0` against the official changelog. If it does, add it to CI, and correct the 2026-12-28 note. ([source](https://newreleases.io/project/npm/pnpm/release/12.31.0)) — scope: docs/NEWS_INBOX.md
 <!-- local-agent-lane:end -->
 
 ### Cloud agent (Cursor Cloud)
@@ -99,6 +100,7 @@ Auto-managed. Do not hand-edit inside the markers.
 **Open PRs:**
 
 <!-- open-prs-sync:begin -->
+- 🔲 [AUTO] Merge Dependabot [#85](https://github.com/edwardlthompson/iris/pull/85) (chore(deps): bump tar from 8.1.0 to 8.2.3 in the npm_and_yarn group across 1 directory)
 - 🔲 [AGENT][LOCAL] Merge release [#84](https://github.com/edwardlthompson/iris/pull/84) (chore(main): release 1.10.0) — scope: .
 <!-- open-prs-sync:end -->
 
