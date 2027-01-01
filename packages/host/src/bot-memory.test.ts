@@ -25,7 +25,8 @@ describe("bot-memory extensive history & per-bot memory", () => {
       expect(mem).toContain("Review 7 Dependabot alerts");
       expect(readFileSync(botMemoryPath("argus-report"), "utf8")).toContain("claude-haiku-5-5");
     } finally {
-      process.env.IRIS_HOME = prevHome;
+      if (prevHome === undefined) delete process.env.IRIS_HOME;
+      else process.env.IRIS_HOME = prevHome;
       rmSync(dir, { recursive: true, force: true });
     }
   });
@@ -65,7 +66,8 @@ describe("bot-memory extensive history & per-bot memory", () => {
       recordBotTurnMemory("argus-long", { prompt: "audit", reply: longReply });
       expect(readBotMemory("argus-long")).toContain("pinned commit deadbeef");
     } finally {
-      process.env.IRIS_HOME = prevHome;
+      if (prevHome === undefined) delete process.env.IRIS_HOME;
+      else process.env.IRIS_HOME = prevHome;
       rmSync(dir, { recursive: true, force: true });
     }
   });

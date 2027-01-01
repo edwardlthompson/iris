@@ -44,3 +44,21 @@ export function runTitle(stage) {
     .slice(0, 80);
   return text || "Agent is running";
 }
+
+/**
+ * Whether the run card stays up: this phone sent a prompt whose reply has not landed (holdRun), or the host reports
+ * Iris's own turn as busy. Stop hides it at once. Both are read on every repaint, so a repaint or a reload cannot hide
+ * a run that is still going.
+ */
+export function runCardBusy({ userStopped = false, holdRun = false, hostBusy = false } = {}) {
+  return !userStopped && Boolean(holdRun || hostBusy);
+}
+
+/** The status line after Stop. It names any agent that keeps running in its own app, since Stop cannot end that run. */
+export function stopStatusText(stillRunning) {
+  const names = Array.isArray(stillRunning)
+    ? stillRunning.map((n) => String(n || "").trim()).filter(Boolean)
+    : [];
+  if (!names.length) return "Stopped";
+  return `Stopped Iris's turn. Still running in another app: ${names.join(", ")}. Stop that agent in its own app.`;
+}

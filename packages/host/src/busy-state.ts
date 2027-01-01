@@ -10,6 +10,8 @@ export type BusySources = {
   antigravityBusy: boolean;
   /** Claude Code sessions running outside Iris, such as the desktop app or a terminal. Not Iris turns. */
   claudeSessionsOutside: number;
+  /** The owner pressed Stop on the turn that is still running. The card drops at once and stays down. */
+  stopRequested?: boolean;
 };
 
 /**
@@ -17,5 +19,6 @@ export type BusySources = {
  * keep "turn still going" on after Iris's reply has ended. Those apps still appear in the runner list.
  */
 export function cardBusy(sources: BusySources): boolean {
+  if (sources.stopRequested) return false;
   return sources.turnsInFlight > 0 || sources.promptStage !== null;
 }

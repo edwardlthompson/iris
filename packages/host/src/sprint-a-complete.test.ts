@@ -126,7 +126,8 @@ describe("Sprint A completion features", () => {
       clearInflightRun("run-1");
       expect(listInflightRuns().map((r) => r.id)).not.toContain("run-1");
     } finally {
-      process.env.IRIS_HOME = prev;
+      if (prev === undefined) delete process.env.IRIS_HOME;
+      else process.env.IRIS_HOME = prev;
     }
   });
 
@@ -163,7 +164,8 @@ describe("Sprint A completion features", () => {
       expect(res.ok).toBe(true);
       expect(loadConnectorCredentials().gmail?.accessToken).toBe("tok-123");
     } finally {
-      process.env.IRIS_HOME = prev;
+      if (prev === undefined) delete process.env.IRIS_HOME;
+      else process.env.IRIS_HOME = prev;
     }
   });
 });

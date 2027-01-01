@@ -38,6 +38,22 @@ describe("coding path reliability contracts", () => {
     expect(control).toMatch(/out\.stopReason !== "cancelled"/);
   });
 
+  it("the Claude and CLI routes record every text block of a turn, never a bare stop reason", () => {
+    expect(control).toMatch(
+      /recordedReply\(turnRecord\(streamedTexts, out\.texts\), out\.stopReason\)/,
+    );
+    expect(control).toMatch(/runtime: narratedRuntime\(createCliClaudeRuntime\(\), narration\)/);
+    expect(control).toMatch(/recordedReply\(\[out\.text\],\s*out\.stopReason\)/);
+    expect(control).not.toMatch(/finalText \|\| out\.stopReason/);
+    expect(control).not.toMatch(/out\.text \|\| out\.stopReason/);
+  });
+
+  it("Stop marks the turn stopped, so the card drops at once and stays down after a reload", () => {
+    expect(control).toMatch(/stoppedTurnSeq = turnSeq/);
+    expect(control).toMatch(/stopRequested: stoppedTurnSeq === turnSeq/);
+    expect(control).toMatch(/run_stopped", stillRunning: externalRunnerLabels/);
+  });
+
   it("pool runStarted only flips on mutating edits/tools and failures persist + broadcast", () => {
     expect(control).toMatch(/Only mutating tools lock the pool run against model failover/);
     expect(control).toMatch(/reason:\s*"no_available_leg"[\s\S]*?rememberTurn/);

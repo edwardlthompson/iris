@@ -65,7 +65,8 @@ describe("GAP_LIST B-E completion features", () => {
       expect(decryptAtRest(cipher)).toBe("super-secret-token");
       expect(decryptAtRest("plain-text")).toBe("plain-text");
     } finally {
-      process.env.IRIS_HOME = prev;
+      if (prev === undefined) delete process.env.IRIS_HOME;
+      else process.env.IRIS_HOME = prev;
     }
   });
 

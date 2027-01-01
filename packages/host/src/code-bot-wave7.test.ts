@@ -57,7 +57,8 @@ describe("Code Bot Wave 7 modules", () => {
       });
       expect(r2?.status).toBe("achieved");
     } finally {
-      process.env.IRIS_HOME = prevHome;
+      if (prevHome === undefined) delete process.env.IRIS_HOME;
+      else process.env.IRIS_HOME = prevHome;
       rmSync(dir, { recursive: true, force: true });
     }
   });

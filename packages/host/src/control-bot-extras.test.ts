@@ -53,7 +53,8 @@ describe("control-bot-extras WS routes", () => {
 
       expect(await handleBotExtraMessage({ type: "unknown_type" }, send, bcast)).toBe(false);
     } finally {
-      process.env.IRIS_HOME = prev;
+      if (prev === undefined) delete process.env.IRIS_HOME;
+      else process.env.IRIS_HOME = prev;
       rmSync(dir, { recursive: true, force: true });
     }
   });

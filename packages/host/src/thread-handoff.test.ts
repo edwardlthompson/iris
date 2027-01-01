@@ -14,7 +14,14 @@ import {
   markNewChat,
   readNewChatSince,
   tidyReply,
+  HANDOFF_TURNS,
+  HANDOFF_LATEST_REPLY_CHARS,
+  REPLY_LIMIT_CHARS,
+  recordedReply,
+  standingNotes,
+  withHandoff,
 } from "./thread-handoff.js";
+import { selectScopedTools } from "./pool-tools.js";
 import { cachedChatView, invalidateChatView } from "./chat-view-cache.js";
 import { claudeFailureText } from "./claude-failure.js";
 
@@ -101,7 +108,8 @@ describe("rememberTurn ordering", () => {
       expect(prompt.ts).toBe(startedAt);
       expect(reply.ts).toBeGreaterThan(prompt.ts);
     } finally {
-      process.env.IRIS_HOME = before;
+      if (before === undefined) delete process.env.IRIS_HOME;
+      else process.env.IRIS_HOME = before;
     }
   });
 });
@@ -311,8 +319,177 @@ describe("New chat cutoff on disk", () => {
       clearNewChat();
       expect(readNewChatSince()).toBe(0);
     } finally {
-      process.env.IRIS_HOME = before;
+      if (before === undefined) delete process.env.IRIS_HOME;
+      else process.env.IRIS_HOME = before;
     }
+  });
+});
+
+/** Runs `fn` with a fresh IRIS_HOME, so the chat log starts empty. */
+function inHome<T>(fn: (dir: string) => T): T {
+  forgetChatMemory();
+  const dir = mkdtempSync(join(tmpdir(), "iris-record-"));
+  const before = process.env.IRIS_HOME;
+  process.env.IRIS_HOME = dir;
+  try {
+    return fn(dir);
+  } finally {
+    if (before === undefined) delete process.env.IRIS_HOME;
+    else process.env.IRIS_HOME = before;
+  }
+}
+
+describe("the record the next turn reads", () => {
+  it("keeps every text block of a turn, so a list written before a tool call is kept", () => {
+    const list = ["## Top 10", "1. First", "2. Second"].join("\n");
+    expect(recordedReply([list, "Checks passed."], "end_turn")).toBe(`${list}\n\nChecks passed.`);
+  });
+
+  it("writes a plain marker, never the stop reason, when a turn has no text", () => {
+    expect(recordedReply([], "end_turn")).toBe("(no text reply)");
+    expect(recordedReply(["  ", ""], "interrupted")).toBe("(stopped before a reply)");
+    expect(recordedReply([null], "cancelled")).toBe("(stopped before a reply)");
+  });
+
+  it("keeps only the prompt of a turn handed to another app, as before", () => {
+    expect(recordedReply([], "submitted")).toBe("");
+  });
+
+  it("keeps the end of a reply longer than the store limit, where its question is", () => {
+    inHome((dir) => {
+      rememberTurn(
+        "claude",
+        "ask",
+        `${"Background detail. ".repeat(600)}\n\nFINAL QUESTION: which one?`,
+      );
+      const stored = readFileSync(join(dir, "chat-log.jsonl"), "utf8")
+        .trim()
+        .split("\n")
+        .map((l) => JSON.parse(l) as { role: string; text: string })
+        .find((r) => r.role === "assistant")!.text;
+      expect(stored.length).toBeLessThan(8100);
+      expect(stored.endsWith("FINAL QUESTION: which one?")).toBe(true);
+    });
+  });
+
+  it("shows the ten latest turns, not five: each turn is a prompt and its reply", () => {
+    expect(HANDOFF_TURNS).toBe(10);
+    inHome(() => {
+      const clock = vi.spyOn(Date, "now");
+      try {
+        for (let i = 1; i <= 12; i += 1) {
+          const at = 1_000_000 + i * 1000;
+          clock.mockReturnValue(at + 500);
+          rememberTurn("claude", `ask ${i}`, `reply ${i}`, { startedAt: at });
+        }
+        clock.mockReturnValue(1_020_000);
+        rememberUserPrompt("claude", "the current ask", { startedAt: 1_020_000 });
+        const preface = handoffPreface();
+        for (let i = 3; i <= 12; i += 1) expect(preface).toContain(`reply ${i}`);
+        expect(preface).not.toContain("reply 2");
+        expect(preface).not.toContain("the current ask");
+      } finally {
+        clock.mockRestore();
+      }
+    });
+  });
+
+  it("keeps a ten-item list whole when it is an older reply", () => {
+    inHome(() => {
+      const clock = vi.spyOn(Date, "now");
+      try {
+        const items = Array.from(
+          { length: 10 },
+          (_, i) => `${i + 1}. Item ${i + 1}: a short reason this one matters to a photographer`,
+        );
+        clock.mockReturnValue(2_000_000);
+        rememberTurn("claude", "give me a top 10", ["## Top 10", ...items].join("\n"), {
+          startedAt: 1_999_000,
+        });
+        clock.mockReturnValue(2_001_500);
+        rememberTurn("claude", "thanks", "Sure.", { startedAt: 2_001_000 });
+        clock.mockReturnValue(2_002_000);
+        rememberUserPrompt("claude", "current", { startedAt: 2_002_000 });
+        const preface = handoffPreface();
+        // The middle of the list is the part a short cut would lose.
+        expect(preface).toContain("1. Item 1:");
+        expect(preface).toContain("5. Item 5:");
+        expect(preface).toContain("10. Item 10:");
+      } finally {
+        clock.mockRestore();
+      }
+    });
+  });
+});
+
+describe("standing notes on every prompt", () => {
+  it("asks for replies under the limit, and says the notes are background", () => {
+    expect(REPLY_LIMIT_CHARS).toBe(8000);
+    expect(standingNotes()).toContain(
+      `under ${REPLY_LIMIT_CHARS.toLocaleString("en-US")} characters`,
+    );
+    expect(standingNotes()).toMatch(/are background for you/);
+    expect(standingNotes()).toMatch(/Do not mention them, or other repositories, in your reply/);
+  });
+
+  it("puts the notes in the prompt on the first turn too, before the user's text", () => {
+    inHome(() => {
+      const prompt = withHandoff("hello there");
+      expect(prompt).toContain(standingNotes());
+      expect(prompt.endsWith("hello there")).toBe(true);
+    });
+  });
+
+  it("uses none of the words that make the pool route offer extra tools", () => {
+    const names = [
+      "generate_image",
+      "inspect_document",
+      "notebook_edit",
+      "lsp_symbol",
+      "find_references",
+      "ast_rewrite",
+      "spawn_subagents",
+      "subagent_status",
+      "subagent_message",
+      "git_diff",
+      "git_helper",
+      "list_repos",
+      "save_memory",
+      "load_skill",
+      "save_skill",
+      "browser_action",
+      "device_action",
+      "shell_session",
+      "sqlite_inspect",
+      "sqlite_query",
+      "worktree_list",
+      "worktree_prune",
+    ];
+    const tools = names.map((name) => ({ function: { name } }));
+    expect(selectScopedTools(tools, { prompt: standingNotes() })).toEqual([]);
+  });
+
+  it("keeps a reply at the limit whole in the next prompt", () => {
+    inHome(() => {
+      const clock = vi.spyOn(Date, "now");
+      try {
+        const head = "HEAD-MARK ";
+        const tail = " TAIL-MARK";
+        const reply = head + "w".repeat(REPLY_LIMIT_CHARS - head.length - tail.length) + tail;
+        expect(reply.length).toBe(REPLY_LIMIT_CHARS);
+        clock.mockReturnValue(3_000_000);
+        rememberTurn("claude", "give me the full answer", reply, { startedAt: 2_999_000 });
+        clock.mockReturnValue(3_001_000);
+        rememberUserPrompt("claude", "next", { startedAt: 3_001_000 });
+        expect(handoffPreface()).toContain(reply);
+      } finally {
+        clock.mockRestore();
+      }
+    });
+  });
+
+  it("shows the newest reply up to the same limit the models are asked to keep", () => {
+    expect(HANDOFF_LATEST_REPLY_CHARS).toBe(REPLY_LIMIT_CHARS);
   });
 });
 
@@ -330,7 +507,8 @@ describe("rememberTurn message id", () => {
       expect(rows.find((r) => r.role === "assistant")!.messageId).toBe("msg-42");
       expect(rows.find((r) => r.role === "user")!.messageId).toBeUndefined();
     } finally {
-      process.env.IRIS_HOME = before;
+      if (before === undefined) delete process.env.IRIS_HOME;
+      else process.env.IRIS_HOME = before;
     }
   });
 });

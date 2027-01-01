@@ -12,7 +12,8 @@ const tempDirs: string[] = [];
 const prevIrisHome = process.env.IRIS_HOME;
 
 afterEach(() => {
-  process.env.IRIS_HOME = prevIrisHome;
+  if (prevIrisHome === undefined) delete process.env.IRIS_HOME;
+  else process.env.IRIS_HOME = prevIrisHome;
   while (tempDirs.length > 0) {
     try {
       rmSync(tempDirs.pop()!, { recursive: true, force: true });

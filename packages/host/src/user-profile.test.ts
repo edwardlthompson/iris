@@ -35,7 +35,8 @@ describe("encrypted user-profile & mirroring", () => {
       expect(prompt).toContain("Time: Morning");
       expect(prompt).toContain("Device: Android");
     } finally {
-      process.env.IRIS_HOME = prev;
+      if (prev === undefined) delete process.env.IRIS_HOME;
+      else process.env.IRIS_HOME = prev;
       rmSync(dir, { recursive: true, force: true });
     }
   });
@@ -60,7 +61,8 @@ describe("encrypted user-profile & mirroring", () => {
       expect(formatUserProfilePrompt("bossy")).toContain("subordinate dynamic");
       expect(formatUserProfilePrompt("bossy")).toContain("profanity");
     } finally {
-      process.env.IRIS_HOME = prev;
+      if (prev === undefined) delete process.env.IRIS_HOME;
+      else process.env.IRIS_HOME = prev;
       rmSync(dir, { recursive: true, force: true });
     }
   });

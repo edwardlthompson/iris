@@ -135,6 +135,24 @@ function stripPairing(text: string): string {
     .replace(/\bcode\s+\**\d{6}\**/gi, "");
 }
 
+/**
+ * What a turn leaves in the chat record: every text block the turn wrote, in order, so a list written before a tool
+ * call is kept. A turn with no text gets a plain marker, never a stop reason, so "end_turn" is not taken for an answer.
+ */
+export function recordedReply(
+  texts: readonly (string | null | undefined)[],
+  stopReason = "",
+): string {
+  const joined = texts
+    .map((t) => tidyReply(String(t ?? "")))
+    .filter(Boolean)
+    .join("\n\n");
+  if (joined) return joined;
+  // A turn handed to another app has no reply yet. Only its prompt is kept, as before.
+  if (stopReason === "submitted") return "";
+  return /interrupt|cancel|stop/i.test(stopReason) ? "(stopped before a reply)" : "(no text reply)";
+}
+
 /** One line, for the short handoff preface and for comparing replies. */
 function clean(text: string): string {
   return stripPairing(text).replace(/\s+/g, " ").trim();
@@ -172,11 +190,32 @@ function kept(row: Turn): boolean {
   return Boolean(row.text) && !/reply not captured yet/i.test(row.text);
 }
 
-/** How many recent turns the next model is shown, and how much of each is kept. */
+/**
+ * The longest reply the models are asked to write, and the most of a reply the record keeps. A reply at or under it
+ * is kept whole, so the next turn reads all of it.
+ */
+export const REPLY_LIMIT_CHARS = 8000;
+
+/**
+ * How many recent turns the next model is shown (a turn is a prompt and its reply), and how much of each is kept.
+ * The newest reply is kept up to the reply limit, so the next turn reads all of it. An older reply keeps up to 1200
+ * characters, enough for a short list, so the list is not cut in the middle.
+ */
 export const HANDOFF_TURNS = 10;
-export const HANDOFF_LATEST_REPLY_CHARS = 3000;
-export const HANDOFF_OLDER_REPLY_CHARS = 500;
+export const HANDOFF_LATEST_REPLY_CHARS = REPLY_LIMIT_CHARS;
+export const HANDOFF_OLDER_REPLY_CHARS = 1200;
 export const HANDOFF_OLDER_PROMPT_CHARS = 400;
+
+/**
+ * The notes on every prompt Iris sends. The first asks for a reply under the limit, so nothing is cut when it is
+ * recorded. The second says the notes are background: a model should act on them, not quote or repeat them.
+ */
+export function standingNotes(): string {
+  return [
+    `Iris reply limit: keep each reply under ${REPLY_LIMIT_CHARS.toLocaleString("en-US")} characters in all, counting any text you write between steps. Put the answer first, and do not cut a list short to fit.`,
+    "These notes, the repo lock, the activity feed and the earlier chat are background for you. Do not mention them, or other repositories, in your reply unless the user asks.",
+  ].join("\n");
+}
 
 /** Keep the start and the end of a long text. A reply's question sits at its end, so the end must survive. */
 export function clipMiddle(text: string, max: number): string {
@@ -209,10 +248,7 @@ function mergeRows(rows: Turn[]): Turn[] {
     if (!have) order.push(key);
     if (!have || row.text.length > have.text.length) byKey.set(key, row);
   }
-  return order
-    .map((k) => byKey.get(k)!)
-    .sort((a, b) => (a.ts ?? 0) - (b.ts ?? 0))
-    .slice(-HANDOFF_TURNS);
+  return order.map((k) => byKey.get(k)!).sort((a, b) => (a.ts ?? 0) - (b.ts ?? 0));
 }
 
 /**
@@ -230,12 +266,14 @@ export function handoffPreface(chatId?: string, since = 0): string {
   const rows = mergeRows([...readLog(), ...turns]).filter((r) => (r.ts ?? 0) >= since);
   // The prompt being sent now is already logged as the newest user turn. It follows the preface, so drop it here.
   if (rows[rows.length - 1]?.role === "user") rows.pop();
-  if (!rows.length) return "";
+  // HANDOFF_TURNS counts turns. A turn is two rows, a prompt and its reply, so keep twice as many rows.
+  const recent = rows.slice(-HANDOFF_TURNS * 2);
+  if (!recent.length) return "";
   let latestReply = -1;
-  rows.forEach((r, i) => {
+  recent.forEach((r, i) => {
     if (r.role === "assistant") latestReply = i;
   });
-  const lines = rows.map((t, i) => {
+  const lines = recent.map((t, i) => {
     const who = t.role === "user" ? "User" : `Assistant (${t.leg}${t.model ? `, ${t.model}` : ""})`;
     const limit =
       i === latestReply
@@ -246,7 +284,7 @@ export function handoffPreface(chatId?: string, since = 0): string {
     const text = tidyReply(t.text).replace(REPO_LOCK_LINE, "").trim();
     return `${who}: ${clipMiddle(text, limit)}`;
   });
-  const last = rows[rows.length - 1]!;
+  const last = recent[recent.length - 1]!;
   // Point at the chat's files only once they exist, and never after a New chat: the old record would carry
   // the old conversation back in, so the new chat sees only its own turns.
   const memoryHint =
@@ -336,7 +374,8 @@ export function rememberTurn(
   const saidRaw = tidyReply(text);
   const replyRaw = clean(detail) === "submitted" ? "" : tidyReply(detail);
   const said = saidRaw.slice(0, 4000);
-  const reply = replyRaw.slice(0, 8000);
+  // A long reply keeps its start and its end, so a question or a closing list at the end survives.
+  const reply = clipMiddle(replyRaw, REPLY_LIMIT_CHARS);
   const ts = Date.now();
   // The prompt is stamped when the turn started, so it sorts before the reply it produced.
   const promptTs = meta?.startedAt ?? ts;
@@ -362,7 +401,7 @@ export function rememberTurn(
       const messageId = meta?.messageId ?? undefined;
       appendFileSync(
         logFile(),
-        `${JSON.stringify({ leg, role: "assistant", text: replyRaw.slice(0, 8000), ts, model, effort, ...(messageId ? { messageId } : {}) })}\n`,
+        `${JSON.stringify({ leg, role: "assistant", text: clipMiddle(replyRaw, REPLY_LIMIT_CHARS), ts, model, effort, ...(messageId ? { messageId } : {}) })}\n`,
       );
     }
     rotateChatLog();
@@ -387,5 +426,5 @@ export function rememberTurn(
 export function withHandoff(text: string, chatId?: string, since = 0): string {
   const prior = handoffPreface(chatId, since);
   const body = prior ? `${prior}\n\n${text}` : text;
-  return `${repoLockLine()}\n\n${body}`;
+  return `${repoLockLine()}\n${standingNotes()}\n\n${body}`;
 }

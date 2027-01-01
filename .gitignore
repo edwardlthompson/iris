@@ -62,6 +62,10 @@ playwright-report/
 !.env.example
 .envrc
 !.envrc.example
+litellm.env
+credentials.json
+.iris/
+.claude/settings.local.json
 
 # Live user configs (examples committed; copies from init)
 .app-update.json

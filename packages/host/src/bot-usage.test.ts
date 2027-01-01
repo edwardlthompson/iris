@@ -9,7 +9,8 @@ describe("summarizeBotUsage", () => {
   let dir = "";
 
   afterEach(() => {
-    process.env.IRIS_HOME = prevHome;
+    if (prevHome === undefined) delete process.env.IRIS_HOME;
+    else process.env.IRIS_HOME = prevHome;
     if (dir) rmSync(dir, { recursive: true, force: true });
     dir = "";
   });

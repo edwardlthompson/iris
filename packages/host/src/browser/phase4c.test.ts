@@ -36,7 +36,8 @@ describe("browser secrets & sign-in handoff (Phase 4c)", () => {
       expect(deleteBotSecret("bot1", "https://example.com")).toBe(true);
       expect(resolveSecretForOrigin("bot1", "https://example.com", "password")).toBeNull();
     } finally {
-      process.env.IRIS_HOME = prev;
+      if (prev === undefined) delete process.env.IRIS_HOME;
+      else process.env.IRIS_HOME = prev;
       rmSync(dir, { recursive: true, force: true });
     }
   });

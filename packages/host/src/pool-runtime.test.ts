@@ -34,6 +34,11 @@ import {
 
 const dirs: string[] = [];
 const savedHome = process.env.IRIS_HOME;
+// The host keeps its spend by local month (pool-spend-day.ts). Seeding it with the UTC month fails in the last hours
+// of a month in zones behind UTC, where the two months differ.
+function localMonth(now: Date): string {
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+}
 const savedKey = process.env.LITELLM_MASTER_KEY;
 const savedVeniceKey = process.env.VENICE_API_KEY;
 
@@ -137,7 +142,7 @@ describe("pool-runtime", () => {
       await runPoolTurn("second", undefined, { cwd: root }).catch(() => {});
       writeFileSync(
         join(root, "pool-spend.json"),
-        JSON.stringify({ month: new Date().toISOString().slice(0, 7), spentUsd: 0.5 }),
+        JSON.stringify({ month: localMonth(new Date()), spentUsd: 0.5 }),
       );
       await expect(runPoolTurn("blocked", undefined, { cwd: root })).rejects.toThrow(/cap/i);
     } finally {
@@ -443,7 +448,7 @@ describe("pool-runtime", () => {
       );
       writeFileSync(
         join(root, "pool-spend.json"),
-        JSON.stringify({ month: new Date().toISOString().slice(0, 7), spentUsd: 35.0 }),
+        JSON.stringify({ month: localMonth(new Date()), spentUsd: 35.0 }),
       );
       venice.live = {
         models: ["venice/claude-sonnet-5-5"],

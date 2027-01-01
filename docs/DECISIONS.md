@@ -716,3 +716,22 @@ Owner's direction: "Make sure there are no censors in Iris… I do not want Iris
 | O-10 | Reinstall the current phone build over the existing install, keeping app data. **Status:** not started; it needs the APK built and both phones unlocked | Over-the-link updates leave no trace in the logs, so a reinstall is the only check that shows a phone is current. |
 | O-11 | Nothing to do for the four plaintext pictures. The ComfyUI output folder is empty | They are no longer in `D:\ComfyUI\output`, so there is nothing to shred or seal. |
 | O-12 | Restart the host so the pairing fix goes live, and restart the desktop app on the new build. **Status:** the scratch host build has the fix and no run is live; the restart waits for the owner's yes | The fix is committed but only runs after a restart. Stopping the host or the desktop app needs the owner's yes. |
+
+## 2026-12-31 — Chat record, Stop and the run card (decided by judgment)
+
+| # | Decision | Why |
+|---|---|---|
+| C-1 | The Claude route records every assistant message of a turn, in order, and the next turn reads that record | The Claude adapter answers with its closing result only. A list written before a tool call never reached the record, so the next turn could not see it. |
+| C-2 | The next turn is shown the last 10 turns (a prompt and its reply each), not 5. The newest reply keeps up to 8,000 characters (see C-8), an older reply 1200 | The window counted rows, so "10" was five turns. A top-10 list fits in 1200 characters. The newest reply is the one the user is answering. Worst case is about 5–6k tokens of history per turn. |
+| C-3 | A stored reply over 8000 characters keeps its start and its end | The question or closing list sits at the end, and it must survive. |
+| C-4 | A turn with no text stores a marker: "(no text reply)", or "(stopped before a reply)" after a stop. It never stores the stop reason | "end_turn" and "interrupted" were stored as the answer, so the next turn read them as what was said. |
+| C-5 | Stop hides the run card at once, and the host stops reporting that turn as busy until the next turn starts | The card came back after a reload while the stopped turn was still draining. |
+| C-6 | Stop cannot end Antigravity, Cursor or Claude Code runs in other apps. The status line after Stop names them | Iris cannot press another app's stop button safely. Saying so is more honest than "Stopped". |
+| C-7 | The run card still follows Iris's own turns only, and other apps stay in the runner list | The existing rule stops a stale busy window from keeping the card up. Showing other apps on the card is a product choice for the owner. |
+| C-8 | Every Iris prompt asks for a reply under 8,000 characters, and the newest reply is shown up to 8,000 characters in the next prompt (was 3,000). The host still keeps the start and the end of a longer reply | Asking is the only way to keep a whole reply on every route. A model can overrun the limit, so the host keeps a backstop. |
+| C-9 | The standing notes say the repo lock, the activity feed and the earlier chat are background: a reply does not quote or repeat them, or name other repositories, unless the user asks | The repo lock went into every prompt, and the model repeated it in its replies. Each reply is stored and read back as history, so the echo repeated. |
+| C-10 | The run card stays Iris-only, as the owner chose | This is the owner's answer to C-7. The card follows Iris's own turns. Other apps appear only in the status line after Stop. |
+
+**Open (the owner's call):** the cross-bot activity feed still goes into every coding prompt with every repository's recent activity, as designed for awareness. Narrowing it to the locked repository would remove other repository names from coding prompts, and also the cross-bot awareness.
+
+**Status:** code and tests are in the repo and pass. Nothing is live yet. The host needs the restart that is on hold (O-12), and the phone needs the new UI (version 403).

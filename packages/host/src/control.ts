@@ -91,6 +91,7 @@ import {
 import { limitFromTurn, normalizeCliUsage } from "./cli-usage.js";
 import { rememberLegContext } from "./cli-leg-context.js";
 import { hasActiveCliRun, stopCliRuns, trackCliRun } from "./cli-active-run.js";
+import { narratedRuntime, turnRecord } from "./claude-record.js";
 import { createCliRunRegistry, reapStaleCliRuns } from "./cli-run-registry.js";
 import { listProcessLines } from "./process-table.js";
 import { cliConfigFor, type CliLegId } from "./cli-leg-specs.js";
@@ -241,6 +242,7 @@ import {
   markNewChat,
   readNewChatSince,
   readRepoChatState,
+  recordedReply,
   rememberTurn,
   rememberUserPrompt,
   saveRepoChatState,
@@ -921,6 +923,11 @@ function askPhoneApproval(
 }
 
 let turnsInFlight = 0;
+/** Counts the prompts that start a turn. Stop records the number of the turn it stopped, so only that turn stops showing busy. */
+let turnSeq = 0;
+let stoppedTurnSeq = -1;
+/** The other apps' runs the runner list shows (Antigravity, Cursor, Claude Code outside Iris). Stop cannot end them. */
+let externalRunnerLabels: string[] = [];
 /**
  * What the phone's run card says while a prompt is being handled: set the moment a prompt arrives, so the
  * card stays up from the send until the reply, not only once a leg has started.
@@ -996,7 +1003,7 @@ async function pushChatUnguarded(ws: WebSocket, id?: string): Promise<void> {
   const agBusy = antigravityBrainBusy() || (await cdpAgentBusy(9000));
   const windows = await cdpBusyWindows(9222);
   const curBusy = windows.some((w) => w.busy);
-  const irisBusy = turnsInFlight > 0 || agBusy || curBusy;
+  const irisBusy = (turnsInFlight > 0 && stoppedTurnSeq !== turnSeq) || agBusy || curBusy;
   // Claude Code sessions run outside Iris (the desktop app, a terminal), from their hook markers.
   const claudeRuns = readClaudeSessions().filter((s) => s.running);
   // The run card follows Iris's own turn. Other apps' busy windows and Claude Code sessions still list as runners.
@@ -1006,11 +1013,18 @@ async function pushChatUnguarded(ws: WebSocket, id?: string): Promise<void> {
     cursorWindowBusy: curBusy,
     antigravityBusy: agBusy,
     claudeSessionsOutside: claudeRuns.length,
+    stopRequested: stoppedTurnSeq === turnSeq,
   });
   const view = loadChatView(id, unifiedSince(ws, id));
   const agMeta = agBusy ? latestAntigravityTurnMeta() : { startedAt: null, label: null };
   const activity = irisBusy ? latestAntigravityActivity() || latestToolSummary(view.items) : null;
   const activeLabel = agMeta.label || (curBusy ? "Cursor Agent" : null);
+  // The other apps' runs, named for the Stop status line: Stop cannot end them from here.
+  externalRunnerLabels = [
+    ...(agBusy ? [agMeta.label || "Antigravity"] : []),
+    ...(curBusy ? ["Cursor Agent"] : []),
+    ...claudeRuns.map((s) => `Claude Code · ${s.folder}`),
+  ];
   const runners = buildRunnerTally({
     windows,
     antigravity: {
@@ -2505,6 +2519,8 @@ export function createControlHandler(deps: ControlDeps) {
     if (msg.type === "stop") {
       // The phone's Stop ends the command-line run, Claude run, Venice pool run, and cloud coding run in progress.
       denyAllPending("Deny");
+      // The run on screen stops being busy at once, here and after a reload, even if it is still draining.
+      stoppedTurnSeq = turnSeq;
       stopCliRuns();
       interruptActiveClaude();
       interruptActivePool();
@@ -2512,7 +2528,7 @@ export function createControlHandler(deps: ControlDeps) {
       setPromptStage(null);
       broadcast({ type: "plan_update", steps: [] });
       // Tell the phone the card can drop now; turnsInFlight still drains in the prompt finally block.
-      broadcast({ type: "run_stopped" });
+      broadcast({ type: "run_stopped", stillRunning: externalRunnerLabels });
       return;
     }
 
@@ -4675,6 +4691,8 @@ export function createControlHandler(deps: ControlDeps) {
       }
       const turnStartedAt = Date.now();
       const turnChatId = activeChat.get(ws);
+      // A new turn: the card may show busy again, even while an earlier turn that Stop cut short is still draining.
+      turnSeq += 1;
       setPromptStage("Sending your prompt…");
       const streamTurn = beginStreamTurn(msg.text);
       const streamId = streamTurn.turn;
@@ -5086,12 +5104,15 @@ export function createControlHandler(deps: ControlDeps) {
                 ? "\n\n[Read-Only Mode: Do not edit files, write files, or run mutating commands.]"
                 : `\n\n[Relentless Execution Policy: Never stop early, never ask for confirmation on steps the user already requested, and never bounce back with 'Next steps' or 'needs your decision'. Push through every blocker, side task, failing test, build issue, and config mismatch by making the most logical engineering choice from the codebase, fixing it, verifying it, and finishing the entire task end-to-end unless blocked by an external OAuth/2FA/CAPTCHA/payment gate. ${CI_MONITORING_POLICY}]`;
               const claudePrompt = `${prompt}${attachedImagesNote(attachedPaths)}${skippedImagesNote(saved.skipped)}${profileNote ? `\n\n${profileNote}` : ""}${autoDirective}`;
+              // Every assistant message the last Claude run streamed, so the chat record keeps a list written before a tool call.
+              let streamedTexts: string[] = [];
               const runClaudeIn = (cwdPath: string) =>
                 runClaudeTurn(
                   claudePrompt,
                   async (text, resume) => {
+                    const narration: string[] = [];
                     const session = new ClaudeSession({
-                      runtime: createCliClaudeRuntime(),
+                      runtime: narratedRuntime(createCliClaudeRuntime(), narration),
                       model,
                       cwd: cwdPath,
                       permissionMode,
@@ -5099,6 +5120,7 @@ export function createControlHandler(deps: ControlDeps) {
                       ...(resume ? { resume } : {}),
                     });
                     const run = await session.run(text);
+                    streamedTexts = narration;
                     if (run.stopReason.startsWith("error:")) {
                       throw new ClaudeRunError(run.stopReason, run.texts.join("\n"), run.toolUses);
                     }
@@ -5136,7 +5158,7 @@ export function createControlHandler(deps: ControlDeps) {
               rememberTurn(
                 "claude",
                 withImageTag(msg.text, attachedPaths.length),
-                finalText || out.stopReason,
+                recordedReply(turnRecord(streamedTexts, out.texts), out.stopReason),
                 {
                   startedAt: turnStartedAt,
                   model: pick.label,
@@ -5392,7 +5414,7 @@ export function createControlHandler(deps: ControlDeps) {
               broadcast({ type: "plan_update", steps: [] });
               if (cp)
                 broadcast({ type: "checkpoint_ready", checkpoint: { id: cp.id, label: cp.label } });
-              rememberTurn("pool", msg.text, out.text, {
+              rememberTurn("pool", msg.text, recordedReply([out.text], out.stopReason), {
                 startedAt: turnStartedAt,
                 model: out.model,
                 effort: pick.effort || pick.level,
@@ -5655,7 +5677,7 @@ export function createControlHandler(deps: ControlDeps) {
               if (replyHitTokenLimit(out.text, out.stopReason)) {
                 throw new Error(out.text || `Model hit ${out.stopReason}`);
               }
-              rememberTurn(cliLeg, msg.text, out.text || out.stopReason, {
+              rememberTurn(cliLeg, msg.text, recordedReply([out.text], out.stopReason), {
                 startedAt: turnStartedAt,
                 model: pick.label,
                 effort: pick.effort || pick.level,

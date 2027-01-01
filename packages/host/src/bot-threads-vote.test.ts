@@ -9,7 +9,8 @@ describe("B-004 setBotThreadVote", () => {
   const origHome = process.env.IRIS_HOME;
 
   afterEach(() => {
-    process.env.IRIS_HOME = origHome;
+    if (origHome === undefined) delete process.env.IRIS_HOME;
+    else process.env.IRIS_HOME = origHome;
     for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
   });
 

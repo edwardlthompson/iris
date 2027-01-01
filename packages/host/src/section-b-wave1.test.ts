@@ -44,7 +44,8 @@ describe("Section B Wave B1 critical fixes", () => {
         priority: "high",
       });
     } finally {
-      process.env.IRIS_HOME = prev;
+      if (prev === undefined) delete process.env.IRIS_HOME;
+      else process.env.IRIS_HOME = prev;
       rmSync(dir, { recursive: true, force: true });
     }
   });
@@ -103,7 +104,8 @@ describe("Section B Wave B1 critical fixes", () => {
       const dr = await gatherDeepResearchSources("");
       expect(dr.sources).toEqual([]);
     } finally {
-      process.env.IRIS_HOME = prev;
+      if (prev === undefined) delete process.env.IRIS_HOME;
+      else process.env.IRIS_HOME = prev;
       rmSync(dir, { recursive: true, force: true });
     }
   });

@@ -567,3 +567,21 @@ Catch-up for Nov 17–18 (the daily brief did not run those mornings).
 **Product, competitor & hardware inspiration**
 
 - None new this run. Iris's Watch and Adapted rows were not re-scanned on 2026-12-30.
+
+
+## 2026-12-31
+
+**Security & stack updates**
+
+- LiteLLM [v1.116.0](https://github.com/BerriAI/litellm/releases/tag/v1.116.0) (29 December 2026) adds Claude on Google Cloud as a provider (supporting Claude subscription OAuth credentials with account failover), fixes multi-step Claude tool-call `400 Invalid signature in thinking block` regressions, and fixes the spend-log collector sidecar when PgBouncer runs without a DB password.
+- RustSec `RUSTSEC-2026-0729` (`tiny_http`), `RUSTSEC-2026-0731` (`libgit2-sys`), and `CVE-2026-162532` (`rustguac`) (29–30 December 2026): audited `Cargo.lock` — **0 matches**, cleared.
+
+**Product, competitor & hardware inspiration**
+
+- `llama.cpp` [b13842](https://github.com/ggml-org/llama.cpp/releases) (30 December 2026, `Dependency` in `docs/INSPIRATION.md`): speculative-decoding server thread-scheduling optimization using a condition-variable loop to cut redundant worker wakeups between generation pauses — relevant to Iris's local `llamacpp` leg latency on RTX 4090.
+- Android 12+ hybrid post-quantum TLS 1.3 (`X25519MLKEM768`) rollout announced through January 2027 — aligns directly with Iris's hybrid ML-KEM relay/tunnel roadmap.
+
+**Tasks for the planning agent**
+
+- [ ] Evaluate bumping `LITELLM_MIN_VERSION` from `1.115.1` to `1.116.0` (29 December 2026: Claude on Google Cloud provider with failover, thinking-block tool-call fix, PgBouncer passwordless collector fix). — Label: [AGENT][LOCAL] · Priority: P2 · https://github.com/BerriAI/litellm/releases/tag/v1.116.0
+- [ ] Benchmark `llama.cpp` `b13842+` speculative-decoding thread-scheduling improvements on Iris's local `llamacpp` leg for lower decode latency and CPU overhead. — Label: [AGENT][LOCAL] · Priority: P3 · https://github.com/ggml-org/llama.cpp/releases

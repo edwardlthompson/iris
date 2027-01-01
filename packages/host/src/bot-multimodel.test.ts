@@ -39,7 +39,8 @@ describe("bot-multimodel (Phase 7.1-7.6)", () => {
       recordBotSpend("b1", 1.0);
       expect(isBotOverCap({ id: "b1", monthlyCapUsd: 2 })).toBe(true);
     } finally {
-      process.env.IRIS_HOME = prev;
+      if (prev === undefined) delete process.env.IRIS_HOME;
+      else process.env.IRIS_HOME = prev;
       rmSync(dir, { recursive: true, force: true });
     }
   });

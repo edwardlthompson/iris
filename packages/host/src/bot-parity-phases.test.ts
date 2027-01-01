@@ -56,7 +56,8 @@ describe("bot parity Phases 2, 3b, 5, 6", () => {
       expect(readBotSkill("code-review")?.content).toContain("Check edge cases");
       expect(deleteBotSkill("code-review")).toBe(true);
     } finally {
-      process.env.IRIS_HOME = prev;
+      if (prev === undefined) delete process.env.IRIS_HOME;
+      else process.env.IRIS_HOME = prev;
       rmSync(dir, { recursive: true, force: true });
     }
   });
@@ -85,7 +86,8 @@ describe("bot parity Phases 2, 3b, 5, 6", () => {
       saveFileTemplate("analyst", { name: "Analyst", systemPrompt: "Analyze deeply" });
       expect(listFileTemplates().map((t) => t.name)).toContain("Analyst");
     } finally {
-      process.env.IRIS_HOME = prev;
+      if (prev === undefined) delete process.env.IRIS_HOME;
+      else process.env.IRIS_HOME = prev;
       rmSync(dir, { recursive: true, force: true });
     }
   });
@@ -101,7 +103,8 @@ describe("bot parity Phases 2, 3b, 5, 6", () => {
       expect(updated.content).toContain("Status: complete");
       expect(readBotPage("daily-log")?.title).toBe("Daily Log");
     } finally {
-      process.env.IRIS_HOME = prev;
+      if (prev === undefined) delete process.env.IRIS_HOME;
+      else process.env.IRIS_HOME = prev;
       rmSync(dir, { recursive: true, force: true });
     }
   });

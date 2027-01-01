@@ -24,7 +24,8 @@ describe("Code Bot Wave 8 parity", () => {
       expect(resumed).toContain("All 3 unit tests green.");
       expect(resumed).toContain("Now add edge-case coverage.");
     } finally {
-      process.env.IRIS_HOME = prevHome;
+      if (prevHome === undefined) delete process.env.IRIS_HOME;
+      else process.env.IRIS_HOME = prevHome;
       rmSync(dir, { recursive: true, force: true });
     }
   });

@@ -8,7 +8,8 @@ const fixtures = join(fileURLToPath(new URL(".", import.meta.url)), "..", "test-
 const oldBin = process.env.CLAUDE_BIN;
 
 afterEach(() => {
-  process.env.CLAUDE_BIN = oldBin;
+  if (oldBin === undefined) delete process.env.CLAUDE_BIN;
+  else process.env.CLAUDE_BIN = oldBin;
   resetClaudeTurnForTests();
 });
 

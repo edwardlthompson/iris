@@ -3,7 +3,14 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { runningLabel } from "../www/bars-ui.js";
-import { formatElapsed, normalizeRunners, runCountLabel, runTitle } from "../www/run-card-model.js";
+import {
+  formatElapsed,
+  normalizeRunners,
+  runCardBusy,
+  runCountLabel,
+  runTitle,
+  stopStatusText,
+} from "../www/run-card-model.js";
 
 const www = join(dirname(fileURLToPath(import.meta.url)), "..", "www");
 
@@ -96,6 +103,23 @@ describe("run card model", () => {
     const bars = readFileSync(join(www, "bars-ui.js"), "utf8");
     expect(bars).toMatch(/<i><\/i>/);
     expect(bars).toMatch(/data-stop class="stop-gen"/);
+  });
+
+  it("the card follows the host's busy state too, so a repaint or a reload does not hide a live run", () => {
+    expect(runCardBusy({ userStopped: false, holdRun: false, hostBusy: true })).toBe(true);
+    expect(runCardBusy({ userStopped: false, holdRun: true, hostBusy: false })).toBe(true);
+    expect(runCardBusy({ userStopped: true, holdRun: true, hostBusy: true })).toBe(false);
+    expect(runCardBusy({})).toBe(false);
+    const boot = readFileSync(join(www, "boot.js"), "utf8");
+    expect(boot).toMatch(/setRunBusy\(runCardBusy\(/);
+  });
+
+  it("after Stop, the status names any agent still running in its own app", () => {
+    expect(stopStatusText([])).toBe("Stopped");
+    expect(stopStatusText(undefined)).toBe("Stopped");
+    expect(stopStatusText(["Antigravity", "Cursor Agent"])).toBe(
+      "Stopped Iris's turn. Still running in another app: Antigravity, Cursor Agent. Stop that agent in its own app.",
+    );
   });
 
   it("the bubble names the agent that is working", () => {

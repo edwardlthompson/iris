@@ -49,6 +49,7 @@ import { bindImagesTab } from "./images-tab.js";
 import { glossaryHtml } from "./glossary-sheet.js";
 import { setKeepAwakeEnabled, startKeepAwake } from "./wake-lock.js";
 import { renderActionBar, renderQuestions, renderQueue } from "./bars-ui.js";
+import { runCardBusy, stopStatusText } from "./run-card-model.js";
 import { botApprovalSheetHtml } from "./bot-approval-sheet.js";
 import { showDiffReviewSheet } from "./diff-sheet.js";
 import { extractRenderableArtifact, openArtifactPane, triggerBase64Download } from "./artifact-pane.js";
@@ -407,6 +408,8 @@ let sawBusy = false;
 let holdSince = 0;
 /** True after the owner hits Stop until the host confirms the run ended. Ignores busy rebound. */
 let userStopped = false;
+/** The agents still running in their own apps when Stop was pressed. The status line names them. */
+let stillRunningAfterStop = [];
 let queued = [];
 let qSeq = 0;
 // A queue saved before a drop or restart waits for the host to report idle, then sends on its own.
@@ -639,7 +642,8 @@ document
 function refreshRunPin() {
   // The stage belongs to one turn: once the turn is over, the next one starts from "Sending…".
   if (!holdRun) setRunStage("");
-  setRunBusy(holdRun);
+  // The host's busy flag counts as well, so a repaint cannot hide a run the host still reports as going.
+  setRunBusy(runCardBusy({ userStopped, holdRun, hostBusy: Boolean(lastChatMsg?.busy) }));
 }
 
 let planSteps = [];
@@ -2723,8 +2727,10 @@ function bindSocket(socket) {
       holdSince = 0;
       idlePollCount = 0;
       setRunStage("");
+      stillRunningAfterStop = Array.isArray(msg.stillRunning) ? msg.stillRunning : [];
+      if (lastChatMsg) lastChatMsg = { ...lastChatMsg, busy: false };
       paintQueue();
-      setStatusMsg("Stopped");
+      setStatusMsg(stopStatusText(stillRunningAfterStop));
     } else if (msg.type === "next_actions_update") {
       renderNextActionsBubble(document.getElementById("nextBubble"), msg.actions || [], {
         onPick: (action) => {
@@ -2748,6 +2754,8 @@ function bindSocket(socket) {
       sending = false;
       holdSince = 0;
       idlePollCount = 0;
+      // The turn is over on the host too, so the last host reading no longer keeps the run card up.
+      if (lastChatMsg) lastChatMsg = { ...lastChatMsg, busy: false };
       paintQueue();
       // Cloud mode: this turn may have spent cloud money, so ask for today's total again (the near-cap notice reads it).
       if (cloudMode === "cloud") ws?.send(JSON.stringify({ type: "budget_get" }));
@@ -2758,7 +2766,8 @@ function bindSocket(socket) {
       // bounce the card or flush the kept queue into the still-draining cancelled turn.
       if (wasStopped) {
         userStopped = true;
-        setStatusMsg("Stopped");
+        setStatusMsg(stopStatusText(stillRunningAfterStop));
+        stillRunningAfterStop = [];
       } else {
         userStopped = false;
         flushQueue();

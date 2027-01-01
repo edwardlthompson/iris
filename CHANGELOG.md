@@ -28,6 +28,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+* **chat:** every Iris prompt asks for a reply under 8,000 characters, and the newest reply is shown up to that size in the next prompt, so the previous reply is not cut. The repo lock, the activity feed and the earlier chat are marked as background, so a reply stops repeating them or naming other repositories unless asked.
+* **chat:** the next turn is shown the last ten turns (a prompt and its reply each), not five, and an older reply keeps 1200 characters, so a short top-10 list is no longer cut in the middle. The Claude route records every message of a turn, not only the closing one, so a list written before a tool call is kept.
+* **chat:** a turn with no text is recorded as "(no text reply)" or "(stopped before a reply)", never as its stop reason. A stored reply over 8000 characters keeps its start and its end.
+* **stop:** Stop hides the run card at once, and it stays hidden after a reload while the stopped turn drains. The status line names any agent in another app that Stop cannot end (Antigravity, Cursor, Claude Code outside Iris).
+* **run card:** a repaint no longer hides the card while the host still reports the turn as running.
 * **usage:** Antigravity's Claude/GPT meter no longer shows a fixed 100%. Its `usage` command (CLI 1.6.6) reports that family at 100% with no reset time, so Iris shows no figure for it ("no meter"). Routing still treats the family as available, as before.
 * **pairing:** a phone's handshake was closed 10 seconds after its socket opened, even while it was still progressing (`pair_timeout`). Each message now starts that 10-second window again, with 60 seconds in all.
 * **host:** the one-tap next-step list after an agent turn is computed off the main thread, so git and gh calls no longer hold up pairing or chat.
