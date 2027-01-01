@@ -103,8 +103,8 @@ Auto-managed. Do not hand-edit inside the markers.
 **Open PRs:**
 
 <!-- open-prs-sync:begin -->
-- 🔲 [AUTO] Merge Dependabot [#85](https://github.com/edwardlthompson/iris/pull/85) (chore(deps): bump tar from 8.1.0 to 8.2.3 in the npm_and_yarn group across 1 directory)
-- 🔲 [AGENT][LOCAL] Merge release [#84](https://github.com/edwardlthompson/iris/pull/84) (chore(main): release 1.10.0) — scope: .
+- 🔲 [AUTO] Merge Dependabot [#89](https://github.com/edwardlthompson/iris/pull/89) (chore(deps): bump amannn/action-semantic-pull-request from 6.1.4 to 6.1.5 in the github-actions group)
+- 🔲 [AGENT][LOCAL] Merge release [#86](https://github.com/edwardlthompson/iris/pull/86) (chore(main): release 1.10.0) — scope: .
 <!-- open-prs-sync:end -->
 
 **Template gaps:**
