@@ -86,9 +86,6 @@ _Finished News Bot items are archived in [COMPLETED_TASKS.md](COMPLETED_TASKS.md
 
 _All 2026-12-28 News Bot to-dos completed and decided (see [COMPLETED_TASKS.md](COMPLETED_TASKS.md))._
 
-- [ ] Evaluate bumping `LITELLM_MIN_VERSION` from `1.115.1` to `1.116.0` (29 December 2026: Claude on Google Cloud provider with failover, thinking-block tool-call fix, PgBouncer passwordless collector fix). — Label: [AGENT][LOCAL] · Priority: P2 · https://github.com/BerriAI/litellm/releases/tag/v1.116.0
-- [ ] Benchmark `llama.cpp` `b13842+` speculative-decoding thread-scheduling improvements on Iris's local `llamacpp` leg for lower decode latency and CPU overhead. — Label: [AGENT][LOCAL] · Priority: P3 · https://github.com/ggml-org/llama.cpp/releases
-
 ## UX, Live View, Badges & Next-Step Bubble Plan (2026-12-28)
 
 _All 16 rows (`UX-01`–`UX-14`, `UX-A1`–`UX-A2`, plus `OD-5`/`OD-6`) completed (`UI 388` / `iris-shell-v388`), verified on PWA, Windows desktop, OnePlus 13 and Galaxy Tab S7, and archived in [COMPLETED_TASKS.md](COMPLETED_TASKS.md). Full spec: ux-and-workflow-plan.md (a local file, not in this repo)._
