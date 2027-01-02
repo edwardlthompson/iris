@@ -154,7 +154,7 @@ Board convention: ✅ means the row's host scope is built and tested. 🔲 means
 | GAP-06 security scan | ✅ | parse, format, confirmed post and scheduled scan built, tested (FU-04) | phone screen (FU-02) | `docs/features/security-scan-routine.md` |
 | GAP-07 deploy watch | ✅ | built, tested | phone screen (FU-02) | `docs/features/deploy-watch.md` |
 | GAP-08 meeting consent | ✅ | consent, store, `STR-02` diarization (RTF 0.061) & live Android mic/dictation verified (`8A`) | none | `docs/features/meeting-audio-consent.md` |
-| GAP-09 phone alerts | 🔲 | host alert gate live (`PID 57264`), PWA & APK installed on `CPH2655` | enable git-event routine & read `ci_finished` shade line (`FU-05`) | `docs/features/waiting-and-ci-alerts.md` |
+| GAP-09 phone alerts | ✅ | host alert gate live, `ci-watch-iris` active; `Iris · CI passed on main` verified live on `CPH2655` (`FU-05`) | none | `docs/features/waiting-and-ci-alerts.md` |
 | GAP-10 remote workers | ✅ | decision RW-1 recorded; no build, by decision | none | `docs/features/remote-workers.md` |
 | GAP-11 team steering | ✅ | verified; the listener stays off (TS-1) | owner decision (FU-07) | `docs/features/team-steering-check.md` |
 | STR-01 duplicate review skip | ✅ | built, tested | none | `docs/features/strengthen-wins.md` |

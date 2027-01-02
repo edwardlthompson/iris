@@ -208,7 +208,7 @@ function settingsRows(opts) {
     ["First-Run Doctor", "probe runtimes, CLIs & local models", "diagnostics", Boolean(onFirstRunDoctor), "first-run-doctor", row("first-run-doctor", "First-Run Doctor")],
     ["Test release confetti", "play release celebration now", "diagnostics", Boolean(opts?.onCelebrateTest), "test-confetti", row("test-confetti", "Test release confetti")],
     ["Device Scopes", "viewer, approver, executor, admin", "protect", Boolean(onDeviceScopes), "device-scopes", row("device-scopes", "Device Scopes")],
-    ["Devices & Access", "QR invites, roles, disconnect & remove", "protect", Boolean(onDevices), "devices", row("devices", "Devices & Access")],
+    ["Devices", "QR invites, roles, disconnect & remove", "protect", Boolean(onDevices), "devices", row("devices", "Devices")],
     ["App Lock", "PIN lock & FLAG_SECURE screenshots", "protect", Boolean(onAppLock), "app-lock", row("app-lock", "App Lock")],
     ["Permissions", "notifications and background", "protect", Boolean(onPermissions), "perms", row("perms", "Permissions")],
     ["Audit Log", "download CSV audit trail", "protect", Boolean(onAuditExport), "audit-export", row("audit-export", "Audit Log")],

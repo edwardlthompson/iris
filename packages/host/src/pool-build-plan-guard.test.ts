@@ -145,7 +145,7 @@ describe("BUILD_PLAN guards count rows, not the legend", () => {
       { content: "All done, 0 open items." },
       { content: "Sprint 84 still has one open item: Docs." },
     ]);
-    expect(out.bodies).toHaveLength(3);
+    expect(out.bodies).toHaveLength(6);
     expect(out.notes.some((n) => /Rejected hallucinated .* 1 open/.test(n))).toBe(true);
     const rejection = String(out.bodies[2]!.messages.at(-1)!.content);
     expect(rejection).toContain("STILL has 1 open");
@@ -171,7 +171,7 @@ describe("BUILD_PLAN guards count rows, not the legend", () => {
         turbo: true,
       },
     );
-    expect(out.bodies).toHaveLength(3);
+    expect(out.bodies).toHaveLength(5);
     expect(out.notes.some((n) => /BUILD_PLAN\.md still has 1 open/.test(n))).toBe(true);
   });
 
