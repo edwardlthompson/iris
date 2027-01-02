@@ -39,6 +39,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * **failover:** unified cross-leg quota, token, ACP `-32003`, and subscription/non-payment detection (`leg-limit-patterns.ts`), plus Claude run-limit timeout reporting, CI polling guard, and `promptBox`/`nativePlugin` `boot.js` crash fix (`UI 385`).
 * **deps:** raised `LITELLM_MIN_VERSION` to `1.115.1` (LTS `1.108.34`), bumped MCP `optional_min_pins` (`server-filesystem` `2.5.0`, `mcp-server-git` `2026.12.18`), bumped `pnpm@12.31.0`, hardened URL query-param redaction, and adapted `llmfit v1.1.28` compute-capability / multi-GPU checks.
 
+## [1.11.0](https://github.com/edwardlthompson/iris/compare/v1.10.0...v1.11.0) (2027-01-02)
+
+
+### Added
+
+* spoken Android briefings, IHPRT bot fixes, pairing popup, relentless mode, and News Bot NB-1 to NB-6 ([0e651fd](https://github.com/edwardlthompson/iris/commit/0e651fd941ee2883cb6d92b3714679799cb00f10))
+
 ## [1.10.0](https://github.com/edwardlthompson/iris/compare/v1.9.0...v1.10.0) (2027-01-02)
 
 
