@@ -1,7 +1,7 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 7 · LOCAL 7 · CLOUD 0 · AUTO 1 · HUMAN 0 · ADB 0 · **8 open**
+**Remaining:** AGENT 7 · LOCAL 7 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 0 · **7 open**
 <!-- /remaining-tally -->
 
 **Sprint state:** [`docs/STATE.md`](docs/STATE.md) · **Decisions:** [`docs/DECISIONS.md`](docs/DECISIONS.md) · **Finished work:** [COMPLETED_TASKS.md](COMPLETED_TASKS.md) · **Inspiration registry:** [docs/INSPIRATION.md](docs/INSPIRATION.md) · **Product index:** [docs/PRODUCT_WORK_ORDER.md](docs/PRODUCT_WORK_ORDER.md)
@@ -102,7 +102,6 @@ Auto-managed. Do not hand-edit inside the markers.
 **Open PRs:**
 
 <!-- open-prs-sync:begin -->
-- 🔲 [AUTO] Merge Dependabot [#89](https://github.com/edwardlthompson/iris/pull/89) (chore(deps): bump amannn/action-semantic-pull-request from 6.1.4 to 6.1.5 in the github-actions group)
 - 🔲 [AGENT][LOCAL] Merge release [#86](https://github.com/edwardlthompson/iris/pull/86) (chore(main): release 1.10.0) — scope: .
 <!-- open-prs-sync:end -->
 
