@@ -102,7 +102,7 @@ Auto-managed. Do not hand-edit inside the markers.
 **Open PRs:**
 
 <!-- open-prs-sync:begin -->
-- ⏸ [AGENT][LOCAL] Merge release [#86](https://github.com/edwardlthompson/iris/pull/86) (chore(main): release 1.10.0) Build pass (2027-01-01): Parked: the merge needs the owner's yes. Release PRs get no CI run, so read CI on main first. — scope: .
+_No open Dependabot or Release Please PRs._
 <!-- open-prs-sync:end -->
 
 **Template gaps:**
