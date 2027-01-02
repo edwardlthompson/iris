@@ -1,3 +1,4 @@
+import type { GitWatch } from "./git-events-poll.js";
 import { RunLimiter } from "./limits.js";
 import {
   listRoutines,
@@ -9,6 +10,7 @@ import {
   type RunRecord,
   type TickDeps,
   type TickState,
+  type TrackerSource,
 } from "./routines.js";
 
 export type RunnerDeps = {
@@ -17,6 +19,14 @@ export type RunnerDeps = {
   fetchText: TickDeps["fetchText"];
   /** One GitHub poll. It is used only while a GitHub routine is enabled. */
   pollGithub?: TickDeps["pollGithub"];
+  /** One git poll of the repos that enabled git routines watch. It is used only while such a routine is enabled. */
+  pollGit?: ((watches: GitWatch[]) => Promise<void>) | undefined;
+  /** One poll of each tracker source (Jira, Linear, Slack) that an enabled tracker routine uses (GAP-05). */
+  pollTrackers?: ((sources: TrackerSource[]) => Promise<void>) | undefined;
+  /** One pass over the post-deploy watches (GAP-07). It probes only watches that are due, and never reverts. */
+  pollDeploys?: (() => Promise<void>) | undefined;
+  /** One pass over the scheduled dependency scans (FU-04). It runs only the scans that are due, and posts nothing. */
+  pollSecurityScans?: (() => Promise<void>) | undefined;
   /** Called once for each run that started (ran or error), after its record is saved. Best effort. */
   onRun?: ((routine: Routine, record: RunRecord) => void) | undefined;
 };
@@ -37,14 +47,62 @@ export class RoutineRunner {
     this.now = now;
   }
 
-  /** One pass over the enabled routines. */
+  /** One pass over the enabled routines. Git events are read first, so the pass can act on them. */
   tick(): Promise<void> {
     return this.serial(async () => {
       const before = listRoutines();
+      await this.pollGitIfWatched(before);
+      await this.pollTrackersIfWatched(before);
+      try {
+        await this.deps.pollDeploys?.();
+      } catch {
+        /* a failed probe pass is retried on the next pass */
+      }
+      try {
+        await this.deps.pollSecurityScans?.();
+      } catch {
+        /* a failed scan pass is retried on the next pass */
+      }
       const after = await tickRoutines(before, this.now(), this.tickDeps(before), this.tickState);
       this.report(before, after);
       saveTickResults(after);
     });
+  }
+
+  /** Polls only the tracker sources that enabled tracker routines use. A failed poll must not stop the pass. */
+  private async pollTrackersIfWatched(routines: Routine[]): Promise<void> {
+    const poll = this.deps.pollTrackers;
+    if (!poll) return;
+    const sources = new Set<TrackerSource>();
+    for (const routine of routines) {
+      const trigger = routine.trigger;
+      if (routine.enabled && trigger.kind === "tracker") sources.add(trigger.source);
+    }
+    if (sources.size === 0) return;
+    try {
+      await poll([...sources]);
+    } catch {
+      /* a failed tracker poll is retried on the next pass */
+    }
+  }
+
+  /** Polls the repos that enabled git routines name. A failed poll must not stop the pass. */
+  private async pollGitIfWatched(routines: Routine[]): Promise<void> {
+    const poll = this.deps.pollGit;
+    if (!poll) return;
+    const watches: GitWatch[] = [];
+    for (const routine of routines) {
+      const trigger = routine.trigger;
+      if (routine.enabled && trigger.kind === "git" && trigger.repo) {
+        watches.push({ repo: trigger.repo, branch: trigger.branch });
+      }
+    }
+    if (!watches.length) return;
+    try {
+      await poll(watches);
+    } catch {
+      /* the next pass tries again */
+    }
   }
 
   /** Runs one routine now. Resolves to the routine as it is saved, or to undefined when it does not exist. */

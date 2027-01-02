@@ -1,12 +1,60 @@
 import { execFile } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, appendFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { pickArenaPair, runArenaPair } from "./arena-run.js";
-import { buildBugbotPrompt, formatBugbotFindings, parseBugbotFindings } from "./bugbot-review.js";
+import { requestPhoneApproval } from "./approvals.js";
+import type { ApprovalLevel } from "./approval-ladder.js";
+import {
+  buildBugbotPrompt,
+  buildFixPrompt,
+  findingFromRequest,
+  findingKey,
+  formatBugbotFindings,
+  parseBugbotFindings,
+  type BugbotFinding,
+} from "./bugbot-review.js";
 import { runComputerAction, type ComputerActionInput } from "./computer-use.js";
+import { nextStage, SPEC_STAGES, type SpecStage, type SpecTask } from "./spec-gates.js";
+import {
+  approveSpecOnDisk,
+  createSpecOnDisk,
+  editSpecOnDisk,
+  listSpecSlugs,
+  loadSpec,
+  parseSpecTasks,
+} from "./spec-gates-io.js";
+import {
+  defaultAuditRunner,
+  formatAuditComment,
+  postAuditComment,
+  runPnpmAudit,
+  type AuditRunner,
+  type GhRunner,
+} from "./security-scan.js";
+import {
+  addDeployWatch,
+  confirmDeployRevert,
+  defaultGitRun,
+  deployWatchFile,
+  loadDeployWatches,
+  removeDeployWatch,
+  type GitRun,
+} from "./triggers/deploy-watch.js";
+import {
+  addScanSchedule,
+  loadScanSchedules,
+  removeScanSchedule,
+  scanScheduleFile,
+} from "./triggers/security-scan-schedule.js";
+import {
+  consentStatus,
+  giveConsent,
+  meetingConsentFile,
+  revokeConsent,
+} from "./meeting-consent-store.js";
 import { listChatMetas, searchChatBodies, setChatMeta } from "./chat-meta.js";
 import { createDraftPr, fetchFailedCiLogs, listRepoPrs, submitPrReview } from "./ci-autofix.js";
 import {
@@ -25,6 +73,17 @@ import {
 import { clearInflightRun, listInflightRuns } from "./inflight-runs.js";
 import { computeContextBreakdown } from "./context-breakdown.js";
 import { summarizeEvalRegressions } from "./eval-regression.js";
+import { evalPassRateGate, loadEvalBaseline, saveEvalBaseline } from "./eval-gate.js";
+import { previewRewind } from "./rewind-preview.js";
+import { checkpointFor, listRewindHunks, revertRewindHunk } from "./checkpoints.js";
+import { readConnectorSettings, writeConnectorSettings } from "./connectors/config.js";
+import {
+  applyTrackerCredentials,
+  trackerCredentialStatus,
+} from "./connectors/tracker-credentials.js";
+import { rankSkills } from "./skill-search.js";
+import { discoverSkills, type DiscoveredSkill } from "./skill-loader.js";
+import { subagentStatusView } from "./subagent-status.js";
 import { createGoalRun, listGoalRuns, recordGoalPass } from "./goal-loop.js";
 import {
   formatStatusline,
@@ -78,7 +137,46 @@ type Send = (payload: Record<string, unknown>) => void;
 export type CodeExtraDeps = {
   root?: string;
   listCheckpoints?: (root: string) => Promise<Array<{ id: string; message: string; at?: number }>>;
+  /** Runs one pool turn for the reviewer. Tests inject one; unset means runPoolTurn. */
+  runTurn?:
+    | ((
+        prompt: string,
+        opts: BugbotTurnOpts,
+      ) => Promise<{ text?: string | undefined; model?: string | undefined }>)
+    | undefined;
+  /** Reads the working diff. Tests inject one; unset means readDiff. */
+  readDiff?: ((root: string) => Promise<string | null>) | undefined;
+  /** Runs `pnpm audit --json`. Tests inject one; unset means the real pnpm (GAP-06). */
+  audit?: AuditRunner | undefined;
+  /** Runs gh to post the audit comment. Tests inject one; unset means the real gh. */
+  gh?: GhRunner | undefined;
+  /** Runs git for a deploy revert. Tests inject one; unset means the real git (GAP-07). */
+  git?: GitRun | undefined;
+  /** Lists the skills the host can see. Tests inject one; unset means discoverSkills (STR-12). */
+  skills?: ((root: string) => DiscoveredSkill[]) | undefined;
 };
+
+const DEPLOY_FILE_BROKEN = "The deploy watch file is unreadable. Fix or remove it first.";
+const SCAN_FILE_BROKEN = "The scheduled scan file is unreadable. Fix or remove it first.";
+const MEETING_FILE_BROKEN = "The meeting consent file is unreadable. Fix or remove it first.";
+
+/** The fingerprint of the last diff reviewed in each repo. Kept in memory: a restart reviews again, which is safe. */
+const lastReviewedDiff = new Map<string, string>();
+
+/** The options a reviewer turn takes. A fix turn asks the owner about each tool call; the re-review is read-only. */
+export type BugbotTurnOpts = {
+  readOnly?: boolean | undefined;
+  approval?: ApprovalLevel | undefined;
+  maxToolSteps?: number | undefined;
+  onApproval?: ((summary: string, detail?: string) => Promise<boolean>) | undefined;
+};
+
+async function defaultBugbotTurn(
+  prompt: string,
+  opts: BugbotTurnOpts,
+): Promise<{ text?: string | undefined; model?: string | undefined }> {
+  return runPoolTurn(prompt, undefined, opts);
+}
 
 async function defaultListGitCheckpoints(
   root: string,
@@ -122,6 +220,179 @@ export async function handleCodeExtraMessage(
 ): Promise<boolean> {
   const root = deps.root ?? lockedRepo().path;
   switch (msg.type) {
+    case "skill_search": {
+      // Best matches for a task, so a large skill catalogue never goes to the model whole (STR-12).
+      const query = String(msg.query || "").slice(0, 200);
+      const list = (deps.skills ?? discoverSkills)(root);
+      const matches = rankSkills(list, query).map((s) => ({
+        name: s.name,
+        description: s.description.slice(0, 200),
+      }));
+      send({ type: "skill_search_result", query, matches });
+      return true;
+    }
+    case "subagent_status": {
+      send({
+        type: "subagent_status_result",
+        ...subagentStatusView(listSubagentThreads(), Date.now()),
+      });
+      return true;
+    }
+    case "rewind_preview": {
+      // Read only: lists what a rewind would change before anything is restored (STR-05).
+      const rawId = msg.id;
+      const id =
+        typeof rawId === "string" && rawId.length > 0 && rawId.length <= 200 ? rawId : undefined;
+      const res = await previewRewind(root, id, deps.git);
+      send(
+        res.ok
+          ? {
+              type: "rewind_preview_result",
+              ok: true,
+              checkpoint: {
+                id: res.checkpoint.id,
+                label: res.checkpoint.label,
+                at: res.checkpoint.at,
+              },
+              changes: res.changes,
+              total: res.total,
+            }
+          : { type: "rewind_preview_result", ok: false, error: res.error },
+      );
+      return true;
+    }
+    case "rewind_hunks": {
+      // Read only: the hunks that differ from a checkpoint, for a per-hunk revert (STR-05).
+      const cp = checkpointFor(root, typeof msg.id === "string" ? msg.id.slice(0, 200) : undefined);
+      if (!cp) {
+        send({
+          type: "rewind_hunks_result",
+          ok: false,
+          error: "No checkpoint found for this repo.",
+        });
+        return true;
+      }
+      const listed = await listRewindHunks(root, cp.ref);
+      send({
+        type: "rewind_hunks_result",
+        ok: true,
+        checkpoint: { id: cp.id, label: cp.label, at: cp.at },
+        hunks: listed.hunks,
+        total: listed.total,
+      });
+      return true;
+    }
+    case "rewind_hunk_revert": {
+      // Reverts one hunk to its checkpoint state. Nothing changes without confirm: true, and the tracked
+      // edits are kept under refs/iris/recovery before any hunk is discarded (STR-05, R-03).
+      const cp = checkpointFor(root, typeof msg.id === "string" ? msg.id.slice(0, 200) : undefined);
+      if (!cp) {
+        send({
+          type: "rewind_hunk_revert_result",
+          ok: false,
+          error: "No checkpoint found for this repo.",
+        });
+        return true;
+      }
+      const path = typeof msg.path === "string" ? msg.path.slice(0, 500) : "";
+      const index = typeof msg.index === "number" && Number.isInteger(msg.index) ? msg.index : 0;
+      const fingerprint =
+        typeof msg.fingerprint === "string" ? msg.fingerprint.slice(0, 64) : undefined;
+      const res = await revertRewindHunk(root, cp.ref, {
+        path,
+        index,
+        fingerprint,
+        confirm: msg.confirm === true,
+      });
+      send({ type: "rewind_hunk_revert_result", checkpointId: cp.id, ...res });
+      return true;
+    }
+    case "tracker_credentials_status": {
+      // What the phone may show for Jira, Linear and Slack: set or not, and the site or channel. Never a token (FU-03).
+      send({
+        type: "tracker_credentials_status_result",
+        ...trackerCredentialStatus(readConnectorSettings()),
+      });
+      return true;
+    }
+    case "tracker_credentials_save": {
+      // Checks the fields, then writes connectors.json encrypted. A blank secret keeps the saved one (FU-03).
+      const fields =
+        msg.fields && typeof msg.fields === "object" && !Array.isArray(msg.fields)
+          ? (msg.fields as Record<string, unknown>)
+          : undefined;
+      const checked = applyTrackerCredentials(readConnectorSettings(), {
+        source: typeof msg.source === "string" ? msg.source : "",
+        clear: msg.clear === true,
+        fields,
+      });
+      if (!checked.ok) {
+        send({ type: "tracker_credentials_save_result", ok: false, error: checked.error });
+        return true;
+      }
+      try {
+        writeConnectorSettings(checked.next);
+        send({
+          type: "tracker_credentials_save_result",
+          ok: true,
+          status: trackerCredentialStatus(checked.next),
+        });
+      } catch {
+        send({
+          type: "tracker_credentials_save_result",
+          ok: false,
+          error: "Could not write connectors.json.",
+        });
+      }
+      return true;
+    }
+    case "eval_gate": {
+      try {
+        const baseline = loadEvalBaseline();
+        if (!baseline) {
+          send({
+            type: "eval_gate_result",
+            ok: false,
+            error: "No eval baseline is saved yet. Save one with eval_baseline_save first.",
+          });
+          return true;
+        }
+        send({
+          type: "eval_gate_result",
+          ...evalPassRateGate(summarizeEvalRegressions(), baseline),
+        });
+      } catch (err) {
+        send({
+          type: "eval_gate_result",
+          ok: false,
+          error: `The eval baseline could not be read: ${err instanceof Error ? err.message : String(err)}`,
+        });
+      }
+      return true;
+    }
+    case "eval_baseline_save": {
+      // Changes what later gates compare against, so it needs the owner's confirm (STR-13).
+      if (msg.confirm !== true) {
+        send({
+          type: "eval_baseline_save_result",
+          ok: false,
+          error: "Saving a baseline needs confirm: true from the owner.",
+        });
+        return true;
+      }
+      try {
+        const current = summarizeEvalRegressions();
+        saveEvalBaseline(current);
+        send({ type: "eval_baseline_save_result", ok: true, models: current.length });
+      } catch (err) {
+        send({
+          type: "eval_baseline_save_result",
+          ok: false,
+          error: `The baseline could not be saved: ${err instanceof Error ? err.message : String(err)}`,
+        });
+      }
+      return true;
+    }
     case "pr_review_comments": {
       const res = await readPrReviewComments(root);
       send({ type: "pr_review_comments_result", ...res });
@@ -406,6 +677,68 @@ export async function handleCodeExtraMessage(
       });
       return true;
     }
+    case "bugbot_fix": {
+      const finding = findingFromRequest(msg.finding);
+      if (!finding) {
+        send({
+          type: "bugbot_fix_result",
+          ok: false,
+          findings: [],
+          text: "A fix needs a finding with a file, a line and a summary.",
+        });
+        return true;
+      }
+      const turn = deps.runTurn ?? defaultBugbotTurn;
+      const diffOf = deps.readDiff ?? readDiff;
+      try {
+        // The fix is a normal turn: each tool call asks the owner first, as it does in chat.
+        const fix = await turn(buildFixPrompt(finding), {
+          approval: "ask",
+          onApproval: (summary, detail) =>
+            new Promise((resolve) => {
+              const id = randomUUID();
+              void requestPhoneApproval(id, () => {
+                send({ type: "tool_approval", id, summary, ...(detail ? { detail } : {}) });
+              }).then((decision) => resolve(/allow|accept|yes/i.test(decision)));
+            }),
+        });
+        const diff = (await diffOf(root)) || "";
+        if (!diff.trim()) {
+          send({
+            type: "bugbot_fix_result",
+            ok: true,
+            fixed: findingKey(finding),
+            fixText: fix.text ?? "",
+            findings: [],
+            text: "The fix turn finished. No diff is left to re-review.",
+          });
+          return true;
+        }
+        // The re-review reads the diff as it is now, and it stays read-only.
+        const review = await turn(buildBugbotPrompt(diff), {
+          readOnly: true,
+          approval: "auto",
+          maxToolSteps: 2,
+        });
+        const findings: BugbotFinding[] = parseBugbotFindings(review.text || "");
+        send({
+          type: "bugbot_fix_result",
+          ok: true,
+          fixed: findingKey(finding),
+          fixText: fix.text ?? "",
+          findings,
+          text: formatBugbotFindings(findings),
+        });
+      } catch (err) {
+        send({
+          type: "bugbot_fix_result",
+          ok: false,
+          findings: [],
+          text: err instanceof Error ? err.message : String(err),
+        });
+      }
+      return true;
+    }
     case "bugbot_review": {
       const diff =
         typeof msg.diff === "string" && msg.diff.trim() ? msg.diff : (await readDiff(root)) || "";
@@ -413,13 +746,26 @@ export async function handleCodeExtraMessage(
         send({ type: "bugbot_review_result", ok: true, findings: [], text: "No diff to review." });
         return true;
       }
+      // A diff that was already reviewed is not sent again, unless the owner asks for a fresh review (STR-01).
+      const fingerprint = createHash("sha256").update(diff).digest("hex").slice(0, 16);
+      if (msg.force !== true && lastReviewedDiff.get(root) === fingerprint) {
+        send({
+          type: "bugbot_review_result",
+          ok: true,
+          skipped: true,
+          findings: [],
+          text: "This diff was reviewed already. Send force: true to review it again.",
+        });
+        return true;
+      }
       const prompt = buildBugbotPrompt(diff);
       try {
-        const out = await runPoolTurn(prompt, undefined, {
+        const out = await (deps.runTurn ?? defaultBugbotTurn)(prompt, {
           readOnly: true,
           approval: "auto",
           maxToolSteps: 2,
         });
+        lastReviewedDiff.set(root, fingerprint);
         const findings = parseBugbotFindings(out.text || "");
         send({
           type: "bugbot_review_result",
@@ -667,6 +1013,275 @@ export async function handleCodeExtraMessage(
         plan: readPlanHandoff(String(msg.chatId || "unified")),
       });
       return true;
+    }
+    // Spec gates (GAP-03): a spec goes requirements, design, tasks. Each stage needs its own approval, in order.
+    case "spec_list": {
+      send({ type: "spec_list_result", slugs: listSpecSlugs(root) });
+      return true;
+    }
+    case "spec_get": {
+      const spec = loadSpec(root, String(msg.slug || ""));
+      send({ type: "spec_result", ok: Boolean(spec), spec, next: spec ? nextStage(spec) : null });
+      return true;
+    }
+    case "spec_create": {
+      const res = createSpecOnDisk(
+        root,
+        { slug: String(msg.slug || ""), title: String(msg.title || "") },
+        Date.now(),
+      );
+      send({ type: "spec_result", ...res, ok: !res.error });
+      return true;
+    }
+    case "spec_edit": {
+      const patch: { requirements?: string; design?: string; tasks?: SpecTask[] } = {};
+      if (typeof msg.requirements === "string") patch.requirements = msg.requirements;
+      if (typeof msg.design === "string") patch.design = msg.design;
+      if (msg.tasks !== undefined) {
+        const tasks = parseSpecTasks(msg.tasks);
+        if (!tasks) {
+          send({
+            type: "spec_result",
+            ok: false,
+            error: "Tasks need a title, a scope and acceptance lines.",
+          });
+          return true;
+        }
+        patch.tasks = tasks;
+      }
+      const res = editSpecOnDisk(root, String(msg.slug || ""), patch, Date.now());
+      send({ type: "spec_result", ...res, ok: !res.error });
+      return true;
+    }
+    case "spec_approve": {
+      const stage = String(msg.stage || "") as SpecStage;
+      if (!SPEC_STAGES.includes(stage)) {
+        send({
+          type: "spec_result",
+          ok: false,
+          error: "A stage is requirements, design or tasks.",
+        });
+        return true;
+      }
+      const res = approveSpecOnDisk(root, String(msg.slug || ""), stage, Date.now());
+      send({ type: "spec_result", ...res, ok: !res.error });
+      return true;
+    }
+    // Security scan (GAP-06). The scan only reads. Posting the comment needs confirm: true from the owner.
+    case "security_scan": {
+      const res = await runPnpmAudit(root, deps.audit ?? defaultAuditRunner);
+      send(
+        res.ok
+          ? {
+              type: "security_scan_result",
+              ok: true,
+              total: res.findings.length,
+              text: formatAuditComment(res.findings),
+            }
+          : { type: "security_scan_result", ok: false, error: res.error },
+      );
+      return true;
+    }
+    case "security_scan_post": {
+      if (msg.confirm !== true) {
+        send({
+          type: "security_scan_post_result",
+          ok: false,
+          error: "Posting needs confirm: true from the owner.",
+        });
+        return true;
+      }
+      const res = await runPnpmAudit(root, deps.audit ?? defaultAuditRunner);
+      if (!res.ok) {
+        send({ type: "security_scan_post_result", ok: false, error: res.error });
+        return true;
+      }
+      const posted = await postAuditComment(
+        Number(msg.pr),
+        formatAuditComment(res.findings),
+        deps.gh,
+      );
+      send({ type: "security_scan_post_result", ...posted });
+      return true;
+    }
+    // Meeting audio consent (GAP-08). A consent is needed before any capture, and it covers one meeting for 24 hours.
+    // The host records it and says whether a capture may start. It captures nothing itself.
+    case "meeting_consent_give": {
+      try {
+        const res = giveConsent(meetingConsentFile(), msg.consent ?? {}, Date.now());
+        send({ type: "meeting_consent_result", ...res });
+      } catch {
+        send({ type: "meeting_consent_result", ok: false, error: MEETING_FILE_BROKEN });
+      }
+      return true;
+    }
+    case "meeting_consent_status": {
+      try {
+        send({
+          type: "meeting_consent_result",
+          ok: true,
+          ...consentStatus(meetingConsentFile(), String(msg.meetingId || ""), Date.now()),
+        });
+      } catch {
+        send({ type: "meeting_consent_result", ok: false, error: MEETING_FILE_BROKEN });
+      }
+      return true;
+    }
+    case "meeting_consent_revoke": {
+      try {
+        const removed = revokeConsent(meetingConsentFile(), String(msg.meetingId || ""));
+        send(
+          removed
+            ? { type: "meeting_consent_result", ok: true }
+            : {
+                type: "meeting_consent_result",
+                ok: false,
+                error: "No consent is on record for that meeting.",
+              },
+        );
+      } catch {
+        send({ type: "meeting_consent_result", ok: false, error: MEETING_FILE_BROKEN });
+      }
+      return true;
+    }
+    // Scheduled dependency scan (FU-04). A scheduled run only reads, and it proposes a comment. Posting still needs
+    // security_scan_post with confirm: true, so nothing reaches a PR without the owner.
+    case "security_scan_schedule_list": {
+      try {
+        send({
+          type: "security_scan_schedule_result",
+          ok: true,
+          schedules: loadScanSchedules(scanScheduleFile()),
+        });
+      } catch {
+        send({ type: "security_scan_schedule_result", ok: false, error: SCAN_FILE_BROKEN });
+      }
+      return true;
+    }
+    case "security_scan_schedule_add": {
+      const res = addScanSchedule(
+        scanScheduleFile(),
+        { root: String(msg.root || ""), pr: Number(msg.pr), everyHours: Number(msg.everyHours) },
+        Date.now(),
+      );
+      send(
+        res.ok
+          ? { type: "security_scan_schedule_result", ok: true, schedule: res.schedule }
+          : { type: "security_scan_schedule_result", ok: false, error: res.error },
+      );
+      return true;
+    }
+    case "security_scan_schedule_remove": {
+      try {
+        const removed = removeScanSchedule(scanScheduleFile(), String(msg.id || ""));
+        send(
+          removed
+            ? { type: "security_scan_schedule_result", ok: true }
+            : {
+                type: "security_scan_schedule_result",
+                ok: false,
+                error: "No scheduled scan has that id.",
+              },
+        );
+      } catch {
+        send({ type: "security_scan_schedule_result", ok: false, error: SCAN_FILE_BROKEN });
+      }
+      return true;
+    }
+    // Post-deploy watch (GAP-07). Nothing is reverted until the owner sends confirm: true for a regressed watch.
+    case "deploy_watch_list": {
+      try {
+        send({
+          type: "deploy_watch_result",
+          ok: true,
+          watches: loadDeployWatches(deployWatchFile()),
+        });
+      } catch {
+        send({ type: "deploy_watch_result", ok: false, error: DEPLOY_FILE_BROKEN });
+      }
+      return true;
+    }
+    case "deploy_watch_add": {
+      const repo = typeof msg.repo === "string" && msg.repo.trim() ? msg.repo.trim() : undefined;
+      let sha =
+        typeof msg.deployedSha === "string" && msg.deployedSha.trim()
+          ? msg.deployedSha.trim()
+          : undefined;
+      if (!sha && repo && isAbsolute(repo)) {
+        try {
+          sha = (await (deps.git ?? defaultGitRun)(resolve(repo), ["rev-parse", "HEAD"])).trim();
+        } catch {
+          sha = undefined;
+        }
+      }
+      try {
+        const res = addDeployWatch(
+          deployWatchFile(),
+          {
+            url: String(msg.url || ""),
+            repo,
+            deployedSha: sha,
+            failuresToRegress:
+              typeof msg.failuresToRegress === "number" ? msg.failuresToRegress : undefined,
+          },
+          Date.now(),
+        );
+        send({ type: "deploy_watch_result", ok: !res.error, ...res });
+      } catch {
+        send({ type: "deploy_watch_result", ok: false, error: DEPLOY_FILE_BROKEN });
+      }
+      return true;
+    }
+    case "deploy_watch_remove": {
+      try {
+        const removed = removeDeployWatch(deployWatchFile(), String(msg.id || ""));
+        send(
+          removed
+            ? { type: "deploy_watch_result", ok: true }
+            : { type: "deploy_watch_result", ok: false, error: "No deploy watch has that id." },
+        );
+      } catch {
+        send({ type: "deploy_watch_result", ok: false, error: DEPLOY_FILE_BROKEN });
+      }
+      return true;
+    }
+    case "deploy_revert_confirm": {
+      if (msg.confirm !== true) {
+        send({
+          type: "deploy_revert_result",
+          ok: false,
+          error: "A revert needs confirm: true from the owner.",
+        });
+        return true;
+      }
+      try {
+        const res = await confirmDeployRevert(
+          deployWatchFile(),
+          String(msg.id || ""),
+          Date.now(),
+          deps.git ?? defaultGitRun,
+        );
+        send({ type: "deploy_revert_result", ...res });
+      } catch {
+        send({ type: "deploy_revert_result", ok: false, error: DEPLOY_FILE_BROKEN });
+      }
+      return true;
+    }
+    // A PR review comment becomes one fix turn, through the same approval path as a reviewer finding (STR-09).
+    case "pr_comment_fix": {
+      return handleCodeExtraMessage(
+        {
+          type: "bugbot_fix",
+          finding: {
+            file: String(msg.path || ""),
+            line: Number(msg.line),
+            category: "review",
+            summary: String(msg.body || "").slice(0, 500),
+          },
+        },
+        send,
+        deps,
+      );
     }
     case "goal_run_create": {
       const criteria = Array.isArray(msg.criteria)

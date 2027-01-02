@@ -37,6 +37,8 @@ export type CliLegRunInput = {
   idleTimeoutMs?: number;
   /** Asks the phone about one permission. True means allow. A timeout or a throw means deny. */
   askPhone: (summary: string, request: PermissionRequest) => Promise<boolean>;
+  /** A CI fix turn: a push, or a call to an outside tool, asks the phone at every level (FU-01). */
+  pushGate?: boolean | undefined;
   onUpdate?: (update: SessionUpdate) => void;
 };
 
@@ -81,7 +83,7 @@ export function runCliLegTurn(input: CliLegRunInput): AcpTurnHandle {
     ),
     idleTimeoutMs: input.idleTimeoutMs ?? CLI_IDLE_TIMEOUT_MS,
     decide: async (request: PermissionRequest) => {
-      const fresh = needsFreshApproval(request, input.cwd);
+      const fresh = needsFreshApproval(request, input.cwd, { pushGate: input.pushGate === true });
       const current = input.levelNow ? await input.levelNow() : level;
       if (!fresh && !needsPhoneApproval(current, request.toolCall.kind)) return "allow";
       const summary = fresh

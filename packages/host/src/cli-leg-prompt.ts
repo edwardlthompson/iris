@@ -32,6 +32,8 @@ export type CliPromptInput = {
   /** Audio, video and PDF files for this prompt. Sent only to a leg that accepts them. */
   media?: AcpMedia[];
   askPhone: (summary: string, request: PermissionRequest) => Promise<boolean>;
+  /** A CI fix turn: a push, or a call to an outside tool, asks the phone at every level (FU-01). */
+  pushGate?: boolean | undefined;
   /** Receives the live-feed events of this turn, as they happen. */
   stream: (event: CliStreamEvent) => void;
   /** Registers the turn's cancel so the phone's Stop can end it. Returns the function that forgets it. */
@@ -79,6 +81,7 @@ export async function runCliPrompt(input: CliPromptInput): Promise<AcpTurnResult
       ...(input.configFor ? { configFor: input.configFor } : {}),
       ...(roundIdx === 0 && input.media?.length ? { media: input.media } : {}),
       askPhone: input.askPhone,
+      ...(input.pushGate ? { pushGate: true } : {}),
       onUpdate: (update) => {
         for (const event of eventsFromUpdate(update.update, now())) input.stream(event);
       },

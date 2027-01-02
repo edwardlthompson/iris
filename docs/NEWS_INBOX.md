@@ -465,7 +465,7 @@ Catch-up for Nov 17–18 (the daily brief did not run those mornings).
 - [x] On Antigravity CLI 1.6.1 or newer, do not expect line-number prefixes in read_file output, pass the new cwd on ACP session load or resume, hide headless print sessions from the phone conversation list until they are resumed, and do not offer localhost links over Remote Control. — Label: [AGENT][LOCAL] · Priority: P2 · https://github.com/google-antigravity/antigravity-cli/releases/tag/1.6.1
 - [x] On Claude Code 2.1.353 or newer, read earlier_results from claude -p JSON output when background work starts another turn, instead of treating the latest object as the only answer. — Label: [AGENT][LOCAL] · Priority: P2 · https://github.com/anthropics/claude-code/releases/tag/v2.1.353
 - [x] On Codex 0.179.0 or newer, ask for a fresh approval when a sandboxed command is retried outside the sandbox, and do not treat a symlink path as a way around a read-only sandbox. — Label: [AGENT][LOCAL] · Priority: P2 · https://github.com/openai/codex/releases/tag/rust-v0.179.0
-- [ ] Smoke the Android app on Android 18 Beta 2 (API 38, build DP21.261204.009). Beta 2 is mostly fixes. Check background-service memory, main-thread MessageQueue assumptions, and share or capture intents that rely on an implicit URI grant. — Label: [AGENT][LOCAL] · Priority: P2 · https://developer.android.com/about/versions/18/release-notes
+- [ ] Smoke the Android app on Android 18 Beta 2 (API 38, build DP21.261204.009). Beta 2 is mostly fixes. Check background-service memory, main-thread MessageQueue assumptions, and share or capture intents that rely on an implicit URI grant. — Label: [AGENT][LOCAL] · Priority: P2 · https://developer.android.com/about/versions/18/release-notes — Blocked 2027-01-01: the only connected device runs Android 13 (API 33), and the test phone is not connected. Needs an Android 18 Beta 2 device.
 
 
 ## 2026-12-21
@@ -556,7 +556,7 @@ Catch-up for Nov 17–18 (the daily brief did not run those mornings).
 
 **Tasks for the planning agent**
 
-- [ ] Re-verify whether `pnpm permissions check` ships in `pnpm@12.31.0` against the official changelog. If it does, add it to CI, and correct the 2026-12-28 note. Label: [AGENT][LOCAL] · Priority: P2 · https://newreleases.io/project/npm/pnpm/release/12.31.0
+- [x] Re-verify whether `pnpm permissions check` ships in `pnpm@12.31.0` against the official changelog. If it does, add it to CI, and correct the 2026-12-28 note. Label: [AGENT][LOCAL] · Priority: P2 · https://newreleases.io/project/npm/pnpm/release/12.31.0 — Done 2027-01-01 (decision NW-2). The official changelog's 12.31.0 entry lists `pnpm permissions check`, but the installed `pnpm@12.31.0` answers `unrecognized subcommand 'check'` and lists only `permissions approve` and `permissions list`. Not added to CI, so the 2026-12-28 note stands. Re-check when the pin moves.
 
 ## 2026-12-30
 
@@ -583,5 +583,20 @@ Catch-up for Nov 17–18 (the daily brief did not run those mornings).
 
 **Tasks for the planning agent**
 
-- [ ] Evaluate bumping `LITELLM_MIN_VERSION` from `1.115.1` to `1.116.0` (29 December 2026: Claude on Google Cloud provider with failover, thinking-block tool-call fix, PgBouncer passwordless collector fix). — Label: [AGENT][LOCAL] · Priority: P2 · https://github.com/BerriAI/litellm/releases/tag/v1.116.0
-- [ ] Benchmark `llama.cpp` `b13842+` speculative-decoding thread-scheduling improvements on Iris's local `llamacpp` leg for lower decode latency and CPU overhead. — Label: [AGENT][LOCAL] · Priority: P3 · https://github.com/ggml-org/llama.cpp/releases
+- [x] Evaluate bumping `LITELLM_MIN_VERSION` from `1.115.1` to `1.116.0` (29 December 2026: Claude on Google Cloud provider with failover, thinking-block tool-call fix, PgBouncer passwordless collector fix). — Label: [AGENT][LOCAL] · Priority: P2 · https://github.com/BerriAI/litellm/releases/tag/v1.116.0 — Done 2027-01-01 (decision NW-1): kept at `1.115.1`. See the 2027-01-01 note for the corrected facts.
+- [ ] Benchmark `llama.cpp` `b13842+` speculative-decoding thread-scheduling improvements on Iris's local `llamacpp` leg for lower decode latency and CPU overhead. — Label: [AGENT][LOCAL] · Priority: P3 · https://github.com/ggml-org/llama.cpp/releases — Not run 2027-01-01. A before-and-after comparison needs the older build as well as `b13842+`, and a model run on the local leg. Open until both are in place.
+
+
+## 2027-01-01
+
+**Security & stack updates**
+
+- **Anthropic / Sift title & URL telemetry disclosure (31 December 2026 – 1 January 2027):** Anthropic disclosed that Claude web, Claude Desktop, Claude Code on web/Desktop, and Claude Duet unintentionally transmitted chat, project, and artifact titles (which can quote prompt text verbatim) plus pre-filled URLs to third-party fraud vendor Sift from June 2024 to December 2026 ([The Hacker News](https://thehackernews.com/) · [Claude](https://claude.com/)). Claude API requests/responses and Claude Code CLI were confirmed unaffected, but this is a concrete threat-model reminder for Iris never to place secrets or tokens into thread/project/artifact titles or pre-filled web links.
+- **LiteLLM `v1.117.0-rc.1` (30 December 2026):** Release candidate preview ahead of 2027 LTS milestones; no change to the open `1.116.0` / `1.113.7` floor rows yet.
+- **RustSec `CVE-2026-163734` / `GHSA-2ph8-5cr8-hr33` (`webbrowser` crate, CVSS 8.1 High, fixed in `1.2.2`):** Audited `Cargo.lock` — **0 matches**, cleared. `pnpm` standalone `CVE-2026-130756` (`< 10.34.8`): cleared (`pnpm@12.31.0`).
+- **LiteLLM `v1.116.0` checked against its full notes (1 January 2027; decision NW-1: keep `1.115.1`):** The notes add a Claude provider on Google Cloud. Failover is a separate item for Claude subscription OAuth accounts, not for Google Cloud, so the 29 December row was wrong to pair them. The 400 fix for a follow-up after a thinking turn applies when history compression interception shortens the history. Iris's generated LiteLLM config (`packages/pool/src/litellm.ts`) has no such setting. The PgBouncer update (1.26.2) also shipped in `1.114.3` and `1.115.1`, so the current floor already has it. One breaking change: `/v1/messages` now returns the provider's 400 for a thinking block that belongs to another conversation. `packages/pool/src` makes no `/v1/messages` calls. The notes give no release date; the page's last-updated stamp reads 31 December 2026.
+- **pnpm `12.31.0` (decision NW-2):** The official changelog lists `pnpm permissions check` under 12.31.0. The installed `pnpm@12.31.0` rejects it (`unrecognized subcommand 'check'`) and offers `permissions approve` and `permissions list`. The command is not in CI. Re-check when the `packageManager` pin moves.
+
+**Tasks for the planning agent**
+
+- [ ] Update `docs/THREAT_MODEL.md` to document the Anthropic/Sift metadata boundary (API/CLI unaffected; web/desktop titles and pre-filled URLs exposed) and verify Iris never embeds secrets, tokens, or sensitive prompt excerpts in thread/project/artifact titles or outbound web URLs. — Label: [AGENT][LOCAL] · Priority: P2 · https://claude.com/

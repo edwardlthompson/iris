@@ -51,6 +51,8 @@ import {
   unseenDividerHtml,
 } from "./bots-thread-html.js";
 import { hydrateOpenUIIslands } from "./openui-island.js";
+import { createKitchenController } from "./bots-kitchen.js";
+import { kitchenPanelHtml } from "./kitchen-panel.js";
 import { ledgerPanelHtml } from "./ledger-panel.js";
 import { digestPanelHtml } from "./digest-panel.js";
 import { closeSheet, openSheet } from "./shell.js";
@@ -130,6 +132,11 @@ export function createBotsTab(rootEl, actions) {
   let digestLoading = false;
   let digestText = "";
   let digestItems = [];
+  let kitchenOpen = false;
+  let kitchenSub = "grocery";
+  let kitchenState = null;
+  let kitchenStatus = "";
+  const isChefBot = (bot) => Boolean(bot && (bot.id === "chefbot1" || /\bchef\b/i.test(String(bot.name || ""))));
   const steerPending = new Map();
   let ladderModels = [];
   let availableSkills = [];
@@ -249,6 +256,110 @@ export function createBotsTab(rootEl, actions) {
     onEngineLoad: () => actions.onVoiceLiveLoad?.(),
     onEngineChange: (mode) => actions.onVoiceLiveSet?.(mode),
   });
+  createKitchenController(rootEl, {
+    speak: (t) => speakText(t),
+    onSaveRecipe: (recipe) => {
+      actions.onKitchenMsg?.({
+        type: "kitchen_recipe_save",
+        title: recipe.title,
+        servings: recipe.servings,
+        budgetUsd: recipe.budgetUsd,
+        storeSummary: recipe.storeSummary,
+        steps: recipe.steps,
+      });
+      kitchenStatus = `Saved "${recipe.title}" to Cookbook ✓`;
+      if (kitchenOpen) render();
+    },
+    onTimerAlert: (info) => actions.onKitchenMsg?.({ type: "kitchen_timer_alert", ...info }),
+  });
+  rootEl.addEventListener("click", (ev) => {
+    const t = ev.target;
+    const kpTab = t?.closest?.("[data-kp-tab]");
+    if (kpTab) {
+      kitchenSub = kpTab.dataset.kpTab || "grocery";
+      kitchenStatus = "";
+      render();
+      return;
+    }
+    const kpToggle = t?.closest?.("[data-kp-toggle]");
+    if (kpToggle) {
+      const who = rootEl.querySelector("#kpWhoIn")?.value?.trim() || "";
+      actions.onKitchenMsg?.({ type: "kitchen_grocery_toggle", id: kpToggle.dataset.kpToggle, paidBy: who || undefined });
+      return;
+    }
+    const kpGdel = t?.closest?.("[data-kp-gdel]");
+    if (kpGdel) {
+      actions.onKitchenMsg?.({ type: "kitchen_grocery_remove", id: kpGdel.dataset.kpGdel });
+      return;
+    }
+    const kpPdel = t?.closest?.("[data-kp-pdel]");
+    if (kpPdel) {
+      actions.onKitchenMsg?.({ type: "kitchen_pantry_remove", id: kpPdel.dataset.kpPdel });
+      return;
+    }
+    const kpRdel = t?.closest?.("[data-kp-rdel]");
+    if (kpRdel) {
+      actions.onKitchenMsg?.({ type: "kitchen_recipe_delete", id: kpRdel.dataset.kpRdel });
+      return;
+    }
+    const kpCook = t?.closest?.("[data-kp-cook]");
+    if (kpCook) {
+      const r = (kitchenState?.cookbook || []).find((x) => x.id === kpCook.dataset.kpCook);
+      if (r && selectedId) {
+        const list = [...(threads.get(selectedId) || [])];
+        list.push({ role: "bot", text: "```iris-recipe\n" + JSON.stringify(r, null, 2) + "\n```", ok: true, ts: Date.now() });
+        threads.set(selectedId, list);
+        kitchenOpen = false;
+        render();
+      }
+      return;
+    }
+    const kpAct = t?.closest?.("[data-kp-act]");
+    if (!kpAct) return;
+    const act = kpAct.dataset.kpAct;
+    if (act === "close") {
+      kitchenOpen = false;
+      render();
+    } else if (act === "setBudget") {
+      const v = Number(rootEl.querySelector("#kpBudgetIn")?.value);
+      if (Number.isFinite(v) && v >= 10) actions.onKitchenMsg?.({ type: "kitchen_budget_set", budgetUsd: v });
+    } else if (act === "addGrocery") {
+      const name = rootEl.querySelector("#kpGName")?.value?.trim();
+      const store = rootEl.querySelector("#kpGStore")?.value || "Pueblo";
+      const priceRaw = rootEl.querySelector("#kpGPrice")?.value;
+      const estPriceUsd = priceRaw !== "" && Number.isFinite(Number(priceRaw)) ? Number(priceRaw) : null;
+      if (name) actions.onKitchenMsg?.({ type: "kitchen_grocery_add", name, store, estPriceUsd });
+    } else if (act === "clearChecked") {
+      actions.onKitchenMsg?.({ type: "kitchen_grocery_clear" });
+    } else if (act === "syncHa") {
+      kitchenStatus = "Sending open items to Home Assistant…";
+      render();
+      actions.onKitchenMsg?.({ type: "kitchen_ha_sync" });
+    } else if (act === "ingestPrices") {
+      const store = rootEl.querySelector("#kpPStore")?.value || "Pueblo";
+      const text = rootEl.querySelector("#kpPText")?.value || "";
+      if (text.trim()) actions.onKitchenMsg?.({ type: "kitchen_price_ingest", store, text });
+    } else if (act === "lookupBarcode") {
+      const barcode = rootEl.querySelector("#kpBarcode")?.value?.trim();
+      if (barcode) {
+        kitchenStatus = "Looking up barcode on Open Food Facts…";
+        render();
+        actions.onKitchenMsg?.({ type: "kitchen_barcode_lookup", barcode });
+      }
+    } else if (act === "addPantry") {
+      const name = rootEl.querySelector("#kpPantryName")?.value?.trim();
+      const qty = rootEl.querySelector("#kpPantryQty")?.value?.trim() || "1";
+      const expiresAt = rootEl.querySelector("#kpPantryExp")?.value || undefined;
+      if (name) actions.onKitchenMsg?.({ type: "kitchen_pantry_add", name, qty, expiresAt });
+    } else if (act === "importUrl") {
+      const url = rootEl.querySelector("#kpUrlIn")?.value?.trim();
+      if (url) {
+        kitchenStatus = "Importing recipe…";
+        render();
+        actions.onKitchenMsg?.({ type: "kitchen_recipe_import_url", url });
+      }
+    }
+  });
 
   /**
    * The cog's menu for the open bot. It holds what used to sit in the header: call, auto-read, files, export and
@@ -333,9 +444,13 @@ export function createBotsTab(rootEl, actions) {
       `<button type="button" class="botsBtn botsBackBtn" data-bt="back" aria-label="Back to bots">←</button>` +
       `<div class="botsHeadMeta"><h3>${esc(bot.name)}${tempMode ? ` <small class="botsTempTag">🕵 Temporary</small>` : ""}</h3></div>` +
       `<div class="botsHeadAct">` +
+      (isChefBot(bot)
+        ? `<button type="button" class="botsBtn${kitchenOpen ? " on" : ""}" data-bt="toggleKitchen" title="Open shared grocery list, PR prices, pantry &amp; cookbook" aria-label="Shared Kitchen">🧺 Kitchen</button>`
+        : "") +
       `<button type="button" class="botsBtn botsMoreBtn${highUsage ? " high" : ""}" data-bt="more"` +
       ` title="Bot settings and actions" aria-label="Bot settings and actions">⚙</button>` +
       `</div></div>` +
+      (isChefBot(bot) && kitchenOpen ? kitchenPanelHtml(kitchenState, kitchenSub, kitchenStatus) : "") +
       `<div class="botsThread" id="botsThreadBody">${msgs}${thinking}</div>` +
       `<button type="button" class="unreadFab botToUnread" id="botToUnread" aria-label="Jump to first unread">↑<b class="unreadBadge" hidden></b></button>` +
       `<div class="botsPhotoStrip" id="botsPhotoStrip">${pictureStripHtml()}</div>` +
@@ -1089,6 +1204,8 @@ export function createBotsTab(rootEl, actions) {
       render();
     } else if (act === "connectors") {
       actions.onMcpInspect?.();
+    } else if (act === "projectChecks") {
+      actions.onProjectChecks?.();
     } else if (act === "cancel") {
       editing = null;
       if (!bots.length) mobileView = "list";
@@ -1681,6 +1798,10 @@ export function createBotsTab(rootEl, actions) {
     } else if (act === "toggleDeepResearch") {
       deepResearchMode = !deepResearchMode;
       render();
+    } else if (act === "toggleKitchen") {
+      kitchenOpen = !kitchenOpen;
+      if (kitchenOpen) actions.onKitchenMsg?.({ type: "kitchen_state_get" });
+      render();
     } else if (act === "toggleFiles") {
       moreOpen = false;
       filesDrawerOpen = !filesDrawerOpen;
@@ -1980,6 +2101,14 @@ export function createBotsTab(rootEl, actions) {
       mobileView = "detail";
       render();
       return true;
+    },
+    setKitchenState(state) {
+      kitchenState = state || null;
+      if (kitchenOpen) render();
+    },
+    setKitchenNotice(text) {
+      kitchenStatus = String(text || "");
+      if (kitchenOpen) render();
     },
     applyReadState(remoteState) {
       const merged = mergeReadStates(readStateMap, remoteState);

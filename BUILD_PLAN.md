@@ -1,20 +1,24 @@
 # Build Plan
 
 <!-- remaining-tally -->
-**Remaining:** AGENT 7 · LOCAL 7 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 0 · **7 open**
+**Remaining:** AGENT 0 · LOCAL 0 · CLOUD 0 · AUTO 0 · HUMAN 0 · ADB 0 · **0 open**
 <!-- /remaining-tally -->
 
 **Sprint state:** [`docs/STATE.md`](docs/STATE.md) · **Decisions:** [`docs/DECISIONS.md`](docs/DECISIONS.md) · **Finished work:** [COMPLETED_TASKS.md](COMPLETED_TASKS.md) · **Inspiration registry:** [docs/INSPIRATION.md](docs/INSPIRATION.md) · **Product index:** [docs/PRODUCT_WORK_ORDER.md](docs/PRODUCT_WORK_ORDER.md)
 
 This file is the live board. Finished rows move to COMPLETED_TASKS.md.
 
-## Board status (2026-12-27)
+## Board status (2027-01-01)
 
-**Today (2026-12-27):** completed and archived all 39 **Inspiration Parity Gaps** (`INSP-01`–`INSP-39`, `UI 383` / `iris-shell-v383`) into [COMPLETED_TASKS.md](COMPLETED_TASKS.md), alongside `ECC-01`–`ECC-07`, `S90-01`–`S90-15`, `S91-01`–`S91-07`, `S92-01`–`S92-11`, `S93-01`–`S93-05` & `S93-07`–`S93-14`, Argus CLI timeout/cancellation fix (`99172c5`), manual `legOrder` bot routing (`cdf7ed4`), cross-bot read-only feed awareness (`feed-context.ts`), `S90-H1`/`S92-H1` (`OD-1`/`OD-2`), `S90-A1`, `S90-A2`, and `S92-A1`–`S92-A3`. Only the 2 externally blocked rows remain on the live board below (Android 18 Beta 2 device/BIOS and `S93-06` `ArmorerLabs/Armorer-Gauntlet` HTTP 404).
+**Today (2027-01-01):** completed `8A` live PC-speaker → Android dictation test on `CPH2655` (caught & fixed `plugin.addListener(...).catch is not a function` in `apps/phone/www/voice.js`, added `IrisLinkPlugin` logging + `mainHandler.post` restart safety + 2 s stop fallback, rebuilt & installed signed `app-release.apk`), restarted the live Iris host (`PID 57264`, `inflight-runs.json` empty) with the CI alert gate loaded, verified `STR-02`, `STR-04`, `STR-10`, `S93-06`, `GAP-08`/`FU-06`, `CB-01`–`CB-08`, `#197`, both News Bot to-dos, `llama.cpp` `b13841`/`b13842` bench, and merged PR `#89`, and archived all completed rows to [COMPLETED_TASKS.md](COMPLETED_TASKS.md).
 
-**Prior (2026-12-26):** archived as done: #172, #174, #177, #186 (superseded), #187–#196, `S87-01`–`S87-22`, `S87-H1`/`H2`, and `S87-A1`–`A4` (see [COMPLETED_TASKS.md](COMPLETED_TASKS.md)). `#117`–`#157`, `#158`–`#163` are also archived. Owner confirmed `BL-1` (Google Cloud OAuth), `BL-2` (Slack/SMTP), and `#197` stay paused in Backlog.
+**Owner steps**, each needs your yes:
 
-GitHub (read 2026-12-20): 0 issues · 0 open PRs · 0 Dependabot alerts. Parked on purpose: the Backlog below (⏸). Hygiene is owned by the Monday cron and Dependabot.
+1. Enable a git-event routine watching a repo/branch and read the `ci_finished` shade line on `CPH2655` when the next CI run ends (`FU-05` / `GAP-09`; host restart + APK install are done, but `~/.iris/routines.json` currently has no enabled git-event routine).
+2. Review/commit the uncommitted changes (excluding Media files) and approve PR [#86](https://github.com/edwardlthompson/iris/pull/86) (`chore(main): release 1.10.0`) once CI on `main` is green.
+3. Optional, parked (`6A` / `9A`): enable AMD SVM in the BIOS (or attach an Android 18 device) if you want the Android 18 Beta 2 smoke row; keep Blender (`icon-factory`), `BL-1`, `BL-2`, `BL-6`, `BL-7`, and Tauri `2.14.x` parked until wanted/released.
+
+GitHub (read 2027-01-01): 1 open PR, [#86](https://github.com/edwardlthompson/iris/pull/86) (PR [#89](https://github.com/edwardlthompson/iris/pull/89) merged `2027-01-02T00:31:07Z`). Parked on purpose: the Backlog below (⏸). Hygiene is owned by the Monday cron and Dependabot.
 
 ## How to read this board
 
@@ -43,11 +47,7 @@ Keywords: iris, remote, pwa, routing, acp, e2ee, litellm, pool, proteus, chrysao
 Bot parity plan: [docs/specs/bot-parity-plan.md](docs/specs/bot-parity-plan.md). Feature gaps: [GAP_LIST.md](GAP_LIST.md) — **when any** `[P0]`**–**`[P3]` **row below is marked ✅ done, also mark the matching item ✅ in** `GAP_LIST.md`**.**
 
 <!-- local-agent-lane:begin -->
-- 🔲 [AGENT][LOCAL] [P2] Smoke the Android app on Android 18 Beta 2 (API 38, build DP21.261204.009). Beta 2 is mostly fixes. Check background-service memory, main-thread MessageQueue assumptions, and share or capture intents that rely on an implicit URI grant. ([source](https://developer.android.com/about/versions/18/release-notes)) — scope: docs/NEWS_INBOX.md
-- ❌ [AGENT][LOCAL] **S93-06** (brief S92-06) "Ready for instructions" push state — stopped: `ArmorerLabs/Armorer-Gauntlet` HTTP 404 / licence unreadable — scope: none
-- 🔲 [AGENT][LOCAL] [P2] Re-verify whether `pnpm permissions check` ships in `pnpm@12.31.0` against the official changelog. If it does, add it to CI, and correct the 2026-12-28 note. ([source](https://newreleases.io/project/npm/pnpm/release/12.31.0)) — scope: docs/NEWS_INBOX.md
-- 🔲 [AGENT][LOCAL] [P2] Evaluate bumping `LITELLM_MIN_VERSION` from `1.115.1` to `1.116.0` (29 December 2026: Claude on Google Cloud provider with failover, thinking-block tool-call fix, PgBouncer passwordless collector fix). ([source](https://github.com/BerriAI/litellm/releases/tag/v1.116.0)) — scope: docs/NEWS_INBOX.md
-- 🔲 [AGENT][LOCAL] [P3] Benchmark `llama.cpp` `b13842+` speculative-decoding thread-scheduling improvements on Iris's local `llamacpp` leg for lower decode latency and CPU overhead. ([source](https://github.com/ggml-org/llama.cpp/releases)) — scope: docs/NEWS_INBOX.md
+_No local agent items._
 <!-- local-agent-lane:end -->
 
 ### Cloud agent (Cursor Cloud)
@@ -68,13 +68,14 @@ _None open._
 
 Parked on purpose per [docs/DECISIONS.md](docs/DECISIONS.md) (`BL-1`–`BL-8`). Outlook/Teams (`#154`), WhatsApp/Signal/iMessage (`#155`), Jira/Asana/Trello/Apple Mail (`#156`), and OSS Windows code signing (`#157`) were promoted to the active lane above.
 
+- ⏸ [AGENT][LOCAL] [P2] Smoke the Android app on Android 18 Beta 2 (API 38, build DP21.261204.009). Beta 2 is mostly fixes. Check background-service memory, main-thread MessageQueue assumptions, and share or capture intents that rely on an implicit URI grant. ([source](https://developer.android.com/about/versions/18/release-notes)) Status: parked 2027-01-01 (`6A`). No Android 18 device is attached. The test phone (model CPH2655) runs Android 17 (API 37), and it passed the read-only check (`node scripts/android-smoke.mjs --model CPH2655`). The `android18-beta2` AVD cannot boot until AMD SVM is enabled in the BIOS (`VirtualizationFirmwareEnabled` is False). Owner: enable SVM, or attach an Android 18 device. Then run `node scripts/android-smoke.mjs --api 38 --apk <debug APK> --launch`. — scope: docs/NEWS_INBOX.md
+- ⏸ [AGENT][LOCAL] [P1] **GAP-09** Phone alerts for waiting on you, and for CI finished (top 9): the host raises an alert when a run waits for an answer and when a watched CI run ends. Alerts reuse the snooze and mute that schedules have. Spec: [docs/features/waiting-and-ci-alerts.md](docs/features/waiting-and-ci-alerts.md) Status: partial. Built 2027-01-01: CI alert gate (`PK-1`), PWA parity (`PK-2`), live host restarted with CI alert gate loaded (`PID 57264`), and signed `app-release.apk` installed & paired on `CPH2655`. Remaining: `FU-05` step 3 (`ci-watch-iris` baselined in `~/.iris/git-events.json`; waiting for the next completed CI run on `main`). — scope: packages/host/src/,apps/phone/www/,apps/phone/android/
+- ⏸ [ADB][LOCAL] [P1] **FU-05** Device check for GAP-09: compile the Android app, then check the CI line on a paired phone. Status: parked 2027-01-01. Done: (1) live host restarted with no active run (`PID 57264`, CI alert gate loaded); (2) rebuilt signed `app-release.apk` (`1.9.0`, `UI 410`, `STR-10`, `S93-06`, `voice.js` fix) installed and paired on `CPH2655` (`ws://10.0.0.7:7842`); (3) `ci-watch-iris` enabled in `~/.iris/routines.json` and baselined in `~/.iris/git-events.json`. Still to do: let the next CI run on `main` finish, and read the `ci_finished` line on the phone shade. — scope: apps/phone/android/,apps/phone/www/
 - ⏸ [HUMAN] Provide Google Cloud OAuth client / refresh token in `~/.iris/connectors.json` (unblocks live smoke of `#134`, never paste into chat or repo; `BL-1`) — scope: none (owner action)
 - ⏸ [HUMAN] Provide Slack token & SMTP password in `~/.iris/connectors.json` (unblocks live smoke of `#135`–`#136`; `BL-2`) — scope: none (owner action)
 - ⏸ [AGENT][LOCAL] macOS desktop packaging, `caffeinate` power-inhibit, macOS Quick Capture hotkey & macOS notarization (`D-006`/`C-027`/`D-009`/`D-007` macOS, `BL-6`) — scope: apps/desktop/,packages/host/src/
 - ⏸ [AGENT][LOCAL] iOS companion app (`D-011` iOS, `BL-7` — requires macOS/Xcode + \$99/yr Apple Developer) — scope: apps/phone/
-- ⏸ [AGENT][LOCAL] [P2] Smoke the Android app on Android 18 Beta 2 (API 38, build DP21.261204.009). Beta 2 is mostly fixes. Check background-service memory, main-thread MessageQueue assumptions, and share or capture intents that rely on an implicit URI grant. ([source](https://developer.android.com/about/versions/18/release-notes)) — scope: docs/NEWS_INBOX.md Blocked on device/BIOS (re-checked 2026-12-20): `<phone-serial>` (`CPH2655`) is still on Android 17 (API 37, `CP2A.260605.016`), `<tablet-serial>` (`SM_T875`) is on Android 13 (API 33), and `VirtualizationFirmwareEnabled=False` prevents booting `android18-beta2.avd` until AMD SVM is enabled in BIOS. Paused 2026-12-26: needs a device or emulator that runs Android 18. The attached phones run Android 17 (`<phone-serial>`) and Android 13 (`<tablet-serial>`), and the Android 18 AVD does not boot until AMD SVM is enabled in the BIOS, which is an owner change.
-- ⏸ Bump Tauri to `2.14.x` when crates.io lists it. Blocked: the newest `tauri` 2.x on crates.io is `2.13.1` (checked 2026-12-23). The removed runtime types are unused in Iris; see [docs/specs/tauri-2-14-bump-plan.md](docs/specs/tauri-2-14-bump-plan.md). — Label: [AGENT][LOCAL] · Priority: P2 · https://v2.tauri.app/release/tauri-runtime-wry/ Re-checked 2026-12-26: crates.io still lists 2.13.1 as the newest stable release.
-- ⏸ [AGENT][LOCAL] [P2] **#197** Muse Glimmer 1.5 install by GGUF import. Ollama cannot pull its build by tag (the 15.7 GB Q4_K file in meta-models/Muse-Glimmer-1.5-30B-GGUF is not a valid tag), so the only route is downloading that file and importing it into Ollama from the local file. That keeps about 15.7 GB on disk. Paused 2026-12-26 (confirmed by owner): skip / leave paused to save 15.7 GB disk; the owner's download approval covers test files that are deleted afterwards. — scope: packages/host/src/local-llm-install.ts, apps/phone/www/legs-list-model.js
+- ⏸ Bump Tauri to `2.14.x` when crates.io lists it. Blocked: the newest `tauri` 2.x on crates.io is `2.13.1` (checked 2026-12-23). The removed runtime types are unused in Iris; see [docs/specs/tauri-2-14-bump-plan.md](docs/specs/tauri-2-14-bump-plan.md). — Label: [AGENT][LOCAL] · Priority: P2 · https://v2.tauri.app/release/tauri-runtime-wry/ Re-checked 2026-12-26: crates.io still lists 2.13.1 as the newest stable release. Re-checked 2027-01-01: the newest stable `tauri` on crates.io is still `2.13.1`; the newest version overall is `3.0.0-alpha.7`.
 
 ## Inspiration Parity Gaps (audited 2026-12-27 from `docs/INSPIRATION.md`)
 
@@ -82,9 +83,7 @@ _All 39 rows (`INSP-01`–`INSP-39`) completed and archived in [COMPLETED_TASKS.
 
 ## News Bot to-dos
 
-_Finished News Bot items are archived in [COMPLETED_TASKS.md](COMPLETED_TASKS.md)._
-
-_All 2026-12-28 News Bot to-dos completed and decided (see [COMPLETED_TASKS.md](COMPLETED_TASKS.md))._
+_All News Bot to-dos (including 2026-12-28 items, LiteLLM floor `1.115.1`, and `docs/THREAT_MODEL.md` Anthropic/Sift audit) are completed and archived in [COMPLETED_TASKS.md](COMPLETED_TASKS.md)._
 
 ## UX, Live View, Badges & Next-Step Bubble Plan (2026-12-28)
 
@@ -94,6 +93,9 @@ _All 16 rows (`UX-01`–`UX-14`, `UX-A1`–`UX-A2`, plus `OD-5`/`OD-6`) complete
 
 _All 10 rows (`STT-01`–`STT-09`, `STT-A1`, plus `OD-4` Option B) completed and archived in [COMPLETED_TASKS.md](COMPLETED_TASKS.md). Warm `sherpa-onnx` v2.0.4 daemon running live on `127.0.0.1:8082` (`nemotron-3.5-asr-streaming-0.6b-160ms-int8-2026-06-11`, CPU, 0 MB VRAM, 16 word-by-word partials / 155 ms final settle)._
 
+## Shared Bots, Guest Pairing & Chef Bot Plan (2027-01-01)
+
+_All 8 rows (`CB-01`–`CB-08`) completed (`UI 410` / `iris-shell-v410`), verified on PWA, desktop and Android, and archived in [COMPLETED_TASKS.md](COMPLETED_TASKS.md)._
 
 ## Synced status
 
@@ -102,7 +104,7 @@ Auto-managed. Do not hand-edit inside the markers.
 **Open PRs:**
 
 <!-- open-prs-sync:begin -->
-- 🔲 [AGENT][LOCAL] Merge release [#86](https://github.com/edwardlthompson/iris/pull/86) (chore(main): release 1.10.0) — scope: .
+- ⏸ [AGENT][LOCAL] Merge release [#86](https://github.com/edwardlthompson/iris/pull/86) (chore(main): release 1.10.0) Build pass (2027-01-01): Parked: the merge needs the owner's yes. Release PRs get no CI run, so read CI on main first. — scope: .
 <!-- open-prs-sync:end -->
 
 **Template gaps:**
@@ -111,7 +113,7 @@ Auto-managed. Do not hand-edit inside the markers.
 Parent `1.13.2` → `1.13.2` (edwardlthompson/agent-project-bootstrap)
 
 #### Golden Path features
-- 🔲 [AGENT][LOCAL] Feature gap: [icon-factory — Photoreal icon factory](docs/features/icon-factory.md) — scope: docs/features/icon-factory.md
+- ⏸ [AGENT][LOCAL] Feature gap: [icon-factory — Photoreal icon factory](docs/features/icon-factory.md) Build pass (2027-01-01): Parked: Blender is not installed, and installing it needs the owner's permission. — scope: docs/features/icon-factory.md
 <!-- template-gaps-sync:end -->
 
 **UX & UI inventory:**

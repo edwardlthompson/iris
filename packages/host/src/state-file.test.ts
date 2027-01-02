@@ -237,6 +237,8 @@ const NOT_STATE_READS: Record<string, string> = {
     "A diagnostic log. Its trim reads the file itself and throws on a read error, so an empty read never writes. The recent-failures reader is read-only.",
   "repo-sweep.ts":
     "The silent returns list a repo's top folder and its workflows folder. The sweep index itself is read through readStateFile.",
+  "skill-loader.ts":
+    "readSkillLibraries reads the owner's skill-libraries.json, which Iris never writes, and only lists skills from it. No write is built from that list, and a damaged file reads as none and is left as it is.",
   "thread-handoff.ts":
     "readLog reads the last turns of the chat log for a prompt and is read-only. The log is rotated by a read that throws on failure.",
   "venice-models-cache.ts":

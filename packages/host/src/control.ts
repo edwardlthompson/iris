@@ -272,6 +272,7 @@ import { handleToolQueryMessage } from "./control-tools.js";
 import { handleCodeExtraMessage } from "./control-code-extras.js";
 import { computeContextBreakdown } from "./context-breakdown.js";
 import { createGoalRun } from "./goal-loop.js";
+import { countOpenAgentRows, isBuildPlanRequest } from "./pool-build-plan.js";
 import {
   formatStatusline,
   listLoopJobs,
@@ -418,6 +419,11 @@ import {
   saveRoutine,
   type RoutineTrigger,
 } from "./triggers/routines.js";
+import { onCiFinished } from "./triggers/ci-alerts.js";
+import { alertGateAllows, readAlertGate, setAlertMuted, setAlertSnooze } from "./alert-gate.js";
+import { onDeployProposal } from "./triggers/deploy-watch.js";
+import { onScanProposal } from "./triggers/security-scan-schedule.js";
+import { startInboundListenerIfEnabled } from "./inbound-listener.js";
 import { routineRunner, startRoutineLoop } from "./triggers/production.js";
 import { asksForDepth, rankVeniceBotModels } from "./bot-router.js";
 import {
@@ -447,7 +453,27 @@ import { appendStepsToBuildPlan } from "./plan-mode.js";
 import { appendGroupMessage, listBotGroups, readGroupMessages } from "./bot-groups.js";
 import { generateAudioClip } from "./audio-gen.js";
 import { handleBotExtraMessage, type ExtraBotMsg } from "./control-bot-extras.js";
-import { canDevicePerform } from "./device-scopes.js";
+import {
+  canDeviceAccessBot,
+  canDevicePerform,
+  filterBotsForDevice,
+  getDeviceScope,
+  isBotGuest,
+  isExplicitAdmin,
+  listDeviceScopes,
+  removeDeviceScope,
+  setDeviceScope,
+  type DeviceRole,
+} from "./device-scopes.js";
+import {
+  consumePairInvite,
+  createPairInvite,
+  listActiveInvites,
+  revokePairInvite,
+} from "./pair-invites.js";
+import { handleKitchenMessage, type KitchenMsg } from "./control-kitchen.js";
+import { kitchenPromptSummary } from "./kitchen-store.js";
+import { ReadyStateTracker } from "./ready-notify.js";
 import { loadEncryptedLegKeys } from "./os-keychain.js";
 import { handleCodeIntelMessage } from "./control-code-intel.js";
 import {
@@ -528,12 +554,22 @@ export function imageHostDir(stateDir: string | undefined): string {
 }
 
 type InMsg =
-  | { type: "pair"; code?: string; token?: string; proof?: string; label?: string }
+  | { type: "pair"; code?: string; token?: string; proof?: string; invite?: string; label?: string }
   | { type: "devices_list" }
+  | { type: "device_disconnect"; id?: string }
   | { type: "device_remove"; id?: string }
   | { type: "pair_decide"; id?: string; allow?: boolean }
   | { type: "pair_code_new" }
+  | {
+      type: "pair_invite_create";
+      role?: DeviceRole;
+      allowedBotIds?: string[];
+      label?: string;
+      ttlMs?: number;
+    }
+  | { type: "pair_invite_revoke"; id?: string }
   | { type: "pair_spake2"; shareP?: string; confirmP?: string }
+  | KitchenMsg
   | { type: "status" }
   | { type: "client_error"; message?: string; stack?: string; where?: string; kind?: string }
   | { type: "ping" }
@@ -1209,6 +1245,8 @@ export function createControlHandler(deps: ControlDeps) {
     writeFileSync(p, JSON.stringify(cur, null, 2));
     return cur;
   };
+  const readyTracker = new ReadyStateTracker();
+  let readyTurnSeq = 0;
   const broadcast = (obj: unknown) => {
     const rec = obj && typeof obj === "object" ? (obj as Record<string, unknown>) : null;
     if (rec?.type === "turn_complete") {
@@ -1219,8 +1257,43 @@ export function createControlHandler(deps: ControlDeps) {
         repo: lockedRepo().name || null,
         summary: String(rec.text ?? rec.model ?? "Code turn complete"),
       });
+      const readyEvt = readyTracker.markIdle(
+        `code:${lockedRepo().name || "default"}`,
+        String(rec.turnId ?? ++readyTurnSeq),
+      );
+      if (readyEvt) {
+        for (const sock of sockets) {
+          const devId = socketDevice.get(sock) || "";
+          if (devId && isBotGuest(devId)) continue;
+          send(sock, readyEvt);
+        }
+      }
     }
-    for (const sock of sockets) send(sock, obj);
+    const guestAllowedBroadcast = new Set([
+      "bots_list",
+      "bot_thread",
+      "bot_busy",
+      "bot_live",
+      "bot_files",
+      "kitchen_state",
+      "kitchen_timer_alert",
+    ]);
+    for (const sock of sockets) {
+      const devId = socketDevice.get(sock) || "";
+      if (devId && isBotGuest(devId)) {
+        const msgType = String(rec?.type ?? "");
+        if (!guestAllowedBroadcast.has(msgType)) continue;
+        if (msgType === "bots_list" && Array.isArray(rec?.bots)) {
+          send(sock, {
+            ...rec,
+            bots: filterBotsForDevice(devId, rec.bots as Array<{ id: string }>),
+          });
+          continue;
+        }
+        if (rec?.id && !canDeviceAccessBot(devId, String(rec.id))) continue;
+      }
+      send(sock, obj);
+    }
   };
   // Push chat history updates to every paired client viewing the same chat (so prompts sent from a phone,
   // tablet, or CLI immediately appear live in Iris Desktop's Coding chat too).
@@ -1228,7 +1301,8 @@ export function createControlHandler(deps: ControlDeps) {
     const repoActive = readRepoChatState(lockedRepo().path)?.activeChatId || "unified";
     const target = id || repoActive;
     for (const sock of sockets) {
-      if (!paired.has(sock)) continue;
+      const devId = socketDevice.get(sock);
+      if (devId && isBotGuest(devId)) continue;
       const viewing = activeChat.get(sock) || repoActive;
       if (viewing === target) void pushChat(sock, target);
     }
@@ -1351,6 +1425,20 @@ export function createControlHandler(deps: ControlDeps) {
         detail: `Heartbeat check failed: ${msg.slice(0, 200)}`,
       });
     },
+  });
+  // A watched branch's CI run finished (GAP-09). The phones get one line: the branch, the result and the run's title.
+  onCiFinished((alert) => {
+    // The same snooze and mute as the schedules hold these alerts back (PK-1).
+    if (alertGateAllows(readAlertGate(), Date.now())) broadcast({ type: "ci_finished", ...alert });
+  });
+  // A post-deploy watch regressed (GAP-07). The phones get the proposal; nothing is reverted until the owner confirms.
+  onDeployProposal((proposal) => broadcast({ type: "deploy_regressed", ...proposal }));
+  // A scheduled dependency scan found something (FU-04). The phones get the proposal; the comment posts only on confirm.
+  onScanProposal((proposal) => broadcast({ type: "security_scan_proposal", ...proposal }));
+  // The inbound channel listener (FU-07, decision TS-2) starts only when inbound.json turns it on. It queues messages and
+  // starts no run. Off is the normal state, so it logs the reason once and carries on.
+  void startInboundListenerIfEnabled({}).then((res) => {
+    if (!res.started) console.log(`[iris:inbound] ${res.reason}`);
   });
   // Routines (Phase 1): a pass every 30 seconds. A run shows in its bot's thread, like a schedule run.
   startRoutineLoop((routine, record) => {
@@ -1531,11 +1619,15 @@ export function createControlHandler(deps: ControlDeps) {
     // A proof's reply is sealed: the phone already holds the token. A code's reply carries the new token, so it goes
     // plain, and the session starts after it.
     if (opts.sealWith && !opts.token) setSessionKey(ws, opts.sealWith);
+    const devScope = deviceId ? getDeviceScope(deviceId) : undefined;
     send(ws, {
       type: "paired",
       sessionId: result.sessionId,
       fingerprint: deps.fingerprint,
       pcConsole: pcSockets.has(ws),
+      ...(deviceId ? { deviceId } : {}),
+      deviceRole: devScope?.role ?? "admin",
+      allowedBotIds: devScope?.allowedBotIds ?? null,
       // Only the first pairing by code, and a legacy token, carry a token. A proof never does.
       ...(opts.token ? { token: opts.token } : {}),
       rungs: deps.rungs?.() ?? [],
@@ -1578,8 +1670,16 @@ export function createControlHandler(deps: ControlDeps) {
     pushChat(ws);
   };
 
-  /** The PC's own requests: the device list, a removal, the answer to a waiting phone, and a new code. Any other socket is refused. */
-  const DEVICE_ADMIN = new Set(["devices_list", "device_remove", "pair_decide", "pair_code_new"]);
+  /** Device management requests: allowed from the PC console or any device explicitly granted `role: "admin"`. */
+  const DEVICE_ADMIN = new Set([
+    "devices_list",
+    "device_disconnect",
+    "device_remove",
+    "pair_decide",
+    "pair_code_new",
+    "pair_invite_create",
+    "pair_invite_revoke",
+  ]);
 
   /** A phone that is not the PC's own waits for the PC's Allow, unless approval is switched off. */
   const requiresApproval = (info: ConnInfo | undefined): boolean =>
@@ -1610,9 +1710,10 @@ export function createControlHandler(deps: ControlDeps) {
     return true;
   };
 
-  /** Answers the PC's own requests. A phone or a tunnel that sends one is told pc_only. */
+  /** Answers device management requests from the PC console or an explicitly scoped admin device. */
   const handleDeviceAdmin = async (ws: WebSocket, msg: InMsg): Promise<void> => {
-    if (!pcSockets.has(ws)) {
+    const callerId = socketDevice.get(ws) ?? "";
+    if (!pcSockets.has(ws) && !(callerId && isExplicitAdmin(callerId))) {
       send(ws, { type: "error", reason: "pc_only" });
       return;
     }
@@ -1623,11 +1724,34 @@ export function createControlHandler(deps: ControlDeps) {
         if (id && s.readyState === s.OPEN) live.add(id);
       }
       const withKey = new Set(mediaKeyDeviceIds());
+      const scopes = listDeviceScopes();
+      const scopeById = new Map(scopes.map((s) => [s.deviceId, s]));
       const devices = await listDeviceRecords(files.devices);
       const code = pairCodes.current();
+      const enriched = devices.map((d) => {
+        const sc = scopeById.get(d.id);
+        return {
+          ...d,
+          live: live.has(d.id),
+          mediaKey: withKey.has(d.id),
+          isCurrent: d.id === callerId,
+          role: sc?.role ?? "admin",
+          allowedBotIds: sc?.allowedBotIds ?? null,
+        };
+      });
+      // Always include live, current, and explicitly scoped devices; cap stale offline entries so 2s refreshes stay fast.
+      const keep = enriched.filter((d) => d.live || d.isCurrent || scopeById.has(d.id));
+      const keepIds = new Set(keep.map((d) => d.id));
+      const offline = enriched
+        .filter((d) => !keepIds.has(d.id))
+        .sort(
+          (a, b) => Date.parse(b.lastSeenAt || b.pairedAt) - Date.parse(a.lastSeenAt || a.pairedAt),
+        )
+        .slice(0, 30);
       send(ws, {
         type: "devices",
-        devices: devices.map((d) => ({ ...d, live: live.has(d.id), mediaKey: withKey.has(d.id) })),
+        devices: [...keep, ...offline],
+        totalDevices: enriched.length,
         pending: deviceRequests.list().map((p) => ({
           id: p.id,
           label: p.label,
@@ -1635,6 +1759,8 @@ export function createControlHandler(deps: ControlDeps) {
           expiresAt: p.expiresAt,
         })),
         code: { value: code.value, expiresAt: code.expiresAt },
+        invites: listActiveInvites(),
+        scopes,
       });
       return;
     }
@@ -1643,10 +1769,38 @@ export function createControlHandler(deps: ControlDeps) {
       send(ws, { type: "pair_code", code: { value: code.value, expiresAt: code.expiresAt } });
       return;
     }
+    if (msg.type === "pair_invite_create") {
+      const invite = createPairInvite({
+        role: msg.role ?? "bot_guest",
+        allowedBotIds: msg.allowedBotIds,
+        label: msg.label,
+        ttlMs: msg.ttlMs,
+      });
+      send(ws, { type: "pair_invite_created", invite, invites: listActiveInvites() });
+      return;
+    }
+    if (msg.type === "pair_invite_revoke") {
+      const id = String(msg.id ?? "");
+      const ok = revokePairInvite(id);
+      send(ws, { type: "pair_invite_revoked", id, ok, invites: listActiveInvites() });
+      return;
+    }
     if (msg.type === "pair_decide") {
       const id = String(msg.id ?? "");
       const allow = msg.allow === true;
       send(ws, { type: "pair_decided", id, allow, ok: deviceRequests.decide(id, allow) });
+      return;
+    }
+    if (msg.type === "device_disconnect") {
+      const id = String(msg.id ?? "");
+      let closed = 0;
+      for (const s of [...sockets]) {
+        if (socketDevice.get(s) !== id) continue;
+        sockets.delete(s);
+        s.close(1000, "device_disconnected");
+        closed += 1;
+      }
+      send(ws, { type: "device_disconnected", id, ok: true, closed });
       return;
     }
     if (msg.type === "device_remove") {
@@ -1664,6 +1818,7 @@ export function createControlHandler(deps: ControlDeps) {
         closed += 1;
       }
       const mediaKeysRemoved = await removeMediaRecipientsFor(id);
+      removeDeviceScope(id);
       send(ws, { type: "device_removed", id, ok: true, closed, mediaKeysRemoved });
     }
   };
@@ -1705,6 +1860,33 @@ export function createControlHandler(deps: ControlDeps) {
         byToken: true,
         sealWith: sessionKeyFor(device.token, challenge.hex),
         deviceId: deviceIdOf(device.token),
+      });
+      return;
+    }
+    if (typeof msg.invite === "string") {
+      if (!challenge) {
+        turnAway("no_challenge");
+        return;
+      }
+      if (!newDevices.allow(remote)) {
+        turnAway("too_many_pairs");
+        return;
+      }
+      const invite = consumePairInvite(msg.invite);
+      if (!invite) {
+        refuse("invite_invalid_or_expired", false);
+        return;
+      }
+      failures.clear(remote);
+      const label = cleanLabel(msg.label || invite.label || "Guest Device");
+      const token = await issueDeviceToken(files.devices, label);
+      const newDevId = deviceIdOf(token);
+      setDeviceScope(newDevId, invite.role, label, invite.allowedBotIds);
+      await admitPhone(ws, startedAt, {
+        byToken: false,
+        token,
+        sealWith: sessionKeyFor(token, challenge.hex),
+        deviceId: newDevId,
       });
       return;
     }
@@ -1850,18 +2032,18 @@ export function createControlHandler(deps: ControlDeps) {
       return;
     }
 
-    if (DEVICE_ADMIN.has(String(msg.type))) {
-      await handleDeviceAdmin(ws, msg);
-      return;
-    }
-
-    const deviceId = paired.get(ws);
+    const deviceId = socketDevice.get(ws);
     if (deviceId && !canDevicePerform(deviceId, String(msg.type || ""))) {
       send(ws, {
         type: "error",
         reason: "device_scope_denied",
         detail: `Device role does not allow "${String(msg.type || "")}".`,
       });
+      return;
+    }
+
+    if (DEVICE_ADMIN.has(String(msg.type))) {
+      await handleDeviceAdmin(ws, msg);
       return;
     }
 
@@ -3394,7 +3576,10 @@ export function createControlHandler(deps: ControlDeps) {
     }
 
     if (msg.type === "bots_list") {
-      send(ws, { type: "bots_list", bots: botsWithUsage() });
+      send(ws, {
+        type: "bots_list",
+        bots: deviceId ? filterBotsForDevice(deviceId, botsWithUsage()) : botsWithUsage(),
+      });
       return;
     }
 
@@ -3418,6 +3603,10 @@ export function createControlHandler(deps: ControlDeps) {
     }
 
     if (msg.type === "bot_stop") {
+      if (deviceId && !canDeviceAccessBot(deviceId, msg.id)) {
+        send(ws, { type: "error", reason: "device_scope_denied", detail: "Bot access denied." });
+        return;
+      }
       const ctrl = activeBotAborts.get(msg.id);
       if (ctrl) {
         ctrl.abort();
@@ -3448,6 +3637,10 @@ export function createControlHandler(deps: ControlDeps) {
 
     if (msg.type === "bot_run") {
       const botRunId = msg.id;
+      if (deviceId && !canDeviceAccessBot(deviceId, botRunId)) {
+        send(ws, { type: "error", reason: "device_scope_denied", detail: "Bot access denied." });
+        return;
+      }
       const bot = listBots().find((b) => b.id === botRunId);
       if (!bot) {
         send(ws, { type: "error", reason: "bot_not_found", detail: "Bot not found." });
@@ -3476,9 +3669,13 @@ export function createControlHandler(deps: ControlDeps) {
         else liveBotReplies.delete(bot.id);
         broadcast({ type: "bot_live", id: bot.id, live: state });
       });
+      const botTurnText =
+        bot.id === "chefbot1" || /\bchef\b/i.test(bot.name)
+          ? `${kitchenPromptSummary()}\n\n${msg.text}`
+          : msg.text;
       const result = await runBotTurn({
         bot,
-        text: msg.text,
+        text: botTurnText,
         images: pictures,
         temporary,
         files: attachedFiles,
@@ -3577,6 +3774,10 @@ export function createControlHandler(deps: ControlDeps) {
     }
 
     if (msg.type === "bot_thread") {
+      if (deviceId && !canDeviceAccessBot(deviceId, msg.id)) {
+        send(ws, { type: "error", reason: "device_scope_denied", detail: "Bot access denied." });
+        return;
+      }
       send(ws, {
         type: "bot_thread",
         id: msg.id,
@@ -3594,6 +3795,10 @@ export function createControlHandler(deps: ControlDeps) {
     }
 
     if (msg.type === "document_get") {
+      if (deviceId && !canDeviceAccessBot(deviceId, msg.botId)) {
+        send(ws, { type: "error", reason: "device_scope_denied", detail: "Bot access denied." });
+        return;
+      }
       const doc = readBotDocument(msg.botId, msg.id);
       if (!doc.ok) {
         send(ws, { type: "error", reason: "document_not_found", detail: doc.error });
@@ -3607,6 +3812,16 @@ export function createControlHandler(deps: ControlDeps) {
         base64: doc.bytes.toString("base64"),
         ...(msg.inline ? { inline: true } : {}),
       });
+      return;
+    }
+
+    if (
+      await handleKitchenMessage(
+        msg as { type: string } & Record<string, unknown>,
+        (p) => send(ws, p),
+        (p) => broadcast(p),
+      )
+    ) {
       return;
     }
 
@@ -4027,6 +4242,7 @@ export function createControlHandler(deps: ControlDeps) {
       const until = Date.now() + mins * 60_000;
       const targets = msg.id ? [msg.id] : listSchedules().map((s) => s.id);
       for (const id of targets) snoozeSchedule(id, until);
+      if (!msg.id) setAlertSnooze(until);
       broadcast({ type: "schedules_list", schedules: listSchedules() });
       send(ws, { type: "schedule_snoozed", count: targets.length, snoozedUntil: until });
       return;
@@ -4036,6 +4252,7 @@ export function createControlHandler(deps: ControlDeps) {
       const muted = msg.muted !== false;
       const targets = msg.id ? [msg.id] : listSchedules().map((s) => s.id);
       for (const id of targets) muteSchedule(id, muted);
+      if (!msg.id) setAlertMuted(muted);
       broadcast({ type: "schedules_list", schedules: listSchedules() });
       send(ws, { type: "schedule_muted", count: targets.length, muted });
       return;
@@ -5106,8 +5323,36 @@ export function createControlHandler(deps: ControlDeps) {
               const claudePrompt = `${prompt}${attachedImagesNote(attachedPaths)}${skippedImagesNote(saved.skipped)}${profileNote ? `\n\n${profileNote}` : ""}${autoDirective}`;
               // Every assistant message the last Claude run streamed, so the chat record keeps a list written before a tool call.
               let streamedTexts: string[] = [];
-              const runClaudeIn = (cwdPath: string) =>
-                runClaudeTurn(
+              const claudeAskText = msg.text;
+              const runClaudeIn = (cwdPath: string) => {
+                const claudeBoardFile = join(cwdPath, "BUILD_PLAN.md");
+                let claudePrevOpenRows: number | undefined;
+                let claudeStalls = 0;
+                const claudeContinue =
+                  !prepared.readOnly && !prepared.useSandbox && isBuildPlanRequest(claudeAskText)
+                    ? () => {
+                        if (!existsSync(claudeBoardFile)) return null;
+                        let openRows = 0;
+                        try {
+                          openRows = countOpenAgentRows(
+                            readFileSync(claudeBoardFile, "utf8"),
+                            claudeAskText,
+                          );
+                        } catch {
+                          return null;
+                        }
+                        if (openRows <= 0) return null;
+                        if (claudePrevOpenRows !== undefined && openRows >= claudePrevOpenRows) {
+                          claudeStalls += 1;
+                          if (claudeStalls >= 2) return null;
+                        } else {
+                          claudeStalls = 0;
+                        }
+                        claudePrevOpenRows = openRows;
+                        return `DO NOT STOP YET: ${openRows} open [AGENT] item(s) remain in BUILD_PLAN.md. Continue completing and verifying them now, updating each row from 🔲 to ✅ with evidence (command/test run and result), leaving [HUMAN]/[ADB]/[AUTO] rows untouched. Repeat until 0 agent items remain.`;
+                      }
+                    : undefined;
+                return runClaudeTurn(
                   claudePrompt,
                   async (text, resume) => {
                     const narration: string[] = [];
@@ -5132,7 +5377,10 @@ export function createControlHandler(deps: ControlDeps) {
                     };
                   },
                   () => interruptActiveClaude(),
+                  undefined,
+                  claudeContinue,
                 );
+              };
               let out: Awaited<ReturnType<typeof runClaudeTurn>>;
               if (prepared.useSandbox) {
                 const wt = await withTempWorktree((wtPath) => runClaudeIn(wtPath), lock.path);

@@ -71,3 +71,38 @@ export function formatBugbotFindings(findings: readonly BugbotFinding[]): string
     )
     .join("\n");
 }
+
+/**
+ * A finding the owner chose to fix, as a client sends it back. It must name a file, a line and a summary. Severity and the
+ * other fields are normalised the same way a review's output is, so a bad value cannot reach the prompt.
+ */
+export function findingFromRequest(raw: unknown): BugbotFinding | null {
+  if (!raw || typeof raw !== "object") return null;
+  const rec = raw as Record<string, unknown>;
+  if (typeof rec.file !== "string" || !rec.file.trim()) return null;
+  if (typeof rec.summary !== "string" || !rec.summary.trim()) return null;
+  const line = Number(rec.line);
+  if (!Number.isInteger(line) || line < 1) return null;
+  return parseBugbotFindings(JSON.stringify({ findings: [rec] }))[0] ?? null;
+}
+
+/** A stable key for one finding, so a client can mark it fixed after the re-review. */
+export function findingKey(f: BugbotFinding): string {
+  return `${f.file}:${f.line}:${f.category}:${f.summary.slice(0, 80)}`;
+}
+
+/**
+ * The prompt for one fix turn. It names one finding, asks for the smallest change, and keeps commits and pushes for the
+ * owner. The turn runs through the normal approval path, so every tool call still asks first.
+ */
+export function buildFixPrompt(f: BugbotFinding): string {
+  return [
+    "Fix one finding from the Bugbot review. Change only what this finding needs.",
+    `Finding (${f.severity}, ${f.category}) in ${f.file}:${f.line}: ${f.summary}`,
+    f.suggestedFix ? `Suggested fix: ${f.suggestedFix}` : "",
+    "Make the smallest change that fixes it. Add or update a test for it where the repo has tests, and run the repo's check.",
+    "Do not commit, push or merge. Leave the change in the working tree for the owner to review.",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}

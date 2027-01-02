@@ -85,17 +85,18 @@ export async function pollExternalRoutineSources(opts: {
   linear?: () => Promise<string[]>;
 }): Promise<{ pushed: number }> {
   let pushed = 0;
-  for (const [kind, fn] of [
-    ["email", opts.email],
-    ["webhook", opts.slack],
-    ["webhook", opts.linear],
+  // Slack and Linear items are "tracker" events tagged with their source (GAP-05), so a tracker routine can take them.
+  for (const [kind, tag, fn] of [
+    ["email", undefined, opts.email],
+    ["tracker", "slack", opts.slack],
+    ["tracker", "linear", opts.linear],
   ] as const) {
     if (!fn) continue;
     try {
       const items = await fn();
       for (const detail of items) {
         if (detail.trim()) {
-          pushRoutineEvent(kind, detail);
+          pushRoutineEvent(kind, detail, tag ? { tag } : {});
           pushed += 1;
         }
       }

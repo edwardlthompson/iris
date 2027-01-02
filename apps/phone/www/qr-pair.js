@@ -1,6 +1,6 @@
 /**
- * QR Code pairing scanner (D-008): uses WebRTC camera + Chromium BarcodeDetector API
- * to parse `iris://pair?host=...&code=...` or `{ host, code }` payloads.
+ * QR Code pairing scanner (D-008 / CB-01): uses WebRTC camera + Chromium BarcodeDetector API
+ * to parse `iris://pair?host=...&code=...`, `iris://pair?host=...&invite=...`, or `{ host, code, invite }`.
  */
 export function parseQrPairPayload(raw) {
   const s = String(raw || "").trim();
@@ -8,7 +8,13 @@ export function parseQrPairPayload(raw) {
   if (s.startsWith("{")) {
     try {
       const obj = JSON.parse(s);
-      if (obj?.host || obj?.code) return { host: String(obj.host || ""), code: String(obj.code || "") };
+      if (obj?.host || obj?.code || obj?.invite) {
+        return {
+          host: String(obj.host || ""),
+          code: String(obj.code || ""),
+          invite: String(obj.invite || ""),
+        };
+      }
     } catch {
       return null;
     }
@@ -17,7 +23,8 @@ export function parseQrPairPayload(raw) {
     const u = new URL(s);
     const host = u.searchParams.get("host") || u.searchParams.get("ws") || "";
     const code = u.searchParams.get("code") || u.searchParams.get("pair") || "";
-    if (host || code) return { host, code };
+    const invite = u.searchParams.get("invite") || "";
+    if (host || code || invite) return { host, code, invite };
   } catch {
     /* ignore */
   }

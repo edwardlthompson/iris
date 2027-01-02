@@ -11,6 +11,8 @@ import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.PowerManager;
 import android.provider.Settings;
 import android.speech.RecognitionListener;
@@ -18,6 +20,7 @@ import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.speech.tts.Voice;
 import android.util.Base64;
+import android.util.Log;
 import android.view.HapticFeedbackConstants;
 import android.view.WindowManager;
 import androidx.activity.result.ActivityResult;
@@ -47,11 +50,14 @@ public class IrisLinkPlugin extends Plugin {
   /** The registered instance, so MainActivity can deliver the permission dialog result. */
   static volatile IrisLinkPlugin current;
 
+  private static final String TAG = "IrisLinkPlugin";
+  private final Handler mainHandler = new Handler(Looper.getMainLooper());
   private PluginCall pendingNotify;
   private PluginCall pendingMic;
   private PluginCall activeListen;
   private SpeechRecognizer recognizer;
   private boolean keepListening = false;
+  private Runnable stopFallback;
   private StringBuilder continuousTranscript = new StringBuilder();
   private IrisSpeaker speaker;
 
@@ -315,6 +321,7 @@ public class IrisLinkPlugin extends Plugin {
   /** Voice input: ask for the microphone (needed before dictation). */
   @PluginMethod
   public void requestMic(PluginCall call) {
+    Log.i(TAG, "requestMic granted=" + micGranted() + " act=" + (getActivity() != null));
     if (micGranted() || getActivity() == null) {
       call.resolve(micState());
       return;
@@ -339,27 +346,48 @@ public class IrisLinkPlugin extends Plugin {
   public void listen(PluginCall call) {
     Activity activity = getActivity();
     if (activity == null || !micGranted()) {
+      Log.w(TAG, "listen rejected: activity=" + (activity != null) + " mic=" + micGranted());
       call.reject("microphone not allowed");
       return;
     }
     if (!SpeechRecognizer.isRecognitionAvailable(getContext())) {
+      Log.w(TAG, "listen rejected: SpeechRecognizer unavailable");
       call.reject("speech recognition not available on this phone");
       return;
     }
+    Log.i(TAG, "listen start");
     activity.runOnUiThread(() -> startRecognizer(call));
   }
 
   /** Voice input: stop listening now; the pending listen call resolves with what was heard. */
   @PluginMethod
   public void stopListening(PluginCall call) {
+    Log.i(TAG, "stopListening active=" + (activeListen != null));
     keepListening = false;
     Activity activity = getActivity();
     if (activity != null) {
       activity.runOnUiThread(() -> {
         if (recognizer != null) recognizer.stopListening();
+        clearStopFallback();
+        if (activeListen != null) {
+          stopFallback = () -> {
+            if (activeListen != null) {
+              Log.w(TAG, "stopListening fallback resolving");
+              finishListen(continuousTranscript.toString(), "");
+            }
+          };
+          mainHandler.postDelayed(stopFallback, 2000L);
+        }
       });
     }
     call.resolve();
+  }
+
+  private void clearStopFallback() {
+    if (stopFallback != null) {
+      mainHandler.removeCallbacks(stopFallback);
+      stopFallback = null;
+    }
   }
 
   private IrisSpeaker speaker() {
@@ -476,6 +504,7 @@ public class IrisLinkPlugin extends Plugin {
   }
 
   private void startRecognizer(PluginCall call) {
+    clearStopFallback();
     destroyRecognizer();
     // A new listen ends the one still waiting, so its JavaScript promise is not left pending.
     PluginCall previous = activeListen;
@@ -504,6 +533,7 @@ public class IrisLinkPlugin extends Plugin {
       @Override
       public void onResults(Bundle results) {
         String chunk = firstResult(results);
+        Log.i(TAG, "onResults len=" + chunk.length() + " keep=" + keepListening);
         if (!chunk.isEmpty()) {
           if (continuousTranscript.length() > 0) continuousTranscript.append(' ');
           continuousTranscript.append(chunk);
@@ -512,7 +542,7 @@ public class IrisLinkPlugin extends Plugin {
           JSObject data = new JSObject();
           data.put("text", continuousTranscript.toString());
           notifyListeners("speechPartial", data);
-          launchRecognizerSession();
+          mainHandler.post(IrisLinkPlugin.this::launchRecognizerSession);
           return;
         }
         finishListen(continuousTranscript.toString(), "");
@@ -520,17 +550,22 @@ public class IrisLinkPlugin extends Plugin {
 
       @Override
       public void onError(int error) {
+        Log.w(TAG, "onError code=" + error + " keep=" + keepListening);
         // Silence timeouts restart seamlessly while user has not tapped Stop (STT-06).
         if (keepListening && activeListen != null
             && (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)) {
-          launchRecognizerSession();
+          mainHandler.post(IrisLinkPlugin.this::launchRecognizerSession);
           return;
         }
         finishListen(continuousTranscript.toString(), "error " + error);
       }
 
-      @Override public void onReadyForSpeech(Bundle params) {}
-      @Override public void onBeginningOfSpeech() {}
+      @Override public void onReadyForSpeech(Bundle params) {
+        Log.i(TAG, "onReadyForSpeech");
+      }
+      @Override public void onBeginningOfSpeech() {
+        Log.i(TAG, "onBeginningOfSpeech");
+      }
       @Override
       public void onRmsChanged(float rmsdB) {
         // Normalize Android SpeechRecognizer dB (-2..10 typical) into 0..1 for the shared VU meter.
@@ -542,18 +577,27 @@ public class IrisLinkPlugin extends Plugin {
         notifyListeners("speechLevel", lvl);
       }
       @Override public void onBufferReceived(byte[] buffer) {}
-      @Override public void onEndOfSpeech() {}
+      @Override public void onEndOfSpeech() {
+        Log.i(TAG, "onEndOfSpeech");
+      }
       @Override public void onEvent(int eventType, Bundle params) {}
     });
     Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
     intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
     intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
     intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
-    recognizer.startListening(intent);
+    try {
+      recognizer.startListening(intent);
+      Log.i(TAG, "startListening dispatched");
+    } catch (Exception e) {
+      Log.e(TAG, "startListening failed", e);
+      finishListen(continuousTranscript.toString(), "start failed: " + e.getMessage());
+    }
   }
 
   /** Resolves the pending listen call once. */
   private void finishListen(String text, String error) {
+    clearStopFallback();
     PluginCall call = activeListen;
     activeListen = null;
     destroyRecognizer();

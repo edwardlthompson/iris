@@ -1279,3 +1279,116 @@ div.legPick {
 .btCollapseSum {
   min-height: var(--ui-row-h);
 }
+
+/* Usage sheet active sort pill: guaranteed readable contrast on all themes (prevents accent-on-accent blank pill). */
+.usageSortRow .sortBtn.on {
+  background: var(--accent);
+  border-color: var(--accent2, var(--accent));
+  color: var(--on-accent);
+  font-weight: 700;
+}
+.usageSortRow .sortBtn.on svg {
+  stroke: var(--on-accent);
+}
+.usageSortRow .sortBtn.on svg path {
+  stroke: var(--on-accent);
+}
+
+/* Device scopes single-bot guest rows */
+.dsAdd { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; align-items: center; }
+.dsQuick { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.dsAdd .uxInput { flex: 1 1 130px; margin-bottom: 0; }
+.dsAdd .uxPrimaryBtn { margin-top: 0; padding: 0 16px; width: auto; }
+.dsRow { border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin: 6px 0; background: var(--ctl); display: flex; flex-direction: column; gap: 8px; }
+.dsMeta { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.dsControls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.dsControls .dsSel { flex: 1 1 120px; margin-bottom: 0; }
+.dsControls .dsRevoke { border-color: var(--bad); color: var(--bad); }
+
+/* Kitchen Mode interactive recipe card (Chef Bot, 360px safe, 64px Next Step target, zero raw hex) */
+.kmCard {
+  margin: 10px 0 6px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--accent2, var(--line));
+  background: var(--panel);
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.kmHead { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.kmTitle { font-size: 15px; font-weight: 700; color: var(--text); }
+.kmCount { font-size: 12px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.kmMeta { font-size: 12px; color: var(--muted); line-height: 1.35; overflow-wrap: anywhere; }
+.kmStep { font-size: 16px; line-height: 1.45; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--ctl); color: var(--text); }
+.kmTimerHint { font-size: 12px; color: var(--muted); }
+.kmTimer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--accent); background: var(--ctl); }
+.kmTimer.done { border-color: var(--bad); color: var(--bad); }
+.kmTimeVal { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.kmTimerBtns { display: flex; gap: 6px; flex-wrap: wrap; }
+.kmNextBtn {
+  width: 100%;
+  min-height: 64px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--accent2, var(--accent));
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 18px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.kmNextBtn:focus-visible,
+.kmSmallBtn:focus-visible {
+  outline: 2px solid var(--link, var(--accent));
+  outline-offset: 2px;
+}
+.kmSubRow { display: flex; gap: 6px; flex-wrap: wrap; }
+.kmSmallBtn {
+  flex: 1 1 72px;
+  min-height: var(--ui-btn-h);
+  padding: 0 10px;
+  border-radius: var(--ui-btn-r);
+  border: 1px solid var(--line);
+  background: var(--ctl);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* CB-01 / CB-02: Unified Device Management + stripped guest-mode shell (zero raw hex) */
+.dmCard { border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin: 6px 0; background: var(--ctl); }
+.dmQrBox { display: flex; flex-direction: column; align-items: center; gap: 6px; margin-top: 10px; padding: 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); text-align: center; }
+.dmLink { width: 100%; font-size: 11px; font-family: monospace; word-break: break-all; color: var(--muted); user-select: all; }
+.dmInvList { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; }
+.dmInvRow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: space-between; }
+.dmOffline > summary { cursor: pointer; min-height: 40px; display: flex; align-items: center; font-weight: 600; color: var(--muted); }
+body.guest-mode #tabCode,
+body.guest-mode #tabFiles,
+body.guest-mode #tabImages,
+body.guest-mode #tabAudio,
+body.guest-mode #tabFeed,
+body.guest-mode .botsRail,
+body.guest-mode .usageDock { display: none !important; }
+body.guest-mode .botsBackBtn { display: none !important; }
+
+/* CB-03..CB-07: Kitchen panel & upgraded Kitchen Mode controls */
+.kpDrawer { margin: 8px 12px; padding: 10px; border-radius: 12px; border: 1px solid var(--accent2, var(--line)); background: var(--panel); display: flex; flex-direction: column; gap: 8px; max-height: 55vh; overflow-y: auto; }
+.kpBody { display: flex; flex-direction: column; gap: 8px; }
+.kpGroup { display: flex; flex-direction: column; gap: 4px; }
+.kpRow { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--ctl); }
+.kpRow.done .kpName { text-decoration: line-through; opacity: 0.65; }
+.kpName { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
+.kpCheck, .kpDel { flex: none; min-width: 36px; min-height: 36px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--text); cursor: pointer; }
+.kpBudget { display: flex; flex-direction: column; gap: 6px; }
+.kmScaleRow { display: flex; gap: 6px; flex-wrap: wrap; }
+.kmScaleBtn { flex: 1 1 56px; min-height: 36px; border-radius: 8px; border: 1px solid var(--line); background: var(--ctl); color: var(--text); font-size: 12px; font-weight: 600; cursor: pointer; }
+.kmScaleBtn.on { background: var(--accent); border-color: var(--accent2, var(--accent)); color: var(--on-accent); }
+.kmPinTray { padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.kmConv { font-size: 12px; color: var(--muted); }
+.kmConv summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; }
+.kmConvOut { font-weight: 700; color: var(--text); padding: 0 6px; white-space: nowrap; }

@@ -1,16 +1,28 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import { cronMatchesDate } from "../bots-schedules.js";
 import type { GithubItem, GithubOutcome, PollResult } from "../github-connector.js";
 import { eventMs, fetchLiveIcsEvents, parseIcs, type IcsEvent } from "../connectors/ics.js";
 import { checkFileTriggerChanged } from "../schedule-nl.js";
+import {
+  CI_MAX_ATTEMPTS_LIMIT,
+  initialCiLoop,
+  nextCiLoop,
+  parseCiFailure,
+  type CiLoopState,
+} from "./ci-follow-through.js";
 import { gateAndRun, type Judge, type MainResult } from "./judgment.js";
 import { MAX_ROUTINES_PER_BOT, RUN_RECORDS_KEPT, RunLimiter } from "./limits.js";
 import { pollFeedNewItems } from "./rss-feed.js";
 import { checkWatchUrl, checkWatchedPage, type WatchState } from "./watch-page.js";
-import { drainRoutineEvents, recordDeadLetter, verifyWebhookAuth } from "./webhook-server.js";
+import {
+  takeRoutineEvents,
+  recordDeadLetter,
+  verifyWebhookAuth,
+  type ExternalRoutineEvent,
+} from "./webhook-server.js";
 import { jsonArray, readStateFile } from "../state-file.js";
 import { emitProducerEvent } from "../feed/feed-producers.js";
 import { evaluateRoutineChecklist, recordBotFinding, routineParts } from "../openbot-routines.js";
@@ -18,7 +30,7 @@ import { evaluateRoutineChecklist, recordBotFinding, routineParts } from "../ope
 export type GithubFilter = "any" | "pr" | "issue" | "mention";
 const GITHUB_FILTERS: readonly GithubFilter[] = ["any", "pr", "issue", "mention"];
 
-export type GitTriggerEvent = "push" | "commit" | "ci_failure";
+export type GitTriggerEvent = "push" | "commit" | "ci_failure" | "ci_success";
 
 export type RoutineTrigger =
   | { kind: "schedule"; cron: string; timezone?: string | undefined }
@@ -27,14 +39,35 @@ export type RoutineTrigger =
   | { kind: "file_change"; path: string; lastMtimeMs?: number | undefined }
   | { kind: "rss"; url: string }
   | { kind: "webhook"; secret?: string | undefined }
-  | { kind: "git"; event: GitTriggerEvent }
+  | {
+      kind: "git";
+      event: GitTriggerEvent;
+      repo?: string | undefined;
+      branch?: string | undefined;
+      /** A failing CI run starts a fix turn, up to maxAttempts between two green runs (GAP-02). */
+      followThrough?: { maxAttempts: number } | undefined;
+    }
   | { kind: "email"; query?: string | undefined }
   | {
       kind: "calendar";
       icsUrl: string;
       leadMinutes?: number | undefined;
       match?: string | undefined;
+    }
+  | {
+      /** A tracker item from one source (GAP-05). `contains` keeps only items whose text includes it, without case. */
+      kind: "tracker";
+      source: TrackerSource;
+      contains?: string | undefined;
+    }
+  | {
+      /** Starts when the routine with this id ends a run with "ran" (STR-07). A chained run starts no further chain. */
+      kind: "chain";
+      routineId: string;
     };
+
+export const TRACKER_SOURCES = ["jira", "linear", "slack"] as const;
+export type TrackerSource = (typeof TRACKER_SOURCES)[number];
 
 export type RunTrigger =
   | "schedule"
@@ -46,6 +79,8 @@ export type RunTrigger =
   | "git"
   | "email"
   | "calendar"
+  | "tracker"
+  | "chain"
   | "manual";
 
 export type RunRecord = {
@@ -69,6 +104,8 @@ export type Routine = {
   lastRunAt?: number | undefined;
   /** The last check of a watched page: when it ran, and the hash of its text. */
   watch?: WatchState | undefined;
+  /** The CI follow-through loop's state, for a git routine with followThrough (GAP-02). */
+  ciLoop?: CiLoopState | undefined;
   runs: RunRecord[];
 };
 
@@ -104,11 +141,85 @@ export function checkRoutineInput(input: RoutineInput): string | null {
   }
   if (trigger.kind === "file_change")
     return trigger.path.trim() ? null : "File change trigger needs a path.";
-  if (trigger.kind === "webhook" || trigger.kind === "git" || trigger.kind === "email") return null;
+  if (trigger.kind === "git") return checkGitTrigger(trigger);
+  if (trigger.kind === "tracker") return checkTrackerTrigger(trigger);
+  if (trigger.kind === "chain") return checkChainTrigger(trigger);
+  if (trigger.kind === "webhook" || trigger.kind === "email") return null;
   if (!GITHUB_FILTERS.includes(trigger.filter)) {
     return "The GitHub filter must be any, pr, issue or mention.";
   }
   return null;
+}
+
+/** Why a chain trigger cannot be saved, or null. Routine ids are eight hex characters; the check allows any id-shaped text. */
+function checkChainTrigger(trigger: { routineId: string }): string | null {
+  return /^[A-Za-z0-9_-]{1,80}$/.test(trigger.routineId)
+    ? null
+    : "A chain needs the id of the routine it follows: letters, digits, - or _, up to 80 characters.";
+}
+
+/** Why a tracker trigger cannot be saved, or null. The source is one of TRACKER_SOURCES; the text filter is optional. */
+function checkTrackerTrigger(trigger: {
+  source: string;
+  contains?: string | undefined;
+}): string | null {
+  if (!(TRACKER_SOURCES as readonly string[]).includes(trigger.source)) {
+    return "A tracker trigger needs jira, linear or slack.";
+  }
+  if ((trigger.contains ?? "").length > 120)
+    return "A tracker text filter can be 120 characters at most.";
+  return null;
+}
+
+const GIT_EVENTS: readonly GitTriggerEvent[] = ["push", "commit", "ci_failure", "ci_success"];
+const GIT_BRANCH = /^[A-Za-z0-9._/-]{1,200}$/;
+
+/**
+ * Why a git trigger cannot be saved, or null. The repo is an absolute folder path and the branch is optional. A CI loop
+ * (followThrough) needs a ci_failure trigger on a repo, and a sane attempt cap.
+ */
+function checkGitTrigger(trigger: {
+  event: GitTriggerEvent;
+  repo?: string | undefined;
+  branch?: string | undefined;
+  followThrough?: { maxAttempts: number } | undefined;
+}): string | null {
+  if (!GIT_EVENTS.includes(trigger.event)) {
+    return "A git trigger needs push, commit, ci_failure or ci_success.";
+  }
+  const repo = trigger.repo?.trim() ?? "";
+  if (repo && !isAbsolute(repo)) return "A git repo must be the absolute path of a folder.";
+  const branch = trigger.branch?.trim() ?? "";
+  if (branch && !GIT_BRANCH.test(branch)) {
+    return "A git branch can use letters, digits, dot, slash, dash and underscore only.";
+  }
+  const loop = trigger.followThrough;
+  if (loop) {
+    if (trigger.event !== "ci_failure") return "Following CI needs a ci_failure trigger.";
+    if (!repo) return "Following CI needs the repo folder, so it can see the runs.";
+    if (
+      !Number.isInteger(loop.maxAttempts) ||
+      loop.maxAttempts < 1 ||
+      loop.maxAttempts > CI_MAX_ATTEMPTS_LIMIT
+    ) {
+      return `A CI loop allows 1 to ${CI_MAX_ATTEMPTS_LIMIT} fix attempts.`;
+    }
+  }
+  return null;
+}
+
+/**
+ * Whether a queued event is for a git trigger. A trigger with a repo takes only events from that folder. A producer names
+ * the event, so a push never matches a commit trigger; an event without a name (a manual one) matches by its text.
+ */
+export function matchesGitEvent(
+  e: ExternalRoutineEvent,
+  trigger: { event: GitTriggerEvent; repo?: string | undefined },
+): boolean {
+  const repo = trigger.repo?.trim();
+  if (repo && e.tag !== resolve(repo)) return false;
+  if (e.event) return e.event === trigger.event;
+  return e.detail.toLowerCase().includes(trigger.event.toLowerCase());
 }
 
 export function isCron(cron: string): boolean {
@@ -245,6 +356,53 @@ export async function tickRoutines(
   for (const routine of routines) {
     out.push(routine.enabled ? await tickOne(routine, now, deps, github) : routine);
   }
+  return runChains(routines, out, now, deps);
+}
+
+/**
+ * Watch-then-act chaining (STR-07). A routine whose run ended with "ran" in this tick starts each enabled routine that
+ * chains from it, once. A chained run starts no further chain, so a chain can never loop.
+ */
+async function runChains(
+  before: readonly Routine[],
+  after: Routine[],
+  now: number,
+  deps: TickDeps,
+): Promise<Routine[]> {
+  const lastBefore = new Map(before.map((r) => [r.id, r.runs[r.runs.length - 1]] as const));
+  const finished = new Map<string, { name: string; detail: string }>();
+  for (const r of after) {
+    const last = r.runs[r.runs.length - 1];
+    if (!last || last === lastBefore.get(r.id) || last.trigger === "chain") continue;
+    if (last.outcome === "ran") finished.set(r.id, { name: r.name, detail: last.detail });
+  }
+  if (finished.size === 0) return after;
+  const out = [...after];
+  for (let i = 0; i < out.length; i += 1) {
+    const c = out[i];
+    if (!c || !c.enabled || c.trigger.kind !== "chain") continue;
+    const up = finished.get(c.trigger.routineId);
+    if (!up || c.trigger.routineId === c.id) continue;
+    try {
+      out[i] = await fire(
+        c,
+        "chain",
+        `Routine "${up.name}" finished: ${clip(up.detail, 600)}`,
+        now,
+        deps,
+        false,
+      );
+    } catch (err) {
+      out[i] = addRunRecord(c, {
+        at: now,
+        trigger: "chain",
+        outcome: "error",
+        detail: clip(
+          `The chained run could not start: ${err instanceof Error ? err.message : String(err)}`,
+        ),
+      });
+    }
+  }
   return out;
 }
 
@@ -347,6 +505,8 @@ async function tickOne(
   github: GithubItem[] | undefined,
 ): Promise<Routine> {
   const trigger = routine.trigger;
+  // A chain starts from runChains after the tick (STR-07), never from its own branch here.
+  if (trigger.kind === "chain") return routine;
   if (trigger.kind === "schedule") {
     if (!cronMatchesDate(trigger.cron, new Date(now), trigger.timezone)) return routine;
     const when = new Date(now).toISOString();
@@ -423,10 +583,34 @@ async function tickOne(
     const summary = soon.map((e) => `${e.summary} at ${e.start}`).join("; ");
     return fire(routine, "calendar", `Upcoming calendar event: ${summary}.`, now, deps, false);
   }
+  if (trigger.kind === "git" && trigger.followThrough && trigger.repo) {
+    return followCi(
+      routine,
+      { repo: trigger.repo, followThrough: trigger.followThrough },
+      now,
+      deps,
+    );
+  }
+  if (trigger.kind === "tracker") {
+    const needle = trigger.contains?.trim().toLowerCase() ?? "";
+    const evs = takeRoutineEvents("tracker", routine.id, (e) => {
+      if (e.tag !== trigger.source) return false;
+      return !needle || e.detail.toLowerCase().includes(needle);
+    });
+    if (!evs.length) return routine;
+    const summary = evs.map((e) => e.detail).join(" | ");
+    return fire(
+      routine,
+      "tracker",
+      `New ${trigger.source} item: ${clip(summary, 600)}`,
+      now,
+      deps,
+      false,
+    );
+  }
   if (trigger.kind === "webhook" || trigger.kind === "git" || trigger.kind === "email") {
-    const evs = drainRoutineEvents(trigger.kind).filter((e) => {
-      if (trigger.kind === "git")
-        return e.detail.toLowerCase().includes(trigger.event.toLowerCase());
+    const evs = takeRoutineEvents(trigger.kind, routine.id, (e) => {
+      if (trigger.kind === "git") return matchesGitEvent(e, trigger);
       if (trigger.kind === "email" && trigger.query) {
         return e.detail.toLowerCase().includes(trigger.query.toLowerCase());
       }
@@ -449,6 +633,54 @@ async function tickOne(
   if (!hits.length) return routine;
   const summary = hits.map((h) => `${h.kind} ${h.repo}#${h.number} ${h.title}`).join("; ");
   return fire(routine, "github", `New GitHub items: ${summary}.`, now, deps, false);
+}
+
+/**
+ * The CI follow-through pass (GAP-02). The newest CI event for the repo decides: a failing run starts one fix turn while
+ * the cap allows, and a green run resets the count. Only the newest event counts, since an older one is stale by then.
+ * Past the cap, the routine's log says so, which also raises the owner's alert.
+ */
+async function followCi(
+  routine: Routine,
+  trigger: { repo: string; followThrough: { maxAttempts: number } },
+  now: number,
+  deps: TickDeps,
+): Promise<Routine> {
+  const repo = resolve(trigger.repo.trim());
+  const events = takeRoutineEvents(
+    "git",
+    routine.id,
+    (e) => e.tag === repo && (e.event === "ci_failure" || e.event === "ci_success"),
+  );
+  const latest = events.at(-1);
+  if (!latest) return routine;
+  const state = routine.ciLoop ?? initialCiLoop();
+  const max = trigger.followThrough.maxAttempts;
+  if (latest.event === "ci_success") {
+    const runId = Number(/run (\d+)/.exec(latest.detail)?.[1] ?? 0);
+    return { ...routine, ciLoop: nextCiLoop(state, { kind: "ci_success", runId }, max).state };
+  }
+  const failure = parseCiFailure(latest.detail);
+  if (!failure) return routine;
+  const next = nextCiLoop(state, { kind: "ci_failure", ...failure }, max);
+  if (next.action.kind === "fix") {
+    const fired = await fire(
+      { ...routine, prompt: next.action.prompt },
+      "git",
+      `CI fix attempt ${next.action.attempt} of ${max} for run ${failure.runId}.`,
+      now,
+      deps,
+      false,
+    );
+    return { ...fired, prompt: routine.prompt, ciLoop: next.state };
+  }
+  if (next.action.kind === "give_up") {
+    return addRunRecord(
+      { ...routine, ciLoop: next.state },
+      { at: now, trigger: "git", outcome: "error", detail: next.action.note },
+    );
+  }
+  return { ...routine, ciLoop: next.state };
 }
 
 /** Starts one run if the limits allow it, then runs the judgment check and, on yes, the main turn. Records the outcome. */

@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { countOpenRows } from "../pool-build-plan.js";
+import { countOpenAgentRows, countOpenRows, isBuildPlanRequest } from "../pool-build-plan.js";
 import { checkClaims } from "../pool-guard-evidence.js";
 import { inspectAndRestoreDeletions } from "./deletions.js";
 import { CROSS_MODEL_ADVERSARY_STAGE } from "./pipeline-adversary-stage.js";
@@ -89,28 +89,37 @@ export const POST_BODY_STAGES: readonly PostBodyStage[] = [
     run: (ctx) => {
       if (
         ctx.chatOnly ||
-        !(ctx.turbo || ctx.goal) ||
-        ctx.counters.buildPlanCheckoffNudges >= 1 ||
         ctx.step >= ctx.maxSteps - 2 ||
-        !BUILD_PLAN_ASK_RE.test(ctx.ask) ||
-        ctx.modifiedPaths.has("BUILD_PLAN.md")
+        !(BUILD_PLAN_ASK_RE.test(ctx.ask) || isBuildPlanRequest(ctx.ask)) ||
+        !(ctx.turbo || ctx.goal || isBuildPlanRequest(ctx.ask))
       ) {
         return { action: "pass" };
       }
       const bp = loadBuildPlan(ctx);
       if (!bp.text) return { action: "pass" };
-      const openRows = countOpenRows(bp.text, ctx.ask);
+      const openRows = countOpenAgentRows(bp.text, ctx.ask);
       if (openRows <= 0) return { action: "pass" };
+      // Only stop when three consecutive nudges make zero progress on the board (so blocked items never spin forever),
+      // rather than halting after editing BUILD_PLAN.md once with dozens of items still open.
+      const prev = ctx.counters.lastBuildPlanOpenRows;
+      if (prev !== undefined && openRows >= prev) {
+        const stalls = (ctx.counters.buildPlanStallCount ?? 0) + 1;
+        ctx.counters.buildPlanStallCount = stalls;
+        if (stalls >= 3) return { action: "pass" };
+      } else {
+        ctx.counters.buildPlanStallCount = 0;
+      }
+      ctx.counters.lastBuildPlanOpenRows = openRows;
       ctx.counters.buildPlanCheckoffNudges += 1;
       ctx.onNote?.(
-        `BUILD_PLAN.md still has ${openRows} open 🔲 item(s) and was not updated; nudging model to finish and check off completed items.`,
+        `BUILD_PLAN.md still has ${openRows} open 🔲 item(s) for the agent; continuing relentless pass #${ctx.counters.buildPlanCheckoffNudges}.`,
       );
       return {
         action: "continue",
         stage: "build_plan_checkoff",
         appendAssistant: ctx.replyBody,
         // Rule R-15: a row changes from 🔲 to ✅ only with evidence, so the check-off names the command or test behind it.
-        appendUser: `You have not updated BUILD_PLAN.md yet, and ${openRows} item(s) are still marked 🔲 open. Continue completing the remaining open items. Change an item from 🔲 to ✅ only with evidence: the command or test you ran in this turn and its result for that item. Then update BUILD_PLAN.md, and only then give your final summary.`,
+        appendUser: `DO NOT STOP YET: ${openRows} item(s) you own in BUILD_PLAN.md are still marked 🔲 open. Continue completing the remaining items now without summarizing or asking; [HUMAN], [ADB] and [AUTO] items belong to their owners, so leave them as they are. Change an item from 🔲 to ✅ only with evidence: the command or test you ran in this turn and its result for that item. Repeat until 0 agent items remain, and only then give your final summary.`,
       };
     },
   },

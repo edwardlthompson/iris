@@ -96,13 +96,32 @@ describe("runClaudeTurn steering", () => {
   it("caps relentless auto-nudges so a stuck turn cannot loop forever", async () => {
     const queued = "Two required checks are still queued.";
     const r = fakeRunner(
-      Array.from({ length: 20 }, () => () => ({
+      Array.from({ length: 60 }, () => () => ({
         stopReason: "submitted",
         sessionId: "sess-cap",
         texts: [queued],
       })),
     );
     await runClaudeTurn("ship it", r.run, r.interrupt);
-    expect(r.calls).toHaveLength(13); // 1 initial + 12 max auto-nudges
+    expect(r.calls).toHaveLength(51); // 1 initial + 50 max auto-nudges
+  });
+
+  it("resumes via continuePrompt until BUILD_PLAN.md has no remaining items", async () => {
+    let remaining = 2;
+    const r = fakeRunner([
+      () => ({ stopReason: "submitted", sessionId: "sess-bp", texts: ["Finished row 1."] }),
+      () => ({ stopReason: "submitted", sessionId: "sess-bp", texts: ["Finished row 2."] }),
+      () => ({ stopReason: "submitted", sessionId: "sess-bp", texts: ["All rows done."] }),
+    ]);
+    const out = await runClaudeTurn("Complete BUILD_PLAN.md", r.run, r.interrupt, undefined, () => {
+      if (remaining <= 0) return null;
+      const n = remaining;
+      remaining -= 1;
+      return `Continue: ${n} open rows remain.`;
+    });
+    expect(r.calls).toHaveLength(3);
+    expect(r.calls[1]?.resume).toBe("sess-bp");
+    expect(r.calls[2]?.resume).toBe("sess-bp");
+    expect(out.texts[0]).toBe("All rows done.");
   });
 });

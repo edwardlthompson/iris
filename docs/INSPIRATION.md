@@ -46,6 +46,9 @@
 | `Paul-Gauthier/aider-polyglot` | Apache-2.0 | Reference | Code Eval | Multi-language editing benchmark methodology |
 | `plandex-ai/plandex` | AGPL-3.0 | Reference | Large-Task Planning | Cumulative diff sandboxes, rollback, large-repo context loading |
 | `sourcegraph/cody-public-snapshot` | Apache-2.0 | Reference | Code Search | Repo context retrieval and citation patterns |
+| `github/spec-kit` | MIT | Watch | Planning gates (spec, plan, tasks) | Spec-driven development toolkit (repo description). Steal the spec, plan and task templates and the gate checklist. Pin a commit SHA and add a NOTICE entry before any adaptation. |
+| `Fission-AI/OpenSpec` | MIT | Watch | Planning gates (spec, plan, tasks) | Spec-driven development for AI coding assistants (repo description). Steal the change-proposal folder layout and the review flow. Pin a commit SHA and add a NOTICE entry before any adaptation. |
+| `The-PR-Agent/pr-agent` | MIT | Watch | Bugbot review and PR comments | Open-source PR reviewer (repo description; qodo-ai/pr-agent now resolves to this name). Steal the review and describe command structure and comment posting. Pin a commit SHA and add a NOTICE entry before any adaptation. |
 
 ## 2. Phone Remotes, Multi-Device Sync, Blind Relays & E2EE
 
@@ -91,6 +94,8 @@
 | `katanemo/archgw` | Apache-2.0 | Watch | Prompt Router | Fast local routing & guardrail gateway for agents |
 | `dottxt-ai/outlines` | Apache-2.0 | Reference | Structured Output | Grammar-constrained decoding for reliable triage JSON |
 | `guidance-ai/guidance` | MIT | Reference | Structured Output | Regex/CFG-constrained prompt generation |
+| `LibreChat-AI/LibreChat` | MIT | Reference | Multi-provider chat UI | Self-hosted chat platform with agents, subagents, MCP and skills (repo description). Read its agent code before deciding what to adapt. |
+| `simonw/llm` | Apache-2.0 | Reference | Model CLI and plugins | Command-line access to language models with a plugin interface (repo description; last pushed 2026-12-14). Steal the plugin boundary only. |
 
 ## 4. Local LLM Servers, Quant Fitting, Model Catalogs & Hardware Probes
 
@@ -116,6 +121,7 @@
 | `ROCm/rocm-smi` | NCSA | Reference | AMD GPU Probe | Cross-vendor VRAM probing parity for non-NVIDIA hosts |
 | `dylanaraps/neofetch` | MIT | Reference | Hardware Profiling | Cross-platform system inventory conventions |
 | `seerge/g-helper` | MIT | Reference | Windows Hardware | Lightweight headless Windows daemon & GPU/power probing patterns |
+| `mudler/LocalAI` | MIT | Reference | Local model server (possible new leg) | Local engine for language, vision, voice, image and video models with no GPU required (repo description). Check its API shape before treating it as a leg beside Ollama and llama.cpp. |
 
 ## 5. Multi-Agent Orchestration, Worktrees, Swarms & Autonomous Loops
 
@@ -140,6 +146,7 @@
 | `snarktank/ralph` | MIT | Watch | Autonomous Loop | Fresh-context iteration loops driven by PRD checklists |
 | `n8n-io/n8n` | Fair-code | Reference | Routines / Triggers | Visual trigger chaining, retry policies, webhook/cron UX |
 | `triggerdotdev/trigger.dev` | Apache-2.0 | Watch | Durable Schedules | Resilient background task retries and run observability |
+| `a2aproject/A2A` | Apache-2.0 | Reference | Agent-to-agent interop | Open protocol for communication between agent applications (repo description). Steal the agent-card and task-message shapes for future peer runs. |
 
 ## 6. Guardrails, Sandboxing, Hooks, Permissions & Security Auditing
 
@@ -188,6 +195,8 @@
 | `HKUDS/LightRAG` | MIT | Reference | Lightweight GraphRAG | Dual-level entity/theme retrieval without heavy infra |
 | `microsoft/graphrag` | MIT | Reference | Global Summarization | Community summaries for cross-document synthesis |
 | `infiniflow/ragflow` | Apache-2.0 | Reference | Document Chunking | Layout-aware PDF/DOCX/XLSX parsing & citation anchoring |
+| `docling-project/docling` | MIT | Reference | Knowledge-base ingestion | Converts documents for generative-AI use (repo description). Steal the parse-then-chunk stage before hybrid search. |
+| `Mintplex-Labs/anything-llm` | MIT | Reference | Knowledge base and local agents | Local-first document and agent app (repo description). Steal workspace and document-upload ideas only. |
 
 ## 8. Generative UI, Rich Replies, Artifacts, Charts & Document Rendering
 
@@ -236,6 +245,10 @@
 | `puppeteer/puppeteer` | Apache-2.0 | Dependency | Verify UI / Capture | Headless screenshot & DOM verification fallback |
 | `firecrawl/firecrawl` | AGPL-3.0 | Reference | Web Extraction | Clean Markdown scraping & crawl pipelines (reference only) |
 | `unclecode/crawl4ai` | Apache-2.0 | Watch | Web Extraction | Local LLM-friendly Markdown extraction for research bots |
+| `huginn/huginn` | MIT | Reference | Routines and watch triggers | Agents that watch sources and act on what they find (repo description). Steal the watch-then-act chaining idea; the code is Ruby, so reimplement rather than copy. |
+| `ComposioHQ/composio` | MIT | Reference | Connectors and tool search | Integration layer with 2,500+ toolkits, managed auth, tool search and sandboxed execution (repo description). Steal the tool-search idea for large MCP catalogues. |
+| `HKUDS/nanobot` | MIT | Reference | Personal agent loop | Lightweight personal agent (repo description). Compare its channel-to-agent loop with Iris bots. |
+| `openclaw/openclaw` | MIT | Reference | Personal agent across channels | Personal agent project; the repo description is marketing copy only, so read its channel and skill docs before deciding anything. |
 
 ## 10. Local Image, Video, TTS & STT Generation
 
@@ -269,6 +282,9 @@
 | `SWivid/F5-TTS` | MIT | Reference | Zero-Shot TTS | Flow-matching natural TTS reference |
 | `kohya-ss/sd-scripts` | Apache-2.0 | Reference | LoRA / Training | Model metadata, LoRA tagging, safetensors inspection |
 | `FFmpeg/FFmpeg` | LGPL-2.1 / GPL-2.0 | Dependency | Media Transcode | Audio/video conversion, thumbnails, frame extraction |
+| `Zackriya-Solutions/meetily` | MIT | Watch | Meeting capture and notes | Privacy-first meeting note taker with on-device Whisper and Parakeet transcription and speaker diarization (repo description). Steal the local capture and diarization flow. |
+| `livekit/agents` | Apache-2.0 | Reference | Voice agents | Framework for realtime voice agents (repo description). Steal the turn-taking and interruption-handling ideas for phone voice. |
+| `pipecat-ai/pipecat` | BSD-2-Clause | Reference | Voice agents | Framework for voice and multimodal agents (repo description). Steal the speech-to-text, model and text-to-speech pipeline stages. |
 
 ## 11. Desktop, Mobile, PWA, Notifications & Cross-Platform Shell
 
@@ -339,3 +355,46 @@
 | `edwardlthompson/point-and-shoot` | MIT | Watch | Sibling Project | FOSS Android camera app tracked by News Bot |
 | `edwardlthompson/aetherfeed` | MIT | Watch | Sibling Project | Tauri + Android LAN pairing & sync lessons shared with Iris |
 | `edwardlthompson/continuum-calendar` | MIT | Watch | Sibling Project | Versioning, Windows/Android installer naming, release automation |
+
+## 15. Shared Bots, Household Workspaces & Guest-Scoped Chat
+
+| Repo | Licence | Status | Iris Area | What to watch / steal |
+| --- | --- | --- | --- | --- |
+| `open-webui/open-webui` | BSD-3-Clause-Mod (<=50 users) | Reference | Shared Bots / RBAC | Granular group ACLs, model/tool permissions, share links for chat threads & bots (reference only — custom branding clause) |
+| `lobehub/lobe-chat` | LobeHub Community (Apache-2.0 base) | Reference | Shared Bots / Voice UI | Polished agent sharing UX, integrated TTS/STT controls, MCP plugin marketplace (reference only — derivative restriction) |
+| `element-hq/element-web` | Apache-2.0 / GPL-3.0 / AGPL-3.0 | Reference | Guest Rooms / QR Verify | E2EE room invites, guest accounts, per-room bot permissions, QR cross-signing pairing UX |
+| `zulip/zulip` | Apache-2.0 | Watch | Guest Scoping | Guest role strictly confined to explicitly invited streams/bots and clean webhook bot model |
+| `mattermost/mattermost` | MIT (Team Edition) | Reference | Guest Access | Single-channel guest scoping UX and one-click revoke/deactivation flows |
+| `home-assistant/core` | Apache-2.0 | Watch | Household Assistant | Local kitchen timers, shopping/to-do list entities, household voice pipelines & wake-word patterns |
+
+## 16. Cooking, Meal Planning, Grocery Lists & Kitchen Mode
+
+| Repo | Licence | Status | Iris Area | What to watch / steal |
+| --- | --- | --- | --- | --- |
+| `mealie-recipes/mealie` | AGPL-3.0 | Reference | Chef Bot / Cook Mode | URL recipe scraping, screen wake-lock Cook Mode, household meal planner, automated shopping list generation |
+| `TandoorRecipes/recipes` | AGPL-3.0 + Commons Clause | Reference | Chef Bot / Scaling | Recipe serving scaling, aisle-grouped shopping lists, unit conversions, pantry matching & nutrition |
+| `grocy/grocy` | MIT | Watch | Pantry & Price History | Home pantry inventory, expiration alerts, barcode lookup, stock-deficit shopping lists & store price history tracking |
+| `TomBursch/kitchenowl` | AGPL-3.0 | Reference | Shared Grocery Lists | Household real-time collaborative grocery lists, offline mobile aisle check-off & shared expense splitting |
+| `julianpoy/RecipeSage` | AGPL-3.0 (personal-use) | Reference | Recipe Import & Utils | PDF/screenshot/handwritten recipe import, pan-size & measurement converters, cook-from-pantry search |
+| `openfoodfacts/openfoodfacts-server` | AGPL-3.0 / ODbL data | Reference | Open Grocery Data | Open Food Facts barcode & nutrition catalog (ODbL data source — no store scraping needed) |
+
+## 17. Proprietary Apps With Public Changelogs (closed source; feature reference only)
+
+Names here are not backticked on purpose: `parseInspirationFile` skips them, so News Bot does not scan them. Changelogs are read by hand. Feature reference only: no copied code, text or assets.
+
+| Repo | Licence | Status | Iris Area | What to watch / steal |
+| --- | --- | --- | --- | --- |
+| Paprika Recipe Manager | Proprietary | Reference | Kitchen Mode / Groceries | Multi-timer pinning, aisle sorting, crossed-off ingredient tracking during cooking, offline recipe box |
+| Flipp / Shop.pr | Proprietary | Reference | PR Weekly Circulars | Digital weekly shopper aggregation UX (Puerto Rico grocery specials without hitting closed store APIs) |
+| Cursor | Proprietary | Reference | Cloud agents, PR follow-through, automations | Cloud agents keep a PR moving by fixing CI and answering bot comments (Aug 19 2026); /babysit works a PR until merge-ready (Jun 17 2026); automations trigger on PR comments and finished workflow runs (Jun 18 2026); Agent SDK with triggers and evals (Oct 20 2026). Changelog: https://cursor.com/changelog. Read Dec 7 2026 back to Jun 3 2026 only. |
+| Kiro (AWS) | Proprietary | Reference | Spec-driven planning, reviewer, checkpoints | Spec sessions turn a spec into an actionable task list (VS Code extension 1.5.0, Nov 19 2026); restore a checkpoint while reviewing changes (same release); reviewer preview checks changes before a PR and lets you act on findings from chat (Dec 1 2026). Changelog: https://kiro.dev/changelog. Read Nov 19 to Dec 24 2026 only. |
+| Devin (Cognition) | Proprietary | Reference | Issue-tracker triggers, playbooks, schedules, self-hosted runs | Assigning or mentioning Devin in Jira starts a session (Sep 30 2026); Linear automations filter by project (Jun 17 2026); requesting Devin as a PR reviewer starts a review (Dec 8 2026); playbooks become skills (Oct 23 2026); agents set reminders to wake later (Nov 11 2026); Outposts run work in your own environment (Jul 22 2026). Release notes: https://docs.devin.ai/release-notes/2026. Full 2026 read. |
+| GitHub Copilot coding agent | Proprietary | Reference | PR follow-through, phone alerts | Fix with Copilot from PR review comments (Jul 17 2026); fix failing Actions checks and merge conflicts from the app (undated); live alerts for remote CLI runs, including waiting for input (Jul 8 2026). Changelog: https://github.blog/changelog. Search snippets only; not re-read. |
+| Claude Code (remote control and routines) | Proprietary | Reference | Phone access to a PC session; scheduled cloud routines | Remote control is a phone or browser window onto a session still running on your machine; routines run on Anthropic's infrastructure and cannot reach local files. Source: https://code.claude.com/docs/en/remote-control. Search snippets only; launch dates conflict between sources. |
+| ChatGPT scheduled tasks (OpenAI) | Proprietary | Reference | Scheduled runs on the phone | Replaces Pulse; pause, edit and delete from a sidebar section; active-task caps differ between reports. Announced June 2026 per a secondhand report. Official changelog not read. |
+| Gemini app scheduled actions (Google) | Proprietary | Reference | Scheduled runs on the phone | Launched June 2025 for paid plans on Android, iOS and web; up to 10 active actions; pause keeps an action listed; edit from settings or in the chat. Google support page; 2026 changes not verified. |
+| Windsurf (Cognition) | Proprietary | Reference | Skills, model and context updates | Agent Skills support for its Cascade agent (reported Jan 2026); non-image files as agent context (Mar 25 2026). Changelog: https://windsurf.com/changelog. Search snippets only; some dates are third-party. |
+| LM Studio | Proprietary | Reference | Local model servers | Headless daemon (0.4.0, Jan 28 2026); Anthropic-style endpoint for Claude Code (0.4.1, Jan 30 2026); LM Link remote access (0.4.5, Feb 25 2026); tensor parallelism for multi-GPU loading (0.4.15, May 29 2026). Changelog: https://lmstudio.ai/changelog. Search snippets; some excerpts conflict. |
+| Amp (Sourcegraph) | Proprietary | Reference | Remote agents, shared artifacts | Remote agents and new modes (July 2026); shared Artifacts (Nov 2 2026). Sources: https://ampcode.com/chronicle and https://sourcegraph.com/changelog. Search snippets only. |
+| Superwhisper | Proprietary | Reference | Desktop dictation | Home and history reworked (3.5.0, Nov 27 2026). A later 3.5.1 (Dec 3 2026) reportedly adds command-line agent actions and live transcription, per a third-party tracker rather than the official page. Official changelog URL not confirmed. |
+| Wispr Flow | Proprietary | Reference | Dictation and meeting summaries | Meeting summaries can be recreated in another language; a new accuracy model (Nov 24 2026); Android early access (Feb 23 2026). Official changelog URL not confirmed; dates from search snippets. |

@@ -68,18 +68,62 @@ export function popDeadLetter(id: string): DeadLetterItem | null {
 }
 
 /** Pending event queue for git / email / slack / linear / webhook triggers (C-005). */
-export type ExternalEventKind = "git" | "email" | "webhook";
+/** "tracker" is an issue or chat source (Jira, Linear, Slack); its events carry the source in `tag` (GAP-05). */
+export type ExternalEventKind = "git" | "email" | "webhook" | "tracker";
 export interface ExternalRoutineEvent {
   kind: ExternalEventKind;
   detail: string;
   at: number;
+  /** Set by a producer: the resolved repo folder a git event came from, or the source of a tracker event. */
+  tag?: string | undefined;
+  /** Set by a producer: the git event name, so a push never matches a commit routine. */
+  event?: string | undefined;
+  /** The routines that have already taken this event. Each routine takes an event once. */
+  takenBy: string[];
 }
+
+/** Events older than this leave the queue, so a routine enabled later does not act on old news. */
+const EVENT_TTL_MS = 60 * 60_000;
+const QUEUE_CAP = 200;
 
 const pendingEvents: ExternalRoutineEvent[] = [];
 
-export function pushRoutineEvent(kind: ExternalEventKind, detail: string): void {
-  pendingEvents.push({ kind, detail: detail.slice(0, 2000), at: Date.now() });
-  if (pendingEvents.length > 200) pendingEvents.splice(0, pendingEvents.length - 200);
+export type RoutineEventExtra = { tag?: string | undefined; event?: string | undefined };
+
+export function pushRoutineEvent(
+  kind: ExternalEventKind,
+  detail: string,
+  extra: RoutineEventExtra = {},
+): void {
+  const now = Date.now();
+  pendingEvents.push({
+    kind,
+    detail: detail.slice(0, 2000),
+    at: now,
+    tag: extra.tag,
+    event: extra.event,
+    takenBy: [],
+  });
+  while (pendingEvents.length && now - pendingEvents[0]!.at > EVENT_TTL_MS) pendingEvents.shift();
+  if (pendingEvents.length > QUEUE_CAP) pendingEvents.splice(0, pendingEvents.length - QUEUE_CAP);
+}
+
+/**
+ * The events of one kind that this routine has not taken yet and that `match` accepts. Taking an event does not remove
+ * it, so each routine that matches sees it once, and a routine that is off when an event arrives still gets it later.
+ */
+export function takeRoutineEvents(
+  kind: ExternalEventKind,
+  routineId: string,
+  match: (event: ExternalRoutineEvent) => boolean,
+): ExternalRoutineEvent[] {
+  const taken: ExternalRoutineEvent[] = [];
+  for (const event of pendingEvents) {
+    if (event.kind !== kind || event.takenBy.includes(routineId) || !match(event)) continue;
+    event.takenBy.push(routineId);
+    taken.push(event);
+  }
+  return taken;
 }
 
 export function drainRoutineEvents(kind?: ExternalEventKind): ExternalRoutineEvent[] {

@@ -32,9 +32,9 @@ export function steerClaudeTurn(text: string): boolean {
   return true;
 }
 
-const MAX_STEERS_PER_TURN = 20;
-const MAX_AUTO_NUDGES = 12;
-const TURN_WALL_LIMIT_MS = 60 * 60 * 1000;
+const MAX_STEERS_PER_TURN = 60;
+const MAX_AUTO_NUDGES = 50;
+const TURN_WALL_LIMIT_MS = 4 * 60 * 60 * 1000;
 
 /** True when a reply stopped while external CI checks/builds are still queued, running, or red. */
 export function stoppedWaitingOnExternalCi(replyText: string): boolean {
@@ -50,6 +50,7 @@ export async function runClaudeTurn(
   runOnce: (prompt: string, resume?: string) => Promise<TurnRun>,
   interrupt: () => boolean,
   wallLimitMs = TURN_WALL_LIMIT_MS,
+  continuePrompt?: (replyText: string) => string | null,
 ): Promise<TurnRun> {
   const state: Active = { pending: [], interrupt };
   active = state;
@@ -92,6 +93,12 @@ export async function runClaudeTurn(
         if (decision.action === "nudge") {
           nudgesUsed += 1;
           follow = decision.message;
+        } else if (continuePrompt && nudgesUsed < MAX_AUTO_NUDGES) {
+          const more = continuePrompt(replyText);
+          if (more) {
+            nudgesUsed += 1;
+            follow = more;
+          }
         }
       }
       if (follow === undefined) break;

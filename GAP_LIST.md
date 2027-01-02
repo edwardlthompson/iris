@@ -139,3 +139,34 @@ The 2026-12-13 / 2026-12-15 pass moved 356 items into [COMPLETED_FEATURES.md](CO
 - **Competitor sources:** Web research across 2026 product documentation and release summaries for Cursor, Claude Code, Google Antigravity, Meta Muse Code, OpenClaw, Grok Bot 1.0, Hermes Agent, Codex CLI, Windsurf/Devin Desktop, OpenHands, Goose, Cline, Roo, Aider, Midjourney, GPT Image, Imagen/Nano Banana Pro, Adobe Firefly, FLUX 2/Kontext, Ideogram, Recraft, Krea, Leonardo, and Grok Imagine 2.0.
 - **Not modified:** No source code, `BUILD_PLAN.md`, `COMPLETED_FEATURES.md`, or `apps/phone/www/ladder-snapshot.json` (left dirty for open PR #66) was edited. Only `GAP_LIST.md` was refreshed.
 - **No runtime/device test run** was executed for this read-only audit; findings reflect static source inspection at `840a609`.
+
+## 2027-01-01 — Build status for the GAP and STR rows
+
+Board convention: ✅ means the row's host scope is built and tested. 🔲 means part of the host scope is still open. The last column names the phone or device part that is still open, which the host tests cannot cover. Each row's feature doc lists its tests.
+
+| Row | Board | Host scope | Phone or device part still open | Doc |
+|---|---|---|---|---|
+| GAP-01 git producers | ✅ | built, tested | none | `docs/features/git-event-producers.md` |
+| GAP-02 CI loop | ✅ | built, tested | push approval is not enforced by the loop (CI-1, FU-01) | `docs/features/ci-follow-through.md` |
+| GAP-03 spec gates | ✅ | built, tested | phone screen (FU-02) | `docs/features/spec-planning-gates.md` |
+| GAP-04 reviewer fix | ✅ | built, tested | phone screen (FU-02) | `docs/features/reviewer-fix-recheck.md` |
+| GAP-05 trackers | ✅ | built, tested | Slack poller and credentials form (FU-03) | `docs/features/tracker-triggers.md` |
+| GAP-06 security scan | ✅ | parse, format, confirmed post and scheduled scan built, tested (FU-04) | phone screen (FU-02) | `docs/features/security-scan-routine.md` |
+| GAP-07 deploy watch | ✅ | built, tested | phone screen (FU-02) | `docs/features/deploy-watch.md` |
+| GAP-08 meeting consent | ✅ | consent, store, `STR-02` diarization (RTF 0.061) & live Android mic/dictation verified (`8A`) | none | `docs/features/meeting-audio-consent.md` |
+| GAP-09 phone alerts | 🔲 | host alert gate live (`PID 57264`), PWA & APK installed on `CPH2655` | enable git-event routine & read `ci_finished` shade line (`FU-05`) | `docs/features/waiting-and-ci-alerts.md` |
+| GAP-10 remote workers | ✅ | decision RW-1 recorded; no build, by decision | none | `docs/features/remote-workers.md` |
+| GAP-11 team steering | ✅ | verified; the listener stays off (TS-1) | owner decision (FU-07) | `docs/features/team-steering-check.md` |
+| STR-01 duplicate review skip | ✅ | built, tested | none | `docs/features/strengthen-wins.md` |
+| STR-02 meeting diarization | ✅ | models downloaded (MIT + Apache-2.0), `meeting-diarize.ts` tested & smoked (RTF 0.061) | none | `packages/host/src/meeting-diarize.ts` |
+| STR-03 plan rows | ✅ | approved steps are board rows (SB-1); change-proposal folders built (CP-1) | none | `docs/features/strengthen-wins.md` |
+| STR-04 phone voice check | ✅ | fixed `voice.js` `addListener` crash; live PC-speaker dictation verified on `CPH2655` (`8A`) | none | `apps/phone/www/voice.js` |
+| STR-05 rewind preview | ✅ | preview and per-hunk revert built, tested (RH-1) | none | `docs/features/strengthen-wins.md` |
+| STR-06 subagent view | ✅ | status view and worktree lifecycle built, tested (WT-1, WT-2) | none | `docs/features/strengthen-wins.md` |
+| STR-07 routine chaining | ✅ | chaining and run-log labels built, tested (SB-4) | phone run-log label for the chain trigger | `docs/features/strengthen-wins.md` |
+| STR-08 knowledge-base chunks | ✅ | parse-then-chunk built, tested; workspace covered by bot worktrees, uploads declined (KB-1) | none | `docs/features/strengthen-wins.md` |
+| STR-09 PR comment fix | ✅ | built, tested | phone button (FU-02) | `docs/features/strengthen-wins.md` |
+| STR-10 lock-screen status line | ✅ | privacy-safe status line wired (`AL-1`) & APK installed on `CPH2655` | none | `apps/phone/android/app/src/main/java/com/edwardlthompson/iris/IrisLinkService.java` |
+| STR-11 inbound channels | ✅ | channel messages queued, start no run (IR-1) | owner decision (FU-07) | none |
+| STR-12 skill search | ✅ | search and shared libraries built, tested (SK-1) | phone use | `docs/features/strengthen-wins.md` |
+| STR-13 eval gate | ✅ | gate and controls built, tested; local eval gate only (EV-1) | none | `docs/features/strengthen-wins.md` |

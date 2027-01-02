@@ -31,3 +31,6 @@ packages/host/src/cloud-coding.test.ts:generic-api-key:50
 packages/host/src/cloud-coding.test.ts:generic-api-key:541
 # Media-seal test vector (packages/host/src/media-seal.ts; the vector is read by the host and phone media-seal tests): a test-only X25519 private key that opens nothing real.
 packages/host/src/fixtures/media-seal-v1.json:generic-api-key:4
+# Synthetic placeholder test tokens in unit tests (not live credentials).
+packages/host/src/connectors/tracker-credentials.test.ts:generic-api-key:6
+packages/host/src/inbound-listener.test.ts:generic-api-key:28

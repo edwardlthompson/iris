@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { joinDictation } from "../www/voice.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { joinDictation, startDictation } from "../www/voice.js";
 
 describe("joinDictation", () => {
   it("adds the spoken words after existing text with a space", () => {
@@ -17,5 +17,51 @@ describe("joinDictation", () => {
 
   it("keeps the existing text when nothing was heard", () => {
     expect(joinDictation("keep me", "")).toBe("keep me");
+  });
+});
+
+describe("startDictation native error surfacing", () => {
+  afterEach(() => {
+    delete (globalThis as Record<string, unknown>).Capacitor;
+  });
+
+  it("works when native addListener returns a plain handle object instead of a Promise", async () => {
+    const remove = vi.fn();
+    (globalThis as Record<string, unknown>).Capacitor = {
+      isNativePlatform: () => true,
+      Plugins: {
+        IrisLink: {
+          requestMic: async () => ({ microphone: true }),
+          addListener: () => ({ remove }),
+          listen: async () => ({ text: "Hello Iris" }),
+          stopListening: async () => {},
+        },
+      },
+    };
+    const onFinal = vi.fn();
+    const onError = vi.fn();
+    await startDictation({ onPartial: () => {}, onLevel: () => {}, onFinal, onError });
+    expect(onError).not.toHaveBeenCalled();
+    expect(onFinal).toHaveBeenCalledWith("Hello Iris");
+    expect(remove).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports plugin listen errors when no text was captured", async () => {
+    (globalThis as Record<string, unknown>).Capacitor = {
+      isNativePlatform: () => true,
+      Plugins: {
+        IrisLink: {
+          requestMic: async () => ({ microphone: true }),
+          addListener: async () => ({ remove: () => {} }),
+          listen: async () => ({ text: "", error: "error 5" }),
+          stopListening: async () => {},
+        },
+      },
+    };
+    const onFinal = vi.fn();
+    const onError = vi.fn();
+    await startDictation({ onPartial: () => {}, onFinal, onError });
+    expect(onFinal).not.toHaveBeenCalled();
+    expect(onError).toHaveBeenCalledWith("Dictation failed (error 5).");
   });
 });

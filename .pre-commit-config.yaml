@@ -51,6 +51,13 @@ repos:
         entry: bash scripts/validate-bootstrap.sh --agent
         language: system
         pass_filenames: false
+      - id: device-serial-guard
+        name: Device serials stay out of commits
+        entry: node scripts/check-device-serials.mjs
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-commit, commit-msg]
       - id: conventional-commit
         name: Conventional Commits
         entry: bash scripts/check-conventional-commit.sh

@@ -71,4 +71,31 @@ describe("R-15: a build-plan check-off names its evidence", () => {
 
     expect(out.appendUser ?? "").toMatch(/evidence/i);
   });
+
+  it("keeps nudging after BUILD_PLAN.md was modified once while open agent rows remain", () => {
+    const out = run("build_plan_checkoff", {
+      turbo: false,
+      goal: false,
+      modifiedPaths: new Set(["BUILD_PLAN.md"]),
+      counters: { buildPlanCheckoffNudges: 1, lastBuildPlanOpenRows: 40 },
+      readBuildPlan: () => "- 🔲 [AGENT] Row 1\n- 🔲 [AGENT] Row 2\n",
+    });
+
+    expect(out.action).toBe("continue");
+    expect(out.appendUser).toMatch(/2 item\(s\)/);
+  });
+
+  it("stops nudging after three consecutive stalled passes with zero progress", () => {
+    const out = run("build_plan_checkoff", {
+      counters: {
+        buildPlanCheckoffNudges: 3,
+        lastBuildPlanOpenRows: 5,
+        buildPlanStallCount: 2,
+      },
+      readBuildPlan: () =>
+        "- 🔲 [AGENT] A\n- 🔲 [AGENT] B\n- 🔲 [AGENT] C\n- 🔲 [AGENT] D\n- 🔲 [AGENT] E\n",
+    });
+
+    expect(out.action).toBe("pass");
+  });
 });

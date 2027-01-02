@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, extname, join } from "node:path";
 import { inspectDocumentTool } from "./pool-doc-inspect.js";
+import { chunkText } from "./kb-chunk.js";
 import { jsonArray, readStateFile } from "./state-file.js";
 
 export type BotKbChunk = {
@@ -77,7 +78,8 @@ export function ingestBotKb(
   const text = String(item.text || "").trim();
   if (!text) return listBotKb(botId);
   const existing = readAllChunks(botId);
-  const chunks = text.match(/[\s\S]{1,1200}/g) || [text];
+  // Parse-then-chunk (STR-08): headings and paragraphs stay whole; only an over-long block is cut by size.
+  const chunks = chunkText(text);
   const now = Date.now();
   for (let i = 0; i < chunks.length; i += 1) {
     const chunkText = chunks[i]!.trim();

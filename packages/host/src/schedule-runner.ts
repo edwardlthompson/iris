@@ -140,6 +140,8 @@ export async function executeSchedule(
     caughtUpFrom?: Date | undefined;
     dryRun?: boolean | undefined;
     approveHeld?: boolean | undefined;
+    /** A CI fix turn: a push asks at every level, and a scheduled run holds it (FU-01, CI-1). */
+    pushGate?: boolean | undefined;
   },
 ): Promise<{ ok: boolean; text: string }> {
   const caughtUpFrom = opts?.caughtUpFrom;
@@ -188,6 +190,7 @@ export async function executeSchedule(
             listBots,
             onPeer: (p) => recordPeerAnswer(bot.id, p),
             holdForApproval: !opts?.approveHeld,
+            pushGate: opts?.pushGate,
             scheduled: true,
             cloudPath,
             signal,
@@ -240,6 +243,7 @@ export async function executeSchedule(
         repoPath,
         approval,
         chatKey: `sched:${sched.id}`,
+        pushGate: opts?.pushGate,
       });
       return recordOutcome(
         sched,
@@ -258,6 +262,7 @@ export async function executeSchedule(
       approval,
       onApproval: async () => false,
       holdForApproval: true,
+      pushGate: opts?.pushGate,
       chatOnly: sched.mode === "chat",
       chatKey: `sched:${sched.id}`,
     });

@@ -15,6 +15,8 @@ export type PipelineTurnCounters = {
   zeroToolNudged: boolean;
   buildPlanHallucinationNudged: boolean;
   buildPlanCheckoffNudges: number;
+  lastBuildPlanOpenRows?: number;
+  buildPlanStallCount?: number;
   claimNudged: boolean;
   deletionGuardNudged?: boolean;
   adversaryRounds?: number;

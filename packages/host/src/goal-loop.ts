@@ -51,9 +51,9 @@ export function createGoalRun(input: {
   const state: GoalRunState = {
     id,
     objective: input.objective.trim(),
-    budgetUsd: Math.max(0.1, Number(input.budgetUsd ?? 2)),
+    budgetUsd: Math.max(0.1, Number(input.budgetUsd ?? 25)),
     spentUsd: 0,
-    maxPasses: Math.max(1, Math.floor(Number(input.maxPasses ?? 5))),
+    maxPasses: Math.max(1, Math.floor(Number(input.maxPasses ?? 50))),
     passCount: 0,
     criteria: input.criteria
       .map((label, idx) => ({ id: `c${idx + 1}`, label: label.trim(), passed: false }))

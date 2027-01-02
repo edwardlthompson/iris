@@ -518,6 +518,7 @@ export function renderBotForm(editing, ladderModels, availableSkills = [], disab
     `<div class="botsFormFoot">` +
     `<button type="button" class="botsPrimaryBtn" data-bt="save">💾 Save Bot</button>` +
     `<button type="button" class="botsBtn" data-bt="connectors">🔌 Connectors &amp; MCP</button>` +
+    `<button type="button" class="botsBtn" data-bt="projectChecks">✅ Project checks</button>` +
     (!editing.isNew && b.id
       ? `<button type="button" class="botsBtn danger" data-bt="delEditing" data-id="${escHtml(b.id)}">🗑️ Delete Bot</button>`
       : "") +
@@ -568,14 +569,34 @@ export function routineTriggerText(routine) {
   if (t?.kind === "git") return `🔀 Git event: ${t.event}`;
   if (t?.kind === "email") return `✉️ Email arrives${t.query ? `: ${t.query}` : ""}`;
   if (t?.kind === "calendar") return `📅 Calendar T-${t.leadMinutes ?? 15}m`;
+  if (t?.kind === "chain") return `🔗 After routine ${t.routineId} finishes`;
+  if (t?.kind === "tracker") return `🎫 Tracker (${t.source})${t.contains ? `: ${t.contains}` : ""}`;
   return "No trigger";
 }
 
-/** When the routine last ran and what came of it. Its newest run record is last. */
+/** What started a run, in words for the run log. A chained run is named, so it is not taken for a schedule. */
+export const ROUTINE_RUN_TRIGGER_TEXT = {
+  schedule: "on schedule",
+  manual: "run now",
+  chain: "chained from another routine",
+  git: "git event",
+  github: "GitHub activity",
+  tracker: "tracker event",
+  webhook: "webhook",
+  rss: "feed update",
+  file_change: "file change",
+  watch: "page change",
+  email: "email",
+  calendar: "calendar",
+};
+
+/** When the routine last ran, what started it, and what came of it. Its newest run record is last. */
 export function routineLastRunText(routine) {
   const last = routine?.runs?.[routine.runs.length - 1];
   if (!last) return "Not run yet";
-  return `Last run ${fmtWhen(last.at)}: ${ROUTINE_OUTCOME_TEXT[last.outcome] || last.outcome}`;
+  const how = ROUTINE_RUN_TRIGGER_TEXT[last.trigger];
+  const what = ROUTINE_OUTCOME_TEXT[last.outcome] || last.outcome;
+  return `Last run ${fmtWhen(last.at)}${how ? ` (${how})` : ""}: ${what}`;
 }
 
 function fmtWhen(ts) {

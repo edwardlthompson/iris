@@ -735,3 +735,114 @@ Owner's direction: "Make sure there are no censors in Iris… I do not want Iris
 **Open (the owner's call):** the cross-bot activity feed still goes into every coding prompt with every repository's recent activity, as designed for awareness. Narrowing it to the locked repository would remove other repository names from coding prompts, and also the cross-bot awareness.
 
 **Status:** code and tests are in the repo and pass. Nothing is live yet. The host needs the restart that is on hold (O-12), and the phone needs the new UI (version 403).
+
+## 2027-01-01 — Device serials stay out of commits (decided by judgment)
+
+| # | Decision | Why |
+|---|---|---|
+| SN-1 | Git history is not rewritten. The two test-phone serials stay in old commits of the public repository, and nothing is force-pushed | A rewrite of `main` alone leaves the serials in other refs: a mirror scan found 129 refs that reach commits with them, and 119 tips still hold the text. A full rewrite would move every branch and PR. Extends O-6. |
+| SN-2 | A local guard, `scripts/check-device-serials.mjs`, runs at the `pre-commit` and `commit-msg` stages and blocks a commit whose staged files contain a listed serial. The list is a text file outside the repository | The guard stops new leaks without touching history. The list stays out of the repo, so the serials never appear in a tracked file. |
+| SN-3 | The guard checks staged content and file names, ignores letter case, skips entries shorter than six characters, and names only files in its message | The commit is what leaks, so the index is what gets checked. A short entry would block every commit. The message must not repeat the serial. |
+
+**Setup:** the list is `~/.iris-device-serials.txt`. A clone needs `pre-commit install` before the hook runs at commit time. Tests: `node --test scripts/check-device-serials.test.mjs`.
+
+## 2027-01-01 — Build-plan gate counts what the agent can close (decided by judgment)
+
+| # | Decision | Why |
+|---|---|---|
+| BP-1 | The open-row gate and the check-off nudge leave out rows owned by HUMAN, ADB or AUTO. An untagged row still counts | Those rows wait for a person, a device or an automation. Counting them sent the model back to finish work it could not do, turn after turn. |
+| BP-2 | The quoted "Preserved source board" section is history and is not counted. It runs to its closing `</details>` tag, or to the end of the file when the tag is missing | The board says to prefer the lanes above. On the Point and Shoot board, the quote held 41 of the 116 rows the gate counted. |
+| BP-3 | The "Continue remaining" button counts the same rows as the gate | The button counted dash bullets only, so it missed numbered rows and disagreed with the gate. |
+
+**Checked:** on Iris's own board the gate reads 8 open rows, 7 of them AGENT, which matches the board's tally. The Point and Shoot board reads 75 live open rows, 59 of them the agent can close, instead of 116.
+
+**Status:** code and tests are in the working tree, uncommitted. A running host keeps the old rule until its next restart (O-12 is still on hold).
+
+## 2027-01-01 — Gap-list build decisions (decided by judgment)
+
+| # | Decision | Why |
+|---|---|---|
+| RW-1 | Remote worker machines are not built now. A second machine, if wanted later, is reached through the existing pairing, in a new board row with its own queue and state | The host keeps one queue, one tally and one set of run files. A second host needs those split first, and no second machine is in daily use. |
+| TS-1 | The inbound webhook listener stays off. Team steering from Slack or PR threads waits for the owner to choose the port, the allowlist and who may start a run | Starting the listener opens a network port that can start runs. The code exists but has no caller, and the owner has not chosen the settings. A guard test holds this state (`inbound-wiring.test.ts`). |
+| MC-1 | Meeting audio stays on this machine, is deleted after its transcript is written unless the owner keeps it, and needs a confirmed consent that everyone was told. The phone recorder waits for a device test | Recording people without their knowledge is the main risk. The host rules can be tested here; the recorder cannot. |
+| TS-2 | The inbound listener is wired once, in `inbound-listener.ts`, and stays off until `inbound.json` turns it on. It listens on 127.0.0.1 only, on port 7843, and needs a secret of at least 16 characters and a non-empty sender allowlist. Each message is queued for the owner. A channel message never starts a run; routing one into a run is not built, so STR-11 stays open | Queuing is the smallest useful step: the owner reads what was sent and starts any run from the phone. A chat message can carry a prompt injection, so it must not start a coding run without a person. Port 7843 sits beside the host's 7842, and loopback keeps it off the LAN. Supersedes the wait in TS-1. |
+| CI-1 | In a CI fix turn, a git push asks the owner at every level, Turbo included. A call to an MCP or other outside tool also asks there, because it may push. A scheduled turn holds the step, so nothing pushes. The Claude leg is left out of CI fix turns, because it has no phone callback | A push must not depend on the bot's level (board row FU-01). The gate covers the pool path, the CLI legs and the repo worktree path. The Claude leg cannot ask, so it is skipped rather than trusted. |
+| SC-1 | A scheduled dependency scan runs every 1 to 168 hours, for up to five repos. When it finds something, the phones get a proposal with the comment text. The comment posts only when the owner sends the confirmed post | A scan that posts by itself would comment on PRs with no person involved. A proposal keeps the owner in the loop and reuses the confirmed post that GAP-06 built. |
+
+**Checked:** the inbound listener's only production caller is `inbound-listener.ts`, which starts only when `inbound.json` turns it on (TS-2). The guard test `inbound-wiring.test.ts` holds that state. The Android Java compile passes (`compileDebugJavaWithJavac`, Gradle 8.14.9, offline). The host typecheck passes with `tsc --noEmit`. The gap-build test files pass.
+
+**Status:** code, tests and feature docs are in the working tree, uncommitted. The host keeps the old code until its next restart.
+
+## 2027-01-01 — News evaluation decisions (decided by judgment)
+
+| # | Decision | Why |
+|---|---|---|
+| NW-1 | `LITELLM_MIN_VERSION` stays at `1.115.1`. It is not raised to `1.116.0` | None of the 1.116.0 fixes sits on a path Iris runs today. The thinking-block 400 fix needs history compression interception, which the generated config does not enable. The PgBouncer fix is already in 1.115.1. The one breaking change (a thinking block from another conversation on `/v1/messages`) has no caller in `packages/pool/src`. A higher floor would refuse every install on 1.115.x until its owner upgrades, and nothing here needs that yet. Revisit when compression interception or a `/v1/messages` caller is added. |
+| NW-2 | `pnpm permissions check` is not added to CI | The official 12.31.0 changelog lists it, but the installed `pnpm@12.31.0` rejects it as an unrecognized subcommand, so a CI step would fail on every run. The 2026-12-28 note stands. Re-check when the `packageManager` pin moves. |
+
+**Checked:** the installed pnpm binary (`pnpm permissions --help`), the changelog text (`unpkg.com/pnpm@12.31.0/CHANGELOG.md`), the pool package (no `/v1/messages`, PgBouncer or compression references), the generated LiteLLM config (no compression setting), and the connected device (Android 13, API 33).
+
+## 2027-01-01 — Strengthen-list build decisions (decided by judgment)
+
+| # | Decision | Why |
+|---|---|---|
+| SB-1 | Approved plan steps are written as board list rows in the board's own format, not as table rows | The tally counts list rows only, so table rows never counted as open work. A plan step names no files, so its row has no scope trailer. |
+| SB-2 | The rewind preview only reads: it lists the files a rewind would change. Per-hunk revert is not built | A per-hunk revert changes working-tree files one piece at a time. Each piece needs its own recovery ref before anything is discarded (rule R-03), so it needs its own design. |
+| SB-3 | The subagent view reads the existing store only. Worktree cleanup is not built | Removing a worktree can lose unsaved work in it. A cleanup rule needs a decision about what is safe to remove. |
+| SB-4 | A chain starts only from a run that ends with "ran" in a scheduled or event tick, and a chained run never starts another chain. Run now does not start chains | A chain that could start a chain could loop without end. One level is enough for watch-then-act. Run now runs outside the tick, so it stays a plain run. |
+| SB-5 | Knowledge-base text is split at headings and blank lines. A heading stays with its section, and only a block longer than the limit is cut by size | A fixed-size cut split headings from their text. Sections are kept whole while they fit. |
+| SB-6 | Skill search ranks a match in the name above a match in the description, and never returns a disabled skill | The name is the handle the owner chose for a skill. A disabled skill must not reach the model. |
+| SB-7 | The eval gate fails a model whose pass rate drops by more than two percentage points, and fails closed when no baseline is saved. Saving a baseline needs confirm | Pass rates are percentages. A missing baseline must not look like a pass. The baseline is what later runs are judged against, so the owner confirms it. |
+
+**Checked:** the tests listed in `docs/features/strengthen-wins.md` pass (22 files, then the chain and routine files). The host typecheck passes with `tsc --noEmit`.
+
+**Status:** code, tests and docs are in the working tree, uncommitted.
+
+## 2027-01-01 — Open-row decisions, build pass (decided by judgment)
+
+| ID | Decision | Why |
+| --- | --- | --- |
+| CP-1 | A change proposal is a folder under `docs/changes/<slug>/` with `proposal.md` (Why, What changes, Impact) and `tasks.md` (check boxes). A slug is lowercase letters, digits and hyphens, at most 40 characters. An existing folder is refused, never overwritten (STR-03) | A reviewed proposal must not be overwritten by a new one with the same name. The slug rule keeps folder names safe on any disk. |
+| SK-1 | Shared skill libraries are listed in `IRIS_HOME/skill-libraries.json`: absolute paths, at most 10, each read only as a folder of skills. They are listed after the four local sources, so a library never shadows a local skill (STR-12) | A library must not replace a skill the owner already has. Relative paths and missing folders are skipped, so one bad entry cannot break the list. |
+| WT-1 | A worktree is removed only when it is an Iris worktree (a temp folder named `iris-wt-*`, or under `.iris-worktrees`), is not active, is clean, is merged into main, and has been idle for at least an hour. Branches are kept. The plan is read first, and the removal uses git's own checks, with no force. Nothing runs on a timer (STR-06) | A worktree with uncommitted or unmerged work must never be removed. Read-then-apply lets the owner see what would go. |
+| WT-2 | A temporary worktree's diff includes new files. Its changes are staged in the disposable worktree before the diff is read (STR-06) | Before this change, a new file's content was lost and only its name was listed. |
+| RH-1 | Per-hunk revert is built on the host and on the phone. A hunk is reverted only with `confirm: true`, and only when its fingerprint matches the hunk the owner was shown. The tracked edits are kept under `refs/iris/recovery` first. The phone needs a second tap (STR-05) | A revert discards work. An index that now points at a different hunk must not discard a hunk the owner did not see. |
+| CR-1 | Tracker credentials are saved encrypted in `connectors.json`. The status shows only set or not set, with the site or channel. A blank secret keeps the saved value. The Slack poller reads the newest 20 messages of one channel, with the token only in the Authorization header (FU-03, GAP-05) | A token must not reach the phone, a URL or a log. A blank field must not erase a saved token. |
+| PC-1 | The project checks sheet opens from the Bots tab. It shows spec text, review findings and deploy URLs escaped. Posting a scan comment needs a confirm tap on the phone, and the host also needs `confirm: true` (FU-02, FU-06 consent screen) | The host already refuses an unconfirmed post. The phone adds a second prompt, so one stray tap cannot post. |
+| IR-1 | Inbound channel messages are queued in the inbox and start no run. The owner starts any run from the phone. Routing a message to a run is not automatic (STR-11) | A message from outside must not start work without the owner. This keeps TS-2 as the rule. |
+| EV-1 | No CI job runs the eval check. The local gate is the `eval_gate` control (STR-13) | The eval history is kept on this machine (SB-7), so a CI job could not read it. |
+| KB-1 | The workspace idea is covered by each bot's own worktree (`bot-worktree.ts`), so no new workspace is built. File upload into the knowledge base is declined for now (STR-08) | An uploaded file is untrusted input. It needs its own security review and a phone file picker that has not been device-tested. |
+| VO-1 | Verified in code, not on a device: desktop voice uses a local streaming speech daemon on 127.0.0.1:8082 when it answers. The phone has an energy-based voice activity detector (`voice-realtime.js`). The device check of the phone's voice input is parked (STR-04) | The row asks for a verification first. The device part needs the test phone, which is not attached. |
+| AL-1 | The lock-screen status line shows only that Iris is working or waiting, never task or reply text. The line itself is parked until the device check (STR-10) | The lock-screen privacy rule: no reply text on the lock screen. |
+
+
+**Checked:** the gate watcher passes (`watch-agent-gates --once --autofix --scope auto`: mode full, exit 0, and it changed no files). `pnpm lint` passes (ESLint and Prettier, exit 0). The full test suite passes (`vitest run`: 932 files and 6,583 tests passed, 2 expected failures, 8 skipped). The Node test files in the package `test` script pass (74 of 74). The host typecheck passes with `tsc --noEmit`. The quick gates pass: feature specs, markdown tables, file encoding, doc links, README health, repo hygiene, device serials, file limits, and the board tally.
+
+**Status:** code, tests and docs are in the working tree, uncommitted. Nothing is committed, pushed, merged or released. The rows parked on a paired phone, a device check, an owner decision, a model download or a merge are listed in BUILD_PLAN.md with their reason.
+
+## 2027-01-01 — Parked-row automation (decided by judgment)
+
+| ID | Decision | Why |
+| --- | --- | --- |
+| PK-1 | CI-finished alerts honour the owner's global snooze and mute (the controls with no schedule id). The gate is kept in `IRIS_HOME/alert-gate.json` and read on each CI event, so a change takes effect at once. A per-schedule snooze or mute does not reach CI alerts (`alert-gate.ts`, `control.ts`) | Schedules hold back their own alerts. A CI run belongs to no schedule, so only the global controls can apply to it. |
+| PK-2 | The PWA shows the same CI line as Android: the title names the result (passed, failed or finished) and the branch, and the body is the run title. No log text. It goes through the shade notice (`ci-alert.js`). The native Android line is unchanged | One wording on both phones. Only the branch, the result and the run title leave the host, so no CI log reaches the lock screen. |
+| PK-3 | The llama.cpp check measures decode and prompt speed only, on the Muse Glimmer GGUF on disk, comparing b13841 with b13842 (CPU x64 builds). It runs no speculative decoding, because no draft on disk shares the target's tokenizer (`llama4` pre-tokenizer, 202,048 tokens) | Speculative decoding needs a draft model with the same tokenizer. Without one, the two builds can still be compared on decode speed, which is the part of the row that can be measured now. |
+| PK-4 | `scripts/parked-rows.mjs` is a read-only status check. For each parked row it prints ready, blocked, owner or paused, with the next step. It never downloads, installs, restarts, changes a setting or prints a device serial | Every parked row waits on an owner action or on a fact outside the repo. A status check shows what can move without acting on anything. |
+| PK-5 | Device scripts pick the test phone by model (CPH2655) or by API level. They take no serial and print none, and they never touch emulator-5560. Install and launch run only with `--apk` or `--launch` | Serials stay out of tracked files and command text, as decided in the device serials entry earlier today. |
+| PK-6 | The Android 18 Beta 2 row stays in the Local lane. Its duplicate in the Backlog is removed, and the facts it held moved into the lane row | One row per task. The owner asked for the duplicate News Bot copies to be removed on 2026-12-28, and the same rule applies here. |
+| PK-7 | STR-02 speaker models: `sherpa-onnx-pyannote-segmentation-3-0` (6,958,444 bytes) and `3dspeaker_speech_campplus_sv_en_voxceleb_16k` (29,596,979 bytes), 36.6 MB together, from the sherpa-onnx releases. The download needs the owner's yes. Licences are not checked yet | They are the segmentation and speaker-embedding models that diarization needs. Licences come before use. |
+| PK-8 | icon-factory: Blender 5.3.1, Windows x64 MSI (`blender-5.3.1-windows-x64.msi`, 383,569,920 bytes), from download.blender.org. The install needs the owner's yes | 5.3.1 is the newest patch that winget lists for the 5.3 line (winget also lists 5.2.3, 5.3.0 and an LTS). Check the download against its winget SHA256, 7FEE8F729B655C758097C70800D0E9C582F7308B6C619647D1CF0BFBE423E8B0. |
+
+**Checked:** the full `vitest run` passes on the final tree: 935 test files passed (5 skipped), 6,601 tests passed (2 expected fail, 8 skipped), exit 0. Earlier runs had three red tests: two phone version checks and one host guest-access test (`device-scopes.test.ts`). Another session edited the UI counter and those files during the runs; all three pass on rerun. The `images-sealed` check pinned the literal 405, which went stale, so it now checks that the service-worker cache matches `UI_VERSION` and that the version is at least 405. Also passing: host `tsc --noEmit` (exit 0), `pnpm lint` (exit 0), the 17 node test files in the `test` script (exit 0), and the quick gates (README health, markdown tables, file encoding, repo hygiene, device-serial guard, command parity, bootstrap, feature specs, file limits, web import hygiene; all exit 0). The gate watcher (`watch-agent-gates --once --autofix --scope auto`) passed twice: `Feature gate passed`, exit 0. Device: the read-only smoke on the test phone, chosen by model, passed: version 1.9.0 (10900), the link service running, no crashes or ANRs in the log buffer. It installed and launched nothing.
+
+**Status:** code, tests and docs are in the working tree, uncommitted. Nothing is committed, pushed, merged, released, downloaded, restarted, paired or installed on a phone. The device check (FU-05) and the other parked rows wait on the owner steps in BUILD_PLAN.md. The debug APK on disk was built before the UI counter moved on, so it needs a rebuild before any install.
+
+## 2027-01-01 — Owner decisions executed (`1A`–`9A`)
+
+| ID | Decision | Result |
+| --- | --- | --- |
+| OD-7 (`2A`) | `llama.cpp` `b13841` vs `b13842` CPU x64 decode benchmark on `Muse-Glimmer-1.5-30B-Q4_K_M.gguf` (`--reps 1`) | decode `1.67 -> 1.63 tok/s` (`-2.3%`), prompt `30.63 -> 25.94 tok/s` (`-15.3%`). Report saved at `~/.iris/bench/llamacpp-1798850105990.json`. Both downloaded zips and extracted build dirs deleted afterwards to save disk. |
+| OD-8 (`2A`) | `STR-02` speaker models licence check & download (`36.6 MB`) | Verified permissive licences: `sherpa-onnx` (**Apache-2.0**), `pyannote-segmentation-3-0` (**MIT**, CNRS), `3dspeaker_speech_campplus_sv_en_voxceleb_16k` (**Apache-2.0**). Wired `packages/host/src/meeting-diarize.ts` + tests; smoked `sherpa-onnx-offline-speaker-diarization.exe` on 1 s 16 kHz WAV (**RTF 0.061**). |
+| OD-9 (`3B`) | PR `#89` Dependabot auto-merge | Owner enabled `Allow auto-merge`; PR `#89` **merged** (`2027-01-02T00:31:07Z`). |
+| OD-10 (`5A`) | `S93-06` clean-room "Ready for instructions" push state | Dropped dependency on 404 `ArmorerLabs/Armorer-Gauntlet`; implemented clean-room `packages/host/src/ready-notify.ts` + tests, wired into `control.ts` and `IrisLinkService.java` (`AL-1`-compliant text only). |
+| OD-11 (`7A`) | `#197` Muse Glimmer GGUF on disk (`17.3 GB`) | Kept file on disk (actively served by `llamacpp` leg); closed `#197` as superseded (no Ollama import). Blender (`icon-factory`) skipped per `2A`; Android 18 (`6A`), `BL-1`/`BL-2`/`BL-6`/`BL-7` & Tauri `2.14.x` (`9A`) stay parked. |

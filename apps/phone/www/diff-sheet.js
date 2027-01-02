@@ -47,6 +47,7 @@ export function diffReviewHtml({ files = [], totalAdded = 0, totalRemoved = 0, c
           (cp) =>
             `<div class="uxSplitRow">` +
             `<span class="uxTrunc"><code>${esc(cp.id)}</code> ${esc(cp.label || "Pre-turn snapshot")} <small>${esc(fmtCpTime(cp.at))}</small></span>` +
+            `<button type="button" class="opt uxInlineBtn" data-hunks-cp="${esc(cp.id)}">Hunks</button>` +
             `<button type="button" class="opt uxInlineBtn" data-rewind-cp="${esc(cp.id)}">Rewind</button>` +
             `</div>`,
         )
@@ -57,15 +58,16 @@ export function diffReviewHtml({ files = [], totalAdded = 0, totalRemoved = 0, c
   return `<h3>Diff review (+${totalAdded} / -${totalRemoved})</h3><div class="setGuide">${rows}</div>${deckBtn}${commitBox}${cpHtml}${closeButtonHtml()}`;
 }
 
-export function showDiffReviewSheet(summary = {}, { onRevert, onCommit, onDeck, onRewind } = {}) {
+export function showDiffReviewSheet(summary = {}, { onRevert, onCommit, onDeck, onRewind, onHunks } = {}) {
   openSheet(diffReviewHtml(summary));
   const sheet = document.getElementById("sheet");
   if (!sheet) return;
   sheet.onclick = (ev) => {
-    const t = ev.target.closest("[data-rev],[data-commit],[data-deck],[data-rewind-cp],[data-close]");
+    const t = ev.target.closest("[data-rev],[data-commit],[data-deck],[data-rewind-cp],[data-hunks-cp],[data-close]");
     if (!t) return;
     if (t.hasAttribute("data-close")) return closeSheet();
     if (t.hasAttribute("data-deck")) return onDeck?.();
+    if (t.dataset.hunksCp) return onHunks?.(t.dataset.hunksCp);
     if (t.dataset.rev) return onRevert?.(t.dataset.rev);
     if (t.dataset.rewindCp) {
       closeSheet();
@@ -75,5 +77,56 @@ export function showDiffReviewSheet(summary = {}, { onRevert, onCommit, onDeck, 
       const msg = document.getElementById("diffCommitMsg")?.value?.trim() || "";
       if (msg) onCommit?.(msg);
     }
+  };
+}
+
+/**
+ * The hunks of the tracked files that differ from one checkpoint (STR-05). Each Revert takes two taps: the first arms
+ * the row, and only the second sends the revert, so nothing is discarded on a single tap.
+ */
+export function rewindHunksHtml(result = {}) {
+  if (!result.ok) {
+    return `<h3>Hunks</h3><p class="hint">${esc(result.error || "No hunks to show.")}</p>${closeButtonHtml()}`;
+  }
+  const cpId = esc(result.checkpoint?.id || "");
+  const hunks = Array.isArray(result.hunks) ? result.hunks : [];
+  const rows = hunks.length
+    ? hunks
+        .map(
+          (h) =>
+            `<div class="uxSplitRow">` +
+            `<span class="uxTrunc"><b>${esc(h.path)}</b> hunk ${Number(h.index) || 0} <small>+${Number(h.added) || 0}/-${Number(h.removed) || 0}</small></span>` +
+            `<button type="button" class="opt uxInlineBtn" data-hunk-revert data-cp="${cpId}" data-path="${esc(h.path)}" data-index="${Number(h.index) || 0}" data-fingerprint="${esc(h.fingerprint)}">Revert</button>` +
+            `</div>`,
+        )
+        .join("")
+    : `<p class="hint">No tracked file differs from this checkpoint.</p>`;
+  const more = Number(result.total) > hunks.length ? `<p class="hint">Showing ${hunks.length} of ${Number(result.total)}.</p>` : "";
+  return (
+    `<h3>Hunks since ${esc(result.checkpoint?.label || "checkpoint")}</h3>` +
+    `<div class="setGuide">${rows}</div>${more}${closeButtonHtml()}`
+  );
+}
+
+/** Shows the hunk list. A second tap on an armed Revert sends { id, path, index } to onRevert. */
+export function showRewindHunksSheet(result = {}, { onRevert } = {}) {
+  openSheet(rewindHunksHtml(result));
+  const sheet = document.getElementById("sheet");
+  if (!sheet) return;
+  sheet.onclick = (ev) => {
+    const t = ev.target.closest("[data-hunk-revert],[data-close]");
+    if (!t) return;
+    if (t.hasAttribute("data-close")) return closeSheet();
+    if (t.dataset.armed !== "1") {
+      t.dataset.armed = "1";
+      t.textContent = "Tap again to revert";
+      return;
+    }
+    return onRevert?.({
+      id: t.dataset.cp || "",
+      path: t.dataset.path || "",
+      index: Number(t.dataset.index) || 0,
+      fingerprint: t.dataset.fingerprint || "",
+    });
   };
 }

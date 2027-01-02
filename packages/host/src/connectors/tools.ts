@@ -511,7 +511,7 @@ async function githubPrCreate(args: Record<string, unknown>, deps: ConnectorDeps
   );
 }
 
-function linearApiKey(settings: ConnectorSettings): string | undefined {
+export function linearApiKey(settings: ConnectorSettings): string | undefined {
   return (
     settingText(settings, "linear", "apiKey") || process.env.LINEAR_API_KEY?.trim() || undefined
   );

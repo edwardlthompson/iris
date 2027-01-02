@@ -641,9 +641,23 @@ public class IrisLinkService extends Service {
         updateLinkNote("Connected to host");
         break;
       }
+      case "turn_start": {
+        // STR-10 / AL-1: lock-screen status line shows only that Iris is working — never task or reply text.
+        updateLinkNote("Working…");
+        break;
+      }
+      case "ready_for_instructions": {
+        // S93-06 (clean-room): distinct ready state once idle, no prompt/reply text.
+        updateLinkNote("Ready for instructions");
+        if (!appForeground) {
+          notifyTurn("Iris · ready", "Ready for your next instruction.", false);
+        }
+        break;
+      }
       case "turn_complete": {
         // Always notify on Android (even when the app is open), because WebView cannot post shade popups.
         pulseWakeLock();
+        updateLinkNote("Connected to host");
         String leg = msg.optString("leg", "");
         // Lock-screen rule: the reply text never leaves the host notice; show only "<model> replied".
         String model = msg.optString("model", "");
@@ -660,10 +674,26 @@ public class IrisLinkService extends Service {
         }
         break;
       }
+      case "ci_finished": {
+        // A watched branch's CI run ended. One line: the branch and the result. No log text reaches the lock screen.
+        pulseWakeLock();
+        String conclusion = msg.optString("conclusion", "");
+        String result = "success".equals(conclusion)
+            ? "passed"
+            : "failure".equals(conclusion) ? "failed" : "finished";
+        String branch = msg.optString("branch", "");
+        String runTitle = msg.optString("title", "");
+        notifyTurn(
+            "Iris · CI " + result + (branch.isEmpty() ? "" : " on " + branch),
+            runTitle.isEmpty() ? "A CI run ended." : runTitle,
+            false);
+        break;
+      }
       case "tool_approval":
       case "needs_you": {
-        // The agent is waiting for an answer from the user.
+        // The agent is waiting for an answer from the user (AL-1: no task text on lock screen).
         pulseWakeLock();
+        updateLinkNote("Waiting for you");
         String waitText = msg.optString("summary", msg.optString("text", ""));
         String id = msg.optString("id", "");
         notifyApproval(
@@ -673,6 +703,7 @@ public class IrisLinkService extends Service {
         break;
       }
       case "approval": {
+        updateLinkNote("Waiting for you");
         notifyApproval("Iris · approval needed", "The agent is waiting for you.", msg.optString("id", ""));
         break;
       }

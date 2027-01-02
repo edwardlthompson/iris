@@ -1,5 +1,5 @@
 /** Shell cache plus notification taps that open the approval sheet. */
-const CACHE = "iris-shell-v403";
+const CACHE = "iris-shell-v410";
 const ASSETS = [
   "./",
   "./index.html",
@@ -99,6 +99,7 @@ const ASSETS = [
   "./bots-tab.js",
   "./bots-usage.js",
   "./bots-thread-html.js",
+  "./bots-kitchen.js",
   "./photo-shrink.js",
   "./bot-documents.js",
   "./export-file-name.js",
@@ -110,6 +111,9 @@ const ASSETS = [
   "./bots-tier-checklist.js",
   "./bot-approval-sheet.js",
   "./bots-tab-form.js",
+  "./tracker-credentials-form.js",
+  "./project-checks-sheet.js",
+  "./ci-alert.js",
   "./bots-voice-overlay.js",
   "./bot-voice.js",
   "./plan-mode.js",
@@ -191,6 +195,8 @@ const ASSETS = [
   "./hosts-store.js",
   "./app-lock.js",
   "./qr-pair.js",
+  "./qr-svg.js",
+  "./kitchen-panel.js",
   "./images-tab-model.js",
   "./image-preview.js",
   "./images-models-model.js",

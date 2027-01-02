@@ -5,6 +5,7 @@ import { extractOpenUIBlocks } from "./openui-island.js";
 import { isLoopbackUrl } from "./link-guard.js";
 import { durationLabel, stampHtml } from "./run-time.js";
 import { renderStreamItem } from "./agent-stream.js";
+import { kitchenCardsHtml, stripRecipeFences } from "./bots-kitchen.js";
 
 const FENCE_HTML_RE = /```(?:html|htm|svg)\s*\r?\n([\s\S]*?)```/gi;
 const RAW_MEDIA_RE =
@@ -158,7 +159,7 @@ export function renderRichBody(text, isUser = false) {
   // Extract iris-form and openui blocks before markdown escaping so interactive cards stay live & safe.
   const forms = [];
   const openuiSlots = [];
-  const withOpenui = extractOpenUIBlocks(src, (code) => {
+  const withOpenui = extractOpenUIBlocks(stripRecipeFences(src), (code) => {
     const idx = openuiSlots.push(`<div class="openuiSlot" data-openui-src="${esc(code)}"></div>`) - 1;
     return `%%OPENUISLOT_${idx}%%`;
   });
@@ -387,6 +388,7 @@ export function messageHtml(e, idx, bot, imageCache = null, opts = {}) {
     activityHtml(e.activity) +
     thinkingHtml(e.thinking, { label: "Thought process" }) +
     (isCapHit && !e.budgetReason ? "" : renderRichBody(e.text, isUser)) +
+    (isUser ? "" : kitchenCardsHtml(e.text, idx)) +
     (isUser ? "" : mediaExportStripHtml(e.text, idx)) +
     details +
     docsHtml(e.attachments, bot.id, imageCache) +

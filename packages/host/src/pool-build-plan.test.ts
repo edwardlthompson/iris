@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countOpenRows, sprintNamed } from "./pool-build-plan.js";
+import { countOpenAgentRows, countOpenRows, sprintNamed } from "./pool-build-plan.js";
 
 // The legend and the rules of a real board print the open glyph inside a sentence. None of them is a row.
 const LEGEND = [
@@ -102,5 +102,69 @@ describe("sprintNamed", () => {
   it("returns null when no sprint is named", () => {
     expect(sprintNamed("Fix the login bug")).toBeNull();
     expect(sprintNamed("")).toBeNull();
+  });
+});
+
+// A board with a closed quote of its earlier board, then a live section. The quote must not count; the rows around it must.
+const QUOTED_BOARD = [
+  "## Build plan",
+  "",
+  "### Local agent",
+  "- 🔲 [AGENT][LOCAL] CRI-001 open agent row",
+  "- 🔲 `[AGENT] CRI-002` open backticked agent row",
+  "- 🔲 [HUMAN] CRI-003 open human row",
+  "- 🔲 [ADB] CRI-004 open device row",
+  "- ❌ [AGENT] CRI-005 blocked row",
+  "",
+  "## Archive",
+  "- ✅ [AGENT] CRI-000 done",
+  "",
+  "## Preserved source board",
+  "Quoted so no prior task is lost. Prefer the lanes above; do not invent work.",
+  "<details>",
+  "<summary>Previous board</summary>",
+  "- 🔲 [AGENT] OLD-1 quoted open row",
+  "#### Old sprint inside the quote",
+  "- 🔲 [HUMAN] OLD-2 quoted open row",
+  "</details>",
+  "",
+  "## Later section",
+  "- 🔲 [AGENT] CRI-006 row after the closed quote",
+].join("\n");
+
+describe("quoted source board and the AGENT count", () => {
+  it("leaves the quoted Preserved source board out of the count and keeps the live rows around it", () => {
+    expect(countOpenRows(QUOTED_BOARD)).toBe(5);
+  });
+
+  it("leaves out rows owned by a person, a device or an automation, and keeps untagged rows", () => {
+    expect(countOpenAgentRows(QUOTED_BOARD)).toBe(3);
+    expect(
+      countOpenAgentRows(
+        "5. 🔲 [AGENT][LOCAL] numbered\n- 🔲 [HUMAN] person\n- 🔲 [ADB] device\n- 🔲 [AUTO] patrol\n",
+      ),
+    ).toBe(1);
+    expect(countOpenAgentRows("- 🔲 Wire the thing\n")).toBe(1);
+  });
+
+  it("drops a quoted section that runs to the end of the file", () => {
+    const plan = "- 🔲 [AGENT][LOCAL] live\n\n## Preserved source board\n- 🔲 [AGENT] old\n";
+    expect(countOpenRows(plan)).toBe(1);
+    expect(countOpenAgentRows(plan)).toBe(1);
+  });
+
+  it("treats everything after a details block that is never closed as history", () => {
+    const plan = [
+      "### Local agent",
+      "- 🔲 [AGENT][LOCAL] live row",
+      "",
+      "## Preserved source board",
+      "<details>",
+      "<summary>Previous board</summary>",
+      "## Open — AGENT",
+      "- 🔲 [AGENT] quoted row",
+    ].join("\n");
+    expect(countOpenRows(plan)).toBe(1);
+    expect(countOpenAgentRows(plan)).toBe(1);
   });
 });

@@ -194,8 +194,12 @@ export async function tryBotCliFallback(opts: {
   timeoutMs?: number | undefined;
   /** Optional live stream callback forwarding CLI progress events to the phone (INSP-39). */
   onStream?: ((event: CliStreamEvent) => void) | undefined;
+  /** A CI fix turn: a push asks the phone at every level (FU-01). */
+  pushGate?: boolean | undefined;
 }): Promise<BotCliFallbackResult | null> {
-  const legs = opts.onlyLeg ? [opts.onlyLeg] : await botCliLegOrder(opts.tier);
+  const picked = opts.onlyLeg ? [opts.onlyLeg] : await botCliLegOrder(opts.tier);
+  // The Claude leg has no phone callback and runs with bypassPermissions at Turbo, so a CI fix turn never uses it (FU-01).
+  const legs = opts.pushGate ? picked.filter((leg) => leg !== "claude") : picked;
   const timeoutMs = Math.max(1, opts.timeoutMs ?? BOT_CLI_DEFAULT_TIMEOUT_MS);
   for (const leg of legs) {
     if (opts.signal?.aborted) return null;
@@ -244,6 +248,7 @@ export async function tryBotCliFallback(opts: {
               newChat: false,
               sessions: botCliSessions,
               askPhone: opts.askPhone,
+              ...(opts.pushGate ? { pushGate: true } : {}),
               stream: (ev) => {
                 opts.onStream?.(ev);
               },

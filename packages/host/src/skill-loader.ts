@@ -8,9 +8,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, isAbsolute, join, resolve } from "node:path";
 
-export type SkillSourceKind = "global" | "agents" | "cursor" | "claude";
+/** "library" is a shared skill folder listed in skill-libraries.json (STR-12). It ranks last. */
+export type SkillSourceKind = "global" | "agents" | "cursor" | "claude" | "library";
 
 export interface SkillFrontmatter {
   name?: string | undefined;
@@ -154,6 +155,64 @@ export function setSkillDisabled(name: string, disabled: boolean, irisHome?: str
   return list;
 }
 
+/** A shared skill library (STR-12): a folder of skill packages kept outside this repo. */
+export interface SkillLibrary {
+  name: string;
+  path: string;
+}
+
+/** The most libraries read from skill-libraries.json. */
+export const SKILL_LIBRARY_CAP = 10;
+
+function skillLibrariesFile(irisHome?: string): string {
+  const home = irisHome || process.env.IRIS_HOME || join(homedir(), ".iris");
+  return join(home, "skill-libraries.json");
+}
+
+/**
+ * Reads IRIS_HOME/skill-libraries.json: a JSON array of absolute folder paths, or of { name?, path }.
+ * A missing or corrupt file, a relative path, a folder that is not there, and a repeat are left out.
+ * None of them stops the other skills from loading.
+ */
+export function readSkillLibraries(irisHome?: string): SkillLibrary[] {
+  const fp = skillLibrariesFile(irisHome);
+  if (!existsSync(fp)) return [];
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(fp, "utf8")) as unknown;
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(raw)) return [];
+  const out: SkillLibrary[] = [];
+  const seen = new Set<string>();
+  for (const entry of raw) {
+    if (out.length >= SKILL_LIBRARY_CAP) break;
+    const given: { name?: unknown; path?: unknown } | null =
+      typeof entry === "string"
+        ? { path: entry }
+        : entry && typeof entry === "object"
+          ? (entry as { name?: unknown; path?: unknown })
+          : null;
+    if (!given || typeof given.path !== "string") continue;
+    const path = given.path.trim();
+    if (!path || !isAbsolute(path)) continue;
+    const abs = resolve(path);
+    const key = abs.toLowerCase();
+    if (seen.has(key)) continue;
+    try {
+      if (!statSync(abs).isDirectory()) continue;
+    } catch {
+      continue;
+    }
+    seen.add(key);
+    const label =
+      typeof given.name === "string" && given.name.trim() ? given.name.trim() : basename(abs);
+    out.push({ name: label.slice(0, 60), path: abs });
+  }
+  return out;
+}
+
 function listDirResources(skillDir: string): string[] {
   const out: string[] = [];
   for (const sub of RESOURCE_DIRS) {
@@ -181,6 +240,10 @@ export function listAllSkillsWithShadowing(repoRoot: string, irisHome?: string):
     { kind: "cursor", dir: join(absRepo, ".cursor", "skills") },
     { kind: "claude", dir: join(absRepo, ".claude", "skills") },
   ];
+  // Shared libraries come after every local source, so a library never shadows a skill written here.
+  for (const lib of readSkillLibraries(irisHome)) {
+    sources.push({ kind: "library", dir: lib.path });
+  }
   const seen = new Map<string, DiscoveredSkill>();
   for (const { kind, dir } of sources) {
     if (!existsSync(dir)) continue;

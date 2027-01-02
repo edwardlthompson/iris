@@ -117,5 +117,52 @@ describe("the PC's Devices sheet", () => {
     expect(body.querySelector("[data-dev-list]")?.textContent).toContain(
       "Paired 1 h ago · last seen 5 min ago",
     );
+    expect(body.querySelector("[data-dev-list]")?.textContent).toContain("ID: d2");
+    expect(body.querySelector("[data-dev-list]")?.textContent).toContain("Copy ID");
+  });
+
+  it("shows live Disconnect, This device marker, and QR invite generator", () => {
+    const body = sheet();
+    const send = vi.fn();
+    renderDevices(
+      body,
+      {
+        type: "devices",
+        code: null,
+        pending: [],
+        devices: [
+          {
+            id: "d3",
+            label: "My PC",
+            pairedAt: NOW - 60_000,
+            lastSeenAt: NOW,
+            live: true,
+            isCurrent: true,
+            role: "admin",
+          },
+        ],
+      },
+      send,
+      NOW,
+      { bots: [{ id: "chefbot1", name: "Chef Bot" }], hostWs: "wss://demo.trycloudflare.com" },
+    );
+    const listText = body.querySelector("[data-dev-list]")?.textContent ?? "";
+    expect(listText).toContain("This device");
+    expect(listText).toContain("Disconnect");
+    const disc = [...body.querySelectorAll<HTMLButtonElement>("[data-dev-list] button")].find(
+      (b) => b.textContent === "Disconnect",
+    );
+    disc?.click();
+    expect(send).toHaveBeenCalledWith({ type: "device_disconnect", id: "d3" });
+    const gen = [...body.querySelectorAll<HTMLButtonElement>("[data-dev-invite] button")].find(
+      (b) => b.textContent === "Generate QR Invite",
+    );
+    gen?.click();
+    expect(send).toHaveBeenCalledWith({
+      type: "pair_invite_create",
+      role: "bot_guest",
+      label: "Guest Phone",
+      allowedBotIds: ["chefbot1"],
+    });
   });
 });

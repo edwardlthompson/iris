@@ -1,3 +1,4 @@
+import { ciAlertCopy } from "./ci-alert.js";
 import { exportFileName, installExportNames } from "./export-file-name.js";
 import {
   applyChatLimitsDom,
@@ -11,6 +12,107 @@ import { loadQueue, saveQueue } from "./queue-store.js";
 import { createProofReceiptStore } from "./proof-receipt.js";
 import { bindFeedTab } from "./feed-tab.js";
 import { dispatchOpenUIAction } from "./openui-actions.js";
+import {
+  trackerCredentialsHtml,
+  trackerCredentialsMessage,
+  trackerSaveResultText,
+} from "./tracker-credentials-form.js";
+import {
+  bugbotFixMsg,
+  bugbotHtml,
+  bugbotReviewMsg,
+  consentGiveMsg,
+  consentRevokeMsg,
+  consentStatusHtml,
+  consentStatusMsg,
+  deployWatchAddMsg,
+  deployWatchHtml,
+  deployWatchListMsg,
+  projectChecksShellHtml,
+  securityHtml,
+  securityPostMsg,
+  securityScanMsg,
+  specApproveMsg,
+  specCreateMsg,
+  specDetailHtml,
+  specEditMsg,
+  specGetMsg,
+  specListHtml,
+  specListMsg,
+} from "./project-checks-sheet.js";
+
+// FU-02 / FU-06: each reply fills only its own section, so what the owner has typed in a form survives a reply.
+function setProjectCheckSection(id, html) {
+  const el = document.getElementById(id);
+  if (el) el.innerHTML = html;
+}
+
+// The project checks sheet: specs, the reviewer fix, the security scan, deploy watches and meeting consent.
+function openProjectChecks() {
+  const body = openSheet(projectChecksShellHtml());
+  const send = (msg) => ws?.send(JSON.stringify(msg));
+  const field = (root, name) => root?.querySelector(`[data-pc-field="${name}"]`);
+  body?.addEventListener("click", (ev) => {
+    if (ev.target?.closest?.("[data-close]")) return closeSheet();
+    const el = ev.target?.closest?.("[data-pc]");
+    if (!el) return;
+    const act = el.dataset.pc;
+    if (act === "spec-open") return send(specGetMsg(el.dataset.slug));
+    if (act === "spec-create") {
+      const box = body.querySelector("#pcNewSpec");
+      return send(specCreateMsg(field(box, "slug")?.value, field(box, "title")?.value));
+    }
+    if (act === "spec-save") {
+      const box = body.querySelector("#pcSpec");
+      return send(specEditMsg(el.dataset.slug, field(box, "requirements")?.value, field(box, "design")?.value));
+    }
+    if (act === "spec-approve") return send(specApproveMsg(el.dataset.slug, el.dataset.stage));
+    if (act === "review") {
+      setProjectCheckSection("pcReview", `<p class="hint">Reviewing the diff…</p>`);
+      return send(bugbotReviewMsg());
+    }
+    if (act === "fix") {
+      let finding = null;
+      try {
+        finding = JSON.parse(el.dataset.finding || "null");
+      } catch {
+        finding = null;
+      }
+      return finding ? send(bugbotFixMsg(finding)) : setStatusMsg("That finding could not be read.", true);
+    }
+    if (act === "scan") {
+      setProjectCheckSection("pcSecurity", `<p class="hint">Scanning…</p>`);
+      return send(securityScanMsg());
+    }
+    if (act === "post") {
+      // Posting puts the findings on the pull request, so the owner confirms once more here.
+      if (window.confirm("Post these findings as a comment on the pull request?")) send(securityPostMsg());
+      return undefined;
+    }
+    if (act === "deploy-add") {
+      const box = body.querySelector("#pcDeployAdd");
+      return send(deployWatchAddMsg(field(box, "url")?.value, field(box, "repo")?.value));
+    }
+    if (act === "consent-give") {
+      const box = body.querySelector("#pcConsent");
+      return send(
+        consentGiveMsg({
+          meetingId: field(box, "meetingId")?.value,
+          title: field(box, "title")?.value,
+          everyoneNotified: field(box, "everyoneNotified")?.checked,
+          keepAudio: field(box, "keepAudio")?.checked,
+        }),
+      );
+    }
+    if (act === "consent-check" || act === "consent-revoke") {
+      const id = field(body.querySelector("#pcConsent"), "meetingId")?.value;
+      return send(act === "consent-check" ? consentStatusMsg(id) : consentRevokeMsg(id));
+    }
+    return undefined;
+  });
+  send(specListMsg());
+  send(deployWatchListMsg());
+}
 import { createVoiceEngines } from "./voice-engines-controller.js";
 import { deliverVoiceReply } from "./voice-reply-route.js";
 import {
@@ -51,7 +153,7 @@ import { setKeepAwakeEnabled, startKeepAwake } from "./wake-lock.js";
 import { renderActionBar, renderQuestions, renderQueue } from "./bars-ui.js";
 import { runCardBusy, stopStatusText } from "./run-card-model.js";
 import { botApprovalSheetHtml } from "./bot-approval-sheet.js";
-import { showDiffReviewSheet } from "./diff-sheet.js";
+import { showDiffReviewSheet, showRewindHunksSheet } from "./diff-sheet.js";
 import { extractRenderableArtifact, openArtifactPane, triggerBase64Download } from "./artifact-pane.js";
 import { showTasksSheet } from "./tasks-sheet.js";
 import { createKeepAlive } from "./keepalive.js";
@@ -199,7 +301,7 @@ import { openGithubAuthWizard, receiveGithubAuthMessage } from "./github-auth.js
 import { singleFlight } from "./single-flight.js";
 import { pairFailureMessage, pairOver } from "./secure-channel.js";
 import { deviceLabelFromAgent } from "./devices-model.js";
-import { devicesShellHtml, renderDevices } from "./devices-sheet.js";
+import { devicesShellHtml, renderDevices, setActiveInvite } from "./devices-sheet.js";
 import {
   addressRung,
   createGistPoller,
@@ -745,6 +847,9 @@ function showBotMemorySheet(msg) {
 let cachedSchedules = [];
 
 const botsTab = createBotsTab(document.getElementById("botsView"), {
+  onKitchenMsg: (payload) => {
+    if (ws?.readyState === WebSocket.OPEN && payload?.type) ws.send(JSON.stringify(payload));
+  },
   onSttCleanup: requestSttCleanup,
   onReadMark: (threadKey, lastReadAt) => sendReadMark(threadKey, lastReadAt),
   onLoadThread: (id) => ws?.send(JSON.stringify({ type: "bot_thread", id })),
@@ -970,6 +1075,7 @@ const botsTab = createBotsTab(document.getElementById("botsView"), {
   },
   onNotice: (text, err) => setStatusMsg(text, err),
   onMcpInspect: () => ws?.send(JSON.stringify({ type: "mcp_tools_inspect" })),
+  onProjectChecks: () => openProjectChecks(),
   // The routing tiers a bot form shows are the coding chat's own list, so a switch in either place is one switch.
   onTiers: (off) => {
     disabledTiers = cleanDisabledTiers(off);
@@ -2340,13 +2446,37 @@ function applySyncedUiSettings(settings) {
 let isPcConsole = false;
 // The open Devices sheet's body, while it is open. The sheet asks the host again every two seconds.
 let devicesBody = null;
+let cachedDevices = [];
+let deviceRole = "admin";
+let allowedBotIds = null;
 const devicesSend = (obj) => ws?.send(JSON.stringify(obj));
+
+function preferredInviteHost() {
+  const rungs = savedRungs();
+  const tun = rungs.find((r) => typeof r?.ws === "string" && r.ws.startsWith("wss://"));
+  return tun?.ws || localStorage.getItem("iris.ws") || hostEl?.value || "ws://127.0.0.1:7842";
+}
+
+function devicesOpts() {
+  const publicWebUrl =
+    /^https:\/\//i.test(window.location?.origin || "") && !/localhost|127\.0\.0\.1/.test(window.location.hostname)
+      ? window.location.origin
+      : "";
+  return { bots: cachedBots, hostWs: preferredInviteHost(), publicWebUrl };
+}
 
 function openDevicesSheet() {
   const body = openSheet(devicesShellHtml());
   if (!body) return;
   devicesBody = body;
   body.querySelector("[data-dev-close]")?.addEventListener("click", () => closeSheet());
+  renderDevices(
+    body,
+    { devices: cachedDevices, code: null, pending: [], invites: [] },
+    devicesSend,
+    Date.now(),
+    { ...devicesOpts(), forceInviteRender: true },
+  );
   devicesSend({ type: "devices_list" });
   const timer = setInterval(() => {
     if (!body.isConnected) {
@@ -2360,6 +2490,10 @@ function openDevicesSheet() {
 
 function applyPaired(msg) {
   isPcConsole = msg.pcConsole === true;
+  deviceRole = typeof msg.deviceRole === "string" ? msg.deviceRole : "admin";
+  allowedBotIds = Array.isArray(msg.allowedBotIds) ? msg.allowedBotIds : null;
+  document.body?.classList.toggle("guest-mode", deviceRole === "bot_guest");
+  if (usageBar) usageBar.hidden = deviceRole === "bot_guest";
   if (msg.token) localStorage.setItem("iris.deviceToken", msg.token);
   // The host's current rungs (a tunnel URL changes when cloudflared restarts): remember them for the next walk.
   const fresh = pairedRungs(msg);
@@ -2392,6 +2526,13 @@ function applyPaired(msg) {
   ws?.send(JSON.stringify({ type: "repos" }));
   ws?.send(JSON.stringify({ type: "file_index" }));
   refreshBotsTabData();
+  if (deviceRole === "bot_guest") {
+    setMode("bots");
+    if (allowedBotIds?.[0]) botsTab.selectBot(allowedBotIds[0]);
+    ws?.send(JSON.stringify({ type: "kitchen_state_get" }));
+    applySnap(msg);
+    return;
+  }
   if (
     getMode().mode === "images" ||
     document.getElementById("imagesView")?.classList.contains("on") ||
@@ -2472,6 +2613,13 @@ function bindSocket(socket) {
       refreshChatUsagePill();
       applyPaired(msg);
       refreshBotsTabData();
+  if (deviceRole === "bot_guest") {
+    setMode("bots");
+    if (allowedBotIds?.[0]) botsTab.selectBot(allowedBotIds[0]);
+    ws?.send(JSON.stringify({ type: "kitchen_state_get" }));
+    applySnap(msg);
+    return;
+  }
       if (isCloudKeySyncEnabled(localStorage)) {
         ws?.send(JSON.stringify({ type: "cloud_keys_sync" }));
       }
@@ -2915,6 +3063,7 @@ showAppLockGate();
       showDiffReviewSheet(msg, {
         onRevert: (path) => ws?.send(JSON.stringify({ type: "diff_revert_file", path })),
         onCommit: (message) => ws?.send(JSON.stringify({ type: "diff_commit", message })),
+        onHunks: (id) => ws?.send(JSON.stringify({ type: "rewind_hunks", id })),
         onRewind: (id) => {
           ws?.send(JSON.stringify({ type: "rewind", id }));
           setStatusMsg("Rewinding to checkpoint…");
@@ -2924,6 +3073,15 @@ showAppLockGate();
           ws?.send(JSON.stringify({ type: "diff_hunks" }));
         },
       });
+    } else if (msg.type === "rewind_hunks_result") {
+      showRewindHunksSheet(msg, {
+        onRevert: ({ id, path, index, fingerprint }) =>
+          ws?.send(JSON.stringify({ type: "rewind_hunk_revert", id, path, index, fingerprint, confirm: true })),
+      });
+    } else if (msg.type === "rewind_hunk_revert_result") {
+      setStatusMsg(msg.message || (msg.ok ? "Hunk reverted." : "The hunk was not reverted."), !msg.ok);
+      // Re-list the hunks, so a reverted row disappears and the rest stay armed-free.
+      if (msg.ok && msg.checkpointId) ws?.send(JSON.stringify({ type: "rewind_hunks", id: msg.checkpointId }));
     } else if (msg.type === "diff_hunks") {
       showDiffDeck(msg.hunks, {
         onRevert: (path, id) => ws?.send(JSON.stringify({ type: "diff_revert_hunk", path, id })),
@@ -3768,6 +3926,11 @@ showAppLockGate();
       setStatusMsg(`Snoozed ${msg.count || 0} schedule(s) for 1h ✓`);
     } else if (msg.type === "schedule_muted") {
       setStatusMsg(`${msg.muted ? "Muted" : "Unmuted"} ${msg.count || 0} schedule(s) ✓`);
+    } else if (msg.type === "ci_finished") {
+      // The host sends this only while no snooze or mute holds it back (PK-1). Native Android shows its own line.
+      const copy = ciAlertCopy(msg);
+      setStatusMsg(copy.title);
+      notifyShade(copy.title, copy.body);
     } else if (msg.type === "schedule_dry_run_result" || msg.type === "schedule_resume_result") {
       setStatusMsg(msg.text || "Done", !msg.ok);
     } else if (msg.type === "first_run_probe_result") {
@@ -3788,41 +3951,150 @@ showAppLockGate();
       );
       body?.querySelector("#frdCloseBtn")?.addEventListener("click", () => closeSheet());
     } else if (msg.type === "devices") {
-      if (devicesBody?.isConnected) renderDevices(devicesBody, msg, devicesSend);
+      cachedDevices = Array.isArray(msg.devices) ? msg.devices : [];
+      if (devicesBody?.isConnected) renderDevices(devicesBody, msg, devicesSend, Date.now(), devicesOpts());
+    } else if (msg.type === "pair_invite_created") {
+      setActiveInvite(msg.invite, preferredInviteHost());
+      if (devicesBody?.isConnected) {
+        renderDevices(
+          devicesBody,
+          { devices: cachedDevices, code: null, pending: [], invites: msg.invites || [] },
+          devicesSend,
+          Date.now(),
+          { ...devicesOpts(), forceInviteRender: true },
+        );
+        devicesSend({ type: "devices_list" });
+      }
+    } else if (msg.type === "pair_invite_revoked") {
+      setActiveInvite(null);
+      if (devicesBody?.isConnected) devicesSend({ type: "devices_list" });
+    } else if (msg.type === "device_disconnected") {
+      setStatusMsg(msg.closed ? "Device disconnected ✓" : "Device was not connected.");
+      if (devicesBody?.isConnected) devicesSend({ type: "devices_list" });
+    } else if (msg.type === "kitchen_state") {
+      botsTab.setKitchenState?.(msg);
+    } else if (msg.type === "kitchen_price_ingest_result") {
+      botsTab.setKitchenNotice?.(`Parsed ${msg.addedCount || 0} price item(s) ✓`);
+    } else if (msg.type === "kitchen_barcode_result") {
+      botsTab.setKitchenNotice?.(msg.ok ? `Found: ${msg.name}${msg.brand ? ` (${msg.brand})` : ""}` : msg.error || "Not found.");
+      const pn = document.querySelector("#kpPantryName");
+      if (msg.ok && pn) pn.value = [msg.brand, msg.name].filter(Boolean).join(" ").slice(0, 80);
+    } else if (msg.type === "kitchen_recipe_import_result") {
+      botsTab.setKitchenNotice?.(msg.ok ? "Recipe imported to Cookbook ✓" : msg.error || "Import failed.");
+    } else if (msg.type === "kitchen_ha_sync_result") {
+      botsTab.setKitchenNotice?.(msg.ok ? `Sent ${msg.pushed}/${msg.total} items to Home Assistant ✓` : msg.error || "HA sync failed.");
+    } else if (msg.type === "kitchen_timer_alert") {
+      const label = `${msg.title || "Kitchen Timer"}: ${msg.stepText || "Time's up!"}`;
+      setStatusMsg(`⏰ ${label}`);
+      if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+        try {
+          new Notification("⏰ Kitchen Timer", { body: label });
+        } catch {
+          /* ignore */
+        }
+      }
     } else if (msg.type === "device_removed" || msg.type === "pair_decided" || msg.type === "pair_code") {
       // A change on the host: ask again so the open sheet shows it.
       if (devicesBody?.isConnected) devicesSend({ type: "devices_list" });
     } else if (msg.type === "device_scopes_result") {
       const scopes = Array.isArray(msg.scopes) ? msg.scopes : [];
+      const roles = ["bot_guest", "viewer", "approver", "executor", "admin"];
+      const defaultBotId = cachedBots.find((b) => /chef/i.test(String(b?.name || "")))?.id || cachedBots[0]?.id || "";
+      const botNameOf = (id) => cachedBots.find((b) => b.id === id)?.name || id;
+      const botOptions = (selId = defaultBotId) =>
+        cachedBots.length
+          ? cachedBots
+              .map((b) => `<option value="${esc(b.id)}"${b.id === selId ? " selected" : ""}>${esc(b.name)}</option>`)
+              .join("")
+          : `<option value="">No bots yet</option>`;
+      const sendScope = (deviceId, role, label, botId) => {
+        const payload = { type: "device_scope_set", deviceId, role, label };
+        if (role === "bot_guest" && botId) payload.allowedBotIds = [botId];
+        ws?.send(JSON.stringify(payload));
+      };
       const rows = scopes
-        .map(
-          (d) =>
-            `<div style="border:1px solid var(--border,#334);border-radius:8px;padding:8px;margin:6px 0;display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap">` +
-            `<span><b>${esc(d.label || d.deviceId)}</b> <small>[${esc(d.role)}]</small></span>` +
-            `<select class="uxInput" data-ds-role="${esc(d.deviceId)}" data-ds-lbl="${esc(d.label || d.deviceId)}">` +
-            ["viewer", "approver", "executor", "admin"].map((r) => `<option value="${r}"${d.role === r ? " selected" : ""}>${r}</option>`).join("") +
-            `</select></div>`,
-        )
+        .map((d) => {
+          const isGuest = d.role === "bot_guest";
+          const curBot = Array.isArray(d.allowedBotIds) ? d.allowedBotIds[0] || defaultBotId : defaultBotId;
+          const badge = isGuest && d.allowedBotIds?.length ? `bot_guest · ${d.allowedBotIds.map(botNameOf).join(", ")}` : d.role;
+          return (
+            `<div class="dsRow">` +
+            `<div class="dsMeta"><b>${esc(d.label || d.deviceId)}</b> <small class="hint">[${esc(badge)}]</small></div>` +
+            `<div class="dsControls">` +
+            `<select class="uxInput dsSel" data-ds-role="${esc(d.deviceId)}" data-ds-lbl="${esc(d.label || d.deviceId)}">` +
+            roles.map((r) => `<option value="${r}"${d.role === r ? " selected" : ""}>${r}</option>`).join("") +
+            `</select>` +
+            `<select class="uxInput dsSel" data-ds-bot="${esc(d.deviceId)}"${isGuest ? "" : " hidden"}>${botOptions(curBot)}</select>` +
+            `<button type="button" class="uxInlineBtn dsRevoke" data-ds-revoke="${esc(d.deviceId)}">Revoke</button>` +
+            `</div></div>`
+          );
+        })
         .join("");
+      const pairedOpts = cachedDevices
+        .map((d) => `<option value="${esc(d.id)}">${esc(d.label || d.id)}</option>`)
+        .join("");
+      const pairedChips = cachedDevices.length
+        ? `<div class="dsQuick">${cachedDevices
+            .map(
+              (d) =>
+                `<button type="button" class="uxInlineBtn" data-ds-pick="${esc(d.id)}" data-ds-pick-lbl="${esc(d.label || d.id)}">${esc(d.label || d.id)}</button>`,
+            )
+            .join("")}</div>`
+        : "";
       const body = openSheet(
         `<h3>🔐 Device Scopes</h3>` +
-          `<div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0">` +
-          `<input id="dsIdIn" class="uxInput" placeholder="Device ID" style="flex:1;min-width:120px">` +
-          `<select id="dsRoleIn" class="uxInput"><option>viewer</option><option>approver</option><option>executor</option><option selected>admin</option></select>` +
-          `<button type="button" class="opt" id="dsAddBtn">Set</button></div>` +
+          `<p class="hint">Use <b>bot_guest</b> to share a single bot (like Chef Bot) with no access to code, settings, or other bots. Pick a paired device below or check <b>Devices</b> for its ID. Tap <b>Revoke</b> to cut access instantly.</p>` +
+          (pairedChips ? `<div class="hint">Paired devices (tap to select):</div>${pairedChips}` : "") +
+          `<div class="dsAdd">` +
+          `<input id="dsIdIn" list="dsDevOpts" class="uxInput" placeholder="Device ID (or pick above)">` +
+          `<datalist id="dsDevOpts">${pairedOpts}</datalist>` +
+          `<select id="dsRoleIn" class="uxInput">${roles.map((r) => `<option value="${r}"${r === "bot_guest" ? " selected" : ""}>${r}</option>`).join("")}</select>` +
+          `<select id="dsBotIn" class="uxInput">${botOptions(defaultBotId)}</select>` +
+          `<button type="button" class="uxPrimaryBtn" id="dsAddBtn">Set</button></div>` +
           `<div>${rows || `<p class="hint">No explicit device scopes configured (existing devices default to admin).</p>`}</div>` +
           `<button type="button" class="opt" id="dsCloseBtn" style="margin-top:8px">Close</button>`,
       );
+      body?.querySelectorAll("[data-ds-pick]").forEach((btn) =>
+        btn.addEventListener("click", () => {
+          const idIn = body.querySelector("#dsIdIn");
+          if (idIn) idIn.value = btn.dataset.dsPick || "";
+        }),
+      );
+      const roleIn = body?.querySelector("#dsRoleIn");
+      const botIn = body?.querySelector("#dsBotIn");
+      roleIn?.addEventListener("change", () => {
+        if (botIn) botIn.hidden = roleIn.value !== "bot_guest";
+      });
       body?.querySelector("#dsCloseBtn")?.addEventListener("click", () => closeSheet());
       body?.querySelector("#dsAddBtn")?.addEventListener("click", () => {
         const deviceId = body.querySelector("#dsIdIn")?.value?.trim();
-        const role = body.querySelector("#dsRoleIn")?.value || "viewer";
-        if (deviceId) ws?.send(JSON.stringify({ type: "device_scope_set", deviceId, role, label: deviceId }));
+        const role = roleIn?.value || "bot_guest";
+        const botId = botIn?.value || defaultBotId;
+        if (deviceId) sendScope(deviceId, role, deviceId, botId);
       });
       body?.querySelectorAll("[data-ds-role]").forEach((sel) =>
-        sel.addEventListener("change", () =>
-          ws?.send(JSON.stringify({ type: "device_scope_set", deviceId: sel.dataset.dsRole, role: sel.value, label: sel.dataset.dsLbl })),
-        ),
+        sel.addEventListener("change", () => {
+          const id = sel.dataset.dsRole;
+          const bSel = body.querySelector(`[data-ds-bot="${id}"]`);
+          if (bSel) bSel.hidden = sel.value !== "bot_guest";
+          sendScope(id, sel.value, sel.dataset.dsLbl, bSel?.value || defaultBotId);
+        }),
+      );
+      body?.querySelectorAll("[data-ds-bot]").forEach((bSel) =>
+        bSel.addEventListener("change", () => {
+          const id = bSel.dataset.dsBot;
+          const rSel = body.querySelector(`[data-ds-role="${id}"]`);
+          if (rSel?.value === "bot_guest") sendScope(id, "bot_guest", rSel.dataset.dsLbl, bSel.value);
+        }),
+      );
+      body?.querySelectorAll("[data-ds-revoke]").forEach((btn) =>
+        btn.addEventListener("click", () => {
+          const id = btn.dataset.dsRevoke;
+          if (!id) return;
+          ws?.send(JSON.stringify({ type: "device_remove", id }));
+          btn.closest(".dsRow")?.remove();
+          setStatusMsg("Device access revoked ✓");
+        }),
       );
     } else if (msg.type === "backup_exported") {
       const a = msg.archive;
@@ -4052,6 +4324,7 @@ showAppLockGate();
           `<input id="mcpOAuthCode" placeholder="Authorization code (after authorize)" />` +
           `<div style="display:flex;gap:6px"><button type="button" class="opt" id="mcpOAuthStart">1. Authorize</button><button type="button" class="opt" id="mcpOAuthEx">2. Exchange Token</button></div>` +
           `</div>` +
+          `<div id="tcBox">${trackerCredentialsHtml(null)}</div>` +
           `<button type="button" class="opt" id="mcpClose" style="margin-top:8px">Close</button>`,
       );
       let lastVerifier = "";
@@ -4068,6 +4341,45 @@ showAppLockGate();
         ws?.send(JSON.stringify({ type: "connector_auth_exchange", id, code, codeVerifier: lastVerifier || "pkce", clientId, redirectUri: "http://127.0.0.1:7842/oauth/cb" }));
       });
       body?.querySelector("#mcpClose")?.addEventListener("click", () => closeSheet());
+      // FU-03: one delegated listener, so the form can be repainted after each reply without losing the buttons.
+      body?.addEventListener("click", (ev) => {
+        const saveBtn = ev.target?.closest?.("[data-tc-save]");
+        const clearBtn = ev.target?.closest?.("[data-tc-clear]");
+        const source = saveBtn?.dataset?.tcSave || clearBtn?.dataset?.tcClear;
+        if (!source) return;
+        const scope = body.querySelector(`[data-tc-source="${source}"]`);
+        const msg = trackerCredentialsMessage(source, (name) => scope?.querySelector(`[data-tc-field="${name}"]`)?.value ?? "", {
+          clear: Boolean(clearBtn),
+        });
+        if (msg) ws?.send(JSON.stringify(msg));
+      });
+      ws?.send(JSON.stringify({ type: "tracker_credentials_status" }));
+    } else if (msg.type === "tracker_credentials_status_result" || msg.type === "tracker_credentials_save_result") {
+      // FU-03: repaint the form from the host's status. A secret is never sent back, so none is shown.
+      const box = document.getElementById("tcBox");
+      if (box) box.innerHTML = trackerCredentialsHtml(msg.status ?? msg);
+      if (msg.type === "tracker_credentials_save_result") setStatusMsg(trackerSaveResultText(msg), !msg.ok);
+    } else if (msg.type === "spec_list_result") {
+      setProjectCheckSection("pcSpecs", specListHtml(msg.slugs));
+    } else if (msg.type === "spec_result") {
+      if (msg.spec) {
+        setProjectCheckSection("pcSpec", specDetailHtml(msg.spec, msg.next));
+        ws?.send(JSON.stringify(specListMsg()));
+      } else setStatusMsg(msg.error || "That spec could not be read.", true);
+    } else if (msg.type === "bugbot_review_result") {
+      setProjectCheckSection("pcReview", bugbotHtml(msg));
+    } else if (msg.type === "bugbot_fix_result") {
+      setStatusMsg(msg.text || (msg.ok ? "Fix started." : "The fix did not run."), !msg.ok);
+    } else if (msg.type === "security_scan_result") {
+      setProjectCheckSection("pcSecurity", securityHtml(msg));
+    } else if (msg.type === "security_scan_post_result") {
+      setStatusMsg(msg.ok ? "Posted to the pull request." : msg.error || "The comment was not posted.", !msg.ok);
+    } else if (msg.type === "deploy_watch_result") {
+      if (!msg.ok) setStatusMsg(msg.error || "Deploy watches did not load.", true);
+      else if (Array.isArray(msg.watches)) setProjectCheckSection("pcDeploy", deployWatchHtml(msg.watches));
+      else ws?.send(JSON.stringify(deployWatchListMsg()));
+    } else if (msg.type === "meeting_consent_result") {
+      setProjectCheckSection("pcConsentStatus", consentStatusHtml(msg));
     } else if (msg.type === "connector_auth_done") {
       setStatusMsg(msg.ok ? `OAuth connected: ${msg.connectorId} ✓` : msg.error || "OAuth failed", !msg.ok);
     } else if (msg.type === "inflight_runs_result") {
@@ -4352,6 +4664,19 @@ showAppLockGate();
         ws.send(JSON.stringify({ type: "question", id: msg.id, ...part }));
         if (part.part === "submit" || part.part === "skip") renderQuestions(qnBar, null);
       });
+    } else if (msg.type === "error" && msg.reason === "pc_only") {
+      const msgText =
+        "Device management needs the PC console (127.0.0.1) or a device explicitly granted admin scope.";
+      setStatusMsg(msgText, true);
+      if (devicesBody?.isConnected) {
+        renderDevices(
+          devicesBody,
+          { devices: [], code: null, pending: [], invites: [], notice: msgText },
+          devicesSend,
+          Date.now(),
+          devicesOpts(),
+        );
+      }
     } else if (msg.type === "error" && msg.reason === "remote_access_unavailable") {
       // The host has no remote-access switch: say so in the row, and stop waiting for an answer.
       clearTimeout(remoteReplyTimer);
@@ -4894,8 +5219,8 @@ async function openSettings() {
     onAuditExport: () => ws?.send(JSON.stringify({ type: "audit_export", format: "csv" })),
     onThemePresets: openThemePresetsSheet,
     onFirstRunDoctor: () => ws?.send(JSON.stringify({ type: "first_run_probe" })),
-    onDeviceScopes: () => ws?.send(JSON.stringify({ type: "device_scopes_list" })),
-    onDevices: isPcConsole ? openDevicesSheet : undefined,
+    onDeviceScopes: isPcConsole || deviceRole === "admin" ? openDevicesSheet : undefined,
+    onDevices: isPcConsole || deviceRole === "admin" ? openDevicesSheet : undefined,
     onBackupRestore: openBackupRestoreSheet,
     onOfflineCache: openOfflineCacheSheet,
     onPushAlerts: () => ws?.send(JSON.stringify({ type: "push_subs_list" })),
@@ -5133,9 +5458,9 @@ function notifyShade(title, body) {
 let lastPairFailed = "";
 const FINAL_PAIR_REASONS = new Set(["pair_denied", "pair_timeout", "code_used", "code_expired", "code_replaced"]);
 
-async function tryPair(code, wsUrl, { silent = false, token = "", forceCode = false, timeoutMs = 8000 } = {}) {
-  const savedToken = forceCode ? "" : token || localStorage.getItem("iris.deviceToken") || "";
-  if (!savedToken && !/^\d{6}$/.test(code)) {
+async function tryPair(code, wsUrl, { silent = false, token = "", invite = "", forceCode = false, timeoutMs = 8000 } = {}) {
+  const savedToken = forceCode || invite ? "" : token || localStorage.getItem("iris.deviceToken") || "";
+  if (!savedToken && !invite && !/^\d{6}$/.test(code)) {
     if (!silent) setStatusMsg("Enter the 6-digit code from the host.", true);
     return false;
   }
@@ -5146,7 +5471,7 @@ async function tryPair(code, wsUrl, { silent = false, token = "", forceCode = fa
   if (code) localStorage.setItem("iris.pairCode", code);
   if (!silent) setStatusMsg("Connecting…");
   try {
-    let opened = await openPaired(wsUrl, code, savedToken, timeoutMs);
+    let opened = await openPaired(wsUrl, code, savedToken, timeoutMs, invite);
     // Once paired, always paired unless the user explicitly clicks Disconnect.
     // On proof_mismatch with a live 6-digit code, try the code handshake without erasing the saved token.
     if (!opened.socket && opened.failed === "proof_mismatch" && savedToken && /^\d{6}$/.test(code)) {
@@ -5222,11 +5547,16 @@ function pairLabel() {
 }
 
 /** Connects, then runs the pairing handshake: a proof when there is a token, else the six-digit code. */
-function openPaired(wsUrl, code, token, timeoutMs) {
+function openPaired(wsUrl, code, token, timeoutMs, invite = "") {
   const socket = new WebSocket(wsUrl);
   socket.binaryType = "arraybuffer";
   // Attach pairOver synchronously before "open" so an immediate host challenge frame can never be missed.
-  const pairing = pairOver(socket, token ? { token } : { code, label: pairLabel() }, timeoutMs, {
+  const creds = invite
+    ? { invite, label: pairLabel() }
+    : token
+      ? { token }
+      : { code, label: pairLabel() };
+  const pairing = pairOver(socket, creds, timeoutMs, {
     onPending: () => setStatusMsg("Waiting for approval on your computer…"),
   });
   return new Promise((resolve, reject) => {
@@ -5283,10 +5613,17 @@ async function walkRungs(rungs, code, token) {
   localStorage.setItem("iris.rungs", JSON.stringify(rungs));
   lastPairFailed = "";
   // The rung that worked last time is tried first; the rest follow in their usual order (LAN, then the tunnels).
-  const order = walkFromLastGood(
-    isDesktop() ? rungs : rungOrder(rungs, { loopback: false }),
-    localStorage.getItem("iris.ws") || "",
-  );
+  // A PC desktop app OR a browser visiting 127.0.0.1/localhost IS the PC console: keep loopback first so it never
+  // downgrades to the LAN IP and loses Devices & Access rights.
+  const isLocalPcBrowser =
+    isDesktop() ||
+    (!isNativeApp() && /^(127\.0\.0\.1|localhost|\[::1\])$/.test(window.location?.hostname || ""));
+  const order = isLocalPcBrowser
+    ? walkFromLastGood(rungs, "ws://127.0.0.1:7842")
+    : walkFromLastGood(
+        rungOrder(rungs, { loopback: false }),
+        localStorage.getItem("iris.ws") || "",
+      );
   for (const rung of order) {
     if (!rung?.ws) continue;
     if (FINAL_PAIR_REASONS.has(lastPairFailed)) break;
@@ -5365,6 +5702,24 @@ async function tryGistAddress(code, token) {
   if (savedToken) setGateOpen(false);
   let code = (localStorage.getItem("iris.pairCode") || codeEl?.value || "").trim();
   let wsUrl = (localStorage.getItem("iris.ws") || hostEl?.value || "ws://127.0.0.1:7842").trim();
+  // Support opening a scoped guest invite link directly (`?host=...&invite=...`).
+  try {
+    const qp = new URLSearchParams(window.location.search || "");
+    const urlInvite = qp.get("invite") || "";
+    const urlHost = qp.get("host") || "";
+    if (urlInvite) {
+      const targetWs = urlHost && urlHost.startsWith("ws") ? urlHost : wsUrl;
+      if (hostEl) hostEl.value = targetWs;
+      setStatusMsg("Pairing via invite link…");
+      const ok = await tryPair("", targetWs, { invite: urlInvite, forceCode: true });
+      if (ok) {
+        window.history?.replaceState?.({}, "", window.location.pathname);
+        return;
+      }
+    }
+  } catch {
+    /* ignore malformed query */
+  }
   try {
     // The Android bundle ships a pair-code.json from build time with a stale tunnel: never read it as live.
     const res = isNativeApp()
@@ -6030,10 +6385,15 @@ function openQrPairSheet() {
   const vid = body?.querySelector("#qrVideo");
   const st = body?.querySelector("#qrStatus");
   void startQrScanner(vid, {
-    onDetected: ({ host, code }) => {
+    onDetected: ({ host, code, invite }) => {
       if (hostEl && host) hostEl.value = host;
       if (codeEl && code) codeEl.value = code;
       closeSheet();
+      if (invite) {
+        setStatusMsg("QR invite scanned ✓ Connecting…");
+        void tryPair("", host || hostEl?.value || "ws://127.0.0.1:7842", { invite, forceCode: true });
+        return;
+      }
       setStatusMsg("QR paired ✓ Connecting…");
       connect?.();
     },

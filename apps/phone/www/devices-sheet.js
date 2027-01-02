@@ -1,37 +1,61 @@
 /**
- * The PC's Devices sheet: the live pairing code, the phones waiting for Allow, and each paired device with Remove.
- * Every line is built with textContent, so a label that a phone sent can never run as markup.
+ * Unified Device Management & Access sheet (CB-01):
+ * - Share any bot via a single-use tunnel-safe QR invite (no manual Device ID needed!).
+ * - Manage every paired device — including your own ("This device") and guest devices:
+ *   view ID + Copy ID, change role/bot scope, Disconnect live connection, or Remove/Revoke permanently.
+ * Every device label is written via textContent so untrusted phone names can never run as markup.
  */
 import { formatCountdown, timeAgo } from "./devices-model.js";
+import { qrSvg } from "./qr-svg.js";
 
-/** How long a first tap on Remove stays armed, so a second tap removes the device. */
 const CONFIRM_MS = 5000;
-
-/** The device whose Remove is armed, kept across the two-second refreshes that rebuild the list. */
 let armedRemove = null;
+let latestInvite = null;
+let inviteHostHint = "";
 
-/** The sheet's frame. boot.js opens it, then renderDevices fills its three areas on each refresh. */
+const ROLES = ["bot_guest", "viewer", "approver", "executor", "admin"];
+
+/** The sheet's frame. boot.js opens it, then renderDevices updates each area on every refresh. */
 export function devicesShellHtml() {
   return (
-    `<h3>🖥️ Devices</h3>` +
-    `<section data-dev-code style="margin:6px 0"></section>` +
+    `<h3>🖥️ Devices &amp; Access</h3>` +
+    `<h4 class="uxGroupHead">Share a bot via QR invite</h4>` +
+    `<section data-dev-invite class="dmCard"></section>` +
+    `<h4 class="uxGroupHead">LAN pairing code</h4>` +
+    `<section data-dev-code class="dmCard"></section>` +
     `<h4 class="uxGroupHead">Waiting for approval</h4>` +
     `<section data-dev-pending></section>` +
-    `<h4 class="uxGroupHead">Paired devices</h4>` +
+    `<h4 class="uxGroupHead">Paired &amp; connected devices</h4>` +
     `<section data-dev-list></section>` +
     `<button type="button" class="opt" data-dev-close style="margin-top:8px">Close</button>`
   );
 }
 
+export function setActiveInvite(invite, hostWs = "") {
+  latestInvite = invite || null;
+  if (hostWs) inviteHostHint = hostWs;
+}
+
 /**
- * Fills the sheet from one devices message. send(obj) sends a request to the host.
- * Each refresh rebuilds the three areas, so a button that was tapped is replaced by its next state on the next refresh.
+ * Fill the sheet from one `devices` message.
+ * `opts` may pass `{ bots, hostWs, publicWebUrl, onScopeSet }`.
  */
-export function renderDevices(body, msg, send, now = Date.now()) {
+export function renderDevices(body, msg, send, now = Date.now(), opts = {}) {
+  const inviteBox = body.querySelector("[data-dev-invite]");
   const code = body.querySelector("[data-dev-code]");
   const pending = body.querySelector("[data-dev-pending]");
   const list = body.querySelector("[data-dev-list]");
   if (!code || !pending || !list) return;
+
+  const bots = Array.isArray(opts.bots) ? opts.bots : [];
+  const hostWs = opts.hostWs || inviteHostHint || "";
+  if (inviteBox) {
+    const focused = document.activeElement;
+    const editingInvite = Boolean(focused && inviteBox.contains(focused) && /^(INPUT|SELECT)$/.test(focused.tagName));
+    if (!editingInvite || opts.forceInviteRender) {
+      renderInviteBox(inviteBox, msg.invites || [], bots, hostWs, opts.publicWebUrl || "", now, send);
+    }
+  }
   code.replaceChildren(codeBlock(msg.code, now, send));
   const waiting = Array.isArray(msg.pending) ? msg.pending : [];
   pending.replaceChildren(
@@ -40,11 +64,26 @@ export function renderDevices(body, msg, send, now = Date.now()) {
       : [el("p", "No phone is waiting.", { class: "hint" })]),
   );
   const devices = Array.isArray(msg.devices) ? msg.devices : [];
-  list.replaceChildren(
-    ...(devices.length
-      ? devices.map((d) => deviceRow(d, now, send))
-      : [el("p", "No phone is paired yet.", { class: "hint" })]),
-  );
+  if (msg.notice) {
+    list.replaceChildren(el("p", msg.notice, { class: "uxNotice" }));
+    return;
+  }
+  const active = devices.filter((d) => d.live || d.isCurrent);
+  const offline = devices.filter((d) => !d.live && !d.isCurrent);
+  const nodes = [];
+  if (active.length) {
+    for (const d of active) nodes.push(deviceRow(d, now, send, bots));
+  }
+  if (offline.length) {
+    const prevOpen = Boolean(list.querySelector("details.dmOffline")?.open);
+    const det = el("details", null, { class: "dmOffline" });
+    if (prevOpen || !active.length) det.open = true;
+    const totalOff = msg.totalDevices ? Math.max(offline.length, msg.totalDevices - active.length) : offline.length;
+    det.append(el("summary", `Offline devices (${totalOff}${totalOff > offline.length ? `, showing ${offline.length} newest` : ""})`));
+    for (const d of offline) det.append(deviceRow(d, now, send, bots));
+    nodes.push(det);
+  }
+  list.replaceChildren(...(nodes.length ? nodes : [el("p", "No phone is paired yet.", { class: "hint" })]));
 }
 
 function el(tag, text, attrs = {}) {
@@ -54,15 +93,146 @@ function el(tag, text, attrs = {}) {
   return node;
 }
 
-function button(text, onClick) {
-  const node = el("button", text, { type: "button", class: "opt" });
+function button(text, onClick, cls = "opt") {
+  const node = el("button", text, { type: "button", class: cls });
   node.addEventListener("click", onClick);
   return node;
 }
 
-/** "482913" is shown as "482 913", so it is read out in two halves. */
 function spaced(value) {
   return value.length === 6 ? `${value.slice(0, 3)} ${value.slice(3)}` : value;
+}
+
+function defaultChefBotId(bots) {
+  return bots.find((b) => /chef/i.test(String(b?.name || "")))?.id || bots[0]?.id || "";
+}
+
+function buildPairLink(hostWs, token, publicWebUrl) {
+  const q = new URLSearchParams();
+  if (hostWs) q.set("host", hostWs);
+  q.set("invite", token);
+  if (publicWebUrl && /^https:\/\//i.test(publicWebUrl)) {
+    const base = publicWebUrl.replace(/\/+$/, "");
+    return `${base}/?${q.toString()}`;
+  }
+  return `iris://pair?${q.toString()}`;
+}
+
+function renderInviteBox(box, activeInvites, bots, hostWs, publicWebUrl, now, send) {
+  const prevLabel = box.querySelector("#dmInvLabel")?.value || "";
+  const prevRole = box.querySelector("#dmInvRole")?.value || "bot_guest";
+  const prevBot = box.querySelector("#dmInvBot")?.value || defaultChefBotId(bots);
+  const wrap = document.createElement("div");
+  wrap.append(
+    el(
+      "p",
+      "Generates a single-use, 15-minute invite QR code (works over Wi-Fi or Cloudflare tunnel) pre-bound to one bot — no Device ID typing needed.",
+      { class: "hint" },
+    ),
+  );
+  const controls = el("div", null, { class: "dsControls" });
+  const labelIn = el("input", null, {
+    id: "dmInvLabel",
+    class: "uxInput dsSel",
+    placeholder: "Label (e.g. Girlfriend's Phone)",
+    value: prevLabel,
+  });
+  const roleSel = el("select", null, { id: "dmInvRole", class: "uxInput dsSel" });
+  for (const r of ROLES) {
+    const opt = el("option", r, { value: r });
+    if (r === prevRole) opt.selected = true;
+    roleSel.append(opt);
+  }
+  const botSel = el("select", null, { id: "dmInvBot", class: "uxInput dsSel" });
+  if (bots.length) {
+    for (const b of bots) {
+      const opt = el("option", b.name, { value: b.id });
+      if (b.id === prevBot) opt.selected = true;
+      botSel.append(opt);
+    }
+  } else {
+    botSel.append(el("option", "No bots yet", { value: "" }));
+  }
+  botSel.hidden = prevRole !== "bot_guest";
+  roleSel.addEventListener("change", () => {
+    botSel.hidden = roleSel.value !== "bot_guest";
+  });
+  const genBtn = button(
+    "Generate QR Invite",
+    () => {
+      const role = roleSel.value || "bot_guest";
+      const label = labelIn.value.trim() || "Guest Phone";
+      const payload = { type: "pair_invite_create", role, label };
+      if (role === "bot_guest" && botSel.value) payload.allowedBotIds = [botSel.value];
+      send(payload);
+    },
+    "uxPrimaryBtn",
+  );
+  controls.append(labelIn, roleSel, botSel);
+  wrap.append(controls, genBtn);
+
+  const live = latestInvite && latestInvite.expiresAt > now ? latestInvite : null;
+  if (live) {
+    const link = buildPairLink(hostWs, live.token, publicWebUrl);
+    const qrWrap = el("div", null, { class: "dmQrBox" });
+    const svgBox = document.createElement("div");
+    svgBox.innerHTML = qrSvg(link, { sizePx: 196, label: `Pairing QR for ${live.label || live.role}` });
+    qrWrap.append(svgBox);
+    const meta =
+      live.role === "bot_guest" && live.allowedBotIds?.length
+        ? `${live.label || "Guest"} · bot_guest (${live.allowedBotIds.map((id) => bots.find((b) => b.id === id)?.name || id).join(", ")})`
+        : `${live.label || "Device"} · ${live.role}`;
+    qrWrap.append(
+      el("b", meta),
+      el("div", `Single-use · expires in ${formatCountdown(live.expiresAt - now)}`, { class: "hint" }),
+      el("div", link, { class: "dmLink" }),
+    );
+    const qrBtns = el("div", null, { class: "dsControls" });
+    const copyBtn = button("Copy Link", () => {
+      void navigator.clipboard?.writeText(link).catch(() => {});
+      copyBtn.textContent = "Copied ✓";
+      setTimeout(() => {
+        copyBtn.textContent = "Copy Link";
+      }, 1500);
+    });
+    const revBtn = button(
+      "Revoke Invite",
+      () => {
+        latestInvite = null;
+        send({ type: "pair_invite_revoke", id: live.id });
+      },
+      "uxInlineBtn dsRevoke",
+    );
+    qrBtns.append(copyBtn, revBtn);
+    qrWrap.append(qrBtns);
+    wrap.append(qrWrap);
+  }
+
+  const others = (Array.isArray(activeInvites) ? activeInvites : []).filter(
+    (inv) => !live || inv.id !== live.id,
+  );
+  if (others.length) {
+    const listWrap = el("div", null, { class: "dmInvList" });
+    listWrap.append(el("div", `Active unused invites (${others.length}):`, { class: "hint" }));
+    for (const inv of others) {
+      const r = el("div", null, { class: "dmInvRow" });
+      r.append(
+        el(
+          "span",
+          `${inv.label || "Guest"} · ${inv.role} (${formatCountdown(inv.expiresAt - now)} left)`,
+          { class: "hint" },
+        ),
+        button("Show QR", () => {
+          latestInvite = inv;
+          renderInviteBox(box, activeInvites, bots, hostWs, publicWebUrl, Date.now(), send);
+        }),
+        button("Revoke", () => send({ type: "pair_invite_revoke", id: inv.id })),
+      );
+      listWrap.append(r);
+    }
+    wrap.append(listWrap);
+  }
+  box.replaceChildren(wrap);
 }
 
 function codeBlock(code, now, send) {
@@ -72,7 +242,9 @@ function codeBlock(code, now, send) {
       el("div", spaced(String(code.value)), {
         style: "font-size:2rem;letter-spacing:.15em;font-family:monospace;font-weight:700",
       }),
-      el("div", `New phones use this code. It expires in ${formatCountdown(code.expiresAt - now)}.`, { class: "hint" }),
+      el("div", `Same Wi-Fi / LAN only. Expires in ${formatCountdown(code.expiresAt - now)}.`, {
+        class: "hint",
+      }),
     );
   } else {
     box.append(el("p", "No code yet. Tap New code.", { class: "hint" }));
@@ -100,14 +272,38 @@ function pendingRow(p, now, send) {
   return row;
 }
 
-function deviceRow(d, now, send) {
+function deviceRow(d, now, send, bots) {
   const row = el("div", null, { style: ROW_STYLE });
-  const notes = [d.live ? "connected now" : "", d.mediaKey ? "picture key" : ""].filter(Boolean).join(" · ");
-  row.append(
-    el("b", d.label || "Device"),
-    el("div", `Paired ${timeAgo(d.pairedAt, now)} · last seen ${timeAgo(d.lastSeenAt, now)}`, { class: "hint" }),
+  const role = d.role || "admin";
+  const botNames = (d.allowedBotIds || []).map((id) => bots.find((b) => b.id === id)?.name || id);
+  const roleBadge =
+    role === "bot_guest" && botNames.length ? `bot_guest · ${botNames.join(", ")}` : role;
+  const header = el("div", null, { class: "dsMeta" });
+  const titleParts = [d.label || "Device", d.isCurrent ? " (This device)" : ""].join("");
+  header.append(
+    el("b", `${d.live ? "🟢 " : "⚪ "}${titleParts}`),
+    el("small", `[${roleBadge}]`, { class: "hint" }),
   );
+  row.append(
+    header,
+    el("div", `Paired ${timeAgo(d.pairedAt, now)} · last seen ${timeAgo(d.lastSeenAt, now)}`, {
+      class: "hint",
+    }),
+  );
+  if (d.id) {
+    row.append(
+      el("div", `ID: ${d.id}`, { class: "hint", style: "font-family:monospace;user-select:all" }),
+    );
+  }
+  const notes = [d.live ? "connected now" : "offline", d.mediaKey ? "picture key" : ""]
+    .filter(Boolean)
+    .join(" · ");
   if (notes) row.append(el("div", notes, { class: "hint" }));
+
+  // Keep Remove as the first button inside the row so existing confirmation behavior stays primary.
+  const actions = el("div", null, {
+    style: "display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;align-items:center",
+  });
   const armed = armedRemove?.id === d.id && Date.now() - armedRemove.at < CONFIRM_MS;
   const remove = button(armed ? "Tap again to remove" : "Remove", () => {
     if (armedRemove?.id === d.id && Date.now() - armedRemove.at < CONFIRM_MS) {
@@ -120,6 +316,60 @@ function deviceRow(d, now, send) {
     armedRemove = { id: d.id, at: Date.now() };
     remove.textContent = "Tap again to remove";
   });
-  row.append(remove);
+  actions.append(remove);
+  if (d.live && d.id) {
+    const discBtn = button("Disconnect", () => {
+      discBtn.disabled = true;
+      discBtn.textContent = "Disconnecting…";
+      send({ type: "device_disconnect", id: d.id });
+    });
+    actions.append(discBtn);
+  }
+  if (d.id) {
+    const copyBtn = button("Copy ID", () => {
+      void navigator.clipboard?.writeText(String(d.id)).catch(() => {});
+      copyBtn.textContent = "Copied";
+      setTimeout(() => {
+        copyBtn.textContent = "Copy ID";
+      }, 1500);
+    });
+    actions.append(copyBtn);
+  }
+  row.append(actions);
+
+  // Inline role & bot scope picker on each device row.
+  if (d.id) {
+    const scopeRow = el("div", null, { class: "dsControls", style: "margin-top:6px" });
+    const roleSel = el("select", null, { class: "uxInput dsSel", "aria-label": `Role for ${d.label || d.id}` });
+    for (const r of ROLES) {
+      const opt = el("option", r, { value: r });
+      if (r === role) opt.selected = true;
+      roleSel.append(opt);
+    }
+    const botSel = el("select", null, { class: "uxInput dsSel", "aria-label": `Allowed bot for ${d.label || d.id}` });
+    const curBot = d.allowedBotIds?.[0] || defaultChefBotId(bots);
+    for (const b of bots) {
+      const opt = el("option", b.name, { value: b.id });
+      if (b.id === curBot) opt.selected = true;
+      botSel.append(opt);
+    }
+    botSel.hidden = role !== "bot_guest";
+    const sendScope = () => {
+      const nextRole = roleSel.value;
+      botSel.hidden = nextRole !== "bot_guest";
+      const payload = {
+        type: "device_scope_set",
+        deviceId: d.id,
+        role: nextRole,
+        label: d.label || d.id,
+      };
+      if (nextRole === "bot_guest" && botSel.value) payload.allowedBotIds = [botSel.value];
+      send(payload);
+    };
+    roleSel.addEventListener("change", sendScope);
+    botSel.addEventListener("change", sendScope);
+    scopeRow.append(roleSel, botSel);
+    row.append(scopeRow);
+  }
   return row;
 }

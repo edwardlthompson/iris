@@ -69,6 +69,11 @@ export function openText(key, sealed) {
  */
 export function pairReply(challenge, creds) {
   if (creds.token) return { type: "pair", proof: proofFor(creds.token, challenge.nonce) };
+  if (creds.invite) {
+    return creds.label
+      ? { type: "pair", invite: creds.invite, label: creds.label }
+      : { type: "pair", invite: creds.invite };
+  }
   // The label names this phone on the PC's Devices page. It is sent only with a code, the first pairing.
   return creds.label ? { type: "pair", code: creds.code, label: creds.label } : { type: "pair", code: creds.code };
 }

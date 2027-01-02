@@ -1,6 +1,7 @@
 import { realpathSync } from "node:fs";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 import type { PermissionRequest } from "@iris/adapter-acp";
+import { isGitPushCommand } from "./push-gate.js";
 
 const ESCALATED_TITLE = /outside (the )?sandbox|without (the )?sandbox|escalat/i;
 const WRITE_KINDS = new Set(["edit", "delete", "move", "write"]);
@@ -44,9 +45,29 @@ export function writesThroughSymlinkOut(request: PermissionRequest, cwd: string)
   return paths.some((p) => !inside(root, realOrNearest(resolve(cwd, p))));
 }
 
-/** Requests that need a fresh phone approval on every level, Turbo included. */
-export function needsFreshApproval(request: PermissionRequest, cwd: string): string | null {
+/** The text a permission request carries: its command, and its title, which is the command for a shell tool. */
+function requestText(request: PermissionRequest): string {
+  const raw = (request.toolCall.rawInput ?? {}) as Record<string, unknown>;
+  const cmd = raw.command;
+  const fromRaw =
+    typeof cmd === "string" ? cmd : Array.isArray(cmd) ? cmd.map(String).join(" ") : "";
+  return `${fromRaw}\n${request.toolCall.title ?? ""}`;
+}
+
+/**
+ * Requests that need a fresh phone approval on every level, Turbo included. In a CI fix turn (`pushGate`), a step that
+ * pushes to a remote asks, and so does any call to an outside tool, because that tool may push too (FU-01, CI-1).
+ */
+export function needsFreshApproval(
+  request: PermissionRequest,
+  cwd: string,
+  opts?: { pushGate?: boolean | undefined },
+): string | null {
   if (leavesSandbox(request)) return "outside sandbox";
   if (writesThroughSymlinkOut(request, cwd)) return "outside workspace";
+  if (opts?.pushGate === true) {
+    if (isGitPushCommand(requestText(request))) return "git push";
+    if (request.toolCall.kind === "other") return "outside tool in a CI fix turn";
+  }
   return null;
 }

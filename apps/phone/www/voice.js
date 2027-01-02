@@ -48,14 +48,17 @@ export async function startDictation({ onPartial, onFinal, onError, onLevel = nu
     // Set before the first await, so a second tap during the permission prompt starts no second listen.
     starting = true;
     try {
-      const mic = await plugin.requestMic().catch(() => null);
+      const mic = await plugin.requestMic().catch((e) => ({ microphone: false, error: String(e?.message || e) }));
       if (!mic?.microphone) {
-        onError("Allow the microphone for Iris to dictate.");
+        onError(mic?.error ? `Mic request failed (${mic.error}).` : "Allow the microphone for Iris to dictate.");
         return;
       }
-      const handle = await plugin.addListener("speechPartial", (d) => onPartial(String(d?.text || "")));
+      // Capacitor's Android bridge may return a plain { remove } handle rather than a Promise.
+      const handle = await Promise.resolve(
+        plugin.addListener("speechPartial", (d) => onPartial(String(d?.text || ""))),
+      ).catch(() => null);
       const lvlHandle = onLevel
-        ? await plugin.addListener("speechLevel", (d) => onLevel(d)).catch(() => null)
+        ? await Promise.resolve(plugin.addListener("speechLevel", (d) => onLevel(d))).catch(() => null)
         : null;
       session = {
         handle: {
@@ -66,13 +69,19 @@ export async function startDictation({ onPartial, onFinal, onError, onLevel = nu
         },
         stop: () => plugin.stopListening().catch(() => {}),
       };
+    } catch (e) {
+      onError(`Dictation setup failed (${String(e?.message || e)}).`);
+      return;
     } finally {
       starting = false;
     }
     try {
       const res = await plugin.listen();
       endSession();
-      onFinal(String(res?.text || ""));
+      const text = String(res?.text || "");
+      const err = String(res?.error || "");
+      if (!text && err) onError(`Dictation failed (${err}).`);
+      else onFinal(text);
     } catch (e) {
       endSession();
       onError(String(e?.message || "Dictation stopped."));

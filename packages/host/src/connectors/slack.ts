@@ -94,3 +94,46 @@ export async function slackPostMessage(
   );
   return { ts: String(data.ts ?? ""), channel: String(data.channel ?? opts.channel) };
 }
+
+/**
+ * Slack channel reader for tracker routines (FU-03). It reads the newest messages of one channel with the bot token.
+ * The token goes only in the Authorization header. It is never put in a URL, a log line or an error message. Message
+ * text is untrusted, like email text.
+ */
+export type SlackMessage = { ts: string; user: string; text: string };
+
+export const SLACK_API_BASE = "https://slack.com/api";
+const MESSAGE_CAP = 20;
+const TEXT_CAP = 500;
+const TIMEOUT_MS = 15_000;
+
+export async function slackListMessages(
+  opts: { token: string; channel: string },
+  fetchFn: typeof fetch = fetch,
+): Promise<SlackMessage[]> {
+  const url = new URL(`${SLACK_API_BASE}/conversations.history`);
+  url.searchParams.set("channel", opts.channel);
+  url.searchParams.set("limit", String(MESSAGE_CAP));
+  const res = await fetchFn(url, {
+    headers: { Authorization: `Bearer ${opts.token}` },
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error(`Slack returned HTTP ${res.status}.`);
+  const body = (await res.json()) as { ok?: boolean; error?: unknown; messages?: unknown };
+  if (body.ok !== true) {
+    const code = typeof body.error === "string" ? body.error.slice(0, 80) : "no reason given";
+    throw new Error(`Slack said ${code}.`);
+  }
+  const out: SlackMessage[] = [];
+  for (const raw of Array.isArray(body.messages) ? body.messages : []) {
+    if (!raw || typeof raw !== "object") continue;
+    const m = raw as Record<string, unknown>;
+    if (typeof m.ts !== "string" || typeof m.text !== "string") continue;
+    out.push({
+      ts: m.ts.slice(0, 40),
+      user: typeof m.user === "string" ? m.user.slice(0, 40) : "someone",
+      text: m.text.slice(0, TEXT_CAP),
+    });
+  }
+  return out.slice(0, MESSAGE_CAP);
+}

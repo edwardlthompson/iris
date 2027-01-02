@@ -9,6 +9,8 @@ export async function runScheduledRepoWorktree(opts: {
   repoPath: string;
   approval: ApprovalLevel;
   chatKey: string;
+  /** A CI fix turn: a push asks at every level, Turbo included, and the run holds it (FU-01). */
+  pushGate?: boolean | undefined;
 }): Promise<{
   text: string;
   model: string;
@@ -23,6 +25,7 @@ export async function runScheduledRepoWorktree(opts: {
         approval: opts.approval,
         onApproval: async () => false,
         holdForApproval: true,
+        pushGate: opts.pushGate,
         chatOnly: false,
         cwd: wtPath,
         chatKey: opts.chatKey,

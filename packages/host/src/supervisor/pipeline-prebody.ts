@@ -96,7 +96,7 @@ export const PRE_BODY_STAGES: readonly PreBodyStage[] = [
     id: "completion_nudge",
     run: (ctx) => {
       if (ctx.chatOnly || ctx.skipCompletionCheck) return { action: "pass" };
-      const maxNudges = isSmallOrLocalModel(ctx.lastModel) ? 3 : 16;
+      const maxNudges = isSmallOrLocalModel(ctx.lastModel) ? 12 : 60;
       const completion = evaluateTurnCompletion({
         replyText: ctx.rawContent,
         modifiedCount: ctx.modifiedPaths.size,
@@ -169,7 +169,7 @@ export const PRE_BODY_STAGES: readonly PreBodyStage[] = [
       if (
         !ctx.turbo ||
         ctx.chatOnly ||
-        ctx.counters.continuationNudges >= (isSmallOrLocalModel(ctx.lastModel) ? 3 : 16) ||
+        ctx.counters.continuationNudges >= (isSmallOrLocalModel(ctx.lastModel) ? 12 : 60) ||
         ctx.step >= ctx.maxSteps - 4
       ) {
         return { action: "pass" };

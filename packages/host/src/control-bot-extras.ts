@@ -358,7 +358,13 @@ export type ExtraBotMsg =
       resolveOnly?: boolean;
     }
   | { type: "device_scopes_list" }
-  | { type: "device_scope_set"; deviceId: string; role: DeviceRole; label?: string }
+  | {
+      type: "device_scope_set";
+      deviceId: string;
+      role: DeviceRole;
+      label?: string;
+      allowedBotIds?: string[];
+    }
   | { type: "plugin_inspect_bundle"; rawJson: string }
   | { type: "plugin_install_json"; rawJson: string }
   | { type: "plugin_load_cursor"; repoRoot?: string }
@@ -1222,9 +1228,14 @@ export async function handleBotExtraMessage(
       return true;
     case "device_scope_set": {
       const role = (
-        ["viewer", "approver", "executor", "admin"].includes(String(m.role)) ? m.role : "viewer"
+        ["bot_guest", "viewer", "approver", "executor", "admin"].includes(String(m.role))
+          ? m.role
+          : "viewer"
       ) as DeviceRole;
-      const scopes = setDeviceScope(String(m.deviceId || ""), role, m.label);
+      const allowedBotIds = Array.isArray(m.allowedBotIds)
+        ? m.allowedBotIds.map((x) => String(x || "").trim()).filter(Boolean)
+        : undefined;
+      const scopes = setDeviceScope(String(m.deviceId || ""), role, m.label, allowedBotIds);
       reply({ type: "device_scopes_result", scopes });
       broadcastAll({ type: "device_scopes_result", scopes });
       return true;

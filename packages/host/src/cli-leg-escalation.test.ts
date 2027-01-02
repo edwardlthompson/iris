@@ -55,3 +55,39 @@ describe("Codex 0.179.0+ sandbox escalation", () => {
     expect(needsFreshApproval(req("read", "read", { path: "../outside/a.ts" }), ws)).toBeNull();
   });
 });
+
+describe("CI fix turn push gate (FU-01)", () => {
+  const ws = "/repo";
+
+  it("asks afresh for a git push at every level when the gate is on", () => {
+    const push = req("git push origin fix", "execute", { command: "git push origin fix" });
+    expect(needsFreshApproval(push, ws, { pushGate: true })).toBe("git push");
+  });
+
+  it("finds a push inside a chained command and in the title alone", () => {
+    const chained = req("run", "execute", { command: "pnpm test && git push origin x" });
+    const titled = req("git push origin x", "execute", {});
+    expect(needsFreshApproval(chained, ws, { pushGate: true })).toBe("git push");
+    expect(needsFreshApproval(titled, ws, { pushGate: true })).toBe("git push");
+  });
+
+  it("asks afresh for a call to an outside tool, because that tool may push", () => {
+    expect(needsFreshApproval(req("mcp tool", "other", {}), ws, { pushGate: true })).toBe(
+      "outside tool in a CI fix turn",
+    );
+  });
+
+  it("leaves other commands alone, and leaves a push alone when the gate is off", () => {
+    expect(
+      needsFreshApproval(req("pnpm test", "execute", { command: "pnpm test" }), ws, {
+        pushGate: true,
+      }),
+    ).toBeNull();
+    expect(needsFreshApproval(req("git push", "execute", { command: "git push" }), ws)).toBeNull();
+    expect(
+      needsFreshApproval(req("git push", "execute", { command: "git push" }), ws, {
+        pushGate: false,
+      }),
+    ).toBeNull();
+  });
+});

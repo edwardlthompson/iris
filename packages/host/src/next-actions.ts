@@ -8,6 +8,7 @@ import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { countOpenAgentRows } from "./pool-build-plan.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -127,8 +128,7 @@ export function countOpenBuildPlanAgentRows(repoDir: string): number {
   const file = join(repoDir, "BUILD_PLAN.md");
   if (!existsSync(file)) return 0;
   try {
-    const lines = readFileSync(file, "utf8").split(/\r?\n/);
-    return lines.filter((l) => /^\s*-\s*🔲\s*\[AGENT\]/.test(l)).length;
+    return countOpenAgentRows(readFileSync(file, "utf8"));
   } catch {
     return 0;
   }

@@ -42,6 +42,7 @@ import {
   shouldThinkForLocalTurn,
   type DynamicLocalBudget,
 } from "./local-hardware-budget.js";
+import { isBuildPlanRequest } from "./pool-build-plan.js";
 import { ensureLlamacppReady } from "./llamacpp-ensure.js";
 import {
   llamacppBaseUrl,
@@ -179,6 +180,7 @@ const PM_MODE_NOTE =
   "You have the 6 delegation ledger tools (`ledger_list`, `ledger_audit`, `ledger_save`, `delegate_run`, `delegate_now`, `review_worker`). " +
   'Keep simple one-off tasks direct; use `spawn_subagents` for ephemeral parallel slices. Only propose persistent ledger rows (`status: "proposed"` with disabled routines, max 5 workers) when the user wants ongoing/recurring ownership; never activate rows yourself.';
 import { botToolKind, needsPhoneApproval, type ApprovalLevel } from "./approval-ladder.js";
+import { pushGateAsks } from "./push-gate.js";
 import { BOT_TOOL_NAMES, runBotToolCall, type BotToolContext } from "./bot-peer-tools.js";
 import { watchTurnLimit, type TurnClock } from "./turn-clock.js";
 import { fetchVeniceLiveInventory, veniceMeterFromBalance } from "./venice-featured.js";
@@ -287,7 +289,7 @@ const POOL_STATUS_TTL_MS = 5 * 60 * 1000;
 /** A failed probe is kept this long, so each turn does not wait again on a proxy that is down. */
 const POOL_FAILED_TTL_MS = 30 * 1000;
 /** Goal mode (A-028): the most checks one turn runs, each after a fix, before the turn ends with the check still failing. */
-const GOAL_VERIFY_ROUNDS = 3;
+const GOAL_VERIFY_ROUNDS = 6;
 
 export async function probePoolStatus(opts?: { fresh?: boolean }): Promise<PoolStatus> {
   const cfg = readPoolConfig();
@@ -771,6 +773,8 @@ export async function runPoolTurn(
     readOnly?: boolean | undefined;
     /** A scheduled run has no one to ask: a step that needs approval holds the run there, and nothing after it runs. */
     holdForApproval?: boolean | undefined;
+    /** A CI fix turn: a git push, or an MCP call, asks at every level, Turbo included (FU-01, decision CI-1). */
+    pushGate?: boolean | undefined;
     /** Called for each request sent to the proxy, retries included. A bot turn counts its model calls with it. */
     onModelCall?: (() => void) | undefined;
     /** Called once, when the first token of this call streams in. */
@@ -1341,19 +1345,20 @@ export async function runPoolTurn(
   const triedModels = new Set<string>([model]);
   const usage: PoolTurnUsage = { inputTokens: 0, outputTokens: 0, costUsd: 0 };
   const reqCount = requirementsChecklist.length;
+  const relentlessPlan = !opts?.chatOnly && isBuildPlanRequest(ask);
   const maxSteps =
     opts?.maxToolSteps ??
     (isLocal
-      ? opts?.goal
-        ? Math.min(120, Math.max(60, 40 + reqCount * 12))
+      ? opts?.goal || relentlessPlan
+        ? Math.min(300, Math.max(120, 60 + reqCount * 16))
         : opts?.chatOnly
           ? 16
-          : Math.min(96, Math.max(48, 32 + reqCount * 8))
+          : Math.min(120, Math.max(60, 40 + reqCount * 10))
       : depth > 0
         ? 48
-        : opts?.goal || opts?.turbo
+        : opts?.goal || opts?.turbo || relentlessPlan
           ? 1000
-          : 60);
+          : 200);
   const controller = new AbortController();
   const runState: PoolRunState = { controller, steerQueue: [], depth };
   activePools.add(runState);
@@ -1549,13 +1554,16 @@ export async function runPoolTurn(
         messages.push({ role: "user", content: `[Hook context] ${hook.additionalContext}` });
       }
     }
+    // A CI fix turn's push asks at every level, Turbo included, and a user rule cannot allow it (FU-01, CI-1).
+    const pushAsk = pushGateAsks(opts?.pushGate === true, name, args);
     if (
       !chatWorkspaceTool &&
-      rulePolicy?.decision !== "allow" &&
-      opts?.approval !== undefined &&
-      needsPhoneApproval(opts.approval, botToolKind(name))
+      (pushAsk ||
+        (rulePolicy?.decision !== "allow" &&
+          opts?.approval !== undefined &&
+          needsPhoneApproval(opts.approval, botToolKind(name))))
     ) {
-      if (opts.holdForApproval) {
+      if (opts?.holdForApproval) {
         // A scheduled run has no one to ask. It stops at this step, and the step does not run.
         heldFor = describeToolCall(name, args);
         steps.push(`${name}: held for approval`);
@@ -1573,7 +1581,7 @@ export async function runPoolTurn(
         : false;
       if (!allowed) {
         steps.push(`${name}: refused, no approval`);
-        opts.onEvent?.({
+        opts?.onEvent?.({
           kind: "note",
           text: `${name} needs the user's approval, which was not given.`,
         });
@@ -3224,7 +3232,7 @@ export async function runPoolTurn(
         opts?.turbo || opts?.goal
           ? Math.min(20, Math.max(12, requirementsChecklist.length * 2))
           : 8;
-      const readBreakAt = readWarnAt + (opts?.turbo || opts?.goal ? 12 : 8);
+      const readBreakAt = readWarnAt + (opts?.turbo || opts?.goal || relentlessPlan ? 28 : 12);
       if (!opts?.chatOnly && consecutiveReadSteps === readWarnAt && !readLoopEscalated) {
         readLoopEscalated = true;
         const stronger = pickEscalationModel(model, status.models, triedModels);
