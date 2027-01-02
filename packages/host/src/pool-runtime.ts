@@ -289,7 +289,7 @@ const POOL_STATUS_TTL_MS = 5 * 60 * 1000;
 /** A failed probe is kept this long, so each turn does not wait again on a proxy that is down. */
 const POOL_FAILED_TTL_MS = 30 * 1000;
 /** Goal mode (A-028): the most checks one turn runs, each after a fix, before the turn ends with the check still failing. */
-const GOAL_VERIFY_ROUNDS = 6;
+const GOAL_VERIFY_ROUNDS = 25;
 
 export async function probePoolStatus(opts?: { fresh?: boolean }): Promise<PoolStatus> {
   const cfg = readPoolConfig();
@@ -1350,15 +1350,15 @@ export async function runPoolTurn(
     opts?.maxToolSteps ??
     (isLocal
       ? opts?.goal || relentlessPlan
-        ? Math.min(300, Math.max(120, 60 + reqCount * 16))
+        ? Math.min(1000, Math.max(200, 120 + reqCount * 24))
         : opts?.chatOnly
           ? 16
-          : Math.min(120, Math.max(60, 40 + reqCount * 10))
+          : Math.min(300, Math.max(120, 60 + reqCount * 16))
       : depth > 0
-        ? 48
+        ? 96
         : opts?.goal || opts?.turbo || relentlessPlan
-          ? 1000
-          : 200);
+          ? Number.MAX_SAFE_INTEGER
+          : 500);
   const controller = new AbortController();
   const runState: PoolRunState = { controller, steerQueue: [], depth };
   activePools.add(runState);

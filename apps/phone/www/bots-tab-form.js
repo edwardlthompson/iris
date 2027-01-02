@@ -455,7 +455,7 @@ export function renderBotForm(editing, ladderModels, availableSkills = [], disab
     editOtherReposFieldHtml(b) +
     botRepoAccessFieldHtml(repoNames, b.repoAccess) +
     `<label>🛡️ Approval<select id="btApproval">${approvalOpts}</select></label>` +
-    `<p class="botsFormHint">Governs this bot's tool actions unless overridden in Chat.</p>` +
+    `<p class="botsFormHint">Ask keeps repos read-only (Local Files still save automatically via file blocks — no Plan/Agent switch needed). Auto/Turbo allow repo edits unless overridden in Chat.</p>` +
     `<label>📶 Highest tier this bot may use<select id="btTier">${tierOpts}</select></label>` +
     `<p class="botsFormHint">Iris picks the best model that fits each prompt's difficulty within this ceiling.</p>` +
     botTierChecklistHtml(disabledTiers) +

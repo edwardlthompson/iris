@@ -599,4 +599,27 @@ Catch-up for Nov 17–18 (the daily brief did not run those mornings).
 
 **Tasks for the planning agent**
 
-- [ ] Update `docs/THREAT_MODEL.md` to document the Anthropic/Sift metadata boundary (API/CLI unaffected; web/desktop titles and pre-filled URLs exposed) and verify Iris never embeds secrets, tokens, or sensitive prompt excerpts in thread/project/artifact titles or outbound web URLs. — Label: [AGENT][LOCAL] · Priority: P2 · https://claude.com/
+- [x] Update `docs/THREAT_MODEL.md` to document the Anthropic/Sift metadata boundary (API/CLI unaffected; web/desktop titles and pre-filled URLs exposed) and verify Iris never embeds secrets, tokens, or sensitive prompt excerpts in thread/project/artifact titles or outbound web URLs. — Label: [AGENT][LOCAL] · Priority: P2 · https://claude.com/
+
+
+## 2027-01-02
+
+**Product, competitor & hardware inspiration (INSPIRATION parity scan, Adapted and Watch rows)**
+
+- [`whichllm` v0.6.12](https://github.com/Andyyyy64/whichllm/releases/tag/v0.6.12) (30 December 2026, `Adapted` · `local-score.ts`): adds ten more model makers, so unknown makers were no longer sized as FP16 and dropped; fixes memory estimates on 16 GB Macs and AMD integrated GPUs.
+- [`llmfit` v1.1.28](https://github.com/AlexsJones/llmfit/releases/tag/v1.1.28) (27 December 2026, `Adapted` · `local-fit.ts`): CUDA compute-capability floor for vLLM, Arc B390/B370 treated as integrated GPUs, and GLM-5.x KV cache sized as MLA.
+- [`opencode` v2.7.0](https://github.com/sst/opencode/releases/tag/v2.7.0) (29 December 2026, `Watch`): script `fetch()` is gated by `webfetch` and a new `opencode_api` permission.
+- [`kilocode` v7.11.5](https://github.com/Kilo-Org/kilocode/releases/tag/v7.11.5) (1 January 2027, `Watch`): one shell policy covers sh, dash and ksh, and blocks input it cannot interpret.
+- [`planning-with-files` v3.37.5](https://github.com/OthmanAdi/planning-with-files/releases/tag/v3.37.5) (2 January 2027, `Watch`): failed Write/Edit results are ignored during session catch-up.
+- [Graphiti MCP v2.0.0](https://github.com/getzep/graphiti/releases/tag/mcp-v2.0.0) (27 December 2026, `Watch`): every memory call needs an explicit group; the default `main` group is removed.
+- Not filed: `ai-memory` v3.8.6 (`Adapted`, `bot-memory.ts`) has checksums only in its release body, so its changes are unverified. `Hermes Agent` v1.1.3 is a roll-up patch; curated notes come with v1.2.0. `OpenSandbox` 1.3.2 and `agent-orchestrator` v0.16.3 have no Iris-relevant change found yet.
+- No GitHub release found for `RouteLLM`, `llm-cost-gateway`, `model-router`, `LLM-Manager`, `local-agent-guard`, `agent-guardrails`, `ralph`, `PurpleLlama`, `llm-guard` or `vibetunnel`, so those rows were not checked by release.
+
+**Tasks for the planning agent**
+
+- [x] Compare `whichllm` v0.6.12 (maker list and memory estimates) with `packages/host/src/local-score.ts`. Port any missing maker or sizing rule, with tests. — Label: [AGENT][LOCAL] · Priority: P2 · https://github.com/Andyyyy64/whichllm/releases/tag/v0.6.12
+- [x] Compare `llmfit` v1.1.28 with `packages/host/src/local-fit.ts` (vLLM CUDA floor, Arc iGPU, MLA KV sizing). Port only what Iris lacks, with tests. — Label: [AGENT][LOCAL] · Priority: P2 · https://github.com/AlexsJones/llmfit/releases/tag/v1.1.28
+- [x] Check whether Iris's tool-network approval has a gate equivalent to `opencode` v2.7.0's per-route permissions. Add nothing if it does. — Label: [AGENT][LOCAL] · Priority: P3 · https://github.com/sst/opencode/releases/tag/v2.7.0
+- [x] Compare `kilocode` v7.11.5's shell policy for sh, dash and ksh with `packages/host/src/arg-allowlist.ts`. Add POSIX-variant tests if missing. — Label: [AGENT][LOCAL] · Priority: P3 · https://github.com/Kilo-Org/kilocode/releases/tag/v7.11.5
+- [x] Check whether Iris's session catch-up counts failed tool writes, following `planning-with-files` v3.37.5. — Label: [AGENT][LOCAL] · Priority: P3 · https://github.com/OthmanAdi/planning-with-files/releases/tag/v3.37.5
+- [x] Consider per-bot group scoping for Iris bot memory (`packages/host/src/bot-memory.ts`), following Graphiti MCP v2.0.0. Design input only. — Label: [AGENT][LOCAL] · Priority: P3 · https://github.com/getzep/graphiti/releases/tag/mcp-v2.0.0

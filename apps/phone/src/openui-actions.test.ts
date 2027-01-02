@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { dispatchOpenUIAction, OPENUI_ACTION_VERBS } from "../www/openui-actions.js";
 
-describe("openui-actions six-verb dispatch & refusals (S87-20)", () => {
-  it("routes all six verbs to existing host WebSocket routes", () => {
-    expect(OPENUI_ACTION_VERBS).toHaveLength(6);
+describe("openui-actions verb dispatch & refusals (S87-20)", () => {
+  it("routes all verbs to existing host WebSocket and UI routes", () => {
+    expect(OPENUI_ACTION_VERBS).toHaveLength(7);
     const send = vi.fn();
 
     expect(dispatchOpenUIAction("approve", { targetId: "ap_1" }, { send }).route).toBe(
@@ -25,7 +25,11 @@ describe("openui-actions six-verb dispatch & refusals (S87-20)", () => {
     expect(dispatchOpenUIAction("open_thread", { targetId: "b1" }, { send }).route).toBe(
       "bot_thread",
     );
-    expect(send).toHaveBeenCalledTimes(6);
+    expect(
+      dispatchOpenUIAction("open_bot_settings", { targetId: "b1", field: "approval" }, { send })
+        .route,
+    ).toBe("open_bot_settings");
+    expect(send).toHaveBeenCalledTimes(7);
   });
 
   it("refuses forbidden or invalid verbs with clear reasons", () => {

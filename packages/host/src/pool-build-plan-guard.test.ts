@@ -145,7 +145,8 @@ describe("BUILD_PLAN guards count rows, not the legend", () => {
       { content: "All done, 0 open items." },
       { content: "Sprint 84 still has one open item: Docs." },
     ]);
-    expect(out.bodies).toHaveLength(6);
+    // 1 read + 1 hallucinated reply + 1 rejection + MAX_BUILD_PLAN_STALLS (8) stalled checkoff nudges = 11
+    expect(out.bodies).toHaveLength(11);
     expect(out.notes.some((n) => /Rejected hallucinated .* 1 open/.test(n))).toBe(true);
     const rejection = String(out.bodies[2]!.messages.at(-1)!.content);
     expect(rejection).toContain("STILL has 1 open");
@@ -171,7 +172,8 @@ describe("BUILD_PLAN guards count rows, not the legend", () => {
         turbo: true,
       },
     );
-    expect(out.bodies).toHaveLength(5);
+    // 1 read + 1 reply + MAX_BUILD_PLAN_STALLS (8) stalled checkoff nudges = 10
+    expect(out.bodies).toHaveLength(10);
     expect(out.notes.some((n) => /BUILD_PLAN\.md still has 1 open/.test(n))).toBe(true);
   });
 

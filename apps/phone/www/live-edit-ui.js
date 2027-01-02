@@ -37,9 +37,11 @@ import {
   loadNativeVoices,
   saveTtsSettings,
   speakText,
+  TTS_ON_KEY,
   ttsSettings,
 } from "./bot-voice.js";
-import { isAndroidSpeech } from "./native-link.js";
+export { TTS_ON_KEY, readAloudOnForBot } from "./bot-voice.js";
+import { isAndroidSpeech, syncNativeBriefingTtsPrefs } from "./native-link.js";
 import { resolveDevicePick, speechUrlOk, withNeuralDefaults } from "./tts-voices.js";
 import { createRevealGate } from "./reveal-gate.js";
 import { revealCpsFor } from "./stream-reveal.js";
@@ -89,9 +91,8 @@ export function setNotifyChannel(key, on) {
   }
   return next;
 }
-/** Read aloud is off until it is turned on on this device. Null until first read. */
+/** Read aloud is off until it is turned on on this device (News Bot defaults on via readAloudOnForBot). Null until first read. */
 let ttsOn = null;
-const TTS_ON_KEY = "iris.liveTts";
 /** Smooth stream (typewriter reveal) is on by default on this device. Null until first read. */
 let smoothOn = null;
 const SMOOTH_STREAM_KEY = "iris.liveSmoothStream";
@@ -267,6 +268,7 @@ function setSpeakOn(on) {
   } catch {
     /* storage unavailable: the choice lasts until the page reloads */
   }
+  syncNativeBriefingTtsPrefs({ mode: ttsOn ? "on" : "off" });
   narrator = null;
   if (!ttsOn) {
     speechQueue.clear();

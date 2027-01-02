@@ -195,7 +195,8 @@ import {
   type Tier,
 } from "./tier-shift.js";
 import { rungFailoverOrder } from "./ladder-plan.js";
-import { randomUUID } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -415,6 +416,7 @@ import {
 import { executeSchedule, resumeHeldSchedule, startScheduleLoop } from "./schedule-runner.js";
 import {
   deleteRoutine,
+  latestFreshBriefingSpeech,
   listRoutines,
   saveRoutine,
   type RoutineTrigger,
@@ -1373,7 +1375,8 @@ export function createControlHandler(deps: ControlDeps) {
   startScheduleLoop({
     onResult: (sched, text, ok) => {
       const threadId = sched.botId || `sched_${sched.id}`;
-      broadcast({ type: "bot_thread", id: threadId, entries: readBotThread(threadId) });
+      const entries = readBotThread(threadId);
+      broadcast({ type: "bot_thread", id: threadId, entries });
       broadcast({
         type: "bot_unread",
         id: threadId,
@@ -1387,11 +1390,13 @@ export function createControlHandler(deps: ControlDeps) {
         queueDigestItem({ botId: threadId, name: sched.name, summary: text.slice(0, 240), ok });
         return;
       }
+      const speech = ok ? latestFreshBriefingSpeech(threadId, sched.name, entries) : null;
+      if (speech) broadcast(speech);
       const title = `Iris · ${sched.name}${ok ? "" : " (failed)"}`;
       publishTurnNotice(title, text.slice(0, 180) || "Scheduled run finished", { desktop: false });
       broadcast({
         type: "turn_complete",
-        leg: "pool",
+        leg: "schedule",
         model: sched.name,
         botId: threadId,
         text: text.slice(0, 180) || "Scheduled run finished",
@@ -1444,7 +1449,8 @@ export function createControlHandler(deps: ControlDeps) {
   startRoutineLoop((routine, record) => {
     const threadId = routine.botId;
     const ok = record.outcome === "ran";
-    broadcast({ type: "bot_thread", id: threadId, entries: readBotThread(threadId) });
+    const entries = readBotThread(threadId);
+    broadcast({ type: "bot_thread", id: threadId, entries });
     broadcast({ type: "bot_unread", id: threadId, name: routine.name });
     broadcast({ type: "routines_list", routines: listRoutines() });
     const bcfg = readBudgetConfig();
@@ -1457,13 +1463,15 @@ export function createControlHandler(deps: ControlDeps) {
       });
       return;
     }
+    const speech = ok ? latestFreshBriefingSpeech(threadId, routine.name, entries) : null;
+    if (speech) broadcast(speech);
     const title = `Iris · ${routine.name}${ok ? "" : " (failed)"}`;
     publishTurnNotice(title, record.detail.slice(0, 180) || "Routine run finished", {
       desktop: false,
     });
     broadcast({
       type: "turn_complete",
-      leg: "pool",
+      leg: "schedule",
       model: routine.name,
       botId: threadId,
       text: record.detail.slice(0, 180) || "Routine run finished",
@@ -1685,13 +1693,26 @@ export function createControlHandler(deps: ControlDeps) {
   const requiresApproval = (info: ConnInfo | undefined): boolean =>
     requireApproval && !isPcConnection(info ?? { headers: {}, remote: undefined });
 
+  /** Sends a pairing approval event only to connected PC consoles and admin devices. */
+  const broadcastToDeviceAdmins = (payload: unknown): void => {
+    for (const s of sockets) {
+      if (s.readyState !== s.OPEN) continue;
+      const id = socketDevice.get(s) ?? "";
+      if (pcSockets.has(s) || (id && isExplicitAdmin(id))) {
+        send(s, payload);
+      }
+    }
+  };
+
   /** Holds a phone that gave a valid code until the PC allows or denies it, or the window ends. False when the list is full. */
   const holdForApproval = (
     ws: WebSocket,
     label: string,
     complete: (token: string) => Promise<void>,
   ): boolean => {
+    let requestId = "";
     const request = deviceRequests.add(label, (outcome) => {
+      if (requestId) broadcastToDeviceAdmins({ type: "pair_approval_resolved", id: requestId });
       if (outcome === "allow") {
         void issueDeviceToken(files.devices, label)
           .then(complete)
@@ -1704,9 +1725,25 @@ export function createControlHandler(deps: ControlDeps) {
       ws.close(1000, reason);
     });
     if (!request) return false;
+    requestId = request.id;
     pending.release(ws);
-    ws.once("close", () => deviceRequests.drop(request.id));
+    ws.once("close", () => {
+      if (deviceRequests.drop(request.id)) {
+        broadcastToDeviceAdmins({ type: "pair_approval_resolved", id: request.id });
+      }
+    });
     send(ws, { type: "pair_pending", waitMs: APPROVAL_TTL_MS });
+    publishTurnNotice(
+      "Iris · Device Pairing Request",
+      `${request.label || "A device"} is waiting for approval. Open Iris to click Allow or Deny.`,
+    );
+    broadcastToDeviceAdmins({
+      type: "pair_approval_requested",
+      id: request.id,
+      label: request.label,
+      requestedAt: request.requestedAt,
+      expiresAt: request.expiresAt,
+    });
     return true;
   };
 
@@ -1788,7 +1825,9 @@ export function createControlHandler(deps: ControlDeps) {
     if (msg.type === "pair_decide") {
       const id = String(msg.id ?? "");
       const allow = msg.allow === true;
-      send(ws, { type: "pair_decided", id, allow, ok: deviceRequests.decide(id, allow) });
+      const ok = deviceRequests.decide(id, allow);
+      send(ws, { type: "pair_decided", id, allow, ok });
+      if (ok) broadcastToDeviceAdmins({ type: "pair_approval_resolved", id });
       return;
     }
     if (msg.type === "device_disconnect") {
@@ -4314,11 +4353,14 @@ export function createControlHandler(deps: ControlDeps) {
         if (threadBotId) broadcast({ type: "bot_busy", id: threadBotId, busy: false });
       }
       if (threadBotId) {
+        const entries = readBotThread(threadBotId, 1000);
         broadcast({
           type: "bot_thread",
           id: threadBotId,
-          entries: readBotThread(threadBotId, 1000),
+          entries,
         });
+        const speech = res.ok ? latestFreshBriefingSpeech(threadBotId, sched.name, entries) : null;
+        if (speech) broadcast(speech);
       }
       broadcast({ type: "schedules_list", schedules: listSchedules() });
       send(ws, {
@@ -5327,7 +5369,33 @@ export function createControlHandler(deps: ControlDeps) {
               const runClaudeIn = (cwdPath: string) => {
                 const claudeBoardFile = join(cwdPath, "BUILD_PLAN.md");
                 let claudePrevOpenRows: number | undefined;
+                let claudePrevWorkSig: string | undefined;
                 let claudeStalls = 0;
+                const readClaudeWorkSig = (): string => {
+                  try {
+                    const out = execFileSync(
+                      "git",
+                      ["ls-files", "--others", "--exclude-standard"],
+                      {
+                        cwd: cwdPath,
+                        windowsHide: true,
+                        timeout: 10_000,
+                        maxBuffer: 4 * 1024 * 1024,
+                        encoding: "utf8",
+                      },
+                    );
+                    const diff = execFileSync("git", ["diff"], {
+                      cwd: cwdPath,
+                      windowsHide: true,
+                      timeout: 15_000,
+                      maxBuffer: 20 * 1024 * 1024,
+                      encoding: "utf8",
+                    });
+                    return createHash("sha256").update(diff).update("\0").update(out).digest("hex");
+                  } catch {
+                    return `${Date.now()}`;
+                  }
+                };
                 const claudeContinue =
                   !prepared.readOnly && !prepared.useSandbox && isBuildPlanRequest(claudeAskText)
                     ? () => {
@@ -5342,13 +5410,23 @@ export function createControlHandler(deps: ControlDeps) {
                           return null;
                         }
                         if (openRows <= 0) return null;
-                        if (claudePrevOpenRows !== undefined && openRows >= claudePrevOpenRows) {
+                        const workSig = readClaudeWorkSig();
+                        const madeBoardProgress =
+                          claudePrevOpenRows !== undefined && openRows < claudePrevOpenRows;
+                        const madeCodeProgress =
+                          claudePrevWorkSig !== undefined && workSig !== claudePrevWorkSig;
+                        if (
+                          claudePrevOpenRows !== undefined &&
+                          !madeBoardProgress &&
+                          !madeCodeProgress
+                        ) {
                           claudeStalls += 1;
-                          if (claudeStalls >= 2) return null;
+                          if (claudeStalls >= 8) return null;
                         } else {
                           claudeStalls = 0;
                         }
                         claudePrevOpenRows = openRows;
+                        claudePrevWorkSig = workSig;
                         return `DO NOT STOP YET: ${openRows} open [AGENT] item(s) remain in BUILD_PLAN.md. Continue completing and verifying them now, updating each row from 🔲 to ✅ with evidence (command/test run and result), leaving [HUMAN]/[ADB]/[AUTO] rows untouched. Repeat until 0 agent items remain.`;
                       }
                     : undefined;

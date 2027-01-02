@@ -2,6 +2,16 @@
 
 > Archive of finished BUILD_PLAN items.
 
+## Completed 2027-01-02 (News Bot sweep `NB-1`–`NB-6` & stale lane cleanup)
+
+- ✅ [AGENT][LOCAL] [P2] Compare `whichllm` v0.6.12 (maker list and memory estimates) with `packages/host/src/local-score.ts`. Done 2027-01-02 (`NB-1`): added `packages/host/src/local-gguf-makers.ts` (re-exported by `local-score.ts`) with the 10 new makers (`meta-models`, `thinkingmachines`, `inclusionAI`, `Nanbeige`, `tencent`, `IFM`, `LiquidAI`, `openbmb`, `reflection`, `CohereLabs`), draft-head filter (`dspark`/`dspine`), `inkling` 1 flag, and `effectiveSharedMemoryGb` (unified-memory & AMD iGPU sizing), plus unit tests in `local-score.test.ts`.
+- ✅ [AGENT][LOCAL] [P2] Compare `llmfit` v1.1.28 with `packages/host/src/local-fit.ts`. Done 2027-01-02 (`NB-2`): verified existing vLLM CUDA `7.0` floor (#1461) and multi-GPU pooling; added `isIntegratedGpuName` (Arc B390/B370 iGPU rule, #1460) and `mlaKvCacheGb` (`glm_moe_dsa` MLA KV sizing, #1470), plus unit tests in `local-fit.test.ts`.
+- ✅ [AGENT][LOCAL] [P3] Watch: `opencode` v2.7.0 per-route `fetch()` gate. Done 2027-01-02 (`NB-3`): verified `pool-runtime.ts` (`webTools === false` removes/refuses `web_search`/`web_fetch`) and `pool-web.ts` (`ssrf-guard.ts` DNS/redirect checks); no code added.
+- ✅ [AGENT][LOCAL] [P3] Watch: `kilocode` v7.11.5 POSIX shell policy (`sh`, `dash`, `ksh`). Done 2027-01-02 (`NB-4`): verified exact argv + metacharacter rejection in `arg-allowlist.ts`; added POSIX-shell-variant tests to `arg-allowlist.test.ts`.
+- ✅ [AGENT][LOCAL] [P3] Watch: `planning-with-files` v3.37.5 failed Claude `Write`/`Edit` results during catch-up. Done 2027-01-02 (`NB-5`): verified `packages/adapter-claude/src/agent-events.ts` emits `ok: !block.is_error` on `tool_result` and Iris has no catch-up parser counting failed writes as done.
+- ✅ [AGENT][LOCAL] [P3] Watch: Graphiti MCP v2.0.0 explicit group scoping (design input only). Done 2027-01-02 (`NB-6`): verified `packages/host/src/bot-memory.ts` already isolates memory per-bot (`bot-memory/<botId>.md`) with no shared `"main"` group.
+- ✅ [AGENT][LOCAL] [P2] Update `docs/THREAT_MODEL.md` to document the Anthropic/Sift metadata boundary (API/CLI unaffected; web/desktop titles and pre-filled URLs exposed) and verify Iris never embeds secrets, tokens, or sensitive prompt excerpts in thread/project/artifact titles or outbound web URLs. ([source](https://claude.com/)) Done 2027-01-01 (appendix verified in `docs/THREAT_MODEL.md`; duplicate active-lane row removed 2027-01-02).
+
 ## Completed 2027-01-01 (Owner decisions `1A`–`9A`, Chef Bot `CB-01`–`CB-08`, Android dictation fix `8A`)
 
 - ✅ [AGENT][LOCAL] [P1] **GAP-09** & [ADB][LOCAL] [P1] **FU-05** Phone alerts for waiting on you and CI finished (`PK-1`, `PK-2`, live host restarted `PID 57264`, signed APK `1.9.0` installed on `CPH2655`, `ci-watch-iris` routine enabled and baselined in `~/.iris/git-events.json`). Verified live 2027-01-01 21:24:24 on `CPH2655`: `IrisLink: message ci_finished foreground=true` → `android.title=String (Iris · CI passed on main)`. Spec: [docs/features/waiting-and-ci-alerts.md](docs/features/waiting-and-ci-alerts.md). — scope: packages/host/src/,apps/phone/www/,apps/phone/android/

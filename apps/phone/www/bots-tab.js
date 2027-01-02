@@ -2093,6 +2093,35 @@ export function createBotsTab(rootEl, actions) {
       actions.onSelectBot(botId);
       render();
     },
+    openBotSettings(botId, field = "") {
+      const bot = bots.find((b) => b.id === botId);
+      if (!bot) return false;
+      selectedId = bot.id;
+      showTabFor(bot.id);
+      moreOpen = false;
+      routinesOpen = false;
+      editing = { isNew: false, bot: { ...bot }, sched: schedFor(bot.id) ? { ...schedFor(bot.id) } : null };
+      mobileView = "detail";
+      render();
+      const map = {
+        approval: "#btApproval",
+        mode: "#btMode",
+        web: "#btWeb",
+        cap: "#btMonthlyCap",
+        skills: "#btSkillsField",
+        profile: "#btProfile",
+        repo: "#btRepoWrap",
+      };
+      const sel = map[String(field || "").toLowerCase()] || "#btApproval";
+      setTimeout(() => {
+        const target = rootEl.querySelector(sel);
+        if (target) {
+          target.scrollIntoView?.({ behavior: "smooth", block: "center" });
+          target.focus?.();
+        }
+      }, 0);
+      return true;
+    },
     importSharedLink(raw) {
       const parsed = decodeBotShareLink(raw);
       if (!parsed?.bot) return false;

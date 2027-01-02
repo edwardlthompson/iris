@@ -32,9 +32,9 @@ export function steerClaudeTurn(text: string): boolean {
   return true;
 }
 
-const MAX_STEERS_PER_TURN = 60;
-const MAX_AUTO_NUDGES = 50;
-const TURN_WALL_LIMIT_MS = 4 * 60 * 60 * 1000;
+const MAX_STEERS_PER_TURN = 500;
+const MAX_AUTO_NUDGES = 500;
+const TURN_WALL_LIMIT_MS = 12 * 60 * 60 * 1000;
 
 /** True when a reply stopped while external CI checks/builds are still queued, running, or red. */
 export function stoppedWaitingOnExternalCi(replyText: string): boolean {
@@ -51,6 +51,7 @@ export async function runClaudeTurn(
   interrupt: () => boolean,
   wallLimitMs = TURN_WALL_LIMIT_MS,
   continuePrompt?: (replyText: string) => string | null,
+  maxAutoNudges = MAX_AUTO_NUDGES,
 ): Promise<TurnRun> {
   const state: Active = { pending: [], interrupt };
   active = state;
@@ -60,10 +61,11 @@ export async function runClaudeTurn(
   // The tokens of every run in the turn, so a steered turn counts all of them.
   const usage = { inputTokens: 0, outputTokens: 0 };
   let sawUsage = false;
+  let steersUsed = 0;
   let nudgesUsed = 0;
   const startedAt = Date.now();
   try {
-    for (let i = 0; i <= MAX_STEERS_PER_TURN; i += 1) {
+    for (;;) {
       const out = await runOnce(next, resume);
       last = out;
       if (out.usage) {
@@ -72,12 +74,12 @@ export async function runClaudeTurn(
         sawUsage = true;
       }
       if (out.sessionId) resume = out.sessionId;
-      let follow = state.pending.shift();
-      const withinWall = Date.now() - startedAt < wallLimitMs;
-      if (
-        follow === undefined &&
+      let follow = steersUsed < MAX_STEERS_PER_TURN ? state.pending.shift() : undefined;
+      if (follow !== undefined) {
+        steersUsed += 1;
+      } else if (
         resume &&
-        withinWall &&
+        Date.now() - startedAt < wallLimitMs &&
         out.stopReason !== "interrupted" &&
         out.stopReason !== "cancelled"
       ) {
@@ -88,12 +90,12 @@ export async function runClaudeTurn(
           ranVerifyCmd: true,
           hasCommandTool: true,
           nudgesUsed,
-          maxNudges: MAX_AUTO_NUDGES,
+          maxNudges: maxAutoNudges,
         });
         if (decision.action === "nudge") {
           nudgesUsed += 1;
           follow = decision.message;
-        } else if (continuePrompt && nudgesUsed < MAX_AUTO_NUDGES) {
+        } else if (continuePrompt && nudgesUsed < maxAutoNudges) {
           const more = continuePrompt(replyText);
           if (more) {
             nudgesUsed += 1;

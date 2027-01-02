@@ -1,12 +1,22 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GithubItem, GithubOutcome, PollResult } from "../github-connector.js";
+import { readBotThread } from "../bot-threads.js";
+import { publishTurnNotice } from "../turn-notice.js";
+import { dispatchPushAlert } from "../push-subs.js";
 import {
   GITHUB_POLL_MS,
   addRunRecord,
+  buildBriefingSpeechScript,
+  buildNewsSpeechScript,
   checkRoutineInput,
+  deliverNewsSpeechScript,
+  extractTaggedSpeechBlock,
+  isBriefingSpeechBotName,
+  isNewsBotName,
+  latestFreshBriefingSpeech,
   listRoutines,
   newTickState,
   saveRoutine,
@@ -16,6 +26,17 @@ import {
   type TickDeps,
 } from "./routines.js";
 import { RunLimiter } from "./limits.js";
+
+vi.mock("../turn-notice.js", () => ({
+  publishTurnNotice: vi.fn(),
+}));
+vi.mock("../push-subs.js", () => ({
+  dispatchPushAlert: vi.fn(async () => ({ sent: 0, failed: 0, results: [] })),
+}));
+
+afterEach(() => {
+  vi.clearAllMocks();
+});
 
 const MINUTE = 60_000;
 
@@ -201,5 +222,217 @@ describe("tickRoutines: limits", () => {
 
     list = await tickRoutines(list, 5 * MINUTE, d, state);
     expect(main).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("News Bot speech script and delivery", () => {
+  const SAMPLE_BRIEFING = [
+    "Happy New Year, Edward — welcome to **2027-01-01**!",
+    "",
+    "---",
+    "",
+    "### 1. Urgent Security & Breaking Fixes",
+    "",
+    "* **`point-and-shoot` — `libjxl` `CVE-2026-158231` (CVSS 7.5 High, P1, `INSP-068` Monthly):**",
+    "  Affects **`libjxl 0.7.0–0.12.0`**; fixed in **`v0.13.0`** ([NVD](https://nvd.nist.gov/vuln/detail/CVE-2026-158231)). See [THIRD_PARTY.md](file:///C:/Users/edwar/point-and-shoot/native/THIRD_PARTY.md).",
+    "* **`point-and-shoot` — `ExifTool` `CVE-2026-151084` (CVSS 9.8 Critical RCE, P1, `INSP-074` Monthly):**",
+    "  Arbitrary Perl `eval` execution in `Image::ExifTool 13.20–13.67`; fixed in **`13.68`** ([NVD](https://nvd.nist.gov/vuln/detail/CVE-2026-151084)).",
+    "* **`Iris` — Telemetry notice:** minor informational update.",
+    "",
+    "### 2. General News",
+    "* Some low-priority story with https://example.com/news.",
+  ].join("\n");
+
+  it("identifies News Bot and Personal Assistant names case-insensitively", () => {
+    expect(isNewsBotName("News Bot")).toBe(true);
+    expect(isNewsBotName("newsbot")).toBe(true);
+    expect(isNewsBotName("News Bot Daily Briefing")).toBe(true);
+    expect(isNewsBotName("Personal Assistant")).toBe(false);
+    expect(isBriefingSpeechBotName("News Bot")).toBe(true);
+    expect(isBriefingSpeechBotName("Personal Assistant")).toBe(true);
+    expect(isBriefingSpeechBotName("personal assistant morning")).toBe(true);
+    expect(isBriefingSpeechBotName("Argus Report")).toBe(false);
+  });
+
+  it("builds a plain-text speech script under 75 words without version numbers, CVEs, or URLs", () => {
+    const script = buildNewsSpeechScript(SAMPLE_BRIEFING);
+    const words = script.split(/\s+/).filter(Boolean);
+    expect(script.startsWith("Good morning Edward")).toBe(true);
+    expect(words.length).toBeLessThanOrEqual(75);
+    expect(script).not.toMatch(/https?:\/\/|file:\/\/|www\./i);
+    expect(script).not.toMatch(/[*_`#[\]|]/);
+    expect(script).not.toMatch(/CVE-\d+|CVSS|INSP-\d+|v?\d+\.\d+\.\d+/i);
+    expect(script).toContain("libjxl");
+    expect(script).toContain("ExifTool");
+    expect(script).not.toContain("General News");
+  });
+
+  it("prefers a tagged <<<SPEECH>>> block, strips tags and version noise, and summarizes Personal Assistant briefings", () => {
+    const tagged = extractTaggedSpeechBlock(
+      "Full briefing.\n<<<SPEECH>>>Good morning Edward. libjxl 0.13.0 and ExifTool 13.68 need updates (CVE-2026-158231).<<<END_SPEECH>>>",
+    );
+    expect(tagged.cleanText).toBe("Full briefing.");
+    const fromTagged = buildBriefingSpeechScript(
+      "Full briefing.\n<<<SPEECH>>>Good morning Edward. libjxl 0.13.0 and ExifTool 13.68 need updates (CVE-2026-158231).<<<END_SPEECH>>>",
+    );
+    expect(fromTagged.startsWith("Good morning Edward")).toBe(true);
+    expect(fromTagged).not.toMatch(/0\.13\.0|13\.68|CVE-/);
+    expect(fromTagged).toContain("libjxl");
+    expect(fromTagged).toContain("ExifTool");
+
+    const paSample = [
+      "## Morning Briefing: Friday, Jan 1, 2027",
+      "**Calendar (Thunderbird, today, AST)**",
+      "- **8:30 AM – 2:30 PM:** Puerto Rico Coffee Plantation & Waterfall River Tour",
+      "- **9:00 AM – 4:00 PM:** Arecibo tour for 5 guests",
+      "**Mail that needs attention**",
+      "1. **`point-and-shoot` PR #78** (EV offset dial, NEW-01): Cursor Bugbot has *not approved* it.",
+      "2. **Bókun booking:** New booking for **Sun Jan 3 at 8:30 AM** (ref `I-H-T158978336`, external ref `GYGVN2WAVAMV`).",
+    ].join("\n");
+    const paScript = buildBriefingSpeechScript(paSample);
+    expect(paScript.startsWith("Good morning Edward")).toBe(true);
+    expect(paScript.split(/\s+/).filter(Boolean).length).toBeLessThanOrEqual(75);
+    expect(paScript).not.toMatch(/I-H-T158978336|GYGVN2WAVAMV|NEW-01|PR #78/);
+    expect(paScript).toContain("point-and-shoot");
+    expect(paScript).toContain("Coffee Plantation");
+  });
+
+  it("handles single-item, empty, and very long briefings within the word limit", () => {
+    const empty = buildNewsSpeechScript("   ");
+    expect(empty).toBe("Good morning Edward. No urgent items in today's briefing.");
+
+    const single = buildNewsSpeechScript(
+      "### Urgent\n- **API outage:** production checkout returned 503 for 4 minutes. https://status.example.com",
+    );
+    expect(single.startsWith("Good morning Edward")).toBe(true);
+    expect(single).toContain("API outage");
+    expect(single).not.toContain("https://");
+
+    const huge = `### Urgent\n- ${"alert ".repeat(120)}\n- ${"issue ".repeat(120)}`;
+    const capped = buildNewsSpeechScript(huge);
+    expect(capped.startsWith("Good morning Edward")).toBe(true);
+    expect(capped.split(/\s+/).filter(Boolean).length).toBeLessThanOrEqual(75);
+  });
+
+  it("stores a speech-tagged message, sends notifications with the script, and deduplicates repeats", () => {
+    const dir = mkdtempSync(join(tmpdir(), "iris-news-speech-"));
+    const prev = process.env.IRIS_HOME;
+    process.env.IRIS_HOME = dir;
+    try {
+      const script = "Good morning Edward. Top item: Kotlin CVE-2026-53914.";
+      const first = deliverNewsSpeechScript({
+        botId: "news-test",
+        title: "Iris · News Bot",
+        speechScript: script,
+        model: "test/model",
+        now: 1_000_000,
+      });
+      const dup = deliverNewsSpeechScript({
+        botId: "news-test",
+        title: "Iris · News Bot",
+        speechScript: script,
+        now: 1_030_000,
+      });
+      expect(first).toBe(true);
+      expect(dup).toBe(false);
+      const entries = readBotThread("news-test", 10) as Array<Record<string, unknown>>;
+      expect(entries).toHaveLength(1);
+      expect(entries[0]).toMatchObject({
+        role: "schedule",
+        kind: "speech",
+        speech: true,
+        text: script,
+        ok: true,
+        model: "test/model",
+      });
+      expect(publishTurnNotice).toHaveBeenCalledTimes(1);
+      expect(publishTurnNotice).toHaveBeenCalledWith("Iris · News Bot", script, {
+        desktop: false,
+      });
+      expect(dispatchPushAlert).toHaveBeenCalledTimes(1);
+      expect(dispatchPushAlert).toHaveBeenCalledWith("Iris · News Bot", script);
+    } finally {
+      if (prev === undefined) delete process.env.IRIS_HOME;
+      else process.env.IRIS_HOME = prev;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("extracts only fresh speech-tagged entries for briefing_speech WebSocket broadcasts", () => {
+    const now = 2_000_000;
+    const entries = [
+      {
+        role: "schedule",
+        kind: "speech",
+        speech: true,
+        text: "Good morning Edward. Old.",
+        at: now - 600_000,
+      },
+      { role: "schedule", text: "Markdown report", at: now - 10_000 },
+      {
+        role: "schedule",
+        kind: "speech",
+        speech: true,
+        text: "Good morning Edward. Fresh.",
+        at: now - 5_000,
+      },
+    ];
+    expect(latestFreshBriefingSpeech("76ccfee1", "News Bot", entries, { now })).toEqual({
+      type: "briefing_speech",
+      key: `76ccfee1:${now - 5_000}:Good morning Edward. Fresh.`,
+      botId: "76ccfee1",
+      name: "News Bot",
+      text: "Good morning Edward. Fresh.",
+      at: now - 5_000,
+    });
+    expect(latestFreshBriefingSpeech("76ccfee1", "News Bot", [entries[0]!], { now })).toBeNull();
+    expect(latestFreshBriefingSpeech("96f88bf7", "IHPRT Bot", entries, { now })).toBeNull();
+  });
+
+  it("generates speechScript on News Bot routines and skips non-News routines", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "iris-news-routine-"));
+    const prev = process.env.IRIS_HOME;
+    process.env.IRIS_HOME = dir;
+    try {
+      const d = deps({
+        runMain: vi.fn(async () => ({ ok: true, text: SAMPLE_BRIEFING })),
+      });
+      const newsRoutine = routine({
+        id: "r-news",
+        botId: "bot-news",
+        name: "News Bot Daily Briefing",
+        trigger: { kind: "schedule", cron: "* * * * *" },
+      });
+      const list = await tickRoutines([newsRoutine], 1_000_000, d, newTickState());
+      const run = lastRun(list);
+      expect(run?.outcome).toBe("ran");
+      expect(run?.speechScript?.startsWith("Good morning Edward")).toBe(true);
+      expect(run?.speechScript?.split(/\s+/).filter(Boolean).length).toBeLessThanOrEqual(60);
+      expect(publishTurnNotice).toHaveBeenCalledWith(
+        "Iris · News Bot Daily Briefing",
+        run?.speechScript,
+        { desktop: false },
+      );
+      expect(dispatchPushAlert).toHaveBeenCalledWith(
+        "Iris · News Bot Daily Briefing",
+        run?.speechScript,
+      );
+
+      vi.clearAllMocks();
+      const otherRoutine = routine({
+        id: "r-other",
+        botId: "bot-other",
+        name: "Argus Check",
+        trigger: { kind: "schedule", cron: "* * * * *" },
+      });
+      const otherList = await tickRoutines([otherRoutine], 1_000_000, d, newTickState());
+      expect(lastRun(otherList)?.speechScript).toBeUndefined();
+      expect(publishTurnNotice).not.toHaveBeenCalled();
+      expect(dispatchPushAlert).not.toHaveBeenCalled();
+    } finally {
+      if (prev === undefined) delete process.env.IRIS_HOME;
+      else process.env.IRIS_HOME = prev;
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

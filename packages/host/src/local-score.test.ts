@@ -5,6 +5,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { frontierRungs, rungCandidates } from "./ladder-plan.js";
 import {
   computeLocalScore,
+  effectiveSharedMemoryGb,
+  isAuxiliaryDraftHead,
+  isOfficialGgufMaker,
+  isUnsupportedLlamaCppArch,
   readLocalScoreCache,
   resolveLocalScore,
   saveLocalScore,
@@ -96,5 +100,35 @@ describe("local model scoring (S93-03 / whichllm MIT)", () => {
     expect(rungs).toHaveLength(1);
     expect(rungs[0]?.price).toBe(0);
     expect(rungs[0]?.score).toBe(31);
+  });
+
+  it("includes the ten whichllm v0.6.12 makers, filters standalone draft heads, and avoids double-counting unified memory", () => {
+    for (const id of [
+      "meta-models/Muse-Glimmer-1.5-30B",
+      "thinkingmachines/Inkling-2-Mini",
+      "inclusionAI/Ling-3.2-air",
+      "Nanbeige/Nanbeige4.3-33B",
+      "tencent/Hy4-flash",
+      "IFM/K2-Horizon",
+      "LiquidAI/LFM3",
+      "openbmb/MiniCPM5",
+      "reflection/Beam",
+      "CohereLabs/command-a",
+    ]) {
+      expect(isOfficialGgufMaker(id)).toBe(true);
+    }
+    expect(isOfficialGgufMaker("unknown-org/Mystery-7B")).toBe(false);
+
+    expect(isAuxiliaryDraftHead("tencent/Qwen4-35B-A3B-DSpine2-b8")).toBe(true);
+    expect(
+      isAuxiliaryDraftHead("tencent/Qwen4-35B-A3B-DSpine2-b8", { hasGgufVariants: true }),
+    ).toBe(false);
+    expect(isUnsupportedLlamaCppArch("inkling")).toBe(true);
+    expect(isUnsupportedLlamaCppArch("inkling2")).toBe(false);
+
+    // Unified 16 GB Mac never double-counts GPU + RAM; AMD iGPU caps to mapped memory.
+    expect(effectiveSharedMemoryGb({ ramGb: 16, unifiedMemory: true })).toBe(16);
+    expect(effectiveSharedMemoryGb({ ramGb: 32, mappedGpuGb: 8 })).toBe(8);
+    expect(effectiveSharedMemoryGb({ ramGb: 32, mappedGpuGb: 16, dedicatedVramGb: 8 })).toBe(8);
   });
 });

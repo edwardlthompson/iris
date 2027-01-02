@@ -12,6 +12,86 @@ const CONFIRM_MS = 5000;
 let armedRemove = null;
 let latestInvite = null;
 let inviteHostHint = "";
+let pairPopupTimer = null;
+let activePairPopupId = "";
+
+const PAIR_POPUP_STYLE =
+  "position:fixed;top:16px;right:16px;z-index:9999;max-width:340px;width:calc(100vw - 32px);" +
+  "background:var(--card,#141a2b);color:var(--fg,#f1f5f9);border:2px solid var(--accent,#38bdf8);" +
+  "border-radius:12px;padding:14px 16px;box-shadow:0 16px 40px rgba(0,0,0,0.55);font-size:14px;";
+
+/** Close the in-app pairing approval popup (optionally only when it matches `id`). */
+export function dismissPairApprovalPopup(id = "") {
+  if (id && activePairPopupId && activePairPopupId !== id) return false;
+  if (pairPopupTimer) {
+    clearInterval(pairPopupTimer);
+    pairPopupTimer = null;
+  }
+  activePairPopupId = "";
+  const existing = document.getElementById("pairApprovalPopup");
+  if (existing) existing.remove();
+  return true;
+}
+
+/**
+ * Show a prominent in-app pairing approval popup on desktop & PWA regardless of the open tab,
+ * with one-click Allow, Deny, and Open Devices buttons plus a live expiry countdown.
+ */
+export function showPairApprovalPopup(req, send, opts = {}) {
+  const id = String(req?.id || "");
+  if (!id || typeof document === "undefined" || !document.body) return null;
+  dismissPairApprovalPopup();
+  activePairPopupId = id;
+  const card = el("div", null, {
+    id: "pairApprovalPopup",
+    role: "alertdialog",
+    "aria-modal": "true",
+    "aria-label": "Device pairing approval",
+    "data-pair-id": id,
+    style: PAIR_POPUP_STYLE,
+  });
+  const title = el("div", "🔐 Device waiting for approval", {
+    style: "font-weight:700;font-size:15px;margin-bottom:4px",
+  });
+  const nameEl = el("div", String(req?.label || "New device"), {
+    style: "font-weight:600;margin-bottom:4px",
+  });
+  const timerEl = el("div", "", { class: "hint", style: "margin-bottom:10px" });
+  const expiresAt = Number(req?.expiresAt || 0);
+  const updateTimer = () => {
+    const now = typeof opts.now === "function" ? opts.now() : Date.now();
+    if (expiresAt > 0 && now >= expiresAt) {
+      dismissPairApprovalPopup(id);
+      return;
+    }
+    timerEl.textContent = expiresAt > 0 ? `Answer within ${formatCountdown(expiresAt - now)}` : "Waiting for your decision";
+  };
+  updateTimer();
+  const actions = el("div", null, { style: "display:flex;gap:8px;flex-wrap:wrap" });
+  const allowBtn = button(
+    "Allow",
+    () => {
+      send?.({ type: "pair_decide", id, allow: true });
+      dismissPairApprovalPopup(id);
+    },
+    "uxPrimaryBtn",
+  );
+  const denyBtn = button("Deny", () => {
+    send?.({ type: "pair_decide", id, allow: false });
+    dismissPairApprovalPopup(id);
+  });
+  const openBtn = button("Open Devices", () => {
+    dismissPairApprovalPopup(id);
+    opts.onOpenDevices?.();
+  });
+  actions.append(allowBtn, denyBtn, openBtn);
+  card.append(title, nameEl, timerEl, actions);
+  document.body.append(card);
+  pairPopupTimer = setInterval(updateTimer, 1000);
+  pairPopupTimer.unref?.();
+  allowBtn.focus?.();
+  return card;
+}
 
 const ROLES = ["bot_guest", "viewer", "approver", "executor", "admin"];
 

@@ -141,14 +141,14 @@ function run(
   });
 }
 
-/** Agentic runs take minutes; only a hung process should be killed. */
-export const CLAUDE_RUN_LIMIT_MS = 60 * 60 * 1000;
+/** Agentic runs can span an entire shift; only a hung/silent process should be killed. */
+export const CLAUDE_RUN_LIMIT_MS = 12 * 60 * 60 * 1000;
 
 /**
  * A run that prints nothing this long has most likely lost its model call (the request never returns), so Iris
- * stops it instead of waiting out the whole hour. Long tool runs print when their result comes back.
+ * stops it instead of waiting out the whole limit. Long tool/Gradle runs print when their result comes back.
  */
-export const CLAUDE_IDLE_LIMIT_MS = 20 * 60 * 1000;
+export const CLAUDE_IDLE_LIMIT_MS = 30 * 60 * 1000;
 
 let activeChild: ChildProcess | null = null;
 let interruptRequested = false;

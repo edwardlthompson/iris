@@ -92,9 +92,28 @@ export async function inspectAndRestoreDeletions(opts: {
     return { restoredDeleted, restoredShrunk, message: null };
   }
 
-  const filterSet = opts.candidatePaths
+  let filterSet: Set<string> | null = opts.candidatePaths
     ? new Set([...opts.candidatePaths].map((p) => p.replace(/\\/g, "/")))
     : null;
+  if (!filterSet) {
+    // Only inspect files that actually changed relative to baseRef (1 git call instead of N sequential `git show` calls).
+    try {
+      const { stdout } = await execGit("git", ["diff", "--name-only", opts.baseRef], {
+        cwd: absRoot,
+        windowsHide: true,
+        timeout: 8_000,
+      });
+      filterSet = new Set(
+        stdout
+          .trim()
+          .split(/\r?\n/)
+          .map((p) => p.trim().replace(/\\/g, "/"))
+          .filter(Boolean),
+      );
+    } catch {
+      /* fall back to scanning baseFiles if git diff fails */
+    }
+  }
 
   for (const relPath of baseFiles) {
     if (filterSet && !filterSet.has(relPath) && existsSync(join(absRoot, relPath))) continue;

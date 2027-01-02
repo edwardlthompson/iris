@@ -271,13 +271,16 @@ import { loadRepoPreset, saveRepoPreset } from "./repo-switcher.js";
 import {
   consumePendingUnpair,
   ensureNativeLink,
+  isAndroidSpeech,
   isNativeApp,
   isNativeLinkRunning,
+  nativeSpeakBriefing,
   nativeVpnActive,
   pairedRungs,
   readNativePair,
   startNativeLink,
   stopNativeLink,
+  syncNativeBriefingTtsPrefs,
   activeDesktopWindow,
   focusDesktopWindow,
 } from "./native-link.js";
@@ -301,7 +304,13 @@ import { openGithubAuthWizard, receiveGithubAuthMessage } from "./github-auth.js
 import { singleFlight } from "./single-flight.js";
 import { pairFailureMessage, pairOver } from "./secure-channel.js";
 import { deviceLabelFromAgent } from "./devices-model.js";
-import { devicesShellHtml, renderDevices, setActiveInvite } from "./devices-sheet.js";
+import {
+  devicesShellHtml,
+  dismissPairApprovalPopup,
+  renderDevices,
+  setActiveInvite,
+  showPairApprovalPopup,
+} from "./devices-sheet.js";
 import {
   addressRung,
   createGistPoller,
@@ -339,6 +348,15 @@ import {
   workspaceFileView,
 } from "./files-ui.js";
 import { normalizeWorkspaceName, openFileToReload } from "./files-live.js";
+import {
+  TTS_ON_KEY,
+  isBriefingSpeechBot,
+  latestSpeechEntry,
+  maybeSpeakUnreadBriefingSpeech,
+  newsSpeechEntryKey,
+  readAloudOnForBot,
+  ttsSettings,
+} from "./bot-voice.js";
 import {
   clearLiveStream,
   getNotifyChannels,
@@ -752,6 +770,7 @@ let planSteps = [];
 let planDismissedSig = localStorage.getItem("iris.planDismissedSig") || "";
 let lastCheckpoint = null;
 let cachedBots = [];
+const requestedBriefingSpeechIds = new Set();
 
 /**
  * Opens a bot's saved origins with their field names, a Delete per origin, and the add form (A-085). The host never sends
@@ -1065,6 +1084,11 @@ const botsTab = createBotsTab(document.getElementById("botsView"), {
         if (m.type === "bot_thread") {
           setMode("bots");
           botsTab.selectBot(m.id);
+          return;
+        }
+        if (m.type === "open_bot_settings") {
+          setMode("bots");
+          botsTab.openBotSettings?.(m.id, m.field || "");
           return;
         }
         const out = m.type === "approval_reply" ? { type: "approval", id: m.id, decision: m.decision } : m;
@@ -2506,6 +2530,11 @@ function applyPaired(msg) {
   // Start it only if it is not already running, so a resume does not drop a working native socket.
   if (!isNativeLinkRunning())
     void startNativeLink(savedRungs(), localStorage.getItem("iris.deviceToken") || "", savedGist());
+  syncNativeBriefingTtsPrefs({
+    mode: localStorage.getItem(TTS_ON_KEY) || "",
+    channel: ttsSettings().channel,
+    voice: ttsSettings().deviceVoice,
+  });
   // Host preferences always apply, so a leg or model changed on the desktop is picked up on reconnect.
   applyShared(msg.prefs);
   // A device that joins in the middle of a prompt asks for the recent activity, so it can scroll back.
@@ -3097,6 +3126,12 @@ showAppLockGate();
     } else if (msg.type === "bots_list") {
       cachedBots = Array.isArray(msg.bots) ? msg.bots : [];
       botsTab.setBots(cachedBots, msg.saved || null);
+      for (const b of cachedBots) {
+        if (b?.id && isBriefingSpeechBot(b.name) && !requestedBriefingSpeechIds.has(b.id)) {
+          requestedBriefingSpeechIds.add(b.id);
+          ws?.send(JSON.stringify({ type: "bot_thread", id: b.id }));
+        }
+      }
     } else if (msg.type === "schedules_list") {
       cachedSchedules = Array.isArray(msg.schedules) ? msg.schedules : [];
       botsTab.setSchedules(cachedSchedules);
@@ -3154,8 +3189,52 @@ showAppLockGate();
     } else if (msg.type === "bot_thread") {
       botsTab.setThread(msg.id, msg.entries, Boolean(msg.speak));
       cacheThreadSnapshot(msg.id, msg.name || msg.id, msg.entries);
+      const threadBot = cachedBots.find((b) => b?.id === msg.id);
+      if (threadBot && isBriefingSpeechBot(threadBot.name)) {
+        if (isAndroidSpeech() && readAloudOnForBot(threadBot.name)) {
+          const entry = latestSpeechEntry(msg.entries);
+          if (entry) {
+            const key = newsSpeechEntryKey(msg.id, entry);
+            const settings = ttsSettings();
+            void nativeSpeakBriefing({
+              botId: msg.id,
+              key,
+              text: String(entry.text || "").trim(),
+              channel: settings.channel,
+              voice: settings.deviceVoice,
+            }).then((out) => {
+              // Older APKs without speakBriefing fall back to the web speech helper.
+              if (out === null) {
+                maybeSpeakUnreadBriefingSpeech({ botId: msg.id, botName: threadBot.name, entries: msg.entries });
+              }
+            });
+          }
+        } else {
+          maybeSpeakUnreadBriefingSpeech({ botId: msg.id, botName: threadBot.name, entries: msg.entries });
+        }
+      }
       // A thread from a request carries the reply still being written. A broadcast without it leaves that reply alone.
       if ("live" in msg) botsTab.setLive(msg.id, msg.live ?? null);
+    } else if (msg.type === "briefing_speech") {
+      const botName = msg.name || cachedBots.find((b) => b?.id === msg.botId)?.name || "";
+      if (isAndroidSpeech()) {
+        if (readAloudOnForBot(botName || "News Bot")) {
+          const settings = ttsSettings();
+          void nativeSpeakBriefing({
+            botId: msg.botId,
+            key: msg.key,
+            text: msg.text,
+            channel: settings.channel,
+            voice: settings.deviceVoice,
+          });
+        }
+      } else {
+        maybeSpeakUnreadBriefingSpeech({
+          botId: msg.botId,
+          botName: botName || "News Bot",
+          entries: [{ role: "schedule", kind: "speech", speech: true, text: msg.text, at: msg.at }],
+        });
+      }
     } else if (msg.type === "bot_temp_entry") {
       botsTab.appendTempEntry?.(msg.id, msg.entry);
     } else if (msg.type === "bot_live") {
@@ -3952,7 +4031,27 @@ showAppLockGate();
       body?.querySelector("#frdCloseBtn")?.addEventListener("click", () => closeSheet());
     } else if (msg.type === "devices") {
       cachedDevices = Array.isArray(msg.devices) ? msg.devices : [];
-      if (devicesBody?.isConnected) renderDevices(devicesBody, msg, devicesSend, Date.now(), devicesOpts());
+      if (devicesBody?.isConnected) {
+        renderDevices(devicesBody, msg, devicesSend, Date.now(), devicesOpts());
+      } else if (
+        (isPcConsole || deviceRole === "admin") &&
+        Array.isArray(msg.pending) &&
+        msg.pending.length > 0
+      ) {
+        showPairApprovalPopup(msg.pending[0], devicesSend, { onOpenDevices: openDevicesSheet });
+      }
+    } else if (msg.type === "pair_approval_requested") {
+      if (isPcConsole || deviceRole === "admin") {
+        notifyShade(
+          "Iris · Device Pairing Request",
+          `${msg.label || "A device"} is waiting for approval.`,
+        );
+        showPairApprovalPopup(msg, devicesSend, { onOpenDevices: openDevicesSheet });
+        if (devicesBody?.isConnected) devicesSend({ type: "devices_list" });
+      }
+    } else if (msg.type === "pair_approval_resolved") {
+      dismissPairApprovalPopup(msg.id);
+      if (devicesBody?.isConnected) devicesSend({ type: "devices_list" });
     } else if (msg.type === "pair_invite_created") {
       setActiveInvite(msg.invite, preferredInviteHost());
       if (devicesBody?.isConnected) {

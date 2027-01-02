@@ -10,6 +10,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
+import android.media.AudioManager;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.os.Build;
@@ -24,9 +25,13 @@ import android.os.VibratorManager;
 import android.util.Log;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Deque;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
@@ -65,6 +70,39 @@ public class IrisLinkService extends Service {
   static final String PREFS = "iris_link";
   /** Set when Disconnect comes from the shade so the WebView can clear iris.deviceToken. */
   static final String KEY_PENDING_UNPAIR = "pending_unpair";
+  /** Synced from web localStorage iris.liveTts ("on", "off", or ""). Unset defaults ON for spoken briefings. */
+  static final String KEY_BRIEFING_TTS_MODE = "briefing_tts_mode";
+  static final String KEY_TTS_CHANNEL = "tts_channel";
+  static final String KEY_TTS_VOICE = "tts_voice";
+  /** Per-bot JSON map of the last spoken briefing script key, shared between WebView and background service. */
+  static final String KEY_SPOKEN_BRIEFINGS = "spoken_briefings";
+  private static final Object BRIEFING_LOCK = new Object();
+  private static Handler briefingMain;
+  private static final Deque<BriefingItem> BRIEFING_QUEUE = new ArrayDeque<>();
+  private static IrisSpeaker briefingSpeaker;
+  private static boolean briefingSpeaking = false;
+  private static PowerManager.WakeLock briefingWakeLock;
+
+  private static Handler briefingHandler() {
+    if (briefingMain == null) briefingMain = new Handler(Looper.getMainLooper());
+    return briefingMain;
+  }
+
+  private static final class BriefingItem {
+    final String botId;
+    final String key;
+    final String text;
+    final String channel;
+    final String voice;
+
+    BriefingItem(String botId, String key, String text, String channel, String voice) {
+      this.botId = botId;
+      this.key = key;
+      this.text = text;
+      this.channel = channel;
+      this.voice = voice;
+    }
+  }
   static final String CH_LINK = "iris-link";
   static final String CH_TURNS = "iris-turns-v2";
   static final String CH_APPROVALS = "iris-approvals";
@@ -327,6 +365,7 @@ public class IrisLinkService extends Service {
   @Override
   public void onDestroy() {
     shutdown();
+    closeBriefingSpeakerIfIdle();
     unregisterNetworkCallback();
     handler.removeCallbacks(watchdog);
     if (instance == this) instance = null;
@@ -654,6 +693,25 @@ public class IrisLinkService extends Service {
         }
         break;
       }
+      case "briefing_speech": {
+        String botId = msg.optString("botId", "briefing");
+        String speechText = msg.optString("text", "").trim();
+        long at = msg.optLong("at", 0L);
+        String key = msg.optString("key", "");
+        if (key.isEmpty() && !speechText.isEmpty()) {
+          key = botId + ":" + at + ":" + speechText.substring(0, Math.min(80, speechText.length()));
+        }
+        SharedPreferences p = prefs();
+        String out = speakBriefingIfUnseen(
+            this,
+            botId,
+            key,
+            speechText,
+            p.getString(KEY_TTS_CHANNEL, "media"),
+            p.getString(KEY_TTS_VOICE, ""));
+        Log.i(TAG, "briefing_speech result=" + out + " bot=" + botId + " fg=" + appForeground);
+        break;
+      }
       case "turn_complete": {
         // Always notify on Android (even when the app is open), because WebView cannot post shade popups.
         pulseWakeLock();
@@ -662,7 +720,9 @@ public class IrisLinkService extends Service {
         // Lock-screen rule: the reply text never leaves the host notice; show only "<model> replied".
         String model = msg.optString("model", "");
         String who = model.isEmpty() ? legLabel(leg) : model;
-        notifyTurn("Iris · " + legLabel(leg) + " replied", who + " replied", "schedule".equals(leg));
+        boolean isSchedule = "schedule".equals(leg);
+        String titleName = (isSchedule && !model.isEmpty()) ? model : legLabel(leg);
+        notifyTurn("Iris · " + titleName + " replied", who + " replied", isSchedule);
         break;
       }
       case "bot_unread": {
@@ -1054,12 +1114,247 @@ public class IrisLinkService extends Service {
     }
   }
 
+  static boolean briefingTtsAllowed(String mode) {
+    return !"off".equals(mode == null ? "" : mode.trim());
+  }
+
+  static Map<String, String> parseBriefingSeenMap(String json) {
+    Map<String, String> out = new LinkedHashMap<>();
+    if (json == null) return out;
+    int i = 0;
+    int n = json.length();
+    while (i < n) {
+      int k1 = json.indexOf('"', i);
+      if (k1 < 0) break;
+      StringBuilder kb = new StringBuilder();
+      int kEnd = readJsonString(json, k1 + 1, kb);
+      if (kEnd < 0) break;
+      int colon = json.indexOf(':', kEnd);
+      if (colon < 0) break;
+      int v1 = json.indexOf('"', colon + 1);
+      if (v1 < 0) break;
+      StringBuilder vb = new StringBuilder();
+      int vEnd = readJsonString(json, v1 + 1, vb);
+      if (vEnd < 0) break;
+      out.put(kb.toString(), vb.toString());
+      i = vEnd;
+    }
+    return out;
+  }
+
+  private static int readJsonString(String s, int start, StringBuilder out) {
+    int i = start;
+    int n = s.length();
+    while (i < n) {
+      char c = s.charAt(i++);
+      if (c == '\\' && i < n) {
+        char esc = s.charAt(i++);
+        if (esc == 'n') out.append('\n');
+        else if (esc == 'r') out.append('\r');
+        else if (esc == 't') out.append('\t');
+        else out.append(esc);
+      } else if (c == '"') {
+        return i;
+      } else {
+        out.append(c);
+      }
+    }
+    return -1;
+  }
+
+  private static String escapeJson(String s) {
+    StringBuilder out = new StringBuilder();
+    for (int i = 0; i < s.length(); i++) {
+      char c = s.charAt(i);
+      if (c == '\\' || c == '"') out.append('\\').append(c);
+      else if (c == '\n') out.append("\\n");
+      else if (c == '\r') out.append("\\r");
+      else if (c == '\t') out.append("\\t");
+      else out.append(c);
+    }
+    return out.toString();
+  }
+
+  static String formatBriefingSeenMap(Map<String, String> map) {
+    StringBuilder sb = new StringBuilder("{");
+    boolean first = true;
+    for (Map.Entry<String, String> e : map.entrySet()) {
+      if (!first) sb.append(',');
+      first = false;
+      sb.append('"').append(escapeJson(e.getKey())).append("\":\"").append(escapeJson(e.getValue())).append('"');
+    }
+    return sb.append('}').toString();
+  }
+
+  static boolean isBriefingAlreadySpoken(String json, String botId, String key) {
+    if (key == null || key.isEmpty()) return true;
+    String id = (botId == null || botId.isEmpty()) ? "default" : botId;
+    return key.equals(parseBriefingSeenMap(json).get(id));
+  }
+
+  static String mergeBriefingSeen(String json, String botId, String key) {
+    String id = (botId == null || botId.isEmpty()) ? "default" : botId;
+    Map<String, String> map = parseBriefingSeenMap(json);
+    map.put(id, key == null ? "" : key);
+    return formatBriefingSeenMap(map);
+  }
+
+  static String removeBriefingSeenIfMatch(String json, String botId, String key) {
+    String id = (botId == null || botId.isEmpty()) ? "default" : botId;
+    Map<String, String> map = parseBriefingSeenMap(json);
+    if (key != null && key.equals(map.get(id))) map.remove(id);
+    return formatBriefingSeenMap(map);
+  }
+
+  static void setBriefingTtsPrefs(Context context, String mode, String channel, String voice) {
+    SharedPreferences.Editor ed = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit();
+    if (mode != null) ed.putString(KEY_BRIEFING_TTS_MODE, mode.trim());
+    if (channel != null && !channel.trim().isEmpty()) ed.putString(KEY_TTS_CHANNEL, channel.trim());
+    if (voice != null) ed.putString(KEY_TTS_VOICE, voice);
+    ed.apply();
+  }
+
+  static String spokenBriefingsJson(Context context) {
+    return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_SPOKEN_BRIEFINGS, "{}");
+  }
+
+  /**
+   * Queues and speaks a briefing script once across both background link events and foreground app opens.
+   * Returns "queued" or a skip reason ("empty", "read_aloud_off", "already_spoken").
+   */
+  static String speakBriefingIfUnseen(
+      Context context, String botId, String key, String text, String channel, String voice) {
+    String clean = text == null ? "" : text.trim();
+    if (clean.isEmpty()) return "empty";
+    Context appCtx = context.getApplicationContext();
+    SharedPreferences p = appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    if (!briefingTtsAllowed(p.getString(KEY_BRIEFING_TTS_MODE, ""))) {
+      Log.i(TAG, "briefing_speech skip reason=read_aloud_off bot=" + botId);
+      return "read_aloud_off";
+    }
+    String safeBot = (botId == null || botId.isEmpty()) ? "default" : botId;
+    String safeKey = (key == null || key.isEmpty())
+        ? safeBot + "::" + clean.substring(0, Math.min(80, clean.length()))
+        : key;
+    synchronized (BRIEFING_LOCK) {
+      String existing = p.getString(KEY_SPOKEN_BRIEFINGS, "{}");
+      if (isBriefingAlreadySpoken(existing, safeBot, safeKey)) {
+        Log.i(TAG, "briefing_speech skip reason=already_spoken bot=" + safeBot + " key=" + safeKey);
+        return "already_spoken";
+      }
+      p.edit().putString(KEY_SPOKEN_BRIEFINGS, mergeBriefingSeen(existing, safeBot, safeKey)).commit();
+    }
+    String safeChannel = (channel == null || channel.trim().isEmpty())
+        ? p.getString(KEY_TTS_CHANNEL, "media")
+        : channel.trim();
+    String safeVoice = voice == null ? p.getString(KEY_TTS_VOICE, "") : voice;
+    BriefingItem item = new BriefingItem(safeBot, safeKey, clean, safeChannel, safeVoice);
+    briefingHandler().post(() -> {
+      BRIEFING_QUEUE.addLast(item);
+      drainBriefingQueue(appCtx);
+    });
+    return "queued";
+  }
+
+  private static void acquireBriefingWakeLock(Context appCtx) {
+    try {
+      if (briefingWakeLock == null) {
+        PowerManager pm = (PowerManager) appCtx.getSystemService(Context.POWER_SERVICE);
+        if (pm == null) return;
+        briefingWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, TAG + ":BriefingSpeech");
+        briefingWakeLock.setReferenceCounted(false);
+      }
+      briefingWakeLock.acquire(60_000L);
+    } catch (RuntimeException ignored) {
+      /* best effort */
+    }
+  }
+
+  private static void releaseBriefingWakeLock() {
+    try {
+      if (briefingWakeLock != null && briefingWakeLock.isHeld()) briefingWakeLock.release();
+    } catch (RuntimeException ignored) {
+      /* already released */
+    }
+  }
+
+  private static void closeBriefingSpeakerIfIdle() {
+    briefingHandler().post(() -> {
+      if (!briefingSpeaking && BRIEFING_QUEUE.isEmpty() && briefingSpeaker != null) {
+        briefingSpeaker.close();
+        briefingSpeaker = null;
+        releaseBriefingWakeLock();
+      }
+    });
+  }
+
+  private static void drainBriefingQueue(Context appCtx) {
+    if (briefingSpeaking) return;
+    BriefingItem item = BRIEFING_QUEUE.pollFirst();
+    if (item == null) {
+      releaseBriefingWakeLock();
+      return;
+    }
+    briefingSpeaking = true;
+    acquireBriefingWakeLock(appCtx);
+    if (briefingSpeaker == null) briefingSpeaker = new IrisSpeaker(appCtx);
+    int vol = -1;
+    int max = -1;
+    try {
+      AudioManager am = (AudioManager) appCtx.getSystemService(Context.AUDIO_SERVICE);
+      if (am != null) {
+        int stream = "alarm".equals(item.channel)
+            ? AudioManager.STREAM_ALARM
+            : "notification".equals(item.channel)
+                ? AudioManager.STREAM_NOTIFICATION
+                : AudioManager.STREAM_MUSIC;
+        vol = am.getStreamVolume(stream);
+        max = am.getStreamMaxVolume(stream);
+      }
+    } catch (RuntimeException ignored) {
+      /* diagnostics only */
+    }
+    Log.i(
+        TAG,
+        "briefing_speech queue bot=" + item.botId
+            + " key=" + item.key
+            + " chars=" + item.text.length()
+            + " channel=" + item.channel
+            + " vol=" + vol + "/" + max
+            + " fg=" + appForeground);
+    briefingSpeaker.speak(
+        item.text,
+        item.channel,
+        item.voice,
+        1.0f,
+        () -> Log.i(TAG, "briefing_speech start bot=" + item.botId + " key=" + item.key),
+        error -> {
+          Log.i(
+              TAG,
+              "briefing_speech finish bot=" + item.botId
+                  + " key=" + item.key
+                  + " err=" + (error == null ? "ok" : error));
+          if (error != null && !"stopped".equals(error)) {
+            synchronized (BRIEFING_LOCK) {
+              SharedPreferences p = appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+              String existing = p.getString(KEY_SPOKEN_BRIEFINGS, "{}");
+              p.edit()
+                  .putString(KEY_SPOKEN_BRIEFINGS, removeBriefingSeenIfMatch(existing, item.botId, item.key))
+                  .commit();
+            }
+          }
+          briefingSpeaking = false;
+          drainBriefingQueue(appCtx);
+        });
+  }
+
   private static String legLabel(String id) {
     switch (id) {
       case "cursor": return "Grok Build";
       case "claude": return "Claude Code";
       case "antigravity": return "Antigravity";
       case "codex": return "Codex";
+      case "schedule": return "Schedule";
       default: return id.isEmpty() ? "Agent" : id;
     }
   }

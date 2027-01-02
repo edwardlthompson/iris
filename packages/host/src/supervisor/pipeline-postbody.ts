@@ -13,6 +13,8 @@ const CLAIMS_DONE_RE =
 const ZERO_OPEN_CLAIM_RE =
   /\b(0\s+open|zero\s+open|no\s+open\s+items|all\s+(?:items\s+)?archived|board\s+is\s+(?:now\s+)?clean)\b/i;
 const BUILD_PLAN_ASK_RE = /\b(build.?plan|sprint\s+\d+|\/build|open items?)\b/i;
+/** Consecutive check-off passes with zero row drops AND zero new file modifications before stopping. */
+export const MAX_BUILD_PLAN_STALLS = 8;
 
 function loadBuildPlan(ctx: {
   workRoot: string;
@@ -99,17 +101,22 @@ export const POST_BODY_STAGES: readonly PostBodyStage[] = [
       if (!bp.text) return { action: "pass" };
       const openRows = countOpenAgentRows(bp.text, ctx.ask);
       if (openRows <= 0) return { action: "pass" };
-      // Only stop when three consecutive nudges make zero progress on the board (so blocked items never spin forever),
-      // rather than halting after editing BUILD_PLAN.md once with dozens of items still open.
+      // Only stop after MAX_BUILD_PLAN_STALLS consecutive passes with neither row progress nor new file edits
+      // (so multi-step features and long builds never get cut off early, while truly blocked boards still stop).
       const prev = ctx.counters.lastBuildPlanOpenRows;
-      if (prev !== undefined && openRows >= prev) {
+      const prevMods = ctx.counters.lastBuildPlanModifiedCount;
+      const modCount = ctx.modifiedPaths.size;
+      const madeBoardProgress = prev !== undefined && openRows < prev;
+      const madeFileProgress = prevMods !== undefined && modCount > prevMods;
+      if (prev !== undefined && !madeBoardProgress && !madeFileProgress) {
         const stalls = (ctx.counters.buildPlanStallCount ?? 0) + 1;
         ctx.counters.buildPlanStallCount = stalls;
-        if (stalls >= 3) return { action: "pass" };
+        if (stalls >= MAX_BUILD_PLAN_STALLS) return { action: "pass" };
       } else {
         ctx.counters.buildPlanStallCount = 0;
       }
       ctx.counters.lastBuildPlanOpenRows = openRows;
+      ctx.counters.lastBuildPlanModifiedCount = modCount;
       ctx.counters.buildPlanCheckoffNudges += 1;
       ctx.onNote?.(
         `BUILD_PLAN.md still has ${openRows} open 🔲 item(s) for the agent; continuing relentless pass #${ctx.counters.buildPlanCheckoffNudges}.`,

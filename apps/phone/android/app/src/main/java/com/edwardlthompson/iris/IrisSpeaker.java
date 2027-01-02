@@ -134,7 +134,7 @@ final class IrisSpeaker {
 
         @Override
         public void onError(String utteranceId, int errorCode) {
-          finish(utteranceId, "error");
+          finish(utteranceId, "error-" + errorCode);
         }
 
         @Override

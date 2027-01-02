@@ -443,6 +443,44 @@ public class IrisLinkPlugin extends Plugin {
     call.resolve();
   }
 
+  /** Syncs the web read-aloud toggle/channel/voice to SharedPreferences so background briefings match. */
+  @PluginMethod
+  public void setBriefingTtsPrefs(PluginCall call) {
+    IrisLinkService.setBriefingTtsPrefs(
+        getContext(),
+        call.getString("mode", null),
+        call.getString("channel", null),
+        call.getString("voice", null));
+    call.resolve();
+  }
+
+  /** Returns the per-bot JSON map of briefing keys already spoken on this Android device. */
+  @PluginMethod
+  public void briefingSpoken(PluginCall call) {
+    JSObject out = new JSObject();
+    try {
+      out.put("map", new JSObject(IrisLinkService.spokenBriefingsJson(getContext())));
+    } catch (JSONException ignored) {
+      out.put("map", new JSObject());
+    }
+    call.resolve(out);
+  }
+
+  /** Queues and speaks a briefing script once, sharing dedupe state with {@link IrisLinkService}. */
+  @PluginMethod
+  public void speakBriefing(PluginCall call) {
+    String botId = call.getString("botId", "default");
+    String key = call.getString("key", "");
+    String text = call.getString("text", "");
+    String channel = call.getString("channel", null);
+    String voice = call.getString("voice", null);
+    String res = IrisLinkService.speakBriefingIfUnseen(getContext(), botId, key, text, channel, voice);
+    JSObject out = new JSObject();
+    out.put("spoke", "queued".equals(res));
+    out.put("reason", res);
+    call.resolve(out);
+  }
+
   /** Read-aloud: the phone's text-to-speech voices, as { name, lang } for the Voice list. */
   @PluginMethod
   public void voices(PluginCall call) {

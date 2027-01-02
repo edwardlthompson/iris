@@ -135,6 +135,7 @@ async function runClaudeLeg(opts: {
   cwd: string;
   level: ApprovalLevel;
   alias: ClaudeAlias;
+  chatBot?: boolean | undefined;
   signal?: AbortSignal | undefined;
 }): Promise<{
   text: string;
@@ -142,11 +143,15 @@ async function runClaudeLeg(opts: {
   usage?: { inputTokens: number; outputTokens: number } | undefined;
 }> {
   const model = opts.alias;
+  // Chat/scheduled bots have no Plan/Agent switcher: use "dontAsk" (fail-closed, non-plan) instead of "plan"
+  // so Claude Code does not inject Plan mode instructions telling the user to switch the Coding tab pill.
   const permissionMode =
     opts.level === "turbo"
       ? "bypassPermissions"
       : opts.level === "ask" || opts.level === "ultra"
-        ? "plan"
+        ? opts.chatBot
+          ? "dontAsk"
+          : "plan"
         : "acceptEdits";
   const session = new ClaudeSession({
     runtime: createCliClaudeRuntime(),
@@ -196,6 +201,8 @@ export async function tryBotCliFallback(opts: {
   onStream?: ((event: CliStreamEvent) => void) | undefined;
   /** A CI fix turn: a push asks the phone at every level (FU-01). */
   pushGate?: boolean | undefined;
+  /** True for chat/scheduled bots (no Coding-tab Plan/Agent switcher). Uses "dontAsk" on Claude instead of "plan". */
+  chatBot?: boolean | undefined;
 }): Promise<BotCliFallbackResult | null> {
   const picked = opts.onlyLeg ? [opts.onlyLeg] : await botCliLegOrder(opts.tier);
   // The Claude leg has no phone callback and runs with bypassPermissions at Turbo, so a CI fix turn never uses it (FU-01).
@@ -236,6 +243,7 @@ export async function tryBotCliFallback(opts: {
               cwd: opts.cwd,
               level: opts.level,
               alias,
+              chatBot: opts.chatBot,
               signal: legAbort.signal,
             })
           : runCliPrompt({

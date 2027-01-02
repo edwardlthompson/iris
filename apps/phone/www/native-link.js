@@ -307,6 +307,52 @@ export function nativeStopSpeaking() {
   p.stopSpeaking().catch(() => {});
 }
 
+/** Syncs the device's read-aloud toggle/channel/voice to IrisLinkService SharedPreferences. */
+export function syncNativeBriefingTtsPrefs({ mode, channel, voice } = {}) {
+  if (!isAndroidSpeech()) return;
+  const p = plugin();
+  if (!p?.setBriefingTtsPrefs) return;
+  const payload = {};
+  if (mode !== undefined) payload.mode = mode === null ? "" : String(mode);
+  if (channel !== undefined) payload.channel = String(channel || "");
+  if (voice !== undefined) payload.voice = String(voice || "");
+  p.setBriefingTtsPrefs(payload).catch(() => {});
+}
+
+/** Reads the per-bot map of briefing keys already spoken by Android native TTS. */
+export async function readNativeSpokenBriefings() {
+  if (!isAndroidSpeech()) return {};
+  const p = plugin();
+  if (!p?.briefingSpoken) return {};
+  try {
+    const out = await p.briefingSpoken();
+    return out?.map && typeof out.map === "object" ? out.map : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Queues a briefing script through IrisLinkService so foreground opens and background WebSocket
+ * delivery share one queue, wake lock, and dedupe map. Returns null when unavailable (older APK / web).
+ */
+export async function nativeSpeakBriefing({ botId, key, text, channel, voice } = {}) {
+  if (!isAndroidSpeech()) return null;
+  const p = plugin();
+  if (!p?.speakBriefing) return null;
+  try {
+    return await p.speakBriefing({
+      botId: String(botId || "default"),
+      key: String(key || ""),
+      text: String(text || ""),
+      channel: String(channel || ""),
+      voice: String(voice || ""),
+    });
+  } catch {
+    return null;
+  }
+}
+
 /** The phone's text-to-speech voices as { name, lang }. Empty outside the Android app or when none load. */
 export async function nativeVoices() {
   const p = plugin();

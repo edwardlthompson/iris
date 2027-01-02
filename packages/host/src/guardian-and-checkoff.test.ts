@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { POST_BODY_STAGES } from "./supervisor/pipeline-postbody.js";
+import { MAX_BUILD_PLAN_STALLS, POST_BODY_STAGES } from "./supervisor/pipeline-postbody.js";
 
 // Rules R-14 and R-15 (docs/IRIS_RULES.md).
 // R-14: a claim the guardian blocks is not passed as clean after its one nudge.
@@ -85,12 +85,29 @@ describe("R-15: a build-plan check-off names its evidence", () => {
     expect(out.appendUser).toMatch(/2 item\(s\)/);
   });
 
-  it("stops nudging after three consecutive stalled passes with zero progress", () => {
+  it("resets the stall counter when new files were modified even if open rows stayed flat", () => {
     const out = run("build_plan_checkoff", {
+      modifiedPaths: new Set(["a.ts", "b.ts"]),
       counters: {
         buildPlanCheckoffNudges: 3,
         lastBuildPlanOpenRows: 5,
-        buildPlanStallCount: 2,
+        lastBuildPlanModifiedCount: 1,
+        buildPlanStallCount: MAX_BUILD_PLAN_STALLS - 1,
+      },
+      readBuildPlan: () =>
+        "- 🔲 [AGENT] A\n- 🔲 [AGENT] B\n- 🔲 [AGENT] C\n- 🔲 [AGENT] D\n- 🔲 [AGENT] E\n",
+    });
+
+    expect(out.action).toBe("continue");
+  });
+
+  it("stops nudging after MAX_BUILD_PLAN_STALLS consecutive stalled passes with zero progress", () => {
+    const out = run("build_plan_checkoff", {
+      counters: {
+        buildPlanCheckoffNudges: MAX_BUILD_PLAN_STALLS,
+        lastBuildPlanOpenRows: 5,
+        lastBuildPlanModifiedCount: 0,
+        buildPlanStallCount: MAX_BUILD_PLAN_STALLS - 1,
       },
       readBuildPlan: () =>
         "- 🔲 [AGENT] A\n- 🔲 [AGENT] B\n- 🔲 [AGENT] C\n- 🔲 [AGENT] D\n- 🔲 [AGENT] E\n",

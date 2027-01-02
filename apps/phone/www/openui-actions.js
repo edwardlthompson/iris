@@ -1,6 +1,6 @@
 /**
  * OpenUI action dispatcher (S87-20).
- * Maps the six verbs to existing host WebSocket routes and enforces identical refusals.
+ * Maps OpenUI button/form verbs to existing host WebSocket and UI routes and enforces identical refusals.
  */
 export const OPENUI_ACTION_VERBS = [
   "approve",
@@ -9,6 +9,7 @@ export const OPENUI_ACTION_VERBS = [
   "save_ledger",
   "raise_cap",
   "open_thread",
+  "open_bot_settings",
 ];
 
 /**
@@ -53,6 +54,13 @@ export function dispatchOpenUIAction(verb, payload = {}, { send } = {}) {
       return { ok: false, reason: "Refused: monthly spend cap must be a positive USD amount." };
     }
     const msg = { type: "bot_save_bundle", bot: { id, monthlyCapUsd: cap }, schedule: null };
+    send?.(msg);
+    return { ok: true, route: msg.type, msg };
+  }
+  if (v === "open_bot_settings") {
+    if (!id) return { ok: false, reason: "Refused: missing bot id." };
+    const field = String(payload?.field ?? "").trim();
+    const msg = { type: "open_bot_settings", id, ...(field ? { field } : {}) };
     send?.(msg);
     return { ok: true, route: msg.type, msg };
   }

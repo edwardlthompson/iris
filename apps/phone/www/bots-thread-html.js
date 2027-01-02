@@ -380,11 +380,13 @@ export function messageHtml(e, idx, bot, imageCache = null, opts = {}) {
   const capBanner = isCapHit
     ? `<div class="botCapHit" data-cap-hit="1"><strong>held by budget</strong> — ${esc(e.budgetReason || e.text || "Monthly spend cap reached.")} <button type="button" class="botsBtn" data-bt="raiseCap" data-id="${esc(bot.id)}">Raise</button></div>`
     : "";
+  const helpBanner = isUser || e.role === "peer" ? "" : capabilityHelpBannerHtml(e.text, bot);
   return (
     `<div class="botMsg ${cls}" data-idx="${idx}">` +
     `<div class="bmMeta"><span>${who}${e.scheduled ? " · ⏰" : ""}${model}${when ? ` · ${when}` : ""}</span>${actions}</div>` +
     asked +
     capBanner +
+    helpBanner +
     activityHtml(e.activity) +
     thinkingHtml(e.thinking, { label: "Thought process" }) +
     (isCapHit && !e.budgetReason ? "" : renderRichBody(e.text, isUser)) +
@@ -393,6 +395,37 @@ export function messageHtml(e, idx, bot, imageCache = null, opts = {}) {
     details +
     docsHtml(e.attachments, bot.id, imageCache) +
     followUps +
+    `</div>`
+  );
+}
+
+/**
+ * Show a plain-English setting guide and one-tap shortcut when a bot reply reports a permission/capability limit,
+ * so users never have to hunt through menus to unlock a bot.
+ */
+export function capabilityHelpBannerHtml(text, bot) {
+  if (!bot?.id) return "";
+  const s = String(text ?? "");
+  let hint = "";
+  if (
+    /\b(?:write|edit|bash|shell)(?:\s+(?:and|or|,)\s+(?:write|edit|bash|shell)|\s+tool)?\s+(?:is|are|was|were)\s+(?:both\s+|all\s+)?(?:blocked|denied|disabled)\b|\b(?:can'?t|cannot|couldn'?t)\s+(?:delete|edit|modify|run\s+commands?|write\s+to\s+the\s+repo)\b|\bin\s+plan\s+mode\b/i.test(
+      s,
+    )
+  ) {
+    hint =
+      bot.mode === "repo"
+        ? "Permission needed: open Bot Settings → 🛡️ Approval → Auto or Turbo to allow edits/commands."
+        : "Need direct file delete, repo edits, or shell commands? Open Bot Settings → 🛠️ Mode → Repo Agent and set 🛡️ Approval → Auto or Turbo.";
+  } else if (/\bweb\s+search\s+(?:is\s+)?(?:off|disabled|unavailable)\b/i.test(s)) {
+    hint = "Web search is off for this bot: open Bot Settings → 🌐 Web search → On.";
+  } else if (/\blocal[- ]only\b.*(?:no|cannot|disabled|blocked)/i.test(s)) {
+    hint = "This bot is locked to local models: open Bot Settings to allow cloud models if needed.";
+  }
+  if (!hint) return "";
+  return (
+    `<div class="botCapHit" data-cap-help="1">` +
+    `${esc(hint)} ` +
+    `<button type="button" class="botsBtn" data-bt="editId" data-id="${esc(bot.id)}">⚙ Open Bot Settings</button>` +
     `</div>`
   );
 }

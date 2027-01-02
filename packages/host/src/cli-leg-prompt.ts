@@ -108,6 +108,7 @@ export async function runCliPrompt(input: CliPromptInput): Promise<AcpTurnResult
     legId: input.spec.id,
     level: input.level,
     prompt: enrichedPrompt,
+    rawPrompt: input.text,
     cwd: input.cwd,
     runRound: runSingleRound,
     onStream: input.stream,

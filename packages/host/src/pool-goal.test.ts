@@ -189,10 +189,10 @@ describe("goal mode: keep working until a check passes (A-028)", () => {
     expect(verify).toHaveBeenCalledTimes(2);
   });
 
-  it("with goal on, the check is tried at most six times, then the turn ends", async () => {
+  it("with goal on, the check is tried up to 25 times, then the turn ends", async () => {
     const verify = scriptedCheck(99);
     const notes = await turn("auto", verify, true);
-    expect(verify).toHaveBeenCalledTimes(6);
+    expect(verify).toHaveBeenCalledTimes(25);
     expect(notes.some((n) => n.includes("Auto-verify failed"))).toBe(true);
   });
 

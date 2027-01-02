@@ -846,3 +846,14 @@ Owner's direction: "Make sure there are no censors in Iris… I do not want Iris
 | OD-9 (`3B`) | PR `#89` Dependabot auto-merge | Owner enabled `Allow auto-merge`; PR `#89` **merged** (`2027-01-02T00:31:07Z`). |
 | OD-10 (`5A`) | `S93-06` clean-room "Ready for instructions" push state | Dropped dependency on 404 `ArmorerLabs/Armorer-Gauntlet`; implemented clean-room `packages/host/src/ready-notify.ts` + tests, wired into `control.ts` and `IrisLinkService.java` (`AL-1`-compliant text only). |
 | OD-11 (`7A`) | `#197` Muse Glimmer GGUF on disk (`17.3 GB`) | Kept file on disk (actively served by `llamacpp` leg); closed `#197` as superseded (no Ollama import). Blender (`icon-factory`) skipped per `2A`; Android 18 (`6A`), `BL-1`/`BL-2`/`BL-6`/`BL-7` & Tauri `2.14.x` (`9A`) stay parked. |
+
+## 2027-01-02 — News Bot sweep items completed (`NB-1`–`NB-6`)
+
+| ID | Source | Resolution |
+| --- | --- | --- |
+| NB-1 | `whichllm` v0.6.12 (PR #372, #370, #353/#354) | Ported into `packages/host/src/local-gguf-makers.ts` (re-exported by `local-score.ts`): 10 missing official GGUF makers (`meta-models`, `thinkingmachines`, `inclusionAI`, `Nanbeige`, `tencent`, `IFM`, `LiquidAI`, `openbmb`, `reflection`, `CohereLabs`), standalone `dspark`/`dspine` draft-head filter, `inkling` 1 unsupported-arch flag, and unified/iGPU `effectiveSharedMemoryGb` sizing. |
+| NB-2 | `llmfit` v1.1.28 (PR #1460, #1461, #1470) | Kept existing vLLM CUDA floor (`7.0`) and multi-GPU VRAM pooling; added `isIntegratedGpuName` (Panther Lake Arc B390/B370, Arc Pro B390/B370 as iGPUs; `b390m` and discrete Arc untouched) and `mlaKvCacheGb` (`glm_moe_dsa` MLA KV sizing) in `packages/host/src/local-fit.ts`. |
+| NB-3 | `opencode` v2.7.0 (Watch) | Already covered: bots do not expose arbitrary script `fetch()`; `web_search`/`web_fetch` are removed & refused when `webTools === false` (`pool-runtime.ts`) and guarded by `ssrf-guard.ts` DNS/redirect checks (`pool-web.ts`). No code added. |
+| NB-4 | `kilocode` v7.11.5 (Watch) | `packages/host/src/arg-allowlist.ts` already enforces exact argv matching and rejects shell metacharacters/unclosed quotes uniformly. Added POSIX-shell-variant (`sh`, `dash`, `ksh`, `/bin/sh`, `/usr/bin/dash`, newline injection) tests to `arg-allowlist.test.ts`. |
+| NB-5 | `planning-with-files` v3.37.5 (Watch) | `packages/adapter-claude/src/agent-events.ts` separates `kind: "edit"` (`tool_use`) from `kind: "result"` (`ok: !block.is_error`); Iris has no markdown catch-up parser that counts failed `Write`/`Edit` tool calls as completed work. No code change needed. |
+| NB-6 | Graphiti MCP v2.0.0 (Watch, design input) | `packages/host/src/bot-memory.ts` already isolates bot memory per-bot (`bot-memory/<sanitizedBotId>.md`) with no shared default `"main"` group; only explicit owner `profile-facts.json` is shared. |

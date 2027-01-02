@@ -9,7 +9,15 @@ import { escHtml as esc } from "./bots-tab-form.js";
 const STATEMENT_RE = /^\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*=\s*(.+)$/;
 const CALL_RE = /^([A-Z][A-Za-z0-9_]*)\(([\s\S]*)\)$/;
 const OPENUI_FENCE_RE = /```openui\s*\r?\n([\s\S]*?)```/gi;
-const VALID_VERBS = new Set(["approve", "deny", "run_routine", "save_ledger", "raise_cap", "open_thread"]);
+const VALID_VERBS = new Set([
+  "approve",
+  "deny",
+  "run_routine",
+  "save_ledger",
+  "raise_cap",
+  "open_thread",
+  "open_bot_settings",
+]);
 
 /** Replace fenced ```openui blocks using `replacer(code)` so companion Markdown stays visible. */
 export function extractOpenUIBlocks(text, replacer) {
@@ -224,6 +232,34 @@ function renderNodeHtml(node, defs, depth = 0) {
   return `<div class="openuiNotice" role="status">Unsupported component: ${esc(t)}</div>`;
 }
 
+/** Close trailing unclosed `{`, `[`, or `(` outside strings so minor LLM omissions like `TaskList([...]` still render. */
+function closeUnbalancedDelimiters(expr) {
+  const stack = [];
+  let quote = "";
+  let escape = false;
+  for (let i = 0; i < expr.length; i += 1) {
+    const ch = expr[i];
+    if (quote) {
+      if (escape) escape = false;
+      else if (ch === "\\") escape = true;
+      else if (ch === quote) quote = "";
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      continue;
+    }
+    if (ch === "(") stack.push(")");
+    else if (ch === "[") stack.push("]");
+    else if (ch === "{") stack.push("}");
+    else if ((ch === ")" || ch === "]" || ch === "}") && stack.length && stack[stack.length - 1] === ch) {
+      stack.pop();
+    }
+  }
+  if (quote || !stack.length) return expr;
+  return expr + stack.reverse().join("");
+}
+
 /** Lightweight validator/parser for openui-lang statements so truncated streams degrade gracefully. */
 export function parseOpenUITree(source, { complete = false } = {}) {
   const raw = String(source ?? "").trim();
@@ -240,7 +276,8 @@ export function parseOpenUITree(source, { complete = false } = {}) {
       if (!complete && i === lines.length - 1) return { ok: true, pending: true, root: null };
       return { ok: false, root: null, error: `Malformed OpenUI line ${i + 1}: ${line.slice(0, 80)}` };
     }
-    const expr = m[2].trim();
+    const rawExpr = m[2].trim();
+    const expr = complete ? closeUnbalancedDelimiters(rawExpr) : rawExpr;
     const call = CALL_RE.exec(expr);
     if (!call) {
       const leafOk = /^("[\s\S]*"|-?\d+(?:\.\d+)?|true|false|null|\[[\s\S]*\]|\{[\s\S]*\})$/.test(expr);

@@ -4,7 +4,14 @@
  * - Text-to-speech read-aloud (native speechSynthesis, strips markdown for natural speech)
  */
 
-import { isAndroidSpeech, isNativeApp, nativeSpeak, nativeStopSpeaking, nativeVoices } from "./native-link.js";
+import {
+  isAndroidSpeech,
+  isNativeApp,
+  nativeSpeak,
+  nativeStopSpeaking,
+  nativeVoices,
+  syncNativeBriefingTtsPrefs,
+} from "./native-link.js";
 import {
   clientRateFor,
   DEVICE_MS_PER_CHAR,
@@ -72,6 +79,128 @@ let nativeVoiceList = [];
 let speechGen = 0;
 
 const TTS_KEY = "iris.ttsSettings";
+/** Shared read-aloud toggle key in localStorage (used by Live view, News Bot, and Personal Assistant). */
+export const TTS_ON_KEY = "iris.liveTts";
+/** Persists the last spoken briefing script key per bot ID so each bot's script plays once. */
+export const NEWS_SPEECH_SEEN_KEY = "iris.newsSpeechSeen";
+const NEWS_BOT_RE = /\bnews\s*bot\b/i;
+const BRIEFING_SPEECH_BOT_RE = /\b(?:news\s*bot|personal\s*assistant)\b/i;
+let briefingQueue = null;
+
+/** Whether a bot or bot name refers to the News Bot. */
+export function isNewsBot(botOrName) {
+  const name = typeof botOrName === "string" ? botOrName : botOrName?.name;
+  return NEWS_BOT_RE.test(String(name || ""));
+}
+
+/** Whether a bot or bot name gets automatic spoken briefings (News Bot or Personal Assistant). */
+export function isBriefingSpeechBot(botOrName) {
+  const name = typeof botOrName === "string" ? botOrName : botOrName?.name;
+  return BRIEFING_SPEECH_BOT_RE.test(String(name || ""));
+}
+
+/**
+ * Whether read-aloud is enabled for a bot. Explicit "on" / "off" in TTS_ON_KEY always wins.
+ * When unset on this device, read-aloud defaults ON for News Bot and Personal Assistant only,
+ * and OFF for all other bots.
+ */
+export function readAloudOnForBot(botOrName, storage = globalThis.localStorage) {
+  let raw = null;
+  try {
+    raw = storage?.getItem(TTS_ON_KEY) ?? null;
+  } catch {
+    raw = null;
+  }
+  if (raw === "on") return true;
+  if (raw === "off") return false;
+  return isBriefingSpeechBot(botOrName);
+}
+
+/** Whether a thread entry is a speech-tagged briefing script. */
+export function isSpeechEntry(entry) {
+  return Boolean(
+    entry && (entry.kind === "speech" || entry.speech === true) && String(entry.text || "").trim(),
+  );
+}
+
+/** Returns the newest speech-tagged entry in a bot thread, or null when none exists. */
+export function latestSpeechEntry(entries) {
+  if (!Array.isArray(entries)) return null;
+  for (let i = entries.length - 1; i >= 0; i -= 1) {
+    if (isSpeechEntry(entries[i])) return entries[i];
+  }
+  return null;
+}
+
+/** Stable identifier for a speech script entry so each script is spoken at most once. */
+export function newsSpeechEntryKey(botId, entry) {
+  const ts = entry?.at ?? entry?.ts ?? "";
+  return `${String(botId || "")}:${ts}:${String(entry?.text || "").trim().slice(0, 80)}`;
+}
+
+function readSeenBriefingMap(storage) {
+  let raw = null;
+  try {
+    raw = storage?.getItem(NEWS_SPEECH_SEEN_KEY) ?? null;
+  } catch {
+    return {};
+  }
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
+  } catch {
+    /* legacy single-string format */
+  }
+  const idx = raw.indexOf(":");
+  if (idx > 0) return { [raw.slice(0, idx)]: raw };
+  return {};
+}
+
+function writeSeenBriefingKey(storage, botId, key) {
+  const map = readSeenBriefingMap(storage);
+  map[String(botId || "default")] = key;
+  try {
+    storage?.setItem(NEWS_SPEECH_SEEN_KEY, JSON.stringify(map));
+  } catch {
+    /* ignore storage errors */
+  }
+}
+
+/**
+ * When the app opens and a briefing bot's latest thread (News Bot or Personal Assistant)
+ * contains an unread speech script, speak it once if read-aloud is enabled for that bot.
+ * Uses the shared speech queue by default so News Bot and Personal Assistant never cut each other off.
+ */
+export function maybeSpeakUnreadBriefingSpeech({
+  botId,
+  botName,
+  entries,
+  storage = globalThis.localStorage,
+  speak,
+} = {}) {
+  if (!isBriefingSpeechBot(botName)) return { spoke: false, reason: "not_briefing_bot" };
+  if (!readAloudOnForBot(botName, storage)) return { spoke: false, reason: "read_aloud_off" };
+  const entry = latestSpeechEntry(entries);
+  if (!entry) return { spoke: false, reason: "no_speech_script" };
+  const key = newsSpeechEntryKey(botId, entry);
+  const seenMap = readSeenBriefingMap(storage);
+  if (seenMap[String(botId || "default")] === key) return { spoke: false, reason: "already_spoken" };
+  const text = String(entry.text).trim();
+  if (speak) {
+    const started = speak(text);
+    if (started === false) return { spoke: false, reason: "speech_unavailable" };
+  } else {
+    if (!hasSpeechOutput()) return { spoke: false, reason: "speech_unavailable" };
+    if (!briefingQueue) briefingQueue = createSpeechQueue();
+    briefingQueue.add(text);
+  }
+  writeSeenBriefingKey(storage, botId, key);
+  return { spoke: true, key, text };
+}
+
+/** Backwards-compatible alias for News Bot callers/tests. */
+export const maybeSpeakUnreadNewsSpeech = maybeSpeakUnreadBriefingSpeech;
 
 /** The saved read-aloud settings: quality, voices, and the local server address. Storage blocked gives the defaults. */
 export function ttsSettings() {
@@ -95,6 +224,10 @@ export function saveTtsSettings(settings) {
   } catch {
     /* storage unavailable: the choice lasts until the page reloads */
   }
+  syncNativeBriefingTtsPrefs({
+    channel: settings?.channel || "media",
+    voice: settings?.deviceVoice || "",
+  });
 }
 
 /**

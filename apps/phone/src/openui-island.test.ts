@@ -3,7 +3,9 @@ import {
   createOpenUIIsland,
   parseOpenUITree,
   renderHtmlDocumentThroughIsland,
+  renderOpenUITreeHtml,
 } from "../www/openui-island.js";
+import { capabilityHelpBannerHtml } from "../www/bots-thread-html.js";
 
 function makeContainer() {
   return { innerHTML: "" };
@@ -71,5 +73,40 @@ describe("openui-island lifecycle & markdown fallback (S87-19)", () => {
     expect(container.innerHTML).toContain('data-openui-tree="1"');
     expect(container.innerHTML).toContain("data-doc-markdown");
     expect(container.innerHTML).toContain("Quarterly Report");
+  });
+
+  it("auto-closes missing trailing parenthesis in IHPRT-style TaskList blocks and renders open_bot_settings buttons", () => {
+    const broken =
+      'root = Card("Files updated in place", [tasks, btn])\n' +
+      'tasks = TaskList([{label: "checklist.md updated", done: true}, {label: "Remove duplicates", done: false}]\n' +
+      'btn = Button("Open Bot Settings", "open_bot_settings", "96f88bf7")';
+    const parsed = parseOpenUITree(broken, { complete: true });
+    expect(parsed.ok).toBe(true);
+    const html = renderOpenUITreeHtml(parsed);
+    expect(html).toContain("checklist.md updated");
+    expect(html).toContain('data-openui-verb="open_bot_settings"');
+    expect(html).toContain('data-openui-target="96f88bf7"');
+  });
+
+  it("shows plain-English setting guidance and a one-tap Bot Settings button on permission-blocked replies", () => {
+    const chatBanner = capabilityHelpBannerHtml(
+      "The Write tool is blocked in this session, and I can't delete files.",
+      { id: "96f88bf7", mode: "chat" },
+    );
+    expect(chatBanner).toContain("data-cap-help");
+    expect(chatBanner).toContain("Repo Agent");
+    expect(chatBanner).toContain('data-bt="editId"');
+    expect(chatBanner).toContain('data-id="96f88bf7"');
+
+    const repoBanner = capabilityHelpBannerHtml("Bash and Edit were both denied.", {
+      id: "de91634c",
+      mode: "repo",
+    });
+    expect(repoBanner).toContain("Approval");
+    expect(repoBanner).not.toContain("Repo Agent");
+
+    expect(
+      capabilityHelpBannerHtml("Everything succeeded cleanly.", { id: "x", mode: "chat" }),
+    ).toBe("");
   });
 });

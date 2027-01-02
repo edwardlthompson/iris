@@ -26,6 +26,376 @@ import {
 import { jsonArray, readStateFile } from "../state-file.js";
 import { emitProducerEvent } from "../feed/feed-producers.js";
 import { evaluateRoutineChecklist, recordBotFinding, routineParts } from "../openbot-routines.js";
+import { appendBotThread, readBotThread } from "../bot-threads.js";
+import { dispatchPushAlert } from "../push-subs.js";
+import { publishTurnNotice } from "../turn-notice.js";
+
+const NEWS_BOT_RE = /\bnews\s*bot\b/i;
+const BRIEFING_SPEECH_BOT_RE = /\b(?:news\s*bot|personal\s*assistant)\b/i;
+const NEWS_SPEECH_PREFIX = "Good morning Edward";
+const NEWS_SPEECH_DEDUPE_MS = 60_000;
+const BRIEFING_SPEECH_MAX_WORDS = 75;
+const SPEECH_TAG_RE = /<<<SPEECH>>>([\s\S]*?)<<<END_SPEECH>>>/i;
+const URGENT_HEADING_RE =
+  /^(?:#{1,6}\s+|\*\*)(?=.*(?:urgent|critical|security|breaking|high[- ]priority|action|alert|needs attention|mail that needs))/i;
+const CALENDAR_HEADING_RE = /^(?:#{1,6}\s+|\*\*)(?=.*calendar)/i;
+const URGENT_ITEM_RE =
+  /(cve-\d+|critical|urgent|high(?:[- ]severity)?\b|breaking|\bp0\b|\bp1\b|security|outage|down\b|fail(?:ed|ing|ure)?|expired|action required|not approved|booking|headcount|review)/i;
+
+/** Instruction appended to scheduled News Bot and Personal Assistant turns so the model emits a clean spoken summary. */
+export const SPOKEN_BRIEFING_NOTE =
+  "[Spoken Briefing Summary]\n" +
+  "At the very end of your briefing, append a plain-text spoken summary wrapped in `<<<SPEECH>>>` and `<<<END_SPEECH>>>` (at most 70 words, about 25 to 30 seconds read aloud). " +
+  'Start with "Good morning Edward." Cover the top 2 to 3 urgent updates or today\'s key calendar and email items. ' +
+  "Do NOT include version numbers, CVE IDs, CVSS scores, internal ticket or rule codes, booking reference numbers, URLs, or markdown — just say the general name of the app, library, tour, or item that was updated, upgraded, or needs attention.";
+
+/** Whether a bot or routine name refers to the News Bot. */
+export function isNewsBotName(name?: string): boolean {
+  return NEWS_BOT_RE.test(String(name ?? ""));
+}
+
+/** Whether a bot or routine name gets an automatic spoken briefing (News Bot or Personal Assistant). */
+export function isBriefingSpeechBotName(name?: string): boolean {
+  return BRIEFING_SPEECH_BOT_RE.test(String(name ?? ""));
+}
+
+/** Pull a model-authored `<<<SPEECH>>>...<<<END_SPEECH>>>` block out of a briefing reply. */
+export function extractTaggedSpeechBlock(raw: string): {
+  cleanText: string;
+  taggedSpeech: string | null;
+} {
+  const input = String(raw ?? "");
+  const match = SPEECH_TAG_RE.exec(input);
+  const cleanText = input
+    .replace(SPEECH_TAG_RE, "")
+    .replace(/<<<(?:END_)?SPEECH>>>/gi, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  const taggedSpeech = match?.[1]?.trim() || null;
+  return { cleanText, taggedSpeech };
+}
+
+function dropUnmatchedParens(text: string): string {
+  const out: string[] = [];
+  const opens: number[] = [];
+  for (const ch of text) {
+    if (ch === "(") {
+      opens.push(out.length);
+      out.push(ch);
+    } else if (ch === ")") {
+      if (opens.length) {
+        opens.pop();
+        out.push(ch);
+      }
+    } else {
+      out.push(ch);
+    }
+  }
+  while (opens.length) out[opens.pop()!] = "";
+  return out.join("");
+}
+
+function stripMarkdownToPlain(raw: string): string {
+  const cleaned = String(raw ?? "")
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/<<<(?:END_)?SPEECH>>>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\[([^\]]+)\]\((?:https?|file):\/\/[^)]+\)/gi, "$1")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/(?:https?|file):\/\/\S+/gi, "")
+    .replace(/\bwww\.\S+/gi, "")
+    .replace(/\(?\s*(?:NVD|link|source)\s*\)?/gi, (m) =>
+      m.startsWith("(") && m.endsWith(")") ? "" : m,
+    )
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, " ")
+    .replace(/→/g, ", ")
+    .replace(/[—–]/g, ", ")
+    // Strip IDs, scores, ticket/booking refs, PR numbers, and version numbers BEFORE removing punctuation/ranges.
+    .replace(/\bCVE-\d{4}-\d+\b/gi, "")
+    .replace(/\bCWE-\d+\b/gi, "")
+    .replace(/\bCVSS\s*\d+(?:\.\d+)?(?:\s+(?:Critical|High|Medium|Low)(?:\s+RCE)?)?/gi, "")
+    .replace(/\b(?:INSP|NEW|GAP|STR|FU|UX|S\d{2})-\d+[A-Z]?\b/gi, "")
+    .replace(/\b(?:external\s+)?ref\s+`?[A-Z0-9-]{6,}`?/gi, "")
+    .replace(/\bPR\s*#\d+\b/gi, "pull request")
+    .replace(
+      /\b(?:straight\s+to|bump(?:ed)?\s+to|fixed\s+in|affected\s+by)\s+[*_`]*v?\d+\.\d+(?:\.\d+)*[*_`]*/gi,
+      "needs an update",
+    )
+    .replace(/\b(?:or\s+)?(?:>=|<=|>|<|=)\s*[*_`]*v?\d+\.\d+(?:\.\d+)*[*_`]*/gi, "")
+    .replace(
+      /[*_`]*v?\d+\.\d+(?:\.\d+)*(?:\s*(?:to|,|-)\s*[*_`]*v?\d+\.\d+(?:\.\d+)*)?[*_`]*/gi,
+      "",
+    )
+    .replace(/\bP[0-3]\b/g, "")
+    .replace(/(\d:\d{2}\s*(?:AM|PM)?)\s*,\s*(\d:\d{2}\s*(?:AM|PM)?)/gi, "$1 to $2")
+    .replace(/(\d)\s*,\s*(\d)/g, "$1 to $2")
+    .replace(/[*_`#~|>[\]=]+/g, "")
+    .replace(/\(\s*(?:Monthly|Quarterly|Weekly|High|Critical|Medium|Low|or|and|[,;:\s])*\)/gi, "")
+    .replace(/\(\s*[,;:\s]*\)/g, "")
+    .replace(/\s*\(\s*/g, " (")
+    .replace(/\s*\)\s*/g, ") ")
+    .replace(/\bbump\s+([a-z0-9._-]+)\s+needs an update/gi, "$1 needs an update")
+    .replace(/;\s*needs an update/gi, "; needs an update")
+    .replace(/\s+&\s+/g, " and ")
+    .replace(/\s+([,.;:!?])/g, "$1")
+    .replace(/,\s*,+/g, ", ")
+    .replace(/\(\s*[,;:\s]+/g, "(")
+    .replace(/[,;:\s]+\)/g, ")")
+    .replace(/:\s*,+/g, ": ")
+    .replace(/\s*,\s*:/g, ":")
+    .replace(/\(\s*\)/g, "")
+    .replace(/\s+(?:&|and|or)\s*([.;:!?]|$)/gi, "$1")
+    .replace(/^[,\s;:-]+/, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return dropUnmatchedParens(cleaned)
+    .replace(/\s+([,.;:!?])/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function trimWords(text: string, maxWords: number): string {
+  const words = text.split(/\s+/).filter(Boolean);
+  let sliced = words.length <= maxWords ? words.join(" ") : words.slice(0, maxWords).join(" ");
+  if (words.length > maxWords) {
+    // Avoid ending mid-clause on a dangling preposition/conjunction/auxiliary.
+    let prev = "";
+    while (sliced !== prev) {
+      prev = sliced;
+      sliced = sliced
+        .replace(/[,;:\-(]+$/g, "")
+        .replace(
+          /\s+(?:fixed(?:\s+in)?|affected\s+by|see|in|on|with|by|from|to|for|of|and|or|the|a|an|is|are|at)$/i,
+          "",
+        )
+        .trim();
+    }
+  }
+  return sliced.replace(/[,;:\-(]+$/g, "").trim();
+}
+
+function ensureSentence(text: string): string {
+  const cleaned = text.replace(/[,;:\-\s]+$/g, "").trim();
+  if (!cleaned) return "";
+  return /[.!?]$/.test(cleaned) ? cleaned : `${cleaned}.`;
+}
+
+type BriefingSection = "urgent" | "calendar" | "other";
+
+function parseBulletItems(briefing: string): Array<{ text: string; section: BriefingSection }> {
+  const lines = String(briefing ?? "")
+    .replace(/```[\s\S]*?```/g, "")
+    .split(/\r?\n/);
+  const items: Array<{ text: string; section: BriefingSection }> = [];
+  let section: BriefingSection = "other";
+  let current: { text: string; section: BriefingSection } | null = null;
+  const flush = () => {
+    if (current && current.text.trim()) items.push(current);
+    current = null;
+  };
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed || /^-{3,}$/.test(trimmed)) {
+      flush();
+      continue;
+    }
+    const isHeading =
+      /^#{1,6}\s+/.test(trimmed) ||
+      (/^\*\*[^*]+\*\*/.test(trimmed) && !/^(?:[-*•]|\d+[.)])\s+/.test(trimmed));
+    if (isHeading) {
+      flush();
+      if (URGENT_HEADING_RE.test(trimmed)) section = "urgent";
+      else if (CALENDAR_HEADING_RE.test(trimmed)) section = "calendar";
+      else section = "other";
+      continue;
+    }
+    const bulletMatch = /^(?:[-*•]|\d+[.)])\s+(.*)$/.exec(trimmed);
+    if (bulletMatch) {
+      flush();
+      current = { text: bulletMatch[1] ?? "", section };
+    } else if (current && /^\s{2,}/.test(rawLine)) {
+      current.text += ` ${trimmed}`;
+    } else {
+      flush();
+    }
+  }
+  flush();
+  return items;
+}
+
+/**
+ * Condense a News Bot or Personal Assistant briefing into a spoken plain-text script
+ * (<= 75 words / ~30s natural read-aloud, no markdown, no URLs, no version/CVE/ref clutter),
+ * starting with "Good morning Edward". Prefers a model-authored `<<<SPEECH>>>...<<<END_SPEECH>>>`
+ * block when present, otherwise summarizes the top urgent/attention and calendar items.
+ */
+export function buildBriefingSpeechScript(
+  briefing: string,
+  maxWords = BRIEFING_SPEECH_MAX_WORDS,
+): string {
+  const cap = Math.max(10, Math.floor(maxWords));
+  const { cleanText, taggedSpeech } = extractTaggedSpeechBlock(briefing);
+  if (taggedSpeech) {
+    const plainTagged = stripMarkdownToPlain(taggedSpeech);
+    if (plainTagged) {
+      const prefixed = /^good\s+morning\s+edward\b/i.test(plainTagged)
+        ? plainTagged
+        : `${NEWS_SPEECH_PREFIX}. ${plainTagged}`;
+      return ensureSentence(trimWords(prefixed, cap));
+    }
+  }
+  const items = parseBulletItems(cleanText);
+  const urgentInSection = items.filter((i) => i.section === "urgent");
+  const calendarItems = items.filter((i) => i.section === "calendar");
+  const urgentAnywhere = items.filter(
+    (i) => i.section !== "calendar" && URGENT_ITEM_RE.test(i.text),
+  );
+  const ranked: Array<{ text: string; section: BriefingSection }> = [];
+  const pushUnique = (item: { text: string; section: BriefingSection }) => {
+    if (!ranked.includes(item)) ranked.push(item);
+  };
+  if (calendarItems.length) {
+    for (const item of urgentInSection.slice(0, 2)) pushUnique(item);
+    if (!ranked.length) for (const item of urgentAnywhere.slice(0, 2)) pushUnique(item);
+    for (const item of calendarItems.slice(0, 1)) pushUnique(item);
+  } else {
+    const source = urgentInSection.length
+      ? urgentInSection
+      : urgentAnywhere.length
+        ? urgentAnywhere
+        : items;
+    for (const item of source.slice(0, 3)) pushUnique(item);
+  }
+  let picked = ranked
+    .map((i) => stripMarkdownToPlain(i.text))
+    .filter(Boolean)
+    .slice(0, 3);
+  if (!picked.length) {
+    const plain = stripMarkdownToPlain(
+      cleanText
+        .split(/\r?\n/)
+        .filter((l) => !/^#{1,6}\s+/.test(l.trim()) && !/^-{3,}$/.test(l.trim()))
+        .join(" "),
+    );
+    const sentences = plain
+      .split(/(?<=[.!?])\s+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    picked = sentences.slice(0, 2);
+  }
+  if (!picked.length) {
+    return `${NEWS_SPEECH_PREFIX}. No urgent items in today's briefing.`;
+  }
+  const intro =
+    picked.length === 1 ? `${NEWS_SPEECH_PREFIX}. Top item:` : `${NEWS_SPEECH_PREFIX}. Top items:`;
+  const introWords = intro.split(/\s+/).length;
+  const remaining = Math.max(6, cap - introWords);
+  const perItem = Math.max(5, Math.floor(remaining / picked.length));
+  const condensed = picked
+    .map((item) => {
+      const firstSentence = item.split(/(?<=[.!?])\s+/)[0] ?? item;
+      const body = trimWords(firstSentence, perItem);
+      return ensureSentence(body);
+    })
+    .filter(Boolean);
+  const joined = stripMarkdownToPlain(`${intro} ${condensed.join(" ")}`);
+  const finalWords = trimWords(joined, cap);
+  return ensureSentence(finalWords);
+}
+
+/** Backwards-compatible alias for News Bot callers/tests. */
+export const buildNewsSpeechScript = buildBriefingSpeechScript;
+
+/**
+ * Persist a briefing speech script as a speech-tagged thread message and send it as the notification body
+ * through Iris's existing notification paths (turn notice + self-hosted push subscriptions).
+ * Deduplicates if the same script was already recorded for the bot within the last minute.
+ */
+export function deliverBriefingSpeechScript(opts: {
+  botId: string;
+  title: string;
+  speechScript: string;
+  model?: string | undefined;
+  now?: number | undefined;
+}): boolean {
+  const script = String(opts.speechScript || "").trim();
+  if (!opts.botId || !script) return false;
+  const now = opts.now ?? Date.now();
+  const recent = readBotThread(opts.botId, 5) as Array<{
+    at?: number;
+    text?: string;
+    kind?: string;
+    speech?: boolean;
+  }>;
+  if (
+    recent.some(
+      (e) =>
+        (e.kind === "speech" || e.speech === true) &&
+        e.text === script &&
+        typeof e.at === "number" &&
+        Math.abs(now - e.at) < NEWS_SPEECH_DEDUPE_MS,
+    )
+  ) {
+    return false;
+  }
+  appendBotThread(opts.botId, {
+    role: "schedule",
+    text: script,
+    ok: true,
+    ...(opts.model ? { model: opts.model } : {}),
+    kind: "speech",
+    speech: true,
+    at: now,
+  } as Parameters<typeof appendBotThread>[1]);
+  publishTurnNotice(opts.title, script, { desktop: false });
+  void dispatchPushAlert(opts.title, script);
+  return true;
+}
+
+/** Backwards-compatible alias for News Bot callers/tests. */
+export const deliverNewsSpeechScript = deliverBriefingSpeechScript;
+
+export interface BriefingSpeechBroadcast {
+  type: "briefing_speech";
+  key: string;
+  botId: string;
+  name: string;
+  text: string;
+  at: number;
+}
+
+const BRIEFING_SPEECH_BROADCAST_MAX_AGE_MS = 5 * 60_000;
+
+/**
+ * Returns a fresh `briefing_speech` WebSocket payload when a briefing bot's thread contains a
+ * recent speech-tagged entry, so paired Android clients can speak it immediately even when locked.
+ */
+export function latestFreshBriefingSpeech(
+  botId: string,
+  botName: string,
+  entries: ReadonlyArray<{ at?: number; text?: string; kind?: string; speech?: boolean }>,
+  opts: { now?: number; maxAgeMs?: number } = {},
+): BriefingSpeechBroadcast | null {
+  if (!botId || !isBriefingSpeechBotName(botName) || !Array.isArray(entries)) return null;
+  const now = opts.now ?? Date.now();
+  const maxAgeMs = opts.maxAgeMs ?? BRIEFING_SPEECH_BROADCAST_MAX_AGE_MS;
+  for (let i = entries.length - 1; i >= 0; i -= 1) {
+    const entry = entries[i];
+    const text = String(entry?.text ?? "").trim();
+    if (!entry || !(entry.kind === "speech" || entry.speech === true) || !text) continue;
+    const at = typeof entry.at === "number" ? entry.at : 0;
+    if (!at || Math.abs(now - at) > maxAgeMs) return null;
+    return {
+      type: "briefing_speech",
+      key: `${botId}:${at}:${text.slice(0, 80)}`,
+      botId,
+      name: botName,
+      text,
+      at,
+    };
+  }
+  return null;
+}
 
 export type GithubFilter = "any" | "pr" | "issue" | "mention";
 const GITHUB_FILTERS: readonly GithubFilter[] = ["any", "pr", "issue", "mention"];
@@ -88,6 +458,8 @@ export type RunRecord = {
   trigger: RunTrigger;
   outcome: "ran" | "judged_no" | "limited" | "error";
   detail: string;
+  /** Optional short plain-text spoken script produced for News Bot briefings. */
+  speechScript?: string | undefined;
 };
 
 export type Routine = {
@@ -741,10 +1113,28 @@ async function fire(
           summary: detail,
         });
       }
+      const speechScript =
+        judged.result.ok && isBriefingSpeechBotName(routine.name)
+          ? buildBriefingSpeechScript(judged.result.text)
+          : undefined;
+      if (speechScript) {
+        deliverBriefingSpeechScript({
+          botId: routine.botId,
+          title: `Iris · ${routine.name}`,
+          speechScript,
+          now,
+        });
+      }
       return addRunRecord(
         started,
         judged.result.ok
-          ? { at: now, trigger, outcome: "ran", detail }
+          ? {
+              at: now,
+              trigger,
+              outcome: "ran",
+              detail,
+              ...(speechScript ? { speechScript } : {}),
+            }
           : { at: now, trigger, outcome: "error", detail },
       );
     }

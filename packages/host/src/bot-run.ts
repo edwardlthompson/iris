@@ -1,3 +1,4 @@
+import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { queryBotKb } from "./bot-kb.js";
@@ -14,6 +15,13 @@ import { formatCrossBotFeedContext } from "./feed/feed-context.js";
 import { drainMidTurnMessages, formatMidTurnSteerBlock } from "./openbot-steer.js";
 import { classifyModelError, resolveTurnOrigin } from "./openbot-policy.js";
 import { evaluateRoutineChecklist, recordBotFinding, routineParts } from "./openbot-routines.js";
+import {
+  SPOKEN_BRIEFING_NOTE,
+  buildBriefingSpeechScript,
+  deliverBriefingSpeechScript,
+  extractTaggedSpeechBlock,
+  isBriefingSpeechBotName,
+} from "./triggers/routines.js";
 import { saveBotReplyFiles } from "./bot-file-saves.js";
 import { createLogger } from "./logger.js";
 import { resolveBotChatPolicy } from "./bot-chat-prefs.js";
@@ -100,9 +108,11 @@ const OPENUI_BOT_NOTE =
   "- Table(columns: string[], rows: string[][])\n" +
   "- BarChart(title?: string, labels: string[], values: number[])\n" +
   "- TaskList(items: {label: string, done: boolean}[])\n" +
-  '- Button(label: string, verb: "approve"|"deny"|"run_routine"|"save_ledger"|"raise_cap"|"open_thread", targetId?: string)\n' +
+  '- Button(label: string, verb: "approve"|"deny"|"run_routine"|"save_ledger"|"raise_cap"|"open_thread"|"open_bot_settings", targetId?: string)\n' +
   '- Form(title: string, submitLabel: string, verb: string, fields: {name: string, label: string, type?: "text"|"number"|"date"|"checkbox"}[])\n' +
   "- CodeBlock(code: string, language?: string)\n" +
+  "Always close every parenthesis `)` and bracket `]` in OpenUI blocks (e.g., `TaskList([{...}])`). " +
+  'If a request is blocked by a bot setting or permission (e.g., deleting files, editing repos at Ask approval, web search off, local-only, or spend cap), briefly tell the user the exact path in plain English (e.g., `⚙ Bot Settings → 🛡️ Approval → Auto/Turbo` or `🧰 Mode → Repo Agent`) and include `Button("Open Bot Settings", "open_bot_settings", "__BOT_ID__")`.\n' +
   'Example:\n```openui\nroot = Card("Summary", [chart, notes])\nchart = BarChart("Monthly", ["Jan", "Feb"], [12, 19])\nnotes = Text("Up 58% MoM", "body")\n```';
 
 const PM_BOT_NOTE =
@@ -195,8 +205,26 @@ export async function runBotTurn(opts: BotTurnOpts): Promise<BotTurnResult> {
     text: result.reply.text,
     dir: botFilesDir(opts.bot.id),
   });
-  if (saved.text === result.reply.text) return result;
-  return { ...result, reply: { ...result.reply, text: saved.text } };
+  const finalResult =
+    saved.text === result.reply.text
+      ? result
+      : { ...result, reply: { ...result.reply, text: saved.text } };
+  if (opts.scheduled && !finalResult.reply.heldFor && isBriefingSpeechBotName(effectiveBot.name)) {
+    const { cleanText, taggedSpeech } = extractTaggedSpeechBlock(finalResult.reply.text);
+    const speechScript = buildBriefingSpeechScript(
+      taggedSpeech ? `<<<SPEECH>>>${taggedSpeech}<<<END_SPEECH>>>` : cleanText,
+    );
+    deliverBriefingSpeechScript({
+      botId: effectiveBot.id,
+      title: `Iris · ${effectiveBot.name}`,
+      speechScript,
+      model: finalResult.reply.model,
+    });
+    if (cleanText && cleanText !== finalResult.reply.text) {
+      return { ...finalResult, reply: { ...finalResult.reply, text: cleanText } };
+    }
+  }
+  return finalResult;
 }
 
 /** Runs one bot turn: picks a model, tries candidates with failover, and falls back to Venice direct. */
@@ -296,7 +324,10 @@ async function runBotTurnOnce(
     promptText = `${PM_BOT_NOTE}\n\n${promptText}`;
   }
   if (bot.openui !== false) {
-    promptText = `${OPENUI_BOT_NOTE}\n\n${promptText}`;
+    promptText = `${OPENUI_BOT_NOTE.replaceAll("__BOT_ID__", bot.id)}\n\n${promptText}`;
+  }
+  if (scheduled && isBriefingSpeechBotName(bot.name)) {
+    promptText = `${promptText}\n\n${SPOKEN_BRIEFING_NOTE}`;
   }
   const steered = drainMidTurnMessages(bot.id);
   if (steered.length) {
@@ -469,6 +500,24 @@ async function runBotTurnOnce(
     });
     if (feedBlock) parts.push(feedBlock);
     parts.push(promptText);
+    if (free) {
+      let existingFilesNote = "";
+      try {
+        const dir = botFilesDir(bot.id);
+        if (existsSync(dir)) {
+          const names = readdirSync(dir).slice(0, 20);
+          if (names.length) existingFilesNote = ` (existing: ${names.join(", ")})`;
+        }
+      } catch (err) {
+        botLog.warn("could not list bot-files dir", {
+          botId: bot.id,
+          err: err instanceof Error ? err.message : String(err),
+        });
+      }
+      parts.push(
+        `[Iris Bot Context: You are running inside an Iris Chatbot or Scheduled Bot, NOT the Coding tab. There is no Plan/Agent mode switcher here, and native Write/Edit/Bash tools are intentionally denied at Ask approval — do NOT call Write, Edit, or Bash for Local Files and do NOT say Write/Edit/Bash is blocked. To create or update files in this bot's Local Files${existingFilesNote}, output the full updated file inside a fenced code block starting with \`\`\`file:<filename> and Iris writes or updates it in place automatically (no "(2)" duplicates). If the user asks for something that truly requires a setting change (deleting files, editing repos, running shell commands, web search, or raising the spend cap), name the exact path (\`⚙ Bot Settings → 🛡️ Approval → Auto/Turbo\`, \`🧰 Mode → Repo Agent\`, \`🌐 Web search\`, or \`💰 Monthly cap\`) and add \`Button("Open Bot Settings", "open_bot_settings", "${bot.id}")\` in your OpenUI card.]`,
+      );
+    }
     if (isPmBot) {
       parts.push(
         `[Iris PM Ledger CLI Bridge: To run ledger_list, ledger_audit, ledger_save, delegate_run, or review_worker from this CLI session, execute: node "${ledgerCliPath}" <toolName> '<jsonArgs>'. (delegate_now requires an active pool turn and is unavailable on CLI fallback.)]`,
@@ -528,6 +577,7 @@ async function runBotTurnOnce(
         cwd: cliCwd,
         level: botLevel,
         tier,
+        chatBot: free,
         askPhone: (summary) => askPhone(summary, summary),
         pushGate: opts.pushGate,
         onAttempt: (a) => attempts.push(a),
@@ -683,6 +733,7 @@ async function runBotTurnOnce(
       cwd: cliCwd,
       level: botLevel,
       tier,
+      chatBot: free,
       askPhone: (summary) => askPhone(summary, summary),
       pushGate: opts.pushGate,
       onAttempt: (a) => attempts.push(a),

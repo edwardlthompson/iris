@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MUSE_GLIMMER_1_5_30B } from "./llamacpp-catalog.js";
-import { fitsLocalVram } from "./local-fit.js";
+import { fitsLocalVram, isIntegratedGpuName, mlaKvCacheGb } from "./local-fit.js";
 
 describe("quant-to-VRAM fit table (S93-02 / brief S92-02)", () => {
   it("reports ~19 GB for Q4_K_M on a dense 30B model matching Muse Glimmer's minFreeVramGb", () => {
@@ -46,5 +46,28 @@ describe("quant-to-VRAM fit table (S93-02 / brief S92-02)", () => {
       expect(dualGpu.effectiveVramGb).toBe(24);
       expect(dualGpu.fits).toBe(true);
     }
+  });
+
+  it("treats Panther Lake Arc B390/B370 as integrated GPUs and sizes GLM-5.x KV as MLA (llmfit v1.1.28)", () => {
+    expect(isIntegratedGpuName("Intel(R) Arc(TM) B390 GPU")).toBe(true);
+    expect(isIntegratedGpuName("Intel Arc B370")).toBe(true);
+    expect(isIntegratedGpuName("Intel Arc Pro B390")).toBe(true);
+    expect(isIntegratedGpuName("Intel Arc Pro B370")).toBe(true);
+    expect(isIntegratedGpuName("Intel Arc B390M")).toBe(false);
+    expect(isIntegratedGpuName("Intel Arc B580")).toBe(false);
+    expect(isIntegratedGpuName("Intel Arc Pro B70")).toBe(false);
+    expect(isIntegratedGpuName("Intel Arc A380")).toBe(false);
+
+    // GLM-5.x MLA: 61 layers * 4096 tokens * (512 + 64) * 1 byte ~= 0.141 GB (vs >6 GB per-head K+V).
+    const mlaGb = mlaKvCacheGb({ layers: 61, contextTokens: 4096 });
+    expect(mlaGb).toBeGreaterThan(0.1);
+    expect(mlaGb).toBeLessThan(0.2);
+
+    const fit = fitsLocalVram(
+      { paramsB: 30, quant: "Q4_K_M", arch: "glm_moe_dsa", layers: 61, contextTokens: 4096 },
+      20,
+    );
+    expect(fit.ok).toBe(true);
+    if (fit.ok) expect(fit.requiredVramGb).toBeCloseTo(17.5, 1);
   });
 });

@@ -73,4 +73,28 @@ public class IrisLinkServiceTest {
         Arrays.asList("ws://100.66.68.97:7842", "ws://10.0.0.7:7842", "wss://a.example/x"),
         IrisLinkService.orderRungs(rungs));
   }
+
+  @Test
+  public void defaultsBriefingTtsOnUnlessExplicitlyOff() {
+    org.junit.Assert.assertTrue(IrisLinkService.briefingTtsAllowed(""));
+    org.junit.Assert.assertTrue(IrisLinkService.briefingTtsAllowed(null));
+    org.junit.Assert.assertTrue(IrisLinkService.briefingTtsAllowed("on"));
+    org.junit.Assert.assertFalse(IrisLinkService.briefingTtsAllowed("off"));
+  }
+
+  @Test
+  public void deduplicatesAndRollsBackBriefingKeysPerBot() {
+    String json = IrisLinkService.mergeBriefingSeen("{}", "news", "news:100:hi");
+    json = IrisLinkService.mergeBriefingSeen(json, "pa", "pa:200:hello");
+    org.junit.Assert.assertTrue(IrisLinkService.isBriefingAlreadySpoken(json, "news", "news:100:hi"));
+    org.junit.Assert.assertTrue(IrisLinkService.isBriefingAlreadySpoken(json, "pa", "pa:200:hello"));
+    org.junit.Assert.assertFalse(IrisLinkService.isBriefingAlreadySpoken(json, "news", "news:101:new"));
+
+    // Rollback removes only the matching key and keeps other bots untouched.
+    String kept = IrisLinkService.removeBriefingSeenIfMatch(json, "news", "news:999:other");
+    org.junit.Assert.assertTrue(IrisLinkService.isBriefingAlreadySpoken(kept, "news", "news:100:hi"));
+    String rolled = IrisLinkService.removeBriefingSeenIfMatch(json, "news", "news:100:hi");
+    org.junit.Assert.assertFalse(IrisLinkService.isBriefingAlreadySpoken(rolled, "news", "news:100:hi"));
+    org.junit.Assert.assertTrue(IrisLinkService.isBriefingAlreadySpoken(rolled, "pa", "pa:200:hello"));
+  }
 }

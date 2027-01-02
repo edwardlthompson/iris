@@ -36,4 +36,21 @@ describe("argument-level allowlist matching (S93-12 / local-agent-guard MIT)", (
     expect(matchCommand("git status --short")).toBeNull();
     expect(matchCommand("git diff > /tmp/out")).toBeNull();
   });
+
+  it("blocks POSIX shell variants (sh, dash, ksh) and unparseable/injected invocations (kilocode v7.11.5 watch)", () => {
+    for (const cmd of [
+      "sh -c 'git status'",
+      "dash -c 'git status'",
+      "ksh -c 'git status'",
+      "/bin/sh -c 'echo hi'",
+      "/usr/bin/dash -c 'id'",
+      "git status\nrm -rf /",
+      'sh -c "echo $(id)"',
+      "ksh -c 'unclosed",
+    ]) {
+      const dec = evaluateAllowlist(cmd, RULES);
+      expect(dec.allowed, cmd).toBe(false);
+      expect(matchCommand(cmd), cmd).toBeNull();
+    }
+  });
 });

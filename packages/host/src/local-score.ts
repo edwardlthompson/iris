@@ -158,3 +158,11 @@ export function resolveLocalScore(
 export function isLocalLeg(leg: string): boolean {
   return leg === "ollama" || leg === "llamacpp";
 }
+
+export {
+  OFFICIAL_GGUF_MAKERS,
+  effectiveSharedMemoryGb,
+  isAuxiliaryDraftHead,
+  isOfficialGgufMaker,
+  isUnsupportedLlamaCppArch,
+} from "./local-gguf-makers.js";

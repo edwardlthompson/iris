@@ -22,8 +22,13 @@ describe("the save note in a chat prompt", () => {
     expect(botPrompt(bot, "What is the mpg of a Sequoia?")).not.toContain(FILE_SAVE_PROMPT_NOTE);
   });
 
-  it("is added when the user asks to save something", () => {
+  it("is added when the user asks to save, create, or keep a checklist or file", () => {
     expect(botPrompt(bot, "Save that table as a CSV")).toContain(FILE_SAVE_PROMPT_NOTE);
+    expect(botPrompt(bot, "Keep a checklist file in Markdown")).toContain(FILE_SAVE_PROMPT_NOTE);
+    expect(botPrompt(bot, "Add that to the checklist and create files")).toContain(
+      FILE_SAVE_PROMPT_NOTE,
+    );
+    expect(botPrompt(bot, "Write checklist.md for our team")).toContain(FILE_SAVE_PROMPT_NOTE);
   });
 });
 
@@ -68,9 +73,18 @@ describe("chat bot file saves", () => {
     expect(out.text).toContain("I could not save `nul`");
   });
 
-  it("never overwrites a file that is already there", () => {
+  it("updates an existing named file in place instead of spawning (2) duplicates", () => {
+    writeFileSync(join(dir, "checklist.md"), "old");
+    const out = saveFileBlocks("```file:checklist.md\nupdated\n```", dir);
+    expect(out.saved[0]?.name).toBe("checklist.md");
+    expect(readFileSync(join(dir, "checklist.md"), "utf8")).toBe("updated");
+    expect(out.text).toBe("Updated `checklist.md` in your Local Files.");
+    expect(readdirSync(dir)).toEqual(["checklist.md"]);
+  });
+
+  it("auto-suffixes (2) when overwrite is false (used by unnamed spreadsheet exports)", () => {
     writeFileSync(join(dir, "data.csv"), "old");
-    const out = saveFileBlocks("```file:data.csv\nnew\n```", dir);
+    const out = saveFileBlocks("```file:data.csv\nnew\n```", dir, { overwrite: false });
     expect(out.saved[0]?.name).toBe("data (2).csv");
     expect(readFileSync(join(dir, "data.csv"), "utf8")).toBe("old");
     expect(readFileSync(join(dir, "data (2).csv"), "utf8")).toBe("new");

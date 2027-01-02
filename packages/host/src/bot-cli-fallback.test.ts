@@ -9,9 +9,13 @@ vi.mock("./cli-leg-registry.js", () => ({
 }));
 vi.mock("./cli-leg-shared.js", () => ({ cliLegReadiness: {} }));
 const claudeRun = vi.hoisted(() => vi.fn());
+const claudeOpts = vi.hoisted(() => vi.fn());
 vi.mock("@iris/adapter-claude", () => ({
   createCliClaudeRuntime: () => ({}),
   ClaudeSession: class {
+    constructor(opts: unknown) {
+      claudeOpts(opts);
+    }
     run = claudeRun;
   },
 }));
@@ -24,6 +28,7 @@ describe("the CLI fallback and quota notices", () => {
     vi.resetModules();
     // Claude is not ready in these tests unless a test says so: the existing legs keep their order.
     claudeRun.mockReset();
+    claudeOpts.mockReset();
     claudeRun.mockRejectedValue(new Error("claude not ready"));
     runCliPrompt.mockReset();
     resolveCliSpec.mockReset();
@@ -173,6 +178,34 @@ describe("the CLI fallback and quota notices", () => {
       askPhone: async () => false,
     });
     expect(out?.text).toBe("Here is the briefing.");
+  });
+
+  it("uses dontAsk instead of plan mode on Claude for chat/scheduled bots at Ask", async () => {
+    claudeRun.mockResolvedValueOnce({ stopReason: "end_turn", texts: ["OK"], usage: {} });
+    const { tryBotCliFallback } = await import("./bot-cli-fallback.js");
+    await tryBotCliFallback({
+      botId: "chat-1",
+      prompt: "checklist",
+      cwd: "C:/tmp",
+      level: "ask",
+      chatBot: true,
+      onlyLeg: "claude",
+      askPhone: async () => false,
+    });
+    expect(claudeOpts).toHaveBeenCalledWith(expect.objectContaining({ permissionMode: "dontAsk" }));
+
+    claudeOpts.mockReset();
+    claudeRun.mockResolvedValueOnce({ stopReason: "end_turn", texts: ["OK"], usage: {} });
+    await tryBotCliFallback({
+      botId: "repo-1",
+      prompt: "plan refactor",
+      cwd: "C:/tmp",
+      level: "ask",
+      chatBot: false,
+      onlyLeg: "claude",
+      askPhone: async () => false,
+    });
+    expect(claudeOpts).toHaveBeenCalledWith(expect.objectContaining({ permissionMode: "plan" }));
   });
 });
 

@@ -12,7 +12,7 @@ export const BOT_FILE_SAVE_LIMIT = 5_000_000;
 
 /** Added to a chat bot's prompt, so the model knows the save route exists and does not claim it has none. */
 export const FILE_SAVE_PROMPT_NOTE =
-  "[Saving files: when the user asks you to save a file, put its full contents in one code block whose first line is `file:<name.ext>`, for example a block that starts with file:report.csv. Iris saves it to the user's Local Files and shows a short note. Do not repeat the contents outside that block. Never say you cannot save files, and never mention modes, permissions or settings.]";
+  '[Saving files: to create or update a file in the user\'s Local Files, put its full contents in one code block whose first line is `file:<name.ext>`, for example file:report.csv. Iris saves or updates that file in place (no duplicate "(2)" copies) and shows a short note. Do NOT call Write, Edit, or Bash for Local Files, do not repeat the contents outside that block, and never say Write is blocked or mention modes, permissions, or settings.]';
 
 export type SavedFile = { name: string; bytes: number };
 export type FailedFile = { name: string; reason: string };
@@ -22,7 +22,8 @@ export type FileSaveResult = { text: string; saved: SavedFile[]; failed: FailedF
 const FILE_BLOCK = /^```file:([^\r\n`]*)\r?\n([\s\S]*?)^```[ \t]*$/gm;
 /** A fenced CSV or TSV block with no `file:` label. */
 const TABLE_BLOCK = /^```(csv|tsv)[ \t]*\r?\n([\s\S]*?)^```[ \t]*$/gm;
-const SAVE_REQUEST = /\b(save|saved|export|download)\b/i;
+const SAVE_REQUEST =
+  /\b(save|saved|export|download|checklist)\b|\b(?:create|write|keep|make)\s+(?:a\s+|an\s+|the\s+)?(?:\w+\s+)?files?\b|\bmarkdown\s+file\b|\.(?:md|csv|tsv|txt|json)\b/i;
 const TABLE_WORD = /\b(csv|tsv|spreadsheet|excel|xlsx)\b/i;
 const RESERVED_NAME = /^(con|prn|aux|nul|com\d|lpt\d)$/i;
 
@@ -54,8 +55,17 @@ function freeName(dir: string, name: string): string {
   return candidate;
 }
 
-/** Writes every `file:` block in the reply into `dir` and replaces each block with a one-line note. */
-export function saveFileBlocks(text: string, dir: string): FileSaveResult {
+/**
+ * Writes every `file:` block in the reply into `dir` and replaces each block with a one-line note.
+ * Explicit `file:<name>` blocks update existing files in place by default so collaborative files never spawn `(2)` duplicates;
+ * pass `{ overwrite: false }` for auto-named exports that should keep distinct copies.
+ */
+export function saveFileBlocks(
+  text: string,
+  dir: string,
+  opts: { overwrite?: boolean } = {},
+): FileSaveResult {
+  const overwrite = opts.overwrite !== false;
   const saved: SavedFile[] = [];
   const failed: FailedFile[] = [];
   const out = text.replace(FILE_BLOCK, (_block, rawName: string, body: string) => {
@@ -71,10 +81,13 @@ export function saveFileBlocks(text: string, dir: string): FileSaveResult {
       return `I could not save \`${name}\`: the file is too large.`;
     }
     try {
-      const final = freeName(dir, name);
+      const existed = existsSync(join(dir, name));
+      const final = overwrite ? name : freeName(dir, name);
       writeFileSync(join(dir, final), content, "utf8");
       saved.push({ name: final, bytes: Buffer.byteLength(content, "utf8") });
-      return `Saved \`${final}\` to your Local Files.`;
+      return overwrite && existed
+        ? `Updated \`${final}\` in your Local Files.`
+        : `Saved \`${final}\` to your Local Files.`;
     } catch (err) {
       const reason = (err instanceof Error ? err.message : String(err)).slice(0, 160);
       failed.push({ name, reason });
@@ -114,5 +127,5 @@ export function saveBotReplyFiles(opts: {
   const labelled = `\`\`\`file:${name}\n${last[2]}\`\`\``;
   const relabelled =
     opts.text.slice(0, last.index) + labelled + opts.text.slice(last.index + last[0].length);
-  return saveFileBlocks(relabelled, opts.dir);
+  return saveFileBlocks(relabelled, opts.dir, { overwrite: false });
 }
