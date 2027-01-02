@@ -6,25 +6,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.10.0](https://github.com/edwardlthompson/iris/compare/v1.9.0...v1.10.0) (2027-01-02)
-
-
-### Added
-
-* chef bot, device pairing, Android dictation fix, and relentless mode ([7b3fb37](https://github.com/edwardlthompson/iris/commit/7b3fb37700b0528e5be5456af54d9578eca2650d))
-* **host:** relentlessly monitor CI until green and auto-fix failures ([8cd6299](https://github.com/edwardlthompson/iris/commit/8cd62995a08bddd0a8be776d9886d7bd0edd3bc4))
-* **openui:** enable OpenUI by default for all bots (opt-out) ([e5ae73c](https://github.com/edwardlthompson/iris/commit/e5ae73caf46750b406bf5b3b6fb9fd74ae939919))
-* **pairing:** expiring codes, Allow/Deny per new phone; fix usage meter ([ac555c2](https://github.com/edwardlthompson/iris/commit/ac555c2bb32f25b6442aa6ca50e052b70b2aa766))
-* seal media to paired phones, add speech-to-text and next steps ([5a8b394](https://github.com/edwardlthompson/iris/commit/5a8b39474fadb0aa59cb01c27babc3aefc09f090))
-
-
-### Fixed
-
-* **chat:** keep full replies in the record, stop the run card at once ([1a1257c](https://github.com/edwardlthompson/iris/commit/1a1257ca2b92da169cd71b62dafea8550c381fad))
-* **host:** catch background CI wait replies and enforce foreground watch ([e5b613c](https://github.com/edwardlthompson/iris/commit/e5b613cfd5d876081e2f2040b1859b6b5f918519))
-* **pairing:** idle window restarts per message; serials out of git ([02dfa0d](https://github.com/edwardlthompson/iris/commit/02dfa0de0b682db9bdda6c859fda3f271ffb498b))
-* shorten Devices row label, update guard tests, and close FU-05/GAP-09 ([93df676](https://github.com/edwardlthompson/iris/commit/93df676b713b51a3f5ef8792623afc302a47c509))
-
 ## [Unreleased]
 
 ### Added
@@ -57,6 +38,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * **host:** the one-tap next-step list after an agent turn is computed off the main thread, so git and gh calls no longer hold up pairing or chat.
 * **failover:** unified cross-leg quota, token, ACP `-32003`, and subscription/non-payment detection (`leg-limit-patterns.ts`), plus Claude run-limit timeout reporting, CI polling guard, and `promptBox`/`nativePlugin` `boot.js` crash fix (`UI 385`).
 * **deps:** raised `LITELLM_MIN_VERSION` to `1.115.1` (LTS `1.108.34`), bumped MCP `optional_min_pins` (`server-filesystem` `2.5.0`, `mcp-server-git` `2026.12.18`), bumped `pnpm@12.31.0`, hardened URL query-param redaction, and adapted `llmfit v1.1.28` compute-capability / multi-GPU checks.
+
+## [1.10.0](https://github.com/edwardlthompson/iris/compare/v1.9.0...v1.10.0) (2027-01-02)
+
+
+### Added
+
+* chef bot, device pairing, Android dictation fix, and relentless mode ([7b3fb37](https://github.com/edwardlthompson/iris/commit/7b3fb37700b0528e5be5456af54d9578eca2650d))
+* **host:** relentlessly monitor CI until green and auto-fix failures ([8cd6299](https://github.com/edwardlthompson/iris/commit/8cd62995a08bddd0a8be776d9886d7bd0edd3bc4))
+* **openui:** enable OpenUI by default for all bots (opt-out) ([e5ae73c](https://github.com/edwardlthompson/iris/commit/e5ae73caf46750b406bf5b3b6fb9fd74ae939919))
+* **pairing:** expiring codes, Allow/Deny per new phone; fix usage meter ([ac555c2](https://github.com/edwardlthompson/iris/commit/ac555c2bb32f25b6442aa6ca50e052b70b2aa766))
+* seal media to paired phones, add speech-to-text and next steps ([5a8b394](https://github.com/edwardlthompson/iris/commit/5a8b39474fadb0aa59cb01c27babc3aefc09f090))
+
+
+### Fixed
+
+* **chat:** keep full replies in the record, stop the run card at once ([1a1257c](https://github.com/edwardlthompson/iris/commit/1a1257ca2b92da169cd71b62dafea8550c381fad))
+* **host:** catch background CI wait replies and enforce foreground watch ([e5b613c](https://github.com/edwardlthompson/iris/commit/e5b613cfd5d876081e2f2040b1859b6b5f918519))
+* **pairing:** idle window restarts per message; serials out of git ([02dfa0d](https://github.com/edwardlthompson/iris/commit/02dfa0de0b682db9bdda6c859fda3f271ffb498b))
+* shorten Devices row label, update guard tests, and close FU-05/GAP-09 ([93df676](https://github.com/edwardlthompson/iris/commit/93df676b713b51a3f5ef8792623afc302a47c509))
 
 ## [1.9.0](https://github.com/edwardlthompson/iris/compare/v1.8.1...v1.9.0) (2026-12-28)
 
